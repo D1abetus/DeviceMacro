@@ -1,0 +1,79 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace DeviceMacro.App;
+
+/// <summary>Small helpers that keep the window code short.</summary>
+static class Ui
+{
+    public static readonly IBrush Muted = new SolidColorBrush(Color.Parse("#9AA3AD"));
+    public static readonly IBrush Panel = new SolidColorBrush(Color.Parse("#1D2024"));
+
+    public static Button Button(string text, Action click, string? tip = null)
+    {
+        var b = new Button { Content = text };
+        b.Click += (_, _) => click();
+        if (tip != null) ToolTip.SetTip(b, tip);
+        return b;
+    }
+
+    public static StackPanel Row(params Control[] items) => Stack(Orientation.Horizontal, 8, items);
+    public static StackPanel Column(params Control[] items) => Stack(Orientation.Vertical, 10, items);
+
+    static StackPanel Stack(Orientation o, double gap, Control[] items)
+    {
+        var s = new StackPanel { Orientation = o, Spacing = gap };
+        foreach (var i in items)
+        {
+            if (o == Orientation.Horizontal) i.VerticalAlignment = VerticalAlignment.Center;
+            s.Children.Add(i);
+        }
+        return s;
+    }
+
+    public static WrapPanel Wrap(params Control[] items)
+    {
+        var w = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        w.Children.AddRange(items);
+        return w;
+    }
+
+    public static TextBlock Heading(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold, FontSize = 15 };
+    public static TextBlock Hint(string text) => new() { Text = text, Foreground = Muted, TextWrapping = TextWrapping.Wrap };
+
+    public static Control Field(string label, Control input) =>
+        new StackPanel { Spacing = 4, Children = { new TextBlock { Text = label, Foreground = Muted, FontSize = 12 }, input } };
+
+    public static Border Card(Control child) => new() { Background = Panel, CornerRadius = new CornerRadius(8), Padding = new Thickness(16), Child = child };
+
+    public static ComboBox Choice<T>(IEnumerable<(string Label, T Value)> options, T current, Action<T> changed)
+    {
+        var list = options.ToArray();
+        var box = new ComboBox { MinWidth = 150, ItemsSource = list.Select(o => o.Label).ToArray() };
+        box.SelectedIndex = Array.FindIndex(list, o => EqualityComparer<T>.Default.Equals(o.Value, current));
+        box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) changed(list[box.SelectedIndex].Value); };
+        return box;
+    }
+
+    public static NumericUpDown Number(int value, int min, int max, int step, Action<int> changed)
+    {
+        var n = new NumericUpDown { Value = value, Minimum = min, Maximum = max, Increment = step, FormatString = "0", Width = 140 };
+        n.ValueChanged += (_, e) => { if (e.NewValue is { } v) changed((int)v); };
+        return n;
+    }
+
+    public static TextBox Input(string value, string watermark, Action<string> changed)
+    {
+        var t = new TextBox { Text = value, Watermark = watermark };
+        string last = value;
+        t.TextChanged += (_, _) =>
+        {
+            // Avalonia also reports the starting text, which is not a change.
+            if ((t.Text ?? "") == last) return;
+            changed(last = t.Text ?? "");
+        };
+        return t;
+    }
+}

@@ -1,0 +1,110 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+
+namespace DeviceMacro.App;
+
+static class Program
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Crash: {e.ExceptionObject}");
+        using var single = new Mutex(true, @"Local\DeviceMacro.Running", out bool first);
+        EventWaitHandle? show = null;
+        if (OperatingSystem.IsWindows())
+        {
+            show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DeviceMacro.Show");
+            if (!first && args.Contains("--restarted"))
+            {
+                // The version that started this one is still closing.
+                try { first = single.WaitOne(TimeSpan.FromSeconds(15)); }
+                catch (AbandonedMutexException) { first = true; }
+            }
+            if (!first)
+            {
+                show.Set();
+                return 0;
+            }
+        }
+        App.ShowRequested = show;
+        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+    }
+
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont();
+}
+
+public sealed class App : Application
+{
+    public static EventWaitHandle? ShowRequested;
+    AppModel? _model;
+    MainWindow? _window;
+
+    public override void Initialize()
+    {
+        RequestedThemeVariant = ThemeVariant.Dark;
+        var accent = Color.Parse("#3D9BE9");
+        Styles.Add(new FluentTheme { Palettes = { [ThemeVariant.Dark] = new ColorPaletteResources { Accent = accent, RegionColor = Color.Parse("#16181B") } } });
+        var uri = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml");
+        Styles.Add(new StyleInclude(uri) { Source = uri });
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater());
+            _window = new MainWindow(_model);
+            _window.Closing += (_, e) =>
+            {
+                if (e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown) return;
+                // Macros and lights need the app running, so the X button only hides the window.
+                e.Cancel = true;
+                _window.Hide();
+            };
+            _window.RestartRequested += () =>
+            {
+                _model.Updater!.StartNewVersion();
+                desktop.Shutdown();
+            };
+            desktop.Exit += (_, _) => _model.Dispose();
+
+            var icon = new WindowIcon(AssetLoader.Open(new Uri("avares://DeviceMacro/icon.ico")));
+            _window.Icon = icon;
+            var open = new NativeMenuItem("Open DeviceMacro");
+            open.Click += (_, _) => ShowWindow();
+            var quit = new NativeMenuItem("Quit");
+            quit.Click += (_, _) => desktop.Shutdown();
+            var tray = new TrayIcon { Icon = icon, ToolTipText = "DeviceMacro", Menu = new NativeMenu { open, quit } };
+            tray.Clicked += (_, _) => ShowWindow();
+            TrayIcon.SetIcons(this, [tray]);
+
+            if (ShowRequested is { } request)
+                new Thread(() => { while (true) { request.WaitOne(); Dispatcher.UIThread.Post(ShowWindow); } }) { IsBackground = true }.Start();
+
+            if (!(desktop.Args ?? []).Contains("--hidden")) ShowWindow();
+            _model.Start();
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>Only the published program updates itself, not a build that runs from source.</summary>
+    static Updater? CreateUpdater() =>
+        OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe && Path.GetFileName(exe).Equals("DeviceMacro.exe", StringComparison.OrdinalIgnoreCase)
+            && !File.Exists(Path.Combine(AppContext.BaseDirectory, "DeviceMacro.dll"))
+            ? new Updater(Updater.CreateHttp(), exe, Updater.CurrentVersion) : null;
+
+    void ShowWindow()
+    {
+        if (_window == null) return;
+        _window.Show();
+        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        _window.Activate();
+    }
+}

@@ -1,0 +1,219 @@
+using DeviceMacro.Core;
+
+namespace DeviceMacro.Tests;
+
+public class CoreTests
+{
+    [Fact]
+    public void Color_packets_match_the_known_layout()
+    {
+        var leds = new Rgb[Protocol.LedCount];
+        leds[0] = new(1, 2, 3);
+        leds[60] = new(4, 5, 6);
+        leds[0xA2] = new(7, 8, 9); // a light bar segment, in the third packet
+        var p = Protocol.Colors(leds);
+        Assert.Equal(12, p.Count);
+        Assert.All(p, x => Assert.Equal(64, x.Length));
+        for (int c = 0; c < 3; c++)
+        {
+            Assert.Equal(new byte[] { 0x7F, 1, 60, 0, (byte)(1 + c) }, p[c * 4][..5]);
+            Assert.Equal(new byte[] { 0x7F, 2, 60, 0, (byte)(4 + c) }, p[c * 4 + 1][..5]);
+            Assert.Equal(new byte[] { 0x7F, 3, 48, 0 }, p[c * 4 + 2][..4]);
+            Assert.Equal(7 + c, p[c * 4 + 2][4 + 0xA2 - 120]);
+            Assert.Equal(new byte[] { 7, 0x28, (byte)(c + 1), 3, (byte)(c == 2 ? 2 : 1) }, p[c * 4 + 3][..5]);
+        }
+    }
+
+    static Dictionary<int, byte> Modes(List<byte[]> packets)
+    {
+        var d = new Dictionary<int, byte>();
+        foreach (var p in packets)
+        {
+            Assert.Equal(7, p[0]);
+            Assert.Equal(0x40, p[1]);
+            for (int i = 0; i < p[2]; i++) d.Add(p[4 + i * 2], p[5 + i * 2]);
+        }
+        return d;
+    }
+
+    [Fact]
+    public void Typing_keys_stay_with_Windows_and_only_G_keys_come_to_the_app()
+    {
+        var m = Modes(Protocol.SoftwareKeyInput(false));
+        Assert.Equal(152, m.Count);
+        int[] ours = [70, 71, 96, 120, 121, 122, 123, 124, 125];
+        foreach (var (k, mode) in m) Assert.Equal(ours.Contains(k) ? 0x40 : 0x80, mode);
+        var locked = Modes(Protocol.SoftwareKeyInput(true));
+        Assert.Equal([61, 68], locked.Where(x => m[x.Key] != x.Value).Select(x => x.Key));
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public void Key_reports_read_with_and_without_the_windows_prefix(bool prefixed)
+    {
+        var r = new byte[prefixed ? 65 : 64];
+        int o = prefixed ? 1 : 0;
+        r[o] = 3;
+        r[o + 1 + 15] = 0b0010_0001; // keys 120 and 125
+        var held = new HashSet<int>();
+        Assert.True(Protocol.TryReadKeys(r, held));
+        Assert.Equal([120, 125], held.Order());
+        Assert.False(Protocol.TryReadKeys(new byte[65], held));
+    }
+
+    [Fact]
+    public void Firmware_reply_gives_version_and_layout()
+    {
+        var r = new byte[65];
+        r[1] = 0x0E; r[2] = 1; r[9] = 0x24; r[10] = 0x03; r[24] = 1;
+        Assert.True(Protocol.TryReadFirmware(r, out var f));
+        Assert.Equal(new FirmwareInfo("3.24", true), f);
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public void Keyboard_drawing_has_no_overlaps_or_repeats(bool iso)
+    {
+        var keys = KeyMap.ForLayout(iso);
+        Assert.Equal(keys.Count, keys.Select(k => k.Id).Distinct().Count());
+        Assert.Equal(keys.Count, keys.Select(k => k.Led).Distinct().Count());
+        Assert.Equal(19, keys.Count(k => k.IsLightBar));
+        Assert.Equal(6, keys.Count(k => k.GNumber > 0));
+        foreach (var k in keys)
+        {
+            Assert.InRange(k.Led, 0, Protocol.LedCount - 1);
+            Assert.True(k.X >= 0 && k.X + k.W <= KeyMap.Width + .01 && k.Y + k.H <= KeyMap.Height + .01, k.Id);
+        }
+        for (int i = 0; i < keys.Count; i++)
+            for (int j = i + 1; j < keys.Count; j++)
+            {
+                var (a, b) = (keys[i], keys[j]);
+                bool apart = a.X + a.W <= b.X + .01 || b.X + b.W <= a.X + .01 || a.Y + a.H <= b.Y + .01 || b.Y + b.H <= a.Y + .01;
+                // The two halves of a tall ISO Enter share a corner area on purpose.
+                Assert.True(apart, $"{a.Id} overlaps {b.Id}");
+            }
+    }
+
+    [Fact]
+    public void Lighting_uses_own_colors_base_color_and_brightness()
+    {
+        var l = new Lighting { BaseColor = "#0000FF", Brightness = 50, Keys = { ["G1"] = "#FF0000" } };
+        var leds = new Rgb[Protocol.LedCount];
+        LightRenderer.Render(l, 0, leds);
+        Assert.Equal(new Rgb(128, 0, 0), leds[0x0A]);
+        Assert.Equal(new Rgb(0, 0, 128), leds[0x16]);
+        l.Effect = LightEffect.Off;
+        LightRenderer.Render(l, 0, leds);
+        Assert.All(leds, c => Assert.Equal(Rgb.Black, c));
+    }
+
+    [Fact]
+    public void Settings_survive_a_round_trip_and_a_damaged_file_is_kept()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName, path = Path.Combine(dir, "s", "settings.json");
+        var c = new Config();
+        c.Current.GKeys[2] = new() { Kind = MacroKind.Sequence, Steps = [new() { Kind = StepKind.Wait, Ms = 5 }] };
+        c.Current.Lighting.Keys["KeyA"] = "#123456";
+        c.Save(path);
+        var back = Config.Load(path, out var problem);
+        Assert.Null(problem);
+        Assert.Equal(c.ToJson(), back.ToJson());
+
+        File.WriteAllText(path, "{ broken");
+        Assert.Single(Config.Load(path, out problem).Profiles);
+        Assert.NotNull(problem);
+        Assert.Equal("{ broken", File.ReadAllText(Directory.GetFiles(Path.GetDirectoryName(path)!, "*unreadable*").Single()));
+        Assert.Equal(6, Config.Parse("""{"Profiles":[{"GKeys":[null]}],"Active":9}""").Current.GKeys.Length);
+    }
+
+    [Fact]
+    public async Task Shortcut_presses_in_order_and_releases_in_reverse()
+    {
+        var input = new FakeInput();
+        using var p = new MacroPlayer(input);
+        p.Press(0, new() { Kind = MacroKind.Shortcut, Shortcut = ["ControlLeft", "ShiftLeft", "Escape"] });
+        await Wait.Until(() => input.Log.Count == 6, "shortcut");
+        Assert.Equal(["+ControlLeft", "+ShiftLeft", "+Escape", "-Escape", "-ShiftLeft", "-ControlLeft"], input.Log);
+    }
+
+    [Fact]
+    public async Task Held_macro_repeats_until_release_and_leaves_no_key_down()
+    {
+        var input = new FakeInput();
+        using var p = new MacroPlayer(input);
+        p.Press(0, new()
+        {
+            Kind = MacroKind.Sequence, Repeat = RepeatMode.WhileHeld, RepeatDelayMs = 10,
+            Steps = [new() { Kind = StepKind.KeyDown, Key = "KeyW" }, new() { Kind = StepKind.Wait, Ms = 20 }]
+        });
+        await Wait.Until(() => input.Log.Count(x => x == "+KeyW") >= 3, "repeats");
+        p.Release(0);
+        await Task.Delay(100);
+        int n = input.Log.Count;
+        await Task.Delay(100);
+        Assert.Equal(n, input.Log.Count);
+        Assert.Equal(input.Log.Count(x => x == "+KeyW"), input.Log.Count(x => x == "-KeyW"));
+    }
+
+    [Fact]
+    public async Task Toggle_stops_on_second_press_and_failures_are_reported()
+    {
+        var input = new FakeInput();
+        using var p = new MacroPlayer(input);
+        var m = new Macro { Kind = MacroKind.Text, Text = "x", Repeat = RepeatMode.Toggle, RepeatDelayMs = 10 };
+        p.Press(0, m);
+        await Wait.Until(() => input.Log.Count >= 3, "toggle on");
+        p.Release(0);
+        int n = input.Log.Count;
+        await Wait.Until(() => input.Log.Count > n + 2, "still running after release");
+        p.Press(0, m);
+        await Task.Delay(50);
+        n = input.Log.Count;
+        await Task.Delay(80);
+        Assert.Equal(n, input.Log.Count);
+
+        string? failed = null;
+        p.Failed += (slot, why) => failed = $"{slot}:{why}";
+        p.Press(3, new() { Kind = MacroKind.Launch, Target = "nope.exe" });
+        await Wait.Until(() => failed != null, "failure");
+        Assert.Equal("3:not found: nope.exe", failed);
+    }
+
+    [Fact]
+    public async Task Session_sets_up_plays_macros_recovers_and_hands_back()
+    {
+        var kb = new FakeKeyboard();
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        var profile = new Profile();
+        profile.GKeys[5] = new() { Kind = MacroKind.Text, Text = "hi" };
+        var session = new KeyboardSession(kb, player, profile);
+        bool? locked = null;
+        int? brightness = null;
+        session.WinLockChanged += x => locked = x;
+        session.BrightnessChanged += x => brightness = x;
+        session.Start();
+        await Wait.Until(() => kb.Written.Count(x => x[1] == 0x28) == 3, "first lights");
+        var sent = kb.Written.ToArray();
+        Assert.Equal(new byte[] { 0x0E, 1 }, sent[0][..2]);
+        Assert.Equal(new byte[] { 7, 4, 2 }, sent[1][..3]);
+        Assert.All(sent[2..8], x => Assert.Equal(0x40, x[1]));
+        Assert.Equal(new byte[] { 7, 5, 2, 0, 3 }, sent[8][..5]);
+
+        kb.Hold(125);
+        kb.Hold(125, 71); // still held, so G6 must not fire twice
+        kb.Hold();
+        await Wait.Until(() => input.Log.Count > 0, "macro");
+        await Task.Delay(50);
+        Assert.Equal(["text:hi"], input.Log);
+        Assert.Equal(66, brightness);
+        kb.Hold(96);
+        Assert.True(locked);
+
+        kb.Unplug();
+        await Wait.Until(() => !session.Status.Connected, "unplugged");
+        kb.Present = true;
+        await Wait.Until(() => session.Status.Connected && kb.Opens == 2, "plugged back in");
+        session.Dispose();
+        Assert.Equal(new byte[] { 7, 4, 1 }, kb.Written.Last()[..3]);
+        Assert.True(kb.Disposed);
+    }
+}

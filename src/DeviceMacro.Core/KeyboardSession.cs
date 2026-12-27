@@ -1,0 +1,203 @@
+namespace DeviceMacro.Core;
+
+/// <summary>An open connection to the keyboard. Reports arrive on background threads.</summary>
+public interface IKeyboardLink : IDisposable
+{
+    string Name { get; }
+    event Action<byte[]>? Report;
+    event Action? Lost;
+    void Start();
+    void Write(byte[] packet);
+}
+
+public interface IKeyboardFinder
+{
+    /// <summary>Opens the keyboard, or returns null and says why in <paramref name="reason"/>.</summary>
+    IKeyboardLink? Open(out string reason);
+}
+
+public sealed record SessionStatus(bool Connected, string Text, bool? IsIso);
+
+/// <summary>Keeps the keyboard connected, plays its lights and turns G-key presses into macros.</summary>
+public sealed class KeyboardSession : IDisposable
+{
+    static readonly int[] BrightnessSteps = [100, 66, 33, 0];
+
+    readonly IKeyboardFinder _finder;
+    readonly MacroPlayer _player;
+    readonly Thread _thread;
+    readonly AutoResetEvent _wake = new(false);
+    readonly HashSet<int> _held = [];
+    readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    volatile Profile _profile;
+    volatile bool _quit, _lost, _keyModeChanged, _winLocked;
+
+    public event Action<SessionStatus>? StatusChanged;
+    public event Action? ProfileKeyPressed;
+    /// <summary>The keyboard's own brightness key was pressed; carries the new brightness.</summary>
+    public event Action<int>? BrightnessChanged;
+    public event Action<bool>? WinLockChanged;
+    public event Action<int>? GKeyPressed;
+
+    public SessionStatus Status { get; private set; } = new(false, "Looking for the keyboard", null);
+
+    public KeyboardSession(IKeyboardFinder finder, MacroPlayer player, Profile profile)
+    {
+        _finder = finder;
+        _player = player;
+        _profile = profile;
+        _thread = new Thread(Loop) { IsBackground = true, Name = "Keyboard" };
+    }
+
+    public void Start() => _thread.Start();
+
+    /// <summary>Hands over a profile that nobody changes afterwards; pass a copy.</summary>
+    public void SetProfile(Profile p)
+    {
+        _profile = p;
+        _wake.Set();
+    }
+
+    void SetStatus(bool connected, string text, bool? iso)
+    {
+        var s = new SessionStatus(connected, text, iso);
+        if (s == Status) return;
+        Status = s;
+        StatusChanged?.Invoke(s);
+    }
+
+    void Loop()
+    {
+        while (!_quit)
+        {
+            IKeyboardLink? link = null;
+            string reason;
+            try { link = _finder.Open(out reason); }
+            catch (Exception e) { reason = e.Message; }
+            if (link == null)
+            {
+                SetStatus(false, reason, Status.IsIso);
+                _wake.WaitOne(2000);
+                continue;
+            }
+            try { Drive(link); }
+            catch (Exception e) { SetStatus(false, $"Lost the keyboard: {e.Message}", Status.IsIso); }
+            finally
+            {
+                link.Dispose();
+                _player.StopAll();
+                lock (_held) _held.Clear();
+            }
+            if (!_quit) _wake.WaitOne(1000);
+        }
+    }
+
+    void Drive(IKeyboardLink link)
+    {
+        _lost = false;
+        link.Report += r => OnReport(link, r);
+        link.Lost += () => { _lost = true; _wake.Set(); };
+        link.Start();
+
+        link.Write(Protocol.AskFirmware());
+        link.Write(Protocol.SpecialKeysSoftware());
+        Thread.Sleep(30);
+        SendKeyMode(link);
+        SetStatus(true, link.Name, Status.IsIso);
+
+        var leds = new Rgb[Protocol.LedCount];
+        var last = new Rgb[Protocol.LedCount];
+        bool first = true;
+        while (!_quit && !_lost)
+        {
+            if (_keyModeChanged)
+            {
+                _keyModeChanged = false;
+                SendKeyMode(link);
+                first = true;
+            }
+            var light = _profile.Lighting;
+            LightRenderer.Render(light, _clock.Elapsed.TotalSeconds, leds);
+            if (first || !leds.AsSpan().SequenceEqual(last))
+            {
+                foreach (var p in Protocol.Colors(leds)) link.Write(p);
+                leds.CopyTo(last, 0);
+                first = false;
+            }
+            _wake.WaitOne(LightRenderer.IsMoving(light) ? 33 : 1000);
+        }
+
+        if (_lost)
+        {
+            SetStatus(false, "Keyboard disconnected", Status.IsIso);
+            return;
+        }
+        // Give the keyboard back to its own stored settings. It needs the command twice.
+        foreach (var p in Protocol.HardwareKeyInput()) link.Write(p);
+        for (int i = 0; i < 2; i++)
+        {
+            link.Write(Protocol.SpecialKeysHardware());
+            Thread.Sleep(30);
+        }
+    }
+
+    void SendKeyMode(IKeyboardLink link)
+    {
+        foreach (var p in Protocol.SoftwareKeyInput(_winLocked)) link.Write(p);
+        link.Write(Protocol.LightingSoftware());
+        Thread.Sleep(30);
+    }
+
+    void OnReport(IKeyboardLink link, byte[] report)
+    {
+        if (Protocol.TryReadFirmware(report, out var fw))
+        {
+            SetStatus(true, $"{link.Name}, firmware {fw.Version}", fw.IsIso);
+            return;
+        }
+        var now = new HashSet<int>();
+        if (!Protocol.TryReadKeys(report, now)) return;
+        int[] pressed, released;
+        lock (_held)
+        {
+            pressed = now.Where(k => !_held.Contains(k)).ToArray();
+            released = _held.Where(k => !now.Contains(k)).ToArray();
+            _held.Clear();
+            _held.UnionWith(now);
+        }
+        foreach (int k in released)
+            if (KeyMap.IsGKey(k)) _player.Release(k - KeyMap.FirstGKey);
+        foreach (int k in pressed) OnPressed(k);
+    }
+
+    void OnPressed(int key)
+    {
+        if (KeyMap.IsGKey(key))
+        {
+            int slot = key - KeyMap.FirstGKey;
+            GKeyPressed?.Invoke(slot);
+            _player.Press(slot, _profile.GKeys[slot]);
+        }
+        else if (key == KeyMap.ProfileKey) ProfileKeyPressed?.Invoke();
+        else if (key == KeyMap.BrightnessKey)
+        {
+            int current = _profile.Lighting.Brightness;
+            int next = BrightnessSteps.FirstOrDefault(b => b < current, 100);
+            BrightnessChanged?.Invoke(next);
+        }
+        else if (key == KeyMap.WinLockKey)
+        {
+            _winLocked = !_winLocked;
+            _keyModeChanged = true;
+            WinLockChanged?.Invoke(_winLocked);
+            _wake.Set();
+        }
+    }
+
+    public void Dispose()
+    {
+        _quit = true;
+        _wake.Set();
+        if (_thread.IsAlive) _thread.Join(3000);
+    }
+}

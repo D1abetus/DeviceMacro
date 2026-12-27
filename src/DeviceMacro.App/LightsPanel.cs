@@ -1,0 +1,178 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+/// <summary>Effect, speed, brightness and the color of the selected keys.</summary>
+public sealed class LightsPanel : UserControl
+{
+    static readonly string[] Swatches =
+        ["#FF0000", "#FF6A00", "#FFD000", "#3DFF00", "#00FF9D", "#00E5FF", "#00A3FF", "#1A2BFF", "#8A00FF", "#FF00C8", "#FFFFFF", "#000000"];
+
+    readonly AppModel _model;
+    readonly KeyboardView _view;
+    readonly ColorSpectrum _shade = new() { Components = ColorSpectrumComponents.SaturationValue, Width = 300, Height = 150 };
+    readonly ColorSlider _hue = new() { ColorModel = ColorModel.Hsva, ColorComponent = ColorComponent.Component1, Width = 300, IsAlphaVisible = false };
+    readonly TextBox _hex = new() { Width = 110, MaxLength = 7 };
+    readonly TextBlock _target = Ui.Heading("");
+    readonly ComboBox _effect;
+    readonly Slider _speed, _brightness;
+    readonly TextBlock _speedText = new() { Width = 70 }, _brightnessText = new() { Width = 70 };
+    readonly Control _speedField, _colorSide;
+    readonly TextBlock _colorNote = Ui.Hint("This effect picks its own colors. Choose Static or Breathing to set colors yourself.");
+    bool _loading;
+
+    Lighting Light => _model.Profile.Lighting;
+
+    static readonly (string, LightEffect)[] Effects =
+    [
+        ("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave),
+        ("Color cycle", LightEffect.Cycle), ("Lights off", LightEffect.Off)
+    ];
+
+    public LightsPanel(AppModel model, KeyboardView view)
+    {
+        _model = model;
+        _view = view;
+
+        _effect = Ui.Choice(Effects, Light.Effect, v => Change(() => Light.Effect = v));
+        _speed = new Slider { Minimum = 0.5, Maximum = 15, Width = 220 };
+        _speed.ValueChanged += (_, _) => Change(() => Light.Seconds = Math.Round(_speed.Value, 1));
+        _brightness = new Slider { Minimum = 0, Maximum = 100, Width = 220 };
+        _brightness.ValueChanged += (_, _) => Change(() => Light.Brightness = (int)_brightness.Value);
+        _speedField = Ui.Field("Time for one round", Ui.Row(_speed, _speedText));
+
+        _shade.ColorChanged += (_, _) => PickColor(_shade.HsvColor);
+        _hue.ColorChanged += (_, _) => PickColor(new HsvColor(1, _hue.HsvColor.H, _shade.HsvColor.S, _shade.HsvColor.V));
+        _hex.TextChanged += (_, _) =>
+        {
+            // Avalonia reports text changes late, so only text the person is typing may paint keys.
+            if (!_hex.IsKeyboardFocusWithin || !Rgb.TryParse(_hex.Text, out var c)) return;
+            ShowColor(c, keepText: true);
+            Paint(c.ToHex());
+        };
+
+        var swatches = Ui.Wrap(Swatches.Select(Swatch).ToArray());
+        swatches.Width = 300;
+        var clear = Ui.Button("Use the base color", ClearSelected, "Removes the selected keys' own colors");
+        _colorSide = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20, Children = { Ui.Column(_shade, _hue), Ui.Column(Ui.Hint("Quick colors"), swatches, Ui.Row(Ui.Hint("Color code"), _hex), clear) } };
+
+        Button Pick(string name, Func<KeyInfo, bool> which) => Ui.Button(name, () => _view.SelectWhere(which));
+        string[] wasd = ["KeyW", "KeyA", "KeyS", "KeyD"];
+        var picks = Ui.Wrap(
+            Pick("Everything", _ => true),
+            Pick("G-keys", k => k.GNumber > 0),
+            Pick("Light bar", k => k.IsLightBar),
+            Pick("WASD", k => wasd.Contains(k.Id)),
+            Pick("Arrows", k => k.Id.StartsWith("Arrow")),
+            Pick("Numbers", k => k.Id.StartsWith("Digit")),
+            Pick("F keys", k => k.Id[0] == 'F' && k.Id.Length > 1 && char.IsDigit(k.Id[1])),
+            Pick("Numpad", k => k.Id.StartsWith("Num")),
+            Pick("Media", k => k.Id.StartsWith("Media") || k.Id == "Mute"),
+            Pick("None", _ => false));
+
+        var left = Ui.Column(
+            Ui.Field("Effect", _effect), _speedField,
+            Ui.Field("Brightness", Ui.Row(_brightness, _brightnessText)),
+            Ui.Field("Select", picks),
+            Ui.Hint("Click or drag on the keyboard. Hold Ctrl to add more. With none selected, you set the base color."));
+        left.Width = 400;
+        var right = Ui.Column(_target, _colorNote, _colorSide);
+        var grid = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, Children = { Ui.Card(left), Ui.Card(right) } };
+        Grid.SetColumn(grid.Children[1], 1);
+        Content = grid;
+        Load();
+    }
+
+    Control Swatch(string hex)
+    {
+        var b = new Button
+        {
+            Width = 42, Height = 34, Background = new SolidColorBrush(Color.Parse(hex)),
+            BorderBrush = Ui.Muted, BorderThickness = new Thickness(1)
+        };
+        ToolTip.SetTip(b, hex);
+        b.Click += (_, _) => { Paint(hex); ShowSelection(); };
+        return b;
+    }
+
+    void Change(Action a)
+    {
+        if (_loading) return;
+        a();
+        _model.Touch();
+        ShowState();
+    }
+
+    void Paint(string hex) => Change(() =>
+    {
+        // Painting everything sets one clean base, so old single-key colors don't linger.
+        if (_view.Selected.Count >= KeyMap.ForLayout(false).Count) { Light.Keys.Clear(); Light.BaseColor = hex; }
+        else if (_view.Selected.Count == 0) Light.BaseColor = hex;
+        else foreach (var id in _view.Selected) Light.Keys[id] = hex;
+    });
+
+    void ClearSelected()
+    {
+        Change(() => { foreach (var id in _view.Selected) Light.Keys.Remove(id); });
+        ShowSelection();
+    }
+
+    public void Load()
+    {
+        _loading = true;
+        _effect.SelectedIndex = Array.FindIndex(Effects, e => e.Item2 == Light.Effect);
+        _speed.Value = Light.Seconds;
+        _brightness.Value = Light.Brightness;
+        _loading = false;
+        ShowState();
+        ShowSelection();
+    }
+
+    void ShowState()
+    {
+        _speedText.Text = $"{Light.Seconds:0.0} s";
+        _brightnessText.Text = $"{Light.Brightness}%";
+        _speedField.IsVisible = LightRenderer.IsMoving(Light);
+        bool own = Light.Effect is LightEffect.Static or LightEffect.Breathing;
+        _colorSide.IsVisible = own;
+        _colorNote.IsVisible = !own;
+    }
+
+    /// <summary>Shows the color of the selected keys without changing anything.</summary>
+    public void ShowSelection()
+    {
+        int n = _view.Selected.Count;
+        _target.Text = n == 0 ? "Base color" : n == 1 ? "Color of 1 key" : $"Color of {n} keys";
+        string hex = n > 0 && Light.Keys.TryGetValue(_view.Selected.First(), out var own) ? own : Light.BaseColor;
+        if (!Rgb.TryParse(hex, out var c)) return;
+        ShowColor(c);
+    }
+
+    void PickColor(HsvColor hsv)
+    {
+        if (_loading) return;
+        var c = hsv.ToRgb();
+        var rgb = new Rgb(c.R, c.G, c.B);
+        _loading = true;
+        _shade.HsvColor = hsv;
+        _hue.HsvColor = hsv;
+        _hex.Text = rgb.ToHex();
+        _loading = false;
+        Paint(rgb.ToHex());
+    }
+
+    void ShowColor(Rgb c, bool keepText = false)
+    {
+        _loading = true;
+        var hsv = Color.FromRgb(c.R, c.G, c.B).ToHsv();
+        _shade.HsvColor = hsv;
+        _hue.HsvColor = hsv;
+        if (!keepText) _hex.Text = c.ToHex();
+        _loading = false;
+    }
+}

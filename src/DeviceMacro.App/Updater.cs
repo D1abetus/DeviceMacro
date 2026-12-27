@@ -1,0 +1,97 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace DeviceMacro.App;
+
+/// <summary>
+/// Gets new versions from the project's GitHub releases. A new version takes the old one's place on disk
+/// while the app runs, so it is used from the next start on. Nothing restarts by itself.
+/// </summary>
+public sealed class Updater(HttpClient http, string exePath, Version current)
+{
+    public const string LatestUrl = "https://api.github.com/repos/D1abetus/DeviceMacro/releases/latest";
+    const string DownloadPrefix = "https://github.com/D1abetus/DeviceMacro/releases/download/";
+    const string FileName = "DeviceMacro.exe";
+
+    Version _onDisk = current;
+
+    string OldPath => exePath + ".old";
+    string NewPath => exePath + ".new";
+
+    public static Version CurrentVersion
+    {
+        get
+        {
+            var v = typeof(Updater).Assembly.GetName().Version ?? new Version(0, 0, 0);
+            return new Version(v.Major, v.Minor, v.Build);
+        }
+    }
+
+    /// <summary>Puts a newer version in place if there is one, and returns its number.</summary>
+    public async Task<Version?> UpdateAsync(CancellationToken stop = default)
+    {
+        using var reply = await http.GetAsync(LatestUrl, stop);
+        // The repository has no release yet.
+        if (reply.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        reply.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await reply.Content.ReadAsStringAsync(stop));
+        var release = json.RootElement;
+        if (!Version.TryParse(release.GetProperty("tag_name").GetString()?.TrimStart('v'), out var latest) || latest <= _onDisk) return null;
+
+        var asset = release.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == FileName);
+        if (asset.ValueKind != JsonValueKind.Object) throw new InvalidDataException($"Release {latest} has no {FileName}");
+        string url = asset.GetProperty("browser_download_url").GetString() ?? "";
+        string digest = asset.TryGetProperty("digest", out var d) ? d.GetString() ?? "" : "";
+        if (!url.StartsWith(DownloadPrefix, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Unexpected download address");
+        if (!digest.StartsWith("sha256:")) throw new InvalidDataException("The release has no checksum");
+
+        try
+        {
+            await using (var file = File.Create(NewPath))
+            await using (var download = await http.GetStreamAsync(url, stop))
+                await download.CopyToAsync(file, stop);
+            await using (var file = File.OpenRead(NewPath))
+            {
+                string actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, stop));
+                if (actual != digest["sha256:".Length..].ToLowerInvariant()) throw new InvalidDataException("The download was damaged");
+            }
+            Swap();
+        }
+        finally { File.Delete(NewPath); }
+        _onDisk = latest;
+        return latest;
+    }
+
+    /// <summary>Windows lets a running program be renamed, but not overwritten.</summary>
+    void Swap()
+    {
+        File.Delete(OldPath);
+        File.Move(exePath, OldPath);
+        try { File.Move(NewPath, exePath); }
+        catch
+        {
+            File.Move(OldPath, exePath);
+            throw;
+        }
+    }
+
+    /// <summary>Removes the previous version. Call once this one has proved that it runs.</summary>
+    public void CleanUp()
+    {
+        try { if (_onDisk == current) File.Delete(OldPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Old version not removed yet: {e.Message}"); }
+    }
+
+    public void StartNewVersion() =>
+        Process.Start(new ProcessStartInfo(exePath, "--restarted") { UseShellExecute = false })?.Dispose();
+
+    public static HttpClient CreateHttp()
+    {
+        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        // GitHub refuses requests without a program name.
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("DeviceMacro");
+        http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return http;
+    }
+}
