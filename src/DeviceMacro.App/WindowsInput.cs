@@ -76,11 +76,38 @@ public sealed unsafe partial class WindowsInput : IInputSender
         }
     }
 
-    public void Click(MouseButton button)
+    static Input MouseEvent(uint flags, int x = 0, int y = 0) => new() { U = new() { Mouse = new() { X = x, Y = y, Flags = flags } } };
+
+    public void Mouse(MouseButton button, bool down)
     {
-        var (down, up) = button switch { MouseButton.Right => (8u, 16u), MouseButton.Middle => (32u, 64u), _ => (2u, 4u) };
-        Send(new Input { U = new() { Mouse = new() { Flags = down } } }, new Input { U = new() { Mouse = new() { Flags = up } } });
+        uint flag = button switch { MouseButton.Right => 8, MouseButton.Middle => 32, _ => 2 };
+        Send(MouseEvent(down ? flag : flag * 2));
     }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetCursorPos(int x, int y);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out ScreenPoint point);
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetrics(int what);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ScreenPoint { public int X, Y; }
+
+    public void MoveMouse(int x, int y)
+    {
+        // Programs that watch mouse input only see SendInput. Its scale is coarse, so SetCursorPos then hits the exact pixel.
+        const uint move = 1, allScreens = 0x4000, absolute = 0x8000;
+        int left = GetSystemMetrics(76), top = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79);
+        int Scaled(int at, int start, int size) => (int)Math.Clamp((at - start) * 65535L / Math.Max(1, size - 1), 0, 65535);
+        Send(MouseEvent(move | allScreens | absolute, Scaled(x, left, width), Scaled(y, top, height)));
+        SetCursorPos(x, y);
+    }
+
+    public static (int X, int Y)? MousePosition() =>
+        OperatingSystem.IsWindows() && GetCursorPos(out var p) ? (p.X, p.Y) : null;
 
     public void Media(MediaAction action)
     {

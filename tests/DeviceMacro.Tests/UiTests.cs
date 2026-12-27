@@ -143,6 +143,19 @@ public class UiTests
         AddStep(w, "Mouse click");
         Shot(w, "6-steps");
 
+        w.Macros.Pick(4);
+        AddStep(w, "Mouse click");
+        AddStep(w, "Move mouse");
+        AddStep(w, "Key");
+        var g5 = model.Profile.GKeys[4].Steps;
+        foreach (var how in w.GetVisualDescendants().OfType<ComboBox>().Where(c => c.ItemsSource is string[] { Length: 3 } o && o[1] == "Hold down").ToList())
+            how.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((StepKind.MouseDown, 500), (g5[0].Kind, g5[0].Ms));
+        Assert.Equal((StepKind.KeyDown, 500), (g5[2].Kind, g5[2].Ms));
+        Shot(w, "7-hold");
+        Click(w, "Stop all macros");
+
         w.Macros.Pick(3);
         Dispatcher.UIThread.RunJobs();
         Click(w, "Record keys");

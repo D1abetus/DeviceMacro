@@ -28,8 +28,8 @@ public sealed class HidKeyboardFinder : IKeyboardFinder
                 Log.Write($"Found {d.ProductID:X4}, page {UsagePage(d):X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}");
         }
         var vendor = mine.Select(d => (Device: d, Page: UsagePage(d))).Where(x => x.Page >= 0xFF00).ToArray();
-        var control = vendor.FirstOrDefault(x => x.Page == Protocol.ControlUsagePage).Device;
-        if (control == null || control.GetMaxOutputReportLength() < Protocol.PacketSize)
+        var control = vendor.FirstOrDefault(x => IsControl(x.Page, x.Device.GetMaxOutputReportLength())).Device;
+        if (control == null)
         {
             reason = "The keyboard is there, but its control channel is missing. Unplug it and plug it back in. If that does not help, it may be in BIOS mode.";
             return null;
@@ -45,6 +45,12 @@ public sealed class HidKeyboardFinder : IKeyboardFinder
         reason = "";
         return new HidKeyboardLink(streams, control.GetMaxOutputReportLength());
     }
+
+    /// <summary>
+    /// The keyboard has two channels on this page, and Windows lists them in any order. Only one takes commands.
+    /// </summary>
+    public static bool IsControl(int usagePage, int outputLength) =>
+        usagePage == Protocol.ControlUsagePage && outputLength >= Protocol.PacketSize;
 
     static int UsagePage(HidDevice d)
     {

@@ -136,6 +136,9 @@ public sealed class AppModel : IDisposable
         _player.Press(slot, copy);
     }
 
+    /// <summary>Stops every running macro and lets go of its keys.</summary>
+    public void StopMacros() => Task.Run(_player.StopAll);
+
     void Save()
     {
         _saveTimer.Stop();

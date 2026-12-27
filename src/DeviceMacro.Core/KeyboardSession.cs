@@ -32,7 +32,7 @@ public sealed class KeyboardSession : IDisposable
     volatile Profile _profile;
     volatile string? _firmware;
     int _reports;
-    volatile bool _quit, _lost, _keyModeChanged, _winLocked;
+    volatile bool _quit, _lost, _again, _keyModeChanged, _winLocked;
 
     public event Action<SessionStatus>? StatusChanged;
     public event Action? ProfileKeyPressed;
@@ -52,6 +52,13 @@ public sealed class KeyboardSession : IDisposable
     }
 
     public void Start() => _thread.Start();
+
+    /// <summary>Closes the keyboard and sets it up again from the start.</summary>
+    public void Reconnect()
+    {
+        _again = true;
+        _wake.Set();
+    }
 
     /// <summary>Hands over a profile that nobody changes afterwards; pass a copy.</summary>
     public void SetProfile(Profile p)
@@ -79,6 +86,7 @@ public sealed class KeyboardSession : IDisposable
             if (link == null)
             {
                 SetStatus(false, reason);
+                _again = false;
                 _wake.WaitOne(2000);
                 continue;
             }
@@ -90,13 +98,14 @@ public sealed class KeyboardSession : IDisposable
                 _player.StopAll();
                 lock (_held) _held.Clear();
             }
-            if (!_quit) _wake.WaitOne(1000);
+            if (!_quit && !_again) _wake.WaitOne(1000);
         }
     }
 
     void Drive(IKeyboardLink link)
     {
         _lost = false;
+        _again = false;
         _firmware = null;
         _reports = 0;
         link.Report += r => OnReport(link, r);
@@ -112,8 +121,17 @@ public sealed class KeyboardSession : IDisposable
         var leds = new Rgb[Protocol.LedCount];
         var last = new Rgb[Protocol.LedCount];
         bool first = true;
+        var seen = DateTime.UtcNow;
         while (!_quit && !_lost)
         {
+            // This loop runs at least once a second. A long gap means the PC slept, and the keyboard forgot its setup.
+            if (DateTime.UtcNow - seen > TimeSpan.FromSeconds(10)) _again = true;
+            if (_again)
+            {
+                SetStatus(false, "Reconnecting");
+                return;
+            }
+            seen = DateTime.UtcNow;
             if (_keyModeChanged)
             {
                 _keyModeChanged = false;

@@ -82,6 +82,9 @@ public sealed class MacroPanel : UserControl
         StepKind.Text => $"type \"{s.Text}\"",
         StepKind.Wait => $"wait {s.Ms} ms",
         StepKind.Click => "mouse click",
+        StepKind.MouseDown => "hold mouse button",
+        StepKind.MouseUp => "let go of mouse button",
+        StepKind.MouseMove => $"move mouse to {s.X}, {s.Y}",
         StepKind.Launch => $"open {s.Target}",
         StepKind.Focus => $"bring {(string.IsNullOrEmpty(s.Target) ? s.Title : s.Target)} to the front",
         _ => MediaActions.First(a => a.Value == (s.Media ?? MediaAction.PlayPause)).Name.ToLowerInvariant()
@@ -200,6 +203,7 @@ public sealed class MacroPanel : UserControl
             Item("Type text", () => new() { Kind = StepKind.Text, Text = "" }),
             Item("Wait", () => new() { Kind = StepKind.Wait, Ms = 100 }),
             Item("Mouse click", () => new() { Kind = StepKind.Click, Button = MouseButton.Left }),
+            Item("Move mouse", () => new() { Kind = StepKind.MouseMove, X = 0, Y = 0 }),
             new Separator(),
             Item("Bring a window to the front", () => new() { Kind = StepKind.Focus, Target = "", Title = "" }),
             Item("Open a program, file or website", () => new() { Kind = StepKind.Launch, Target = "", Arguments = "" }),
@@ -223,13 +227,19 @@ public sealed class MacroPanel : UserControl
         {
             StepKind.KeyDown or StepKind.KeyUp or StepKind.KeyPress => Ui.Row(
                 Label("Key"),
-                Ui.Choice<StepKind>([("Press", StepKind.KeyPress), ("Hold down", StepKind.KeyDown), ("Let go", StepKind.KeyUp)], s.Kind, v => Changed(() => s.Kind = v)),
-                Ui.Choice(InputKeys.All.Select(k => (KeyLabels.InMacro(k.Id), k.Id)), s.Key ?? "", v => Changed(() => s.Key = v))),
+                HowChoice(s, StepKind.KeyPress, StepKind.KeyDown, StepKind.KeyUp),
+                Ui.Choice(InputKeys.All.Select(k => (KeyLabels.InMacro(k.Id), k.Id)), s.Key ?? "", v => Changed(() => s.Key = v)),
+                Duration(s, StepKind.KeyDown)),
             StepKind.Shortcut => ShortcutRow(s, Label("Shortcut")),
             StepKind.Text => Ui.Row(Label("Type text"), Multiline(Box(s.Text, "Text to type. Saved as plain text, so no passwords.", 520, v => s.Text = v))),
             StepKind.Wait => Ui.Row(Label("Wait"), Ui.Number(s.Ms ?? 0, 0, 600000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms")),
-            StepKind.Click => Ui.Row(Label("Mouse click"), Ui.Choice<MouseButton>(
-                [("Left", MouseButton.Left), ("Right", MouseButton.Right), ("Middle", MouseButton.Middle)], s.Button ?? MouseButton.Left, v => Changed(() => s.Button = v))),
+            StepKind.Click or StepKind.MouseDown or StepKind.MouseUp => Ui.Row(
+                Label("Mouse click"),
+                HowChoice(s, StepKind.Click, StepKind.MouseDown, StepKind.MouseUp),
+                Ui.Choice<MouseButton>([("Left", MouseButton.Left), ("Right", MouseButton.Right), ("Middle", MouseButton.Middle)],
+                    s.Button ?? MouseButton.Left, v => Changed(() => s.Button = v)),
+                Duration(s, StepKind.MouseDown)),
+            StepKind.MouseMove => MoveRow(s, Label("Move mouse")),
             StepKind.Launch => LaunchRow(s, Label("Open"), Box),
             StepKind.Focus => FocusRow(s, Label("Bring to front"), Box),
             _ => Ui.Row(Label("Media"), Ui.Choice(MediaActions, s.Media ?? MediaAction.PlayPause, v => Changed(() => s.Media = v)))
@@ -250,6 +260,40 @@ public sealed class MacroPanel : UserControl
         row.AddHandler(PointerPressedEvent, (_, _) => SelectRow(i), RoutingStrategies.Tunnel, true);
         row.AddHandler(GotFocusEvent, (_, _) => SelectRow(i), RoutingStrategies.Bubble, true);
         return row;
+    }
+
+    Control HowChoice(MacroStep s, StepKind press, StepKind hold, StepKind letGo) =>
+        Ui.Choice<StepKind>([("Press", press), ("Hold down", hold), ("Let go", letGo)], s.Kind,
+            v => Rebuild(() => { s.Kind = v; s.Ms = v == hold ? s.Ms ?? 500 : null; }));
+
+    /// <summary>Shown only for a hold. Zero keeps it down until a "Let go" step or the end of the macro.</summary>
+    Control Duration(MacroStep s, StepKind hold)
+    {
+        var row = Ui.Row(Ui.Hint("for"), Ui.Number(s.Ms ?? 0, 0, 600000, 50, v => Changed(() => s.Ms = v)), Ui.Hint("ms (0 = until Let go)"));
+        row.IsVisible = s.Kind == hold;
+        return row;
+    }
+
+    Control MoveRow(MacroStep s, Control label)
+    {
+        const string idle = "Read position in 3 s";
+        var x = Ui.Number(s.X ?? 0, -100000, 100000, 1, v => Changed(() => s.X = v));
+        var y = Ui.Number(s.Y ?? 0, -100000, 100000, 1, v => Changed(() => s.Y = v));
+        var read = new Button { Content = idle };
+        ToolTip.SetTip(read, "Move the mouse to the right spot and leave it there until the countdown ends");
+        read.Click += async (_, _) =>
+        {
+            read.IsEnabled = false;
+            for (int i = 3; i > 0; i--)
+            {
+                read.Content = $"Reading in {i}";
+                await Task.Delay(1000);
+            }
+            if (WindowsInput.MousePosition() is { } at) (x.Value, y.Value) = (at.X, at.Y);
+            read.Content = idle;
+            read.IsEnabled = true;
+        };
+        return Ui.Row(label, Ui.Hint("X"), x, Ui.Hint("Y"), y, read);
     }
 
     Control ShortcutRow(MacroStep s, Control label)

@@ -8,7 +8,8 @@ sealed class FakeInput : IInputSender
     public readonly ConcurrentQueue<string> Log = new();
     public void Key(InputKey key, bool down) => Log.Enqueue((down ? "+" : "-") + key.Id);
     public void Text(string text) => Log.Enqueue("text:" + text);
-    public void Click(MouseButton button) => Log.Enqueue("click:" + button);
+    public void Mouse(MouseButton button, bool down) => Log.Enqueue((down ? "+" : "-") + button);
+    public void MoveMouse(int x, int y) => Log.Enqueue($"move:{x},{y}");
     public void Media(MediaAction action) => Log.Enqueue("media:" + action);
     public void Focus(string program, string title) => Log.Enqueue("focus:" + program);
     public void Launch(string target, string arguments) => throw new InvalidOperationException("not found: " + target);

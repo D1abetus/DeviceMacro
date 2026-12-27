@@ -15,7 +15,7 @@ The keyboard then goes back to the lights stored in its own memory.
 ## What it does
 
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle or Off.
-- **Macros:** each G-key plays a list of steps: keys, shortcuts, text, waits, clicks, opening a program, file or website,
+- **Macros:** each G-key plays a list of steps: keys, shortcuts, text, waits, mouse clicks and moves, opening a program, file or website,
   bringing a window to the front, and media control. Record keys or add steps, then remove or reorder them.
   A macro can run once, repeat while held, or start and stop.
 - **Profiles:** each has its own macros and lights. The keyboard's profile key switches to the next one.
@@ -31,6 +31,10 @@ Normal typing never passes through the app; only the G-keys and the profile, bri
 - Some online games ban macros. Check the rules of the game.
 - Settings and the log are in `%APPDATA%\DeviceMacro`. Macro text is stored there as plain text.
 - The K95 Platinum **XT** uses a different protocol and is not supported yet.
+
+## If the lights or G-keys stop
+
+Press **Reconnect** at the top. **Stop all macros** ends every running macro and lets go of its keys.
 
 ## Updates
 

@@ -195,6 +195,51 @@ public class CoreTests
     }
 
     [Fact]
+    public async Task Holds_last_their_time_or_until_let_go_and_stop_releases_everything()
+    {
+        var input = new FakeInput();
+        using var p = new MacroPlayer(input);
+        p.Press(0, new()
+        {
+            Steps =
+            [
+                new() { Kind = StepKind.MouseMove, X = 10, Y = -5 },
+                new() { Kind = StepKind.Click, Button = MouseButton.Right },
+                new() { Kind = StepKind.MouseDown, Ms = 40 },
+                new() { Kind = StepKind.KeyDown, Key = "KeyW", Ms = 40 },
+                new() { Kind = StepKind.MouseDown }, new() { Kind = StepKind.KeyDown, Key = "KeyD" },
+                new() { Kind = StepKind.MouseUp }, new() { Kind = StepKind.MouseDown, Button = MouseButton.Middle },
+                new() { Kind = StepKind.Wait, Ms = 60000 }
+            ]
+        });
+        await Wait.Until(() => input.Log.Count == 11, "steps up to the long wait");
+        p.StopAll();
+        Assert.Equal(["move:10,-5", "+Right", "-Right", "+Left", "-Left", "+KeyW", "-KeyW", "+Left", "+KeyD", "-Left", "+Middle", "-Middle", "-KeyD"], input.Log);
+    }
+
+    [Fact]
+    public async Task Reconnect_sets_the_keyboard_up_again()
+    {
+        var kb = new FakeKeyboard();
+        using var player = new MacroPlayer(new FakeInput());
+        using var session = new KeyboardSession(kb, player, new Profile());
+        session.Start();
+        await Wait.Until(() => session.Status.Connected, "connect");
+        session.Reconnect();
+        await Wait.Until(() => kb.Opens == 2 && session.Status.Connected, "second setup");
+        await Task.Delay(100);
+        Assert.Equal(2, kb.Opens);
+    }
+
+    [Fact]
+    public void The_command_channel_is_found_whatever_order_Windows_lists_it_in()
+    {
+        // As listed by a real K95 Platinum: usage page and output length.
+        (int, int)[] channels = [(0x000C, 0), (0x0001, 2), (0xFFC2, 0), (0x0001, 0), (0xFFC0, 0), (0xFFC2, 65)];
+        Assert.Equal((0xFFC2, 65), channels.Single(c => App.HidKeyboardFinder.IsControl(c.Item1, c.Item2)));
+    }
+
+    [Fact]
     public async Task Session_sets_up_plays_macros_recovers_and_hands_back()
     {
         var kb = new FakeKeyboard();

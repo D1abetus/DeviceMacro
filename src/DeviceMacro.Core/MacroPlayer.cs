@@ -4,14 +4,15 @@ public interface IInputSender
 {
     void Key(InputKey key, bool down);
     void Text(string text);
-    void Click(MouseButton button);
+    void Mouse(MouseButton button, bool down);
+    void MoveMouse(int x, int y);
     void Media(MediaAction action);
     void Launch(string target, string arguments);
     /// <summary>Brings a window of the program to the front, or throws if there is none.</summary>
     void Focus(string program, string title);
 }
 
-/// <summary>Plays macros, one at a time per G-key, and always releases any key it pressed.</summary>
+/// <summary>Plays macros, one at a time per G-key, and always releases any key or button it pressed.</summary>
 public sealed class MacroPlayer(IInputSender sender) : IDisposable
 {
     sealed class Run
@@ -65,57 +66,88 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     async Task Play(int slot, Macro m, Run run)
     {
-        var down = new List<InputKey>();
+        var down = new Held(sender);
         var stop = run.Stop.Token;
         try
         {
             do
             {
                 await PlayOnce(m, down, stop);
-                ReleaseKeys(down);
+                down.ReleaseAll();
                 if (run.Mode != RepeatMode.Once) await Task.Delay(Math.Max(10, m.RepeatDelayMs), stop);
             } while (run.Mode != RepeatMode.Once && !stop.IsCancellationRequested);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { Failed?.Invoke(slot, e.Message); }
-        finally { ReleaseKeys(down); }
+        finally { down.ReleaseAll(); }
     }
 
-    void ReleaseKeys(List<InputKey> down)
+    /// <summary>The keys (InputKey) and mouse buttons (MouseButton) that a macro has down now.</summary>
+    sealed class Held(IInputSender sender)
     {
-        for (int i = down.Count - 1; i >= 0; i--) sender.Key(down[i], false);
-        down.Clear();
+        readonly List<object> _down = [];
+
+        void Send(object what, bool down)
+        {
+            if (what is InputKey k) sender.Key(k, down);
+            else sender.Mouse((MouseButton)what, down);
+        }
+
+        public void Down(object what)
+        {
+            Send(what, true);
+            if (!_down.Contains(what)) _down.Add(what);
+        }
+
+        public void Up(object what)
+        {
+            Send(what, false);
+            _down.Remove(what);
+        }
+
+        public async Task Hold(object what, int ms, CancellationToken stop)
+        {
+            Down(what);
+            await Task.Delay(ms, stop);
+            Up(what);
+        }
+
+        public void ReleaseAll()
+        {
+            for (int i = _down.Count - 1; i >= 0; i--) Send(_down[i], false);
+            _down.Clear();
+        }
     }
 
-    async Task PlayOnce(Macro m, List<InputKey> down, CancellationToken stop)
+    async Task PlayOnce(Macro m, Held held, CancellationToken stop)
     {
-        void Down(InputKey k) { sender.Key(k, true); if (!down.Contains(k)) down.Add(k); }
-        void Up(InputKey k) { sender.Key(k, false); down.Remove(k); }
-
         // Games poll the keyboard, so a key must stay down for a moment to be seen.
         const int tap = 30;
         foreach (var s in m.Steps)
         {
             stop.ThrowIfCancellationRequested();
             var key = InputKeys.Find(s.Key);
+            var button = s.Button ?? MouseButton.Left;
+            int ms = Math.Clamp(s.Ms ?? 0, 0, 600_000);
             switch (s.Kind)
             {
-                case StepKind.KeyDown when key != null: Down(key); break;
-                case StepKind.KeyUp when key != null: Up(key); break;
-                case StepKind.KeyPress when key != null:
-                    Down(key);
-                    await Task.Delay(tap, stop);
-                    Up(key);
-                    break;
+                case StepKind.KeyPress when key != null: await held.Hold(key, tap, stop); break;
+                case StepKind.KeyDown when key != null && ms > 0: await held.Hold(key, ms, stop); break;
+                case StepKind.KeyDown when key != null: held.Down(key); break;
+                case StepKind.KeyUp when key != null: held.Up(key); break;
+                case StepKind.Click: await held.Hold(button, tap, stop); break;
+                case StepKind.MouseDown when ms > 0: await held.Hold(button, ms, stop); break;
+                case StepKind.MouseDown: held.Down(button); break;
+                case StepKind.MouseUp: held.Up(button); break;
+                case StepKind.MouseMove: sender.MoveMouse(s.X ?? 0, s.Y ?? 0); break;
                 case StepKind.Shortcut:
                     var keys = (s.Shortcut ?? []).Select(InputKeys.Find).OfType<InputKey>().ToList();
-                    foreach (var k in keys) Down(k);
+                    foreach (var k in keys) held.Down(k);
                     await Task.Delay(tap, stop);
-                    foreach (var k in Enumerable.Reverse(keys)) Up(k);
+                    foreach (var k in Enumerable.Reverse(keys)) held.Up(k);
                     break;
                 case StepKind.Text: sender.Text(s.Text ?? ""); break;
-                case StepKind.Click: sender.Click(s.Button ?? MouseButton.Left); break;
-                case StepKind.Wait: await Task.Delay(Math.Clamp(s.Ms ?? 0, 0, 600_000), stop); break;
+                case StepKind.Wait: await Task.Delay(ms, stop); break;
                 case StepKind.Launch: sender.Launch(s.Target ?? "", s.Arguments ?? ""); break;
                 case StepKind.Focus: sender.Focus(s.Target ?? "", s.Title ?? ""); break;
                 case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;

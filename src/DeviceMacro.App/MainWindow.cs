@@ -20,7 +20,7 @@ public sealed class MainWindow : Window
     readonly ComboBox _profiles = new() { MinWidth = 180 };
     readonly Button _delete;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
-    readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 440, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _notice = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     readonly Border _noticeBar;
     bool _loading;
@@ -95,7 +95,12 @@ public sealed class MainWindow : Window
         var about = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), update);
         about.Spacing = 16;
         DockPanel.SetDock(about, Dock.Right);
-        var status = new DockPanel { LastChildFill = false, Children = { about, Ui.Row(_dot, _status) } };
+        var status = new DockPanel { LastChildFill = false, Children =
+        {
+            about,
+            Ui.Row(_dot, _status, Ui.Button("Reconnect", _model.Session.Reconnect, "Sets the keyboard up again"),
+                Ui.Button("Stop all macros", _model.StopMacros, "Stops running macros and lets go of their keys"))
+        } };
         var root = new Grid { RowDefinitions = new("Auto,Auto,Auto,Auto,*"), RowSpacing = 10, Margin = new Thickness(16) };
         Control[] rows = [header, status, _noticeBar, _view, _tabs];
         for (int i = 0; i < rows.Length; i++)
@@ -167,6 +172,7 @@ public sealed class MainWindow : Window
     void ShowStatus(SessionStatus s)
     {
         _dot.Fill = new SolidColorBrush(Color.Parse(s.Connected ? "#3CCB7F" : "#E0A030"));
+        ToolTip.SetTip(_status, s.Text);
         _status.Text = s.Connected ? $"Connected: {s.Text}" : s.Text;
     }
 

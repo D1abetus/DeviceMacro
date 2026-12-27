@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace DeviceMacro.Core;
 
 public enum RepeatMode { Once, WhileHeld, Toggle }
-public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Launch, Focus, Media }
+public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media }
 public enum MouseButton { Left, Right, Middle }
 public enum MediaAction { PlayPause, Next, Previous, Stop, Mute, VolumeUp, VolumeDown }
 public enum LightEffect { Static, Breathing, Wave, Cycle, Off }
@@ -18,7 +18,11 @@ public sealed class MacroStep
     /// <summary>Key ids pressed together, modifiers first.</summary>
     public List<string>? Shortcut { get; set; }
     public string? Text { get; set; }
+    /// <summary>How long to wait, or how long to hold a key or button. A hold without a time lasts until it is let go.</summary>
     public int? Ms { get; set; }
+    /// <summary>Screen position in pixels, for moving the mouse.</summary>
+    public int? X { get; set; }
+    public int? Y { get; set; }
     public MouseButton? Button { get; set; }
     /// <summary>What to open, or the program whose window to bring to the front.</summary>
     public string? Target { get; set; }
