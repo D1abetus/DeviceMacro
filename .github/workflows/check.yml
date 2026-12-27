@@ -1,0 +1,39 @@
+name: Check a real update
+on: { push: { branches: [check-real-update] } }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet publish src/DeviceMacro.App -c Release -r win-x64 -p:Version=0.0.1 -o publish
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          $digest = $null
+          for ($i = 0; $i -lt 30 -and -not $digest; $i++) {
+            $digest = gh api repos/$env:GITHUB_REPOSITORY/releases/latest --jq '.assets[] | select(.name=="DeviceMacro.exe") | .digest' 2>$null
+            if ($LASTEXITCODE -ne 0) { $digest = $null }
+            if (-not $digest) { Start-Sleep 15 }
+          }
+          Write-Host "Released: $digest"
+          $env:DEVICEMACRO_HOME = "$PWD/home"
+          $exe = "$PWD/publish/DeviceMacro.exe"
+          $p = Start-Process $exe -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 18 -and -not $ok; $i++) {
+            Start-Sleep 5
+            $now = 'sha256:' + (Get-FileHash $exe -ErrorAction Ignore).Hash.ToLower()
+            $ok = $now -eq $digest
+          }
+          Get-Content home/log.txt
+          if ($p.HasExited) { throw 'It closed by itself' }
+          $p.Kill()
+          if (-not $ok) { throw "Not updated: $now" }
+          $q = Start-Process $exe -PassThru; Start-Sleep 35
+          if ($q.HasExited) { throw 'Updated version did not stay open' }
+          if (Test-Path "$exe.old") { throw 'Old version was not removed' }
+          $q.Kill(); Write-Host 'REAL UPDATE WORKS'; exit 0
