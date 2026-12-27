@@ -115,7 +115,6 @@ public sealed class Config
     /// <summary>Null until the person chooses.</summary>
     public bool? IsoLayout { get; set; }
     [JsonIgnore] public bool IsNordic => IsoLayout ?? true;
-    public bool AutoUpdate { get; set; } = true;
 
     [JsonIgnore] public Profile Current => Profiles[Active];
 

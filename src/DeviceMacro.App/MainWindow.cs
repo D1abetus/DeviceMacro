@@ -20,10 +20,12 @@ public sealed class MainWindow : Window
     readonly ComboBox _profiles = new() { MinWidth = 180 };
     readonly Button _delete;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
-    readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 440, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 330, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _notice = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     readonly Border _noticeBar;
     bool _loading;
+
+    Update? _update;
 
     public event Action? RestartRequested;
 
@@ -82,17 +84,24 @@ public sealed class MainWindow : Window
             Background = new SolidColorBrush(Color.Parse("#4A3A12")), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 6), IsVisible = false,
             Child = new DockPanel()
         };
-        var restart = Ui.Button("Restart now", () => RestartRequested?.Invoke());
-        restart.IsVisible = false;
-        restart.Margin = new Thickness(0, 0, 8, 0);
-        DockPanel.SetDock(restart, Dock.Right);
+        var install = Ui.Button("Update now", () => _ = UpdateNow());
+        install.IsVisible = false;
+        install.Margin = new Thickness(0, 0, 8, 0);
+        DockPanel.SetDock(install, Dock.Right);
         var close = Ui.Button("Dismiss", () => _noticeBar.IsVisible = false);
         DockPanel.SetDock(close, Dock.Right);
-        ((DockPanel)_noticeBar.Child).Children.AddRange([close, restart, _notice]);
+        ((DockPanel)_noticeBar.Child).Children.AddRange([close, install, _notice]);
 
-        var update = new CheckBox { Content = "Update automatically", IsChecked = _model.Config.AutoUpdate };
-        update.IsCheckedChanged += (_, _) => { _model.Config.AutoUpdate = update.IsChecked == true; _model.Touch(); };
-        var about = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), update);
+        var check = Ui.Button("Check for updates", () => _ = _model.CheckForUpdate());
+        var checkText = Ui.Hint("");
+        void ShowUpdateState()
+        {
+            check.IsEnabled = _model.Updater != null && !_model.UpdateBusy;
+            checkText.Text = _model.UpdateText;
+        }
+        ShowUpdateState();
+        _model.UpdateStateChanged += ShowUpdateState;
+        var about = Ui.Row(checkText, Ui.Hint($"Version {Updater.CurrentVersion}"), check);
         about.Spacing = 16;
         DockPanel.SetDock(about, Dock.Right);
         var status = new DockPanel { LastChildFill = false, Children =
@@ -118,11 +127,12 @@ public sealed class MainWindow : Window
         _macros.SlotChanged += MarkSlot;
         _model.Changed += _view.InvalidateVisual;
         _model.Reloaded += Reload;
-        _model.NoticeChanged += text => { restart.IsVisible = false; ShowNotice(text); };
-        _model.UpdateReady += version =>
+        _model.NoticeChanged += text => { install.IsVisible = false; ShowNotice(text); };
+        _model.UpdateFound += update =>
         {
-            restart.IsVisible = true;
-            ShowNotice($"Version {version} is installed. It starts the next time you open DeviceMacro.");
+            _update = update;
+            install.IsVisible = true;
+            ShowNotice($"Version {update.Version} is available. Updating restarts DeviceMacro.");
         };
         _model.Session.StatusChanged += s => Dispatcher.UIThread.Post(() => ShowStatus(s));
         _model.Session.GKeyPressed += slot => Dispatcher.UIThread.Post(() =>
@@ -180,6 +190,13 @@ public sealed class MainWindow : Window
     {
         _notice.Text = text;
         _noticeBar.IsVisible = true;
+    }
+
+    async Task UpdateNow()
+    {
+        if (_update == null || !await _model.Install(_update)) return;
+        try { RestartRequested?.Invoke(); }
+        catch (System.ComponentModel.Win32Exception e) { _model.Say($"The update is in place, but could not start: {e.Message}. Quit and open DeviceMacro again."); }
     }
 
     void Reload()

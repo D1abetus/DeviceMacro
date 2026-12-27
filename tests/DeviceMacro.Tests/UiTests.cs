@@ -65,6 +65,28 @@ public class UiTests
     }
 
     [AvaloniaFact]
+    public async Task Update_is_offered_and_waits_for_the_person()
+    {
+        string exe = Path.Combine(Directory.CreateTempSubdirectory().FullName, "DeviceMacro.exe");
+        File.WriteAllText(exe, "old");
+        var (updater, web) = UpdaterTests.Make(UpdaterTests.Release("v9.0.0"), exe);
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), updater);
+        var w = new MainWindow(model);
+        w.Show();
+        int restarts = 0;
+        w.RestartRequested += () => restarts++;
+        Click(w, "Check for updates");
+        await Wait.Until(() => !model.UpdateBusy, "check");
+        Shot(w, "8-update");
+        Assert.Equal(0, web.Downloads);
+        Click(w, "Update now");
+        await Wait.Until(() => restarts == 1, "install");
+        Assert.Equal(1, web.Downloads);
+        Assert.NotEqual("old", File.ReadAllText(exe));
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Person_can_color_keys_and_record_macros()
     {
         var kb = new FakeKeyboard();

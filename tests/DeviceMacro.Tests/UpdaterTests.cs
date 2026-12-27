@@ -6,7 +6,7 @@ namespace DeviceMacro.Tests;
 
 public class UpdaterTests
 {
-    sealed class FakeGitHub(string? json, byte[] file) : HttpMessageHandler
+    internal sealed class FakeGitHub(string? json, byte[] file) : HttpMessageHandler
     {
         public int Downloads;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c)
@@ -23,34 +23,38 @@ public class UpdaterTests
 
     public UpdaterTests() => File.WriteAllText(_exe, "old");
 
-    static string Release(string tag, string? digest = null, string url = "https://github.com/D1abetus/DeviceMacro/releases/download/v/DeviceMacro.exe") =>
+    internal static string Release(string tag, string? digest = null, string url = "https://github.com/D1abetus/DeviceMacro/releases/download/v/DeviceMacro.exe") =>
         $$"""{"tag_name":"{{tag}}","assets":[{"name":"DeviceMacro.exe","browser_download_url":"{{url}}","digest":"sha256:{{digest ?? Convert.ToHexStringLower(SHA256.HashData(NewFile))}}"}]}""";
 
-    (Updater, FakeGitHub) Make(string? json)
+    (Updater, FakeGitHub) Make(string? json) => Make(json, _exe);
+
+    internal static (Updater, FakeGitHub) Make(string? json, string exe)
     {
         var web = new FakeGitHub(json, NewFile);
-        return (new Updater(new HttpClient(web), _exe, new Version(0, 2, 0)), web);
+        return (new Updater(new HttpClient(web), exe, new Version(0, 2, 0)), web);
     }
 
     [Fact]
-    public async Task Newer_version_takes_the_place_of_the_old_one_once()
+    public async Task Newer_version_is_offered_first_and_installed_only_when_asked()
     {
         var (u, web) = Make(Release("v0.10.0"));
-        Assert.Equal(new Version(0, 10, 0), await u.UpdateAsync());
+        var update = await u.CheckAsync();
+        Assert.Equal(new Version(0, 10, 0), update!.Version);
+        Assert.Equal(0, web.Downloads);
+        Assert.Equal("old", File.ReadAllText(_exe));
+
+        await u.InstallAsync(update);
         Assert.Equal(NewFile, File.ReadAllBytes(_exe));
-        u.CleanUp(); // still the old version running, so its file stays as a way back
         Assert.Equal("old", File.ReadAllText(_exe + ".old"));
-        Assert.Null(await u.UpdateAsync());
-        Assert.Equal(1, web.Downloads);
-        new Updater(new HttpClient(web), _exe, new Version(0, 10, 0)).CleanUp();
-        Assert.False(File.Exists(_exe + ".old"));
+        u.CleanUp();
+        Assert.Equal([_exe], Directory.GetFiles(Path.GetDirectoryName(_exe)!));
     }
 
     [Theory, InlineData("v0.2.0"), InlineData("v0.1.9"), InlineData("nightly"), InlineData(null)]
     public async Task Nothing_happens_without_a_newer_version(string? tag)
     {
         var (u, web) = Make(tag == null ? null : Release(tag));
-        Assert.Null(await u.UpdateAsync());
+        Assert.Null(await u.CheckAsync());
         Assert.Equal(0, web.Downloads);
         Assert.Equal("old", File.ReadAllText(_exe));
     }
@@ -59,7 +63,7 @@ public class UpdaterTests
     public async Task Damaged_or_foreign_downloads_are_refused(string? digest, string? url)
     {
         var (u, _) = Make(url == null ? Release("v9.0.0", digest) : Release("v9.0.0", digest, url));
-        await Assert.ThrowsAsync<InvalidDataException>(() => u.UpdateAsync());
+        await Assert.ThrowsAsync<InvalidDataException>(async () => await u.InstallAsync((await u.CheckAsync())!));
         Assert.Equal("old", File.ReadAllText(_exe));
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(_exe)!));
     }

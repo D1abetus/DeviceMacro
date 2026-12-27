@@ -38,9 +38,8 @@ Press **Reconnect** at the top. **Stop all macros** ends every running macro and
 
 ## Updates
 
-The app checks this repository's releases when it starts and every 6 hours. It downloads a newer version, checks its
-SHA-256 checksum and puts it in place. The new version runs from the next start, or at once with **Restart now**.
-Turn this off with **Update automatically**.
+The app checks this repository's releases each time you open it, and when you press **Check for updates**.
+It downloads nothing until you press **Update now**. It then checks the file's SHA-256 checksum, puts it in place and restarts.
 
 To publish a version, raise `<Version>` in `src/DeviceMacro.App/DeviceMacro.App.csproj` on `main`.
 GitHub then tests, builds and releases it.

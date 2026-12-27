@@ -4,17 +4,17 @@ using System.Text.Json;
 
 namespace DeviceMacro.App;
 
+public sealed record Update(Version Version, string Url, string Sha256);
+
 /// <summary>
-/// Gets new versions from the project's GitHub releases. A new version takes the old one's place on disk
-/// while the app runs, so it is used from the next start on. Nothing restarts by itself.
+/// Finds new versions among the project's GitHub releases, and installs one when asked to. The new version takes
+/// the old one's place on disk while the app runs.
 /// </summary>
 public sealed class Updater(HttpClient http, string exePath, Version current)
 {
     public const string LatestUrl = "https://api.github.com/repos/D1abetus/DeviceMacro/releases/latest";
     const string DownloadPrefix = "https://github.com/D1abetus/DeviceMacro/releases/download/";
     const string FileName = "DeviceMacro.exe";
-
-    Version _onDisk = current;
 
     string OldPath => exePath + ".old";
     string NewPath => exePath + ".new";
@@ -28,8 +28,8 @@ public sealed class Updater(HttpClient http, string exePath, Version current)
         }
     }
 
-    /// <summary>Puts a newer version in place if there is one, and returns its number.</summary>
-    public async Task<Version?> UpdateAsync(CancellationToken stop = default)
+    /// <summary>Returns the newest version if it is newer than this one. Downloads nothing.</summary>
+    public async Task<Update?> CheckAsync(CancellationToken stop = default)
     {
         using var reply = await http.GetAsync(LatestUrl, stop);
         // The repository has no release yet.
@@ -37,7 +37,7 @@ public sealed class Updater(HttpClient http, string exePath, Version current)
         reply.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await reply.Content.ReadAsStringAsync(stop));
         var release = json.RootElement;
-        if (!Version.TryParse(release.GetProperty("tag_name").GetString()?.TrimStart('v'), out var latest) || latest <= _onDisk) return null;
+        if (!Version.TryParse(release.GetProperty("tag_name").GetString()?.TrimStart('v'), out var latest) || latest <= current) return null;
 
         var asset = release.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == FileName);
         if (asset.ValueKind != JsonValueKind.Object) throw new InvalidDataException($"Release {latest} has no {FileName}");
@@ -45,22 +45,25 @@ public sealed class Updater(HttpClient http, string exePath, Version current)
         string digest = asset.TryGetProperty("digest", out var d) ? d.GetString() ?? "" : "";
         if (!url.StartsWith(DownloadPrefix, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Unexpected download address");
         if (!digest.StartsWith("sha256:")) throw new InvalidDataException("The release has no checksum");
+        return new Update(latest, url, digest["sha256:".Length..].ToLowerInvariant());
+    }
 
+    /// <summary>Downloads the version, checks it and puts it in place. It runs from the next start.</summary>
+    public async Task InstallAsync(Update update, CancellationToken stop = default)
+    {
         try
         {
             await using (var file = File.Create(NewPath))
-            await using (var download = await http.GetStreamAsync(url, stop))
+            await using (var download = await http.GetStreamAsync(update.Url, stop))
                 await download.CopyToAsync(file, stop);
             await using (var file = File.OpenRead(NewPath))
             {
                 string actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, stop));
-                if (actual != digest["sha256:".Length..].ToLowerInvariant()) throw new InvalidDataException("The download was damaged");
+                if (actual != update.Sha256) throw new InvalidDataException("The download was damaged");
             }
             Swap();
         }
         finally { File.Delete(NewPath); }
-        _onDisk = latest;
-        return latest;
     }
 
     /// <summary>Windows lets a running program be renamed, but not overwritten.</summary>
@@ -79,7 +82,7 @@ public sealed class Updater(HttpClient http, string exePath, Version current)
     /// <summary>Removes the previous version. Call once this one has proved that it runs.</summary>
     public void CleanUp()
     {
-        try { if (_onDisk == current) File.Delete(OldPath); }
+        try { File.Delete(OldPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Old version not removed yet: {e.Message}"); }
     }
 

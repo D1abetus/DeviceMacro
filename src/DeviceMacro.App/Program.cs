@@ -90,6 +90,7 @@ public sealed class App : Application
 
             if (!(desktop.Args ?? []).Contains("--hidden")) ShowWindow();
             _model.Start();
+            if (!_window.IsVisible) _ = _model.CheckForUpdate();
         }
         base.OnFrameworkInitializationCompleted();
     }
@@ -103,6 +104,8 @@ public sealed class App : Application
     void ShowWindow()
     {
         if (_window == null) return;
+        // Each time the window opens, not when it only comes to the front.
+        if (!_window.IsVisible) _ = _model!.CheckForUpdate();
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();

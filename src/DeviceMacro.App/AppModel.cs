@@ -21,8 +21,10 @@ public sealed class AppModel : IDisposable
     /// <summary>Any setting changed.</summary>
     public event Action? Changed;
     public event Action<string>? NoticeChanged;
-    /// <summary>A newer version is in place and will run from the next start.</summary>
-    public event Action<Version>? UpdateReady;
+    public event Action<Update>? UpdateFound;
+    public event Action? UpdateStateChanged;
+    public bool UpdateBusy { get; private set; }
+    public string UpdateText { get; private set; } = "";
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null)
     {
@@ -47,37 +49,60 @@ public sealed class AppModel : IDisposable
     {
         Session.Start();
         if (Notice == null && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
-        if (Updater != null) _ = KeepUpdated(Updater);
+        if (Updater != null) _ = CleanUpLater(Updater);
     }
 
-    async Task KeepUpdated(Updater updater)
+    /// <summary>Running for a while proves that this version works, so the previous one can go.</summary>
+    static async Task CleanUpLater(Updater updater)
     {
         await Task.Delay(TimeSpan.FromSeconds(20));
         updater.CleanUp();
-        while (true)
-        {
-            if (Config.AutoUpdate) await CheckForUpdate(updater);
-            await Task.Delay(TimeSpan.FromHours(6));
-        }
     }
 
-    async Task CheckForUpdate(Updater updater)
+    /// <summary>Looks for a newer version and offers it. Nothing is downloaded until the person agrees.</summary>
+    public async Task CheckForUpdate()
     {
+        if (Updater == null || UpdateBusy) return;
+        ShowUpdate("Checking for updates", true);
         try
         {
-            if (await Task.Run(() => updater.UpdateAsync()) is not { } version) return;
-            Log.Write($"Version {version} is in place");
-            UpdateReady?.Invoke(version);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            Say("A new version is out, but DeviceMacro can't write to its own folder. Move it to a folder of yours, such as Documents.");
+            var update = await Task.Run(() => Updater.CheckAsync());
+            ShowUpdate(update == null ? "You have the newest version" : $"Version {update.Version} is available", false);
+            if (update != null) UpdateFound?.Invoke(update);
         }
         catch (Exception e)
         {
-            // Being offline is normal, and the next check may work.
             Log.Write($"Update check failed: {e.Message}");
+            ShowUpdate("Could not check for updates", false);
         }
+    }
+
+    /// <summary>Installs the version and returns true when it is ready to start.</summary>
+    public async Task<bool> Install(Update update)
+    {
+        if (Updater == null || UpdateBusy) return false;
+        ShowUpdate($"Downloading version {update.Version}", true);
+        try
+        {
+            await Task.Run(() => Updater.InstallAsync(update));
+            Log.Write($"Version {update.Version} is in place");
+            return true;
+        }
+        catch (Exception e)
+        {
+            ShowUpdate("The update failed", false);
+            Say(e is UnauthorizedAccessException
+                ? "DeviceMacro can't write to its own folder. Move it to a folder of yours, such as Documents, and update again."
+                : $"The update failed: {e.Message}");
+            return false;
+        }
+    }
+
+    void ShowUpdate(string text, bool busy)
+    {
+        UpdateBusy = busy;
+        UpdateText = text;
+        UpdateStateChanged?.Invoke();
     }
 
     public void Say(string text)
