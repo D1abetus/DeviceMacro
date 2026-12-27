@@ -11,6 +11,7 @@ $env:DEVICEMACRO_HOME = Join-Path $folder 'home'
 
 # An entry left by an older version, which the program must remove.
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path $run)) { New-Item $run -Force | Out-Null }
 New-ItemProperty $run -Name DeviceMacro -Value 'old' -Force | Out-Null
 
 function Wait-Window($process) {
@@ -33,7 +34,7 @@ try {
     if ($log -match 'Crash') { throw 'The log shows a crash' }
     if ($log -notmatch 'not found') { throw 'Expected the program to report that no keyboard is connected' }
 
-    if ((Get-ItemProperty $run).PSObject.Properties['DeviceMacro']) { throw 'The old startup entry is still there' }
+    if ((Get-Item $run).Property -contains 'DeviceMacro') { throw 'The old startup entry is still there' }
 
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $area = [Windows.Forms.SystemInformation]::VirtualScreen
