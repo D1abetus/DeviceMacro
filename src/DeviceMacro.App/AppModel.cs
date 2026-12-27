@@ -48,6 +48,7 @@ public sealed class AppModel : IDisposable
     public void Start()
     {
         Session.Start();
+        OldStartup.Remove();
         if (Notice == null && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);
     }

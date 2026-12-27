@@ -32,25 +32,20 @@ public static class Log
     }
 }
 
-/// <summary>"Start with Windows", kept in the person's own Run key, so it needs no administrator rights.</summary>
-public static class Startup
+/// <summary>Versions 0.1 to 0.4 could start with Windows. That option is gone, so its entry must go too.</summary>
+public static class OldStartup
 {
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", ValueName = "DeviceMacro";
-
-    public static bool Enabled
+    public static void Remove()
     {
-        get
+        if (!OperatingSystem.IsWindows()) return;
+        try
         {
-            if (!OperatingSystem.IsWindows()) return false;
-            using var k = Registry.CurrentUser.OpenSubKey(RunKey);
-            return k?.GetValue(ValueName) != null;
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
+            k?.DeleteValue("DeviceMacro", false);
         }
-        set
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            if (!OperatingSystem.IsWindows()) return;
-            using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (value) k.SetValue(ValueName, $"\"{Environment.ProcessPath}\" --hidden");
-            else k.DeleteValue(ValueName, false);
+            Log.Write($"Startup entry not removed: {e.Message}");
         }
     }
 }

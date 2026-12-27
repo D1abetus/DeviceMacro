@@ -57,12 +57,6 @@ public sealed class MainWindow : Window
         _profiles.SelectionChanged += (_, _) => { if (!_loading) _model.Select(_profiles.SelectedIndex); };
 
         var iso = new CheckBox { Content = "Nordic layout", IsChecked = model.Config.IsNordic };
-        var startup = new CheckBox { Content = "Start with Windows", IsChecked = Startup.Enabled };
-        startup.IsCheckedChanged += (_, _) =>
-        {
-            try { Startup.Enabled = startup.IsChecked == true; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { _model.Say($"Could not change startup: {e.Message}"); }
-        };
         iso.IsCheckedChanged += (_, _) =>
         {
             _model.Config.IsoLayout = iso.IsChecked == true;
@@ -73,7 +67,7 @@ public sealed class MainWindow : Window
         var header = new DockPanel { LastChildFill = false };
         var left = Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => _model.AddProfile(false)),
             Ui.Button("Copy", () => _model.AddProfile(true)), rename, _delete);
-        var right = Ui.Row(iso, startup);
+        var right = Ui.Row(iso, Ui.Button("Stop all macros", _model.StopMacros, "Stops running macros and lets go of their keys"));
         right.Spacing = 16;
         DockPanel.SetDock(right, Dock.Right);
         header.Children.Add(right);
@@ -107,8 +101,7 @@ public sealed class MainWindow : Window
         var status = new DockPanel { LastChildFill = false, Children =
         {
             about,
-            Ui.Row(_dot, _status, Ui.Button("Reconnect", _model.Session.Reconnect, "Sets the keyboard up again"),
-                Ui.Button("Stop all macros", _model.StopMacros, "Stops running macros and lets go of their keys"))
+            Ui.Row(_dot, _status, Ui.Button("Reconnect", _model.Session.Reconnect, "Sets the keyboard up again"))
         } };
         var root = new Grid { RowDefinitions = new("Auto,Auto,Auto,Auto,*"), RowSpacing = 10, Margin = new Thickness(16) };
         Control[] rows = [header, status, _noticeBar, _view, _tabs];
