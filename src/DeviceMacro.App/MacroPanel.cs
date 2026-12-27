@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using DeviceMacro.Core;
@@ -11,139 +12,306 @@ using MouseButton = DeviceMacro.Core.MouseButton;
 
 namespace DeviceMacro.App;
 
-/// <summary>Edits what one G-key does.</summary>
+/// <summary>Edits the steps that one G-key plays.</summary>
 public sealed class MacroPanel : UserControl
 {
     enum Capture { None, Shortcut, Record }
 
-    static readonly (string, MacroKind)[] Kinds =
-    [
-        ("Nothing", MacroKind.None), ("Type text", MacroKind.Text), ("Press a shortcut", MacroKind.Shortcut),
-        ("Play a sequence", MacroKind.Sequence), ("Open a program, file or website", MacroKind.Launch), ("Media control", MacroKind.Media)
-    ];
     static readonly (string, RepeatMode)[] Repeats =
         [("Once per press", RepeatMode.Once), ("Repeat while held", RepeatMode.WhileHeld), ("Press to start, press to stop", RepeatMode.Toggle)];
-    static readonly (string, MediaAction)[] MediaActions =
+    static readonly (string Name, MediaAction Value)[] MediaActions =
     [
         ("Play or pause", MediaAction.PlayPause), ("Next track", MediaAction.Next), ("Previous track", MediaAction.Previous),
         ("Stop", MediaAction.Stop), ("Mute", MediaAction.Mute), ("Volume up", MediaAction.VolumeUp), ("Volume down", MediaAction.VolumeDown)
     ];
+    static readonly (string Name, string[] Keys)[] ReadyShortcuts =
+    [
+        ("Select all", ["ControlLeft", "KeyA"]), ("Copy", ["ControlLeft", "KeyC"]), ("Paste", ["ControlLeft", "KeyV"]),
+        ("Cut", ["ControlLeft", "KeyX"]), ("Undo", ["ControlLeft", "KeyZ"]), ("Save", ["ControlLeft", "KeyS"])
+    ];
+
+    static readonly IBrush RowBrush = new SolidColorBrush(Color.Parse("#282C32"));
+    static readonly IBrush SelectedBrush = new SolidColorBrush(Color.Parse("#27507A"));
 
     readonly AppModel _model;
-    readonly StackPanel _keys = new() { Spacing = 6, Width = 250 };
-    readonly StackPanel _editor = new() { Spacing = 12 };
     readonly Stopwatch _sinceLast = new();
     readonly HashSet<string> _held = [];
+    readonly List<Border> _rows = [];
+    Button? _remove, _up, _down;
     Capture _capture;
+    MacroStep? _capturing;
     bool _recordPauses = true;
-    int _slot;
+    int _slot, _selected = -1;
 
     public event Action<int>? SlotChanged;
+    public int Slot => _slot;
     Macro Macro => _model.Profile.GKeys[_slot];
 
     public MacroPanel(AppModel model)
     {
         _model = model;
-        var grid = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, Children = { Ui.Card(_keys), Ui.Card(_editor) } };
-        Grid.SetColumn(grid.Children[1], 1);
-        Content = grid;
         Load();
     }
 
     public void Pick(int slot)
     {
         if (slot == _slot) return;
-        _slot = slot;
         StopCapture();
+        _slot = slot;
+        _selected = -1;
         Load();
         SlotChanged?.Invoke(slot);
     }
 
-    public int Slot => _slot;
+    static string Keys(List<string>? ids) => ids is { Count: > 0 } ? string.Join(" + ", ids.Select(KeyLabels.InMacro)) : "No keys yet";
+
+    /// <summary>One line on what a macro does, for the keyboard picture.</summary>
+    public static string Describe(Macro m)
+    {
+        if (m.Name.Length > 0) return m.Name;
+        if (m.Steps.Count == 0) return "No macro";
+        return string.Join(", ", m.Steps.Take(4).Select(Describe)) + (m.Steps.Count > 4 ? $" and {m.Steps.Count - 4} more" : "");
+    }
+
+    static string Describe(MacroStep s) => s.Kind switch
+    {
+        StepKind.KeyDown => $"hold {KeyLabels.InMacro(s.Key)}",
+        StepKind.KeyUp => $"let go of {KeyLabels.InMacro(s.Key)}",
+        StepKind.KeyPress => $"press {KeyLabels.InMacro(s.Key)}",
+        StepKind.Shortcut => Keys(s.Shortcut),
+        StepKind.Text => $"type \"{s.Text}\"",
+        StepKind.Wait => $"wait {s.Ms} ms",
+        StepKind.Click => "mouse click",
+        StepKind.Launch => $"open {s.Target}",
+        StepKind.Focus => $"bring {(string.IsNullOrEmpty(s.Target) ? s.Title : s.Target)} to the front",
+        _ => MediaActions.First(a => a.Value == (s.Media ?? MediaAction.PlayPause)).Name.ToLowerInvariant()
+    };
+
+    void Changed(Action change)
+    {
+        change();
+        _model.Touch();
+    }
+
+    void Rebuild(Action change)
+    {
+        Changed(change);
+        Load();
+    }
+
+    /// <summary>New steps go below the selected one, so a macro can be filled in from the middle.</summary>
+    void Add(MacroStep s)
+    {
+        StopCapture();
+        int at = _selected >= 0 && _selected < Macro.Steps.Count ? _selected + 1 : Macro.Steps.Count;
+        Rebuild(() => { Macro.Steps.Insert(at, s); _selected = at; });
+    }
+
+    void Remove()
+    {
+        if (_selected < 0 || _selected >= Macro.Steps.Count) return;
+        StopCapture();
+        Rebuild(() => { Macro.Steps.RemoveAt(_selected); _selected = Math.Min(_selected, Macro.Steps.Count - 1); });
+    }
+
+    void Move(int by)
+    {
+        int to = _selected + by;
+        var steps = Macro.Steps;
+        if (_selected < 0 || to < 0 || to >= steps.Count) return;
+        Rebuild(() => { (steps[_selected], steps[to]) = (steps[to], steps[_selected]); _selected = to; });
+    }
+
+    void SelectRow(int i)
+    {
+        _selected = i;
+        for (int r = 0; r < _rows.Count; r++) _rows[r].Background = r == i ? SelectedBrush : RowBrush;
+        if (_remove != null) _remove.IsEnabled = i >= 0;
+        if (_up != null) _up.IsEnabled = i > 0;
+        if (_down != null) _down.IsEnabled = i >= 0 && i < _rows.Count - 1;
+    }
 
     public void Load()
     {
-        ShowKeys();
-        ShowEditor();
-    }
-
-    void Changed()
-    {
-        _model.Touch();
-        ShowKeys();
-    }
-
-    static string Describe(Macro m) => m.Name.Length > 0 ? m.Name : m.Kind switch
-    {
-        MacroKind.Text => m.Text.Length == 0 ? "Type text" : $"Type \"{m.Text.ReplaceLineEndings(" ")}\"",
-        MacroKind.Shortcut => m.Shortcut.Count == 0 ? "Shortcut" : string.Join(" + ", m.Shortcut.Select(InputKeys.Label)),
-        MacroKind.Sequence => m.Steps.Count == 1 ? "1 step" : $"{m.Steps.Count} steps",
-        MacroKind.Launch => m.Target.Length == 0 ? "Open something" : $"Open {(m.Target.Contains("://") ? m.Target : Path.GetFileName(m.Target.TrimEnd('\\')))}",
-        MacroKind.Media => MediaActions.First(a => a.Item2 == m.Media).Item1,
-        _ => "Nothing set"
-    };
-
-    void ShowKeys()
-    {
-        _keys.Children.Clear();
-        for (int i = 0; i < KeyMap.GKeyCount; i++)
-        {
-            int slot = i;
-            var m = _model.Profile.GKeys[i];
-            var what = new TextBlock { Text = Describe(m), TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, MaxWidth = 180 };
-            if (m.Kind == MacroKind.None) what.Foreground = Ui.Muted;
-            var b = Ui.Button("", () => Pick(slot));
-            b.Content = Ui.Row(new TextBlock { Text = $"G{i + 1}", Width = 26, FontWeight = Avalonia.Media.FontWeight.SemiBold }, what);
-            b.HorizontalAlignment = HorizontalAlignment.Stretch;
-            b.HorizontalContentAlignment = HorizontalAlignment.Left;
-            if (i == _slot) b.Classes.Add("accent");
-            _keys.Children.Add(b);
-        }
-    }
-
-    void ShowEditor()
-    {
         var m = Macro;
-        _editor.Children.Clear();
-        var kind = Ui.Choice(Kinds, m.Kind, v => { StopCapture(); m.Kind = v; Changed(); ShowEditor(); });
-        kind.MinWidth = 260;
-        var name = Ui.Input(m.Name, "Optional", v => { m.Name = v; Changed(); });
-        name.Width = 220;
-        var top = Ui.Row(Ui.Field($"When I press G{_slot + 1}", kind));
-        if (m.Kind != MacroKind.None) top.Children.Add(Ui.Field("Name", name));
-        if (m.Kind is not (MacroKind.None or MacroKind.Launch))
-            top.Children.Add(Ui.Field("Repeat", Ui.Choice(Repeats, m.Repeat, v => { m.Repeat = v; Changed(); ShowEditor(); })));
-        if (m.Repeat != RepeatMode.Once && m.Kind is not (MacroKind.None or MacroKind.Launch))
-            top.Children.Add(Ui.Field("Pause between (ms)", Ui.Number(m.RepeatDelayMs, 10, 60000, 10, v => { m.RepeatDelayMs = v; Changed(); })));
-        _editor.Children.Add(top);
-
-        switch (m.Kind)
+        var name = Ui.Input(m.Name, "Name (optional)", v => Changed(() => m.Name = v));
+        name.Width = 200;
+        var top = Ui.Row(new TextBlock { Text = $"G{_slot + 1}", FontSize = 24, FontWeight = FontWeight.SemiBold, Width = 44 }, name);
+        if (m.CanRepeat)
         {
-            case MacroKind.None:
-                _editor.Children.Add(Ui.Hint("Choose what this key should do."));
-                return;
-            case MacroKind.Text:
-                var text = Ui.Input(m.Text, "Text to type", v => { m.Text = v; Changed(); });
-                text.AcceptsReturn = true;
-                text.MinHeight = 110;
-                text.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-                _editor.Children.Add(text);
-                _editor.Children.Add(Ui.Hint("Saved as plain text on this PC, so don't use it for passwords."));
-                break;
-            case MacroKind.Shortcut: ShowShortcut(m); break;
-            case MacroKind.Sequence: ShowSequence(m); break;
-            case MacroKind.Launch: ShowLaunch(m); break;
-            case MacroKind.Media:
-                _editor.Children.Add(Ui.Field("Action", Ui.Choice(MediaActions, m.Media, v => { m.Media = v; Changed(); })));
-                break;
+            top.Children.Add(Ui.Choice(Repeats, m.Repeat, v => Rebuild(() => m.Repeat = v)));
+            if (m.Repeat != RepeatMode.Once)
+                top.Children.Add(Ui.Row(Ui.Hint("Pause between"), Ui.Number(m.RepeatDelayMs, 10, 60000, 10, v => Changed(() => m.RepeatDelayMs = v)), Ui.Hint("ms")));
         }
-        _editor.Children.Add(TestButton());
+        top.Children.Add(TestButton());
+
+        bool recording = _capture == Capture.Record;
+        var add = new Button { Content = "Add", Flyout = AddMenu() };
+        add.Classes.Add("accent");
+        _remove = Ui.Button("Remove", Remove, "Removes the selected step");
+        _up = Ui.Button("↑", () => Move(-1), "Moves the selected step up");
+        _down = Ui.Button("↓", () => Move(1), "Moves the selected step down");
+        var record = Ui.Button(recording ? "Stop recording" : "Record keys", () =>
+        {
+            if (recording) StopCapture();
+            else { StopCapture(); _capture = Capture.Record; _selected = -1; }
+            Load();
+        });
+        if (recording) record.Classes.Add("accent");
+        var pauses = new CheckBox { Content = "Record pauses", IsChecked = _recordPauses };
+        pauses.IsCheckedChanged += (_, _) => _recordPauses = pauses.IsChecked == true;
+        var tools = Ui.Row(add, _remove, _up, _down, new Border { Width = 16 }, record, pauses);
+
+        _rows.Clear();
+        var list = new StackPanel { Spacing = 4 };
+        for (int i = 0; i < m.Steps.Count; i++)
+        {
+            var row = StepRow(m.Steps[i], i);
+            _rows.Add(row);
+            list.Children.Add(row);
+        }
+        if (m.Steps.Count == 0)
+            list.Children.Add(Ui.Hint(recording ? "Type now. Each key shows up here."
+                : "No steps yet. Press Add, or record some keys. To edit another G-key, click it on the keyboard above."));
+        SelectRow(Math.Min(_selected, m.Steps.Count - 1));
+
+        Content = Ui.Card(new StackPanel { Spacing = 12, Children = { top, tools, list } });
+        int show = recording ? _rows.Count - 1 : _selected;
+        Dispatcher.UIThread.Post(() => { if (show >= 0 && show < _rows.Count) _rows[show].BringIntoView(); }, DispatcherPriority.Background);
     }
 
-    Control TestButton()
+    MenuFlyout AddMenu()
+    {
+        var menu = new MenuFlyout();
+        MenuItem Item(string text, Func<MacroStep> step)
+        {
+            var item = new MenuItem { Header = text };
+            item.Click += (_, _) => Add(step());
+            return item;
+        }
+        var ready = new MenuItem { Header = "Ready-made shortcut" };
+        foreach (var (text, keys) in ReadyShortcuts)
+            ready.Items.Add(Item($"{text} ({Keys([.. keys])})", () => new() { Kind = StepKind.Shortcut, Shortcut = [.. keys] }));
+        object[] items =
+        [
+            Item("Key", () => new() { Kind = StepKind.KeyPress, Key = "KeyA" }),
+            Item("Shortcut", () => new() { Kind = StepKind.Shortcut, Shortcut = [] }),
+            ready,
+            Item("Type text", () => new() { Kind = StepKind.Text, Text = "" }),
+            Item("Wait", () => new() { Kind = StepKind.Wait, Ms = 100 }),
+            Item("Mouse click", () => new() { Kind = StepKind.Click, Button = MouseButton.Left }),
+            new Separator(),
+            Item("Bring a window to the front", () => new() { Kind = StepKind.Focus, Target = "", Title = "" }),
+            Item("Open a program, file or website", () => new() { Kind = StepKind.Launch, Target = "", Arguments = "" }),
+            Item("Media control", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause })
+        ];
+        foreach (var i in items) menu.Items.Add(i);
+        return menu;
+    }
+
+    Border StepRow(MacroStep s, int i)
+    {
+        TextBox Box(string? value, string hint, double width, Action<string> set)
+        {
+            var t = Ui.Input(value ?? "", hint, v => Changed(() => set(v)));
+            t.Width = width;
+            return t;
+        }
+        static TextBlock Label(string text) => new() { Text = text, Width = 110 };
+
+        Control what = s.Kind switch
+        {
+            StepKind.KeyDown or StepKind.KeyUp or StepKind.KeyPress => Ui.Row(
+                Label("Key"),
+                Ui.Choice<StepKind>([("Press", StepKind.KeyPress), ("Hold down", StepKind.KeyDown), ("Let go", StepKind.KeyUp)], s.Kind, v => Changed(() => s.Kind = v)),
+                Ui.Choice(InputKeys.All.Select(k => (KeyLabels.InMacro(k.Id), k.Id)), s.Key ?? "", v => Changed(() => s.Key = v))),
+            StepKind.Shortcut => ShortcutRow(s, Label("Shortcut")),
+            StepKind.Text => Ui.Row(Label("Type text"), Multiline(Box(s.Text, "Text to type. Saved as plain text, so no passwords.", 520, v => s.Text = v))),
+            StepKind.Wait => Ui.Row(Label("Wait"), Ui.Number(s.Ms ?? 0, 0, 600000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms")),
+            StepKind.Click => Ui.Row(Label("Mouse click"), Ui.Choice<MouseButton>(
+                [("Left", MouseButton.Left), ("Right", MouseButton.Right), ("Middle", MouseButton.Middle)], s.Button ?? MouseButton.Left, v => Changed(() => s.Button = v))),
+            StepKind.Launch => LaunchRow(s, Label("Open"), Box),
+            StepKind.Focus => FocusRow(s, Label("Bring to front"), Box),
+            _ => Ui.Row(Label("Media"), Ui.Choice(MediaActions, s.Media ?? MediaAction.PlayPause, v => Changed(() => s.Media = v)))
+        };
+        static TextBox Multiline(TextBox t)
+        {
+            t.AcceptsReturn = true;
+            t.TextWrapping = TextWrapping.Wrap;
+            return t;
+        }
+
+        var row = new Border
+        {
+            CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6), Background = RowBrush, MinHeight = 44,
+            Child = Ui.Row(new TextBlock { Text = $"{i + 1}", Width = 24, Foreground = Ui.Muted }, what)
+        };
+        // Also when the click lands in a text box or list inside the row.
+        row.AddHandler(PointerPressedEvent, (_, _) => SelectRow(i), RoutingStrategies.Tunnel, true);
+        row.AddHandler(GotFocusEvent, (_, _) => SelectRow(i), RoutingStrategies.Bubble, true);
+        return row;
+    }
+
+    Control ShortcutRow(MacroStep s, Control label)
+    {
+        bool now = _capture == Capture.Shortcut && _capturing == s;
+        var ids = InputKeys.All.Select(k => k.Id).ToArray();
+        var more = new ComboBox { PlaceholderText = "Add a key", MinWidth = 130, ItemsSource = ids.Select(KeyLabels.InMacro).ToArray() };
+        ToolTip.SetTip(more, "For keys that Windows keeps for itself, such as Win and Print Screen");
+        more.SelectionChanged += (_, _) =>
+        {
+            if (more.SelectedIndex < 0 || (s.Shortcut ??= []).Contains(ids[more.SelectedIndex])) return;
+            Rebuild(() => s.Shortcut = Sorted(s.Shortcut.Append(ids[more.SelectedIndex])));
+        };
+        return Ui.Row(label,
+            new TextBlock { Text = now ? "Press the keys together now" : Keys(s.Shortcut), FontWeight = FontWeight.SemiBold, MinWidth = 180 },
+            Ui.Button(now ? "Cancel" : "Set by pressing keys", () =>
+            {
+                StopCapture();
+                if (!now) { _capture = Capture.Shortcut; _capturing = s; }
+                Load();
+            }),
+            more,
+            Ui.Button("Clear", () => Rebuild(() => s.Shortcut = [])));
+    }
+
+    Control LaunchRow(MacroStep s, Control label, Func<string?, string, double, Action<string>, TextBox> box)
+    {
+        var target = box(s.Target, "Program, file or web address", 380, v => s.Target = v);
+        async Task Browse()
+        {
+            if (TopLevel.GetTopLevel(this) is not { } top) return;
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose what to open" });
+            if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) target.Text = path;
+        }
+        return Ui.Row(label, target, Ui.Button("Browse", () => _ = Browse()), box(s.Arguments, "Arguments (optional)", 180, v => s.Arguments = v));
+    }
+
+    Control FocusRow(MacroStep s, Control label, Func<string?, string, double, Action<string>, TextBox> box)
+    {
+        var pick = new Button { Content = "Choose an open window" };
+        pick.Click += (_, _) =>
+        {
+            var menu = new MenuFlyout();
+            foreach (var w in Windows.List())
+            {
+                string title = w.Title.Length > 70 ? w.Title[..70] + "…" : w.Title;
+                // A plain text block, because a menu header would swallow underscores.
+                var item = new MenuItem { Header = new TextBlock { Text = $"{w.Program}: {title}" } };
+                item.Click += (_, _) => Rebuild(() => { s.Target = w.Program; s.Title = ""; });
+                menu.Items.Add(item);
+            }
+            if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "No open windows found", IsEnabled = false });
+            menu.ShowAt(pick);
+        };
+        return Ui.Row(label, pick, box(s.Target, "Program, such as chrome", 200, v => s.Target = v),
+            box(s.Title, "Title contains (optional)", 220, v => s.Title = v));
+    }
+
+    Button TestButton()
     {
         int slot = _slot;
-        var b = new Button { Content = "Try it in 3 seconds" };
+        var b = new Button { Content = "Try it in 3 seconds", IsEnabled = Macro.Steps.Count > 0 };
         ToolTip.SetTip(b, "Click into another window first, and the macro will play there");
         b.Click += async (_, _) =>
         {
@@ -160,121 +328,16 @@ public sealed class MacroPanel : UserControl
         return b;
     }
 
-    Control KeyChooser(string prompt, Action<string> chosen)
-    {
-        var keys = InputKeys.All.ToArray();
-        var box = new ComboBox { PlaceholderText = prompt, MinWidth = 150, ItemsSource = keys.Select(k => k.Label).ToArray() };
-        box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) chosen(keys[box.SelectedIndex].Id); };
-        return box;
-    }
-
-    void ShowShortcut(Macro m)
-    {
-        string now = m.Shortcut.Count == 0 ? "No keys yet" : string.Join(" + ", m.Shortcut.Select(InputKeys.Label));
-        _editor.Children.Add(new TextBlock { Text = _capture == Capture.Shortcut ? "Press the keys together now" : now, FontSize = 22 });
-        _editor.Children.Add(Ui.Row(
-            Ui.Button(_capture == Capture.Shortcut ? "Cancel" : "Set by pressing keys", () =>
-            {
-                if (_capture == Capture.Shortcut) StopCapture(); else StartCapture(Capture.Shortcut);
-                ShowEditor();
-            }),
-            KeyChooser("Add a key", id => { if (!m.Shortcut.Contains(id)) m.Shortcut.Add(id); Changed(); ShowEditor(); }),
-            Ui.Button("Clear", () => { m.Shortcut.Clear(); Changed(); ShowEditor(); })));
-        _editor.Children.Add(Ui.Hint("Windows keeps some keys for itself, such as Win and Print Screen. Add those from the list."));
-    }
-
-    void ShowLaunch(Macro m)
-    {
-        var target = Ui.Input(m.Target, "C:\\Games\\game.exe or https://example.com", v => { m.Target = v; Changed(); });
-        target.Width = 460;
-        async Task Browse()
-        {
-            var top = TopLevel.GetTopLevel(this);
-            if (top == null) return;
-            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose what to open" });
-            if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) target.Text = path;
-        }
-        _editor.Children.Add(Ui.Field("Program, file or web address", Ui.Row(target, Ui.Button("Browse", () => _ = Browse()))));
-        var args = Ui.Input(m.Arguments, "Optional", v => { m.Arguments = v; Changed(); });
-        args.Width = 460;
-        args.HorizontalAlignment = HorizontalAlignment.Left;
-        _editor.Children.Add(Ui.Field("Arguments", args));
-    }
-
-    void ShowSequence(Macro m)
-    {
-        void Add(MacroStep s) { m.Steps.Add(s); Changed(); ShowEditor(); }
-        bool recording = _capture == Capture.Record;
-        var pauses = new CheckBox { Content = "Record pauses", IsChecked = _recordPauses };
-        pauses.IsCheckedChanged += (_, _) => _recordPauses = pauses.IsChecked == true;
-        var record = Ui.Button(recording ? "Stop recording" : "Record keys", () =>
-        {
-            if (recording) StopCapture(); else StartCapture(Capture.Record);
-            ShowEditor();
-        });
-        if (recording) record.Classes.Add("accent");
-        _editor.Children.Add(Ui.Row(record, pauses,
-            KeyChooser("Add key", id => Add(new() { Kind = StepKind.KeyPress, Key = id })),
-            Ui.Button("Add text", () => Add(new() { Kind = StepKind.Text, Text = "" })),
-            Ui.Button("Add pause", () => Add(new() { Kind = StepKind.Wait, Ms = 100 })),
-            Ui.Button("Add click", () => Add(new() { Kind = StepKind.Click })),
-            Ui.Button("Clear", () => { m.Steps.Clear(); Changed(); ShowEditor(); })));
-
-        var list = new StackPanel { Spacing = 4 };
-        for (int i = 0; i < m.Steps.Count; i++) list.Children.Add(StepRow(m, i));
-        if (m.Steps.Count == 0) list.Children.Add(Ui.Hint(recording ? "Type now. Each key shows up here." : "No steps yet. Record some keys or add steps one by one."));
-        var scroll = new ScrollViewer { Content = list, MaxHeight = 190 };
-        _editor.Children.Add(scroll);
-        if (recording) Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Background);
-    }
-
-    Control StepRow(Macro m, int i)
-    {
-        var s = m.Steps[i];
-        Control what = s.Kind switch
-        {
-            StepKind.KeyDown => new TextBlock { Text = $"Hold {InputKeys.Label(s.Key)}" },
-            StepKind.KeyUp => new TextBlock { Text = $"Let go of {InputKeys.Label(s.Key)}" },
-            StepKind.KeyPress => new TextBlock { Text = $"Press {InputKeys.Label(s.Key)}" },
-            StepKind.Text => Wide(Ui.Input(s.Text ?? "", "Text to type", v => { s.Text = v; Changed(); })),
-            StepKind.Wait => Ui.Row(new TextBlock { Text = "Pause" }, Ui.Number(s.Ms, 0, 600000, 10, v => { s.Ms = v; Changed(); }), new TextBlock { Text = "ms" }),
-            _ => Ui.Row(new TextBlock { Text = "Mouse click" }, Ui.Choice<MouseButton>(
-                [("Left", MouseButton.Left), ("Right", MouseButton.Right), ("Middle", MouseButton.Middle)], s.Button, v => { s.Button = v; Changed(); }))
-        };
-        static Control Wide(TextBox t) { t.Width = 260; t.HorizontalAlignment = HorizontalAlignment.Left; return t; }
-
-        void Move(int by)
-        {
-            int to = i + by;
-            if (to < 0 || to >= m.Steps.Count) return;
-            (m.Steps[i], m.Steps[to]) = (m.Steps[to], m.Steps[i]);
-            Changed();
-            ShowEditor();
-        }
-        var number = new TextBlock { Text = $"{i + 1}", Width = 28, Foreground = Ui.Muted };
-        var holder = new Border { Width = 330, Child = what };
-        what.VerticalAlignment = VerticalAlignment.Center;
-        return Ui.Row(number, holder, Ui.Button("Up", () => Move(-1)), Ui.Button("Down", () => Move(1)),
-            Ui.Button("Remove", () => { m.Steps.RemoveAt(i); Changed(); ShowEditor(); }));
-    }
-
-    void StartCapture(Capture what)
-    {
-        _capture = what;
-        _held.Clear();
-        _sinceLast.Reset();
-        if (what == Capture.Shortcut) { Macro.Shortcut.Clear(); }
-    }
+    static List<string> Sorted(IEnumerable<string> keys) => keys.OrderBy(k => InputKeys.IsModifier(k) ? 0 : 1).ToList();
 
     public void StopCapture()
     {
         if (_capture == Capture.Record && _held.Count > 0)
-        {
-            foreach (var id in _held) Macro.Steps.Add(new() { Kind = StepKind.KeyUp, Key = id });
-            Changed();
-        }
+            Changed(() => { foreach (var id in _held) Macro.Steps.Add(new() { Kind = StepKind.KeyUp, Key = id }); });
         _capture = Capture.None;
+        _capturing = null;
         _held.Clear();
+        _sinceLast.Reset();
     }
 
     /// <summary>Letters are "A" in Avalonia and "KeyA" here; every other name is the same.</summary>
@@ -291,25 +354,21 @@ public sealed class MacroPanel : UserControl
         e.Handled = true;
         string id = KeyId(e.PhysicalKey);
         if (InputKeys.Find(id) == null) return;
+        if (_capture == Capture.Shortcut && down && _held.Count == 0) _capturing!.Shortcut = [];
         if (down ? !_held.Add(id) : !_held.Remove(id)) return;
 
-        if (_capture == Capture.Shortcut)
+        Rebuild(() =>
         {
-            if (down)
+            if (_capture == Capture.Shortcut)
             {
-                Macro.Shortcut.Add(id);
-                Macro.Shortcut = Macro.Shortcut.OrderBy(k => InputKeys.IsModifier(k) ? 0 : 1).ToList();
+                if (down) _capturing!.Shortcut = Sorted(_capturing.Shortcut!.Append(id));
+                else if (_held.Count == 0) { _capture = Capture.None; _capturing = null; }
+                return;
             }
-            else if (_held.Count == 0) _capture = Capture.None;
-        }
-        else
-        {
             int gap = (int)_sinceLast.ElapsedMilliseconds;
             if (_recordPauses && _sinceLast.IsRunning && gap > 0) Macro.Steps.Add(new() { Kind = StepKind.Wait, Ms = gap });
             _sinceLast.Restart();
             Macro.Steps.Add(new() { Kind = down ? StepKind.KeyDown : StepKind.KeyUp, Key = id });
-        }
-        Changed();
-        ShowEditor();
+        });
     }
 }

@@ -28,4 +28,44 @@ public class WindowsInputTests
         input.Text("a");
         Assert.Equal("a", WindowsInput.LocalLabel("KeyA")?.ToLowerInvariant());
     }
+
+    [DllImport("user32.dll")]
+    static extern nint GetForegroundWindow();
+
+    /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
+    [Fact]
+    public async Task Windows_come_to_the_front_even_when_minimized()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string[] programs = ["notepad", "charmap"];
+        var started = programs.Select(p => System.Diagnostics.Process.Start(p)!).ToList();
+        try
+        {
+            OpenWindow? Find(string p) => App.Windows.Match(App.Windows.List(), p, "");
+            foreach (string p in programs) await Wait.Until(() => Find(p) != null, p + " window");
+            ShowWindow(Find("notepad")!.Handle, 6); // minimize
+            foreach (string p in new[] { "notepad", "charmap", "notepad" })
+            {
+                new WindowsInput().Focus(p, "");
+                Assert.Equal(Find(p)!.Handle, GetForegroundWindow());
+            }
+            Assert.Throws<InvalidOperationException>(() => new WindowsInput().Focus("not-a-program", ""));
+        }
+        finally { foreach (var p in started) { if (!p.HasExited) p.Kill(); p.Dispose(); } }
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool ShowWindow(nint window, int how);
+
+    [Theory]
+    [InlineData("game.exe", "", 2)]
+    [InlineData(@"C:\Games\GAME.EXE", "level", 3)]
+    [InlineData("", "inbox", 1)]
+    [InlineData("other", "", null)]
+    [InlineData("", " ", null)]
+    public void A_window_is_found_by_program_and_title(string program, string title, int? expected)
+    {
+        OpenWindow[] open = [new(1, "chrome", "Inbox"), new(2, "game", "Menu"), new(3, "game", "Level 1")];
+        Assert.Equal(expected, (int?)App.Windows.Match(open, program, title)?.Handle);
+    }
 }

@@ -16,7 +16,7 @@ public interface IKeyboardFinder
     IKeyboardLink? Open(out string reason);
 }
 
-public sealed record SessionStatus(bool Connected, string Text, bool? IsIso);
+public sealed record SessionStatus(bool Connected, string Text);
 
 /// <summary>Keeps the keyboard connected, plays its lights and turns G-key presses into macros.</summary>
 public sealed class KeyboardSession : IDisposable
@@ -30,6 +30,8 @@ public sealed class KeyboardSession : IDisposable
     readonly HashSet<int> _held = [];
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     volatile Profile _profile;
+    volatile string? _firmware;
+    int _reports;
     volatile bool _quit, _lost, _keyModeChanged, _winLocked;
 
     public event Action<SessionStatus>? StatusChanged;
@@ -39,7 +41,7 @@ public sealed class KeyboardSession : IDisposable
     public event Action<bool>? WinLockChanged;
     public event Action<int>? GKeyPressed;
 
-    public SessionStatus Status { get; private set; } = new(false, "Looking for the keyboard", null);
+    public SessionStatus Status { get; private set; } = new(false, "Looking for the keyboard");
 
     public KeyboardSession(IKeyboardFinder finder, MacroPlayer player, Profile profile)
     {
@@ -58,9 +60,9 @@ public sealed class KeyboardSession : IDisposable
         _wake.Set();
     }
 
-    void SetStatus(bool connected, string text, bool? iso)
+    void SetStatus(bool connected, string text)
     {
-        var s = new SessionStatus(connected, text, iso);
+        var s = new SessionStatus(connected, text);
         if (s == Status) return;
         Status = s;
         StatusChanged?.Invoke(s);
@@ -76,12 +78,12 @@ public sealed class KeyboardSession : IDisposable
             catch (Exception e) { reason = e.Message; }
             if (link == null)
             {
-                SetStatus(false, reason, Status.IsIso);
+                SetStatus(false, reason);
                 _wake.WaitOne(2000);
                 continue;
             }
             try { Drive(link); }
-            catch (Exception e) { SetStatus(false, $"Lost the keyboard: {e.Message}", Status.IsIso); }
+            catch (Exception e) { SetStatus(false, $"Lost the keyboard: {e.Message}"); }
             finally
             {
                 link.Dispose();
@@ -95,6 +97,8 @@ public sealed class KeyboardSession : IDisposable
     void Drive(IKeyboardLink link)
     {
         _lost = false;
+        _firmware = null;
+        _reports = 0;
         link.Report += r => OnReport(link, r);
         link.Lost += () => { _lost = true; _wake.Set(); };
         link.Start();
@@ -103,7 +107,7 @@ public sealed class KeyboardSession : IDisposable
         link.Write(Protocol.SpecialKeysSoftware());
         Thread.Sleep(30);
         SendKeyMode(link);
-        SetStatus(true, link.Name, Status.IsIso);
+        ShowConnected(link);
 
         var leds = new Rgb[Protocol.LedCount];
         var last = new Rgb[Protocol.LedCount];
@@ -129,7 +133,7 @@ public sealed class KeyboardSession : IDisposable
 
         if (_lost)
         {
-            SetStatus(false, "Keyboard disconnected", Status.IsIso);
+            SetStatus(false, "Keyboard disconnected");
             return;
         }
         // Give the keyboard back to its own stored settings. It needs the command twice.
@@ -148,11 +152,19 @@ public sealed class KeyboardSession : IDisposable
         Thread.Sleep(30);
     }
 
+    void ShowConnected(IKeyboardLink link) =>
+        SetStatus(true, _firmware is { } fw ? $"{link.Name}, firmware {fw}" : link.Name);
+
+    /// <summary>The start of the first few reports, to help when a keyboard behaves differently. No typing passes here.</summary>
+    public event Action<string>? ReportSeen;
+
     void OnReport(IKeyboardLink link, byte[] report)
     {
+        if (Interlocked.Increment(ref _reports) <= 5) ReportSeen?.Invoke($"{report.Length} bytes: {Convert.ToHexString(report.AsSpan(0, Math.Min(24, report.Length)))}");
         if (Protocol.TryReadFirmware(report, out var fw))
         {
-            SetStatus(true, $"{link.Name}, firmware {fw.Version}", fw.IsIso);
+            _firmware = fw.Version;
+            if (Status.Connected) ShowConnected(link);
             return;
         }
         var now = new HashSet<int>();

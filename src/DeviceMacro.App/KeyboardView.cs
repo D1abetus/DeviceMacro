@@ -31,12 +31,14 @@ public sealed class KeyboardView : Control
     /// <summary>When true, only G-keys can be picked, one at a time.</summary>
     public bool GKeysOnly { get; set; }
     public event Action? SelectionChanged;
+    /// <summary>What to show when the mouse rests on a G-key.</summary>
+    public Func<int, string>? DescribeGKey { get; set; }
 
     public KeyboardView()
     {
         Focusable = true;
         ClipToBounds = true;
-        SetLayout(false);
+        SetLayout(true);
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _timer.Tick += (_, _) => { if (IsEffectivelyVisible && Lighting != null && LightRenderer.IsMoving(Lighting())) InvalidateVisual(); };
         AttachedToVisualTree += (_, _) => _timer.Start();
@@ -46,9 +48,10 @@ public sealed class KeyboardView : Control
     public void SetLayout(bool iso)
     {
         _keys = KeyMap.ForLayout(iso);
+        _labels.Clear();
         foreach (var k in _keys)
             if (k.W == 1 && k.Label.Length == 1 && !k.Id.StartsWith("NumPad"))
-                _labels[k.Id] = WindowsInput.LocalLabel(k.Id) ?? k.Label;
+                _labels[k.Id] = KeyLabels.OnKey(k);
         InvalidateVisual();
     }
 
@@ -132,7 +135,13 @@ public sealed class KeyboardView : Control
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (_dragStart == null) return;
+        if (_dragStart == null)
+        {
+            var over = _keys.FirstOrDefault(k => k.GNumber > 0 && KeyRect(k).Contains(e.GetPosition(this)));
+            string? tip = over == null ? null : $"{over.Id}: {DescribeGKey?.Invoke(over.GNumber - 1)}";
+            if (ToolTip.GetTip(this) as string != tip) ToolTip.SetTip(this, tip);
+            return;
+        }
         _dragNow = e.GetPosition(this);
         InvalidateVisual();
     }

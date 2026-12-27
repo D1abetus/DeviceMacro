@@ -3,36 +3,65 @@ using System.Text.Json.Serialization;
 
 namespace DeviceMacro.Core;
 
-public enum MacroKind { None, Text, Shortcut, Sequence, Launch, Media }
 public enum RepeatMode { Once, WhileHeld, Toggle }
-public enum StepKind { KeyDown, KeyUp, KeyPress, Text, Wait, Click }
+public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Launch, Focus, Media }
 public enum MouseButton { Left, Right, Middle }
 public enum MediaAction { PlayPause, Next, Previous, Stop, Mute, VolumeUp, VolumeDown }
 public enum LightEffect { Static, Breathing, Wave, Cycle, Off }
 
+/// <summary>One line of a macro. Each kind uses only the fields it needs; the rest stay out of the file.</summary>
 public sealed class MacroStep
 {
     public StepKind Kind { get; set; }
     /// <summary>Key id, for key steps.</summary>
     public string? Key { get; set; }
+    /// <summary>Key ids pressed together, modifiers first.</summary>
+    public List<string>? Shortcut { get; set; }
     public string? Text { get; set; }
-    public int Ms { get; set; }
-    public MouseButton Button { get; set; }
+    public int? Ms { get; set; }
+    public MouseButton? Button { get; set; }
+    /// <summary>What to open, or the program whose window to bring to the front.</summary>
+    public string? Target { get; set; }
+    public string? Arguments { get; set; }
+    /// <summary>Part of the window title. Empty matches any window of the program.</summary>
+    public string? Title { get; set; }
+    public MediaAction? Media { get; set; }
 }
 
 public sealed class Macro
 {
-    public MacroKind Kind { get; set; }
     public string Name { get; set; } = "";
-    public string Text { get; set; } = "";
-    /// <summary>Key ids pressed together, modifiers first.</summary>
-    public List<string> Shortcut { get; set; } = [];
     public List<MacroStep> Steps { get; set; } = [];
-    public string Target { get; set; } = "";
-    public string Arguments { get; set; } = "";
-    public MediaAction Media { get; set; }
     public RepeatMode Repeat { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
+
+    // Up to version 0.2 a macro was one action with a kind. These are read once and turned into steps.
+    [JsonInclude] internal string? Kind { get; set; }
+    [JsonInclude] internal string? Text { get; set; }
+    [JsonInclude] internal List<string>? Shortcut { get; set; }
+    [JsonInclude] internal string? Target { get; set; }
+    [JsonInclude] internal string? Arguments { get; set; }
+    [JsonInclude] internal MediaAction? Media { get; set; }
+
+    /// <summary>Opening a program over and over is never what someone wants.</summary>
+    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind != StepKind.Launch);
+
+    internal void Repair()
+    {
+        Name ??= "";
+        Steps = Steps?.Where(s => s != null).ToList() ?? [];
+        MacroStep? old = Kind switch
+        {
+            "Text" => new() { Kind = StepKind.Text, Text = Text },
+            "Shortcut" => new() { Kind = StepKind.Shortcut, Shortcut = Shortcut },
+            "Launch" => new() { Kind = StepKind.Launch, Target = Target, Arguments = Arguments },
+            "Media" => new() { Kind = StepKind.Media, Media = Media },
+            _ => null
+        };
+        if (old != null) Steps = [old];
+        else if (Kind == "None") Steps = [];
+        (Kind, Text, Shortcut, Target, Arguments, Media) = (null, null, null, null, null, null);
+    }
 }
 
 public sealed class Lighting
@@ -67,6 +96,7 @@ public sealed class Profile
         var keys = NewKeys();
         for (int i = 0; i < Math.Min(GKeys?.Length ?? 0, keys.Length); i++) keys[i] = GKeys![i] ?? keys[i];
         GKeys = keys;
+        foreach (var m in GKeys) m.Repair();
         Lighting ??= new();
         Lighting.Keys ??= [];
         Lighting.Brightness = Math.Clamp(Lighting.Brightness, 0, 100);
@@ -78,7 +108,9 @@ public sealed class Config
 {
     public List<Profile> Profiles { get; set; } = [new()];
     public int Active { get; set; }
+    /// <summary>Null until the person chooses.</summary>
     public bool? IsoLayout { get; set; }
+    [JsonIgnore] public bool IsNordic => IsoLayout ?? true;
     public bool AutoUpdate { get; set; } = true;
 
     [JsonIgnore] public Profile Current => Profiles[Active];
@@ -124,7 +156,7 @@ public sealed class Config
     }
 }
 
-[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
+[JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(Config))]
 [JsonSerializable(typeof(Profile))]
 [JsonSerializable(typeof(Macro))]

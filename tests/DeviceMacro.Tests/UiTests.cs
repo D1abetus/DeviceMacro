@@ -42,6 +42,14 @@ public class UiTests
         Dispatcher.UIThread.RunJobs();
     }
 
+    static void AddStep(Window w, string text)
+    {
+        var add = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Add" && x.IsEffectivelyVisible);
+        var item = ((MenuFlyout)add.Flyout!).Items.OfType<MenuItem>().First(i => i.Header as string == text);
+        item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
+
     static Point Center(MainWindow w, string id)
     {
         double u = (w.View.Bounds.Width - 24) / KeyMap.Width;
@@ -96,28 +104,46 @@ public class UiTests
         model.Touch();
         Shot(w, "3-wave");
 
+        w.View.Focus();
+        w.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+        Assert.Equal(KeyMap.ForLayout(true).Count, w.View.Selected.Count);
+        Shot(w, "4-select-all");
+
         w.Tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         w.MouseDown(Center(w, "G3"), Avalonia.Input.MouseButton.Left);
         w.MouseUp(Center(w, "G3"), Avalonia.Input.MouseButton.Left);
         Assert.Equal(2, w.Macros.Slot);
+        Shot(w, "5-empty");
 
-        model.Profile.GKeys[0] = new() { Kind = MacroKind.Text, Text = "gg wp" };
-        model.Profile.GKeys[1] = new() { Kind = MacroKind.Launch, Target = "https://example.com" };
-        model.Profile.GKeys[2].Kind = MacroKind.Shortcut;
-        w.Macros.Load();
-        Dispatcher.UIThread.RunJobs();
+        // A shortcut set by pressing it, in either order.
+        var g3 = model.Profile.GKeys[2];
+        AddStep(w, "Shortcut");
         Click(w, "Set by pressing keys");
         w.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
         w.KeyPress(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
         w.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
         w.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
-        Assert.Equal(["ControlLeft", "KeyA"], model.Profile.GKeys[2].Shortcut);
-        Shot(w, "4-shortcut");
+        Assert.Equal(["ControlLeft", "KeyA"], g3.Steps.Single().Shortcut!);
+
+        AddStep(w, "Type text");
+        AddStep(w, "Bring a window to the front");
+        g3.Steps[2].Target = "notepad";
+        Click(w, "↑");
+        Click(w, "↑");
+        Assert.Equal([StepKind.Focus, StepKind.Shortcut, StepKind.Text], g3.Steps.Select(s => s.Kind));
+        AddStep(w, "Wait"); // lands below the selected step
+        Assert.Equal(StepKind.Wait, g3.Steps[1].Kind);
+        Click(w, "↓");
+        Click(w, "Remove");
+        Assert.Equal([StepKind.Focus, StepKind.Shortcut, StepKind.Text], g3.Steps.Select(s => s.Kind));
+        AddStep(w, "Key");
+        AddStep(w, "Open a program, file or website");
+        AddStep(w, "Media control");
+        AddStep(w, "Mouse click");
+        Shot(w, "6-steps");
 
         w.Macros.Pick(3);
-        model.Profile.GKeys[3].Kind = MacroKind.Sequence;
-        w.Macros.Load();
         Dispatcher.UIThread.RunJobs();
         Click(w, "Record keys");
         w.KeyPress(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
@@ -125,10 +151,7 @@ public class UiTests
         await Task.Delay(30);
         w.KeyRelease(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
         Click(w, "Stop recording");
-        Click(w, "Add text");
-        var kinds = model.Profile.GKeys[3].Steps.Select(s => s.Kind);
-        Assert.Equal([StepKind.KeyDown, StepKind.Wait, StepKind.KeyUp, StepKind.Text], kinds);
-        Shot(w, "5-sequence");
+        Assert.Equal([StepKind.KeyDown, StepKind.Wait, StepKind.KeyUp], model.Profile.GKeys[3].Steps.Select(s => s.Kind));
 
         kb.Hold(KeyMap.FirstGKey);
         kb.Hold();

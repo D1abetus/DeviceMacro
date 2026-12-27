@@ -7,6 +7,8 @@ public interface IInputSender
     void Click(MouseButton button);
     void Media(MediaAction action);
     void Launch(string target, string arguments);
+    /// <summary>Brings a window of the program to the front, or throws if there is none.</summary>
+    void Focus(string program, string title);
 }
 
 /// <summary>Plays macros, one at a time per G-key, and always releases any key it pressed.</summary>
@@ -37,9 +39,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 if (old.Mode == RepeatMode.Toggle) old.Stop.Cancel();
                 return;
             }
-            if (macro.Kind == MacroKind.None) return;
-            // Opening a program over and over is never what someone wants.
-            var run = new Run { Mode = macro.Kind == MacroKind.Launch ? RepeatMode.Once : macro.Repeat };
+            if (macro.Steps.Count == 0) return;
+            var run = new Run { Mode = macro.CanRepeat ? macro.Repeat : RepeatMode.Once };
             _runs[slot] = run;
             run.Task = Task.Run(() => Play(slot, macro, run));
         }
@@ -91,43 +92,34 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         void Down(InputKey k) { sender.Key(k, true); if (!down.Contains(k)) down.Add(k); }
         void Up(InputKey k) { sender.Key(k, false); down.Remove(k); }
 
-        switch (m.Kind)
+        // Games poll the keyboard, so a key must stay down for a moment to be seen.
+        const int tap = 30;
+        foreach (var s in m.Steps)
         {
-            case MacroKind.Text:
-                sender.Text(m.Text);
-                break;
-            case MacroKind.Media:
-                sender.Media(m.Media);
-                break;
-            case MacroKind.Launch:
-                sender.Launch(m.Target, m.Arguments);
-                break;
-            case MacroKind.Shortcut:
-                foreach (var id in m.Shortcut)
-                    if (InputKeys.Find(id) is { } k) Down(k);
-                // Games poll the keyboard, so a key must stay down for a moment to be seen.
-                await Task.Delay(30, stop);
-                break;
-            case MacroKind.Sequence:
-                foreach (var s in m.Steps)
-                {
-                    stop.ThrowIfCancellationRequested();
-                    var key = InputKeys.Find(s.Key);
-                    switch (s.Kind)
-                    {
-                        case StepKind.KeyDown when key != null: Down(key); break;
-                        case StepKind.KeyUp when key != null: Up(key); break;
-                        case StepKind.KeyPress when key != null:
-                            Down(key);
-                            await Task.Delay(30, stop);
-                            Up(key);
-                            break;
-                        case StepKind.Text: sender.Text(s.Text ?? ""); break;
-                        case StepKind.Click: sender.Click(s.Button); break;
-                        case StepKind.Wait: await Task.Delay(Math.Clamp(s.Ms, 0, 600_000), stop); break;
-                    }
-                }
-                break;
+            stop.ThrowIfCancellationRequested();
+            var key = InputKeys.Find(s.Key);
+            switch (s.Kind)
+            {
+                case StepKind.KeyDown when key != null: Down(key); break;
+                case StepKind.KeyUp when key != null: Up(key); break;
+                case StepKind.KeyPress when key != null:
+                    Down(key);
+                    await Task.Delay(tap, stop);
+                    Up(key);
+                    break;
+                case StepKind.Shortcut:
+                    var keys = (s.Shortcut ?? []).Select(InputKeys.Find).OfType<InputKey>().ToList();
+                    foreach (var k in keys) Down(k);
+                    await Task.Delay(tap, stop);
+                    foreach (var k in Enumerable.Reverse(keys)) Up(k);
+                    break;
+                case StepKind.Text: sender.Text(s.Text ?? ""); break;
+                case StepKind.Click: sender.Click(s.Button ?? MouseButton.Left); break;
+                case StepKind.Wait: await Task.Delay(Math.Clamp(s.Ms ?? 0, 0, 600_000), stop); break;
+                case StepKind.Launch: sender.Launch(s.Target ?? "", s.Arguments ?? ""); break;
+                case StepKind.Focus: sender.Focus(s.Target ?? "", s.Title ?? ""); break;
+                case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
+            }
         }
     }
 

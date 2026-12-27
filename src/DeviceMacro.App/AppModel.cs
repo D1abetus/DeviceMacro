@@ -35,7 +35,8 @@ public sealed class AppModel : IDisposable
         Session.ProfileKeyPressed += () => Post(() => Select((Config.Active + 1) % Config.Profiles.Count));
         Session.BrightnessChanged += b => Post(() => { Profile.Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
         Session.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
-        Session.StatusChanged += s => Log.Write($"Status: {s.Text}{(s.IsIso is { } iso ? iso ? ", ISO" : ", ANSI" : "")}");
+        Session.StatusChanged += s => Log.Write($"Status: {s.Text}");
+        Session.ReportSeen += text => Log.Write($"Report, {text}");
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
     }

@@ -15,10 +15,13 @@ The keyboard then goes back to the lights stored in its own memory.
 ## What it does
 
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle or Off.
-- **G-keys:** type text, press a shortcut, play a recorded sequence, open a program, file or website, or control media.
-  Each can run once, repeat while held, or start and stop.
+- **Macros:** each G-key plays a list of steps: keys, shortcuts, text, waits, clicks, opening a program, file or website,
+  bringing a window to the front, and media control. Record keys or add steps, then remove or reorder them.
+  A macro can run once, repeat while held, or start and stop.
 - **Profiles:** each has its own macros and lights. The keyboard's profile key switches to the next one.
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
+
+The keyboard picture shows the Nordic layout. Clear **Nordic layout** for the American one.
 
 Normal typing never passes through the app; only the G-keys and the profile, brightness and lock keys report to it.
 

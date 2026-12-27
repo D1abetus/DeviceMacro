@@ -41,11 +41,12 @@ public sealed class MainWindow : Window
         MinHeight = 640;
 
         _view.Lighting = () => _model.Profile.Lighting;
+        _view.DescribeGKey = slot => MacroPanel.Describe(_model.Profile.GKeys[slot]);
         _lights = new LightsPanel(model, _view);
         _macros = new MacroPanel(model);
         _tabs = new TabControl { Padding = new Thickness(0, 10, 0, 0) };
         _tabs.Items.Add(new TabItem { Header = "Lights", FontSize = 18, Content = new ScrollViewer { Content = _lights, FontSize = 14 } });
-        _tabs.Items.Add(new TabItem { Header = "G-keys", FontSize = 18, Content = new ScrollViewer { Content = _macros, FontSize = 14 } });
+        _tabs.Items.Add(new TabItem { Header = "Macro", FontSize = 18, Content = new ScrollViewer { Content = _macros, FontSize = 14 } });
         _tabs.SelectionChanged += (_, e) => { if (e.Source == _tabs) ShowTab(); };
 
         _delete = Ui.Button("Delete", _model.DeleteProfile);
@@ -53,7 +54,7 @@ public sealed class MainWindow : Window
         rename.Click += (_, _) => Rename(rename);
         _profiles.SelectionChanged += (_, _) => { if (!_loading) _model.Select(_profiles.SelectedIndex); };
 
-        var iso = new CheckBox { Content = "European layout (tall Enter)" };
+        var iso = new CheckBox { Content = "Nordic layout", IsChecked = model.Config.IsNordic };
         var startup = new CheckBox { Content = "Start with Windows", IsChecked = Startup.Enabled };
         startup.IsCheckedChanged += (_, _) =>
         {
@@ -62,10 +63,9 @@ public sealed class MainWindow : Window
         };
         iso.IsCheckedChanged += (_, _) =>
         {
-            if (_loading) return;
             _model.Config.IsoLayout = iso.IsChecked == true;
             _model.Touch();
-            ApplyLayout(iso);
+            ApplyLayout();
         };
 
         var header = new DockPanel { LastChildFill = false };
@@ -119,31 +119,36 @@ public sealed class MainWindow : Window
             restart.IsVisible = true;
             ShowNotice($"Version {version} is installed. It starts the next time you open DeviceMacro.");
         };
-        _model.Session.StatusChanged += s => Dispatcher.UIThread.Post(() => { ShowStatus(s); ApplyLayout(iso); });
+        _model.Session.StatusChanged += s => Dispatcher.UIThread.Post(() => ShowStatus(s));
         _model.Session.GKeyPressed += slot => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real G-key while editing jumps to it.
             if (IsActive && _view.GKeysOnly) _macros.Pick(slot);
         });
 
-        AddHandler(KeyDownEvent, (_, e) => _macros.OnKey(e, true), RoutingStrategies.Tunnel, true);
+        AddHandler(KeyDownEvent, (_, e) => { _macros.OnKey(e, true); SelectAllKeys(e); }, RoutingStrategies.Tunnel, true);
         AddHandler(KeyUpEvent, (_, e) => _macros.OnKey(e, false), RoutingStrategies.Tunnel, true);
         Deactivated += (_, _) => { _macros.StopCapture(); _macros.Load(); };
 
         ShowStatus(_model.Session.Status);
-        ApplyLayout(iso);
+        ApplyLayout();
         Reload();
         if (_model.Notice is { } n) ShowNotice(n);
     }
 
-    void ApplyLayout(CheckBox iso)
+    void ApplyLayout()
     {
-        // The person's own choice wins over what the keyboard reports.
-        bool value = _model.Config.IsoLayout ?? _model.Session.Status.IsIso ?? false;
-        _loading = true;
-        iso.IsChecked = value;
-        _loading = false;
-        _view.SetLayout(value);
+        KeyLabels.IsNordic = _model.Config.IsNordic;
+        _view.SetLayout(_model.Config.IsNordic);
+        _macros.Load();
+    }
+
+    /// <summary>Ctrl+A selects every light, unless the person is in a text box.</summary>
+    void SelectAllKeys(KeyEventArgs e)
+    {
+        if (e.Handled || _view.GKeysOnly || e.Key != Key.A || e.KeyModifiers != KeyModifiers.Control || FocusManager?.GetFocusedElement() is TextBox) return;
+        _view.SelectWhere(_ => true);
+        e.Handled = true;
     }
 
     void ShowTab()

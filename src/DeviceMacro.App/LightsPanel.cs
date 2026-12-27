@@ -64,7 +64,7 @@ public sealed class LightsPanel : UserControl
         Button Pick(string name, Func<KeyInfo, bool> which) => Ui.Button(name, () => _view.SelectWhere(which));
         string[] wasd = ["KeyW", "KeyA", "KeyS", "KeyD"];
         var picks = Ui.Wrap(
-            Pick("Everything", _ => true),
+            Pick("Select all", _ => true),
             Pick("G-keys", k => k.GNumber > 0),
             Pick("Light bar", k => k.IsLightBar),
             Pick("WASD", k => wasd.Contains(k.Id)),
@@ -79,7 +79,7 @@ public sealed class LightsPanel : UserControl
             Ui.Field("Effect", _effect), _speedField,
             Ui.Field("Brightness", Ui.Row(_brightness, _brightnessText)),
             Ui.Field("Select", picks),
-            Ui.Hint("Click or drag on the keyboard. Hold Ctrl to add more. With none selected, you set the base color."));
+            Ui.Hint("Click or drag on the keyboard. Ctrl adds more, Ctrl+A selects all. With none selected, you set the base color."));
         left.Width = 400;
         var right = Ui.Column(_target, _colorNote, _colorSide);
         var grid = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, Children = { Ui.Card(left), Ui.Card(right) } };
@@ -111,7 +111,7 @@ public sealed class LightsPanel : UserControl
     void Paint(string hex) => Change(() =>
     {
         // Painting everything sets one clean base, so old single-key colors don't linger.
-        if (_view.Selected.Count >= KeyMap.ForLayout(false).Count) { Light.Keys.Clear(); Light.BaseColor = hex; }
+        if (_view.Selected.Count >= KeyMap.ForLayout(_model.Config.IsNordic).Count) { Light.Keys.Clear(); Light.BaseColor = hex; }
         else if (_view.Selected.Count == 0) Light.BaseColor = hex;
         else foreach (var id in _view.Selected) Light.Keys[id] = hex;
     });

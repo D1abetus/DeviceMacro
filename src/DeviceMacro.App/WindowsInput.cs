@@ -101,9 +101,15 @@ public sealed unsafe partial class WindowsInput : IInputSender
         Process.Start(info)?.Dispose();
     }
 
+    internal static void EmptyInput() => Send(new Input());
+
+    public void Focus(string program, string title) => Windows.BringToFront(program, title);
+
     /// <summary>What is printed on a key in the person's own Windows keyboard language.</summary>
     public static string? LocalLabel(string keyId)
     {
+        // The key left of a tall Enter shares its code with the backslash of the American layout.
+        if (keyId == "IsoHash") keyId = "Backslash";
         if (!OperatingSystem.IsWindows() || InputKeys.Find(keyId) is not { Extended: false } key) return null;
         uint vk = MapVirtualKey(key.Scan, 1);
         char c = (char)(MapVirtualKey(vk, 2) & 0xFFFF);

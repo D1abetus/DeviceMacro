@@ -10,6 +10,7 @@ sealed class FakeInput : IInputSender
     public void Text(string text) => Log.Enqueue("text:" + text);
     public void Click(MouseButton button) => Log.Enqueue("click:" + button);
     public void Media(MediaAction action) => Log.Enqueue("media:" + action);
+    public void Focus(string program, string title) => Log.Enqueue("focus:" + program);
     public void Launch(string target, string arguments) => throw new InvalidOperationException("not found: " + target);
 }
 
