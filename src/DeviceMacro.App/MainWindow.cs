@@ -182,7 +182,7 @@ public sealed class MainWindow : Window
     async void ShowDevices(Button from)
     {
         var list = new StackPanel { Spacing = 6, Children = { Ui.Hint("Checking") } };
-        var fly = new Flyout { Content = new ScrollViewer { Content = list, MaxHeight = 460, Width = 460 } };
+        var fly = new Flyout { Content = new ScrollViewer { Content = list, MaxHeight = 460, Width = 420 } };
         fly.ShowAt(from);
         foreach (var p in _pages) if (!p.Status.Connected) p.Reconnect();
         IReadOnlyList<ConnectedDevice> found;
