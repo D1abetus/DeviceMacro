@@ -110,7 +110,8 @@ public class CoreTests
     {
         string dir = Directory.CreateTempSubdirectory().FullName, path = Path.Combine(dir, "s", "settings.json");
         var c = new Config();
-        c.Current.GKeys[2] = new() { Steps = [new() { Kind = StepKind.Wait, Ms = 5 }] };
+        c.Macros.Add(new() { Id = "a", Name = "Pause", Steps = [new() { Kind = StepKind.Wait, Ms = 5 }] });
+        c.Current.ButtonsOf(DeviceIds.G502X)["Back"] = new() { Kind = ActionKind.Macro, MacroId = "a" };
         c.Current.Lighting.Keys["KeyA"] = "#123456";
         c.Save(path);
         var back = Config.Load(path, out var problem);
@@ -121,7 +122,7 @@ public class CoreTests
         Assert.Single(Config.Load(path, out problem).Profiles);
         Assert.NotNull(problem);
         Assert.Equal("{ broken", File.ReadAllText(Directory.GetFiles(Path.GetDirectoryName(path)!, "*unreadable*").Single()));
-        Assert.Equal(6, Config.Parse("""{"Profiles":[{"GKeys":[null]}],"Active":9}""").Current.GKeys.Length);
+        Assert.Empty(Config.Parse("""{"Profiles":[{"GKeys":[null],"Buttons":{"k95":null}}],"Active":9,"Macros":[null]}""").Macros);
     }
 
     [Fact]
@@ -129,16 +130,49 @@ public class CoreTests
     {
         static string Old(string kind) => $$"""{"Kind":"{{kind}}","Name":"n","Text":"hello","Shortcut":["ControlLeft","KeyC"],"Steps":[{"Kind":"Wait","Key":null,"Text":null,"Ms":7,"Button":"Left"}],"Target":"a.exe","Arguments":"-x","Media":"Next","Repeat":"Toggle","RepeatDelayMs":70}""";
         var c = Config.Parse($$"""{"Profiles":[{"Name":"P","GKeys":[{{string.Join(",", new[] { "Text", "Shortcut", "Sequence", "Launch", "Media", "None" }.Select(Old))}}]}],"IsoLayout":null}""");
-        var g = c.Current.GKeys;
-        Assert.Equal("hello", g[0].Steps.Single().Text);
-        Assert.Equal(["ControlLeft", "KeyC"], g[1].Steps.Single().Shortcut!);
-        Assert.Equal(7, g[2].Steps.Single().Ms);
-        Assert.Equal(("a.exe", "-x"), (g[3].Steps.Single().Target, g[3].Steps.Single().Arguments));
-        Assert.Equal(MediaAction.Next, g[4].Steps.Single().Media);
-        Assert.Empty(g[5].Steps);
-        Assert.Equal((RepeatMode.Toggle, 70, "n"), (g[0].Repeat, g[0].RepeatDelayMs, g[0].Name));
+        Macro On(string key) => c.FindMacro(c.Current.Buttons[DeviceIds.K95][key].MacroId)!;
+        Assert.Equal("hello", On("G1").Steps.Single().Text);
+        Assert.Equal(["ControlLeft", "KeyC"], On("G2").Steps.Single().Shortcut!);
+        Assert.Equal(7, On("G3").Steps.Single().Ms);
+        Assert.Equal(("a.exe", "-x"), (On("G4").Steps.Single().Target, On("G4").Steps.Single().Arguments));
+        Assert.Equal(MediaAction.Next, On("G5").Steps.Single().Media);
+        Assert.False(c.Current.Buttons[DeviceIds.K95].ContainsKey("G6"));
+        Assert.Equal((RepeatMode.Toggle, 70, "n"), (On("G1").Repeat, On("G1").RepeatDelayMs, On("G1").Name));
+        Assert.Equal(["n", "n 2", "n 3", "n 4", "n 5"], c.Macros.Select(m => m.Name));
         Assert.Equal(c.ToJson(), Config.Parse(c.ToJson()).ToJson());
         Assert.True(Config.Parse("""{"Profiles":[],"IsoLayout":null}""").IsNordic);
+    }
+
+    [Fact]
+    public void G_key_macros_of_version_0_6_move_to_the_shared_list_and_the_old_file_is_kept()
+    {
+        const string macro = """{"Name":"","Steps":[{"Kind":"KeyPress","Key":"KeyA"}],"Repeat":"Once","RepeatDelayMs":50}""";
+        const string none = """{"Name":"","Steps":[],"Repeat":"Once","RepeatDelayMs":50}""";
+        string old = $$"""{"Profiles":[{"Name":"One","GKeys":[{{none}},{{macro}}]},{"Name":"One copy","GKeys":[{{none}},{{macro}}]}],"Active":1}""";
+        string path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "settings.json");
+        File.WriteAllText(path, old);
+        var c = Config.Load(path, out _);
+        var m = Assert.Single(c.Macros); // the copied profile shares it
+        Assert.Equal("G2 macro", m.Name);
+        Assert.All(c.Profiles, p => Assert.Equal(m.Id, Assert.Single(p.Buttons[DeviceIds.K95]).Value.MacroId));
+        Assert.Equal(old, File.ReadAllText(path + ".before-0.7"));
+        c.Save(path);
+        Assert.DoesNotContain("GKeys", File.ReadAllText(path));
+        Assert.Equal(c.ToJson(), Config.Load(path, out _).ToJson());
+
+        c.DeleteMacro(m);
+        Assert.All(c.Profiles, p => Assert.Empty(p.Buttons[DeviceIds.K95]));
+    }
+
+    [Fact]
+    public async Task Text_can_be_typed_slowly_and_web_addresses_are_completed()
+    {
+        var input = new FakeInput();
+        using var p = new MacroPlayer(input);
+        p.Press("0", new() { Steps = [new() { Kind = StepKind.Text, Text = "hé😀", Ms = 5 }, new() { Kind = StepKind.Url, Target = "example.com" }] });
+        await Wait.Until(() => input.Log.Count == 4, "text and address");
+        Assert.Equal(["text:h", "text:é", "text:😀", "open:https://example.com"], input.Log);
+        Assert.Equal("http://a.b", MacroPlayer.WebAddress(" http://a.b "));
     }
 
     [Fact]
@@ -146,7 +180,7 @@ public class CoreTests
     {
         var input = new FakeInput();
         using var p = new MacroPlayer(input);
-        p.Press(0, new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = ["ControlLeft", "ShiftLeft", "Escape"] }] });
+        p.Press("0", new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = ["ControlLeft", "ShiftLeft", "Escape"] }] });
         await Wait.Until(() => input.Log.Count == 6, "shortcut");
         Assert.Equal(["+ControlLeft", "+ShiftLeft", "+Escape", "-Escape", "-ShiftLeft", "-ControlLeft"], input.Log);
     }
@@ -156,13 +190,13 @@ public class CoreTests
     {
         var input = new FakeInput();
         using var p = new MacroPlayer(input);
-        p.Press(0, new()
+        p.Press("0", new()
         {
             Repeat = RepeatMode.WhileHeld, RepeatDelayMs = 10,
             Steps = [new() { Kind = StepKind.KeyDown, Key = "KeyW" }, new() { Kind = StepKind.Wait, Ms = 20 }]
         });
         await Wait.Until(() => input.Log.Count(x => x == "+KeyW") >= 3, "repeats");
-        p.Release(0);
+        p.Release("0");
         await Task.Delay(100);
         int n = input.Log.Count;
         await Task.Delay(100);
@@ -176,12 +210,12 @@ public class CoreTests
         var input = new FakeInput();
         using var p = new MacroPlayer(input);
         var m = new Macro { Steps = [new() { Kind = StepKind.Text, Text = "x" }], Repeat = RepeatMode.Toggle, RepeatDelayMs = 10 };
-        p.Press(0, m);
+        p.Press("0", m);
         await Wait.Until(() => input.Log.Count >= 3, "toggle on");
-        p.Release(0);
+        p.Release("0");
         int n = input.Log.Count;
         await Wait.Until(() => input.Log.Count > n + 2, "still running after release");
-        p.Press(0, m);
+        p.Press("0", m);
         await Task.Delay(50);
         n = input.Log.Count;
         await Task.Delay(80);
@@ -189,7 +223,7 @@ public class CoreTests
 
         string? failed = null;
         p.Failed += (slot, why) => failed = $"{slot}:{why}";
-        p.Press(3, new() { Repeat = RepeatMode.Toggle, Steps = [new() { Kind = StepKind.Launch, Target = "nope.exe" }] });
+        p.Press("3", new() { Repeat = RepeatMode.Toggle, Steps = [new() { Kind = StepKind.Launch, Target = "nope.exe" }] });
         await Wait.Until(() => failed != null, "failure");
         Assert.Equal("3:not found: nope.exe", failed);
     }
@@ -199,7 +233,7 @@ public class CoreTests
     {
         var input = new FakeInput();
         using var p = new MacroPlayer(input);
-        p.Press(0, new()
+        p.Press("0", new()
         {
             Steps =
             [
@@ -222,7 +256,7 @@ public class CoreTests
     {
         var kb = new FakeKeyboard();
         using var player = new MacroPlayer(new FakeInput());
-        using var session = new KeyboardSession(kb, player, new Profile());
+        using var session = new KeyboardSession(kb, player, DeviceSetup.Empty);
         session.Start();
         await Wait.Until(() => session.Status.Connected, "connect");
         session.Reconnect();
@@ -245,9 +279,8 @@ public class CoreTests
         var kb = new FakeKeyboard();
         var input = new FakeInput();
         using var player = new MacroPlayer(input);
-        var profile = new Profile();
-        profile.GKeys[5] = new() { Steps = [new() { Kind = StepKind.Focus, Target = "game" }, new() { Kind = StepKind.Text, Text = "hi" }] };
-        var session = new KeyboardSession(kb, player, profile);
+        var macro = new Macro { Steps = [new() { Kind = StepKind.Focus, Target = "game" }, new() { Kind = StepKind.Text, Text = "hi" }] };
+        var session = new KeyboardSession(kb, player, new(new(), new Dictionary<string, Macro?> { ["G6"] = macro, ["G5"] = null }));
         bool? locked = null;
         int? brightness = null;
         session.WinLockChanged += x => locked = x;

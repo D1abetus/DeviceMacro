@@ -13,10 +13,16 @@ namespace DeviceMacro.App;
 public sealed class MainWindow : Window
 {
     readonly AppModel _model;
-    readonly KeyboardView _view = new();
-    readonly LightsPanel _lights;
-    readonly MacroPanel _macros;
-    readonly TabControl _tabs;
+    readonly KeyboardPage _keyboard;
+    readonly MousePage? _mouse;
+    readonly DevicePage[] _pages;
+    readonly StackPanel _deviceTabs = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+    readonly Control _nothing;
+    readonly Border _main = new();
+    readonly Button _reconnect;
+    readonly CheckBox _iso;
+    /// <summary>The device whose tab is open, or null when none is connected.</summary>
+    DevicePage? _page;
     readonly ComboBox _profiles = new() { MinWidth = 180 };
     readonly Button _delete;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
@@ -29,37 +35,33 @@ public sealed class MainWindow : Window
 
     public event Action? RestartRequested;
 
-    public TabControl Tabs => _tabs;
-    public MacroPanel Macros => _macros;
-    public KeyboardView View => _view;
+    public KeyboardPage Keyboard => _keyboard;
+    public MousePage? Mouse => _mouse;
 
     public MainWindow(AppModel model)
     {
         _model = model;
         Title = "DeviceMacro";
         Width = 1180;
-        Height = 880;
+        Height = 900;
         MinWidth = 980;
         MinHeight = 640;
 
-        _view.Lighting = () => _model.Profile.Lighting;
-        _view.DescribeGKey = slot => MacroPanel.Describe(_model.Profile.GKeys[slot]);
-        _lights = new LightsPanel(model, _view);
-        _macros = new MacroPanel(model);
-        _tabs = new TabControl { Padding = new Thickness(0, 10, 0, 0) };
-        _tabs.Items.Add(new TabItem { Header = "Lights", FontSize = 18, Content = new ScrollViewer { Content = _lights, FontSize = 14 } });
-        _tabs.Items.Add(new TabItem { Header = "Macro", FontSize = 18, Content = new ScrollViewer { Content = _macros, FontSize = 14 } });
-        _tabs.SelectionChanged += (_, e) => { if (e.Source == _tabs) ShowTab(); };
+        _keyboard = new KeyboardPage(model);
+        _mouse = model.Mouse is { } mouse ? new MousePage(model, mouse) : null;
+        _pages = _mouse == null ? [_keyboard] : [_keyboard, _mouse];
+        _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
+            Ui.Hint("Connect a Corsair K95 RGB Platinum or a Logitech G502 X, and its tab appears here by itself. The Devices button shows what Windows sees.")));
 
         _delete = Ui.Button("Delete", _model.DeleteProfile);
         var rename = new Button { Content = "Rename" };
-        rename.Click += (_, _) => Rename(rename);
+        rename.Click += (_, _) => Ui.AskName(rename, _model.Profile.Name, name => { _model.Profile.Name = name; _model.Touch(); Reload(); });
         _profiles.SelectionChanged += (_, _) => { if (!_loading) _model.Select(_profiles.SelectedIndex); };
 
-        var iso = new CheckBox { Content = "Nordic layout", IsChecked = model.Config.IsNordic };
-        iso.IsCheckedChanged += (_, _) =>
+        _iso = new CheckBox { Content = "Nordic layout", IsChecked = model.Config.IsNordic };
+        _iso.IsCheckedChanged += (_, _) =>
         {
-            _model.Config.IsoLayout = iso.IsChecked == true;
+            _model.Config.IsoLayout = _iso.IsChecked == true;
             _model.Touch();
             ApplyLayout();
         };
@@ -67,7 +69,7 @@ public sealed class MainWindow : Window
         var header = new DockPanel { LastChildFill = false };
         var left = Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => _model.AddProfile(false)),
             Ui.Button("Copy", () => _model.AddProfile(true)), rename, _delete);
-        var right = Ui.Row(iso, Ui.Button("Stop all macros", _model.StopMacros, "Stops running macros and lets go of their keys"));
+        var right = Ui.Row(_iso, Ui.Button("Stop all macros", _model.StopMacros, "Stops running macros and lets go of their keys"));
         right.Spacing = 16;
         DockPanel.SetDock(right, Dock.Right);
         header.Children.Add(right);
@@ -98,13 +100,13 @@ public sealed class MainWindow : Window
         var about = Ui.Row(checkText, Ui.Hint($"Version {Updater.CurrentVersion}"), check);
         about.Spacing = 16;
         DockPanel.SetDock(about, Dock.Right);
-        var status = new DockPanel { LastChildFill = false, Children =
-        {
-            about,
-            Ui.Row(_dot, _status, Ui.Button("Reconnect", _model.Session.Reconnect, "Sets the keyboard up again"))
-        } };
+        var devices = new Button { Content = "Devices" };
+        ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
+        devices.Click += (_, _) => ShowDevices(devices);
+        _reconnect = Ui.Button("Reconnect", () => _page?.Reconnect(), "Sets the device up again");
+        var top = new DockPanel { LastChildFill = false, Children = { about, Ui.Row(_deviceTabs, devices) } };
         var root = new Grid { RowDefinitions = new("Auto,Auto,Auto,Auto,*"), RowSpacing = 10, Margin = new Thickness(16) };
-        Control[] rows = [header, status, _noticeBar, _view, _tabs];
+        Control[] rows = [top, header, Ui.Row(_dot, _status, _reconnect), _noticeBar, _main];
         for (int i = 0; i < rows.Length; i++)
         {
             Grid.SetRow(rows[i], i);
@@ -112,13 +114,6 @@ public sealed class MainWindow : Window
         }
         Content = root;
 
-        _view.SelectionChanged += () =>
-        {
-            if (!_view.GKeysOnly) _lights.ShowSelection();
-            else if (_view.Selected.FirstOrDefault() is { } id) _macros.Pick(id[1] - '1');
-        };
-        _macros.SlotChanged += MarkSlot;
-        _model.Changed += _view.InvalidateVisual;
         _model.Reloaded += Reload;
         _model.NoticeChanged += text => { install.IsVisible = false; ShowNotice(text); };
         _model.UpdateFound += update =>
@@ -127,18 +122,14 @@ public sealed class MainWindow : Window
             install.IsVisible = true;
             ShowNotice($"Version {update.Version} is available. Updating restarts DeviceMacro.");
         };
-        _model.Session.StatusChanged += s => Dispatcher.UIThread.Post(() => ShowStatus(s));
-        _model.Session.GKeyPressed += slot => Dispatcher.UIThread.Post(() =>
-        {
-            // Pressing a real G-key while editing jumps to it.
-            if (IsActive && _view.GKeysOnly) _macros.Pick(slot);
-        });
+        _model.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
+        if (_model.Mouse != null) _model.Mouse.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
 
-        AddHandler(KeyDownEvent, (_, e) => { _macros.OnKey(e, true); SelectAllKeys(e); }, RoutingStrategies.Tunnel, true);
-        AddHandler(KeyUpEvent, (_, e) => _macros.OnKey(e, false), RoutingStrategies.Tunnel, true);
-        Deactivated += (_, _) => { _macros.StopCapture(); _macros.Load(); };
+        AddHandler(KeyDownEvent, (_, e) => _page?.OnKey(e, true), RoutingStrategies.Tunnel, true);
+        AddHandler(KeyUpEvent, (_, e) => _page?.OnKey(e, false), RoutingStrategies.Tunnel, true);
+        Deactivated += (_, _) => { _page?.StopCapture(); _page?.Refresh(); };
 
-        ShowStatus(_model.Session.Status);
+        ShowDeviceTabs();
         ApplyLayout();
         Reload();
         if (_model.Notice is { } n) ShowNotice(n);
@@ -147,36 +138,74 @@ public sealed class MainWindow : Window
     void ApplyLayout()
     {
         KeyLabels.IsNordic = _model.Config.IsNordic;
-        _view.SetLayout(_model.Config.IsNordic);
-        _macros.Load();
+        foreach (var p in _pages) p.Refresh();
     }
 
-    /// <summary>Ctrl+A selects every light, unless the person is in a text box.</summary>
-    void SelectAllKeys(KeyEventArgs e)
+    /// <summary>One tab for each connected device that is supported. They come and go with the devices.</summary>
+    void ShowDeviceTabs()
     {
-        if (e.Handled || _view.GKeysOnly || e.Key != Key.A || e.KeyModifiers != KeyModifiers.Control || FocusManager?.GetFocusedElement() is TextBox) return;
-        _view.SelectWhere(_ => true);
-        e.Handled = true;
+        var here = _pages.Where(p => p.Status.Present).ToList();
+        if (_page == null || !here.Contains(_page)) Open(here.FirstOrDefault());
+        _deviceTabs.Children.Clear();
+        foreach (var p in here)
+        {
+            var tab = Ui.Button(p.Title, () => { Open(p); ShowDeviceTabs(); });
+            tab.FontSize = 16;
+            tab.Padding = new Thickness(18, 8);
+            if (p == _page) tab.Classes.Add("accent");
+            _deviceTabs.Children.Add(tab);
+        }
+        ShowStatus();
     }
 
-    void ShowTab()
+    void Open(DevicePage? page)
     {
-        _macros.StopCapture();
-        _view.GKeysOnly = _tabs.SelectedIndex == 1;
-        if (_view.GKeysOnly) MarkSlot(_macros.Slot);
-        else _view.Select([]);
+        if (page == _page && _main.Child != null) return;
+        _page?.StopCapture();
+        _page = page;
+        // Macros are shared, so another device may have changed them.
+        if (page is { } p && p != _main.Child) p.Refresh();
+        _main.Child = page ?? _nothing;
+        _reconnect.IsVisible = page != null;
+        _iso.IsVisible = page == _keyboard;
     }
 
-    void MarkSlot(int slot)
+    void ShowStatus()
     {
-        if (_view.GKeysOnly && !_view.Selected.Contains($"G{slot + 1}")) _view.Select([$"G{slot + 1}"]);
-    }
-
-    void ShowStatus(SessionStatus s)
-    {
+        var s = _page?.Status ?? new(false, "Waiting for a device", false);
         _dot.Fill = new SolidColorBrush(Color.Parse(s.Connected ? "#3CCB7F" : "#E0A030"));
         ToolTip.SetTip(_status, s.Text);
         _status.Text = s.Connected ? $"Connected: {s.Text}" : s.Text;
+    }
+
+    /// <summary>Lists what is connected to the computer, and looks for supported devices again.</summary>
+    async void ShowDevices(Button from)
+    {
+        var list = new StackPanel { Spacing = 6, Children = { Ui.Hint("Checking") } };
+        var fly = new Flyout { Content = new ScrollViewer { Content = list, MaxHeight = 460, Width = 420 } };
+        fly.ShowAt(from);
+        foreach (var p in _pages) if (!p.Status.Connected) p.Reconnect();
+        IReadOnlyList<ConnectedDevice> found;
+        try { found = await Task.Run(DeviceScan.List); }
+        catch (Exception e)
+        {
+            Log.Write($"Device check failed: {e}");
+            list.Children[0] = Ui.Hint($"The devices could not be read: {e.Message}");
+            return;
+        }
+        list.Children.Clear();
+        list.Children.Add(Ui.Heading("Supported devices"));
+        foreach (var p in _pages) list.Children.Add(DeviceRow(p.Title, p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present));
+        list.Children.Add(Ui.Heading("Everything Windows sees"));
+        foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? "Supported" : "", d.Supported));
+        if (found.Count == 0) list.Children.Add(Ui.Hint("No keyboards, mice or similar devices found."));
+    }
+
+    static Control DeviceRow(string name, string state, bool good)
+    {
+        var right = new TextBlock { Text = state, Foreground = good ? Brushes.LightGreen : Ui.Muted, MaxWidth = 200, TextWrapping = TextWrapping.Wrap };
+        DockPanel.SetDock(right, Dock.Right);
+        return new DockPanel { Children = { right, new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis } } };
     }
 
     void ShowNotice(string text)
@@ -199,26 +228,6 @@ public sealed class MainWindow : Window
         _profiles.SelectedIndex = _model.Config.Active;
         _delete.IsEnabled = _model.Config.Profiles.Count > 1;
         _loading = false;
-        _macros.StopCapture();
-        _lights.Load();
-        _macros.Load();
-        _view.InvalidateVisual();
-    }
-
-    void Rename(Button from)
-    {
-        var box = new TextBox { Text = _model.Profile.Name, Width = 200 };
-        var fly = new Flyout();
-        void Save()
-        {
-            string name = (box.Text ?? "").Trim();
-            if (name.Length > 0) { _model.Profile.Name = name; _model.Touch(); Reload(); }
-            fly.Hide();
-        }
-        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Save(); };
-        fly.Content = Ui.Row(box, Ui.Button("Save", Save));
-        fly.ShowAt(from);
-        box.SelectAll();
-        box.Focus();
+        foreach (var p in _pages) p.Reload();
     }
 }

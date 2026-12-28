@@ -84,6 +84,14 @@ public sealed unsafe partial class WindowsInput : IInputSender
         Send(MouseEvent(down ? flag : flag * 2));
     }
 
+    public void Scroll(int vertical, int horizontal)
+    {
+        const uint wheel = 0x0800, sideways = 0x1000;
+        static Input Turn(uint flags, int by) => new() { U = new() { Mouse = new() { Flags = flags, Data = (uint)by } } };
+        if (vertical != 0) Send(Turn(wheel, vertical));
+        if (horizontal != 0) Send(Turn(sideways, horizontal));
+    }
+
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetCursorPos(int x, int y);

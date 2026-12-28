@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace DeviceMacro.Core;
 
 public enum RepeatMode { Once, WhileHeld, Toggle }
-public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media }
+public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url }
 public enum MouseButton { Left, Right, Middle }
 public enum MediaAction { PlayPause, Next, Previous, Stop, Mute, VolumeUp, VolumeDown }
 public enum LightEffect { Static, Breathing, Wave, Cycle, Off }
@@ -18,7 +18,8 @@ public sealed class MacroStep
     /// <summary>Key ids pressed together, modifiers first.</summary>
     public List<string>? Shortcut { get; set; }
     public string? Text { get; set; }
-    /// <summary>How long to wait, or how long to hold a key or button. A hold without a time lasts until it is let go.</summary>
+    /// <summary>How long to wait, or how long to hold a key or button. A hold without a time lasts until it is let go.
+    /// For text, the pause after each letter.</summary>
     public int? Ms { get; set; }
     /// <summary>Screen position in pixels, for moving the mouse.</summary>
     public int? X { get; set; }
@@ -34,6 +35,8 @@ public sealed class MacroStep
 
 public sealed class Macro
 {
+    /// <summary>Buttons point to a macro by this, so it can be renamed.</summary>
+    public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public List<MacroStep> Steps { get; set; } = [];
     public RepeatMode Repeat { get; set; }
@@ -48,10 +51,15 @@ public sealed class Macro
     [JsonInclude] internal MediaAction? Media { get; set; }
 
     /// <summary>Opening a program over and over is never what someone wants.</summary>
-    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind != StepKind.Launch);
+    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url));
+
+    public static string NewId() => Guid.NewGuid().ToString("N");
+
+    public Macro Copy() => JsonSerializer.Deserialize(JsonSerializer.Serialize(this, ConfigJson.Default.Macro), ConfigJson.Default.Macro)!;
 
     internal void Repair()
     {
+        Id ??= "";
         Name ??= "";
         Steps = Steps?.Where(s => s != null).ToList() ?? [];
         MacroStep? old = Kind switch
@@ -83,10 +91,18 @@ public sealed class Lighting
 public sealed class Profile
 {
     public string Name { get; set; } = "Default";
-    public Macro[] GKeys { get; set; } = NewKeys();
+    /// <summary>What the buttons do, by device and then by button. A button that is missing has its default.</summary>
+    public Dictionary<string, Dictionary<string, ButtonAction>> Buttons { get; set; } = [];
     public Lighting Lighting { get; set; } = new();
 
-    static Macro[] NewKeys() => Enumerable.Range(0, KeyMap.GKeyCount).Select(_ => new Macro()).ToArray();
+    /// <summary>Read once from settings of version 0.6 and older.</summary>
+    [JsonInclude] internal Macro?[]? GKeys { get; set; }
+
+    public Dictionary<string, ButtonAction> ButtonsOf(string device)
+    {
+        if (!Buttons.TryGetValue(device, out var b)) Buttons[device] = b = [];
+        return b;
+    }
 
     public Profile Copy(string name)
     {
@@ -97,10 +113,10 @@ public sealed class Profile
 
     internal void Repair()
     {
-        var keys = NewKeys();
-        for (int i = 0; i < Math.Min(GKeys?.Length ?? 0, keys.Length); i++) keys[i] = GKeys![i] ?? keys[i];
-        GKeys = keys;
-        foreach (var m in GKeys) m.Repair();
+        Name ??= "Profile";
+        Buttons ??= [];
+        foreach (string device in Buttons.Keys.ToList())
+            Buttons[device] = (Buttons[device] ?? []).Where(b => b.Value != null).ToDictionary();
         Lighting ??= new();
         Lighting.Keys ??= [];
         Lighting.Brightness = Math.Clamp(Lighting.Brightness, 0, 100);
@@ -108,8 +124,10 @@ public sealed class Profile
     }
 }
 
-public sealed class Config
+public sealed partial class Config
 {
+    /// <summary>Every macro, shared by all devices and profiles.</summary>
+    public List<Macro> Macros { get; set; } = [];
     public List<Profile> Profiles { get; set; } = [new()];
     public int Active { get; set; }
     /// <summary>Null until the person chooses.</summary>
@@ -127,7 +145,10 @@ public sealed class Config
         if (!File.Exists(path)) return new();
         try
         {
-            return Parse(File.ReadAllText(path));
+            var c = Parse(File.ReadAllText(path), out bool converted);
+            // Older versions can't read the new file, so the last one they wrote stays beside it.
+            if (converted) File.Copy(path, $"{path}.before-0.7", true);
+            return c;
         }
         catch (Exception e) when (e is JsonException or InvalidDataException)
         {
@@ -138,12 +159,22 @@ public sealed class Config
         }
     }
 
-    public static Config Parse(string json)
+    public static Config Parse(string json) => Parse(json, out _);
+
+    static Config Parse(string json, out bool converted)
     {
         var c = JsonSerializer.Deserialize(json, ConfigJson.Default.Config) ?? throw new InvalidDataException("Empty settings file");
         c.Profiles = c.Profiles?.Where(p => p != null).ToList() ?? [];
         if (c.Profiles.Count == 0) c.Profiles.Add(new());
+        c.Macros = c.Macros?.Where(m => m != null).ToList() ?? [];
+        foreach (var m in c.Macros)
+        {
+            m.Repair();
+            if (m.Id.Length == 0) m.Id = Macro.NewId();
+        }
         foreach (var p in c.Profiles) p.Repair();
+        converted = c.Profiles.Any(p => p.GKeys != null);
+        c.MoveOldMacros();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);
         return c;
     }

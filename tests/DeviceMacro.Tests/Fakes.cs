@@ -10,16 +10,22 @@ sealed class FakeInput : IInputSender
     public void Text(string text) => Log.Enqueue("text:" + text);
     public void Mouse(MouseButton button, bool down) => Log.Enqueue((down ? "+" : "-") + button);
     public void MoveMouse(int x, int y) => Log.Enqueue($"move:{x},{y}");
+    public void Scroll(int vertical, int horizontal) => Log.Enqueue($"scroll:{vertical},{horizontal}");
     public void Media(MediaAction action) => Log.Enqueue("media:" + action);
     public void Focus(string program, string title) => Log.Enqueue("focus:" + program);
-    public void Launch(string target, string arguments) => throw new InvalidOperationException("not found: " + target);
+    public void Launch(string target, string arguments) 
+    {
+        if (target.EndsWith(".exe")) throw new InvalidOperationException("not found: " + target);
+        Log.Enqueue("open:" + target);
+    }
 }
 
 sealed class FakeKeyboard : IKeyboardLink, IKeyboardFinder
 {
     public readonly ConcurrentQueue<byte[]> Written = new();
     public int Opens;
-    public bool Present = true, Disposed;
+    public bool Present { get; set; } = true;
+    public bool Disposed;
     /// <summary>When set, the keyboard answers questions about its memory.</summary>
     public FakeMemory? Memory;
     public string Name => "Fake K95";

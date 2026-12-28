@@ -14,11 +14,14 @@ public interface IKeyboardLink : IDisposable
 
 public interface IKeyboardFinder
 {
+    /// <summary>True when the last <see cref="Open"/> saw the keyboard, even if it could not be used.</summary>
+    bool Present { get; }
     /// <summary>Opens the keyboard, or returns null and says why in <paramref name="reason"/>.</summary>
     IKeyboardLink? Open(out string reason);
 }
 
-public sealed record SessionStatus(bool Connected, string Text);
+/// <summary>Present means that the device is plugged in, even if it can't be used right now.</summary>
+public sealed record SessionStatus(bool Connected, string Text, bool Present);
 
 /// <summary>Keeps the keyboard connected, plays its lights and turns G-key presses into macros.</summary>
 public sealed class KeyboardSession : IDisposable
@@ -31,7 +34,7 @@ public sealed class KeyboardSession : IDisposable
     readonly AutoResetEvent _wake = new(false);
     readonly HashSet<int> _held = [];
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
-    volatile Profile _profile;
+    volatile DeviceSetup _setup;
     volatile string? _firmware;
     int _reports;
     readonly ConcurrentQueue<(Action<KeyboardMemory> Run, TaskCompletionSource Done)> _jobs = new();
@@ -43,15 +46,15 @@ public sealed class KeyboardSession : IDisposable
     /// <summary>The keyboard's own brightness key was pressed; carries the new brightness.</summary>
     public event Action<int>? BrightnessChanged;
     public event Action<bool>? WinLockChanged;
-    public event Action<int>? GKeyPressed;
+    public event Action<string>? GKeyPressed;
 
-    public SessionStatus Status { get; private set; } = new(false, "Looking for the keyboard");
+    public SessionStatus Status { get; private set; } = new(false, "Looking for the keyboard", false);
 
-    public KeyboardSession(IKeyboardFinder finder, MacroPlayer player, Profile profile)
+    public KeyboardSession(IKeyboardFinder finder, MacroPlayer player, DeviceSetup setup)
     {
         _finder = finder;
         _player = player;
-        _profile = profile;
+        _setup = setup;
         _thread = new Thread(Loop) { IsBackground = true, Name = "Keyboard" };
     }
 
@@ -64,10 +67,9 @@ public sealed class KeyboardSession : IDisposable
         _wake.Set();
     }
 
-    /// <summary>Hands over a profile that nobody changes afterwards; pass a copy.</summary>
-    public void SetProfile(Profile p)
+    public void SetUp(DeviceSetup setup)
     {
-        _profile = p;
+        _setup = setup;
         _wake.Set();
     }
 
@@ -103,9 +105,9 @@ public sealed class KeyboardSession : IDisposable
         return _replies.TryTake(out var reply, 5000) ? reply : null;
     }
 
-    void SetStatus(bool connected, string text)
+    void SetStatus(bool connected, string text, bool present = true)
     {
-        var s = new SessionStatus(connected, text);
+        var s = new SessionStatus(connected, text, present);
         if (s == Status) return;
         Status = s;
         StatusChanged?.Invoke(s);
@@ -121,7 +123,7 @@ public sealed class KeyboardSession : IDisposable
             catch (Exception e) { reason = e.Message; }
             if (link == null)
             {
-                SetStatus(false, reason);
+                SetStatus(false, reason, _finder.Present);
                 _again = false;
                 _wake.WaitOne(2000);
                 continue;
@@ -132,7 +134,7 @@ public sealed class KeyboardSession : IDisposable
             {
                 link.Dispose();
                 while (_jobs.TryDequeue(out var job)) job.Done.SetException(new KeyboardMemoryException("The keyboard was disconnected. Nothing was changed."));
-                _player.StopAll();
+                _player.StopAll(DeviceIds.K95);
                 lock (_held) _held.Clear();
             }
             if (!_quit && !_again) _wake.WaitOne(1000);
@@ -180,7 +182,7 @@ public sealed class KeyboardSession : IDisposable
                 SendKeyMode(link);
                 first = true;
             }
-            var light = _profile.Lighting;
+            var light = _setup.Lighting;
             LightRenderer.Render(light, _clock.Elapsed.TotalSeconds, leds);
             if (first || !leds.AsSpan().SequenceEqual(last))
             {
@@ -240,22 +242,24 @@ public sealed class KeyboardSession : IDisposable
             _held.UnionWith(now);
         }
         foreach (int k in released)
-            if (KeyMap.IsGKey(k)) _player.Release(k - KeyMap.FirstGKey);
+            if (KeyMap.IsGKey(k)) _player.Release(MacroPlayer.Slot(DeviceIds.K95, GKey(k)));
         foreach (int k in pressed) OnPressed(k);
     }
+
+    static string GKey(int key) => $"G{key - KeyMap.FirstGKey + 1}";
 
     void OnPressed(int key)
     {
         if (KeyMap.IsGKey(key))
         {
-            int slot = key - KeyMap.FirstGKey;
-            GKeyPressed?.Invoke(slot);
-            _player.Press(slot, _profile.GKeys[slot]);
+            string id = GKey(key);
+            GKeyPressed?.Invoke(id);
+            if (_setup.Buttons.GetValueOrDefault(id) is { } macro) _player.Press(MacroPlayer.Slot(DeviceIds.K95, id), macro);
         }
         else if (key == KeyMap.ProfileKey) ProfileKeyPressed?.Invoke();
         else if (key == KeyMap.BrightnessKey)
         {
-            int current = _profile.Lighting.Brightness;
+            int current = _setup.Lighting.Brightness;
             int next = BrightnessSteps.FirstOrDefault(b => b < current, 100);
             BrightnessChanged?.Invoke(next);
         }

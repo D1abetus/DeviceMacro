@@ -59,7 +59,7 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater());
+            _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder());
             _window = new MainWindow(_model);
             _window.Closing += (_, e) =>
             {

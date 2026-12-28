@@ -3,7 +3,7 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>Holds the settings, saves them, and passes changes to the keyboard. Used from the UI thread.</summary>
+/// <summary>Holds the settings, saves them, and passes changes to the devices. Used from the UI thread.</summary>
 public sealed class AppModel : IDisposable
 {
     readonly MacroPlayer _player;
@@ -13,6 +13,7 @@ public sealed class AppModel : IDisposable
     public Config Config { get; }
     public Profile Profile => Config.Current;
     public KeyboardSession Session { get; }
+    public MouseSession? Mouse { get; }
     public Updater? Updater { get; }
     public string? Notice { get; private set; }
 
@@ -26,28 +27,51 @@ public sealed class AppModel : IDisposable
     public bool UpdateBusy { get; private set; }
     public string UpdateText { get; private set; } = "";
 
-    public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null)
+    public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null)
     {
         Updater = updater;
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
         _player = new MacroPlayer(input);
-        _player.Failed += (slot, why) => Post(() => Say($"G{slot + 1}: {why}"));
-        Session = new KeyboardSession(finder, _player, Profile.Copy(Profile.Name));
-        Session.ProfileKeyPressed += () => Post(() => Select((Config.Active + 1) % Config.Profiles.Count));
+        _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
+        Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
+        Session.ProfileKeyPressed += () => Post(NextProfile);
         Session.BrightnessChanged += b => Post(() => { Profile.Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
         Session.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
         Session.StatusChanged += s => Log.Write($"Status: {s.Text}");
         Session.ReportSeen += text => Log.Write($"Report, {text}");
+        if (mouse != null)
+        {
+            Mouse = new MouseSession(mouse, _player, input, Config.SetupFor(DeviceIds.G502X));
+            Mouse.ProfileButtonPressed += () => Post(NextProfile);
+            Mouse.Detail += Log.Write;
+            bool warned = false;
+            Mouse.StatusChanged += s =>
+            {
+                Log.Write($"Mouse: {s.Text}");
+                if (!s.Connected || warned || !OtherSoftware.GHubRunning()) return;
+                warned = true;
+                Post(() => Say("Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray."));
+            };
+        }
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
     }
+
+    static string SlotName(string slot)
+    {
+        var parts = slot.Split(':', 2);
+        return parts[0] == DeviceIds.G502X ? G502X.Find(parts[1]).Name : parts[^1];
+    }
+
+    void NextProfile() => Select((Config.Active + 1) % Config.Profiles.Count);
 
     static void Post(Action a) => Dispatcher.UIThread.Post(a);
 
     public void Start()
     {
         Session.Start();
+        Mouse?.Start();
         OldStartup.Remove();
         if (Notice == null && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);
@@ -119,7 +143,8 @@ public sealed class AppModel : IDisposable
         _dirty = true;
         _saveTimer.Stop();
         _saveTimer.Start();
-        Session.SetProfile(Profile.Copy(Profile.Name));
+        Session.SetUp(Config.SetupFor(DeviceIds.K95));
+        Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Changed?.Invoke();
     }
 
@@ -154,16 +179,16 @@ public sealed class AppModel : IDisposable
         Reloaded?.Invoke();
     }
 
-    public void Test(int slot)
+    public void Test(Macro macro)
     {
-        var copy = Profile.Copy(Profile.Name).GKeys[slot];
+        var copy = macro.Copy();
         // A test has no key release, so it always plays once.
         copy.Repeat = RepeatMode.Once;
-        _player.Press(slot, copy);
+        _player.Press("Try it", copy);
     }
 
     /// <summary>Stops every running macro and lets go of its keys.</summary>
-    public void StopMacros() => Task.Run(_player.StopAll);
+    public void StopMacros() => Task.Run(() => _player.StopAll());
 
     public bool MemoryBusy { get; private set; }
     public event Action? MemoryBusyChanged;
@@ -229,6 +254,7 @@ public sealed class AppModel : IDisposable
     {
         Save();
         _player.Dispose();
+        Mouse?.Dispose();
         Session.Dispose();
     }
 }
