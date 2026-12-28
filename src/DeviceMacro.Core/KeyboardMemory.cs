@@ -8,7 +8,8 @@ public sealed class KeyboardMemoryException(string message) : Exception(message)
 
 /// <summary>
 /// Reads and writes the lights of the three profiles that the K95 Platinum keeps in its own memory.
-/// It replaces lighting files only: macros and key changes stored on the keyboard stay as they are.
+/// The keyboard refuses to change a single file, so a save clears the profile and writes all of it again,
+/// in the same steps as iCUE. That only starts once every file is known and copied to the PC.
 /// Any unexpected answer stops the work, and no write is ever repeated.
 /// </summary>
 /// <param name="ask">Sends a packet and waits for its answer, without a report id. Null when none came.</param>
@@ -23,40 +24,30 @@ public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> a
     const byte Set = 0x07, Get = 0x0E, Read = 0xFF, Bulk = 0x7F, FieldSlot = 0x15, FieldFile = 0x17;
     const byte OpenToWrite = 5, OpenToRead = 7, Close = 8, Commit = 9, Fill = 10, Free = 11, Select = 12, State = 13, Finish = 14;
 
-    /// <summary>True once writing has begun, so a failure can no longer promise that nothing changed.</summary>
+    byte[] _last = [];
+
+    /// <summary>True once the profile may have been cleared, so a failure can no longer promise that nothing changed.</summary>
     public bool Changing { get; private set; }
 
-    /// <summary>Checks that this keyboard is one we know, then stores the lights. Nothing is written before the old lights are safe in <paramref name="backups"/>.</summary>
+    /// <summary>Stores the lights and keeps everything else that the profile holds.</summary>
     public void SaveLights(int slot, List<MemoryFile> layers, string backups)
     {
         var entry = Open(slot);
-        int needed = layers.Append(StoredLights.Count(0)).Sum(f => (f.Data.Length + Sector - 1) / Sector) + 3;
-        if (FreeBytes() / Sector < needed) throw new KeyboardMemoryException("The keyboard's memory is full. Nothing was changed.");
-        if (entry.All(b => b == 0))
-        {
-            Changing = true;
-            entry = NewEntry(slot);
-            CreateFiles(slot, entry);
-        }
-        else if (entry[^1] != SetBySoftware) BackUpFactoryProfile(slot, entry, backups);
-        else if (ReadFile("PROFILE.MAP") == null)
-        {
-            // An earlier save was cut off while it made this profile, so there is nothing to keep.
-            Changing = true;
-            CreateFiles(slot, entry);
-        }
-        else BackUp(slot, entry, backups);
-        Replace(layers);
+        string folder = BackupFolder(backups, slot);
+        var files = ReadProfile(slot, entry);
+        if (files != null) BackUp(files, folder);
+        // Without readable files, an earlier save was cut off or the place was never used.
+        else files = Load(folder) ?? StoredLights.EmptyProfile(slot, [.. Guid.NewGuid().ToByteArray(), 0, 0, 0]);
+        Rewrite(slot, entry, files, layers);
     }
 
     /// <summary>Puts back the lights that the profile had before this app first changed it.</summary>
     public void RestoreLights(int slot, string backups)
     {
         var entry = Open(slot);
-        string folder = BackupFolder(backups, slot, entry);
-        if (!Directory.Exists(folder)) throw new KeyboardMemoryException($"There is no copy of older lights for keyboard profile {slot + 1}. Nothing was changed.");
-        var files = Directory.GetFiles(folder, "lght_*").Order().Select(f => new MemoryFile(Path.GetFileName(f), File.ReadAllBytes(f))).ToList();
-        Replace(files);
+        var old = Load(BackupFolder(backups, slot))
+            ?? throw new KeyboardMemoryException($"There is no copy of older lights for keyboard profile {slot + 1}. Nothing was changed.");
+        Rewrite(slot, entry, ReadProfile(slot, entry) ?? old, old.Where(StoredLights.IsLayer).ToList());
     }
 
     byte[] Open(int slot)
@@ -75,68 +66,107 @@ public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> a
     }
 
     /// <summary>
-    /// A profile that no software has replaced yet has another mark in the table. The notes don't cover it,
-    /// so its lights are only replaced if its files turn out to be of the known kind.
+    /// Every file of the profile, or null if it has none or lost some in a save that was cut off.
+    /// The sizes must add up to what the keyboard says it holds, because a file missed here would be lost.
     /// </summary>
-    void BackUpFactoryProfile(int slot, byte[] entry, string backups)
+    List<MemoryFile>? ReadProfile(int slot, byte[] entry)
     {
-        if (ReadFile("PROFILE.I") is not [0x49, ..] || ReadFile(StoredLights.CountFile) is not { Length: 4 })
-            throw new KeyboardMemoryException($"Keyboard profile {slot + 1} still holds Corsair's factory lights in a form this app does not know. Nothing was changed. Try another keyboard profile.");
-        BackUp(slot, entry, backups);
+        if (entry.All(b => b == 0)) return null;
+        var files = new List<MemoryFile>();
+        MemoryFile? Take(string name)
+        {
+            if (ReadFile(name) is not { } data) return null;
+            files.Add(new(name, data));
+            return files[^1];
+        }
+        var info = Take(StoredLights.InfoFile);
+        var actions = Take("PROFILE.DAT");
+        var map = Take("PROFILE.MAP");
+        var count = Take(StoredLights.CountFile);
+        if (info == null || actions == null || map == null || count == null) return null;
+        Take("PROFILE.ZIP");
+        for (int at = 4; at + 16 <= actions.Data.Length; at += 16)
+        {
+            string name = Encoding.ASCII.GetString(actions.Data, at + 1, 4);
+            if (!name.All(char.IsAsciiLetterOrDigit)) throw Unexpected("macro name");
+            if (files.All(f => f.Name != name)) Take(name);
+        }
+        int layers = count.Data.Length == 4 ? BinaryPrimitives.ReadInt32LittleEndian(count.Data) : -1;
+        if (layers is < 0 or > StoredLights.MaxLayers) throw Unexpected("layer count");
+        for (int i = 0; i < layers; i++)
+            foreach (char kind in "dkr") Take(StoredLights.LayerFile(i, kind));
+
+        long total = SlotBytes(), known = files.Sum(f => (long)f.Data.Length);
+        log?.Invoke($"Profile {slot + 1}: {total} bytes, {known} of them known");
+        if (total != known || info.Data is not [0x49, ..] || info.Data.Length < 256)
+            throw new KeyboardMemoryException($"Keyboard profile {slot + 1} holds something this app does not know and could not put back. Nothing was changed.");
+        return files;
     }
 
-    void BackUp(int slot, byte[] entry, string backups)
-    {
-        string folder = BackupFolder(backups, slot, entry);
-        if (Directory.Exists(folder)) return;
-        var count = ReadFile(StoredLights.CountFile);
-        int layers = count == null ? 0 : count.Length == 4 ? BinaryPrimitives.ReadInt32LittleEndian(count) : -1;
-        if (layers is < 0 or > StoredLights.MaxLayers) throw Unexpected("layer count");
-        var names = new List<string> { "PROFILE.I", "PROFILE.DAT", "PROFILE.MAP" };
-        for (int i = 0; i < layers; i++)
-            foreach (char kind in "dkr") names.Add(StoredLights.LayerFile(i, kind));
+    static string BackupFolder(string backups, int slot) => Path.Combine(backups, $"keyboard-profile-{slot + 1}");
 
+    /// <summary>Keeps the first copy, which has the lights from before this app. Another profile's copy is moved aside, not deleted.</summary>
+    static void BackUp(List<MemoryFile> files, string folder)
+    {
+        if (Load(folder) is { } old)
+        {
+            if (Id(old).SequenceEqual(Id(files))) return;
+            Directory.Move(folder, $"{folder}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        }
         string partial = folder + ".partial";
         if (Directory.Exists(partial)) Directory.Delete(partial, true);
         Directory.CreateDirectory(partial);
-        foreach (string name in names)
-        {
-            if (ReadFile(name) is { } data) File.WriteAllBytes(Path.Combine(partial, name), data);
-            else if (name.EndsWith(".d")) throw Unexpected("missing layer");
-        }
+        foreach (var f in files) File.WriteAllBytes(Path.Combine(partial, f.Name), f.Data);
         Directory.Move(partial, folder);
     }
 
-    static string BackupFolder(string backups, int slot, byte[] entry) =>
-        Path.Combine(backups, $"profile-{slot + 1}-{Convert.ToHexString(entry.AsSpan(0, 16))}");
+    static List<MemoryFile>? Load(string folder) => !Directory.Exists(folder) ? null
+        : Directory.GetFiles(folder).Order(StringComparer.Ordinal).Select(f => new MemoryFile(Path.GetFileName(f), File.ReadAllBytes(f))).ToList();
 
-    /// <summary>With the layer count at 0 the old and new layers are never mixed, even if the cable comes loose half way.</summary>
-    void Replace(List<MemoryFile> layers)
+    static byte[] Id(List<MemoryFile> files) => files.Single(f => f.Name == StoredLights.InfoFile).Data[2..18];
+
+    /// <summary>The steps and their order are those of iCUE.</summary>
+    void Rewrite(int slot, byte[] entry, List<MemoryFile> old, List<MemoryFile> layers)
     {
+        var info = (byte[])old.Single(f => f.Name == StoredLights.InfoFile).Data.Clone();
+        // The revision has 24 bits, and must be the same in the table and in the file.
+        int revision = Math.Max(Revision(entry.AsSpan(16)), Revision(info.AsSpan(18))) + 1;
+        if (revision > 0xFFFFFE) revision = 0;
+        BinaryPrimitives.WriteInt32LittleEndian(info.AsSpan(18), revision);
+        byte[] newEntry = [.. info.AsSpan(2, 19), SetBySoftware];
+
+        MemoryFile[] files =
+        [
+            .. old.Where(f => !f.Name.StartsWith("PROFILE.") && !StoredLights.IsLayer(f) && f.Name != StoredLights.CountFile),
+            .. old.Where(f => f.Name.StartsWith("PROFILE.")).OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => f.Name == StoredLights.InfoFile ? f with { Data = info } : f),
+            .. layers,
+            StoredLights.Count(StoredLights.LayerCount(layers))
+        ];
+        Send(Set, FieldFile, Select, (byte)slot);
+        SlotBytes();
+        if (FreeBytes() / Sector < files.Sum(f => Math.Max(1, (f.Data.Length + Sector - 1) / Sector)))
+            throw new KeyboardMemoryException("The keyboard's memory is full. Nothing was changed.");
+
         Changing = true;
-        var count = StoredLights.Count(StoredLights.LayerCount(layers));
-        WriteFile(StoredLights.Count(0));
-        foreach (var f in layers) WriteFile(f);
-        WriteFile(count);
+        Send([Set, FieldSlot, (byte)slot, 0, .. new byte[EntrySize]]);
+        CheckState();
+        Send(Set, FieldFile, Finish);
+        Send([Set, FieldSlot, (byte)slot, 0, .. newEntry]);
+        CheckState();
+        Send(Set, FieldFile, Select, (byte)slot);
+        foreach (var f in files) WriteFile(f);
         Send(Set, FieldFile, Finish);
         CheckState();
-        foreach (var f in layers.Append(count))
+
+        if (!Ask(Get, FieldFile, 4).AsSpan(4 + slot * EntrySize, EntrySize).SequenceEqual(newEntry)) throw Unexpected("check of the profile table");
+        foreach (var f in files)
             if (ReadFile(f.Name) is not { } back || !back.AsSpan().SequenceEqual(f.Data)) throw Unexpected($"check of {f.Name}");
     }
 
-    byte[] NewEntry(int slot)
-    {
-        byte[] entry = [.. Guid.NewGuid().ToByteArray(), 1, 0, 0, SetBySoftware];
-        Send([Set, FieldSlot, (byte)slot, 0, .. entry]);
-        CheckState();
-        Send(Set, FieldFile, Select, (byte)slot);
-        return entry;
-    }
+    static int Revision(ReadOnlySpan<byte> b) => b[0] | b[1] << 8 | b[2] << 16;
 
-    void CreateFiles(int slot, byte[] entry)
-    {
-        foreach (var f in StoredLights.EmptyProfile(slot, entry.AsSpan(0, 19))) WriteFile(f);
-    }
+    /// <summary>The size of all files of the chosen profile.</summary>
+    long SlotBytes() => BinaryPrimitives.ReadUInt32LittleEndian(Ask(Get, FieldFile, 3).AsSpan(4));
 
     long FreeBytes() => BinaryPrimitives.ReadUInt32LittleEndian(Ask(Get, FieldFile, Free).AsSpan(4));
 
@@ -196,12 +226,14 @@ public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> a
             if (state is missing or invalid) break;
             sleep(20);
         }
+        log?.Invoke($"State {state} after {Convert.ToHexString(_last, 0, 16)}");
         throw Unexpected($"state {state}");
     }
 
     void Send(params byte[] head)
     {
-        write(Protocol.Packet(head));
+        _last = Protocol.Packet(head);
+        write(_last);
         // Corsair's own software keeps this pace. Data chunks may follow each other closely.
         sleep(head[0] == Bulk ? 1 : 11);
     }

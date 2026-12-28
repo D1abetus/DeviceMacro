@@ -315,7 +315,7 @@ public sealed class AppModel : IDisposable
         catch (Exception e)
         {
             Say(e is KeyboardMemoryException ? e.Message
-                : changing ? $"Saving did not finish. {e.Message} Keyboard profile {slot + 1} may stay dark until you save again. Its macros were not touched."
+                : changing ? $"Saving did not finish. {e.Message} Keyboard profile {slot + 1} may be empty until you save again. The copy on this PC is safe."
                 : $"Nothing was changed on the keyboard. {e.Message}");
         }
         MemoryBusy = false;
