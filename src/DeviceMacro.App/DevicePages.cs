@@ -10,6 +10,8 @@ namespace DeviceMacro.App;
 public abstract class DevicePage : UserControl
 {
     public abstract string Title { get; }
+    /// <summary>The picture on this device's tab.</summary>
+    public abstract DeviceIcon Icon { get; }
     public abstract SessionStatus Status { get; }
     public abstract void Reconnect();
     public abstract void Reload();
@@ -39,12 +41,15 @@ public sealed class KeyboardPage : DevicePage
     public KeyboardView View { get; } = new();
 
     public override string Title => "K95 RGB Platinum";
+    public override DeviceIcon Icon { get; }
     public override SessionStatus Status => _model.Session.Status;
     public override void Reconnect() => _model.Session.Reconnect();
 
     public KeyboardPage(AppModel model)
     {
         _model = model;
+        Icon = new KeyboardIcon(() => _model.Profile.Lighting, () => _model.Config.IsNordic);
+        _model.Changed += Icon.InvalidateVisual;
         View.Lighting = () => _model.Profile.Lighting;
         View.DescribeGKey = i => MacroText.Describe(_model.Config, DeviceIds.K95, $"G{i + 1}", "Nothing set");
         _lights = new LightsPanel(model, View);
@@ -91,6 +96,7 @@ public sealed class KeyboardPage : DevicePage
         _lights.Load();
         Buttons.Reload();
         View.InvalidateVisual();
+        Icon.InvalidateVisual();
     }
 
     public override void Refresh()
@@ -121,6 +127,7 @@ public sealed class MousePage : DevicePage
     public MouseView View { get; } = new();
 
     public override string Title { get; }
+    public override DeviceIcon Icon { get; } = new MouseIcon();
     public override SessionStatus Status => _session.Status;
     public override void Reconnect() => _session.Reconnect();
 

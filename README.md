@@ -7,7 +7,7 @@ It uses the USB support built into Windows and installs no driver.
 
 1. Quit iCUE, G HUB and other RGB software if any is running.
 2. Download `DeviceMacro.exe` from the [latest release](https://github.com/D1abetus/DeviceMacro/releases/latest), put it in a folder of yours and start it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
-3. Each connected device that is supported gets its own tab at the top. Its line turns green when it is connected. **Devices** lists everything that Windows sees.
+3. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees.
 
 The X button hides the window and keeps macros and lights running. To stop, right-click the tray icon and choose **Quit**.
 The keyboard then goes back to the lights stored in its own memory.
