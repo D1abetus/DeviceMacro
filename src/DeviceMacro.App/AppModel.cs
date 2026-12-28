@@ -36,7 +36,7 @@ public sealed class AppModel : IDisposable
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds };
-        SetSoundOutputs();
+        if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
         Session.ProfileKeyPressed += () => Post(NextProfile);
@@ -90,23 +90,33 @@ public sealed class AppModel : IDisposable
         _ => button
     };
 
-    /// <summary>Uses the sound outputs in the settings.</summary>
-    void SetSoundOutputs()
+    /// <summary>Uses the sound devices in the settings.</summary>
+    void SetSounds()
     {
-        if (_sounds is Sounds s) (s.Output, s.Second) = (Config.SoundOutput, Config.SecondSoundOutput);
+        if (_sounds is Sounds s) s.Use(Config.SoundInput, Config.SoundOutput, Config.SecondSoundOutput);
     }
 
-    public void ChooseSoundOutputs(string first, string? second)
+    public void ChooseSounds(string? input, string output, string? second)
     {
-        (Config.SoundOutput, Config.SecondSoundOutput) = (first, second);
-        SetSoundOutputs();
+        (Config.SoundInput, Config.SoundOutput, Config.SecondSoundOutput) = (input, output, second);
+        SetSounds();
         Touch();
     }
 
     /// <summary>The file with the pads of the separate Launchpad Macro app, or null when there is none.</summary>
     public static string? OldPads => Path.Combine(Paths.OldLaunchpad, "layout.json") is var f && File.Exists(f) ? f : null;
 
-    /// <summary>Brings in the pads of Launchpad Macro from its own folder or from a file that it exported.</summary>
+    public void ExportPads(string file)
+    {
+        try
+        {
+            File.WriteAllText(file, LaunchpadImport.Export(Config));
+            Say($"The pads of {Config.Profiles.Count(p => p.HasPads)} profiles and their macros were saved to {file}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say($"The pads could not be saved: {e.Message}"); }
+    }
+
+    /// <summary>Brings in pads from an exported file, or from Launchpad Macro's own folder.</summary>
     public void ImportPads(string file)
     {
         var signs = new Dictionary<string, string>();
@@ -136,7 +146,7 @@ public sealed class AppModel : IDisposable
             if (Config.SoundOutput.Length > 0 || Config.SecondSoundOutput != null) return;
             string? Name(string key) => old.RootElement.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
             (Config.SoundOutput, Config.SecondSoundOutput) = (Name("sound_device") ?? "", Name("second_device"));
-            SetSoundOutputs();
+            SetSounds();
         }
         // The file is only there when the outputs were changed, and the standard one is fine otherwise.
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { }
@@ -151,6 +161,7 @@ public sealed class AppModel : IDisposable
         Session.Start();
         Mouse?.Start();
         Launchpad?.Start();
+        SetSounds();
         OldStartup.Remove();
         if (Notice == null && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -31,6 +32,43 @@ public sealed class LaunchpadView : Control
     /// <summary>A pad was clicked, also when it was chosen already. Carries the point below it.</summary>
     public event Action<Point>? Clicked;
     public event Action<(int X, int Y), (int X, int Y)>? Dropped;
+    /// <summary>Sound files were dropped on a pad from outside. Carries the point below it.</summary>
+    public event Action<(int X, int Y), IReadOnlyList<string>, Point>? SoundsDropped;
+    (int X, int Y)? _soundOver;
+
+    public LaunchpadView()
+    {
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        {
+            var over = SoundsIn(e).Count > 0 ? Hit(e.GetPosition(this)) : null;
+            e.DragEffects = over == null ? DragDropEffects.None : DragDropEffects.Copy;
+            e.Handled = true;
+            ShowSoundOver(over);
+        });
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => ShowSoundOver(null));
+        AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            ShowSoundOver(null);
+            e.Handled = true;
+            var files = SoundsIn(e);
+            if (files.Count == 0 || Hit(e.GetPosition(this)) is not var (x, y)) return;
+            Select(x, y);
+            SoundsDropped?.Invoke((x, y), files, Below(x, y));
+        });
+    }
+
+    static List<string> SoundsIn(DragEventArgs e) =>
+        [.. (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().Where(Sounds.IsSound)];
+
+    void ShowSoundOver((int X, int Y)? over)
+    {
+        if (over == _soundOver) return;
+        _soundOver = over;
+        InvalidateVisual();
+    }
+
+    Point Below(int x, int y) => Area(x, y).BottomLeft + new Point(0, 4);
 
     double Cell => Math.Max(0, Math.Min(Bounds.Width, Bounds.Height) - 20) / PadPlace.Size;
     Rect Area(int x, int y)
@@ -85,7 +123,7 @@ public sealed class LaunchpadView : Control
             dc.DrawRectangle(fill, face.HasAction && Math.Max(light.R, Math.Max(light.G, light.B)) < 40 ? DarkEdge : null, area, radius, radius);
             if (!face.HasAction && lit) dc.DrawRectangle(null, new Pen(new SolidColorBrush(light), 3), area.Deflate(1.5), radius - 1.5, radius - 1.5);
             if ((x, y) == Selected) dc.DrawRectangle(null, Chosen, area.Inflate(2), radius + 2, radius + 2);
-            if (_dragging && _over == (x, y) && _over != _pressed) dc.DrawRectangle(null, Target, area.Inflate(2), radius + 2, radius + 2);
+            if (_dragging && _over == (x, y) && _over != _pressed || _soundOver == (x, y)) dc.DrawRectangle(null, Target, area.Inflate(2), radius + 2, radius + 2);
             if (string.IsNullOrEmpty(face.Text)) continue;
             bool bright = face.HasAction && 0.3 * light.R + 0.59 * light.G + 0.11 * light.B > 120;
             var text = new FormattedText(face.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 11, bright ? Brushes.Black : Brushes.White)
@@ -129,7 +167,7 @@ public sealed class LaunchpadView : Control
             Dropped?.Invoke(from, to);
             Select(to.X, to.Y);
         }
-        else if (!dragged) Clicked?.Invoke(Area(to.X, to.Y).BottomLeft + new Point(0, 4));
+        else if (!dragged) Clicked?.Invoke(Below(to.X, to.Y));
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)

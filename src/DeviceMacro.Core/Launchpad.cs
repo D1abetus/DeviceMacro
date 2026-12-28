@@ -177,6 +177,23 @@ public sealed partial class Config
         new([.. Current.PadPages.Select(p => new PadPage { Id = p.Id, Name = p.Name, Pads = new(p.Pads) })], SetupFor(DeviceIds.Launchpad).Buttons);
 }
 
+/// <summary>The file that the Launchpad's pads are exported to: every profile with pads, and the macros they use.</summary>
+public sealed class PadFile
+{
+    public const string Mark = "LaunchpadPads";
+    /// <summary>The version of the file, and what tells it apart from other files.</summary>
+    public int LaunchpadPads { get; set; } = 1;
+    public int Active { get; set; }
+    public List<PadFileProfile> Profiles { get; set; } = [];
+    public List<Macro> Macros { get; set; } = [];
+}
+
+public sealed class PadFileProfile
+{
+    public string Name { get; set; } = "";
+    public PadState Pads { get; set; } = new();
+}
+
 /// <summary>Everything a profile holds for the Launchpad, for undoing changes.</summary>
 public sealed class PadState
 {

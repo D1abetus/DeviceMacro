@@ -44,7 +44,7 @@ static class Program
         try
         {
             Log.Write($"Check: MIDI in {WinMidi.Inputs().Count}, out {WinMidi.Outputs().Count}");
-            Log.Write($"Check: sound outputs {Sounds.Outputs().Count}");
+            Log.Write($"Check: sound outputs {Sounds.Outputs().Count}, inputs {Sounds.Inputs().Count}");
             Log.Write($"Check: samples {Sounds.Measure(sound)}");
             return 0;
         }

@@ -358,10 +358,13 @@ public class UiTests
         foreach (var c in G502X.Controls.Reverse())
         {
             var at = w.Mouse.View.TranslatePoint(w.Mouse.View.PointOf(c.Id), w)!.Value;
+            // One click goes on to the next button, unless the open menu is on top of it.
+            if (w.GetVisualDescendants().OfType<OverlayPopupHost>().Any(h => h.Bounds.Contains(at))) w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
             w.MouseDown(at, Avalonia.Input.MouseButton.Left);
             w.MouseUp(at, Avalonia.Input.MouseButton.Left);
-            w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); // closes the menu
             Dispatcher.UIThread.RunJobs();
+            Assert.Single(w.GetVisualDescendants().OfType<OverlayPopupHost>()); // the menu of the button before is gone
             Assert.Equal((c.Id, c.Id), (w.Mouse.View.Selected, w.Mouse.Buttons.Button));
         }
         w.Mouse.Buttons.Pick("DpiUp");
@@ -474,6 +477,21 @@ public class UiTests
         Assert.Equal("1/3,4", page.Buttons.Button);
         Assert.True(w.GetVisualDescendants().OfType<OverlayPopupHost>().Any());
         Shot(w, "22-launchpad-menu");
+        // Going on to other pads leaves only the last menu, and a click beside the pads closes it.
+        int Menus() => w.GetVisualDescendants().OfType<OverlayPopupHost>().Count();
+        ClickPad(6, 6);
+        Assert.Equal(1, Menus());
+        ClickPad(1, 7);
+        Assert.Equal(1, Menus());
+        var beside = page.View.TranslatePoint(new Point(3, 3), w)!.Value;
+        w.MouseDown(beside, Avalonia.Input.MouseButton.Left);
+        w.MouseUp(beside, Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, Menus());
+        ClickPad(1, 7);
+        page.StopCapture();
+        Assert.Equal(0, Menus());
+        ClickPad(3, 4);
         w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Choose(page.Buttons, "Shortcuts", "Paste (Ctrl + V)");
         Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "Pink" && b.IsEffectivelyVisible));
@@ -509,6 +527,63 @@ public class UiTests
         Assert.True(label.IsKeyboardFocusWithin);
         Click(w, "Undo");
         Assert.Equal("", model.Profile.LookOf(new("1", 6, 6))!.Label);
+
+        Click(w, "Settings");
+        await Task.Delay(200);
+        Shot(w, "24-launchpad-settings");
+        Assert.False(page.View.IsEffectivelyVisible);
+        Assert.Contains(w.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Import from Launchpad Macro" && b.IsEffectivelyVisible);
+        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null); // must not clear the hidden pad
+        Assert.NotNull(model.Profile.LookOf(new("1", 6, 6)));
+        string exported = Path.Combine(Paths.Folder, "pads.json");
+        model.ExportPads(exported);
+        int profiles = model.Config.Profiles.Count;
+        Click(w, "← Back");
+        Assert.True(page.View.IsEffectivelyVisible);
+        model.ImportPads(exported);
+        Assert.Equal(profiles + 1, model.Config.Profiles.Count);
+        Assert.Equal("#EC4899", model.Profile.LookOf(new("1", 6, 6))!.Color);
+        model.DeleteProfile();
+        Dispatcher.UIThread.RunJobs();
+        page.View.Select(6, 6);
+
+        // Sound files dropped from Windows.
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        async Task Drop(int x, int y, params string[] names)
+        {
+            var data = new DataTransfer();
+            foreach (string name in names)
+            {
+                string path = Path.Combine(folder, name);
+                File.WriteAllText(path, "");
+                data.Add(DataTransferItem.CreateFile((await w.StorageProvider.TryGetFileFromPathAsync(new Uri(path)))!));
+            }
+            w.DragDrop(At(x, y), Avalonia.Input.Raw.RawDragEventType.DragEnter, data, DragDropEffects.Copy);
+            w.DragDrop(At(x, y), Avalonia.Input.Raw.RawDragEventType.DragOver, data, DragDropEffects.Copy);
+            w.DragDrop(At(x, y), Avalonia.Input.Raw.RawDragEventType.Drop, data, DragDropEffects.Copy);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Macro? MacroAt(string id) => model.Config.FindMacro(buttons().GetValueOrDefault(id)?.MacroId);
+        await Drop(2, 7, "horn.mp3", "notes.txt", "drum_roll.wav");
+        Assert.Equal((StepKind.Sound, Path.Combine(folder, "horn.mp3")), (MacroAt("1/2,7")!.Steps.Single().Kind, MacroAt("1/2,7")!.Steps.Single().Target));
+        Assert.Equal(("horn", "drum_roll"), (model.Profile.LookOf(new("1", 2, 7))!.Label, MacroAt("1/3,7")!.Name));
+        await Drop(4, 7, "notes.txt");
+        Assert.False(buttons().ContainsKey("1/4,7"));
+        // A pad that does something asks first.
+        await Drop(2, 7, "drum_roll.wav");
+        Shot(w, "25-launchpad-drop");
+        Assert.Equal("horn", MacroAt("1/2,7")!.Name);
+        MenuItem Line(string start) => w.GetVisualDescendants().OfType<MenuItem>().First(i => HeaderOf(i).StartsWith(start));
+        Line("Add the sound").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal(2, MacroAt("1/2,7")!.Steps.Count);
+        w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        await Drop(2, 7, "drum_roll.wav");
+        Line("Replace").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Assert.Equal(MacroAt("1/3,7"), MacroAt("1/2,7"));
+        Click(w, "Undo");
+        Assert.Equal("horn", MacroAt("1/2,7")!.Name);
+        page.View.Select(6, 6);
 
         // Pages, with pads of their own.
         Click(w, "+ Page");

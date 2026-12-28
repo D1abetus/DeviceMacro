@@ -146,6 +146,8 @@ public sealed partial class Config
     public int Active { get; set; }
     /// <summary>Null until the person chooses.</summary>
     public bool? IsoLayout { get; set; }
+    /// <summary>A microphone that is heard on the second output together with the sounds. Empty is what Windows uses, null is none.</summary>
+    public string? SoundInput { get; set; }
     /// <summary>Where "Play sound" steps are heard. Empty is what Windows uses.</summary>
     public string SoundOutput { get; set; } = "";
     /// <summary>A second output that plays the same sounds, or null for none.</summary>
@@ -214,4 +216,5 @@ public sealed partial class Config
 [JsonSerializable(typeof(Profile))]
 [JsonSerializable(typeof(Macro))]
 [JsonSerializable(typeof(PadState))]
+[JsonSerializable(typeof(PadFile))]
 internal partial class ConfigJson : JsonSerializerContext;
