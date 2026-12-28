@@ -8,6 +8,7 @@ public static class Paths
     public static readonly string Folder = Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeviceMacro");
     public static readonly string Config = Path.Combine(Folder, "settings.json");
+    public static readonly string KeyboardBackups = Path.Combine(Folder, "keyboard-backup");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
 }
 

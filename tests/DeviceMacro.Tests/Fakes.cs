@@ -20,6 +20,8 @@ sealed class FakeKeyboard : IKeyboardLink, IKeyboardFinder
     public readonly ConcurrentQueue<byte[]> Written = new();
     public int Opens;
     public bool Present = true, Disposed;
+    /// <summary>When set, the keyboard answers questions about its memory.</summary>
+    public FakeMemory? Memory;
     public string Name => "Fake K95";
     public event Action<byte[]>? Report;
     public event Action? Lost;
@@ -32,7 +34,11 @@ sealed class FakeKeyboard : IKeyboardLink, IKeyboardFinder
         return this;
     }
     public void Start() { }
-    public void Write(byte[] packet) => Written.Enqueue(packet);
+    public void Write(byte[] packet)
+    {
+        Written.Enqueue(packet);
+        if (Memory?.Handle(packet) is { } reply) Report?.Invoke(reply);
+    }
     public void Dispose() => Disposed = true;
     public void Unplug() { Present = false; Lost?.Invoke(); }
 

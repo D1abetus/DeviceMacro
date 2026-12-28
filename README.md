@@ -15,6 +15,7 @@ The keyboard then goes back to the lights stored in its own memory.
 ## What it does
 
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle or Off.
+- **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
 - **Macros:** each G-key plays a list of steps: keys, shortcuts, text, waits, mouse clicks and moves, opening a program, file or website,
   bringing a window to the front, and media control. Record keys or add steps, then remove or reorder them.
   A macro can run once, repeat while held, or start and stop.
@@ -31,6 +32,18 @@ Normal typing never passes through the app; only the G-keys and the profile, bri
 - Some online games ban macros. Check the rules of the game.
 - Settings and the log are in `%APPDATA%\DeviceMacro`. Macro text is stored there as plain text.
 - The K95 Platinum **XT** uses a different protocol and is not supported yet.
+
+## Lights in the keyboard's memory
+
+On the **Lights** tab, press **Save to keyboard** and choose a keyboard profile. The app writes there only when you do this.
+
+- Only lights are saved. Macros need the app running.
+- The memory holds 5 colors besides black. Rainbow wave uses the keyboard's own version at full brightness.
+- Lighting files are the only thing replaced. Macros already stored on the keyboard stay. An empty profile is set up first.
+- The first save copies the old lights to `%APPDATA%\DeviceMacro\keyboard-backup`. **Old lights** puts them back.
+- The saved lights are read back and compared. If saving is cut off, that profile can stay dark until you save again.
+- iCUE keeps its own copy of each profile there, so it would still show the old lights.
+- This works only with firmware 3.29, the version these commands are known on.
 
 ## If the lights or G-keys stop
 
@@ -55,4 +68,4 @@ Needs the .NET 10 SDK.
 `DeviceMacro.App` holds the window, USB access and Windows input.
 A new device needs its own finder and link (`IKeyboardFinder`, `IKeyboardLink`), protocol and key map.
 
-Protocol knowledge comes from the reverse engineering done by the ckb-next and OpenRGB projects.
+Protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.

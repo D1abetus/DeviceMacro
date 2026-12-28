@@ -81,11 +81,43 @@ public sealed class LightsPanel : UserControl
             Ui.Field("Select", picks),
             Ui.Hint("Click or drag on the keyboard. Ctrl adds more, Ctrl+A selects all. With none selected, you set the base color."));
         left.Width = 400;
-        var right = Ui.Column(_target, _colorNote, _colorSide);
+        var memory = MemoryButtons();
+        DockPanel.SetDock(memory, Dock.Right);
+        var right = Ui.Column(new DockPanel { Children = { memory, _target } }, _colorNote, _colorSide);
         var grid = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, Children = { Ui.Card(left), Ui.Card(right) } };
         Grid.SetColumn(grid.Children[1], 1);
         Content = grid;
         Load();
+    }
+
+    /// <summary>Writing replaces something stored on the keyboard, so both buttons ask first.</summary>
+    Control MemoryButtons()
+    {
+        var save = Confirm("Save to keyboard", "Save now", _model.SaveToKeyboard,
+            "Replaces the lights stored in the keyboard profile you choose. The first time, the old lights are copied to this PC.",
+            "Only lights are saved. Macros work only while DeviceMacro is running.",
+            "The memory holds 5 colors besides black. The profile, light and lock keys keep their stored colors, and Rainbow wave plays at full brightness.",
+            "Keep the keyboard plugged in until a message says it is done.");
+        var restore = Confirm("Old lights", "Put back", _model.RestoreKeyboard,
+            "Puts back the lights that the keyboard profile had before you first saved to it here.");
+        void ShowBusy()
+        {
+            save.IsEnabled = restore.IsEnabled = !_model.MemoryBusy;
+            save.Content = _model.MemoryBusy ? "Working" : "Save to keyboard";
+        }
+        _model.MemoryBusyChanged += ShowBusy;
+        return Ui.Row(save, restore);
+    }
+
+    static Button Confirm(string label, string yes, Func<int, Task> action, params string[] explain)
+    {
+        int slot = 0;
+        var fly = new Flyout();
+        var profile = Ui.Choice([("Keyboard profile 1", 0), ("Keyboard profile 2", 1), ("Keyboard profile 3", 2)], slot, v => slot = v);
+        var content = Ui.Column([.. explain.Select(Ui.Hint), Ui.Row(profile, Ui.Button(yes, () => { fly.Hide(); _ = action(slot); }))]);
+        content.Width = 380;
+        fly.Content = content;
+        return new Button { Content = label, Flyout = fly };
     }
 
     Control Swatch(string hex)

@@ -165,6 +165,51 @@ public sealed class AppModel : IDisposable
     /// <summary>Stops every running macro and lets go of its keys.</summary>
     public void StopMacros() => Task.Run(_player.StopAll);
 
+    public bool MemoryBusy { get; private set; }
+    public event Action? MemoryBusyChanged;
+
+    /// <summary>Stores the current lights in one of the keyboard's own profiles. Only call this when the person asks for it.</summary>
+    public Task SaveToKeyboard(int slot)
+    {
+        List<MemoryFile> layers;
+        try { layers = StoredLights.Build(Profile.Lighting, Config.IsNordic); }
+        catch (KeyboardMemoryException e)
+        {
+            Say(e.Message);
+            return Task.CompletedTask;
+        }
+        return UseMemory(slot, m => m.SaveLights(slot, layers, Paths.KeyboardBackups),
+            $"The lights are saved in keyboard profile {slot + 1}. They show when DeviceMacro is closed. If you see other lights then, press the keyboard's profile key.");
+    }
+
+    public Task RestoreKeyboard(int slot) =>
+        UseMemory(slot, m => m.RestoreLights(slot, Paths.KeyboardBackups), $"Keyboard profile {slot + 1} has its earlier lights again.");
+
+    async Task UseMemory(int slot, Action<KeyboardMemory> work, string success)
+    {
+        if (MemoryBusy) return;
+        MemoryBusy = true;
+        MemoryBusyChanged?.Invoke();
+        bool changing = false;
+        try
+        {
+            await Session.UseMemory(m =>
+            {
+                try { work(m); }
+                finally { changing = m.Changing; }
+            });
+            Say(success);
+        }
+        catch (Exception e)
+        {
+            Say(e is KeyboardMemoryException ? e.Message
+                : changing ? $"Saving did not finish. {e.Message} Keyboard profile {slot + 1} may stay dark until you save again. Its macros were not touched."
+                : $"Nothing was changed on the keyboard. {e.Message}");
+        }
+        MemoryBusy = false;
+        MemoryBusyChanged?.Invoke();
+    }
+
     void Save()
     {
         _saveTimer.Stop();

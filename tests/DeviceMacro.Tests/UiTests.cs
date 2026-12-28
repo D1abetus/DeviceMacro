@@ -87,6 +87,30 @@ public class UiTests
     }
 
     [AvaloniaFact]
+    public async Task Lights_go_to_the_keyboards_memory_only_after_a_yes()
+    {
+        var keyboard = new FakeKeyboard { Memory = new FakeMemory() };
+        keyboard.Memory.Fill(0, ("PROFILE.MAP", [0x41, 0, 0, 0]), ("PROFILE.I", new byte[268]));
+        using var model = new AppModel(keyboard, new FakeInput());
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        await Wait.Until(() => model.Session.Status.Connected, "connection");
+        var save = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Save to keyboard" && x.Flyout != null);
+        save.Flyout!.ShowAt(save);
+        Shot(w, "9-save-to-keyboard");
+        Assert.Equal(0, keyboard.Memory.Commits);
+        var yes = ((StackPanel)((StackPanel)((Flyout)save.Flyout).Content!).Children.Last()).Children.OfType<Button>().Single();
+        yes.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.False(save.IsEnabled);
+        for (int i = 0; i < 1000 && model.MemoryBusy; i++) await Task.Delay(10);
+        Shot(w, "10-saved");
+        Assert.Contains("saved in keyboard profile 1", model.Notice);
+        Assert.Equal([1, 0, 0, 0], keyboard.Memory.Slots[0]["lghtcnt.cnt"]);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Person_can_color_keys_and_record_macros()
     {
         var kb = new FakeKeyboard();

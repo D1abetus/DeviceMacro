@@ -2,7 +2,7 @@ namespace DeviceMacro.Core;
 
 /// <summary>
 /// Builds and reads the 64-byte packets of the K95 RGB Platinum.
-/// Protocol facts come from the ckb-next and OpenRGB projects' reverse engineering.
+/// Protocol facts come from the ckb-next, OpenRGB and corsair-protocol projects' reverse engineering.
 /// </summary>
 public static class Protocol
 {
@@ -22,9 +22,9 @@ public static class Protocol
 
     // How a key reports: as a normal keyboard key, or only to this app.
     const byte ReportAsKeyboard = 0x80, ReportToApp = 0x40;
-    const byte ActionBrightness = 1, ActionWinLock = 8;
+    const byte ActionBrightness = 1;
 
-    static byte[] Packet(params byte[] head)
+    internal static byte[] Packet(params byte[] head)
     {
         var p = new byte[PacketSize];
         head.CopyTo(p, 0);
@@ -43,13 +43,12 @@ public static class Protocol
     public static List<byte[]> SoftwareKeyInput(bool windowsKeyLocked) => KeyInput(k =>
         KeyMap.IsAppKey(k) || (windowsKeyLocked && KeyMap.IsWindowsKey(k)) ? ReportToApp : ReportAsKeyboard);
 
-    /// <summary>Hands the brightness and lock keys back to the keyboard itself.</summary>
-    public static List<byte[]> HardwareKeyInput() => KeyInput(k => k switch
-    {
-        KeyMap.BrightnessKey => ActionBrightness,
-        KeyMap.WinLockKey => ActionWinLock,
-        _ => ReportAsKeyboard
-    });
+    /// <summary>
+    /// The key setup that iCUE leaves behind when it closes. Leaving the G-keys and the profile key as plain
+    /// keyboard keys would stop the keyboard's own macros and profile key until it is unplugged.
+    /// </summary>
+    public static List<byte[]> HardwareKeyInput() => KeyInput(k =>
+        (byte)(ReportAsKeyboard | ReportToApp | (k == KeyMap.BrightnessKey ? ActionBrightness : 0)));
 
     static List<byte[]> KeyInput(Func<int, byte> mode)
     {
@@ -93,8 +92,11 @@ public static class Protocol
     }
 
     /// <summary>Drops the empty report id that Windows puts in front of unnumbered reports.</summary>
-    static ReadOnlySpan<byte> Body(ReadOnlySpan<byte> report) =>
+    internal static ReadOnlySpan<byte> Body(ReadOnlySpan<byte> report) =>
         report.Length > 1 && report[0] == 0 ? report[1..] : report;
+
+    /// <summary>True for an answer to a question, as opposed to a key press.</summary>
+    public static bool IsReply(ReadOnlySpan<byte> report) => Body(report) is [Get, ..];
 
     /// <summary>Reads a key report into the set of app keys now held. False if it is another kind of report.</summary>
     public static bool TryReadKeys(ReadOnlySpan<byte> report, HashSet<int> held)

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace DeviceMacro.Core;
 
 /// <summary>An open connection to the keyboard. Reports arrive on background threads.</summary>
@@ -32,7 +34,9 @@ public sealed class KeyboardSession : IDisposable
     volatile Profile _profile;
     volatile string? _firmware;
     int _reports;
-    volatile bool _quit, _lost, _again, _keyModeChanged, _winLocked;
+    readonly ConcurrentQueue<(Action<KeyboardMemory> Run, TaskCompletionSource Done)> _jobs = new();
+    readonly BlockingCollection<byte[]> _replies = [];
+    volatile bool _working, _quit, _lost, _again, _keyModeChanged, _winLocked;
 
     public event Action<SessionStatus>? StatusChanged;
     public event Action? ProfileKeyPressed;
@@ -67,6 +71,38 @@ public sealed class KeyboardSession : IDisposable
         _wake.Set();
     }
 
+    /// <summary>Runs work on the keyboard's memory. The lights stand still meanwhile, because both use the same buffer.</summary>
+    public Task UseMemory(Action<KeyboardMemory> work)
+    {
+        if (!Status.Connected) return Task.FromException(new KeyboardMemoryException("Connect the keyboard first."));
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _jobs.Enqueue((work, done));
+        _wake.Set();
+        return done.Task;
+    }
+
+    void RunJobs(IKeyboardLink link)
+    {
+        while (_jobs.TryDequeue(out var job))
+        {
+            _working = true;
+            try
+            {
+                job.Run(new KeyboardMemory(link.Write, p => Ask(link, p), Thread.Sleep));
+                job.Done.SetResult();
+            }
+            catch (Exception e) { job.Done.SetException(e); }
+            finally { _working = false; }
+        }
+    }
+
+    byte[]? Ask(IKeyboardLink link, byte[] packet)
+    {
+        while (_replies.TryTake(out _)) { }
+        link.Write(packet);
+        return _replies.TryTake(out var reply, 5000) ? reply : null;
+    }
+
     void SetStatus(bool connected, string text)
     {
         var s = new SessionStatus(connected, text);
@@ -95,6 +131,7 @@ public sealed class KeyboardSession : IDisposable
             finally
             {
                 link.Dispose();
+                while (_jobs.TryDequeue(out var job)) job.Done.SetException(new KeyboardMemoryException("The keyboard was disconnected. Nothing was changed."));
                 _player.StopAll();
                 lock (_held) _held.Clear();
             }
@@ -131,6 +168,11 @@ public sealed class KeyboardSession : IDisposable
                 SetStatus(false, "Reconnecting");
                 return;
             }
+            if (!_jobs.IsEmpty)
+            {
+                RunJobs(link);
+                first = true;
+            }
             seen = DateTime.UtcNow;
             if (_keyModeChanged)
             {
@@ -156,6 +198,7 @@ public sealed class KeyboardSession : IDisposable
         }
         // Give the keyboard back to its own stored settings. It needs the command twice.
         foreach (var p in Protocol.HardwareKeyInput()) link.Write(p);
+        link.Write(Protocol.LightingSoftware());
         for (int i = 0; i < 2; i++)
         {
             link.Write(Protocol.SpecialKeysHardware());
@@ -179,6 +222,7 @@ public sealed class KeyboardSession : IDisposable
     void OnReport(IKeyboardLink link, byte[] report)
     {
         if (Interlocked.Increment(ref _reports) <= 5) ReportSeen?.Invoke($"{report.Length} bytes: {Convert.ToHexString(report.AsSpan(0, Math.Min(24, report.Length)))}");
+        if (_working && Protocol.IsReply(report)) _replies.Add(Protocol.Body(report).ToArray());
         if (Protocol.TryReadFirmware(report, out var fw))
         {
             _firmware = fw.Version;
@@ -228,6 +272,6 @@ public sealed class KeyboardSession : IDisposable
     {
         _quit = true;
         _wake.Set();
-        if (_thread.IsAlive) _thread.Join(3000);
+        if (_thread.IsAlive) _thread.Join(_working ? 60_000 : 3000); // never leave the keyboard's memory half written
     }
 }
