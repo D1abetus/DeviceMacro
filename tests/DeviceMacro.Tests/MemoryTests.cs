@@ -91,6 +91,37 @@ public class MemoryTests
         Assert.Equal(Old[5].Item2, m.Slots[1]["lght_00.d"]);
     }
 
+    // The table entry that a real K95 Platinum gave for a profile that iCUE never replaced.
+    static readonly byte[] FactoryEntry = Convert.FromHexString("2D1B000001000000000000000000000001000000");
+
+    [Fact]
+    public void Factory_lights_are_copied_and_replaced_when_their_files_are_known()
+    {
+        var m = new FakeMemory();
+        m.Fill(0, [("PROFILE.I", [0x49, .. new byte[267]]), .. Old[1..]]);
+        FactoryEntry.CopyTo(m.Table, 0);
+        string backups = TempFolder();
+        Connect(m).SaveLights(0, TwoColors(), backups);
+        Assert.Equal([2, 0, 0, 0], m.Slots[0]["lghtcnt.cnt"]);
+        Assert.Equal(FactoryEntry, m.Table[..20]);
+        Connect(m).RestoreLights(0, backups);
+        Assert.Equal(Old[5].Item2, m.Slots[0]["lght_00.d"]);
+    }
+
+    [Fact]
+    public void A_factory_profile_without_known_files_is_left_alone()
+    {
+        var m = new FakeMemory();
+        FactoryEntry.CopyTo(m.Table, 0);
+        var memory = Connect(m);
+        Assert.Throws<KeyboardMemoryException>(() => memory.SaveLights(0, TwoColors(), TempFolder()));
+        Assert.False(memory.Changing);
+        Assert.Equal(0, m.Commits);
+        // The other profiles still work.
+        Connect(m).SaveLights(1, TwoColors(), TempFolder());
+        Assert.Equal([2, 0, 0, 0], m.Slots[1]["lghtcnt.cnt"]);
+    }
+
     [Fact]
     public void An_empty_profile_is_set_up_first()
     {
