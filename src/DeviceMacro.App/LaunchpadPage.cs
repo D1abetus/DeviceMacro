@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -27,6 +28,9 @@ public sealed class LaunchpadPage : DevicePage
     readonly ContentControl _pad = new();
     readonly ToggleButton _stealth = new() { Content = "Stealth" };
     readonly Border _offer;
+    readonly Grid _pads;
+    /// <summary>The settings, which cover the pads while they are open.</summary>
+    readonly ContentControl _settings = new() { IsVisible = false };
     readonly DispatcherTimer _timer;
 
     // Undoing covers what pads do and look like, and pages. It starts again with each profile.
@@ -45,6 +49,7 @@ public sealed class LaunchpadPage : DevicePage
     public override SessionStatus Status => _session.Status;
     /// <summary>The macro section covers the pads.</summary>
     bool IsOpen => Buttons.IsOpen;
+    bool SettingsOpen => _settings.IsVisible;
     public override void Reconnect() => _session.Reconnect();
 
     PadPlace Pad => new(_session.Page, View.Selected.X, View.Selected.Y);
@@ -67,11 +72,8 @@ public sealed class LaunchpadPage : DevicePage
         _addPage = Ui.Button("+ Page", AddPage, "Adds a page of pads");
         ToolTip.SetTip(_stealth, "Turns all lights of the Launchpad off. The pads keep working.");
         _stealth.Click += (_, _) => _session.ToggleStealth();
-        var sounds = new Button { Content = "Sound outputs" };
-        sounds.Click += (_, _) => ShowSounds(sounds);
-        var import = new Button { Content = "Import" };
-        import.Click += (_, _) => ShowImport(import);
-        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, sounds, import);
+        var settings = Ui.Button("Settings", OpenSettings, "Audio input and outputs, export and import");
+        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, settings);
         tools.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(tools, Dock.Right);
         var top = new DockPanel { Children = { tools, _pages } };
@@ -90,10 +92,10 @@ public sealed class LaunchpadPage : DevicePage
         side.Width = 380;
         var body = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 14, Children = { View, side } };
         Grid.SetColumn(side, 1);
-        var grid = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10, Children = { _offer, top, body } };
+        var grid = _pads = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10, Children = { _offer, top, body } };
         Grid.SetRow(top, 1);
         Grid.SetRow(body, 2);
-        Content = new Panel { Children = { grid, Buttons } };
+        Content = new Panel { Children = { grid, Buttons, _settings } };
 
         View.SelectionChanged += Follow;
         // One click is enough to go on to another pad or to its colors.
@@ -103,9 +105,10 @@ public sealed class LaunchpadPage : DevicePage
             Profile.SwapPads(new(_session.Page, a.X, a.Y), new(_session.Page, b.X, b.Y));
             _model.Touch();
         };
+        View.SoundsDropped += (at, files, below) => DropSounds(new(_session.Page, at.X, at.Y), files, below);
         Buttons.OpenChanged += () =>
         {
-            (grid.IsVisible, Buttons.IsVisible) = (!IsOpen, IsOpen);
+            (_pads.IsVisible, Buttons.IsVisible) = (!IsOpen, IsOpen);
             // A pad may have opened another page meanwhile.
             if (!IsOpen) Follow();
             else LeaveMissingPage();
@@ -117,7 +120,7 @@ public sealed class LaunchpadPage : DevicePage
             // The boxes that the person is typing in must stay.
             if (!_merge) ShowPad();
         };
-        session.ViewChanged += () => Dispatcher.UIThread.Post(() => { ShowPages(); Follow(); });
+        session.ViewChanged += () => Dispatcher.UIThread.Post(() => { Buttons.CloseMenu(); ShowPages(); Follow(); });
         session.PadPressed += p => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real pad jumps to it.
@@ -250,7 +253,7 @@ public sealed class LaunchpadPage : DevicePage
             Ui.Field("Color", swatches),
             Ui.Row(Ui.Field("Light", effect), Ui.Field("Other color", own)),
             Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo),
-            Ui.Hint("Click a pad to choose what it does. Drag a pad onto another to swap them. Pads turn white while their macro runs. Grey pads do nothing."));
+            Ui.Hint("Click a pad to choose what it does. Drag a pad onto another to swap them, or drop a sound file on a pad. Pads turn white while their macro runs. Grey pads do nothing."));
     }
 
     void Copy()
@@ -315,53 +318,164 @@ public sealed class LaunchpadPage : DevicePage
         Reload();
     }
 
-    // --- sounds and import -------------------------------------------------------------
+    // --- sounds dropped on pads --------------------------------------------------------
 
-    async void ShowSounds(Button from)
+    /// <summary>A pad that does something already is only changed after a choice. More files go to the next pads that do nothing.</summary>
+    void DropSounds(PadPlace pad, IReadOnlyList<string> files, Point below)
     {
-        var fly = new Flyout { Content = Ui.Hint("Looking for sound outputs") };
-        fly.ShowAt(from);
-        List<string> found;
-        try { found = await Task.Run(Sounds.Outputs); }
-        catch (Exception e)
+        Buttons.CloseMenu();
+        if (ActionOf(pad) is not { } old)
         {
-            Log.Write($"Sound outputs not read: {e}");
-            fly.Content = Ui.Hint($"The sound outputs could not be read: {e.Message}");
+            SetSounds(pad, files);
             return;
         }
-        var config = _model.Config;
-        List<(string, string?)> names = [("Windows default", ""), .. found.Distinct().Select(n => (n, (string?)n))];
-        // One that is unplugged now stays chosen.
-        foreach (string? chosen in new[] { config.SoundOutput, config.SecondSoundOutput })
-            if (chosen != null && !names.Any(n => n.Item2 == chosen)) names.Add(($"{chosen} (not connected)", chosen));
-        var hint = Ui.Hint("\"Play sound\" steps come out of both at the same time. Other programs are not affected.");
-        hint.MaxWidth = 340;
-        fly.Content = Ui.Column(
-            Ui.Field("Sound output", Ui.Choice(names, config.SoundOutput, v => _model.ChooseSoundOutputs(v ?? "", config.SecondSoundOutput))),
-            Ui.Field("Second output", Ui.Choice([("None", null), .. names], config.SecondSoundOutput, v => _model.ChooseSoundOutputs(config.SoundOutput, v))),
-            hint);
+        var menu = new MenuFlyout { Placement = PlacementMode.AnchorAndGravity, PlacementAnchor = PopupAnchor.TopLeft, PlacementGravity = PopupGravity.BottomRight };
+        void Item(string text, Action? pick)
+        {
+            // A plain text block, because a menu header would swallow underscores.
+            var item = new MenuItem { Header = new TextBlock { Text = text, MaxWidth = 360, TextTrimming = TextTrimming.CharacterEllipsis } };
+            if (pick != null) item.Click += (_, _) => pick();
+            menu.Items.Add(item);
+        }
+        string now = MacroText.Describe(_model.Config, DeviceIds.Launchpad, pad.Id, "Nothing");
+        Item($"Replace \"{now}\" with the sound", () => SetSounds(pad, files));
+        if (old.Kind == ActionKind.Macro && _model.Config.FindMacro(old.MacroId) is { } m)
+            Item($"Add the sound to the end of the macro \"{m.Name}\"", () =>
+            {
+                m.Steps.AddRange(files.Select(SoundStep));
+                _model.Touch();
+            });
+        Item("Cancel", null);
+        (menu.HorizontalOffset, menu.VerticalOffset) = (below.X, below.Y);
+        menu.ShowAt(View);
     }
 
-    void ShowImport(Button from)
+    ButtonAction? ActionOf(PadPlace p) => Profile.ButtonsOf(DeviceIds.Launchpad).GetValueOrDefault(p.Id);
+
+    static MacroStep SoundStep(string file) => new() { Kind = StepKind.Sound, Target = file, Volume = 100 };
+
+    void SetSounds(PadPlace first, IReadOnlyList<string> files)
     {
-        var fly = new Flyout();
-        async Task FromFile()
+        var after = PadPlace.All.SkipWhile(p => p != (first.X, first.Y)).Skip(1).Select(p => new PadPlace(first.Page, p.X, p.Y)).Where(p => ActionOf(p) == null);
+        List<PadPlace> pads = [first, .. after.Take(files.Count - 1)];
+        var config = _model.Config;
+        foreach (var (pad, file) in pads.Zip(files))
         {
-            fly.Hide();
-            if (TopLevel.GetTopLevel(this) is not { } top) return;
-            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Choose a layout of Launchpad Macro", FileTypeFilter = [new FilePickerFileType("Layouts") { Patterns = ["*.json"] }]
-            });
-            if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) _model.ImportPads(path);
+            string name = Path.GetFileNameWithoutExtension(file);
+            // The same sound on many pads is one macro.
+            var macro = config.Macros.FirstOrDefault(m => m.Repeat == RepeatMode.Once && m.Steps is [{ Kind: StepKind.Sound, Volume: null or 100 } s] && s.Target == file);
+            if (macro == null) config.Macros.Add(macro = new() { Id = Macro.NewId(), Name = config.FreeMacroName(name), Steps = [SoundStep(file)] });
+            bool replaced = ActionOf(pad) != null;
+            Profile.ButtonsOf(DeviceIds.Launchpad)[pad.Id] = new() { Kind = ActionKind.Macro, MacroId = macro.Id };
+            var look = Profile.LookOf(pad) ?? new PadLook();
+            if (look.Label.Length == 0 || replaced) Profile.SetLook(pad, look with { Label = name.Length > 40 ? name[..40] : name });
         }
-        var app = Ui.Button("From Launchpad Macro on this computer", () => { fly.Hide(); if (AppModel.OldPads is { } file) _model.ImportPads(file); });
-        app.IsEnabled = AppModel.OldPads != null;
-        var hint = Ui.Hint("Brings in profiles, pages and pads. Nothing here is replaced: if this profile has pads already, they come as new profiles. "
-            + "Only bring in files you trust, because pads can open programs and type.");
-        hint.MaxWidth = 340;
-        fly.Content = Ui.Column(hint, app, Ui.Button("From a file", () => _ = FromFile()));
-        fly.ShowAt(from);
+        _model.Touch();
+        Buttons.Reload();
+        View.Update();
+        if (files.Count > pads.Count) _model.Say($"{files.Count - pads.Count} sounds did not fit, because the pads after this one already do something.");
+    }
+
+    // --- settings ----------------------------------------------------------------------
+
+    void OpenSettings()
+    {
+        Buttons.CloseMenu();
+        ShowSettings(null, null);
+        (_pads.IsVisible, _settings.IsVisible) = (false, true);
+        _ = FindSounds();
+    }
+
+    void CloseSettings()
+    {
+        (_pads.IsVisible, _settings.IsVisible) = (true, false);
+        Reload();
+    }
+
+    /// <summary>The lists follow when Windows has answered.</summary>
+    async Task FindSounds()
+    {
+        try
+        {
+            var (inputs, outputs) = await Task.Run(() => (Sounds.Inputs(), Sounds.Outputs()));
+            if (SettingsOpen) ShowSettings(inputs, outputs);
+        }
+        catch (Exception e)
+        {
+            Log.Write($"Sound devices not read: {e}");
+            _model.Say($"The sound devices could not be read: {e.Message}");
+        }
+    }
+
+    void ShowSettings(List<string>? inputs, List<string>? outputs)
+    {
+        var config = _model.Config;
+        static List<(string, string?)> Names(List<string>? found, params string?[] chosen)
+        {
+            List<(string, string?)> names = [("Windows default", ""), .. (found ?? []).Distinct().Select(n => (n, (string?)n))];
+            // One that is unplugged now stays chosen.
+            foreach (string? c in chosen.Distinct())
+                if (!string.IsNullOrEmpty(c) && !names.Any(n => n.Item2 == c)) names.Add((found == null ? c : $"{c} (not connected)", c));
+            return names;
+        }
+        Control Pick(string label, IEnumerable<(string, string?)> names, string? now, Action<string?> set)
+        {
+            var box = Ui.Choice(names, now, set);
+            box.Width = 420;
+            box.IsEnabled = outputs != null;
+            return Ui.Field(label, box);
+        }
+        var output = Names(outputs, config.SoundOutput, config.SecondSoundOutput);
+        var hint = Ui.Hint("");
+        void ShowHint() => hint.Text = config.SoundInput != null && config.SecondSoundOutput == null
+            ? "Choose a second output too, because the audio input is heard only there."
+            : "\"Play sound\" steps come out of both outputs at the same time. The audio input, such as your microphone, is heard on the second output together with the sounds. "
+                + "With a virtual audio cable as the second output, others in a call hear both.";
+        void Use(string? i, string o, string? second)
+        {
+            _model.ChooseSounds(i, o, second);
+            ShowHint();
+        }
+        ShowHint();
+        var audio = Ui.Column(Ui.Heading("Audio"),
+            Pick("Audio input", [("None", null), .. Names(inputs, config.SoundInput)], config.SoundInput, v => Use(v, config.SoundOutput, config.SecondSoundOutput)),
+            Pick("Audio output", output, config.SoundOutput, v => Use(config.SoundInput, v ?? "", config.SecondSoundOutput)),
+            Pick("Second output", [("None", null), .. output], config.SecondSoundOutput, v => Use(config.SoundInput, config.SoundOutput, v)),
+            hint);
+
+        var files = Ui.Row(Ui.Button("Export", () => _ = Export(), "Saves the pads of all profiles and their macros to a file"),
+            Ui.Button("Import", () => _ = Import(), "Brings in pads from a file of DeviceMacro or Launchpad Macro"));
+        files.Children[0].IsEnabled = config.Profiles.Any(p => p.HasPads);
+        // Only where that app has pads on this computer.
+        if (AppModel.OldPads is { } old)
+            files.Children.Add(Ui.Button("Import from Launchpad Macro", () => { CloseSettings(); _model.ImportPads(old); }, "Brings in the pads of that app and leaves it as it is"));
+        var pads = Ui.Column(Ui.Heading("Pads"), files,
+            Ui.Hint("Importing replaces nothing. If this profile has pads already, the new ones come as new profiles. Only import files you trust, because pads can open programs and type."));
+
+        var all = Ui.Column(Ui.Row(Ui.Button("← Back", CloseSettings), Ui.Heading("Launchpad settings")), audio, pads);
+        (all.Spacing, all.MaxWidth, all.HorizontalAlignment) = (24, 760, HorizontalAlignment.Left);
+        _settings.Content = Ui.Card(new ScrollViewer { Content = all });
+    }
+
+    static readonly FilePickerFileType PadFiles = new("Launchpad pads") { Patterns = ["*.json"] };
+
+    async Task Export()
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export Launchpad pads", SuggestedFileName = "launchpad-pads", DefaultExtension = "json", FileTypeChoices = [PadFiles]
+        });
+        if (file?.TryGetLocalPath() is { } path) _model.ExportPads(path);
+    }
+
+    async Task Import()
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Import Launchpad pads", FileTypeFilter = [PadFiles] });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
+        CloseSettings();
+        _model.ImportPads(path);
     }
 
     // --- the window --------------------------------------------------------------------
@@ -388,7 +502,7 @@ public sealed class LaunchpadPage : DevicePage
     public override void OnKey(KeyEventArgs e, bool down)
     {
         Buttons.OnKey(e, down);
-        if (!down || e.Handled || IsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
+        if (!down || e.Handled || IsOpen || SettingsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {
             (Key.C, KeyModifiers.Control) => Copy,

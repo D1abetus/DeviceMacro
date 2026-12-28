@@ -3,30 +3,60 @@ using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
+// Everything here returns before it reaches Windows functions on other systems, where only the tests run.
+#pragma warning disable CA1416
+
 namespace DeviceMacro.App;
 
-/// <summary>Plays sound files on one output of this computer, or on two at once.</summary>
+/// <summary>Plays sound files on one output of this computer, or on two at once. A microphone can be mixed into the second.</summary>
 public sealed class Sounds : ISoundPlayer, IDisposable
 {
     sealed record Playing(WasapiPlayer Out, WaveStream File, MMDevice Device);
 
     const int Most = 32;
+    static readonly string[] Endings = [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".wma"];
+    public static bool IsSound(string file) => Endings.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase);
+
     readonly Lock _lock = new();
     readonly List<Playing> _playing = [];
     bool _disposed;
 
     /// <summary>Name of the output, or empty for the one Windows uses.</summary>
-    public string Output { get; set; } = "";
+    volatile string _output = "";
     /// <summary>A second output, or null for none.</summary>
-    public string? Second { get; set; }
+    volatile string? _second;
+    string? _input;
+    Microphone? _microphone;
 
-    /// <summary>Names of the outputs that are connected now.</summary>
-    public static List<string> Outputs()
+    public event Action<string>? Problem;
+
+    public void Use(string? input, string output, string? second)
+    {
+        (_output, bool same) = (output, input == _input && second == _second);
+        (_input, _second) = (input, second);
+        if (same) return;
+        var old = _microphone;
+        _microphone = null;
+        // Closing waits for Windows, so not on the window's thread.
+        var next = input != null && second != null && OperatingSystem.IsWindows() ? new Microphone(input, second, text => Problem?.Invoke(text)) : null;
+        _microphone = next;
+        Task.Run(() =>
+        {
+            old?.Dispose();
+            next?.Start();
+        });
+    }
+
+    public static List<string> Outputs() => Names(DataFlow.Render);
+    public static List<string> Inputs() => Names(DataFlow.Capture);
+
+    /// <summary>Names of the devices that are connected now.</summary>
+    static List<string> Names(DataFlow flow)
     {
         var names = new List<string>();
         if (!OperatingSystem.IsWindows()) return names;
         using var all = new MMDeviceEnumerator();
-        foreach (var d in all.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+        foreach (var d in all.EnumerateAudioEndPoints(flow, DeviceState.Active))
         {
             names.Add(d.FriendlyName);
             d.Dispose();
@@ -39,8 +69,9 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         if (!OperatingSystem.IsWindows()) return;
         file = Environment.ExpandEnvironmentVariables(file.Trim().Trim('"'));
         if (!File.Exists(file)) throw new FileNotFoundException($"The sound file {file} was not found.");
-        Start(file, volume, Output);
-        if (Second is { } second && second != Output) Start(file, volume, second);
+        string output = _output;
+        Start(file, volume, output);
+        if (_second is { } second && second != output) Start(file, volume, second);
     }
 
     /// <summary>WAV files are read directly. Windows itself decodes the others.</summary>
@@ -50,18 +81,18 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return Path.GetExtension(file).Equals(".wav", StringComparison.OrdinalIgnoreCase) ? new WaveFileReader(file) : new MediaFoundationReader(file);
     }
 
-    static MMDevice Find(string name)
+    internal static MMDevice Find(string name, DataFlow flow = DataFlow.Render)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         using var all = new MMDeviceEnumerator();
-        if (name.Length == 0) return all.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+        if (name.Length == 0) return all.GetDefaultAudioEndpoint(flow, Role.Multimedia);
         MMDevice? found = null;
-        foreach (var d in all.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+        foreach (var d in all.EnumerateAudioEndPoints(flow, DeviceState.Active))
         {
             if (found == null && d.FriendlyName == name) found = d;
             else d.Dispose();
         }
-        return found ?? throw new InvalidOperationException($"The sound output {name} is not connected.");
+        return found ?? throw new InvalidOperationException($"The sound device {name} is not connected.");
     }
 
     void Start(string file, int volume, string output)
@@ -128,6 +159,7 @@ public sealed class Sounds : ISoundPlayer, IDisposable
     public void Dispose()
     {
         lock (_lock) _disposed = true;
+        _microphone?.Dispose();
         Stop();
     }
 
@@ -140,5 +172,95 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         long total = 0;
         for (int n; (n = samples.Read(part)) > 0; total += n) { }
         return total;
+    }
+}
+
+/// <summary>Plays a microphone on an output for as long as this lives. A device that goes away is waited for.</summary>
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+sealed class Microphone : IDisposable
+{
+    readonly string _input, _output;
+    readonly Action<string> _problem;
+    readonly Thread _thread;
+    readonly ManualResetEventSlim _quit = new();
+    readonly Lock _lock = new();
+    bool _started;
+
+    public Microphone(string input, string output, Action<string> problem)
+    {
+        (_input, _output, _problem) = (input, output, problem);
+        _thread = new Thread(Loop) { IsBackground = true, Name = "Microphone" };
+    }
+
+    public void Start()
+    {
+        lock (_lock)
+        {
+            if (_started || _quit.IsSet) return;
+            _started = true;
+            _thread.Start();
+        }
+    }
+
+    void Loop()
+    {
+        string last = "";
+        while (!_quit.IsSet)
+        {
+            try
+            {
+                Run();
+                last = "";
+            }
+            catch (Exception e)
+            {
+                // Said once, not on every try.
+                if (e.Message != last) _problem($"The audio input can't be used: {e.Message} If Windows blocks it, allow desktop apps under Settings, Privacy and security, Microphone.");
+                last = e.Message;
+            }
+            _quit.Wait(5000);
+        }
+    }
+
+    void Run()
+    {
+        using var from = Sounds.Find(_input, DataFlow.Capture);
+        using var to = Sounds.Find(_output);
+        using var stopped = new ManualResetEventSlim();
+        using var capture = new WasapiRecorderBuilder().WithDevice(from).WithSharedMode().WithEventSync().WithBufferLength(30).Build();
+        // Full means late, so what is old is thrown away. The two devices never run at exactly the same speed.
+        var waiting = new BufferedWaveProvider(capture.WaveFormat, TimeSpan.FromMilliseconds(200)) { DiscardOnBufferOverflow = true, ReadFully = true };
+        using var player = new WasapiPlayerBuilder().WithDevice(to).WithSharedMode().WithEventSync().WithLatency(40).Build();
+        Exception? why = null;
+        capture.DataAvailable += (sound, flags, _, _) =>
+        {
+            if (waiting.BufferedDuration > TimeSpan.FromMilliseconds(150)) waiting.ClearBuffer();
+            // Silence comes with a mark and may hold leftovers instead of zeros.
+            if ((flags & AudioClientBufferFlags.Silent) == 0) waiting.AddSamples(sound);
+        };
+        void Ended(object? sender, StoppedEventArgs e)
+        {
+            why ??= e.Exception;
+            try { stopped.Set(); }
+            catch (ObjectDisposedException) { }
+        }
+        capture.RecordingStopped += Ended;
+        player.PlaybackStopped += Ended;
+        player.Init(waiting);
+        capture.StartRecording();
+        player.Play();
+        Log.Write($"Audio input: {from.FriendlyName} is heard on {to.FriendlyName}");
+        WaitHandle.WaitAny([_quit.WaitHandle, stopped.WaitHandle]);
+        if (!_quit.IsSet && why != null) throw why;
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            _quit.Set();
+            if (!_started) return;
+        }
+        _thread.Join(3000);
     }
 }

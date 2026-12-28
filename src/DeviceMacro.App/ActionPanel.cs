@@ -4,8 +4,10 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using DeviceMacro.Core;
 using MouseButton = DeviceMacro.Core.MouseButton;
 
@@ -30,6 +32,8 @@ public sealed class ActionPanel : UserControl
     /// <summary>The macro that Delete, Rename and Edit act on.</summary>
     Macro? _macro;
     ShortcutPicker? _shortcut;
+    MenuFlyout? _menu;
+    readonly HashSet<Control> _closesMenu = [];
 
     public string Button => _button.Id;
     /// <summary>The macro tool, while it is open.</summary>
@@ -155,14 +159,24 @@ public sealed class ActionPanel : UserControl
     public void ShowMenu(Control picture, Point at, Control? passThrough = null)
     {
         if (IsOpen) return;
-        var menu = BuildMenu();
+        // The menu lets clicks through to what is inside this control, not to the control itself, and nothing else closes it then.
+        var through = passThrough ?? picture.GetVisualParent() as Control ?? picture;
+        if (_closesMenu.Add(through)) through.AddHandler(PointerPressedEvent, (_, _) => CloseMenu(), RoutingStrategies.Tunnel, true);
+        CloseMenu();
+        var menu = _menu = BuildMenu();
         menu.Placement = PlacementMode.AnchorAndGravity;
         menu.PlacementAnchor = PopupAnchor.TopLeft;
         menu.PlacementGravity = PopupGravity.BottomRight;
         (menu.HorizontalOffset, menu.VerticalOffset) = (at.X, at.Y);
         // One click is enough to go on to another button.
-        menu.OverlayInputPassThroughElement = passThrough ?? picture;
+        menu.OverlayInputPassThroughElement = through;
         menu.ShowAt(picture);
+    }
+
+    public void CloseMenu()
+    {
+        _menu?.Hide();
+        _menu = null;
     }
 
     public void Load()
@@ -303,6 +317,7 @@ public sealed class ActionPanel : UserControl
 
     public void StopCapture()
     {
+        CloseMenu();
         Editor?.StopCapture();
         _shortcut?.Stop();
     }

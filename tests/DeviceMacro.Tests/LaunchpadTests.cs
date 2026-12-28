@@ -286,7 +286,41 @@ public class LaunchpadTests
         Assert.Equal(p.SavePads(), again.Profiles[0].SavePads());
     }
 
+    [Fact]
+    public void Exported_pads_come_back_the_same_on_another_computer()
+    {
+        var c = new Config();
+        LaunchpadImport.Into(c, Old, KeyFor);
+        c.Macros.Add(new() { Id = "other", Name = "Not on a pad" });
+        c.Profiles.Add(new() { Name = "No pads" });
+        string file = LaunchpadImport.Export(c);
+        Assert.DoesNotContain("Not on a pad", file);
+
+        var other = new Config();
+        other.Macros.Add(new() { Id = "mine", Name = "Greet", Steps = [Text("something else")] });
+        var result = LaunchpadImport.Into(other, file, _ => null);
+        Assert.Equal((2, 8), (result.Profiles, result.Pads));
+        Assert.Equal(["Default", "Stream"], other.Profiles.Select(p => p.Name));
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.Equal(c.Profiles[i].PadPages.Select(p => (p.Id, p.Name)), other.Profiles[i].PadPages.Select(p => (p.Id, p.Name)));
+            var (a, b) = (c.Profiles[i].Buttons[DeviceIds.Launchpad], other.Profiles[i].Buttons[DeviceIds.Launchpad]);
+            Assert.Equal(a.Keys.Order(), b.Keys.Order());
+            foreach (string id in a.Keys)
+            {
+                Assert.Equal(a[id].Kind, b[id].Kind);
+                Assert.Equal(c.FindMacro(a[id].MacroId)?.Steps.Select(s => s.Kind), other.FindMacro(b[id].MacroId)?.Steps.Select(s => s.Kind));
+                Assert.Equal(c.Profiles[i].LookOf(PadPlace.Parse(id)!.Value), other.Profiles[i].LookOf(PadPlace.Parse(id)!.Value));
+            }
+        }
+        // A macro of the same name stays as it was.
+        Assert.Equal("something else", other.FindMacro("mine")!.Steps[0].Text);
+        Assert.Equal("Greet 2", other.FindMacro(other.Current.Buttons[DeviceIds.Launchpad]["1/0,1"].MacroId)!.Name);
+    }
+
     [Theory]
+    [InlineData("""{"LaunchpadPads": 1}""")]
+    [InlineData("""{"LaunchpadPads": 2, "Profiles": [{"Name": "A", "Pads": {}}]}""")]
     [InlineData("nonsense")]
     [InlineData("[]")]
     [InlineData("{}")]

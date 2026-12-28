@@ -52,11 +52,15 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 
 - Click a pad to choose what it does. On the right, give it a label, a color and a light: steady, pulse, blink, rainbow or off.
 - Each profile has up to 16 pages. The "Go to page" step of a macro opens one.
+- Drop a sound file on a pad, and the pad plays it. If the pad does something already, you are asked first. More files at once go to the next free pads.
 - Drag a pad onto another to swap them. Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work on the chosen pad.
 - A pad turns white while its macro runs, and pressing it again stops the macro.
 - "Change pad color" in a macro gives its pad another look, or its own look back when it has that one already.
-- **Stealth** turns all lights off while the pads keep working. **Sound outputs** sets where "Play sound" steps are heard, on two outputs at once if you like.
-- **Import** brings in the profiles, pages and pads of [Launchpad Macro](https://github.com/D1abetus/LaunchpadMacro), and changes nothing there. If the current profile has no pads,
+- **Stealth** turns all lights off while the pads keep working. 
+- **Settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone,
+  is heard on the second output together with the sounds. With a virtual audio cable there, others in a call hear both.
+- **Export** in **Settings** saves the pads of all profiles and their macros to a file, and **Import** brings them in again.
+- **Import from Launchpad Macro** shows when that app has pads on this computer. It brings in the profiles, pages and pads of [Launchpad Macro](https://github.com/D1abetus/LaunchpadMacro), and changes nothing there. If the current profile has no pads,
   the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
 - Don't run both apps at once.
 

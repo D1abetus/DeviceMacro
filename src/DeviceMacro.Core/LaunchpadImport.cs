@@ -4,7 +4,9 @@ namespace DeviceMacro.Core;
 
 public sealed record ImportResult(int Profiles, int Pads, IReadOnlyList<string> Skipped);
 
-/// <summary>Reads the pads of the separate Launchpad Macro app. Its files are only read, never changed.</summary>
+/// <summary>
+/// Reads pads that were exported here, or those of the separate Launchpad Macro app. The files are only read, never changed.
+/// </summary>
 public sealed class LaunchpadImport
 {
     static readonly Dictionary<string, string> Keys = BuildKeys();
@@ -32,7 +34,8 @@ public sealed class LaunchpadImport
         return k;
     }
 
-    sealed record OldPad(PadPlace Place, PadLook Look, Macro Macro);
+    /// <summary>What a pad does is an action of its own or a macro, or neither.</summary>
+    sealed record OldPad(PadPlace Place, PadLook Look, Macro? Macro, ButtonAction? Action = null);
     sealed record OldProfile(string Name, List<PadPage> Pages, List<OldPad> Pads);
 
     readonly Func<string, string?> _keyFor;
@@ -54,7 +57,7 @@ public sealed class LaunchpadImport
         try { import.Read(json); }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
-            throw new InvalidDataException("This is not a layout of Launchpad Macro.", e);
+            throw new InvalidDataException("This file has no pads from DeviceMacro or Launchpad Macro.", e);
         }
         import.Add(config);
         return new(import._profiles.Count, import._profiles.Sum(p => p.Pads.Count), import._skipped);
@@ -67,6 +70,11 @@ public sealed class LaunchpadImport
     {
         using var file = JsonDocument.Parse(json);
         var root = file.RootElement;
+        if (root.TryGetProperty(PadFile.Mark, out _))
+        {
+            ReadOwn(JsonSerializer.Deserialize(json, ConfigJson.Default.PadFile)!);
+            return;
+        }
         // Files from before Launchpad Macro 0.9 have only pages.
         if (root.TryGetProperty("profiles", out var profiles))
         {
@@ -75,6 +83,54 @@ public sealed class LaunchpadImport
         }
         else _profiles.Add(ReadProfile("Launchpad", root.GetProperty("pages")));
         if (_profiles.Count == 0) throw new FormatException("No profiles");
+    }
+
+    /// <summary>All pads as text, for a file that can be imported on this or another computer.</summary>
+    public static string Export(Config config)
+    {
+        var file = new PadFile();
+        var used = new HashSet<string>();
+        foreach (var p in config.Profiles.Where(p => p.HasPads))
+        {
+            if (p == config.Current) file.Active = file.Profiles.Count;
+            var buttons = p.ButtonsOf(DeviceIds.Launchpad);
+            file.Profiles.Add(new() { Name = p.Name, Pads = new() { Pages = p.PadPages, Buttons = buttons } });
+            foreach (var a in buttons.Values.Where(a => a.Kind == ActionKind.Macro && a.MacroId != null)) used.Add(a.MacroId!);
+        }
+        file.Macros = [.. config.Macros.Where(m => used.Contains(m.Id))];
+        return JsonSerializer.Serialize(file, ConfigJson.Default.PadFile);
+    }
+
+    void ReadOwn(PadFile file)
+    {
+        if (file.LaunchpadPads > 1) throw new FormatException("From a newer version");
+        // The same repairs as for the settings, because a file can be damaged or edited by hand.
+        var macros = new Dictionary<string, Macro>();
+        foreach (var m in (file.Macros ?? []).Where(m => m != null))
+        {
+            m.Repair();
+            macros.TryAdd(m.Id, m);
+        }
+        foreach (var from in (file.Profiles ?? []).Where(p => p?.Pads != null))
+        {
+            var clean = new Profile { Name = from.Name, PadPages = from.Pads.Pages, Buttons = new() { [DeviceIds.Launchpad] = from.Pads.Buttons } };
+            clean.Repair();
+            var p = new OldProfile(clean.Name.Length > 0 ? clean.Name : "Launchpad", clean.PadPages, []);
+            var buttons = clean.ButtonsOf(DeviceIds.Launchpad);
+            foreach (var page in p.Pages)
+                foreach (var (x, y) in PadPlace.All)
+                {
+                    var place = new PadPlace(page.Id, x, y);
+                    var look = clean.LookOf(place);
+                    var action = buttons.GetValueOrDefault(place.Id);
+                    var macro = action is { Kind: ActionKind.Macro, MacroId: { } id } ? macros.GetValueOrDefault(id)?.Copy() : null;
+                    if (action?.Kind == ActionKind.Macro) action = null;
+                    if (look != null || action != null || macro != null) p.Pads.Add(new(place, look ?? new(), macro, action));
+                }
+            _profiles.Add(p);
+        }
+        if (_profiles.Count == 0) throw new FormatException("No profiles");
+        _open = Math.Clamp(file.Active, 0, _profiles.Count - 1);
     }
 
     OldProfile ReadProfile(string name, JsonElement pages)
@@ -114,7 +170,7 @@ public sealed class LaunchpadImport
             foreach (var s in steps.EnumerateArray())
                 try { macro.Steps.AddRange(ReadStep(s)); }
                 catch (NotSupportedException e) { _skipped.Add($"{where}, {place.Name}: {e.Message}"); }
-        return new(place, look, macro);
+        return Simple(macro) is { } simple ? new(place, look, null, simple) : new(place, look, macro.Steps.Count > 0 ? macro : null);
     }
 
     static PadEffect ReadEffect(string name) => name switch
@@ -215,14 +271,14 @@ public sealed class LaunchpadImport
             foreach (var pad in old.Pads)
             {
                 target.SetLook(pad.Place, pad.Look);
-                if (pad.Macro.Steps.Count == 0) continue;
-                if (Simple(pad.Macro) is { } simple) { buttons[pad.Place.Id] = simple; continue; }
-                string content = Content(pad.Macro);
+                if (pad.Action != null) buttons[pad.Place.Id] = pad.Action;
+                if (pad.Macro is not { } macro) continue;
+                string content = Content(macro);
                 if (!known.TryGetValue(content, out var id))
                 {
-                    known[content] = id = pad.Macro.Id = Macro.NewId();
-                    pad.Macro.Name = config.FreeMacroName(pad.Macro.Name);
-                    config.Macros.Add(pad.Macro);
+                    known[content] = id = macro.Id = Macro.NewId();
+                    macro.Name = config.FreeMacroName(macro.Name);
+                    config.Macros.Add(macro);
                 }
                 buttons[pad.Place.Id] = new() { Kind = ActionKind.Macro, MacroId = id };
             }
