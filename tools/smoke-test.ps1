@@ -32,7 +32,7 @@ try {
     $log = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
     Write-Host $log
     if ($log -match 'Crash') { throw 'The log shows a crash' }
-    if ($log -notmatch 'not found') { throw 'Expected the program to report that no keyboard is connected' }
+    if ($log -notmatch 'not found') { throw 'Expected the program to report that no device is connected' }
 
     if ((Get-Item $run).Property -contains 'DeviceMacro') { throw 'The old startup entry is still there' }
 

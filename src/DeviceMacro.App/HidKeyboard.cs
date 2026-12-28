@@ -8,12 +8,14 @@ namespace DeviceMacro.App;
 public sealed class HidKeyboardFinder : IKeyboardFinder
 {
     bool _described;
+    public bool Present { get; private set; }
 
     public IKeyboardLink? Open(out string reason)
     {
         var all = DeviceList.Local.GetHidDevices(Protocol.VendorId).ToArray();
         var mine = all.Where(d => d.ProductID is Protocol.PlatinumPid or Protocol.PlatinumSePid).ToArray();
-        if (mine.Length == 0)
+        Present = mine.Length > 0;
+        if (!Present)
         {
             reason = all.Any(d => d.ProductID == Protocol.PlatinumXtPid)
                 ? "Found a K95 Platinum XT. It speaks a different protocol that this version does not support yet."
@@ -52,7 +54,7 @@ public sealed class HidKeyboardFinder : IKeyboardFinder
     public static bool IsControl(int usagePage, int outputLength) =>
         usagePage == Protocol.ControlUsagePage && outputLength >= Protocol.PacketSize;
 
-    static int UsagePage(HidDevice d)
+    internal static int UsagePage(HidDevice d)
     {
         try
         {

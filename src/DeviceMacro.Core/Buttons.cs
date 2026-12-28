@@ -1,0 +1,94 @@
+using System.Text.Json;
+
+namespace DeviceMacro.Core;
+
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut }
+
+/// <summary>What one button of a device does.</summary>
+public sealed class ButtonAction
+{
+    public ActionKind Kind { get; set; }
+    /// <summary>The macro from the shared list.</summary>
+    public string? MacroId { get; set; }
+    public MediaAction? Media { get; set; }
+    /// <summary>Key ids pressed together, modifiers first.</summary>
+    public List<string>? Shortcut { get; set; }
+}
+
+/// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
+public static class DeviceIds
+{
+    public const string K95 = "k95", G502X = "g502x";
+}
+
+/// <summary>
+/// What a device plays, handed to its session. Nobody changes it afterwards.
+/// A button that is missing keeps its default, and one without a macro does nothing.
+/// </summary>
+public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons)
+{
+    public static readonly DeviceSetup Empty = new(new(), new Dictionary<string, Macro?>());
+}
+
+public sealed partial class Config
+{
+    public Macro? FindMacro(string? id) => id == null ? null : Macros.FirstOrDefault(m => m.Id == id);
+
+    public string FreeMacroName(string wanted)
+    {
+        string name = wanted;
+        for (int i = 2; Macros.Any(m => m.Name == name); i++) name = $"{wanted} {i}";
+        return name;
+    }
+
+    /// <summary>Removes a macro from the list. Buttons that used it go back to their default.</summary>
+    public void DeleteMacro(Macro macro)
+    {
+        Macros.Remove(macro);
+        foreach (var p in Profiles)
+            foreach (var buttons in p.Buttons.Values)
+                foreach (string id in buttons.Where(b => b.Value.Kind == ActionKind.Macro && b.Value.MacroId == macro.Id).Select(b => b.Key).ToList())
+                    buttons.Remove(id);
+    }
+
+    /// <summary>A private copy of everything the device needs from the active profile.</summary>
+    public DeviceSetup SetupFor(string device)
+    {
+        var buttons = new Dictionary<string, Macro?>();
+        foreach (var (id, a) in Current.Buttons.GetValueOrDefault(device) ?? [])
+        {
+            if (a.Kind == ActionKind.Disabled) buttons[id] = null;
+            else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
+            else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
+            else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m) buttons[id] = m.Copy();
+        }
+        return new(Current.Copy(Current.Name).Lighting, buttons);
+    }
+
+    /// <summary>Up to version 0.6 each G-key held its own macro. They move to the shared list, and the G-keys point to them.</summary>
+    void MoveOldMacros()
+    {
+        var known = new Dictionary<string, string>();
+        foreach (var p in Profiles)
+        {
+            for (int i = 0; i < (p.GKeys?.Length ?? 0); i++)
+            {
+                if (p.GKeys![i] is not { } m) continue;
+                m.Repair();
+                if (m.Steps.Count == 0) continue;
+                if (m.Name.Length == 0) m.Name = $"G{i + 1} macro";
+                m.Id = "";
+                // Copied profiles hold the same macro again, and one in the list is enough.
+                string content = JsonSerializer.Serialize(m, ConfigJson.Default.Macro);
+                if (!known.TryGetValue(content, out var id))
+                {
+                    known[content] = id = m.Id = Macro.NewId();
+                    m.Name = FreeMacroName(m.Name);
+                    Macros.Add(m);
+                }
+                p.ButtonsOf(DeviceIds.K95)[$"G{i + 1}"] = new() { Kind = ActionKind.Macro, MacroId = id };
+            }
+            p.GKeys = null;
+        }
+    }
+}

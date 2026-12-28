@@ -1,13 +1,13 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, without iCUE.
-It uses the USB keyboard support built into Windows and installs no driver.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, and sets the buttons of a Logitech G502 X PLUS, without iCUE or G HUB.
+It uses the USB support built into Windows and installs no driver.
 
 ## Run it
 
-1. Quit iCUE and other RGB software if any is running.
+1. Quit iCUE, G HUB and other RGB software if any is running.
 2. Download `DeviceMacro.exe` from the [latest release](https://github.com/D1abetus/DeviceMacro/releases/latest), put it in a folder of yours and start it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
-3. The top line turns green when the keyboard is connected.
+3. Each connected device that is supported gets its own tab at the top. Its line turns green when it is connected. **Devices** lists everything that Windows sees.
 
 The X button hides the window and keeps macros and lights running. To stop, right-click the tray icon and choose **Quit**.
 The keyboard then goes back to the lights stored in its own memory.
@@ -16,10 +16,11 @@ The keyboard then goes back to the lights stored in its own memory.
 
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle or Off.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
-- **Macros:** each G-key plays a list of steps: keys, shortcuts, text, waits, mouse clicks and moves, opening a program, file or website,
-  bringing a window to the front, and media control. Record keys or add steps, then remove or reorder them.
+- **Buttons:** pick a G-key or mouse button on the picture, then choose: use default, disable, a macro, a media button or a shortcut.
+- **Macros:** one list shared by all devices. A macro is a list of steps: keys, mouse clicks and moves, activating a window, opening a file or web address,
+  text at a chosen speed, media buttons, shortcuts and waits. Record keys or add steps, then edit, delete or reorder them.
   A macro can run once, repeat while held, or start and stop.
-- **Profiles:** each has its own macros and lights. The keyboard's profile key switches to the next one.
+- **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
 The keyboard picture shows the Nordic layout. Clear **Nordic layout** for the American one.
@@ -32,6 +33,17 @@ Normal typing never passes through the app; only the G-keys and the profile, bri
 - Some online games ban macros. Check the rules of the game.
 - Settings and the log are in `%APPDATA%\DeviceMacro`. Macro text is stored there as plain text.
 - The K95 Platinum **XT** uses a different protocol and is not supported yet.
+
+## G502 X PLUS
+
+Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G502 X LIGHTSPEED use the same commands and are accepted too.
+
+- Nothing is written to the mouse's memory. Quitting the app, or switching the mouse off and on, gives it back its own settings.
+- Until you set a button, the mouse is left as it is. After that, buttons on **Use default** have their factory function, also if G HUB stored something else on the mouse.
+- G9 on its default switches to the next DeviceMacro profile while any button is set.
+- The left button always stays a left click, so that the mouse can always be used.
+- If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
+- The mouse's lights can't be changed here yet.
 
 ## Lights in the keyboard's memory
 
@@ -66,6 +78,8 @@ Needs the .NET 10 SDK.
 
 `DeviceMacro.Core` holds macros, lighting, profiles and the keyboard protocol, and has no Windows code.
 `DeviceMacro.App` holds the window, USB access and Windows input.
-A new device needs its own finder and link (`IKeyboardFinder`, `IKeyboardLink`), protocol and key map.
+A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`), a session that plays its `DeviceSetup`, and a `DevicePage` for its tab.
+Settings of version 0.6 and older are converted when they are first read, and the old file is kept as `settings.json.before-0.7`.
 
-Protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects.
+Keyboard protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.

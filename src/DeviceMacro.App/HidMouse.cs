@@ -1,0 +1,134 @@
+using DeviceMacro.Core;
+using HidSharp;
+
+namespace DeviceMacro.App;
+
+/// <summary>Finds a G502 X on its cable or behind a LIGHTSPEED receiver, with the HID support built into Windows.</summary>
+public sealed class HidMouseFinder : IMouseFinder
+{
+    const int Logitech = 0x046D;
+    readonly HashSet<string> _described = [];
+
+    static IEnumerable<HidDevice> Devices() => DeviceList.Local.GetHidDevices(Logitech);
+
+    public bool CablePresent => Devices().Any(d => G502X.IsCable(d.ProductID));
+
+    public IReadOnlyList<IHidppLink> Open(out string problem)
+    {
+        problem = "";
+        var links = new List<IHidppLink>();
+        // Two connected receivers can be the same model, so the USB plug tells them apart.
+        var groups = Devices().Where(d => G502X.IsCable(d.ProductID) || G502X.IsReceiver(d.ProductID))
+            .GroupBy(d => (d.ProductID, Plug: Plug(d.DevicePath)))
+            .OrderBy(g => G502X.IsReceiver(g.Key.ProductID));
+        foreach (var g in groups)
+        {
+            bool receiver = G502X.IsReceiver(g.Key.ProductID);
+            HidStream? brief = null, full = null;
+            foreach (var d in g)
+            {
+                int page = HidKeyboardFinder.UsagePage(d), output = d.GetMaxOutputReportLength();
+                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, page {page:X4}, in {d.GetMaxInputReportLength()}, out {output}");
+                if (page != 0xFF00) continue;
+                if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
+                else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
+            }
+            if (full != null) links.Add(new HidMouseLink(brief, full, receiver));
+            else
+            {
+                brief?.Dispose();
+                if (!receiver) problem = "The mouse is there, but its control channel can't be opened. Unplug it and plug it back in.";
+            }
+        }
+        return links;
+    }
+
+    /// <summary>
+    /// Windows gives each part of a device its own path, such as "hid#vid_046d&amp;pid_c547&amp;mi_02&amp;col01#8&amp;1a2b3c&amp;0&amp;0000#{...}".
+    /// Only the last number of the middle part differs between the parts of one plug.
+    /// </summary>
+    public static string Plug(string path)
+    {
+        var parts = path.Split('#');
+        if (parts.Length < 3) return "";
+        string id = parts[2];
+        int cut = id.LastIndexOf('&');
+        return cut < 0 ? id : id[..cut];
+    }
+}
+
+public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver) : IHidppLink
+{
+    volatile bool _closed;
+
+    public bool IsReceiver => receiver;
+    public event Action<byte[]>? Report;
+    public event Action? Lost;
+
+    public void Start()
+    {
+        foreach (var s in new[] { brief, full }.OfType<HidStream>())
+        {
+            s.ReadTimeout = Timeout.Infinite;
+            s.WriteTimeout = 1000;
+            new Thread(() => ReadLoop(s)) { IsBackground = true, Name = "Mouse reports" }.Start();
+        }
+    }
+
+    void ReadLoop(HidStream s)
+    {
+        while (!_closed)
+        {
+            byte[] report;
+            try { report = s.Read(); }
+            catch (TimeoutException) { continue; }
+            catch (Exception e)
+            {
+                if (_closed) return;
+                Log.Write($"Reading the mouse stopped: {e.Message}");
+                Lost?.Invoke();
+                return;
+            }
+            try { Report?.Invoke(report); }
+            catch (Exception e) { Log.Write($"Mouse report handling failed: {e}"); }
+        }
+    }
+
+    public void Write(byte[] report)
+    {
+        if (report[0] == HidppChannel.Long) full.Write(report);
+        else (brief ?? throw new HidppException("The receiver has no short channel.", false)).Write(report);
+    }
+
+    public void Dispose()
+    {
+        _closed = true;
+        brief?.Dispose();
+        full.Dispose();
+    }
+}
+
+public sealed record ConnectedDevice(string Name, string Code, bool Supported);
+
+/// <summary>Lists the keyboards, mice and similar devices that Windows has connected.</summary>
+public static class DeviceScan
+{
+    public static bool IsSupported(int vendor, int product) =>
+        vendor == Protocol.VendorId && product is Protocol.PlatinumPid or Protocol.PlatinumSePid || vendor == 0x046D && G502X.IsCable(product);
+
+    /// <summary>A receiver is not a device of its own: what matters is the mouse behind it.</summary>
+    public static IReadOnlyList<ConnectedDevice> List() =>
+        DeviceList.Local.GetHidDevices().GroupBy(d => (d.VendorID, d.ProductID)).Select(g =>
+        {
+            string name = g.Select(d => Read(d.GetProductName)).FirstOrDefault(n => n.Length > 0) ?? "Unnamed device";
+            string maker = g.Select(d => Read(d.GetManufacturer)).FirstOrDefault(n => n.Length > 0) ?? "";
+            if (maker.Length > 0 && !name.Contains(maker, StringComparison.OrdinalIgnoreCase)) name = $"{maker} {name}";
+            return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID));
+        }).OrderByDescending(d => d.Supported).ThenBy(d => d.Name).ToList();
+
+    static string Read(Func<string> what)
+    {
+        try { return what()?.Trim() ?? ""; }
+        catch (Exception) { return ""; } // Many devices have no name, and each driver fails in its own way.
+    }
+}

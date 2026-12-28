@@ -53,9 +53,12 @@ public static class OldStartup
 
 public static class OtherSoftware
 {
-    public static bool ICueRunning()
+    public static bool ICueRunning() => Running("iCUE");
+    public static bool GHubRunning() => Running("lghub_agent") || Running("lghub");
+
+    static bool Running(string name)
     {
-        var found = Process.GetProcessesByName("iCUE");
+        var found = Process.GetProcessesByName(name);
         foreach (var p in found) p.Dispose();
         return found.Length > 0;
     }

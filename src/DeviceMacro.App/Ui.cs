@@ -9,6 +9,8 @@ namespace DeviceMacro.App;
 static class Ui
 {
     public static readonly IBrush Muted = new SolidColorBrush(Color.Parse("#9AA3AD"));
+    public static readonly IBrush Line = new SolidColorBrush(Color.Parse("#282C32"));
+    public static readonly IBrush Chosen = new SolidColorBrush(Color.Parse("#27507A"));
     public static readonly IBrush Panel = new SolidColorBrush(Color.Parse("#1D2024"));
 
     public static Button Button(string text, Action click, string? tip = null)
@@ -62,6 +64,24 @@ static class Ui
         var n = new NumericUpDown { Value = value, Minimum = min, Maximum = max, Increment = step, FormatString = "0", Width = 140 };
         n.ValueChanged += (_, e) => { if (e.NewValue is { } v) changed((int)v); };
         return n;
+    }
+
+    /// <summary>Asks for a name in a small box next to the button.</summary>
+    public static void AskName(Control from, string current, Action<string> save)
+    {
+        var box = new TextBox { Text = current, Width = 200 };
+        var fly = new Flyout();
+        void Save()
+        {
+            string name = (box.Text ?? "").Trim();
+            fly.Hide();
+            if (name.Length > 0) save(name);
+        }
+        box.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Save(); };
+        fly.Content = Row(box, Button("Save", Save));
+        fly.ShowAt(from);
+        box.SelectAll();
+        box.Focus();
     }
 
     public static TextBox Input(string value, string watermark, Action<string> changed)

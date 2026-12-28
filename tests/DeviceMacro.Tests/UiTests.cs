@@ -31,13 +31,26 @@ public class UiTests
     static void Shot(Window w, string name)
     {
         Dispatcher.UIThread.RunJobs();
+        w.CaptureRenderedFrame(); // the first one can still show the frame before
+        Dispatcher.UIThread.RunJobs();
         var f = w.CaptureRenderedFrame();
         if (Shots != null) f?.Save(Path.Combine(Shots, name + ".png"));
     }
 
-    static void Click(Window w, string text)
+    /// <summary>Last picks the button lowest in the window, when the profile row has one with the same text.</summary>
+    static void Click(Window w, string text, bool last = false)
     {
-        var b = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == text && x.IsEffectivelyVisible);
+        var all = w.GetVisualDescendants().OfType<Button>().Where(x => x.Content as string == text && x.IsEffectivelyVisible).ToList();
+        Press(last ? all[^1] : all[0]);
+    }
+
+    /// <summary>Clicks a choice that shows more than plain text.</summary>
+    static void ClickText(Window w, string text) =>
+        Press(w.GetVisualDescendants().OfType<Button>().First(x => x.IsEffectivelyVisible && x.Content is StackPanel p && p.Children[0] is TextBlock t && t.Text == text));
+
+    static void Press(Button b)
+    {
+        Assert.True(b.IsEffectivelyEnabled);
         b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
     }
@@ -52,15 +65,15 @@ public class UiTests
 
     static Point Center(MainWindow w, string id)
     {
-        double u = (w.View.Bounds.Width - 24) / KeyMap.Width;
+        double u = (w.Keyboard.View.Bounds.Width - 24) / KeyMap.Width;
         var k = KeyMap.All.First(x => x.Id == id);
-        return w.View.TranslatePoint(new Point(12 + (k.X + k.W / 2) * u, 12 + (k.Y + k.H / 2) * u), w)!.Value;
+        return w.Keyboard.View.TranslatePoint(new Point(12 + (k.X + k.W / 2) * u, 12 + (k.Y + k.H / 2) * u), w)!.Value;
     }
 
     [Fact]
     public void Every_macro_key_can_be_pressed_and_recorded()
     {
-        var pressable = Enum.GetValues<PhysicalKey>().Select(MacroPanel.KeyId).ToHashSet();
+        var pressable = Enum.GetValues<PhysicalKey>().Select(MacroEditor.KeyId).ToHashSet();
         Assert.Subset(pressable, InputKeys.All.Select(k => k.Id).ToHashSet());
     }
 
@@ -77,7 +90,7 @@ public class UiTests
         w.RestartRequested += () => restarts++;
         Click(w, "Check for updates");
         await Wait.Until(() => !model.UpdateBusy, "check");
-        Shot(w, "8-update");
+        Shot(w, "12-update");
         Assert.Equal(0, web.Downloads);
         Click(w, "Update now");
         await Wait.Until(() => restarts == 1, "install");
@@ -98,13 +111,13 @@ public class UiTests
         await Wait.Until(() => model.Session.Status.Connected, "connection");
         var save = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Save to keyboard" && x.Flyout != null);
         save.Flyout!.ShowAt(save);
-        Shot(w, "9-save-to-keyboard");
+        Shot(w, "14-save-to-keyboard");
         Assert.Equal(0, keyboard.Memory.Commits);
         var yes = ((StackPanel)((StackPanel)((Flyout)save.Flyout).Content!).Children.Last()).Children.OfType<Button>().Single();
         yes.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.False(save.IsEnabled);
         for (int i = 0; i < 1000 && model.MemoryBusy; i++) await Task.Delay(10);
-        Shot(w, "10-saved");
+        Shot(w, "15-saved");
         Assert.Contains("saved in keyboard profile 1", model.Notice);
         Assert.Equal([1, 0, 0, 0], keyboard.Memory.Slots[0]["lghtcnt.cnt"]);
         w.Close();
@@ -124,7 +137,7 @@ public class UiTests
         var a = Center(w, "KeyA");
         w.MouseDown(a, Avalonia.Input.MouseButton.Left);
         w.MouseUp(a, Avalonia.Input.MouseButton.Left);
-        Assert.Equal(["KeyA"], w.View.Selected);
+        Assert.Equal(["KeyA"], w.Keyboard.View.Selected);
         var red = w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "#FF0000");
         red.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.Equal("#FF0000", model.Profile.Lighting.Keys["KeyA"]);
@@ -133,7 +146,7 @@ public class UiTests
         w.MouseDown(Center(w, "KeyQ"), Avalonia.Input.MouseButton.Left);
         w.MouseMove(Center(w, "KeyC"));
         w.MouseUp(Center(w, "KeyC"), Avalonia.Input.MouseButton.Left);
-        Assert.Contains("KeyS", w.View.Selected);
+        Assert.Contains("KeyS", w.Keyboard.View.Selected);
         Assert.Single(model.Profile.Lighting.Keys);
         Shot(w, "2-selected");
 
@@ -143,27 +156,39 @@ public class UiTests
         w.MouseDown(spot, Avalonia.Input.MouseButton.Left);
         w.MouseUp(spot, Avalonia.Input.MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(w.View.Selected.Order(), model.Profile.Lighting.Keys.Keys.Order());
+        Assert.Equal(w.Keyboard.View.Selected.Order(), model.Profile.Lighting.Keys.Keys.Order());
         Assert.NotEqual("#FF0000", model.Profile.Lighting.Keys["KeyS"]);
 
         model.Profile.Lighting.Effect = LightEffect.Wave;
         model.Touch();
         Shot(w, "3-wave");
 
-        w.View.Focus();
+        w.Keyboard.View.Focus();
         w.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
-        Assert.Equal(KeyMap.ForLayout(true).Count, w.View.Selected.Count);
+        Assert.Equal(KeyMap.ForLayout(true).Count, w.Keyboard.View.Selected.Count);
         Shot(w, "4-select-all");
 
-        w.Tabs.SelectedIndex = 1;
+        w.Keyboard.Tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         w.MouseDown(Center(w, "G3"), Avalonia.Input.MouseButton.Left);
         w.MouseUp(Center(w, "G3"), Avalonia.Input.MouseButton.Left);
-        Assert.Equal(2, w.Macros.Slot);
-        Shot(w, "5-empty");
+        Assert.Equal("G3", w.Keyboard.Buttons.Button);
+        Shot(w, "5-g-key-menu");
+        ButtonAction Action(string id) => model.Profile.Buttons[DeviceIds.K95][id];
 
+        // A macro opened by mistake leaves nothing behind.
+        Click(w, "Macro");
+        Click(w, "Create");
+        Assert.False(w.Keyboard.View.IsVisible); // room for the macro tool
+        Click(w, "← Macro list");
+        Assert.Empty(model.Config.Macros);
+        Assert.True(w.Keyboard.View.IsVisible);
+        Assert.False(model.Profile.Buttons[DeviceIds.K95].ContainsKey("G3"));
+
+        Click(w, "Macro");
+        Click(w, "Create");
+        var g3 = model.Config.FindMacro(Action("G3").MacroId)!;
         // A shortcut set by pressing it, in either order.
-        var g3 = model.Profile.GKeys[2];
         AddStep(w, "Shortcut");
         Click(w, "Set by pressing keys");
         w.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
@@ -173,7 +198,9 @@ public class UiTests
         Assert.Equal(["ControlLeft", "KeyA"], g3.Steps.Single().Shortcut!);
 
         AddStep(w, "Type text");
-        AddStep(w, "Bring a window to the front");
+        g3.Steps[1].Text = "Hello";
+        g3.Steps[1].Ms = 40;
+        AddStep(w, "Activate window");
         g3.Steps[2].Target = "notepad";
         Click(w, "↑");
         Click(w, "↑");
@@ -181,36 +208,60 @@ public class UiTests
         AddStep(w, "Wait"); // lands below the selected step
         Assert.Equal(StepKind.Wait, g3.Steps[1].Kind);
         Click(w, "↓");
-        Click(w, "Remove");
+        Click(w, "Delete", last: true);
         Assert.Equal([StepKind.Focus, StepKind.Shortcut, StepKind.Text], g3.Steps.Select(s => s.Kind));
-        AddStep(w, "Key");
-        AddStep(w, "Open a program, file or website");
-        AddStep(w, "Media control");
-        AddStep(w, "Mouse click");
-        Shot(w, "6-steps");
-
-        w.Macros.Pick(4);
-        AddStep(w, "Mouse click");
-        AddStep(w, "Move mouse");
-        AddStep(w, "Key");
-        var g5 = model.Profile.GKeys[4].Steps;
-        foreach (var how in w.GetVisualDescendants().OfType<ComboBox>().Where(c => c.ItemsSource is string[] { Length: 3 } o && o[1] == "Hold down").ToList())
-            how.SelectedIndex = 1;
-        Dispatcher.UIThread.RunJobs();
-        Assert.Equal((StepKind.MouseDown, 500), (g5[0].Kind, g5[0].Ms));
-        Assert.Equal((StepKind.KeyDown, 500), (g5[2].Kind, g5[2].Ms));
-        Shot(w, "7-hold");
+        AddStep(w, "Mouse move");
+        AddStep(w, "Open file");
+        AddStep(w, "Open URL");
+        g3.Steps[^1].Target = "youtube.com";
+        AddStep(w, "Media button");
+        foreach (var (step, down) in new[] { ("Key", StepKind.KeyDown), ("Mouse click", StepKind.MouseDown) })
+        {
+            AddStep(w, step);
+            void How(int index)
+            {
+                w.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 4 } o && o[1] == "Press down").SelectedIndex = index;
+                Dispatcher.UIThread.RunJobs();
+            }
+            How(1);
+            Assert.Equal((down, null), (g3.Steps[^1].Kind, g3.Steps[^1].Ms));
+            How(3);
+            Assert.Equal((down, 500), (g3.Steps[^1].Kind, g3.Steps[^1].Ms));
+        }
+        Shot(w, "6-macro-tool");
+        Click(w, "Close step");
+        Click(w, "← Macro list");
+        Shot(w, "7-macro-list");
         Click(w, "Stop all macros");
 
-        w.Macros.Pick(3);
+        // Another G-key can use the same macro, and record its own.
+        w.Keyboard.Buttons.Pick("G4");
         Dispatcher.UIThread.RunJobs();
+        Click(w, "Macro");
+        Click(w, "Create");
         Click(w, "Record keys");
         w.KeyPress(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
         w.KeyPress(Key.B, RawInputModifiers.None, PhysicalKey.B, "b"); // auto-repeat
         await Task.Delay(30);
         w.KeyRelease(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
         Click(w, "Stop recording");
-        Assert.Equal([StepKind.KeyDown, StepKind.Wait, StepKind.KeyUp], model.Profile.GKeys[3].Steps.Select(s => s.Kind));
+        Assert.Equal([StepKind.KeyDown, StepKind.Wait, StepKind.KeyUp], model.Config.FindMacro(Action("G4").MacroId)!.Steps.Select(s => s.Kind));
+        Click(w, "← Macro list");
+        Assert.Equal(2, model.Config.Macros.Count);
+
+        w.Keyboard.Buttons.Pick("G5");
+        Dispatcher.UIThread.RunJobs();
+        Click(w, "Media buttons");
+        ClickText(w, "Mute");
+        Assert.Equal((ActionKind.Media, MediaAction.Mute), (Action("G5").Kind, Action("G5").Media));
+        Click(w, "Shortcuts");
+        ClickText(w, "Paste");
+        Assert.Equal(["ControlLeft", "KeyV"], Action("G5").Shortcut!);
+        Shot(w, "8-shortcuts");
+        Click(w, "Disable");
+        Assert.Equal(ActionKind.Disabled, Action("G5").Kind);
+        Click(w, "Use default");
+        Assert.False(model.Profile.Buttons[DeviceIds.K95].ContainsKey("G5"));
 
         kb.Hold(KeyMap.FirstGKey);
         kb.Hold();
@@ -219,6 +270,73 @@ public class UiTests
         kb.Hold(KeyMap.ProfileKey);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(0, model.Config.Active);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Tabs_follow_the_connected_devices_and_mouse_buttons_can_be_set()
+    {
+        var kb = new FakeKeyboard { Present = false };
+        var mouse = new FakeMouse { Plugged = false };
+        var input = new FakeInput();
+        using var model = new AppModel(kb, input, null, mouse);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        string[] Tabs()
+        {
+            Dispatcher.UIThread.RunJobs();
+            string[] names = [w.Keyboard.Title, w.Mouse!.Title];
+            return [.. w.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string).Where(t => names.Contains(t)).Select(t => t!)];
+        }
+        Assert.Empty(Tabs());
+        Shot(w, "13-no-device");
+        mouse.Plugged = true;
+        model.Mouse!.Reconnect();
+        await Wait.Until(() => model.Mouse.Status.Connected && Tabs().Length == 1, "mouse");
+        Assert.Equal(["G502 X PLUS"], Tabs());
+        kb.Present = true;
+        await Wait.Until(() => model.Session.Status.Connected && Tabs().Length == 2, "keyboard");
+        Assert.Equal(["K95 RGB Platinum", "G502 X PLUS"], Tabs());
+        Assert.True(w.Mouse!.IsEffectivelyVisible); // the open tab stays
+        Shot(w, "9-mouse");
+
+        Assert.False(w.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Disable").IsEnabled); // left click is safe
+        foreach (var c in G502X.Controls.Reverse())
+        {
+            var at = w.Mouse.View.TranslatePoint(w.Mouse.View.PointOf(c.Id), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Assert.Equal((c.Id, c.Id), (w.Mouse.View.Selected, w.Mouse.Buttons.Button));
+        }
+        w.Mouse.Buttons.Pick("DpiUp");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("DpiUp", w.Mouse.View.Selected);
+        Click(w, "Macro");
+        Click(w, "Create");
+        AddStep(w, "Type text");
+        var macro = model.Config.Macros[^1]; // other tests may have saved some
+        (macro.Name, macro.Steps[0].Text) = ("Greeting", "hi");
+        model.Touch();
+        Click(w, "← Macro list");
+        w.Mouse.Buttons.Pick("Back");
+        Dispatcher.UIThread.RunJobs();
+        Click(w, "Shortcuts");
+        ClickText(w, "Copy");
+        w.Mouse.Buttons.Pick("DpiUp");
+        Shot(w, "10-mouse-macro");
+        await Wait.Until(() => mouse.Map.Length > 0 && mouse.Map[3] == 0, "mouse setup");
+        mouse.Hold(7);
+        mouse.Hold();
+        await Wait.Until(() => input.Log.Contains("text:hi"), "macro from the mouse");
+
+        Click(w, "Devices");
+        await Task.Delay(1500);
+        Shot(w, "11-devices");
+        mouse.Unplug();
+        await Wait.Until(() => !model.Mouse.Status.Present && Tabs().Length == 1, "mouse gone");
+        Assert.Equal(["K95 RGB Platinum"], Tabs());
+        Assert.True(w.Keyboard.IsEffectivelyVisible);
         w.Close();
     }
 }

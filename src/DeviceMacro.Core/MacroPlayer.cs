@@ -6,13 +6,15 @@ public interface IInputSender
     void Text(string text);
     void Mouse(MouseButton button, bool down);
     void MoveMouse(int x, int y);
+    /// <summary>Turns the wheel. One notch is 120; up and right are positive.</summary>
+    void Scroll(int vertical, int horizontal);
     void Media(MediaAction action);
     void Launch(string target, string arguments);
     /// <summary>Brings a window of the program to the front, or throws if there is none.</summary>
     void Focus(string program, string title);
 }
 
-/// <summary>Plays macros, one at a time per G-key, and always releases any key or button it pressed.</summary>
+/// <summary>Plays macros, one at a time per button, and always releases any key or button it pressed.</summary>
 public sealed class MacroPlayer(IInputSender sender) : IDisposable
 {
     sealed class Run
@@ -22,14 +24,14 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         public Task Task = Task.CompletedTask;
     }
 
-    readonly Dictionary<int, Run> _runs = [];
+    readonly Dictionary<string, Run> _runs = [];
     readonly Lock _lock = new();
     bool _disposed;
 
     /// <summary>Raised when a macro fails, for example because a program was not found.</summary>
-    public event Action<int, string>? Failed;
+    public event Action<string, string>? Failed;
 
-    public void Press(int slot, Macro macro)
+    public void Press(string slot, Macro macro)
     {
         lock (_lock)
         {
@@ -47,24 +49,29 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         }
     }
 
-    public void Release(int slot)
+    public void Release(string slot)
     {
         lock (_lock)
             if (_runs.TryGetValue(slot, out var run) && run.Mode == RepeatMode.WhileHeld) run.Stop.Cancel();
     }
 
-    public void StopAll()
+    /// <summary>The name a button's macro runs under.</summary>
+    public static string Slot(string device, string button) => $"{device}:{button}";
+
+    /// <summary>Stops every macro, or only those started from one device.</summary>
+    public void StopAll(string? device = null)
     {
         Task[] tasks;
         lock (_lock)
         {
-            foreach (var r in _runs.Values) r.Stop.Cancel();
-            tasks = _runs.Values.Select(r => r.Task).ToArray();
+            var runs = _runs.Where(r => device == null || r.Key.StartsWith(Slot(device, ""))).Select(r => r.Value).ToList();
+            foreach (var r in runs) r.Stop.Cancel();
+            tasks = runs.Select(r => r.Task).ToArray();
         }
         Task.WaitAll(tasks, 1000);
     }
 
-    async Task Play(int slot, Macro m, Run run)
+    async Task Play(string slot, Macro m, Run run)
     {
         var down = new Held(sender);
         var stop = run.Stop.Token;
@@ -146,13 +153,28 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                     await Task.Delay(tap, stop);
                     foreach (var k in Enumerable.Reverse(keys)) held.Up(k);
                     break;
+                case StepKind.Text when ms > 0:
+                    foreach (var letter in (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes())
+                    {
+                        sender.Text(letter.ToString());
+                        await Task.Delay(ms, stop);
+                    }
+                    break;
                 case StepKind.Text: sender.Text(s.Text ?? ""); break;
                 case StepKind.Wait: await Task.Delay(ms, stop); break;
                 case StepKind.Launch: sender.Launch(s.Target ?? "", s.Arguments ?? ""); break;
+                case StepKind.Url: sender.Launch(WebAddress(s.Target ?? ""), ""); break;
                 case StepKind.Focus: sender.Focus(s.Target ?? "", s.Title ?? ""); break;
                 case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             }
         }
+    }
+
+    /// <summary>People write "example.com", but Windows only opens it in the browser with "https://" in front.</summary>
+    public static string WebAddress(string typed)
+    {
+        typed = typed.Trim();
+        return typed.Length == 0 || typed.Contains("://") || typed.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? typed : "https://" + typed;
     }
 
     public void Dispose()
