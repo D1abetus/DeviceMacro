@@ -55,6 +55,13 @@ public class UiTests
         Dispatcher.UIThread.RunJobs();
     }
 
+    /// <summary>The keyboard's page opens a moment after it connects, when the window hears of it.</summary>
+    static bool Showing(MainWindow w)
+    {
+        Dispatcher.UIThread.RunJobs();
+        return w.Keyboard.IsEffectivelyVisible && w.Keyboard.View.Bounds.Width > 0;
+    }
+
     static void AddStep(Window w, string text)
     {
         var add = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Add" && x.IsEffectivelyVisible);
@@ -108,7 +115,7 @@ public class UiTests
         var w = new MainWindow(model);
         w.Show();
         model.Start();
-        await Wait.Until(() => model.Session.Status.Connected, "connection");
+        await Wait.Until(() => model.Session.Status.Connected && Showing(w), "connection");
         var save = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Save to keyboard" && x.Flyout != null);
         save.Flyout!.ShowAt(save);
         Shot(w, "14-save-to-keyboard");
@@ -131,7 +138,7 @@ public class UiTests
         var w = new MainWindow(model);
         w.Show();
         model.Start();
-        await Wait.Until(() => model.Session.Status.Connected, "connect");
+        await Wait.Until(() => model.Session.Status.Connected && Showing(w), "connect");
         Shot(w, "1-lights");
 
         var a = Center(w, "KeyA");
