@@ -5,7 +5,7 @@ namespace DeviceMacro.Core;
 
 public enum RepeatMode { Once, WhileHeld, Toggle }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url }
-public enum MouseButton { Left, Right, Middle }
+public enum MouseButton { Left, Right, Middle, Forward, Back }
 public enum MediaAction { PlayPause, Next, Previous, Stop, Mute, VolumeUp, VolumeDown }
 public enum LightEffect { Static, Breathing, Wave, Cycle, Off }
 
