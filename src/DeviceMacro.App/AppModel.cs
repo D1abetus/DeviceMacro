@@ -40,6 +40,7 @@ public sealed class AppModel : IDisposable
         Session.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
         Session.StatusChanged += s => Log.Write($"Status: {s.Text}");
         Session.ReportSeen += text => Log.Write($"Report, {text}");
+        Session.MemoryDetail += text => Log.Write($"Memory: {text}");
         if (mouse != null)
         {
             Mouse = new MouseSession(mouse, _player, input, Config.SetupFor(DeviceIds.G502X));

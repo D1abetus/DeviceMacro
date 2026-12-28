@@ -83,6 +83,9 @@ public sealed class KeyboardSession : IDisposable
         return done.Task;
     }
 
+    /// <summary>What the keyboard's memory holds, to help when a keyboard behaves differently.</summary>
+    public event Action<string>? MemoryDetail;
+
     void RunJobs(IKeyboardLink link)
     {
         while (_jobs.TryDequeue(out var job))
@@ -90,7 +93,7 @@ public sealed class KeyboardSession : IDisposable
             _working = true;
             try
             {
-                job.Run(new KeyboardMemory(link.Write, p => Ask(link, p), Thread.Sleep));
+                job.Run(new KeyboardMemory(link.Write, p => Ask(link, p), Thread.Sleep, text => MemoryDetail?.Invoke(text)));
                 job.Done.SetResult();
             }
             catch (Exception e) { job.Done.SetException(e); }

@@ -12,13 +12,14 @@ public sealed class KeyboardMemoryException(string message) : Exception(message)
 /// Any unexpected answer stops the work, and no write is ever repeated.
 /// </summary>
 /// <param name="ask">Sends a packet and waits for its answer, without a report id. Null when none came.</param>
-public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> ask, Action<int> sleep)
+public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> ask, Action<int> sleep, Action<string>? log = null)
 {
     public const int Slots = 3;
     /// <summary>The only firmware these commands are known to work on.</summary>
     public const string KnownFirmware = "3.29";
 
     const int ChunkSize = 60, ChunksPerBurst = 5, EntrySize = 20, MaxFile = 64 * 1024, Sector = 4096;
+    const byte SetBySoftware = 1;
     const byte Set = 0x07, Get = 0x0E, Read = 0xFF, Bulk = 0x7F, FieldSlot = 0x15, FieldFile = 0x17;
     const byte OpenToWrite = 5, OpenToRead = 7, Close = 8, Commit = 9, Fill = 10, Free = 11, Select = 12, State = 13, Finish = 14;
 
@@ -37,6 +38,7 @@ public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> a
             entry = NewEntry(slot);
             CreateFiles(slot, entry);
         }
+        else if (entry[^1] != SetBySoftware) BackUpFactoryProfile(slot, entry, backups);
         else if (ReadFile("PROFILE.MAP") == null)
         {
             // An earlier save was cut off while it made this profile, so there is nothing to keep.
@@ -65,15 +67,22 @@ public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> a
             throw new KeyboardMemoryException($"Saving to the keyboard is only known to work on a K95 Platinum with firmware {KnownFirmware}. Nothing was changed.");
         if (BinaryPrimitives.ReadUInt16LittleEndian(Ask(Get, FieldFile, 1).AsSpan(14)) != ChunkSize * ChunksPerBurst) throw Unexpected("buffer size");
         var table = Ask(Get, FieldFile, 4).AsSpan(4, Slots * EntrySize).ToArray();
-        for (int i = 0; i < Slots; i++)
-        {
-            var e = table.AsSpan(i * EntrySize, EntrySize);
-            if (e.ContainsAnyExcept((byte)0) && e[^1] != 1) throw Unexpected("profile table");
-        }
+        for (int i = 0; i < Slots; i++) log?.Invoke($"Entry {i + 1}: {Convert.ToHexString(table, i * EntrySize, EntrySize)}");
         // Closes a file that an interrupted session may have left open. Harmless when none is.
         Send(Set, FieldFile, Close);
         Send(Set, FieldFile, Select, (byte)slot);
         return table.AsSpan(slot * EntrySize, EntrySize).ToArray();
+    }
+
+    /// <summary>
+    /// A profile that no software has replaced yet has another mark in the table. The notes don't cover it,
+    /// so its lights are only replaced if its files turn out to be of the known kind.
+    /// </summary>
+    void BackUpFactoryProfile(int slot, byte[] entry, string backups)
+    {
+        if (ReadFile("PROFILE.I") is not [0x49, ..] || ReadFile(StoredLights.CountFile) is not { Length: 4 })
+            throw new KeyboardMemoryException($"Keyboard profile {slot + 1} still holds Corsair's factory lights in a form this app does not know. Nothing was changed. Try another keyboard profile.");
+        BackUp(slot, entry, backups);
     }
 
     void BackUp(int slot, byte[] entry, string backups)
@@ -117,7 +126,7 @@ public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> a
 
     byte[] NewEntry(int slot)
     {
-        byte[] entry = [.. Guid.NewGuid().ToByteArray(), 1, 0, 0, 1];
+        byte[] entry = [.. Guid.NewGuid().ToByteArray(), 1, 0, 0, SetBySoftware];
         Send([Set, FieldSlot, (byte)slot, 0, .. entry]);
         CheckState();
         Send(Set, FieldFile, Select, (byte)slot);
@@ -152,6 +161,7 @@ public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> a
         if (!CheckState(mayBeMissing: true))
         {
             Send(Set, FieldFile, Close);
+            log?.Invoke($"{name}: none");
             return null;
         }
         uint size = BinaryPrimitives.ReadUInt32LittleEndian(Ask(Get, FieldFile, 3, 1).AsSpan(4));
@@ -169,6 +179,7 @@ public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> a
             }
         }
         Send(Set, FieldFile, Close);
+        log?.Invoke($"{name}: {size} bytes, {Convert.ToHexString(data, 0, Math.Min(64, data.Length))}");
         return data;
     }
 
@@ -201,7 +212,11 @@ public sealed class KeyboardMemory(Action<byte[]> write, Func<byte[], byte[]?> a
         byte[] start = head[0] == Read ? [Get, .. packet.AsSpan(0, 3)] : packet.AsSpan(0, 4).ToArray();
         var reply = ask(packet) ?? throw Unexpected("no answer");
         // The keyboard repeats the question at the start of its answer.
-        if (reply.Length < Protocol.PacketSize || !reply.AsSpan().StartsWith(start)) throw Unexpected("wrong answer");
+        if (reply.Length < Protocol.PacketSize || !reply.AsSpan().StartsWith(start))
+        {
+            log?.Invoke($"Asked {Convert.ToHexString(packet, 0, 16)}, got {Convert.ToHexString(reply)}");
+            throw Unexpected("wrong answer");
+        }
         sleep(1);
         return reply;
     }
