@@ -16,7 +16,8 @@ namespace DeviceMacro.App;
 public sealed class MacroEditor : UserControl
 {
     static readonly (string, RepeatMode)[] Repeats =
-        [("Once per press", RepeatMode.Once), ("Repeat while held", RepeatMode.WhileHeld), ("Press to start, press to stop", RepeatMode.Toggle)];
+        [("Once per press", RepeatMode.Once), ("Repeat while held", RepeatMode.WhileHeld), ("Press to start, press to stop", RepeatMode.Toggle),
+            ("Keep keys down while held", RepeatMode.Hold)];
     enum Press { Once, Down, Up, Hold }
 
     readonly AppModel _model;
@@ -113,7 +114,7 @@ public sealed class MacroEditor : UserControl
         if (m.CanRepeat)
         {
             top.Children.Add(Ui.Choice(Repeats, m.Repeat, v => Rebuild(() => m.Repeat = v)));
-            if (m.Repeat != RepeatMode.Once)
+            if (m.Repeat is RepeatMode.WhileHeld or RepeatMode.Toggle)
                 top.Children.Add(Ui.Row(Ui.Hint("Pause between"), Ui.Number(m.RepeatDelayMs, 10, 60000, 10, v => Changed(() => m.RepeatDelayMs = v)), Ui.Hint("ms")));
         }
         top.Children.Add(TestButton());
@@ -182,6 +183,15 @@ public sealed class MacroEditor : UserControl
             Item("Open URL", () => new() { Kind = StepKind.Url, Target = "" }),
             Item("Type text", () => new() { Kind = StepKind.Text, Text = "", Ms = 0 }),
             Item("Media button", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause }),
+            Item("Mouse wheel", () => new() { Kind = StepKind.Scroll, Y = 1 }),
+            Item("Play sound", () => new() { Kind = StepKind.Sound, Target = "", Volume = 100 }),
+            Item("Stop sounds", () => new() { Kind = StepKind.StopSounds }),
+            new MenuItem { Header = "Launchpad", ItemsSource = new[]
+            {
+                Item("Change pad color", () => new() { Kind = StepKind.PadColor, Color = "#EF4444", Effect = PadEffect.Steady }),
+                Item("Go to page", () => new() { Kind = StepKind.PadPage, Page = _model.Profile.PadPages[0].Id }),
+                Item("Stealth on or off", () => new() { Kind = StepKind.PadStealth })
+            } },
             new Separator(),
             Item("Shortcut", () => new() { Kind = StepKind.Shortcut, Shortcut = [] }),
             Item("Wait", () => new() { Kind = StepKind.Wait, Ms = 100 })
@@ -211,7 +221,7 @@ public sealed class MacroEditor : UserControl
             StepKind.Shortcut => Ui.Row(Label("Shortcut"), _shortcut = new ShortcutPicker(s.Shortcut, v => Changed(() => s.Shortcut = v))),
             StepKind.Text => Ui.Row(Label("Type text"), Multiline(Box(s.Text, "Text to type. Saved as plain text, so no passwords.", 460, v => s.Text = v)),
                 Ui.Hint("Speed"), Ui.Number(s.Ms ?? 0, 0, 5000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms per letter (0 = fastest)")),
-            StepKind.Wait => Ui.Row(Label("Wait"), Ui.Number(s.Ms ?? 0, 0, 600000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms")),
+            StepKind.Wait => Ui.Row(Label("Wait"), Ui.Number(s.Ms ?? 0, 0, 3600000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms")),
             StepKind.Click or StepKind.MouseDown or StepKind.MouseUp => Ui.Row(
                 Label("Mouse click"),
                 PressChoice(s, StepKind.Click, StepKind.MouseDown, StepKind.MouseUp),
@@ -222,6 +232,15 @@ public sealed class MacroEditor : UserControl
             StepKind.Launch => LaunchRow(s, Label("Open file"), Box),
             StepKind.Url => Ui.Row(Label("Open URL"), Box(s.Target, "Web address, such as youtube.com", 480, v => s.Target = v)),
             StepKind.Focus => FocusRow(s, Label("Activate window"), Box),
+            StepKind.Scroll => Ui.Row(Label("Mouse wheel"),
+                Ui.Choice<bool>([("Up", true), ("Down", false)], !(s.Y < 0), v => Changed(() => s.Y = Math.Abs(s.Y ?? 1) * (v ? 1 : -1))),
+                Ui.Number(Math.Abs(s.Y ?? 1), 1, 100, 1, v => Changed(() => s.Y = s.Y < 0 ? -v : v)), Ui.Hint("notches")),
+            StepKind.Sound => SoundRow(s, Label("Play sound"), Box),
+            StepKind.StopSounds => Ui.Row(Label("Stop sounds"), Ui.Hint("Stops every sound that a macro started.")),
+            StepKind.PadColor => PadColorRow(s, Label("Pad color")),
+            StepKind.PadPage => Ui.Row(Label("Go to page"), Ui.Choice(_model.Profile.PadPages.Select(p => (p.Name, p.Id)), s.Page ?? "", v => Changed(() => s.Page = v)),
+                Ui.Hint("Page of the Launchpad in this profile")),
+            StepKind.PadStealth => Ui.Row(Label("Stealth"), Ui.Hint("Turns all lights of the Launchpad off, or back on. The pads keep working.")),
             _ => Ui.Row(Label("Media button"), Ui.Choice(MacroText.MediaActions, s.Media ?? MediaAction.PlayPause, v => Changed(() => s.Media = v)))
         };
         static TextBox Multiline(TextBox t)
@@ -280,16 +299,36 @@ public sealed class MacroEditor : UserControl
         return Ui.Row(label, Ui.Hint("X"), x, Ui.Hint("Y"), y, read);
     }
 
+    async Task Browse(TextBox into, string title, params FilePickerFileType[] types)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, FileTypeFilter = types.Length > 0 ? types : null });
+        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) into.Text = path;
+    }
+
+    Control SoundRow(MacroStep s, Control label, Func<string?, string, double, Action<string>, TextBox> box)
+    {
+        var file = box(s.Target, "Sound file", 380, v => s.Target = v);
+        var sounds = new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] };
+        return Ui.Row(label, file, Ui.Button("Browse", () => _ = Browse(file, "Choose a sound", sounds)),
+            Ui.Hint("Volume"), Ui.Number(s.Volume ?? 100, 0, 100, 5, v => Changed(() => s.Volume = v)), Ui.Hint("%"));
+    }
+
+    /// <summary>The pad keeps the look until a macro changes it back.</summary>
+    Control PadColorRow(MacroStep s, Control label)
+    {
+        PadEffect? now = s.Color == null ? null : s.Effect ?? PadEffect.Steady;
+        var row = Ui.Row(label, Ui.Choice<PadEffect?>([("Back to its own look", null), .. MacroText.PadEffects.Select(e => (e.Name, (PadEffect?)e.Value))], now,
+            v => Rebuild(() => (s.Color, s.Effect) = v == null ? (null, null) : (s.Color ?? "#EF4444", v))));
+        if (now is PadEffect.Steady or PadEffect.Pulse or PadEffect.Blink) row.Children.Add(Ui.PickColor(s.Color!, v => Changed(() => s.Color = v)));
+        if (now != null) row.Children.Add(Ui.Row(Ui.Hint("If the pad looks like this already, it changes back.")));
+        return row;
+    }
+
     Control LaunchRow(MacroStep s, Control label, Func<string?, string, double, Action<string>, TextBox> box)
     {
         var target = box(s.Target, "Program or file", 380, v => s.Target = v);
-        async Task Browse()
-        {
-            if (TopLevel.GetTopLevel(this) is not { } top) return;
-            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose what to open" });
-            if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) target.Text = path;
-        }
-        return Ui.Row(label, target, Ui.Button("Browse", () => _ = Browse()), box(s.Arguments, "Arguments (optional)", 180, v => s.Arguments = v));
+        return Ui.Row(label, target, Ui.Button("Browse", () => _ = Browse(target, "Choose what to open")), box(s.Arguments, "Arguments (optional)", 180, v => s.Arguments = v));
     }
 
     Control FocusRow(MacroStep s, Control label, Func<string?, string, double, Action<string>, TextBox> box)

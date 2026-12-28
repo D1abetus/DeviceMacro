@@ -1,0 +1,281 @@
+using System.Collections.Concurrent;
+
+namespace DeviceMacro.Core;
+
+public interface ILaunchpadFinder
+{
+    /// <summary>Opens the first Launchpad, or returns null. The problem is empty when none is connected.</summary>
+    ILaunchpadLink? Open(out string problem);
+}
+
+public interface ILaunchpadLink : IDisposable
+{
+    LaunchpadModel Model { get; }
+    /// <summary>False once the device is unplugged.</summary>
+    bool Present { get; }
+    /// <summary>A short message: status, number and value. Comes on a thread that must not be kept waiting.</summary>
+    event Action<byte, byte, byte>? Message;
+    void Start();
+    void Send(byte[] message);
+}
+
+/// <summary>What macro steps can do to the Launchpad.</summary>
+public interface IPadControl
+{
+    void GoToPage(string page);
+    void ToggleStealth();
+    /// <summary>Gives the pad that started this macro another look, or its own one back when it has that look already or the color is null.</summary>
+    void Recolor(string slot, string? color, PadEffect effect);
+}
+
+/// <summary>Keeps a Launchpad connected, turns its pads into macros and lights them.</summary>
+public sealed class LaunchpadSession : IPadControl, IDisposable
+{
+    const string NotFound = "Launchpad not found. Check its cable.";
+    static readonly Rgb Running = new(255, 255, 255);
+
+    readonly ILaunchpadFinder _finder;
+    readonly MacroPlayer _player;
+    readonly Thread _thread;
+    readonly AutoResetEvent _wake = new(false);
+    readonly ConcurrentQueue<(byte Status, byte Number, byte Value)> _messages = new();
+    readonly Lock _lock = new();
+    readonly long _start = Environment.TickCount64;
+    volatile bool _quit, _again, _stealth;
+
+    // Guarded by the lock.
+    LaunchpadSetup _setup;
+    string _page;
+    /// <summary>Looks that macros gave to pads, each with the look the pad had then. Editing the pad ends it.</summary>
+    readonly Dictionary<string, (PadLook Own, PadLook Now)> _looks = [];
+    /// <summary>Pads whose running macro changed their look, which shows instead of white.</summary>
+    readonly HashSet<string> _recolored = [];
+
+    /// <summary>The macro started by each pad that is down. The page may change before the pad comes up.</summary>
+    readonly Dictionary<(int, int), string> _held = [];
+
+    public event Action<SessionStatus>? StatusChanged;
+    public event Action<PadPlace>? PadPressed;
+    /// <summary>Another page is open, or stealth went on or off.</summary>
+    public event Action? ViewChanged;
+    /// <summary>Technical details for the log.</summary>
+    public event Action<string>? Detail;
+
+    public SessionStatus Status { get; private set; } = new(false, "Looking for the Launchpad", false);
+    public bool Stealth => _stealth;
+    public string Page { get { lock (_lock) return _page; } }
+
+    public LaunchpadSession(ILaunchpadFinder finder, MacroPlayer player, LaunchpadSetup setup)
+    {
+        (_finder, _player, _setup, _page) = (finder, player, setup, setup.Pages[0].Id);
+        _thread = new Thread(Loop) { IsBackground = true, Name = "Launchpad" };
+    }
+
+    public void Start() => _thread.Start();
+
+    public void Reconnect()
+    {
+        _again = true;
+        _wake.Set();
+    }
+
+    public void SetUp(LaunchpadSetup setup)
+    {
+        bool moved;
+        lock (_lock)
+        {
+            _setup = setup;
+            moved = !setup.Pages.Any(p => p.Id == _page);
+            if (moved) _page = setup.Pages[0].Id;
+        }
+        if (moved) ViewChanged?.Invoke();
+        _wake.Set();
+    }
+
+    /// <summary>Another profile starts on its first page, with its own colors.</summary>
+    public void StartOver()
+    {
+        ResetLooks();
+        string first;
+        lock (_lock) first = _setup.Pages[0].Id;
+        GoToPage(first);
+    }
+
+    public void ResetLooks()
+    {
+        lock (_lock) _looks.Clear();
+    }
+
+    public void GoToPage(string page)
+    {
+        lock (_lock)
+        {
+            if (page == _page) return;
+            if (!_setup.Pages.Any(p => p.Id == page)) throw new InvalidOperationException("That page does not exist in this profile.");
+            _page = page;
+        }
+        _wake.Set();
+        ViewChanged?.Invoke();
+    }
+
+    public void ToggleStealth()
+    {
+        _stealth = !_stealth;
+        _wake.Set();
+        ViewChanged?.Invoke();
+    }
+
+    public void Recolor(string slot, string? color, PadEffect effect)
+    {
+        if (!slot.StartsWith(MacroPlayer.Slot(DeviceIds.Launchpad, "")) || PadPlace.Parse(slot[(DeviceIds.Launchpad.Length + 1)..]) is not { } place)
+            throw new InvalidOperationException("Only a macro on a Launchpad pad can change the pad's color.");
+        lock (_lock)
+        {
+            var own = OwnLook(place);
+            var now = LookNow(slot, own);
+            if (color == null || now.Effect == effect && now.Color.Equals(color, StringComparison.OrdinalIgnoreCase)) _looks.Remove(slot);
+            else _looks[slot] = (own, own with { Color = color, Effect = effect });
+            _recolored.Add(slot);
+        }
+        _wake.Set();
+    }
+
+    PadLook OwnLook(PadPlace p) => _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Pads.GetValueOrDefault(p.Key) ?? new();
+
+    PadLook LookNow(string slot, PadLook own) => _looks.TryGetValue(slot, out var l) && l.Own == own ? l.Now : own;
+
+    /// <summary>The color of a pad right now, also while no Launchpad is connected. Stealth is left to the caller.</summary>
+    public Rgb ColorOf(PadPlace p)
+    {
+        string slot = MacroPlayer.Slot(DeviceIds.Launchpad, p.Id);
+        lock (_lock)
+        {
+            var look = LookNow(slot, OwnLook(p));
+            if (look.Effect == PadEffect.Off) return Rgb.Black;
+            return !_recolored.Contains(slot) && _player.IsRunning(slot) ? Running
+                : PadLights.At(look, p.X, p.Y, (Environment.TickCount64 - _start) / 1000.0);
+        }
+    }
+
+    void SetStatus(bool connected, string text, bool present)
+    {
+        var s = new SessionStatus(connected, text, present);
+        if (s == Status) return;
+        Status = s;
+        StatusChanged?.Invoke(s);
+    }
+
+    void Loop()
+    {
+        while (!_quit)
+        {
+            _again = false;
+            ILaunchpadLink? link = null;
+            int wait = 3000;
+            try
+            {
+                link = _finder.Open(out string problem);
+                if (link == null) SetStatus(false, problem.Length > 0 ? problem : NotFound, problem.Length > 0);
+                else
+                {
+                    Drive(link);
+                    wait = 500; // Long enough for Windows to notice an unplugged device.
+                }
+            }
+            catch (Exception e)
+            {
+                Detail?.Invoke($"Launchpad connection failed: {e}");
+                SetStatus(false, $"Lost the Launchpad: {e.Message}", link?.Present == true);
+            }
+            finally
+            {
+                _held.Clear();
+                _player.StopAll(DeviceIds.Launchpad);
+                try { link?.Dispose(); }
+                catch (Exception e) { Detail?.Invoke($"Closing the Launchpad failed: {e.Message}"); }
+            }
+            if (!_quit && !_again) _wake.WaitOne(wait);
+        }
+    }
+
+    void Drive(ILaunchpadLink link)
+    {
+        var model = link.Model;
+        void Keep(byte status, byte number, byte value)
+        {
+            _messages.Enqueue((status, number, value));
+            _wake.Set();
+        }
+        _messages.Clear();
+        link.Message += Keep;
+        try
+        {
+            link.Start();
+            link.Send(model.Enter());
+            Thread.Sleep(50);
+            SetStatus(true, model.Name, true);
+            var shown = new Dictionary<(int, int), Rgb>();
+            long seen = Environment.TickCount64, check = seen;
+            while (!_quit && !_again)
+            {
+                long now = Environment.TickCount64;
+                // A long gap means the PC slept, and the Launchpad may have forgotten its setup.
+                if (now - seen > 10_000) _again = true;
+                seen = now;
+                if (now - check > 1500)
+                {
+                    check = now;
+                    if (!link.Present) return;
+                }
+                while (_messages.TryDequeue(out var m))
+                    if (model.Decode(m.Status, m.Number, m.Value) is var (x, y, down)) OnPad(x, y, down);
+
+                string page = Page;
+                bool dark = _stealth;
+                var changed = new List<(int, int, Rgb)>();
+                foreach (var (x, y) in PadPlace.All)
+                {
+                    var color = dark ? Rgb.Black : ColorOf(new(page, x, y));
+                    // The first round sets every light, because the device may still show something else.
+                    if (shown.TryGetValue((x, y), out var old) && old == color) continue;
+                    shown[(x, y)] = color;
+                    changed.Add((x, y, color));
+                }
+                foreach (var message in model.Lights(changed)) link.Send(message);
+                _wake.WaitOne(1000 / PadLights.FramesPerSecond);
+            }
+            foreach (var message in model.Lights([.. PadPlace.All.Select(p => (p.X, p.Y, Rgb.Black))])) link.Send(message);
+            link.Send(model.Leave());
+        }
+        finally { link.Message -= Keep; }
+    }
+
+    void OnPad(int x, int y, bool down)
+    {
+        if (!down)
+        {
+            if (_held.Remove((x, y), out var started)) _player.Release(started);
+            return;
+        }
+        PadPlace place;
+        Macro? macro;
+        lock (_lock)
+        {
+            place = new(_page, x, y);
+            _setup.Buttons.TryGetValue(place.Id, out macro);
+        }
+        PadPressed?.Invoke(place);
+        if (macro == null) return;
+        string slot = MacroPlayer.Slot(DeviceIds.Launchpad, place.Id);
+        if (!_player.IsRunning(slot)) lock (_lock) _recolored.Remove(slot);
+        _held[(x, y)] = slot;
+        _player.Press(slot, macro, pad: true);
+    }
+
+    public void Dispose()
+    {
+        _quit = true;
+        _wake.Set();
+        if (_thread.IsAlive) _thread.Join(3000);
+    }
+}

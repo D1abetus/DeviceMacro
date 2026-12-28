@@ -22,7 +22,7 @@ public sealed class ButtonAction
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
 public static class DeviceIds
 {
-    public const string K95 = "k95", G502X = "g502x";
+    public const string K95 = "k95", G502X = "g502x", Launchpad = "launchpad";
 }
 
 /// <summary>

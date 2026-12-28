@@ -44,3 +44,20 @@ public sealed class MouseIcon : DeviceIcon
         MouseView.DrawFromAbove(dc, Outline);
     }
 }
+
+/// <summary>The logo of Launchpad Macro: nine lit pads on a dark plate.</summary>
+public sealed class LaunchpadIcon : DeviceIcon
+{
+    static readonly IBrush Plate = new SolidColorBrush(Color.Parse("#17181C"));
+    static readonly IPen Outline = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 2);
+    static readonly IBrush[] Pads =
+        [.. new[] { "#8B5CF6", "#22C55E", "#06B6D4", "#F97316", "#ECEEF1", "#2563EB", "#EF4444", "#EAB308", "#EC4899" }.Select(c => new SolidColorBrush(Color.Parse(c)))];
+
+    public LaunchpadIcon() => (Width, Height) = (IconHeight, IconHeight);
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.DrawRectangle(Plate, Outline, new Rect(2, 2, 56, 56), 11, 11);
+        for (int i = 0; i < Pads.Length; i++) dc.DrawRectangle(Pads[i], null, new Rect(9 + i % 3 * 14.5, 9 + i / 3 * 14.5, 13, 13), 3, 3);
+    }
+}

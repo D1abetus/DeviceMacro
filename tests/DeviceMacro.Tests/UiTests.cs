@@ -21,6 +21,7 @@ public static class TestAppBuilder
 {
     public static AppBuilder BuildAvaloniaApp()
     {
+        Environment.SetEnvironmentVariable("LAUNCHPADMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
         Environment.SetEnvironmentVariable("DEVICEMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
         return AppBuilder.Configure<DeviceMacro.App.App>().UseSkia().WithInterFont()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
@@ -414,5 +415,142 @@ public class UiTests
         Assert.Equal(["K95 RGB Platinum"], Tabs());
         Assert.True(w.Keyboard.IsEffectivelyVisible);
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Launchpad_has_its_own_tab_and_brings_in_old_pads()
+    {
+        string old = Path.Combine(Paths.OldLaunchpad, "layout.json");
+        Directory.CreateDirectory(Paths.OldLaunchpad);
+        string content = """
+        {"pages": [{"name": "Main", "pads": {
+          "0,1": {"label": "Previous", "color": "#8b5cf6", "steps": [{"type": "hotkey", "value": "previous_track"}]},
+          "1,1": {"label": "Play / pause", "color": "#22c55e", "steps": [{"type": "hotkey", "value": "play_pause"}]},
+          "2,1": {"label": "Next", "color": "#8b5cf6", "steps": [{"type": "hotkey", "value": "next_track"}]},
+          "4,1": {"label": "Volume -", "color": "#f59e0b", "mode": "repeat", "steps": [{"type": "hotkey", "value": "volume_down"}]},
+          "5,1": {"label": "Volume +", "color": "#f59e0b", "mode": "repeat", "steps": [{"type": "hotkey", "value": "volume_up"}]},
+          "6,1": {"label": "Mute", "color": "#ef4444", "steps": [{"type": "hotkey", "value": "mute"}]},
+          "0,2": {"label": "Copy", "color": "#0ea5e9", "steps": [{"type": "hotkey", "value": "ctrl+c"}]},
+          "1,2": {"label": "Quiet", "color": "#0ea5e9", "effect": "off", "steps": [{"type": "hotkey", "value": "ctrl+v"}]},
+          "0,3": {"label": "YouTube", "color": "#ef4444", "steps": [{"type": "open", "value": "https://www.youtube.com"}]},
+          "7,8": {"label": "", "color": "#22c55e", "effect": "steady", "steps": []}}},
+          {"name": "Games", "pads": {}}]}
+        """;
+        File.WriteAllText(old, content);
+        File.Delete(Paths.Config);
+        var pad = new FakeLaunchpad();
+        var input = new FakeInput();
+        using var model = new AppModel(new FakeKeyboard(), input, null, new FakeMouse(), pad, new FakeSounds());
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        Button? Tab()
+        {
+            Dispatcher.UIThread.RunJobs();
+            return w.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && ToolTip.GetTip(b) as string == "Launchpad");
+        }
+        await Wait.Until(() => model.Launchpad!.Status.Connected && model.Session.Status.Connected && model.Mouse!.Status.Connected && Tab() != null, "devices");
+        Press(Tab()!);
+        var page = w.Launchpad!;
+        Assert.True(page.IsEffectivelyVisible);
+        Shot(w, "20-launchpad-empty");
+        Click(w, "Bring them in");
+        Assert.Contains("10 pads in 1 profile", model.Notice);
+        Assert.Equal(content, File.ReadAllText(old));
+        Assert.Equal(2, model.Profile.PadPages.Count);
+        await Wait.Until(() => pad.Light(1, 1) == (0x22 / 2, 0xC5 / 2, 0x5E / 2), "light");
+        page.View.Update();
+        Click(w, "Dismiss");
+        Shot(w, "21-launchpad");
+
+        Point At(int x, int y) => page.View.TranslatePoint(page.View.PointOf(x, y), w)!.Value;
+        void ClickPad(int x, int y)
+        {
+            w.MouseDown(At(x, y), Avalonia.Input.MouseButton.Left);
+            w.MouseUp(At(x, y), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        ClickPad(3, 4);
+        Assert.Equal("1/3,4", page.Buttons.Button);
+        Assert.True(w.GetVisualDescendants().OfType<OverlayPopupHost>().Any());
+        Shot(w, "22-launchpad-menu");
+        w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Choose(page.Buttons, "Shortcuts", "Paste (Ctrl + V)");
+        Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "Pink" && b.IsEffectivelyVisible));
+        var spot = new PadPlace("1", 3, 4);
+        Assert.Equal(("#EC4899", PadEffect.Steady), (model.Profile.LookOf(spot)!.Color, model.Profile.LookOf(spot)!.Effect));
+        pad.Down(3, 4);
+        pad.Up(3, 4);
+        await Wait.Until(() => input.Log.Contains("-KeyV"), "pad press");
+
+        // Dragging swaps, and undo takes it back.
+        w.MouseDown(At(3, 4), Avalonia.Input.MouseButton.Left);
+        w.MouseMove(At(5, 5));
+        w.MouseUp(At(5, 5), Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        var buttons = () => model.Profile.Buttons[DeviceIds.Launchpad];
+        Assert.False(buttons().ContainsKey("1/3,4"));
+        Assert.Equal(ActionKind.Shortcut, buttons()["1/5,5"].Kind);
+        Assert.Equal("1/5,5", page.Buttons.Button);
+        w.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+        Assert.True(buttons().ContainsKey("1/3,4"));
+        page.View.Select(3, 4);
+        w.KeyPress(Key.X, RawInputModifiers.Control, PhysicalKey.X, null);
+        Assert.False(buttons().ContainsKey("1/3,4"));
+        page.View.Select(6, 6);
+        w.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
+        Assert.Equal("#EC4899", model.Profile.LookOf(new("1", 6, 6))!.Color);
+
+        var label = w.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.StartsWith("Text on the pad") == true);
+        label.Focus();
+        foreach (char c in "Hi there") w.KeyTextInput(c.ToString());
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Hi there", model.Profile.LookOf(new("1", 6, 6))!.Label);
+        Assert.True(label.IsKeyboardFocusWithin);
+        Click(w, "Undo");
+        Assert.Equal("", model.Profile.LookOf(new("1", 6, 6))!.Label);
+
+        // Pages, with pads of their own.
+        Click(w, "+ Page");
+        Assert.Equal(("3", "3/6,6"), (model.Launchpad!.Page, page.Buttons.Button));
+        Choose(page.Buttons, "Macro");
+        Click(w, "Create");
+        var macro = model.Config.Macros[^1];
+        foreach (string step in new[] { "Play sound", "Stop sounds", "Mouse wheel" }) AddStep(w, step);
+        var add = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Add" && x.IsEffectivelyVisible);
+        foreach (int i in new[] { 1, 2, 0 })
+        {
+            add = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Add" && x.IsEffectivelyVisible);
+            var sub = ((MenuFlyout)add.Flyout!).Items.OfType<MenuItem>().First(m => m.Header as string == "Launchpad");
+            sub.Items.OfType<MenuItem>().ElementAt(i).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.Equal([StepKind.Sound, StepKind.StopSounds, StepKind.Scroll, StepKind.PadPage, StepKind.PadStealth, StepKind.PadColor], macro.Steps.Select(s => s.Kind));
+        Shot(w, "23-launchpad-macro");
+        // A macro may open another page while this one is being edited.
+        model.Launchpad.GoToPage("1");
+        Dispatcher.UIThread.RunJobs();
+        Click(w, "← Back");
+        Assert.Equal("3/6,6", page.Buttons.Button);
+        Click(w, "← Back");
+        Assert.Equal("1/6,6", page.Buttons.Button);
+        Assert.Equal(macro.Id, buttons()["3/6,6"].MacroId);
+        Click(w, "Stealth");
+        Assert.True(model.Launchpad.Stealth);
+
+        // The new profile has no page 3, so nothing may be set there.
+        model.Launchpad.GoToPage("3");
+        Dispatcher.UIThread.RunJobs();
+        Choose(page.Buttons, "Macro");
+        model.AddProfile(false);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("1/6,6", page.Buttons.Button);
+        Click(w, "← Back");
+        Assert.False(model.Profile.HasPads);
+        Assert.Equal("1", model.Launchpad.Page);
+        pad.Present = false;
+        await Wait.Until(() => Tab() == null, "unplugged");
+        w.Close();
+        File.Delete(Paths.Config);
     }
 }

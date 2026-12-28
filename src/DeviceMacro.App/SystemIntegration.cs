@@ -9,6 +9,9 @@ public static class Paths
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeviceMacro");
     public static readonly string Config = Path.Combine(Folder, "settings.json");
     public static readonly string KeyboardBackups = Path.Combine(Folder, "keyboard-backup");
+    /// <summary>Where the separate Launchpad Macro app keeps its pads. Only read, never changed.</summary>
+    public static readonly string OldLaunchpad = Environment.GetEnvironmentVariable("LAUNCHPADMACRO_HOME")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaunchpadMacro");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
 }
 
@@ -53,6 +56,7 @@ public static class OldStartup
 
 public static class OtherSoftware
 {
+    public static bool LaunchpadMacroRunning() => Running("LaunchpadMacro");
     public static bool ICueRunning() => Running("iCUE");
     public static bool GHubRunning() => Running("lghub_agent") || Running("lghub");
 

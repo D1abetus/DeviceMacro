@@ -24,7 +24,7 @@ public sealed class ActionPanel : UserControl
 
     readonly AppModel _model;
     readonly string _device;
-    readonly IReadOnlyList<DeviceButton> _buttons;
+    readonly Func<string, DeviceButton> _find;
     DeviceButton _button;
     Place _place;
     /// <summary>The macro that Delete, Rename and Edit act on.</summary>
@@ -40,18 +40,22 @@ public sealed class ActionPanel : UserControl
     public event Action? OpenChanged;
 
     public ActionPanel(AppModel model, string device, IReadOnlyList<DeviceButton> buttons)
+        : this(model, device, id => buttons.First(b => b.Id == id), buttons[0].Id) { }
+
+    /// <summary>For a device whose buttons come and go, such as pads on pages.</summary>
+    public ActionPanel(AppModel model, string device, Func<string, DeviceButton> find, string first)
     {
-        (_model, _device, _buttons, _button) = (model, device, buttons, buttons[0]);
+        (_model, _device, _find, _button) = (model, device, find, find(first));
         Reload();
     }
 
     Dictionary<string, ButtonAction> Actions => _model.Profile.ButtonsOf(_device);
     ButtonAction? Action => Actions.GetValueOrDefault(_button.Id);
 
-    public void Pick(string id)
+    public void Pick(string id, bool whileOpen = false)
     {
-        if (id == _button.Id || IsOpen) return;
-        _button = _buttons.First(b => b.Id == id);
+        if (id == _button.Id || IsOpen && !whileOpen) return;
+        _button = _find(id);
         Reload();
         ButtonChanged?.Invoke(id);
     }
@@ -148,7 +152,7 @@ public sealed class ActionPanel : UserControl
     }
 
     /// <summary>Opens the menu at a point of the picture.</summary>
-    public void ShowMenu(Control picture, Point at)
+    public void ShowMenu(Control picture, Point at, Control? passThrough = null)
     {
         if (IsOpen) return;
         var menu = BuildMenu();
@@ -157,7 +161,7 @@ public sealed class ActionPanel : UserControl
         menu.PlacementGravity = PopupGravity.BottomRight;
         (menu.HorizontalOffset, menu.VerticalOffset) = (at.X, at.Y);
         // One click is enough to go on to another button.
-        menu.OverlayInputPassThroughElement = picture;
+        menu.OverlayInputPassThroughElement = passThrough ?? picture;
         menu.ShowAt(picture);
     }
 
@@ -187,7 +191,7 @@ public sealed class ActionPanel : UserControl
             from d in p.Buttons
             from b in d.Value
             where b.Value.Kind == ActionKind.Macro && b.Value.MacroId == m.Id
-            select $"{(d.Key == DeviceIds.G502X ? $"mouse {G502X.Find(b.Key).Name}" : b.Key)} ({p.Name})"];
+            select $"{AppModel.ButtonName(p, d.Key, b.Key)} ({p.Name})"];
 
     Control MacroPage()
     {

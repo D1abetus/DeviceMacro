@@ -66,6 +66,14 @@ static class Ui
         return n;
     }
 
+    public static Avalonia.Controls.ColorPicker PickColor(string hex, Action<string> changed)
+    {
+        Color.TryParse(hex, out var start);
+        var pick = new Avalonia.Controls.ColorPicker { Color = start, IsAlphaVisible = false, IsAlphaEnabled = false };
+        pick.ColorChanged += (_, e) => changed($"#{e.NewColor.R:X2}{e.NewColor.G:X2}{e.NewColor.B:X2}");
+        return pick;
+    }
+
     /// <summary>Asks for a name in a small box next to the button.</summary>
     public static void AskName(Control from, string current, Action<string> save)
     {

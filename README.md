@@ -1,11 +1,11 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, and sets the buttons of a Logitech G502 X PLUS, without iCUE or G HUB.
-It uses the USB support built into Windows and installs no driver.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS, and turns a Novation Launchpad into a macro keyboard, without iCUE or G HUB.
+It uses the USB and MIDI support built into Windows and installs no driver.
 
 ## Run it
 
-1. Quit iCUE, G HUB and other RGB software if any is running.
+1. Quit iCUE, G HUB, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download `DeviceMacro.exe` from the [latest release](https://github.com/D1abetus/DeviceMacro/releases/latest), put it in a folder of yours and start it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
 3. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees.
 
@@ -18,8 +18,8 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
 - **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
 - **Macros:** one list shared by all devices. A macro is a list of steps: keys, mouse clicks and moves, activating a window, opening a file or web address,
-  text at a chosen speed, media buttons, shortcuts and waits. Record keys or add steps, then edit, delete or reorder them.
-  A macro can run once, repeat while held, or start and stop.
+  text at a chosen speed, media buttons, the mouse wheel, sounds, shortcuts and waits. Record keys or add steps, then edit, delete or reorder them.
+  A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
 - **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
@@ -44,6 +44,20 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - The left button always stays a left click, so that the mouse can always be used.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 - The mouse's lights can't be changed here yet.
+
+## Launchpad
+
+Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S (these show only red, green and mixes of the two).
+
+- Click a pad to choose what it does. On the right, give it a label, a color and a light: steady, pulse, blink, rainbow or off.
+- Each profile has up to 16 pages. The "Go to page" step of a macro opens one.
+- Drag a pad onto another to swap them. Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work on the chosen pad.
+- A pad turns white while its macro runs, and pressing it again stops the macro.
+- "Change pad color" in a macro gives its pad another look, or its own look back when it has that one already.
+- **Stealth** turns all lights off while the pads keep working. **Sound outputs** sets where "Play sound" steps are heard, on two outputs at once if you like.
+- **Import** brings in the profiles, pages and pads of [Launchpad Macro](https://github.com/D1abetus/LaunchpadMacro), and changes nothing there. If the current profile has no pads,
+  the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
+- Don't run both apps at once.
 
 ## Lights in the keyboard's memory
 
@@ -79,8 +93,9 @@ Needs the .NET 10 SDK.
 
 `DeviceMacro.Core` holds macros, lighting, profiles and the keyboard protocol, and has no Windows code.
 `DeviceMacro.App` holds the window, USB access and Windows input.
-A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`), a session that plays its `DeviceSetup`, and a `DevicePage` for its tab.
+A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink` or `ILaunchpadFinder`, `ILaunchpadLink`), a session that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of version 0.6 and older are converted when they are first read, and the old file is kept as `settings.json.before-0.7`.
 
 Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects.
+Sounds are played with [NAudio](https://github.com/naudio/NAudio).
 Keyboard protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.

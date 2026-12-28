@@ -118,13 +118,17 @@ public static class DeviceScan
 
     /// <summary>A receiver is not a device of its own: what matters is the mouse behind it.</summary>
     public static IReadOnlyList<ConnectedDevice> List() =>
+        // A Launchpad is a MIDI device, so it is not among the others.
+        [.. MidiLaunchpadFinder.Names().Select(n => new ConnectedDevice($"Novation {n}", "MIDI", true)), .. HidDevices()];
+
+    static IEnumerable<ConnectedDevice> HidDevices() =>
         DeviceList.Local.GetHidDevices().GroupBy(d => (d.VendorID, d.ProductID)).Select(g =>
         {
             string name = g.Select(d => Read(d.GetProductName)).FirstOrDefault(n => n.Length > 0) ?? "Unnamed device";
             string maker = g.Select(d => Read(d.GetManufacturer)).FirstOrDefault(n => n.Length > 0) ?? "";
             if (maker.Length > 0 && !name.Contains(maker, StringComparison.OrdinalIgnoreCase)) name = $"{maker} {name}";
             return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID));
-        }).OrderByDescending(d => d.Supported).ThenBy(d => d.Name).ToList();
+        }).OrderByDescending(d => d.Supported).ThenBy(d => d.Name);
 
     static string Read(Func<string> what)
     {

@@ -12,6 +12,12 @@ public static class MacroText
         ("Stop", MediaAction.Stop), ("Mute", MediaAction.Mute), ("Volume up", MediaAction.VolumeUp), ("Volume down", MediaAction.VolumeDown)
     ];
 
+    public static readonly (string Name, PadEffect Value)[] PadEffects =
+        [("Off", PadEffect.Off), ("Steady", PadEffect.Steady), ("Pulse", PadEffect.Pulse), ("Blink", PadEffect.Blink), ("Rainbow", PadEffect.Rainbow)];
+
+    /// <summary>Pages of the open profile by id, set by the Launchpad's page. Steps name the page they go to.</summary>
+    public static Func<string?, string?> PageName { get; set; } = _ => null;
+
     public static readonly (string Name, string[] Keys)[] Shortcuts =
     [
         ("Copy", ["ControlLeft", "KeyC"]), ("Paste", ["ControlLeft", "KeyV"]), ("Cut", ["ControlLeft", "KeyX"]),
@@ -71,8 +77,17 @@ public static class MacroText
         StepKind.Url => string.IsNullOrWhiteSpace(s.Target) ? "Open a web address (none set)" : $"Open {s.Target}",
         StepKind.Focus => string.IsNullOrEmpty(s.Target) && string.IsNullOrEmpty(s.Title) ? "Activate a window (none chosen)"
             : $"Activate the window {(string.IsNullOrEmpty(s.Target) ? s.Title : s.Target)}",
+        StepKind.Scroll => $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{(Math.Abs(s.Y ?? 1) > 1 ? $" {Math.Abs(s.Y!.Value)} notches" : "")}",
+        StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {s.Target[(s.Target.LastIndexOfAny(['\\', '/']) + 1)..]}",
+        StepKind.StopSounds => "Stop sounds",
+        StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
+        StepKind.PadPage => $"Go to Launchpad page {PageName(s.Page) ?? "(not in this profile)"}",
+        StepKind.PadStealth => "Launchpad stealth on or off",
         _ => Media(s.Media)
     };
+
+    static string Look(string color, PadEffect effect) =>
+        effect is PadEffect.Off or PadEffect.Rainbow ? effect.ToString().ToLowerInvariant() : $"{color}, {effect.ToString().ToLowerInvariant()}";
 
     public static string Click(MouseButton? b) => b is MouseButton.Forward or MouseButton.Back ? $"{b}" : $"{b ?? MouseButton.Left} click";
 
