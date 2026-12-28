@@ -16,7 +16,7 @@ The keyboard then goes back to the lights stored in its own memory.
 
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle or Off.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
-- **Buttons:** pick a G-key or mouse button on the picture, then choose: use default, disable, a macro, a media button or a shortcut.
+- **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
 - **Macros:** one list shared by all devices. A macro is a list of steps: keys, mouse clicks and moves, activating a window, opening a file or web address,
   text at a chosen speed, media buttons, shortcuts and waits. Record keys or add steps, then edit, delete or reorder them.
   A macro can run once, repeat while held, or start and stop.
@@ -39,7 +39,7 @@ Normal typing never passes through the app; only the G-keys and the profile, bri
 Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G502 X LIGHTSPEED use the same commands and are accepted too.
 
 - Nothing is written to the mouse's memory. Quitting the app, or switching the mouse off and on, gives it back its own settings.
-- Until you set a button, the mouse is left as it is. After that, buttons on **Use default** have their factory function, also if G HUB stored something else on the mouse.
+- Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
 - G9 on its default switches to the next DeviceMacro profile while any button is set.
 - The left button always stays a left click, so that the mouse can always be used.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.

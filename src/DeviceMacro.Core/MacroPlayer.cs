@@ -77,6 +77,13 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         var stop = run.Stop.Token;
         try
         {
+            if (m.HoldsUntilRelease)
+            {
+                // Pressed even when the button is already up again, so that a quick tap is never lost.
+                await PlayOnce(m, down, CancellationToken.None);
+                await Task.Delay(Tap, CancellationToken.None);
+                await Task.Delay(Timeout.Infinite, stop);
+            }
             do
             {
                 await PlayOnce(m, down, stop);
@@ -126,10 +133,11 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         }
     }
 
+    /// <summary>Games poll the keyboard, so a key must stay down for a moment to be seen.</summary>
+    const int Tap = 30;
+
     async Task PlayOnce(Macro m, Held held, CancellationToken stop)
     {
-        // Games poll the keyboard, so a key must stay down for a moment to be seen.
-        const int tap = 30;
         foreach (var s in m.Steps)
         {
             stop.ThrowIfCancellationRequested();
@@ -138,11 +146,11 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             int ms = Math.Clamp(s.Ms ?? 0, 0, 600_000);
             switch (s.Kind)
             {
-                case StepKind.KeyPress when key != null: await held.Hold(key, tap, stop); break;
+                case StepKind.KeyPress when key != null: await held.Hold(key, Tap, stop); break;
                 case StepKind.KeyDown when key != null && ms > 0: await held.Hold(key, ms, stop); break;
                 case StepKind.KeyDown when key != null: held.Down(key); break;
                 case StepKind.KeyUp when key != null: held.Up(key); break;
-                case StepKind.Click: await held.Hold(button, tap, stop); break;
+                case StepKind.Click: await held.Hold(button, Tap, stop); break;
                 case StepKind.MouseDown when ms > 0: await held.Hold(button, ms, stop); break;
                 case StepKind.MouseDown: held.Down(button); break;
                 case StepKind.MouseUp: held.Up(button); break;
@@ -150,7 +158,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 case StepKind.Shortcut:
                     var keys = (s.Shortcut ?? []).Select(InputKeys.Find).OfType<InputKey>().ToList();
                     foreach (var k in keys) held.Down(k);
-                    await Task.Delay(tap, stop);
+                    await Task.Delay(Tap, stop);
                     foreach (var k in Enumerable.Reverse(keys)) held.Up(k);
                     break;
                 case StepKind.Text when ms > 0:

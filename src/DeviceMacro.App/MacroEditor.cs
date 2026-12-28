@@ -109,7 +109,7 @@ public sealed class MacroEditor : UserControl
         name.Width = 240;
         // An empty name would leave a blank line in the macro list.
         name.LostFocus += (_, _) => { if (string.IsNullOrWhiteSpace(m.Name)) { Changed(() => m.Name = _model.Config.FreeMacroName("Macro")); name.Text = m.Name; } };
-        var top = Ui.Row(Ui.Button("← Macro list", Close), name);
+        var top = Ui.Row(Ui.Button("← Back", Close), name);
         if (m.CanRepeat)
         {
             top.Children.Add(Ui.Choice(Repeats, m.Repeat, v => Rebuild(() => m.Repeat = v)));

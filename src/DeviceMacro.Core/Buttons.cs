@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click }
 
 /// <summary>What one button of a device does.</summary>
 public sealed class ButtonAction
@@ -13,6 +13,10 @@ public sealed class ButtonAction
     public MediaAction? Media { get; set; }
     /// <summary>Key ids pressed together, modifiers first.</summary>
     public List<string>? Shortcut { get; set; }
+    /// <summary>The key that is down for as long as the button is.</summary>
+    public string? Key { get; set; }
+    /// <summary>The mouse button that is down for as long as this one is.</summary>
+    public MouseButton? Button { get; set; }
 }
 
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
@@ -60,6 +64,8 @@ public sealed partial class Config
             if (a.Kind == ActionKind.Disabled) buttons[id] = null;
             else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
+            else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });
+            else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
             else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m) buttons[id] = m.Copy();
         }
         return new(Current.Copy(Current.Name).Lighting, buttons);

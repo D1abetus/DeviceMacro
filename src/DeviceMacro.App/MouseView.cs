@@ -75,6 +75,8 @@ public sealed class MouseView : Control
     string? _over;
     public string Selected { get; private set; } = G502X.Left;
     public event Action? SelectionChanged;
+    /// <summary>A button was clicked, also when it was chosen already. Carries the point below its text.</summary>
+    public event Action<string, Point>? Clicked;
     /// <summary>What a button does now.</summary>
     public Func<string, string>? Describe { get; set; }
 
@@ -86,24 +88,18 @@ public sealed class MouseView : Control
         InvalidateVisual();
     }
 
-    protected override Size MeasureOverride(Size available)
-    {
-        double w = double.IsInfinity(available.Width) ? CanvasWidth : available.Width;
-        return new(w, Math.Min(Math.Min(w * CanvasHeight / CanvasWidth, 480), available.Height));
-    }
-
     double Scale => Math.Min(Bounds.Width / CanvasWidth, Bounds.Height / CanvasHeight);
-    double Shift => (Bounds.Width - Scale * CanvasWidth) / 2;
+    Point Shift => new((Bounds.Width - Scale * CanvasWidth) / 2, (Bounds.Height - Scale * CanvasHeight) / 2);
 
     /// <summary>Where a button is in this control.</summary>
-    public Point PointOf(string id) => Spots.First(s => s.Id == id).At * Scale + new Point(Shift, 0);
+    public Point PointOf(string id) => Spots.First(s => s.Id == id).At * Scale + Shift;
 
     static Rect LabelArea(Spot s) => new(s.LabelX, s.LineY - 24, LabelWidth, 42);
 
     string? Hit(Point p)
     {
         if (Scale <= 0) return null;
-        var at = new Point((p.X - Shift) / Scale, p.Y / Scale);
+        var at = (p - Shift) / Scale;
         var near = Spots.MinBy(s => Point.Distance(s.At, at))!;
         return Point.Distance(near.At, at) < 13 ? near.Id : Spots.FirstOrDefault(s => LabelArea(s).Contains(at))?.Id;
     }
@@ -119,7 +115,7 @@ public sealed class MouseView : Control
     public override void Render(DrawingContext dc)
     {
         dc.DrawRectangle(Back, null, new Rect(Bounds.Size), 10, 10);
-        using var _ = dc.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(Shift, 0));
+        using var _ = dc.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(Shift.X, Shift.Y));
         DrawFromAbove(dc);
         foreach (var (shape, fill, pen) in FromSide) dc.DrawGeometry(fill, pen, shape);
         // The chosen button last, so that its line is on top.
@@ -157,6 +153,13 @@ public sealed class MouseView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         if (Hit(e.GetPosition(this)) is { } id) Select(id);
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        if (Hit(e.GetPosition(this)) is not { } id || id != Selected) return;
+        var s = Spots.First(x => x.Id == id);
+        Clicked?.Invoke(id, new Point(s.LabelX, s.LineY + 4) * Scale + Shift);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)

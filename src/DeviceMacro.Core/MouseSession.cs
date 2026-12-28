@@ -379,8 +379,10 @@ public sealed class MouseSession : IDisposable
                 // A notch is over at once, so there is nothing to hold.
                 if (macro.Repeat == RepeatMode.WhileHeld)
                 {
+                    bool tap = macro.HoldsUntilRelease;
                     macro = macro.Copy();
                     macro.Repeat = RepeatMode.Once;
+                    if (tap) macro.Steps[0].Ms = 30;
                 }
                 _player.Press(slot, macro);
             }

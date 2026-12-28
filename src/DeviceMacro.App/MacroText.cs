@@ -22,12 +22,36 @@ public static class MacroText
         ("Screenshot of an area", ["MetaLeft", "ShiftLeft", "KeyS"]), ("Task Manager", ["ControlLeft", "ShiftLeft", "Escape"])
     ];
 
+    /// <summary>The key menu's groups. Å, Ä and Ö count as letters on a Nordic keyboard.</summary>
+    public static IEnumerable<(string Name, IReadOnlyList<string> Keys)> SpecialKeys()
+    {
+        string[] Where(Func<InputKey, bool> which) => [.. InputKeys.All.Where(which).Select(k => k.Id)];
+        bool Function(string id) => id[0] == 'F' && id.Length > 1 && char.IsDigit(id[1]);
+        string[] moves = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Insert", "Delete"];
+        string[] editing = ["Enter", "Space", "Tab", "Backspace", "Escape", "CapsLock", "ContextMenu", "PrintScreen", "ScrollLock", "Pause", "NumLock"];
+        var modifiers = Where(k => InputKeys.IsModifier(k.Id));
+        var functions = Where(k => Function(k.Id));
+        var pad = Where(k => k.Id.StartsWith("NumPad"));
+        HashSet<string> taken = [.. moves, .. editing, .. modifiers, .. functions, .. pad, .. Letters(), .. Numbers()];
+        yield return ("Ctrl, Shift, Alt and Win", modifiers);
+        yield return ("Enter, Space, Esc and others", editing);
+        yield return ("Arrows and moving", moves);
+        yield return ("F keys", functions);
+        yield return ("Number pad", pad);
+        yield return ("Signs", Where(k => !taken.Contains(k.Id)));
+    }
+
+    public static IReadOnlyList<string> Letters() =>
+        [.. "ABCDEFGHIJKLMNOPQRSTUVWXYZ".Select(c => $"Key{c}"), .. KeyLabels.IsNordic ? new[] { "BracketLeft", "Quote", "Semicolon" } : []];
+
+    public static IReadOnlyList<string> Numbers() => [.. "1234567890".Select(c => $"Digit{c}")];
+
     public static string Keys(IReadOnlyCollection<string>? ids) => ids is { Count: > 0 } ? string.Join(" + ", ids.Select(KeyLabels.InMacro)) : "No keys yet";
 
     public static string Describe(Macro m) => m.Steps.Count == 0 ? "No steps yet"
         : string.Join(", ", m.Steps.Take(4).Select(s => Lower(Describe(s)))) + (m.Steps.Count > 4 ? $" and {m.Steps.Count - 4} more" : "");
 
-    static string Lower(string s) => s.Length > 1 && char.IsLower(s[1]) ? char.ToLowerInvariant(s[0]) + s[1..] : s;
+    public static string Lower(string s) => s.Length > 1 && char.IsLower(s[1]) ? char.ToLowerInvariant(s[0]) + s[1..] : s;
 
     static string Name(MouseButton? b) => (b ?? MouseButton.Left).ToString().ToLowerInvariant();
 
@@ -50,6 +74,8 @@ public static class MacroText
         _ => Media(s.Media)
     };
 
+    public static string Click(MouseButton? b) => $"{b ?? MouseButton.Left} click";
+
     public static string Media(MediaAction? a) => MediaActions.First(x => x.Value == (a ?? MediaAction.PlayPause)).Name;
 
     /// <summary>The short text for a button on the device picture.</summary>
@@ -60,6 +86,8 @@ public static class MacroText
         {
             ActionKind.Disabled => "Disabled",
             ActionKind.Media => Media(a.Media),
+            ActionKind.Key => $"Key {KeyLabels.InMacro(a.Key)}",
+            ActionKind.Click => Click(a.Button),
             ActionKind.Shortcut => Shortcuts.FirstOrDefault(s => s.Keys.SequenceEqual(a.Shortcut ?? [])).Name ?? Keys(a.Shortcut),
             ActionKind.Macro when config.FindMacro(a.MacroId) is { } m => m.Name,
             _ => standard

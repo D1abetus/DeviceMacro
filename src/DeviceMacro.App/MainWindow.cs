@@ -19,6 +19,8 @@ public sealed class MainWindow : Window
     static readonly IBrush ChosenTab = new SolidColorBrush(Color.Parse("#3D9BE9"));
     readonly (DevicePage Page, Button Tab)[] _tabs;
     readonly StackPanel _deviceTabs = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+    /// <summary>Hidden while macros are built, because that section fills the window.</summary>
+    readonly Control _aboveDevice;
     readonly Control _nothing;
     readonly Border _main = new();
     readonly Button _reconnect;
@@ -107,11 +109,13 @@ public sealed class MainWindow : Window
         about.Spacing = 16;
         about.HorizontalAlignment = HorizontalAlignment.Right;
         _reconnect = Ui.Button("Reconnect", () => _page?.Reconnect(), "Sets the device up again");
-        // Two lines fit beside the pictures.
-        var side = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, Children = { about, Ui.Row(_dot, _status, _reconnect) } };
-        var top = new DockPanel { HorizontalSpacing = 16, Children = { _deviceTabs, side } };
-        var root = new Grid { RowDefinitions = new("Auto,Auto,Auto,*"), RowSpacing = 10, Margin = new Thickness(16) };
-        Control[] rows = [top, header, _noticeBar, _main];
+        var top = new DockPanel { Children = { _deviceTabs, about } };
+        var root = new Grid { RowDefinitions = new("Auto,Auto,*"), Margin = new Thickness(16) };
+        var status = Ui.Row(_dot, _status, _reconnect);
+        // Margins instead of row spacing, so that hidden rows leave no gap.
+        _aboveDevice = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 0, 10), Children = { top, header, status } };
+        _noticeBar.Margin = new Thickness(0, 0, 0, 10);
+        Control[] rows = [_aboveDevice, _noticeBar, _main];
         for (int i = 0; i < rows.Length; i++)
         {
             Grid.SetRow(rows[i], i);
@@ -134,6 +138,7 @@ public sealed class MainWindow : Window
         AddHandler(KeyUpEvent, (_, e) => _page?.OnKey(e, false), RoutingStrategies.Tunnel, true);
         Deactivated += (_, _) => { _page?.StopCapture(); _page?.Refresh(); };
 
+        foreach (var p in _pages) p.OpenChanged += ShowFrame;
         ShowDeviceTabs();
         ApplyLayout();
         Reload();
@@ -180,7 +185,10 @@ public sealed class MainWindow : Window
         _main.Child = page ?? _nothing;
         _reconnect.IsVisible = page != null;
         _iso.IsVisible = page == _keyboard;
+        ShowFrame();
     }
+
+    void ShowFrame() => _aboveDevice.IsVisible = _page?.IsOpen != true;
 
     void ShowStatus()
     {
