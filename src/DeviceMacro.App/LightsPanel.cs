@@ -94,7 +94,7 @@ public sealed class LightsPanel : UserControl
     Control MemoryButtons()
     {
         var save = Confirm("Save to keyboard", "Save now", _model.SaveToKeyboard,
-            "Replaces the lights stored in the keyboard profile you choose. The first time, the old lights are copied to this PC.",
+            "Replaces the lights stored in the keyboard profile you choose. The whole profile is copied to this PC, cleared and written again with the new lights.",
             "Only lights are saved. Macros work only while DeviceMacro is running.",
             "The memory holds 5 colors besides black. The profile, light and lock keys keep their stored colors, and Rainbow wave plays at full brightness.",
             "Keep the keyboard plugged in until a message says it is done.");

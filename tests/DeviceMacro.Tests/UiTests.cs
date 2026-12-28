@@ -125,7 +125,7 @@ public class UiTests
     public async Task Lights_go_to_the_keyboards_memory_only_after_a_yes()
     {
         var keyboard = new FakeKeyboard { Memory = new FakeMemory() };
-        keyboard.Memory.Fill(0, ("PROFILE.MAP", [0x41, 0, 0, 0]), ("PROFILE.I", new byte[268]));
+        keyboard.Memory.Fill(0, ("PROFILE.I", [0x49, .. new byte[267]]), ("PROFILE.DAT", [0x50, 1, 0, 0]), ("PROFILE.MAP", [0x41, 0, 0, 0]), ("lghtcnt.cnt", new byte[4]));
         using var model = new AppModel(keyboard, new FakeInput());
         var w = new MainWindow(model);
         w.Show();

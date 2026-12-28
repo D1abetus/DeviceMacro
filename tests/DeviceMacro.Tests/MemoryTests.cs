@@ -29,8 +29,19 @@ public class MemoryTests
         foreach (var k in Red) l.Keys[k] = "#FF0000";
         return StoredLights.Build(l, true);
     }
-    static readonly (string, byte[])[] Old =
-        [("PROFILE.I", new byte[268]), ("PROFILE.DAT", [0x50, 1, 0, 0]), ("PROFILE.MAP", [0x41, 0, 0, 0]), ("M000", [1, 2, 3]), ("lghtcnt.cnt", [1, 0, 0, 0]), ("lght_00.d", [6, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])];
+    // Read from a real K95 Platinum that iCUE never changed.
+    static readonly byte[] FactoryEntry = Convert.FromHexString("2D1B000001000000000000000000000001000000");
+    static readonly byte[] FactoryInfo = [.. Convert.FromHexString("49002D1B0000010000000000000000000000020000004B0039003500500020004800570031"), .. new byte[216], .. Convert.FromHexString("FF0000FF0000FFFFFF000000")];
+    static readonly (string Name, byte[] Data)[] Old =
+        [("PROFILE.I", FactoryInfo), ("PROFILE.DAT", [0x50, 1, 1, 0, 0x78, .. "M000"u8, 3, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0]), ("PROFILE.MAP", [0x41, 0, 0, 0]), ("PROFILE.ZIP", new byte[400]),
+         ("M000", [1, 2, 3]), ("lghtcnt.cnt", [1, 0, 0, 0]), ("lght_00.d", [2, 1, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0])];
+    static FakeMemory Factory()
+    {
+        var m = new FakeMemory();
+        m.Fill(0, Old);
+        FactoryEntry.CopyTo(m.Table, 0);
+        return m;
+    }
 
     [Fact]
     public void Lights_use_the_numbers_and_order_of_the_keyboards_memory() =>
@@ -72,54 +83,39 @@ public class MemoryTests
     }
 
     [Fact]
-    public void Saving_replaces_only_the_lights_and_they_can_be_put_back()
+    public void Saving_keeps_the_rest_of_the_profile_and_the_lights_can_be_put_back()
     {
-        var m = new FakeMemory();
-        m.Fill(1, Old);
+        var m = Factory();
         string backups = TempFolder();
         var layers = TwoColors();
-        Connect(m).SaveLights(1, layers, backups);
-        foreach (var f in layers) Assert.Equal(f.Data, m.Slots[1][f.Name]);
-        Assert.Equal([2, 0, 0, 0], m.Slots[1]["lghtcnt.cnt"]);
-        foreach (var (name, data) in Old[..4]) Assert.Same(data, m.Slots[1][name]);
-        Assert.Empty(m.Slots[0]);
+        Connect(m).SaveLights(0, layers, backups);
+        foreach (var f in layers) Assert.Equal(f.Data, m.Slots[0][f.Name]);
+        Assert.Equal([2, 0, 0, 0], m.Slots[0]["lghtcnt.cnt"]);
+        foreach (var (name, data) in Old[1..5]) Assert.Equal(data, m.Slots[0][name]);
+        // Same profile, next revision, marked as set by software.
+        Assert.Equal("2D1B000001000000000000000000000003000001", Convert.ToHexString(m.Table[..20]));
+        Assert.Equal(m.Table[..19], m.Slots[0]["PROFILE.I"][2..21]);
+        Assert.Equal(FactoryInfo[22..], m.Slots[0]["PROFILE.I"][22..]);
 
         // A second save must not replace the copy of the original lights.
-        Connect(m).SaveLights(1, StoredLights.Build(new Lighting(), true), backups);
-        Connect(m).RestoreLights(1, backups);
-        Assert.Equal(Old[4].Item2, m.Slots[1]["lghtcnt.cnt"]);
-        Assert.Equal(Old[5].Item2, m.Slots[1]["lght_00.d"]);
-    }
-
-    // The table entry that a real K95 Platinum gave for a profile that iCUE never replaced.
-    static readonly byte[] FactoryEntry = Convert.FromHexString("2D1B000001000000000000000000000001000000");
-
-    [Fact]
-    public void Factory_lights_are_copied_and_replaced_when_their_files_are_known()
-    {
-        var m = new FakeMemory();
-        m.Fill(0, [("PROFILE.I", [0x49, .. new byte[267]]), .. Old[1..]]);
-        FactoryEntry.CopyTo(m.Table, 0);
-        string backups = TempFolder();
-        Connect(m).SaveLights(0, TwoColors(), backups);
-        Assert.Equal([2, 0, 0, 0], m.Slots[0]["lghtcnt.cnt"]);
-        Assert.Equal(FactoryEntry, m.Table[..20]);
+        Connect(m).SaveLights(0, StoredLights.Build(new Lighting(), true), backups);
         Connect(m).RestoreLights(0, backups);
-        Assert.Equal(Old[5].Item2, m.Slots[0]["lght_00.d"]);
+        Assert.Equal(Old.Length, m.Slots[0].Count);
+        Assert.Equal(Old[5].Data, m.Slots[0]["lghtcnt.cnt"]);
+        Assert.Equal(Old[6].Data, m.Slots[0]["lght_00.d"]);
     }
 
     [Fact]
-    public void A_factory_profile_without_known_files_is_left_alone()
+    public void Writing_takes_the_same_steps_as_iCUE()
     {
         var m = new FakeMemory();
-        FactoryEntry.CopyTo(m.Table, 0);
-        var memory = Connect(m);
-        Assert.Throws<KeyboardMemoryException>(() => memory.SaveLights(0, TwoColors(), TempFolder()));
-        Assert.False(memory.Changing);
-        Assert.Equal(0, m.Commits);
-        // The other profiles still work.
-        Connect(m).SaveLights(1, TwoColors(), TempFolder());
-        Assert.Equal([2, 0, 0, 0], m.Slots[1]["lghtcnt.cnt"]);
+        Connect(m).SaveLights(0, [], TempFolder());
+        // From the capture of iCUE making an empty profile in corsair-protocol, without PROFILE.ZIP.
+        string[] file = ["07170500", "0E170D00", "7F010400", "07170900", "0E170D00", "07170800"];
+        string[] info = ["07170500", "0E170D00", "7F013C00", "7F023C00", "7F033C00", "7F043C00", "7F051C00", "07170900", "0E170D00", "07170800"];
+        string[] steps = ["07170C00", "0E170300", "0E170B00", "07150000", "0E170D00", "07170E00", "07150000", "0E170D00", "07170C00", .. file, .. info, .. file, .. file, "07170E00", "0E170D00"];
+        int start = m.Sent.IndexOf("0E170B00") - 2;
+        Assert.Equal(steps, m.Sent.Skip(start).Take(steps.Length));
     }
 
     [Fact]
@@ -129,7 +125,6 @@ public class MemoryTests
         Connect(m).SaveLights(2, TwoColors(), TempFolder());
         Assert.Equal(1, m.Table[59]);
         Assert.Equal(m.Table[40..59], m.Slots[2]["PROFILE.I"][2..21]);
-        Assert.Equal(268, m.Slots[2]["PROFILE.I"].Length);
         // The button colors of an empty profile, as in iCUE's own file.
         Assert.Equal("FF0000FFFFFF00FFFFFF0000000000", Convert.ToHexString(m.Slots[2]["PROFILE.I"][253..]));
         Assert.Equal([2, 0, 0, 0], m.Slots[2]["lghtcnt.cnt"]);
@@ -138,26 +133,42 @@ public class MemoryTests
     [Fact]
     public void Other_firmware_is_left_alone()
     {
-        var m = new FakeMemory { Firmware = Convert.FromHexString("0E01000001010001080300031C1B2D1B01010001C0FF4001") };
-        m.Fill(0, Old);
+        var m = Factory();
+        m.Firmware = Convert.FromHexString("0E01000001010001080300031C1B2D1B01010001C0FF4001");
         Assert.Throws<KeyboardMemoryException>(() => Connect(m).SaveLights(0, TwoColors(), TempFolder()));
-        Assert.Equal(0, m.Commits);
+        Assert.Equal(["0E010000"], m.Sent);
     }
 
     [Fact]
-    public void A_cut_off_save_leaves_no_layers_active_and_can_be_done_again()
+    public void A_profile_with_an_unknown_file_is_left_alone()
     {
-        var m = new FakeMemory { FailAfterCommits = 4 };
-        m.Fill(0, Old);
+        var m = Factory();
+        m.Slots[0]["OTHER.BIN"] = [1];
+        var memory = Connect(m);
+        Assert.Throws<KeyboardMemoryException>(() => memory.SaveLights(0, TwoColors(), TempFolder()));
+        Assert.False(memory.Changing);
+        Assert.Equal(Old.Length + 1, m.Slots[0].Count);
+        Assert.DoesNotContain("07150000", m.Sent);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(8)]
+    public void A_cut_off_save_can_be_done_again_without_losing_anything(int commits)
+    {
+        var m = Factory();
         string backups = TempFolder();
+        m.FailAfterCommits = commits;
+        m.FailOnlyOnceCleared = true;
         var memory = Connect(m);
         Assert.Throws<InvalidDataException>(() => memory.SaveLights(0, TwoColors(), backups));
         Assert.True(memory.Changing);
-        Assert.Equal([0, 0, 0, 0], m.Slots[0]["lghtcnt.cnt"]);
         m.FailAfterCommits = int.MaxValue;
         Connect(m).SaveLights(0, TwoColors(), backups);
         Assert.Equal([2, 0, 0, 0], m.Slots[0]["lghtcnt.cnt"]);
+        foreach (var (name, data) in Old[1..5]) Assert.Equal(data, m.Slots[0][name]);
         Connect(m).RestoreLights(0, backups);
-        Assert.Equal(Old[5].Item2, m.Slots[0]["lght_00.d"]);
+        Assert.Equal(Old[6].Data, m.Slots[0]["lght_00.d"]);
     }
 }

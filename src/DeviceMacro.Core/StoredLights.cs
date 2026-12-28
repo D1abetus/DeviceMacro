@@ -13,7 +13,7 @@ public sealed record MemoryFile(string Name, byte[] Data);
 public static class StoredLights
 {
     public const int MaxLayers = 5;
-    public const string CountFile = "lghtcnt.cnt";
+    public const string CountFile = "lghtcnt.cnt", InfoFile = "PROFILE.I";
     const byte RainbowWave = 3, StaticColor = 7, Gradient = 11;
     const int Samples = 128;
 
@@ -81,6 +81,8 @@ public static class StoredLights
         return files;
     }
 
+    public static bool IsLayer(MemoryFile f) => f.Name.StartsWith("lght_");
+
     public static int LayerCount(IEnumerable<MemoryFile> layers) => layers.Count(f => f.Name.EndsWith(".d"));
 
     public static MemoryFile Count(int layers)
@@ -121,6 +123,6 @@ public static class StoredLights
         Encoding.Unicode.GetBytes($"HW Profile {slot + 1}").CopyTo(info, 22);
         // Colors of the profile and brightness keys, and of the lock key when on and off.
         new byte[] { 255, 0, 0, 255, 255, 255, 0, 255, 255, 255, 0, 0 }.CopyTo(info, 253);
-        return [new("PROFILE.DAT", [0x50, 1, 0, 0]), new("PROFILE.I", info), new("PROFILE.MAP", [0x41, 0, 0, 0])];
+        return [new("PROFILE.DAT", [0x50, 1, 0, 0]), new(InfoFile, info), new("PROFILE.MAP", [0x41, 0, 0, 0])];
     }
 }
