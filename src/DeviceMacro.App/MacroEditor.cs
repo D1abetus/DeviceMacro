@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using DeviceMacro.Core;
 using MouseButton = DeviceMacro.Core.MouseButton;
 
@@ -24,10 +25,25 @@ public sealed class MacroEditor : UserControl
     readonly Stopwatch _sinceLast = new();
     readonly HashSet<string> _held = [];
     readonly List<Border> _rows = [];
+    readonly ScrollViewer _scroll = new();
+    /// <summary>Shows where a dragged step lands.</summary>
+    readonly Border _dropLine = new()
+    {
+        Height = 3, CornerRadius = new CornerRadius(1.5), Background = Brushes.DodgerBlue, VerticalAlignment = VerticalAlignment.Top, IsVisible = false, IsHitTestVisible = false
+    };
+    readonly DispatcherTimer _dragScroll = new() { Interval = TimeSpan.FromMilliseconds(20) };
+    /// <summary>The copied step. It can also be pasted into another macro.</summary>
+    static MacroStep? _copied;
     Button? _delete, _edit, _up, _down;
     ShortcutPicker? _shortcut;
     bool _recording, _recordPauses = true, _editing;
     int _selected = -1;
+    /// <summary>The step that the mouse button is down on, where it went down, and where the mouse is in the visible list.</summary>
+    int _pressed = -1;
+    Point _pressedAt;
+    double _dragY;
+    /// <summary>The step goes before the one with this number. -1 while nothing is dragged.</summary>
+    int _dropAt = -1;
 
     /// <summary>The person is done with this macro.</summary>
     public event Action? Closed;
@@ -37,6 +53,10 @@ public sealed class MacroEditor : UserControl
     {
         _model = model;
         Macro = macro;
+        // Takes the keyboard from a text box when a step is clicked, so that Delete means the step.
+        Focusable = true;
+        FocusAdorner = null;
+        _dragScroll.Tick += (_, _) => ScrollWhileDragging();
         Load();
     }
 
@@ -60,11 +80,26 @@ public sealed class MacroEditor : UserControl
         Rebuild(() => { Macro.Steps.Insert(at, s); _selected = at; _editing = true; });
     }
 
-    void Delete()
+    void Delete(int i)
     {
-        if (_selected < 0 || _selected >= Macro.Steps.Count) return;
+        if (i < 0 || i >= Macro.Steps.Count) return;
         StopCapture();
-        Rebuild(() => { Macro.Steps.RemoveAt(_selected); _selected = Math.Min(_selected, Macro.Steps.Count - 1); _editing = false; });
+        Rebuild(() =>
+        {
+            Macro.Steps.RemoveAt(i);
+            if (i == _selected) _editing = false;
+            if (i < _selected) _selected--;
+            _selected = Math.Min(_selected, Macro.Steps.Count - 1);
+        });
+        Focus();
+    }
+
+    void Paste()
+    {
+        if (_copied == null) return;
+        Add(Macro.Copy(_copied));
+        _editing = false;
+        Load();
     }
 
     void Move(int by)
@@ -75,15 +110,96 @@ public sealed class MacroEditor : UserControl
         Rebuild(() => { (steps[_selected], steps[to]) = (steps[to], steps[_selected]); _selected = to; });
     }
 
-    /// <summary>A click on another step closes the one being edited.</summary>
-    void PickRow(int i)
+    /// <summary>A click on a step opens it for editing and closes the one that was open.</summary>
+    void OpenRow(int i)
     {
-        if (i == _selected) return;
-        bool reload = _editing;
-        _editing = false;
-        SelectRow(i);
-        // Not right away, because the click is still on its way to the old row.
-        if (reload) Dispatcher.UIThread.Post(Load);
+        Focus();
+        if (i == _selected && _editing) return;
+        StopCapture();
+        _selected = i;
+        _editing = true;
+        Load();
+    }
+
+    /// <summary>True on a text box, list or button inside the row, which use the mouse themselves.</summary>
+    static bool OnInput(object? source, Border row)
+    {
+        for (var v = source as Visual; v != row; v = v.GetVisualParent())
+            if (v is null or InputElement { Focusable: true }) return true;
+        return false;
+    }
+
+    void RowPressed(Border row, int i, PointerPressedEventArgs e)
+    {
+        if (_recording || !e.GetCurrentPoint(row).Properties.IsLeftButtonPressed || OnInput(e.Source, row)) return;
+        _pressed = i;
+        _pressedAt = e.GetPosition(row);
+        e.Pointer.Capture(row);
+        e.Handled = true;
+    }
+
+    void RowMoved(Border row, PointerEventArgs e)
+    {
+        if (_pressed < 0) return;
+        var moved = e.GetPosition(row) - _pressedAt;
+        // A hand that shakes a little during a click is not dragging.
+        if (_dropAt < 0 && Math.Abs(moved.Y) < 8) return;
+        row.Opacity = 0.5;
+        _dragY = e.GetPosition(_scroll).Y;
+        _dragScroll.Start();
+        ShowDrop();
+    }
+
+    void RowReleased(PointerReleasedEventArgs e)
+    {
+        var (from, to) = (_pressed, _dropAt);
+        if (from < 0) return;
+        EndDrag();
+        e.Pointer.Capture(null);
+        if (to < 0) OpenRow(from);
+        else MoveTo(from, to > from ? to - 1 : to);
+    }
+
+    void EndDrag()
+    {
+        if (_pressed >= 0 && _pressed < _rows.Count) _rows[_pressed].Opacity = 1;
+        _pressed = _dropAt = -1;
+        _dropLine.IsVisible = false;
+        _dragScroll.Stop();
+    }
+
+    void ShowDrop()
+    {
+        double y = _dragY + _scroll.Offset.Y;
+        _dropAt = _rows.Count(r => r.Bounds.Center.Y < y);
+        double top = _dropAt < _rows.Count ? _rows[_dropAt].Bounds.Top - 3.5 : _rows[^1].Bounds.Bottom + 0.5;
+        _dropLine.Margin = new Thickness(0, Math.Max(0, top), 0, 0);
+        _dropLine.IsVisible = true;
+    }
+
+    /// <summary>Near the edge of a long list, the list moves along.</summary>
+    void ScrollWhileDragging()
+    {
+        const double edge = 36;
+        double by = _dragY < edge ? _dragY - edge : Math.Max(0, _dragY - (_scroll.Viewport.Height - edge));
+        if (by == 0) return;
+        double most = Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height);
+        _scroll.Offset = _scroll.Offset.WithY(Math.Clamp(_scroll.Offset.Y + Math.Clamp(by / 3, -14, 14), 0, most));
+        ShowDrop();
+    }
+
+    void MoveTo(int from, int to)
+    {
+        StopCapture();
+        Rebuild(() =>
+        {
+            var s = Macro.Steps[from];
+            Macro.Steps.RemoveAt(from);
+            Macro.Steps.Insert(to, s);
+            if (from != _selected) _editing = false;
+            _selected = to;
+        });
+        Focus();
     }
 
     void ToggleEdit()
@@ -123,8 +239,8 @@ public sealed class MacroEditor : UserControl
         _shortcut = null;
         var add = new Button { Content = "Add", Flyout = AddMenu() };
         add.Classes.Add("accent");
-        _delete = Ui.Button("Delete", Delete, "Deletes the selected step");
-        _edit = Ui.Button(_editing ? "Close step" : "Edit", ToggleEdit, "Shows the settings of the selected step. A double-click does the same.");
+        _delete = Ui.Button("Delete", () => Delete(_selected), "Deletes the selected step. The Delete key does the same.");
+        _edit = Ui.Button(_editing ? "Close step" : "Edit", ToggleEdit, "Shows or hides the settings of the selected step");
         _up = Ui.Button("↑", () => Move(-1), "Moves the selected step up");
         _down = Ui.Button("↓", () => Move(1), "Moves the selected step down");
         var record = Ui.Button(recording ? "Stop recording" : "Record keys", () =>
@@ -138,6 +254,7 @@ public sealed class MacroEditor : UserControl
         pauses.IsCheckedChanged += (_, _) => _recordPauses = pauses.IsChecked == true;
         var tools = Ui.Row(add, _delete, _edit, _up, _down, new Border { Width = 16 }, record, pauses);
 
+        EndDrag();
         _rows.Clear();
         _editing &= _selected >= 0 && _selected < m.Steps.Count;
         var list = new StackPanel { Spacing = 4 };
@@ -151,7 +268,11 @@ public sealed class MacroEditor : UserControl
             list.Children.Add(Ui.Hint(recording ? "Type now. Each key shows up here." : "No steps yet. Press Add, or record some keys."));
         SelectRow(Math.Min(_selected, m.Steps.Count - 1));
 
-        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 12, Children = { top, new ScrollViewer { Content = list }, tools } };
+        // The same scroll viewer is used again, so that the list stays where it is.
+        (_scroll.Parent as Grid)?.Children.Remove(_scroll);
+        (_dropLine.Parent as Panel)?.Children.Remove(_dropLine);
+        _scroll.Content = new Panel { VerticalAlignment = VerticalAlignment.Top, Children = { list, _dropLine } };
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 12, Children = { top, _scroll, tools } };
         for (int i = 0; i < 3; i++) Grid.SetRow(grid.Children[i], i);
         Content = Ui.Card(grid);
         int show = recording ? _rows.Count - 1 : _selected;
@@ -211,7 +332,7 @@ public sealed class MacroEditor : UserControl
         static TextBlock Label(string text) => new() { Text = text, Width = 110 };
 
         Control what = !(_editing && i == _selected)
-            ? new TextBlock { Text = MacroText.Describe(s), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 960 } : s.Kind switch
+            ? new TextBlock { Text = MacroText.Describe(s), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } : s.Kind switch
         {
             StepKind.KeyDown or StepKind.KeyUp or StepKind.KeyPress => Ui.Row(
                 Label("Key"),
@@ -250,14 +371,20 @@ public sealed class MacroEditor : UserControl
             return t;
         }
 
-        var row = new Border
+        var remove = Ui.Button("✕", () => Delete(i), "Deletes this step");
+        remove.Background = Brushes.Transparent;
+        Avalonia.Automation.AutomationProperties.SetName(remove, $"Delete step {i + 1}");
+        var line = new Grid
         {
-            CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6), Background = Ui.Line, MinHeight = 44,
-            Child = Ui.Row(new TextBlock { Text = $"{i + 1}", Width = 24, Foreground = Ui.Muted }, what)
+            ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 8,
+            Children = { new TextBlock { Text = $"{i + 1}", Width = 24, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }, what, remove }
         };
-        // Also when the click lands in a text box or list inside the row.
-        row.AddHandler(PointerPressedEvent, (_, _) => PickRow(i), RoutingStrategies.Tunnel, true);
-        row.DoubleTapped += (_, _) => { if (!_editing) { SelectRow(i); ToggleEdit(); } };
+        for (int c = 0; c < 3; c++) Grid.SetColumn(line.Children[c], c);
+        var row = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6), Background = Ui.Line, MinHeight = 44, Child = line };
+        row.PointerPressed += (_, e) => RowPressed(row, i, e);
+        row.PointerMoved += (_, e) => RowMoved(row, e);
+        row.PointerReleased += (_, e) => RowReleased(e);
+        row.PointerCaptureLost += (_, _) => EndDrag();
         return row;
     }
 
@@ -392,7 +519,11 @@ public sealed class MacroEditor : UserControl
     public void OnKey(KeyEventArgs e, bool down)
     {
         _shortcut?.OnKey(e, down);
-        if (!_recording) return;
+        if (!_recording)
+        {
+            if (down && !e.Handled) StepKey(e);
+            return;
+        }
         e.Handled = true;
         string id = KeyId(e.PhysicalKey);
         if (InputKeys.Find(id) == null) return;
@@ -405,5 +536,18 @@ public sealed class MacroEditor : UserControl
             _sinceLast.Restart();
             Macro.Steps.Add(new() { Kind = down ? StepKind.KeyDown : StepKind.KeyUp, Key = id });
         });
+    }
+
+    /// <summary>Keys for the selected step. Inside a text they keep their usual meaning.</summary>
+    void StepKey(KeyEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or SelectableTextBlock) return;
+        bool chosen = _selected >= 0 && _selected < Macro.Steps.Count;
+        if (e is { Key: Key.Escape, KeyModifiers: KeyModifiers.None } && _pressed >= 0) EndDrag();
+        else if (e is { Key: Key.Delete, KeyModifiers: KeyModifiers.None } && chosen) Delete(_selected);
+        else if (e is { Key: Key.C, KeyModifiers: KeyModifiers.Control } && chosen) _copied = Macro.Copy(Macro.Steps[_selected]);
+        else if (e is { Key: Key.V, KeyModifiers: KeyModifiers.Control } && _copied != null) Paste();
+        else return;
+        e.Handled = true;
     }
 }

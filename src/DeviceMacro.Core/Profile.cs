@@ -68,6 +68,7 @@ public sealed class Macro
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
+    public static MacroStep Copy(MacroStep s) => new Macro { Steps = [s] }.Copy().Steps[0];
     public Macro Copy() => JsonSerializer.Deserialize(JsonSerializer.Serialize(this, ConfigJson.Default.Macro), ConfigJson.Default.Macro)!;
 
     internal void Repair()
