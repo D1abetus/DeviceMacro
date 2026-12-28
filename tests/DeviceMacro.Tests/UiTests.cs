@@ -354,7 +354,7 @@ public class UiTests
         Assert.Equal("DpiUp", w.Mouse.View.Selected);
         Choose(w.Mouse.Buttons, "Macro");
         Assert.False(w.Mouse.View.IsVisible);
-        Assert.Empty(Tabs()); // the macro section fills the window
+        Assert.Equal(2, Tabs().Length); // the device tabs and profile row stay above the macro section
         Click(w, "Create");
         AddStep(w, "Type text");
         var macro = model.Config.Macros[^1]; // other tests may have saved some

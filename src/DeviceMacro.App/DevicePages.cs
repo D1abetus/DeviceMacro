@@ -13,10 +13,6 @@ public abstract class DevicePage : UserControl
     /// <summary>The picture on this device's tab.</summary>
     public abstract DeviceIcon Icon { get; }
     public abstract SessionStatus Status { get; }
-    /// <summary>The macro section or another full page is open, and gets the whole window.</summary>
-    public abstract bool IsOpen { get; }
-    public event Action? OpenChanged;
-    protected void RaiseOpenChanged() => OpenChanged?.Invoke();
     public abstract void Reconnect();
     public abstract void Reload();
     /// <summary>Text on keys changed with the keyboard layout.</summary>
@@ -40,7 +36,6 @@ public sealed class KeyboardPage : DevicePage
     public override string Title => "K95 RGB Platinum";
     public override DeviceIcon Icon { get; } = new KeyboardIcon();
     public override SessionStatus Status => _model.Session.Status;
-    public override bool IsOpen => Buttons.IsOpen;
     public override void Reconnect() => _model.Session.Reconnect();
 
     public KeyboardPage(AppModel model)
@@ -65,11 +60,7 @@ public sealed class KeyboardPage : DevicePage
             else if (View.Selected.FirstOrDefault() is { } id) Buttons.Pick(id);
         };
         Buttons.ButtonChanged += Mark;
-        Buttons.OpenChanged += () =>
-        {
-            (grid.IsVisible, Buttons.IsVisible) = (!IsOpen, IsOpen);
-            RaiseOpenChanged();
-        };
+        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         View.GKeyClicked += (_, at) => Buttons.ShowMenu(View, at);
         _model.Changed += () => { View.InvalidateVisual(); ShowOverview(); };
         _model.Session.GKeyPressed += id => Dispatcher.UIThread.Post(() =>
@@ -141,7 +132,6 @@ public sealed class MousePage : DevicePage
     public override string Title { get; }
     public override DeviceIcon Icon { get; } = new MouseIcon();
     public override SessionStatus Status => _session.Status;
-    public override bool IsOpen => Buttons.IsOpen;
     public override void Reconnect() => _session.Reconnect();
 
     public MousePage(AppModel model, MouseSession session)
@@ -155,11 +145,7 @@ public sealed class MousePage : DevicePage
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
-        Buttons.OpenChanged += () =>
-        {
-            (View.IsVisible, Buttons.IsVisible) = (!IsOpen, IsOpen);
-            RaiseOpenChanged();
-        };
+        Buttons.OpenChanged += () => (View.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         model.Changed += View.InvalidateVisual;
         session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
         {
