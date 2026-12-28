@@ -1,3 +1,4 @@
+using Avalonia.Input.Platform;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -114,6 +115,16 @@ public class UiTests
         Click(w, "Check for updates");
         await Wait.Until(() => !model.UpdateBusy, "check");
         Shot(w, "12-update");
+
+        var notice = w.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text!.StartsWith("Version 9.0.0"));
+        var start = notice.TranslatePoint(new Point(1, notice.Bounds.Height / 2), w)!.Value;
+        var end = notice.TranslatePoint(new Point(notice.Bounds.Width - 1, notice.Bounds.Height / 2), w)!.Value;
+        w.MouseDown(start, Avalonia.Input.MouseButton.Left);
+        w.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        w.MouseUp(end, Avalonia.Input.MouseButton.Left);
+        w.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(notice.Text, await w.Clipboard!.TryGetTextAsync());
         Assert.Equal(0, web.Downloads);
         Click(w, "Update now");
         await Wait.Until(() => restarts == 1, "install");
@@ -295,6 +306,9 @@ public class UiTests
         Assert.Equal((ActionKind.Key, "Semicolon"), (Action("G5").Kind, Action("G5").Key));
         Choose(w.Keyboard.Buttons, "Key", "Special", "Ctrl, Shift, Alt and Win", "Alt");
         Assert.Equal("AltLeft", Action("G5").Key);
+        Choose(w.Keyboard.Buttons, "Mouse click", "Forward");
+        Assert.Equal((ActionKind.Click, MouseButton.Forward), (Action("G5").Kind, Action("G5").Button));
+        Assert.Equal("Forward", MacroText.Describe(model.Config, DeviceIds.K95, "G5", ""));
         Choose(w.Keyboard.Buttons, "Mouse click", "Middle");
         Assert.Equal((ActionKind.Click, MouseButton.Middle), (Action("G5").Kind, Action("G5").Button));
         Choose(w.Keyboard.Buttons, "Disable");
@@ -355,7 +369,7 @@ public class UiTests
         Assert.Equal("DpiUp", w.Mouse.View.Selected);
         Choose(w.Mouse.Buttons, "Macro");
         Assert.False(w.Mouse.View.IsVisible);
-        Assert.Empty(Tabs()); // the macro section fills the window
+        Assert.Equal(2, Tabs().Length); // the device tabs and profile row stay above the macro section
         Click(w, "Create");
         AddStep(w, "Type text");
         var macro = model.Config.Macros[^1]; // other tests may have saved some
@@ -524,7 +538,14 @@ public class UiTests
         Click(w, "Stealth");
         Assert.True(model.Launchpad.Stealth);
 
+        // The new profile has no page 3, so nothing may be set there.
+        model.Launchpad.GoToPage("3");
+        Dispatcher.UIThread.RunJobs();
+        Choose(page.Buttons, "Macro");
         model.AddProfile(false);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("1/6,6", page.Buttons.Button);
+        Click(w, "← Back");
         Assert.False(model.Profile.HasPads);
         Assert.Equal("1", model.Launchpad.Page);
         pad.Present = false;

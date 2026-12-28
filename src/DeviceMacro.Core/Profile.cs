@@ -6,7 +6,7 @@ namespace DeviceMacro.Core;
 /// <summary>Hold plays the steps once and keeps their keys and mouse buttons down until the button is let go.</summary>
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth }
-public enum MouseButton { Left, Right, Middle }
+public enum MouseButton { Left, Right, Middle, Forward, Back }
 public enum MediaAction { PlayPause, Next, Previous, Stop, Mute, VolumeUp, VolumeDown }
 public enum LightEffect { Static, Breathing, Wave, Cycle, Off }
 

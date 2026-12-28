@@ -80,8 +80,15 @@ public sealed unsafe partial class WindowsInput : IInputSender
 
     public void Mouse(MouseButton button, bool down)
     {
-        uint flag = button switch { MouseButton.Right => 8, MouseButton.Middle => 32, _ => 2 };
-        Send(MouseEvent(down ? flag : flag * 2));
+        // Windows has one event for both side buttons, and the data says which: 1 is back, 2 is forward.
+        var (flag, data) = button switch
+        {
+            MouseButton.Right => (8u, 0u), MouseButton.Middle => (32u, 0u),
+            MouseButton.Back => (128u, 1u), MouseButton.Forward => (128u, 2u), _ => (2u, 0u)
+        };
+        var e = MouseEvent(down ? flag : flag * 2);
+        e.U.Mouse.Data = data;
+        Send(e);
     }
 
     public void Scroll(int vertical, int horizontal)

@@ -43,7 +43,8 @@ public sealed class LaunchpadPage : DevicePage
     public override string Title => "Launchpad";
     public override DeviceIcon Icon { get; } = new LaunchpadIcon();
     public override SessionStatus Status => _session.Status;
-    public override bool IsOpen => Buttons.IsOpen;
+    /// <summary>The macro section covers the pads.</summary>
+    bool IsOpen => Buttons.IsOpen;
     public override void Reconnect() => _session.Reconnect();
 
     PadPlace Pad => new(_session.Page, View.Selected.X, View.Selected.Y);
@@ -107,7 +108,7 @@ public sealed class LaunchpadPage : DevicePage
             (grid.IsVisible, Buttons.IsVisible) = (!IsOpen, IsOpen);
             // A pad may have opened another page meanwhile.
             if (!IsOpen) Follow();
-            RaiseOpenChanged();
+            else LeaveMissingPage();
         };
         _model.Changed += () =>
         {
@@ -147,6 +148,12 @@ public sealed class LaunchpadPage : DevicePage
         Buttons.Pick(Pad.Id);
         ShowPad();
         View.Update();
+    }
+
+    /// <summary>The profile can change while the macro section is open, and its pad may be on a page that the new one lacks.</summary>
+    void LeaveMissingPage()
+    {
+        if (PadPlace.Parse(Buttons.Button) is { } p && !Profile.PadPages.Any(x => x.Id == p.Page)) Buttons.Pick(Pad.Id, whileOpen: true);
     }
 
     void ShowPages()
@@ -365,6 +372,7 @@ public sealed class LaunchpadPage : DevicePage
         ShowOffer();
         ShowPages();
         Buttons.Pick(Pad.Id);
+        LeaveMissingPage();
         Buttons.Reload();
         ShowPad();
         View.Update();

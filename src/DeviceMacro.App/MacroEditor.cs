@@ -225,7 +225,7 @@ public sealed class MacroEditor : UserControl
             StepKind.Click or StepKind.MouseDown or StepKind.MouseUp => Ui.Row(
                 Label("Mouse click"),
                 PressChoice(s, StepKind.Click, StepKind.MouseDown, StepKind.MouseUp),
-                Ui.Choice<MouseButton>([("Left", MouseButton.Left), ("Right", MouseButton.Right), ("Middle", MouseButton.Middle)],
+                Ui.Choice<MouseButton>([.. Enum.GetValues<MouseButton>().Select(b => (b.ToString(), b))],
                     s.Button ?? MouseButton.Left, v => Changed(() => s.Button = v)),
                 Duration(s, StepKind.MouseDown)),
             StepKind.MouseMove => MoveRow(s, Label("Mouse move")),

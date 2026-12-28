@@ -16,7 +16,7 @@ public sealed record DeviceButton(string Id, string Name, string Default, bool L
 
 /// <summary>
 /// Sets what the buttons of one device do. A menu opens at the chosen button. The macro list, the macro tool
-/// and a shortcut of one's own fill the whole window while they are open.
+/// and a shortcut of one's own fill the page below the profile row while they are open.
 /// </summary>
 public sealed class ActionPanel : UserControl
 {
@@ -34,7 +34,7 @@ public sealed class ActionPanel : UserControl
     public string Button => _button.Id;
     /// <summary>The macro tool, while it is open.</summary>
     public MacroEditor? Editor { get; private set; }
-    /// <summary>True while this fills the window.</summary>
+    /// <summary>True while this fills the page.</summary>
     public bool IsOpen => Editor != null || _place != Place.Picture;
     public event Action<string>? ButtonChanged;
     public event Action? OpenChanged;
@@ -52,9 +52,9 @@ public sealed class ActionPanel : UserControl
     Dictionary<string, ButtonAction> Actions => _model.Profile.ButtonsOf(_device);
     ButtonAction? Action => Actions.GetValueOrDefault(_button.Id);
 
-    public void Pick(string id)
+    public void Pick(string id, bool whileOpen = false)
     {
-        if (id == _button.Id || IsOpen) return;
+        if (id == _button.Id || IsOpen && !whileOpen) return;
         _button = _find(id);
         Reload();
         ButtonChanged?.Invoke(id);
