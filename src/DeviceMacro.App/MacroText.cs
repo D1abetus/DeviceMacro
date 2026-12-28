@@ -74,7 +74,7 @@ public static class MacroText
         _ => Media(s.Media)
     };
 
-    public static string Click(MouseButton? b) => $"{b ?? MouseButton.Left} click";
+    public static string Click(MouseButton? b) => b is MouseButton.Forward or MouseButton.Back ? $"{b}" : $"{b ?? MouseButton.Left} click";
 
     public static string Media(MediaAction? a) => MediaActions.First(x => x.Value == (a ?? MediaAction.PlayPause)).Name;
 

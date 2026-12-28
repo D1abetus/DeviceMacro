@@ -305,6 +305,9 @@ public class UiTests
         Assert.Equal((ActionKind.Key, "Semicolon"), (Action("G5").Kind, Action("G5").Key));
         Choose(w.Keyboard.Buttons, "Key", "Special", "Ctrl, Shift, Alt and Win", "Alt");
         Assert.Equal("AltLeft", Action("G5").Key);
+        Choose(w.Keyboard.Buttons, "Mouse click", "Forward");
+        Assert.Equal((ActionKind.Click, MouseButton.Forward), (Action("G5").Kind, Action("G5").Button));
+        Assert.Equal("Forward", MacroText.Describe(model.Config, DeviceIds.K95, "G5", ""));
         Choose(w.Keyboard.Buttons, "Mouse click", "Middle");
         Assert.Equal((ActionKind.Click, MouseButton.Middle), (Action("G5").Kind, Action("G5").Button));
         Choose(w.Keyboard.Buttons, "Disable");
