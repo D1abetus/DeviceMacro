@@ -25,10 +25,13 @@ public class WindowsInputTests
             input.Key(key, false);
             await Wait.Until(() => !Down(vk), id + " up");
         }
-        input.Mouse(MouseButton.Middle, true);
-        await Wait.Until(() => Down(4), "middle button down");
-        input.Mouse(MouseButton.Middle, false);
-        await Wait.Until(() => !Down(4), "middle button up");
+        foreach (var (button, vk) in new[] { (MouseButton.Middle, 4), (MouseButton.Back, 5), (MouseButton.Forward, 6) })
+        {
+            input.Mouse(button, true);
+            await Wait.Until(() => Down(vk), button + " down");
+            input.Mouse(button, false);
+            await Wait.Until(() => !Down(vk), button + " up");
+        }
         input.MoveMouse(123, 45);
         Assert.Equal((123, 45), WindowsInput.MousePosition());
         input.Text("a");
