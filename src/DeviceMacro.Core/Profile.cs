@@ -3,8 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace DeviceMacro.Core;
 
-public enum RepeatMode { Once, WhileHeld, Toggle }
-public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url }
+/// <summary>Hold plays the steps once and keeps their keys and mouse buttons down until the button is let go.</summary>
+public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
+public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth }
 public enum MouseButton { Left, Right, Middle }
 public enum MediaAction { PlayPause, Next, Previous, Stop, Mute, VolumeUp, VolumeDown }
 public enum LightEffect { Static, Breathing, Wave, Cycle, Off }
@@ -21,16 +22,23 @@ public sealed class MacroStep
     /// <summary>How long to wait, or how long to hold a key or button. A hold without a time lasts until it is let go.
     /// For text, the pause after each letter.</summary>
     public int? Ms { get; set; }
-    /// <summary>Screen position in pixels, for moving the mouse.</summary>
+    /// <summary>Screen position in pixels, for moving the mouse. For the wheel, Y is the number of notches, up being positive.</summary>
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
-    /// <summary>What to open, or the program whose window to bring to the front.</summary>
+    /// <summary>What to open, the sound file to play, or the program whose window to bring to the front.</summary>
     public string? Target { get; set; }
     public string? Arguments { get; set; }
     /// <summary>Part of the window title. Empty matches any window of the program.</summary>
     public string? Title { get; set; }
     public MediaAction? Media { get; set; }
+    /// <summary>0 to 100, for sounds.</summary>
+    public int? Volume { get; set; }
+    /// <summary>For a pad's look. No color means the pad's own look.</summary>
+    public string? Color { get; set; }
+    public PadEffect? Effect { get; set; }
+    /// <summary>Id of the Launchpad page to open.</summary>
+    public string? Page { get; set; }
 }
 
 public sealed class Macro
@@ -93,7 +101,7 @@ public sealed class Lighting
     public Dictionary<string, string> Keys { get; set; } = [];
 }
 
-public sealed class Profile
+public sealed partial class Profile
 {
     public string Name { get; set; } = "Default";
     /// <summary>What the buttons do, by device and then by button. A button that is missing has its default.</summary>
@@ -126,6 +134,7 @@ public sealed class Profile
         Lighting.Keys ??= [];
         Lighting.Brightness = Math.Clamp(Lighting.Brightness, 0, 100);
         Lighting.Seconds = Math.Clamp(Lighting.Seconds, 0.5, 30);
+        RepairPads();
     }
 }
 
@@ -137,6 +146,10 @@ public sealed partial class Config
     public int Active { get; set; }
     /// <summary>Null until the person chooses.</summary>
     public bool? IsoLayout { get; set; }
+    /// <summary>Where "Play sound" steps are heard. Empty is what Windows uses.</summary>
+    public string SoundOutput { get; set; } = "";
+    /// <summary>A second output that plays the same sounds, or null for none.</summary>
+    public string? SecondSoundOutput { get; set; }
     [JsonIgnore] public bool IsNordic => IsoLayout ?? true;
 
     [JsonIgnore] public Profile Current => Profiles[Active];
@@ -178,6 +191,7 @@ public sealed partial class Config
             if (m.Id.Length == 0) m.Id = Macro.NewId();
         }
         foreach (var p in c.Profiles) p.Repair();
+        c.SoundOutput ??= "";
         converted = c.Profiles.Any(p => p.GKeys != null);
         c.MoveOldMacros();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);
@@ -199,4 +213,5 @@ public sealed partial class Config
 [JsonSerializable(typeof(Config))]
 [JsonSerializable(typeof(Profile))]
 [JsonSerializable(typeof(Macro))]
+[JsonSerializable(typeof(PadState))]
 internal partial class ConfigJson : JsonSerializerContext;

@@ -377,7 +377,7 @@ public sealed class MouseSession : IDisposable
             else if (macro != null)
             {
                 // A notch is over at once, so there is nothing to hold.
-                if (macro.Repeat == RepeatMode.WhileHeld)
+                if (macro.Repeat is RepeatMode.WhileHeld or RepeatMode.Hold)
                 {
                     bool tap = macro.HoldsUntilRelease;
                     macro = macro.Copy();

@@ -14,6 +14,24 @@ $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 if (-not (Test-Path $run)) { New-Item $run -Force | Out-Null }
 New-ItemProperty $run -Name DeviceMacro -Value 'old' -Force | Out-Null
 
+# The MIDI and sound functions of Windows, from the finished program. One WAV file is read directly,
+# and a copy with another ending goes through the decoders of Windows.
+$rate = 48000
+$tone = [byte[]]::new($rate * 2)
+$wav = Join-Path $folder 'tone.wav'
+$out = [IO.BinaryWriter]::new([IO.File]::Create($wav))
+$out.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $out.Write([int](36 + $tone.Length)); $out.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+$out.Write([int]16); $out.Write([int16]1); $out.Write([int16]1); $out.Write([int]$rate); $out.Write([int]($rate * 2)); $out.Write([int16]2); $out.Write([int16]16)
+$out.Write([Text.Encoding]::ASCII.GetBytes('data')); $out.Write([int]$tone.Length); $out.Write($tone)
+$out.Close()
+$other = Join-Path $folder 'tone.wave'
+Copy-Item $wav $other
+foreach ($sound in $wav, $other) {
+    $check = Start-Process $app -ArgumentList '--check', "`"$sound`"" -PassThru -Wait
+    if ($check.ExitCode -ne 0) { throw "MIDI or sound check failed for ${sound}: $(Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw -ErrorAction Ignore)" }
+}
+if ((Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw) -notmatch 'samples 48000') { throw 'The sound was not read in full' }
+
 function Wait-Window($process) {
     for ($i = 0; $i -lt 60; $i++) {
         $process.Refresh()

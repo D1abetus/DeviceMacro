@@ -15,6 +15,7 @@ public sealed class MainWindow : Window
     readonly AppModel _model;
     readonly KeyboardPage _keyboard;
     readonly MousePage? _mouse;
+    readonly LaunchpadPage? _launchpad;
     readonly DevicePage[] _pages;
     static readonly IBrush ChosenTab = new SolidColorBrush(Color.Parse("#3D9BE9"));
     readonly (DevicePage Page, Button Tab)[] _tabs;
@@ -41,6 +42,7 @@ public sealed class MainWindow : Window
 
     public KeyboardPage Keyboard => _keyboard;
     public MousePage? Mouse => _mouse;
+    public LaunchpadPage? Launchpad => _launchpad;
 
     public MainWindow(AppModel model)
     {
@@ -53,10 +55,11 @@ public sealed class MainWindow : Window
 
         _keyboard = new KeyboardPage(model);
         _mouse = model.Mouse is { } mouse ? new MousePage(model, mouse) : null;
-        _pages = _mouse == null ? [_keyboard] : [_keyboard, _mouse];
+        _launchpad = model.Launchpad is { } launchpad ? new LaunchpadPage(model, launchpad) : null;
+        _pages = [.. new DevicePage?[] { _keyboard, _mouse, _launchpad }.OfType<DevicePage>()];
         _tabs = [.. _pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
-            Ui.Hint("Connect a Corsair K95 RGB Platinum or a Logitech G502 X, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502 X or a Novation Launchpad, and its tab appears here by itself. The Devices button shows what Windows sees.")));
 
         _delete = Ui.Button("Delete", _model.DeleteProfile);
         var rename = new Button { Content = "Rename" };
@@ -133,6 +136,8 @@ public sealed class MainWindow : Window
         };
         _model.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
         if (_model.Mouse != null) _model.Mouse.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
+
+        if (_model.Launchpad != null) _model.Launchpad.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
 
         AddHandler(KeyDownEvent, (_, e) => _page?.OnKey(e, true), RoutingStrategies.Tunnel, true);
         AddHandler(KeyUpEvent, (_, e) => _page?.OnKey(e, false), RoutingStrategies.Tunnel, true);

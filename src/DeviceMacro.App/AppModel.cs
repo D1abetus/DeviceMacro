@@ -14,6 +14,8 @@ public sealed class AppModel : IDisposable
     public Profile Profile => Config.Current;
     public KeyboardSession Session { get; }
     public MouseSession? Mouse { get; }
+    public LaunchpadSession? Launchpad { get; }
+    readonly ISoundPlayer? _sounds;
     public Updater? Updater { get; }
     public string? Notice { get; private set; }
 
@@ -27,12 +29,14 @@ public sealed class AppModel : IDisposable
     public bool UpdateBusy { get; private set; }
     public string UpdateText { get; private set; } = "";
 
-    public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null)
+    public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
+        ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null)
     {
         Updater = updater;
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
-        _player = new MacroPlayer(input);
+        _player = new MacroPlayer(input) { Sounds = _sounds = sounds };
+        SetSoundOutputs();
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
         Session.ProfileKeyPressed += () => Post(NextProfile);
@@ -55,14 +59,87 @@ public sealed class AppModel : IDisposable
                 Post(() => Say("Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray."));
             };
         }
+        if (launchpad != null)
+        {
+            Launchpad = new LaunchpadSession(launchpad, _player, Config.LaunchpadSetup());
+            _player.Pads = Launchpad;
+            Launchpad.Detail += Log.Write;
+            Launchpad.StatusChanged += s =>
+            {
+                Log.Write($"Launchpad: {s.Text}");
+                if (s.Connected && OtherSoftware.LaunchpadMacroRunning())
+                    Post(() => Say("Launchpad Macro is running too, so pads would do things twice. Quit it from its icon by the clock."));
+            };
+        }
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
     }
 
-    static string SlotName(string slot)
+    string SlotName(string slot)
     {
         var parts = slot.Split(':', 2);
-        return parts[0] == DeviceIds.G502X ? G502X.Find(parts[1]).Name : parts[^1];
+        return parts.Length == 2 ? ButtonName(Profile, parts[0], parts[1]) : slot;
+    }
+
+    /// <summary>What a button is called in messages.</summary>
+    public static string ButtonName(Profile profile, string device, string button) => device switch
+    {
+        DeviceIds.G502X => $"mouse {G502X.Find(button).Name}",
+        DeviceIds.Launchpad when PadPlace.Parse(button) is { } p =>
+            $"Launchpad {(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}",
+        _ => button
+    };
+
+    /// <summary>Uses the sound outputs in the settings.</summary>
+    void SetSoundOutputs()
+    {
+        if (_sounds is Sounds s) (s.Output, s.Second) = (Config.SoundOutput, Config.SecondSoundOutput);
+    }
+
+    public void ChooseSoundOutputs(string first, string? second)
+    {
+        (Config.SoundOutput, Config.SecondSoundOutput) = (first, second);
+        SetSoundOutputs();
+        Touch();
+    }
+
+    /// <summary>The file with the pads of the separate Launchpad Macro app, or null when there is none.</summary>
+    public static string? OldPads => Path.Combine(Paths.OldLaunchpad, "layout.json") is var f && File.Exists(f) ? f : null;
+
+    /// <summary>Brings in the pads of Launchpad Macro from its own folder or from a file that it exported.</summary>
+    public void ImportPads(string file)
+    {
+        var signs = new Dictionary<string, string>();
+        foreach (var k in InputKeys.All.Where(k => !k.Extended && !k.Id.StartsWith("NumPad")))
+            if (KeyLabels.InMacro(k.Id) is { Length: 1 } sign) signs.TryAdd(sign.ToLowerInvariant(), k.Id);
+        ImportResult result;
+        try { result = LaunchpadImport.Into(Config, File.ReadAllText(file), signs.GetValueOrDefault); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Say($"The pads could not be brought in, and nothing was changed. {e.Message}");
+            return;
+        }
+        if (file == OldPads) ImportSoundOutputs();
+        foreach (string s in result.Skipped) Log.Write($"Not brought in: {s}");
+        Touch();
+        Launchpad?.StartOver();
+        Reloaded?.Invoke();
+        string skipped = result.Skipped.Count == 0 ? "" : $" {result.Skipped.Count} steps could not be brought in, the first being: {result.Skipped[0]}. All are in the log.";
+        Say($"{result.Pads} pads in {result.Profiles} {(result.Profiles == 1 ? "profile" : "profiles")} were brought in.{skipped}");
+    }
+
+    void ImportSoundOutputs()
+    {
+        try
+        {
+            using var old = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Paths.OldLaunchpad, "settings.json")));
+            if (Config.SoundOutput.Length > 0 || Config.SecondSoundOutput != null) return;
+            string? Name(string key) => old.RootElement.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+            (Config.SoundOutput, Config.SecondSoundOutput) = (Name("sound_device") ?? "", Name("second_device"));
+            SetSoundOutputs();
+        }
+        // The file is only there when the outputs were changed, and the standard one is fine otherwise.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { }
     }
 
     void NextProfile() => Select((Config.Active + 1) % Config.Profiles.Count);
@@ -73,6 +150,7 @@ public sealed class AppModel : IDisposable
     {
         Session.Start();
         Mouse?.Start();
+        Launchpad?.Start();
         OldStartup.Remove();
         if (Notice == null && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);
@@ -146,6 +224,7 @@ public sealed class AppModel : IDisposable
         _saveTimer.Start();
         Session.SetUp(Config.SetupFor(DeviceIds.K95));
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
+        Launchpad?.SetUp(Config.LaunchpadSetup());
         Changed?.Invoke();
     }
 
@@ -154,6 +233,7 @@ public sealed class AppModel : IDisposable
         if (index == Config.Active || index < 0 || index >= Config.Profiles.Count) return;
         Config.Active = index;
         Touch();
+        Launchpad?.StartOver();
         Reloaded?.Invoke();
     }
 
@@ -177,6 +257,7 @@ public sealed class AppModel : IDisposable
         Config.Profiles.RemoveAt(Config.Active);
         Config.Active = Math.Min(Config.Active, Config.Profiles.Count - 1);
         Touch();
+        Launchpad?.StartOver();
         Reloaded?.Invoke();
     }
 
@@ -188,8 +269,13 @@ public sealed class AppModel : IDisposable
         _player.Press("Try it", copy);
     }
 
-    /// <summary>Stops every running macro and lets go of its keys.</summary>
-    public void StopMacros() => Task.Run(() => _player.StopAll());
+    /// <summary>Stops every running macro and sound, lets go of keys and gives pads their own colors back.</summary>
+    public void StopMacros() => Task.Run(() =>
+    {
+        _player.StopAll();
+        _sounds?.Stop();
+        Launchpad?.ResetLooks();
+    });
 
     public bool MemoryBusy { get; private set; }
     public event Action? MemoryBusyChanged;
@@ -256,6 +342,8 @@ public sealed class AppModel : IDisposable
         Save();
         _player.Dispose();
         Mouse?.Dispose();
+        Launchpad?.Dispose();
+        (_sounds as IDisposable)?.Dispose();
         Session.Dispose();
     }
 }

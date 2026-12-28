@@ -14,12 +14,22 @@ public interface IInputSender
     void Focus(string program, string title);
 }
 
+/// <summary>Plays sound files. Each sound plays on while the macro goes to its next step.</summary>
+public interface ISoundPlayer
+{
+    void Play(string file, int volume);
+    void Stop();
+}
+
 /// <summary>Plays macros, one at a time per button, and always releases any key or button it pressed.</summary>
 public sealed class MacroPlayer(IInputSender sender) : IDisposable
 {
     sealed class Run
     {
         public readonly CancellationTokenSource Stop = new();
+        /// <summary>The pad was let go, so a repeating macro ends after this round.</summary>
+        public readonly CancellationTokenSource LetGo = new();
+        public bool Pad, HoldsKeys;
         public required RepeatMode Mode;
         public Task Task = Task.CompletedTask;
     }
@@ -28,10 +38,17 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     readonly Lock _lock = new();
     bool _disposed;
 
+    public ISoundPlayer? Sounds { get; set; }
+    public IPadControl? Pads { get; set; }
+
     /// <summary>Raised when a macro fails, for example because a program was not found.</summary>
     public event Action<string, string>? Failed;
 
-    public void Press(string slot, Macro macro)
+    /// <summary>
+    /// Starts a button's macro. On a pad, a second press stops any macro, and a repeating one waits
+    /// a moment before it repeats and always finishes its round, so that a tap plays it exactly once.
+    /// </summary>
+    public void Press(string slot, Macro macro, bool pad = false)
     {
         lock (_lock)
         {
@@ -39,11 +56,12 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             if (_runs.TryGetValue(slot, out var old) && !old.Task.IsCompleted)
             {
                 // A second press stops a toggled macro. Other macros finish before they can start again.
-                if (old.Mode == RepeatMode.Toggle) old.Stop.Cancel();
+                if (old.Mode == RepeatMode.Toggle || pad) old.Stop.Cancel();
                 return;
             }
             if (macro.Steps.Count == 0) return;
-            var run = new Run { Mode = macro.CanRepeat ? macro.Repeat : RepeatMode.Once };
+            // Holding plays the steps only once, so opening a program is fine there.
+            var run = new Run { Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
             _runs[slot] = run;
             run.Task = Task.Run(() => Play(slot, macro, run));
         }
@@ -52,7 +70,13 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public void Release(string slot)
     {
         lock (_lock)
-            if (_runs.TryGetValue(slot, out var run) && run.Mode == RepeatMode.WhileHeld) run.Stop.Cancel();
+            if (_runs.TryGetValue(slot, out var run) && run.Mode is RepeatMode.WhileHeld or RepeatMode.Hold)
+                (run.Pad && !run.HoldsKeys ? run.LetGo : run.Stop).Cancel();
+    }
+
+    public bool IsRunning(string slot)
+    {
+        lock (_lock) return _runs.TryGetValue(slot, out var run) && !run.Task.IsCompleted;
     }
 
     /// <summary>The name a button's macro runs under.</summary>
@@ -77,19 +101,23 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         var stop = run.Stop.Token;
         try
         {
-            if (m.HoldsUntilRelease)
+            if (run.HoldsKeys)
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
-                await PlayOnce(m, down, CancellationToken.None);
+                bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.Text) && !(s.Ms > 0));
+                await PlayOnce(slot, m, down, quick ? CancellationToken.None : stop, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);
                 await Task.Delay(Timeout.Infinite, stop);
             }
-            do
+            using var end = CancellationTokenSource.CreateLinkedTokenSource(stop, run.LetGo.Token);
+            for (bool first = true; ; first = false)
             {
-                await PlayOnce(m, down, stop);
+                await PlayOnce(slot, m, down, stop);
                 down.ReleaseAll();
-                if (run.Mode != RepeatMode.Once) await Task.Delay(Math.Max(10, m.RepeatDelayMs), stop);
-            } while (run.Mode != RepeatMode.Once && !stop.IsCancellationRequested);
+                if (run.Mode == RepeatMode.Once) break;
+                int pause = Math.Max(10, m.RepeatDelayMs);
+                await Task.Delay(first && run.Pad && run.Mode == RepeatMode.WhileHeld ? Math.Max(FirstPause, pause) : pause, end.Token);
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { Failed?.Invoke(slot, e.Message); }
@@ -135,17 +163,21 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     /// <summary>Games poll the keyboard, so a key must stay down for a moment to be seen.</summary>
     const int Tap = 30;
+    const int FirstPause = 350;
 
-    async Task PlayOnce(Macro m, Held held, CancellationToken stop)
+    /// <summary>With keep, keys and mouse buttons stay down instead of being let go by their own step.</summary>
+    async Task PlayOnce(string slot, Macro m, Held held, CancellationToken stop, bool keep = false)
     {
         foreach (var s in m.Steps)
         {
             stop.ThrowIfCancellationRequested();
             var key = InputKeys.Find(s.Key);
             var button = s.Button ?? MouseButton.Left;
-            int ms = Math.Clamp(s.Ms ?? 0, 0, 600_000);
+            int ms = Math.Clamp(s.Ms ?? 0, 0, 3_600_000);
             switch (s.Kind)
             {
+                case StepKind.KeyPress when key != null && keep: held.Down(key); break;
+                case StepKind.Click when keep: held.Down(button); break;
                 case StepKind.KeyPress when key != null: await held.Hold(key, Tap, stop); break;
                 case StepKind.KeyDown when key != null && ms > 0: await held.Hold(key, ms, stop); break;
                 case StepKind.KeyDown when key != null: held.Down(key); break;
@@ -158,6 +190,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 case StepKind.Shortcut:
                     var keys = (s.Shortcut ?? []).Select(InputKeys.Find).OfType<InputKey>().ToList();
                     foreach (var k in keys) held.Down(k);
+                    if (keep) break;
                     await Task.Delay(Tap, stop);
                     foreach (var k in Enumerable.Reverse(keys)) held.Up(k);
                     break;
@@ -174,6 +207,12 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 case StepKind.Url: sender.Launch(WebAddress(s.Target ?? ""), ""); break;
                 case StepKind.Focus: sender.Focus(s.Target ?? "", s.Title ?? ""); break;
                 case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
+                case StepKind.Scroll: sender.Scroll(120 * Math.Clamp(s.Y ?? 1, -100, 100), 0); break;
+                case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): Sounds?.Play(s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
+                case StepKind.StopSounds: Sounds?.Stop(); break;
+                case StepKind.PadColor: Pads?.Recolor(slot, s.Color, s.Effect ?? PadEffect.Steady); break;
+                case StepKind.PadPage when s.Page != null: Pads?.GoToPage(s.Page); break;
+                case StepKind.PadStealth: Pads?.ToggleStealth(); break;
             }
         }
     }

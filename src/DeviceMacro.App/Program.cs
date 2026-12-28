@@ -16,6 +16,7 @@ static class Program
     static int Main(string[] args)
     {
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Crash: {e.ExceptionObject}");
+        if (args is ["--check", var sound]) return Check(sound);
         using var single = new Mutex(true, @"Local\DeviceMacro.Running", out bool first);
         EventWaitHandle? show = null;
         if (OperatingSystem.IsWindows())
@@ -35,6 +36,23 @@ static class Program
         }
         App.ShowRequested = show;
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+    }
+
+    /// <summary>Used when a version is built: tries the MIDI and sound functions of Windows from the finished program.</summary>
+    static int Check(string sound)
+    {
+        try
+        {
+            Log.Write($"Check: MIDI in {WinMidi.Inputs().Count}, out {WinMidi.Outputs().Count}");
+            Log.Write($"Check: sound outputs {Sounds.Outputs().Count}");
+            Log.Write($"Check: samples {Sounds.Measure(sound)}");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Log.Write($"Check failed: {e}");
+            return 1;
+        }
     }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont();
@@ -59,7 +77,7 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder());
+            _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds());
             _window = new MainWindow(_model);
             _window.Closing += (_, e) =>
             {
