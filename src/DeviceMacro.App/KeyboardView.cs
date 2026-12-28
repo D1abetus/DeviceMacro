@@ -31,6 +31,8 @@ public sealed class KeyboardView : Control
     /// <summary>When true, only G-keys can be picked, one at a time.</summary>
     public bool GKeysOnly { get; set; }
     public event Action? SelectionChanged;
+    /// <summary>A G-key was clicked, also when it was chosen already. Carries the point beside it.</summary>
+    public event Action<string, Point>? GKeyClicked;
     /// <summary>What to show when the mouse rests on a G-key.</summary>
     public Func<int, string>? DescribeGKey { get; set; }
 
@@ -148,6 +150,8 @@ public sealed class KeyboardView : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (GKeysOnly && _keys.FirstOrDefault(k => k.GNumber > 0 && KeyRect(k).Contains(e.GetPosition(this))) is { } g)
+            GKeyClicked?.Invoke(g.Id, KeyRect(g).TopRight + new Point(6, 0));
         if (_dragStart is not { } start) return;
         _dragStart = null;
         e.Pointer.Capture(null);

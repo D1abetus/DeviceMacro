@@ -1,30 +1,32 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using DeviceMacro.Core;
+using MouseButton = DeviceMacro.Core.MouseButton;
 
 namespace DeviceMacro.App;
 
 /// <summary>A button that can be set up: its settings id, its name and what it does by itself.</summary>
 public sealed record DeviceButton(string Id, string Name, string Default, bool Locked = false);
 
-/// <summary>The menu for one button: default, disabled, macro, media button or shortcut.</summary>
+/// <summary>
+/// Sets what the buttons of one device do. A menu opens at the chosen button. The macro list, the macro tool
+/// and a shortcut of one's own fill the whole window while they are open.
+/// </summary>
 public sealed class ActionPanel : UserControl
 {
-    static readonly (string Name, ActionKind Kind)[] Menu =
-    [
-        ("Use default", ActionKind.Default), ("Disable", ActionKind.Disabled), ("Macro", ActionKind.Macro),
-        ("Media buttons", ActionKind.Media), ("Shortcuts", ActionKind.Shortcut)
-    ];
+    enum Place { Picture, Macros, Shortcut }
 
     readonly AppModel _model;
     readonly string _device;
     readonly IReadOnlyList<DeviceButton> _buttons;
     DeviceButton _button;
-    /// <summary>The open page. Looking at the macros changes nothing until one is picked.</summary>
-    ActionKind _page;
+    Place _place;
     /// <summary>The macro that Delete, Rename and Edit act on.</summary>
     Macro? _macro;
     ShortcutPicker? _shortcut;
@@ -32,9 +34,10 @@ public sealed class ActionPanel : UserControl
     public string Button => _button.Id;
     /// <summary>The macro tool, while it is open.</summary>
     public MacroEditor? Editor { get; private set; }
+    /// <summary>True while this fills the window.</summary>
+    public bool IsOpen => Editor != null || _place != Place.Picture;
     public event Action<string>? ButtonChanged;
-    /// <summary>The macro tool opened or closed.</summary>
-    public event Action? EditorChanged;
+    public event Action? OpenChanged;
 
     public ActionPanel(AppModel model, string device, IReadOnlyList<DeviceButton> buttons)
     {
@@ -47,18 +50,16 @@ public sealed class ActionPanel : UserControl
 
     public void Pick(string id)
     {
-        if (id == _button.Id || Editor != null) return;
-        _shortcut?.Stop();
+        if (id == _button.Id || IsOpen) return;
         _button = _buttons.First(b => b.Id == id);
         Reload();
         ButtonChanged?.Invoke(id);
     }
 
-    /// <summary>Shows what the button does now, after another button or profile was chosen. An open macro stays open.</summary>
+    /// <summary>Follows another button or profile. An open macro stays open.</summary>
     public void Reload()
     {
         if (Editor != null) return;
-        _page = Action?.Kind ?? ActionKind.Default;
         _macro = _model.Config.FindMacro(Action?.MacroId);
         Load();
     }
@@ -77,46 +78,107 @@ public sealed class ActionPanel : UserControl
         Load();
     }
 
-    void Open(ActionKind page)
+    void Go(Place place)
     {
-        _page = page;
-        if (page == ActionKind.Default) Set(null);
-        else if (page == ActionKind.Disabled) Set(new() { Kind = page });
-        Load();
+        _shortcut?.Stop();
+        _place = place;
+        Reload();
+        OpenChanged?.Invoke();
+    }
+
+    /// <summary>Everything the chosen button can do, as a menu.</summary>
+    public MenuFlyout BuildMenu()
+    {
+        var a = Action;
+        MenuItem Item(string text, bool chosen, Action pick)
+        {
+            // A plain text block, because a menu header would swallow underscores.
+            var item = new MenuItem { Header = new TextBlock { Text = text, MaxWidth = 320, TextTrimming = TextTrimming.CharacterEllipsis } };
+            if (chosen) item.Icon = new TextBlock { Text = "✓" };
+            item.Click += (_, _) => pick();
+            return item;
+        }
+        MenuItem Sub(string text, bool chosen, IEnumerable<object> items, int columns = 1)
+        {
+            var sub = new MenuItem { Header = text, IsEnabled = !_button.Locked };
+            if (chosen) sub.Icon = new TextBlock { Text = "✓" };
+            if (columns > 1) sub.ItemsPanel = new FuncTemplate<Panel?>(() => new UniformGrid { Columns = columns });
+            foreach (var i in items) sub.Items.Add(i);
+            return sub;
+        }
+        MenuItem Keys(string text, IReadOnlyList<string> ids, int columns) =>
+            Sub(text, a?.Kind == ActionKind.Key && ids.Contains(a.Key ?? ""), ids.Select(id =>
+                Item(KeyLabels.InMacro(id), a?.Kind == ActionKind.Key && a.Key == id, () => Set(new() { Kind = ActionKind.Key, Key = id }))), columns);
+
+        var disable = Item("Disable", a?.Kind == ActionKind.Disabled, () => Set(new() { Kind = ActionKind.Disabled }));
+        disable.IsEnabled = !_button.Locked;
+        bool own = a?.Kind == ActionKind.Shortcut && !MacroText.Shortcuts.Any(s => s.Keys.SequenceEqual(a.Shortcut ?? []));
+        // Opens the macro list, where one is picked, made, deleted, renamed or edited.
+        var macro = Item("Macro", a?.Kind == ActionKind.Macro, () => Go(Place.Macros));
+        macro.IsEnabled = !_button.Locked;
+
+        var menu = new MenuFlyout();
+        object[] items =
+        [
+            Item($"Default ({MacroText.Lower(_button.Default)})", a == null, () => Set(null)),
+            disable,
+            macro,
+            Sub("Media buttons", a?.Kind == ActionKind.Media, MacroText.MediaActions.Select(m =>
+                Item(m.Name, a?.Kind == ActionKind.Media && (a.Media ?? MediaAction.PlayPause) == m.Value, () => Set(new() { Kind = ActionKind.Media, Media = m.Value })))),
+            Sub("Shortcuts", a?.Kind == ActionKind.Shortcut,
+            [
+                .. MacroText.Shortcuts.Select(s => Item($"{s.Name} ({MacroText.Keys(s.Keys)})", a?.Kind == ActionKind.Shortcut && s.Keys.SequenceEqual(a.Shortcut ?? []),
+                    () => Set(new() { Kind = ActionKind.Shortcut, Shortcut = [.. s.Keys] }))),
+                new Separator(),
+                Item("Your own shortcut", own, () => Go(Place.Shortcut))
+            ]),
+            Sub("Key", a?.Kind == ActionKind.Key,
+            [
+                Keys("Alphabet", MacroText.Letters(), 5),
+                Keys("Numbers", MacroText.Numbers(), 5),
+                Sub("Special", a?.Kind == ActionKind.Key && !MacroText.Letters().Concat(MacroText.Numbers()).Contains(a.Key),
+                    MacroText.SpecialKeys().Select(g => Keys(g.Name, g.Keys, g.Keys.Count > 12 ? 4 : 1)))
+            ]),
+            Sub("Mouse click", a?.Kind == ActionKind.Click, Enum.GetValues<MouseButton>().Select(b =>
+                Item(b.ToString(), a?.Kind == ActionKind.Click && (a.Button ?? MouseButton.Left) == b, () => Set(new() { Kind = ActionKind.Click, Button = b }))))
+        ];
+        foreach (var i in items) menu.Items.Add(i);
+        if (_button.Locked) menu.Items.Add(new MenuItem { Header = "Left click can't be changed, so the mouse always works", IsEnabled = false });
+        return menu;
+    }
+
+    /// <summary>Opens the menu at a point of the picture.</summary>
+    public void ShowMenu(Control picture, Point at)
+    {
+        if (IsOpen) return;
+        var menu = BuildMenu();
+        menu.Placement = PlacementMode.AnchorAndGravity;
+        menu.PlacementAnchor = PopupAnchor.TopLeft;
+        menu.PlacementGravity = PopupGravity.BottomRight;
+        (menu.HorizontalOffset, menu.VerticalOffset) = (at.X, at.Y);
+        // One click is enough to go on to another button.
+        menu.OverlayInputPassThroughElement = picture;
+        menu.ShowAt(picture);
     }
 
     public void Load()
     {
         if (Editor != null) return;
         _shortcut = null;
-        var title = new TextBlock { Text = _button.Name, FontSize = 18, FontWeight = FontWeight.SemiBold };
-        var now = Ui.Hint("Now: " + MacroText.Describe(_model.Config, _device, _button.Id, _button.Default));
-        var menu = new StackPanel { Spacing = 4, Width = 190, Children = { title, now } };
-        foreach (var (name, kind) in Menu)
+        Content = _place switch
         {
-            var b = new Button { Content = name, HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = !_button.Locked || kind == ActionKind.Default };
-            if (kind == _page) b.Classes.Add("accent");
-            b.Click += (_, _) => Open(kind);
-            menu.Children.Add(b);
-        }
+            Place.Macros => Page("Macros", MacroPage()),
+            Place.Shortcut => Page("Your own shortcut", ShortcutPage()),
+            _ => null
+        };
+    }
 
-        Control page = _page switch
-        {
-            ActionKind.Default => Ui.Hint(_button.Locked
-                ? $"{_button.Name} always stays as {_button.Default.ToLowerInvariant()}, so that the mouse can always be used."
-                : $"By default, {_button.Name} does this: {_button.Default.ToLowerInvariant()}."),
-            ActionKind.Disabled => Ui.Hint($"{_button.Name} does nothing."),
-            ActionKind.Macro => MacroPage(),
-            ActionKind.Media => MediaPage(),
-            _ => ShortcutPage()
-        };
-        var grid = new Grid
-        {
-            ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14,
-            Children = { Ui.Card(new ScrollViewer { Content = menu }), Ui.Card(page) }
-        };
-        Grid.SetColumn(grid.Children[1], 1);
-        Content = grid;
+    Control Page(string title, Control content)
+    {
+        var top = Ui.Row(Ui.Button("← Back", () => Go(Place.Picture)), Ui.Heading($"{title}: {_button.Name}"));
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 12, Children = { top, content } };
+        Grid.SetRow(content, 1);
+        return Ui.Card(grid);
     }
 
     /// <summary>Which buttons play a macro, over all profiles and devices.</summary>
@@ -221,46 +283,18 @@ public sealed class ActionPanel : UserControl
         {
             closed?.Invoke();
             Editor = null;
-            EditorChanged?.Invoke();
             Reload();
+            OpenChanged?.Invoke();
         };
         Content = Editor;
-        EditorChanged?.Invoke();
-    }
-
-    Control MediaPage()
-    {
-        var now = Action is { Kind: ActionKind.Media } a ? a.Media ?? MediaAction.PlayPause : (MediaAction?)null;
-        return Choices(MacroText.MediaActions.Select(m =>
-            (m.Name, "", m.Value == now, (Action)(() => Set(new() { Kind = ActionKind.Media, Media = m.Value })))));
+        OpenChanged?.Invoke();
     }
 
     Control ShortcutPage()
     {
-        var keys = Action is { Kind: ActionKind.Shortcut } a ? a.Shortcut ?? [] : null;
-        _shortcut = new ShortcutPicker(keys, v =>
-        {
-            Set(v.Count == 0 ? null : new() { Kind = ActionKind.Shortcut, Shortcut = v });
-        });
-        var ready = Choices(MacroText.Shortcuts.Select(s =>
-            (s.Name, MacroText.Keys(s.Keys), keys?.SequenceEqual(s.Keys) == true, (Action)(() => Set(new() { Kind = ActionKind.Shortcut, Shortcut = [.. s.Keys] })))));
-        var grid = new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 12, Children = { ready, Ui.Row(Ui.Hint("Your own"), _shortcut) } };
-        Grid.SetRow(grid.Children[1], 1);
-        return grid;
-    }
-
-    Control Choices(IEnumerable<(string Name, string Detail, bool Chosen, Action Pick)> items)
-    {
-        var wrap = Ui.Wrap();
-        foreach (var (name, detail, chosen, pick) in items)
-        {
-            var text = new StackPanel { Children = { new TextBlock { Text = name } } };
-            if (detail.Length > 0) text.Children.Add(new TextBlock { Text = detail, Foreground = Ui.Muted, FontSize = 12 });
-            var b = Choice(text, chosen, () => { pick(); Load(); });
-            b.Width = 200;
-            wrap.Children.Add(b);
-        }
-        return new ScrollViewer { Content = wrap };
+        _shortcut = new ShortcutPicker(Action is { Kind: ActionKind.Shortcut } a ? a.Shortcut : null,
+            v => Set(v.Count == 0 ? null : new() { Kind = ActionKind.Shortcut, Shortcut = v }));
+        return Ui.Column(Ui.Hint("Press the keys of the shortcut together, or add them one by one."), _shortcut);
     }
 
     public void StopCapture()

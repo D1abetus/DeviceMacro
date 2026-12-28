@@ -92,6 +92,31 @@ public class MouseTests
     }
 
     [Fact]
+    public async Task A_key_or_click_is_down_as_long_as_the_button_even_for_a_quick_tap()
+    {
+        var mouse = new FakeMouse();
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        var c = new Config();
+        var b = c.Current.ButtonsOf(DeviceIds.G502X);
+        b["DpiUp"] = new() { Kind = ActionKind.Key, Key = "AltLeft" };
+        b["Profile"] = new() { Kind = ActionKind.Click, Button = MouseButton.Right };
+        b[G502X.WheelUp] = new() { Kind = ActionKind.Key, Key = "KeyA" };
+        using var s = await Connect(mouse, player, input, c.SetupFor(DeviceIds.G502X));
+        mouse.Hold(7);
+        await Task.Delay(150);
+        Assert.Equal(["+AltLeft"], input.Log);
+        mouse.Hold();
+        await Wait.Until(() => input.Log.Count == 2, "key up");
+        mouse.Hold(8);
+        mouse.Hold();
+        await Wait.Until(() => input.Log.Count == 4, "quick click");
+        mouse.Turn(1);
+        await Wait.Until(() => input.Log.Count == 6, "notch");
+        Assert.Equal(["+AltLeft", "-AltLeft", "+Right", "-Right", "+KeyA", "-KeyA"], input.Log);
+    }
+
+    [Fact]
     public async Task Wheel_comes_to_the_app_only_when_it_is_set()
     {
         var mouse = new FakeMouse();

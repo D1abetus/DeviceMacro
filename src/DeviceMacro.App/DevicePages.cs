@@ -13,20 +13,16 @@ public abstract class DevicePage : UserControl
     /// <summary>The picture on this device's tab.</summary>
     public abstract DeviceIcon Icon { get; }
     public abstract SessionStatus Status { get; }
+    /// <summary>The macro section or another full page is open, and gets the whole window.</summary>
+    public abstract bool IsOpen { get; }
+    public event Action? OpenChanged;
+    protected void RaiseOpenChanged() => OpenChanged?.Invoke();
     public abstract void Reconnect();
     public abstract void Reload();
     /// <summary>Text on keys changed with the keyboard layout.</summary>
     public abstract void Refresh();
     public abstract void OnKey(KeyEventArgs e, bool down);
     public abstract void StopCapture();
-
-    /// <summary>The picture above and the settings below, which get all the room while a macro is edited.</summary>
-    protected static Grid Arrange(Control picture, Control settings)
-    {
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { picture, settings } };
-        Grid.SetRow(settings, 1);
-        return grid;
-    }
 }
 
 public sealed class KeyboardPage : DevicePage
@@ -35,30 +31,33 @@ public sealed class KeyboardPage : DevicePage
 
     readonly AppModel _model;
     readonly LightsPanel _lights;
+    readonly ScrollViewer _overview = new() { FontSize = 14 };
 
     public TabControl Tabs { get; }
     public ActionPanel Buttons { get; }
     public KeyboardView View { get; } = new();
 
     public override string Title => "K95 RGB Platinum";
-    public override DeviceIcon Icon { get; }
+    public override DeviceIcon Icon { get; } = new KeyboardIcon();
     public override SessionStatus Status => _model.Session.Status;
+    public override bool IsOpen => Buttons.IsOpen;
     public override void Reconnect() => _model.Session.Reconnect();
 
     public KeyboardPage(AppModel model)
     {
         _model = model;
-        Icon = new KeyboardIcon(() => _model.Profile.Lighting, () => _model.Config.IsNordic);
-        _model.Changed += Icon.InvalidateVisual;
         View.Lighting = () => _model.Profile.Lighting;
         View.DescribeGKey = i => MacroText.Describe(_model.Config, DeviceIds.K95, $"G{i + 1}", "Nothing set");
         _lights = new LightsPanel(model, View);
         Buttons = new ActionPanel(model, DeviceIds.K95, GKeys);
         Tabs = new TabControl { Padding = new Thickness(0, 10, 0, 0) };
         Tabs.Items.Add(new TabItem { Header = "Lights", FontSize = 18, Content = new ScrollViewer { Content = _lights, FontSize = 14 } });
-        Tabs.Items.Add(new TabItem { Header = "Macro", FontSize = 18, Content = new ContentControl { Content = Buttons, FontSize = 14 } });
+        Tabs.Items.Add(new TabItem { Header = "Macro", FontSize = 18, Content = _overview });
         Tabs.SelectionChanged += (_, e) => { if (e.Source == Tabs) ShowTab(); };
-        Content = Arrange(View, Tabs);
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { View, Tabs } };
+        Grid.SetRow(Tabs, 1);
+        Buttons.IsVisible = false;
+        Content = new Panel { Children = { grid, Buttons } };
 
         View.SelectionChanged += () =>
         {
@@ -66,8 +65,13 @@ public sealed class KeyboardPage : DevicePage
             else if (View.Selected.FirstOrDefault() is { } id) Buttons.Pick(id);
         };
         Buttons.ButtonChanged += Mark;
-        Buttons.EditorChanged += ShowPicture;
-        _model.Changed += View.InvalidateVisual;
+        Buttons.OpenChanged += () =>
+        {
+            (grid.IsVisible, Buttons.IsVisible) = (!IsOpen, IsOpen);
+            RaiseOpenChanged();
+        };
+        View.GKeyClicked += (_, at) => Buttons.ShowMenu(View, at);
+        _model.Changed += () => { View.InvalidateVisual(); ShowOverview(); };
         _model.Session.GKeyPressed += id => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real G-key while setting it up jumps to it.
@@ -75,7 +79,15 @@ public sealed class KeyboardPage : DevicePage
         });
     }
 
-    void ShowPicture() => View.IsVisible = !(View.GKeysOnly && Buttons.Editor != null);
+    /// <summary>What each G-key does, because the keyboard picture has no room for it.</summary>
+    void ShowOverview()
+    {
+        var list = Ui.Column(Ui.Hint("Click a G-key on the keyboard to choose what it does."));
+        foreach (var k in GKeys)
+            list.Children.Add(Ui.Row(new TextBlock { Text = k.Name, Width = 40, FontWeight = Avalonia.Media.FontWeight.SemiBold },
+                new TextBlock { Text = MacroText.Describe(_model.Config, DeviceIds.K95, k.Id, k.Default) }));
+        _overview.Content = Ui.Card(list);
+    }
 
     void ShowTab()
     {
@@ -83,7 +95,6 @@ public sealed class KeyboardPage : DevicePage
         View.GKeysOnly = Tabs.SelectedIndex == 1;
         if (View.GKeysOnly) Mark(Buttons.Button);
         else View.Select([]);
-        ShowPicture();
     }
 
     void Mark(string id)
@@ -95,12 +106,13 @@ public sealed class KeyboardPage : DevicePage
     {
         _lights.Load();
         Buttons.Reload();
+        ShowOverview();
         View.InvalidateVisual();
-        Icon.InvalidateVisual();
     }
 
     public override void Refresh()
     {
+        ShowOverview();
         View.SetLayout(_model.Config.IsNordic);
         Buttons.Refresh();
     }
@@ -129,6 +141,7 @@ public sealed class MousePage : DevicePage
     public override string Title { get; }
     public override DeviceIcon Icon { get; } = new MouseIcon();
     public override SessionStatus Status => _session.Status;
+    public override bool IsOpen => Buttons.IsOpen;
     public override void Reconnect() => _session.Reconnect();
 
     public MousePage(AppModel model, MouseSession session)
@@ -137,10 +150,16 @@ public sealed class MousePage : DevicePage
         Title = "G502 X PLUS";
         View.Describe = id => MacroText.Describe(model.Config, DeviceIds.G502X, id, G502X.Find(id).Default);
         Buttons = new ActionPanel(model, DeviceIds.G502X, [.. G502X.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default, c.Id == G502X.Left))]);
-        Content = Arrange(View, Buttons);
+        Buttons.IsVisible = false;
+        Content = new Panel { Children = { View, Buttons } };
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
-        Buttons.EditorChanged += () => View.IsVisible = Buttons.Editor == null;
+        View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
+        Buttons.OpenChanged += () =>
+        {
+            (View.IsVisible, Buttons.IsVisible) = (!IsOpen, IsOpen);
+            RaiseOpenChanged();
+        };
         model.Changed += View.InvalidateVisual;
         session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
         {

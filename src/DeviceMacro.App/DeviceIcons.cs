@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
@@ -11,41 +10,22 @@ public abstract class DeviceIcon : Control
     protected const double IconHeight = 60;
 }
 
-/// <summary>The keyboard in small, in its own light colors.</summary>
+/// <summary>A plain keyboard: its outline, a few keys and the space bar.</summary>
 public sealed class KeyboardIcon : DeviceIcon
 {
-    static readonly IBrush Case = new SolidColorBrush(Color.Parse("#0E1012")), Cap = new SolidColorBrush(Color.Parse("#2A2E34"));
-    const double Pad = 3, Unit = (IconHeight - 2 * Pad) / KeyMap.Height;
+    static readonly IBrush Shell = new SolidColorBrush(Color.Parse("#2A2E34")), Key = new SolidColorBrush(Color.Parse("#A9B2BD"));
+    static readonly IPen Outline = new Pen(Key, 2);
 
-    readonly Func<Lighting> _lighting;
-    readonly Func<bool> _iso;
-
-    public KeyboardIcon(Func<Lighting> lighting, Func<bool> iso)
-    {
-        (_lighting, _iso) = (lighting, iso);
-        (Width, Height) = (KeyMap.Width * Unit + 2 * Pad, IconHeight);
-    }
+    public KeyboardIcon() => (Width, Height) = (104, IconHeight);
 
     public override void Render(DrawingContext dc)
     {
-        dc.DrawRectangle(Case, null, new Rect(Bounds.Size), 4, 4);
-        var leds = new Rgb[Protocol.LedCount];
-        LightRenderer.Render(_lighting(), 0, leds);
-        foreach (var k in KeyMap.ForLayout(_iso()))
-        {
-            var c = leds[k.Led];
-            var light = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B));
-            var r = new Rect(Pad + k.X * Unit, Pad + k.Y * Unit, k.W * Unit, k.H * Unit);
-            if (k.IsLightBar)
-            {
-                dc.DrawRectangle(light, null, r);
-                continue;
-            }
-            r = r.Deflate(0.5);
-            // The cap first, so that keys still show when the lights are off.
-            dc.DrawRectangle(Cap, null, r, 1, 1);
-            dc.DrawRectangle(null, new Pen(light, 1), r.Deflate(0.5), 1, 1);
-        }
+        dc.DrawRectangle(Shell, Outline, new Rect(2, 6, 100, 48), 7, 7);
+        for (int row = 0; row < 2; row++)
+            for (int i = 0; i < 7; i++) dc.DrawRectangle(Key, null, new Rect(11 + i * 12, 15 + row * 12, 8, 7), 1.5, 1.5);
+        dc.DrawRectangle(Key, null, new Rect(11, 39, 8, 7), 1.5, 1.5);
+        dc.DrawRectangle(Key, null, new Rect(23, 39, 56, 7), 1.5, 1.5);
+        dc.DrawRectangle(Key, null, new Rect(83, 39, 8, 7), 1.5, 1.5);
     }
 }
 

@@ -53,6 +53,11 @@ public sealed class Macro
     /// <summary>Opening a program over and over is never what someone wants.</summary>
     [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url));
 
+    /// <summary>The button stands in for a key or mouse button: down together, up together.</summary>
+    [JsonIgnore] public bool HoldsUntilRelease { get; private init; }
+
+    public static Macro Holding(MacroStep down) => new() { HoldsUntilRelease = true, Repeat = RepeatMode.WhileHeld, Steps = [down] };
+
     public static string NewId() => Guid.NewGuid().ToString("N");
 
     public Macro Copy() => JsonSerializer.Deserialize(JsonSerializer.Serialize(this, ConfigJson.Default.Macro), ConfigJson.Default.Macro)!;
