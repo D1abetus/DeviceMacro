@@ -1,3 +1,4 @@
+using Avalonia.Input.Platform;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -113,6 +114,16 @@ public class UiTests
         Click(w, "Check for updates");
         await Wait.Until(() => !model.UpdateBusy, "check");
         Shot(w, "12-update");
+
+        var notice = w.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text!.StartsWith("Version 9.0.0"));
+        var start = notice.TranslatePoint(new Point(1, notice.Bounds.Height / 2), w)!.Value;
+        var end = notice.TranslatePoint(new Point(notice.Bounds.Width - 1, notice.Bounds.Height / 2), w)!.Value;
+        w.MouseDown(start, Avalonia.Input.MouseButton.Left);
+        w.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        w.MouseUp(end, Avalonia.Input.MouseButton.Left);
+        w.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(notice.Text, await w.Clipboard!.TryGetTextAsync());
         Assert.Equal(0, web.Downloads);
         Click(w, "Update now");
         await Wait.Until(() => restarts == 1, "install");

@@ -28,8 +28,9 @@ public sealed class MainWindow : Window
     readonly ComboBox _profiles = new() { MinWidth = 180 };
     readonly Button _delete;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
-    readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 330, TextTrimming = TextTrimming.CharacterEllipsis };
-    readonly TextBlock _notice = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    // Selectable, so that the text of an error can be copied.
+    readonly SelectableTextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 330, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly SelectableTextBlock _notice = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     readonly Border _noticeBar;
     bool _loading;
 
@@ -204,7 +205,7 @@ public sealed class MainWindow : Window
         catch (Exception e)
         {
             Log.Write($"Device check failed: {e}");
-            list.Children[0] = Ui.Hint($"The devices could not be read: {e.Message}");
+            list.Children[0] = new SelectableTextBlock { Text = $"The devices could not be read: {e.Message}", TextWrapping = TextWrapping.Wrap };
             return;
         }
         list.Children.Clear();

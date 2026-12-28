@@ -111,8 +111,8 @@ public sealed class KeyboardPage : DevicePage
     public override void OnKey(KeyEventArgs e, bool down)
     {
         if (View.GKeysOnly) Buttons.OnKey(e, down);
-        // Ctrl+A selects every light, unless the person is in a text box.
-        else if (down && !e.Handled && e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not TextBox)
+        // Ctrl+A selects every light, unless the person is in a text.
+        else if (down && !e.Handled && e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not (TextBox or SelectableTextBlock))
         {
             View.SelectWhere(_ => true);
             e.Handled = true;
