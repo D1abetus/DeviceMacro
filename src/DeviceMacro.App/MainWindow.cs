@@ -16,6 +16,8 @@ public sealed class MainWindow : Window
     readonly KeyboardPage _keyboard;
     readonly MousePage? _mouse;
     readonly DevicePage[] _pages;
+    static readonly IBrush ChosenTab = new SolidColorBrush(Color.Parse("#3D9BE9"));
+    readonly (DevicePage Page, Button Tab)[] _tabs;
     readonly StackPanel _deviceTabs = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     readonly Control _nothing;
     readonly Border _main = new();
@@ -50,6 +52,7 @@ public sealed class MainWindow : Window
         _keyboard = new KeyboardPage(model);
         _mouse = model.Mouse is { } mouse ? new MousePage(model, mouse) : null;
         _pages = _mouse == null ? [_keyboard] : [_keyboard, _mouse];
+        _tabs = [.. _pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
             Ui.Hint("Connect a Corsair K95 RGB Platinum or a Logitech G502 X, and its tab appears here by itself. The Devices button shows what Windows sees.")));
 
@@ -97,16 +100,18 @@ public sealed class MainWindow : Window
         }
         ShowUpdateState();
         _model.UpdateStateChanged += ShowUpdateState;
-        var about = Ui.Row(checkText, Ui.Hint($"Version {Updater.CurrentVersion}"), check);
-        about.Spacing = 16;
-        DockPanel.SetDock(about, Dock.Right);
         var devices = new Button { Content = "Devices" };
         ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
         devices.Click += (_, _) => ShowDevices(devices);
+        var about = Ui.Row(checkText, Ui.Hint($"Version {Updater.CurrentVersion}"), check, devices);
+        about.Spacing = 16;
+        about.HorizontalAlignment = HorizontalAlignment.Right;
         _reconnect = Ui.Button("Reconnect", () => _page?.Reconnect(), "Sets the device up again");
-        var top = new DockPanel { LastChildFill = false, Children = { about, Ui.Row(_deviceTabs, devices) } };
-        var root = new Grid { RowDefinitions = new("Auto,Auto,Auto,Auto,*"), RowSpacing = 10, Margin = new Thickness(16) };
-        Control[] rows = [top, header, Ui.Row(_dot, _status, _reconnect), _noticeBar, _main];
+        // Two lines fit beside the pictures.
+        var side = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, Children = { about, Ui.Row(_dot, _status, _reconnect) } };
+        var top = new DockPanel { HorizontalSpacing = 16, Children = { _deviceTabs, side } };
+        var root = new Grid { RowDefinitions = new("Auto,Auto,Auto,*"), RowSpacing = 10, Margin = new Thickness(16) };
+        Control[] rows = [top, header, _noticeBar, _main];
         for (int i = 0; i < rows.Length; i++)
         {
             Grid.SetRow(rows[i], i);
@@ -141,18 +146,25 @@ public sealed class MainWindow : Window
         foreach (var p in _pages) p.Refresh();
     }
 
+    Button DeviceTab(DevicePage p)
+    {
+        var tab = new Button { Content = p.Icon, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
+        tab.Click += (_, _) => { Open(p); ShowDeviceTabs(); };
+        ToolTip.SetTip(tab, p.Title);
+        Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
+        return tab;
+    }
+
     /// <summary>One tab for each connected device that is supported. They come and go with the devices.</summary>
     void ShowDeviceTabs()
     {
         var here = _pages.Where(p => p.Status.Present).ToList();
         if (_page == null || !here.Contains(_page)) Open(here.FirstOrDefault());
         _deviceTabs.Children.Clear();
-        foreach (var p in here)
+        foreach (var (p, tab) in _tabs)
         {
-            var tab = Ui.Button(p.Title, () => { Open(p); ShowDeviceTabs(); });
-            tab.FontSize = 16;
-            tab.Padding = new Thickness(18, 8);
-            if (p == _page) tab.Classes.Add("accent");
+            if (!here.Contains(p)) continue;
+            tab.BorderBrush = p == _page ? ChosenTab : Brushes.Transparent;
             _deviceTabs.Children.Add(tab);
         }
         ShowStatus();

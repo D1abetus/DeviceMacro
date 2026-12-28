@@ -40,9 +40,9 @@ public sealed class MouseView : Control
 
     static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color)).ToImmutable();
 
-    static readonly (Geometry Shape, IBrush Fill, IPen? Pen)[] Parts =
+    static readonly (Geometry Shape, IBrush Fill, IPen? Pen)[] FromAbove =
     [
-        // From above: thumb rest, shell, palm, the two main buttons, the middle strip, then the small buttons.
+        // Thumb rest, shell, palm, the two main buttons, the middle strip, then the small buttons.
         (G("M 264,212 C 246,226 240,262 240,292 C 239,312 246,326 268,328 L 300,340 L 290,212 Z"), Grip, Edge),
         (G("M 300,74 C 318,60 350,52 385,50 C 408,52 426,64 436,84 C 450,126 460,176 461,212 C 462,250 468,288 464,330 C 460,362 450,384 438,392 C 430,416 402,428 366,428 C 330,426 312,414 302,392 C 292,360 284,340 274,322 C 268,300 264,240 266,206 C 270,150 280,104 300,74 Z"), Shell, Edge),
         (G("M 284,256 C 330,238 410,230 452,204 C 456,250 456,290 440,330 L 428,346 C 390,352 330,344 300,322 Z"), Cap, null),
@@ -53,8 +53,12 @@ public sealed class MouseView : Control
         (R(359, 194, 19, 24, 8), Cap, Edge),
         (R(359, 220, 19, 25, 8), Cap, Edge),
         (G("M 294,94 C 286,108 280,124 278,140 L 294,142 L 302,96 Z"), Brush("#4A515B"), Groove),
-        (G("M 277,146 C 270,166 266,190 266,206 C 270,216 274,226 280,232 L 292,150 Z"), Brush("#5A626D"), Groove),
-        // From the left side: body with the grip, top shell, wheel, then the three thumb buttons.
+        (G("M 277,146 C 270,166 266,190 266,206 C 270,216 274,226 280,232 L 292,150 Z"), Brush("#5A626D"), Groove)
+    ];
+
+    static readonly (Geometry Shape, IBrush Fill, IPen? Pen)[] FromSide =
+    [
+        // Body with the grip, top shell, wheel, then the three thumb buttons.
         (Ellipse(1055, 118, 13, 24), Brush("#30353C"), Edge),
         (G("M 992,16 C 1010,22 1030,60 1048,100 C 1066,150 1078,200 1076,240 C 1074,270 1070,296 1060,314 C 1052,350 1020,394 980,402 C 958,392 950,352 938,330 C 924,306 922,290 924,262 C 924,200 928,150 938,120 C 950,84 976,48 992,16 Z"), Shell, Edge),
         (G("M 938,134 C 926,170 922,260 924,290 C 930,320 950,340 962,356 C 1000,344 1040,322 1060,312 C 1030,290 1010,230 990,140 Z"), Grip, Edge),
@@ -104,12 +108,20 @@ public sealed class MouseView : Control
         return Point.Distance(near.At, at) < 13 ? near.Id : Spots.FirstOrDefault(s => LabelArea(s).Contains(at))?.Id;
     }
 
+    /// <summary>An outline replaces all fine lines, for a picture so small that they would vanish.</summary>
+    public static void DrawFromAbove(DrawingContext dc, IPen? outline = null)
+    {
+        foreach (var (shape, fill, pen) in FromAbove) dc.DrawGeometry(fill, outline ?? pen, shape);
+        if (outline != null) return;
+        for (double y = 114; y < 182; y += 6) dc.DrawLine(Groove, new(358, y), new(379, y));
+    }
+
     public override void Render(DrawingContext dc)
     {
         dc.DrawRectangle(Back, null, new Rect(Bounds.Size), 10, 10);
         using var _ = dc.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(Shift, 0));
-        foreach (var (shape, fill, pen) in Parts) dc.DrawGeometry(fill, pen, shape);
-        for (double y = 114; y < 182; y += 6) dc.DrawLine(Groove, new(358, y), new(379, y));
+        DrawFromAbove(dc);
+        foreach (var (shape, fill, pen) in FromSide) dc.DrawGeometry(fill, pen, shape);
         // The chosen button last, so that its line is on top.
         foreach (var s in Spots.OrderBy(s => s.Id == Selected)) Draw(dc, s);
     }

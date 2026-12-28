@@ -294,7 +294,7 @@ public class UiTests
         {
             Dispatcher.UIThread.RunJobs();
             string[] names = [w.Keyboard.Title, w.Mouse!.Title];
-            return [.. w.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string).Where(t => names.Contains(t)).Select(t => t!)];
+            return [.. w.GetVisualDescendants().OfType<Button>().Select(b => ToolTip.GetTip(b) as string).Where(t => names.Contains(t)).Select(t => t!)];
         }
         Assert.Empty(Tabs());
         Shot(w, "13-no-device");
