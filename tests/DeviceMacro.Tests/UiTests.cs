@@ -267,6 +267,71 @@ public class UiTests
         }
         Shot(w, "6-macro-tool");
         Click(w, "Close step");
+
+        // Steps are handled with the mouse and the usual keys.
+        Point Row(int i)
+        {
+            Dispatcher.UIThread.RunJobs();
+            var name = $"Delete step {i + 1}";
+            var cross = w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == name && b.IsEffectivelyVisible);
+            return cross.TranslatePoint(new Point(-60, cross.Bounds.Height / 2), w)!.Value;
+        }
+        void ClickAt(Point at)
+        {
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Press(Key key, PhysicalKey physical, RawInputModifiers with = RawInputModifiers.None)
+        {
+            w.KeyPress(key, with, physical, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Drag(int from, Point to, bool drop = true)
+        {
+            var start = Row(from);
+            w.MouseDown(start, Avalonia.Input.MouseButton.Left);
+            w.MouseMove(start + new Point(0, 20 * Math.Sign(to.Y - start.Y)), RawInputModifiers.LeftMouseButton);
+            w.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            Dispatcher.UIThread.RunJobs();
+            if (!drop) return;
+            w.MouseUp(to, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        MacroStep[] before = [.. g3.Steps];
+        int last = before.Length - 1;
+        Drag(last, Row(0) - new Point(0, 15), drop: false);
+        Shot(w, "6-drag");
+        w.MouseUp(Row(0) - new Point(0, 15), Avalonia.Input.MouseButton.Left);
+        Assert.Equal([before[last], .. before[..last]], g3.Steps); // lowest to the top
+        Drag(0, Row(last) + new Point(0, 15));
+        Assert.Equal(before, g3.Steps);
+        Drag(1, Row(0) - new Point(0, 15), drop: false);
+        Press(Key.Escape, PhysicalKey.Escape); // changes nothing
+        w.MouseUp(Row(0), Avalonia.Input.MouseButton.Left);
+        Assert.Equal(before, g3.Steps);
+
+        ClickAt(Row(2)); // "Type text" opens for editing
+        var text = w.GetVisualDescendants().OfType<TextBox>().Single(t => t.Text == "Hello" && t.IsEffectivelyVisible);
+        Shot(w, "6-step-open");
+        Press(Key.C, PhysicalKey.C, RawInputModifiers.Control);
+        ClickAt(Row(0));
+        Press(Key.V, PhysicalKey.V, RawInputModifiers.Control); // lands below the selected step
+        Assert.Equal((before.Length + 1, "Hello", 40), (g3.Steps.Count, g3.Steps[1].Text, g3.Steps[1].Ms));
+        Assert.NotSame(before[2], g3.Steps[1]);
+        Press(Key.Delete, PhysicalKey.Delete);
+        Assert.Equal(before, g3.Steps);
+        ClickAt(Row(2));
+        text = w.GetVisualDescendants().OfType<TextBox>().Single(t => t.Text == "Hello" && t.IsEffectivelyVisible);
+        text.Focus();
+        text.CaretIndex = 0;
+        Press(Key.Delete, PhysicalKey.Delete); // in a text box the key means the letter
+        Assert.Equal((before.Length, "ello"), (g3.Steps.Count, g3.Steps[2].Text));
+        text.Text = "Hello";
+        AddStep(w, "Wait");
+        ClickAt(Row(3) + new Point(60 + 10, 0)); // the cross
+        Assert.Equal(before, g3.Steps);
+
         Click(w, "← Back");
         Shot(w, "7-macro-list");
         Click(w, "← Back");

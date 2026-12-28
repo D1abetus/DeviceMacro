@@ -18,7 +18,8 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
 - **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
 - **Macros:** one list shared by all devices. A macro is a list of steps: keys, mouse clicks and moves, activating a window, opening a file or web address,
-  text at a chosen speed, media buttons, the mouse wheel, sounds, shortcuts and waits. Record keys or add steps, then edit, delete or reorder them.
+  text at a chosen speed, media buttons, the mouse wheel, sounds, shortcuts and waits. Record keys or add steps, then click a step to edit it or drag it to another place.
+  Ctrl+C and Ctrl+V copy a step, also to another macro, and Delete removes it.
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
 - **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
