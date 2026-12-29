@@ -19,11 +19,17 @@ namespace DeviceMacro.Tests;
 
 public static class TestAppBuilder
 {
-    public static AppBuilder BuildAvaloniaApp()
+    /// <summary>Before any test, also those without a window: the folders are read once, and must never be the real ones.</summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void OwnFolders()
     {
         Environment.SetEnvironmentVariable("VOICEMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
         Environment.SetEnvironmentVariable("LAUNCHPADMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
         Environment.SetEnvironmentVariable("DEVICEMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
+    }
+
+    public static AppBuilder BuildAvaloniaApp()
+    {
         return AppBuilder.Configure<DeviceMacro.App.App>().UseSkia().WithInterFont()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
     }
@@ -545,9 +551,12 @@ public partial class UiTests
         await Wait.Until(() => input.Log.Contains("text:hi"), "macro from the mouse");
 
         Click(w, "Devices");
-        await Task.Delay(1500);
+        TextBlock[] Headings() => [.. w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is "Everything Windows sees" or "Supported devices")];
+        // Windows takes its time to list the real devices.
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Headings().Length == 2; }, "the list of devices", 20);
+        w.UpdateLayout();
         Shot(w, "11-devices");
-        var headings = w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is "Everything Windows sees" or "Supported devices").OrderBy(t => t.TranslatePoint(default, w)!.Value.Y);
+        var headings = Headings().OrderBy(t => t.TranslatePoint(default, w)!.Value.Y);
         Assert.Equal(["Everything Windows sees", "Supported devices"], headings.Select(t => t.Text));
         Assert.True(DeviceScan.IsTested(0x0FD9, 0x006C)); // Stream Deck XL
         Assert.False(DeviceScan.IsTested(0x0FD9, 0x0063)); // Mini
@@ -665,6 +674,126 @@ public partial class UiTests
             Shot(w, $"100-many-devices-{width}");
         }
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Device_tabs_can_be_dragged_into_another_order()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            FakeKeyboard keyboard = null!;
+            AppModel New() => new(keyboard = new FakeKeyboard(), new FakeInput(), mouse: new FakeMouse(), launchpad: new FakeLaunchpad(), mx: new FakeMx(), deck: new FakeDeck(), headset: new FakeHeadset(),
+                wheel: new FakeBox(G27.Simple, BoxTests.Describe(BoxTests.Wheel)), sideWinder: new FakeBox(SideWinder.X4, BoxTests.Describe(BoxTests.Keys)));
+            List<Button> Tabs(Window w) => [.. w.GetVisualDescendants().OfType<Button>().Where(b => b is { Height: 80, IsEffectivelyVisible: true })
+                .OrderBy(b => b.Bounds.Y).ThenBy(b => b.Bounds.X)];
+            string Tip(Button b) => (string)ToolTip.GetTip(b)!;
+            string[] Names(Window w) => [.. Tabs(w).Select(Tip)];
+            string Open(Window w) => Tip(Tabs(w).Single(b => b.BorderBrush == Ui.Accent));
+            async Task Count(Window w, int count)
+            {
+                await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w).Count == count; }, $"{count} tabs", 10);
+                w.UpdateLayout();
+            }
+            async Task<MainWindow> Show(AppModel model)
+            {
+                var w = new MainWindow(model) { Width = 1090 };
+                w.Show();
+                model.Start();
+                OpenPart(w, "DeviceMacro");
+                await Count(w, 8);
+                return w;
+            }
+            void Drop(Window w, Point start, Point end, string? shot = null)
+            {
+                w.CaptureRenderedFrame(); // the mouse meets what was drawn last
+                w.MouseDown(start, Avalonia.Input.MouseButton.Left);
+                w.MouseMove(start + (end - start) / 2, RawInputModifiers.LeftMouseButton);
+                w.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                if (shot != null) Shot(w, shot);
+                w.MouseUp(end, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                w.UpdateLayout();
+            }
+            // A spot of a tab: 0 is its left edge and 1 the right one.
+            Point In(Window w, int tab, double x) => Tabs(w)[tab] is var b ? b.TranslatePoint(new(b.Bounds.Width * x, 40), w)!.Value : default;
+            void Drag(Window w, int from, int to, double part, string? shot = null) => Drop(w, In(w, from, 0.5), In(w, to, part), shot);
+
+            List<string> names;
+            using (var model = New())
+            {
+                var w = await Show(model);
+                names = [.. Names(w)];
+                Assert.True(Tabs(w).Select(b => b.Bounds.Y).Distinct().Count() > 1);
+
+                // A click, also with a hand that shakes a little, moves nothing.
+                Drop(w, In(w, 1, 0.5), In(w, 1, 0.5) + new Point(4, 2));
+                Assert.Equal((names[1], 0), (Open(w), model.Config.DeviceOrder.Count));
+                Assert.Equal(names, Names(w));
+
+                // To the right in a row. The open device stays open.
+                void Move(int from, int to) { var n = names[from]; names.RemoveAt(from); names.Insert(to, n); }
+                string open = Open(w);
+                Drag(w, 0, 2, 0.9, "102-drag-device");
+                Move(0, 2);
+                Assert.Equal(names, Names(w));
+                Assert.Equal(open, Open(w));
+
+                // From the last row to the very front, and from the front to the very end.
+                Drag(w, 7, 0, 0.1, "101-drag-device");
+                Move(7, 0);
+                Assert.Equal(names, Names(w));
+                Drag(w, 0, 7, 0.9);
+                Move(0, 7);
+                Assert.Equal(names, Names(w));
+                Assert.All(Tabs(w), t => Assert.True(t.RenderTransform is not Avalonia.Media.TranslateTransform && t.Opacity == 1));
+
+                // Dropped in its own place, or far away.
+                Drag(w, 3, 3, 0.95);
+                Drop(w, In(w, 0, 0.5), new(600, 650));
+                Assert.Equal(names, Names(w));
+                Assert.Equal(open, Open(w));
+
+                // A device that goes away and comes back has its old place.
+                int k95 = names.IndexOf("K95 RGB Platinum");
+                keyboard.Unplug();
+                await Count(w, 7);
+                names.RemoveAt(k95);
+                Assert.Equal(names, Names(w));
+                keyboard.Present = true;
+                await Count(w, 8);
+                names.Insert(k95, "K95 RGB Platinum");
+                Assert.Equal(names, Names(w));
+                w.Close();
+            }
+            // After a new start too.
+            using (var model = New())
+            {
+                var w = await Show(model);
+                Assert.Equal(names, Names(w));
+                w.Close();
+            }
+        }
+        finally { File.Delete(Paths.Config); }
+    }
+
+    [Fact]
+    public void Devices_keep_their_order_while_others_are_away()
+    {
+        var c = Config.Fresh();
+        string[] all = ["a", "b", "c", "d"];
+        IEnumerable<string> Order() => c.InOrder(all, d => d);
+        Assert.Equal(all, Order());
+        // b is away.
+        c.MoveDevice(all, ["a", "c", "d"], "d", "a");
+        Assert.Equal(["d", "a", "b", "c"], Order());
+        c.MoveDevice(all, ["d", "a", "c"], "d", null);
+        Assert.Equal(["a", "b", "c", "d"], Order());
+        // A device that a later version brings.
+        all = ["new", .. all];
+        Assert.Equal(["a", "b", "c", "d", "new"], Order());
+        Assert.Empty(Config.Parse("""{"DeviceOrder":null}""").DeviceOrder);
+        Assert.Equal(["a"], Config.Parse("""{"DeviceOrder":["a",null,"a"]}""").DeviceOrder);
     }
 
     [AvaloniaFact]

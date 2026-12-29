@@ -99,7 +99,7 @@ public class CorsairFinder(string name, params int[] products) : IKeyboardFinder
             foreach (var item in d.GetReportDescriptor().DeviceItems)
                 foreach (uint usage in item.Usages.GetAllValues()) return (int)(usage >> 16);
         }
-        catch (Exception e) { Log.Write($"Skipped {d.DevicePath}: {e.Message}"); }
+        catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
         return 0;
     }
 }
