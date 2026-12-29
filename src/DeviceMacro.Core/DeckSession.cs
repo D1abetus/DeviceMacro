@@ -83,6 +83,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     public SessionStatus Status { get; private set; } = new(false, "Looking for the Stream Deck", false);
     /// <summary>The connected model, or the last one.</summary>
     public DeckModel Model { get; private set; } = DeckModel.Standard;
+    public Func<DateTime> Now { get; init; } = () => DateTime.Now;
     public string Page { get { lock (_lock) return _page; } }
 
     public DeckSession(IDeckFinder finder, IDeckPainter painter, MacroPlayer player, DeckSetup setup)
@@ -144,6 +145,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         lock (_lock) face = _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Faces.GetValueOrDefault(p.Key);
         return face == null ? DeckFace.Empty : face with
         {
+            Text = face.Clock is { } clock ? DeckClock.Text(clock, face.Text, Now()) : face.Text,
             Active = _player.IsRunning(MacroPlayer.Slot(DeviceIds.StreamDeck, p.Id)),
             Frame = face.Image == null ? null : _painter.FrameOf(face.Image, Environment.TickCount64)
         };

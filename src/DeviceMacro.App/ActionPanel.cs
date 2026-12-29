@@ -167,6 +167,9 @@ public sealed class ActionPanel : UserControl
             if (ShowsText(_button.Id)) pages.Add(To("Page indicator", DeckPage.Indicator));
             menu.Items.Insert(3, Sub("Pages", open != null, pages));
         }
+        if (ShowsText(_button.Id))
+            menu.Items.Insert(4, Sub("Clock", a?.Kind == ActionKind.Clock, MacroText.Clocks.Select(c =>
+                Item(c.Name, a?.Kind == ActionKind.Clock && (a.Clock ?? ClockStyle.Time) == c.Value, () => Set(new() { Kind = ActionKind.Clock, Clock = c.Value })))));
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
         return menu;
     }

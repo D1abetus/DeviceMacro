@@ -1,7 +1,23 @@
+using DeviceMacro.Core;
 using System.Diagnostics;
 using Microsoft.Win32;
 
 namespace DeviceMacro.App;
+
+/// <summary>The clock follows the formats chosen in the Windows settings.</summary>
+public static class WindowsClock
+{
+    public static void Use()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Control Panel\International");
+            DeckClock.UseFormats(k?.GetValue("sShortTime") as string, k?.GetValue("sTimeFormat") as string, k?.GetValue("sShortDate") as string);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Log.Write($"Clock format not read: {e.Message}"); }
+    }
+}
 
 public static class Paths
 {

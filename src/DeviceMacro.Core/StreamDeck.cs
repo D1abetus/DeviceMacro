@@ -186,8 +186,9 @@ public sealed class DeckPage
 /// <summary>Everything that is drawn on a key.</summary>
 /// <param name="Text">Each line of it starts a new line on the key.</param>
 /// <param name="Active">Its macro is running.</param>
+/// <param name="Clock">The first line is the time, which is big. The session fills it in.</param>
 /// <param name="Frame">Which image of an animation is shown. Null for a picture that stands still.</param>
-public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false, int? Frame = null)
+public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false, int? Frame = null, ClockStyle? Clock = null)
 {
     public static readonly DeckFace Empty = new("", "#000000");
 }
@@ -224,6 +225,11 @@ public sealed partial class Config
                 {
                     // The number comes first, because the end of a long text may be cut.
                     faces[place.Key] = face with { Text = $"{Current.DeckPages.IndexOf(p) + 1}/{Current.DeckPages.Count}\n{(face.Text.Length > 0 ? face.Text : p.Name)}" };
+                    continue;
+                }
+                if (a.Kind == ActionKind.Clock)
+                {
+                    faces[place.Key] = face with { Clock = a.Clock ?? ClockStyle.Time };
                     continue;
                 }
                 // A picture says enough by itself.

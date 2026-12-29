@@ -21,6 +21,8 @@ public static class MacroText
     /// <summary>The same for the Stream Deck.</summary>
     public static Func<string?, string?> DeckPageName { get; set; } = _ => null;
 
+    public static readonly (string Name, ClockStyle Value)[] Clocks = [("Time", ClockStyle.Time), ("Time with seconds", ClockStyle.Seconds), ("Time and date", ClockStyle.Date)];
+
     /// <summary>A page of the Stream Deck that a step or a button opens.</summary>
     public static string DeckPageText(string? page) => page switch
     {
@@ -229,6 +231,7 @@ public static class MacroText
             ActionKind.Click => Click(a.Button),
             ActionKind.Shortcut => Shortcuts.FirstOrDefault(s => s.Keys.SequenceEqual(a.Shortcut ?? [])).Name ?? Keys(a.Shortcut),
             ActionKind.Page => DeckPageText(a.Page),
+            ActionKind.Clock => $"Clock: {Lower(Clocks.First(c => c.Value == (a.Clock ?? ClockStyle.Time)).Name)}",
             ActionKind.Macro when config.FindMacro(a.MacroId) is { } m => m.Name,
             _ => standard
         };

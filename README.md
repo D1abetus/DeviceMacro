@@ -164,6 +164,7 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
 - **Page indicator**, also in **Pages**, makes the key show the number and name of the open page. Pressing it does nothing.
+- **Clock** in the menu of a key shows the time, the time with seconds, or the time and date, in the format of your Windows settings. A text of your own goes below the time.
 - Drop a picture on a key, or drag a key onto another to swap them. Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work on the chosen key.
 - A key has a white edge while its macro runs, and pressing it again stops the macro.
 - Dials have three places: turning left, pressing and turning right. The touch strip above them works as one key for each dial, and swiping it changes the page.

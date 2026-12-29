@@ -283,6 +283,52 @@ public class StreamDeckTests
         Assert.Equal(count, deck.ImageCount);
     }
 
+    [Fact]
+    public void Clock_follows_the_formats_of_the_computer()
+    {
+        var t = new DateTime(2026, 12, 29, 21, 5, 7);
+        try
+        {
+            DeckClock.UseFormats(null, null, null);
+            Assert.Equal("21:05", DeckClock.Text(ClockStyle.Time, "", t));
+            DeckClock.UseFormats("H.mm", "H.mm.ss", "d.M.yyyy"); // Finland
+            Assert.Equal("21.05\nTue 29.12.", DeckClock.Text(ClockStyle.Date, "", t));
+            Assert.Equal("21.05.07\nKoti", DeckClock.Text(ClockStyle.Seconds, "Koti", t));
+            DeckClock.UseFormats("h:mm tt", "h:mm:ss tt", "M/d/yyyy"); // United States
+            Assert.Equal("9:05\nPM", DeckClock.Text(ClockStyle.Time, "", t));
+            Assert.Equal("9:05 PM\nTue 12/29", DeckClock.Text(ClockStyle.Date, "", t));
+            DeckClock.UseFormats("HH:mm", "HH:mm:ss", "yyyy-MM-dd");
+            Assert.Equal("21:05\nTue 12-29", DeckClock.Text(ClockStyle.Date, "", t));
+            DeckClock.UseFormats("%", "", "yyyy");
+            Assert.Equal("21:05\nTue 29.12.", DeckClock.Text(ClockStyle.Date, "", t));
+        }
+        finally { DeckClock.UseFormats(null, null, null); }
+    }
+
+    [AvaloniaFact]
+    public async Task Clock_moves_on_the_key()
+    {
+        var (c, _) = With(("1/0,0", new() { Kind = ActionKind.Clock, Clock = ClockStyle.Time }));
+        c = Config.Parse(c.ToJson());
+        var time = new DateTime(2026, 12, 29, 21, 5, 58);
+        var deck = new FakeDeck(0x006C);
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id)) { Now = () => time };
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 32, "images");
+        await Task.Delay(200);
+        int count = deck.ImageCount;
+        var before = deck.Images[0];
+        time = time.AddSeconds(1); // the same minute
+        await Task.Delay(200);
+        Assert.Equal(count, deck.ImageCount);
+        time = time.AddSeconds(1);
+        await Wait.Until(() => deck.ImageCount == count + 1, "the next minute");
+        Assert.NotEqual(before, deck.Images[0]);
+        deck.Key(0, true); // only shows
+        deck.Key(0, false);
+    }
+
     [AvaloniaFact]
     public async Task Page_indicator_shows_the_open_page()
     {
@@ -431,6 +477,16 @@ public partial class UiTests
             model.Profile.ButtonsOf(DeviceIds.StreamDeck).Remove($"1/{key}");
             model.Touch();
         }
+        ClickKey("1,0");
+        Choose(page.Buttons, "Clock", "Time and date");
+        ClickKey("2,0");
+        Choose(page.Buttons, "Clock", "Time with seconds");
+        Assert.Equal("Clock: time with seconds", MacroText.Describe(model.Config, DeviceIds.StreamDeck, "1/2,0", ""));
+        Assert.Matches(@"^\d+:\d\d:\d\d$", page.View.FaceOf("2,0").Text);
+        ClickKey("3,0");
+        Choose(page.Buttons, "Clock", "Time");
+        page.Buttons.CloseMenu(); // it covers the key below
+        Shot(w, $"74-streamdeck-{shot}-clock");
         ClickKey("3,1");
         var pages = w.GetVisualDescendants().OfType<MenuItem>().First(i => i.Header as string == "Pages");
         pages.Open();
