@@ -14,6 +14,7 @@ public sealed class AppModel : IDisposable
     public Profile Profile => Config.Current;
     public KeyboardSession Session { get; }
     public MouseSession? Mouse { get; }
+    public MxSession? Mx { get; }
     public LaunchpadSession? Launchpad { get; }
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
@@ -41,7 +42,7 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null)
     {
         Updater = updater;
         _input = input;
@@ -67,7 +68,6 @@ public sealed class AppModel : IDisposable
             Mouse.ProfileButtonPressed += () => Post(NextProfile);
             Mouse.Detail += Log.Write;
             Mouse.StatusChanged += s => Found(DeviceIds.G502X, s);
-            _player.ChangeDpi = Mouse.ChangeDpi;
             bool warned = false;
             Mouse.StatusChanged += s =>
             {
@@ -77,6 +77,21 @@ public sealed class AppModel : IDisposable
                 Post(() => Say("Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray."));
             };
         }
+        if (mx != null)
+        {
+            Mx = new MxSession(mx, _player, input, Config.SetupFor(DeviceIds.MxMaster4));
+            Mx.Detail += Log.Write;
+            Mx.StatusChanged += s => Found(DeviceIds.MxMaster4, s);
+            bool warned = false;
+            Mx.StatusChanged += s =>
+            {
+                Log.Write($"MX Master: {s.Text}");
+                if (!s.Connected || warned || !OtherSoftware.OptionsRunning()) return;
+                warned = true;
+                Post(() => Say("Logi Options+ is running and will fight over the buttons of the MX Master 4. Quit it."));
+            };
+        }
+        if (Mouse != null || Mx != null) _player.ChangeDpi = ChangeDpi;
         if (launchpad != null)
         {
             Launchpad = new LaunchpadSession(launchpad, _player, Config.LaunchpadSetup());
@@ -100,6 +115,16 @@ public sealed class AppModel : IDisposable
         }
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
+    }
+
+    public bool MouseConnected => Mouse?.Status.Connected == true || Mx?.Status.Connected == true;
+
+    /// <summary>For macros: changes the speed of every supported mouse that is connected.</summary>
+    void ChangeDpi(int dpi)
+    {
+        if (!MouseConnected) throw new InvalidOperationException("The mouse is not connected.");
+        if (Mouse?.Status.Connected == true) Mouse.ChangeDpi(dpi);
+        if (Mx?.Status.Connected == true) Mx.ChangeDpi(dpi);
     }
 
     /// <summary>A device that is seen for the first time gets a folder for its macros.</summary>
@@ -168,6 +193,7 @@ public sealed class AppModel : IDisposable
     public static string ButtonName(Profile profile, string device, string button) => device switch
     {
         DeviceIds.G502X => $"mouse {G502X.Find(button).Name}",
+        DeviceIds.MxMaster4 => $"MX Master 4 {MacroText.Lower(MxMaster4.Find(button).Name)}",
         DeviceIds.Launchpad when PadPlace.Parse(button) is { } p =>
             $"Launchpad {(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}",
         DeviceIds.Voice => $"the word \"{profile.Voice.Words.FirstOrDefault(w => w.Id == button)?.Text}\"",
@@ -311,6 +337,7 @@ public sealed class AppModel : IDisposable
     {
         Session.Start();
         Mouse?.Start();
+        Mx?.Start();
         Launchpad?.Start();
         SetSounds();
         LendMacros();
@@ -389,6 +416,7 @@ public sealed class AppModel : IDisposable
         _saveTimer.Start();
         Session.SetUp(Config.SetupFor(DeviceIds.K95));
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
+        Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
         Launchpad?.SetUp(Config.LaunchpadSetup());
         Voice?.SetUp(Config.VoiceSetup());
         Sound?.SetUp(Config.SoundSetup());
@@ -555,6 +583,7 @@ public sealed class AppModel : IDisposable
         _player.Dispose();
         (_watcher as IDisposable)?.Dispose();
         Mouse?.Dispose();
+        Mx?.Dispose();
         Launchpad?.Dispose();
         (_sounds as IDisposable)?.Dispose();
         Session.Dispose();

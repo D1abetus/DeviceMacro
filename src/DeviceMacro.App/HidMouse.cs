@@ -6,7 +6,7 @@ namespace DeviceMacro.App;
 /// <summary>Finds a G502 X on its cable or behind a LIGHTSPEED receiver, with the HID support built into Windows.</summary>
 public sealed class HidMouseFinder : IMouseFinder
 {
-    const int Logitech = 0x046D;
+    internal const int Logitech = 0x046D;
     readonly HashSet<string> _described = [];
 
     static IEnumerable<HidDevice> Devices() => DeviceList.Local.GetHidDevices(Logitech);
@@ -54,6 +54,46 @@ public sealed class HidMouseFinder : IMouseFinder
         string id = parts[2];
         int cut = id.LastIndexOf('&');
         return cut < 0 ? id : id[..cut];
+    }
+}
+
+/// <summary>Finds an MX Master 4 on Bluetooth or behind a Bolt receiver.</summary>
+public sealed class HidMxFinder : IMouseFinder
+{
+    // Over Bluetooth the same messages are on a page of their own, and only the long kind.
+    const int ReceiverPage = 0xFF00, BluetoothPage = 0xFF43;
+    readonly HashSet<string> _described = [];
+
+    /// <summary>Its cable carries no data.</summary>
+    public bool CablePresent => false;
+
+    public IReadOnlyList<IHidppLink> Open(out string problem)
+    {
+        problem = "";
+        var links = new List<IHidppLink>();
+        var groups = DeviceList.Local.GetHidDevices(HidMouseFinder.Logitech).Where(d => MxMaster4.IsBluetooth(d.ProductID) || MxMaster4.IsReceiver(d.ProductID))
+            .GroupBy(d => (d.ProductID, Plug: HidMouseFinder.Plug(d.DevicePath))).OrderBy(g => MxMaster4.IsReceiver(g.Key.ProductID));
+        foreach (var g in groups)
+        {
+            bool receiver = MxMaster4.IsReceiver(g.Key.ProductID), seen = false;
+            HidStream? brief = null, full = null;
+            foreach (var d in g)
+            {
+                int page = HidKeyboardFinder.UsagePage(d), output = d.GetMaxOutputReportLength();
+                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, page {page:X4}, in {d.GetMaxInputReportLength()}, out {output}");
+                if (page is not (ReceiverPage or BluetoothPage)) continue;
+                seen = true;
+                if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
+                else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
+            }
+            if (full != null) links.Add(new HidMouseLink(brief, full, receiver));
+            else
+            {
+                brief?.Dispose();
+                if (!receiver && seen) problem = "The MX Master 4 is there, but its control channel can't be opened. Switch the mouse off and on.";
+            }
+        }
+        return links;
     }
 }
 
@@ -114,7 +154,7 @@ public sealed record ConnectedDevice(string Name, string Code, bool Supported);
 public static class DeviceScan
 {
     public static bool IsSupported(int vendor, int product) =>
-        vendor == Protocol.VendorId && product is Protocol.PlatinumPid or Protocol.PlatinumSePid || vendor == 0x046D && G502X.IsCable(product);
+        vendor == Protocol.VendorId && product is Protocol.PlatinumPid or Protocol.PlatinumSePid || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product));
 
     /// <summary>A receiver is not a device of its own: what matters is the mouse behind it.</summary>
     public static IReadOnlyList<ConnectedDevice> List() =>

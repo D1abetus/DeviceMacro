@@ -120,16 +120,16 @@ public sealed class KeyboardIcon : DeviceIcon
 /// <summary>The mouse in small, seen from above.</summary>
 public sealed class MouseIcon : DeviceIcon
 {
-    static readonly Rect Area = new(234, 45, 236, 388);
     static readonly IPen Outline = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 6);
+    readonly MouseLook _look;
 
-    public MouseIcon() => (Width, Height) = (IconHeight * Area.Width / Area.Height, IconHeight);
+    public MouseIcon(MouseLook look) => (_look, Width, Height) = (look, IconHeight * look.IconArea.Width / look.IconArea.Height, IconHeight);
 
     public override void Render(DrawingContext dc)
     {
-        double scale = Bounds.Height / Area.Height;
-        using var _ = dc.PushTransform(Matrix.CreateTranslation(-Area.X, -Area.Y) * Matrix.CreateScale(scale, scale));
-        MouseView.DrawFromAbove(dc, Outline);
+        double scale = Bounds.Height / _look.IconArea.Height;
+        using var _ = dc.PushTransform(Matrix.CreateTranslation(-_look.IconArea.X, -_look.IconArea.Y) * Matrix.CreateScale(scale, scale));
+        _look.DrawFromAbove(dc, Outline);
     }
 }
 

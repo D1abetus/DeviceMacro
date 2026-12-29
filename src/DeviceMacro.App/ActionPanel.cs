@@ -150,7 +150,7 @@ public sealed class ActionPanel : UserControl
                 Item(b.ToString(), a?.Kind == ActionKind.Click && (a.Button ?? MouseButton.Left) == b, () => Set(new() { Kind = ActionKind.Click, Button = b }))))
         ];
         foreach (var i in items) menu.Items.Add(i);
-        if (_button.Locked) menu.Items.Add(new MenuItem { Header = "Left click can't be changed, so the mouse always works", IsEnabled = false });
+        if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
         return menu;
     }
 

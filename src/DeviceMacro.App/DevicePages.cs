@@ -220,11 +220,11 @@ public sealed class MousePage : DevicePage
 
     public MouseSection Section { get; private set; }
     public ActionPanel Buttons { get; }
-    public MouseView View { get; } = new();
+    public MouseView View { get; } = new(G502XLook.Look);
     public BatteryView Battery { get; } = new();
 
     public override string Title { get; }
-    public override DeviceIcon Icon { get; } = new MouseIcon();
+    public override DeviceIcon Icon { get; } = new MouseIcon(G502XLook.Look);
     public override SessionStatus Status => _session.Status;
     public override void Reconnect() => _session.Reconnect();
 
@@ -233,7 +233,7 @@ public sealed class MousePage : DevicePage
         _session = session;
         Title = "G502 X PLUS";
         View.Describe = id => MacroText.Describe(model.Config, DeviceIds.G502X, id, G502X.Find(id).Default);
-        Buttons = new ActionPanel(model, DeviceIds.G502X, [.. G502X.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default, c.Id == G502X.Left))]);
+        Buttons = new ActionPanel(model, DeviceIds.G502X, G502XLook.Look.Buttons);
         Buttons.IsVisible = false;
         _speed = new MouseSpeedPanel(model, session);
         _lights = new MouseLightsPanel(model, session);

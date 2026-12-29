@@ -1,0 +1,113 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+public enum MxSection { Macro, Sensitivity }
+
+/// <summary>The tab of the MX Master 4.</summary>
+public sealed class MxPage : DevicePage
+{
+    readonly MxSession _session;
+    readonly SectionBar<MxSection> _sections;
+    readonly MxSpeedPanel _speed;
+    readonly Border _place = new();
+
+    public MxSection Section { get; private set; }
+    public ActionPanel Buttons { get; }
+    public MouseView View { get; } = new(MxLook.Look);
+    public BatteryView Battery { get; } = new();
+
+    public override string Title => "MX Master 4";
+    public override DeviceIcon Icon { get; } = new MouseIcon(MxLook.Look);
+    public override SessionStatus Status => _session.Status;
+    public override void Reconnect() => _session.Reconnect();
+
+    public MxPage(AppModel model, MxSession session)
+    {
+        _session = session;
+        View.Describe = id => MacroText.Describe(model.Config, DeviceIds.MxMaster4, id, MxMaster4.Find(id).Default);
+        Buttons = new ActionPanel(model, DeviceIds.MxMaster4, MxLook.Look.Buttons) { IsVisible = false };
+        _speed = new MxSpeedPanel(model, session);
+        _sections = new(Show, ("Macro", MxSection.Macro), ("Sensitivity", MxSection.Sensitivity));
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, Battery, _place } };
+        Grid.SetRow(_place, 1);
+        Content = new Panel { Children = { grid, Buttons } };
+        Battery.Show(session.Battery);
+        session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
+        View.SelectionChanged += () => Buttons.Pick(View.Selected);
+        Buttons.ButtonChanged += View.Select;
+        View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
+        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
+        model.Changed += View.InvalidateVisual;
+        session.StatusChanged += _ => Dispatcher.UIThread.Post(_speed.Load);
+        session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
+        {
+            // Pressing a real button jumps to it.
+            if (Section == MxSection.Macro && IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
+        });
+        Show(MxSection.Macro);
+    }
+
+    public void Show(MxSection section)
+    {
+        Buttons.StopCapture();
+        Section = section;
+        _sections.Mark(section);
+        _place.Child = section == MxSection.Sensitivity ? _speed : View;
+    }
+
+    public override void Reload()
+    {
+        Buttons.Reload();
+        _speed.Load();
+        View.InvalidateVisual();
+    }
+
+    public override void Refresh() => Buttons.Refresh();
+    public override void OnKey(KeyEventArgs e, bool down)
+    {
+        if (Section == MxSection.Macro) Buttons.OnKey(e, down);
+    }
+    public override void StopCapture() => Buttons.StopCapture();
+}
+
+/// <summary>The speed of the MX Master 4. It has one, and no buttons that step through several.</summary>
+public sealed class MxSpeedPanel : UserControl
+{
+    readonly AppModel _model;
+    readonly MxSession _session;
+
+    public MxSpeedPanel(AppModel model, MxSession session)
+    {
+        (_model, _session) = (model, session);
+        Load();
+    }
+
+    public void Load()
+    {
+        int now = _model.Profile.MxDpi ?? _session.OwnDpi ?? MxMaster4.StandardDpi;
+        var reset = Ui.Button("Use the mouse's own speed", () =>
+        {
+            _model.Profile.MxDpi = null;
+            _model.Touch();
+            Load();
+        });
+        reset.IsEnabled = _model.Profile.MxDpi != null;
+        var bar = new Slider { Minimum = MxMaster4.LeastDpi, Maximum = MxMaster4.MostDpi, Value = now, Width = 360, TickFrequency = MxMaster4.DpiStep, IsSnapToTickEnabled = true };
+        var number = Ui.Number(now, MxMaster4.LeastDpi, MxMaster4.MostDpi, MxMaster4.DpiStep, v =>
+        {
+            int dpi = MxMaster4.Speed(v);
+            if (dpi == now) return;
+            _model.Profile.MxDpi = now = dpi;
+            _model.Touch();
+            bar.Value = dpi;
+            reset.IsEnabled = true;
+        });
+        bar.ValueChanged += (_, e) => { if (bar.IsKeyboardFocusWithin || bar.IsPointerOver) number.Value = (int)e.NewValue; };
+        Content = Ui.Card(Ui.Column(Ui.Heading("Speed"), Ui.Hint("How far the pointer goes when you move the mouse. Each profile can have its own."),
+            Ui.Row(number, Ui.Hint("DPI"), bar), Ui.Row(reset)));
+    }
+}
