@@ -22,6 +22,8 @@ public sealed class MacroStep
     /// <summary>How long to wait, or how long to hold a key or button. A hold without a time lasts until it is let go.
     /// For text, the pause after each letter.</summary>
     public int? Ms { get; set; }
+    /// <summary>For waiting: up to this many milliseconds more, by chance.</summary>
+    public int? RandomMs { get; set; }
     /// <summary>Screen position in pixels, for moving the mouse. For the wheel, Y is the number of notches, up being positive.</summary>
     public int? X { get; set; }
     public int? Y { get; set; }
@@ -136,6 +138,7 @@ public sealed partial class Profile
         Lighting.Brightness = Math.Clamp(Lighting.Brightness, 0, 100);
         Lighting.Seconds = Math.Clamp(Lighting.Seconds, 0.5, 30);
         RepairPads();
+        RepairTriggers();
     }
 }
 
@@ -195,6 +198,8 @@ public sealed partial class Config
         }
         foreach (var p in c.Profiles) p.Repair();
         c.SoundOutput ??= "";
+        c.VoiceInput ??= "";
+        c.RecordSeconds = Math.Clamp(c.RecordSeconds, 1, 20);
         converted = c.Profiles.Any(p => p.GKeys != null);
         c.MoveOldMacros();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);

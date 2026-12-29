@@ -1,0 +1,241 @@
+namespace DeviceMacro.Core;
+
+/// <summary>Something heard that can run a macro. What it does is a button of the "voice" or "sound" device in the profile.</summary>
+public abstract class Trigger
+{
+    public string Id { get; set; } = "";
+    public bool Active { get; set; } = true;
+    /// <summary>How well it must match, from 0 to 1.</summary>
+    public double Threshold { get; set; }
+    /// <summary>Seconds before it can run its macro again.</summary>
+    public double Cooldown { get; set; } = 1;
+    public abstract string GetLabel();
+}
+
+public sealed class VoiceWord : Trigger
+{
+    /// <summary>A word or short phrase. Commas separate other accepted forms.</summary>
+    public string Text { get; set; } = "";
+    public VoiceWord() => Threshold = 0.6;
+    public override string GetLabel() => Text;
+}
+
+public sealed class SoundClip : Trigger
+{
+    public string Name { get; set; } = "";
+    /// <summary>File name in the folder of recordings. Copied profiles share the file.</summary>
+    public string File { get; set; } = "";
+    /// <summary>Seconds from the start of the recording that are compared.</summary>
+    public double MatchSeconds { get; set; } = 0.5;
+    public SoundClip() => Threshold = 0.75;
+    public override string GetLabel() => Name;
+}
+
+public sealed class VoiceSettings
+{
+    public VoiceLanguage Language { get; set; }
+    /// <summary>Also react when a word is part of a longer sentence.</summary>
+    public bool Sentences { get; set; } = true;
+    public List<VoiceWord> Words { get; set; } = [];
+}
+
+public sealed class SoundSettings
+{
+    /// <summary>Listen to one program instead of a device.</summary>
+    public bool OneWindow { get; set; }
+    /// <summary>Empty is the output that Windows uses.</summary>
+    public string Device { get; set; } = "";
+    /// <summary>The device is a microphone, not an output.</summary>
+    public bool Microphone { get; set; }
+    public string? Program { get; set; }
+    public string? Title { get; set; }
+    public List<SoundClip> Clips { get; set; } = [];
+
+    public AudioSource ToSource() => OneWindow ? new("", true, Program ?? "", Title) : new(Device, !Microphone);
+}
+
+public sealed partial class Profile
+{
+    public VoiceSettings Voice { get; set; } = new();
+    public SoundSettings Sound { get; set; } = new();
+
+    static List<T> Repair<T>(List<T>? all) where T : Trigger
+    {
+        var good = all?.Where(t => t != null).ToList() ?? [];
+        foreach (var t in good)
+        {
+            if (string.IsNullOrEmpty(t.Id)) t.Id = Macro.NewId();
+            t.Threshold = Math.Clamp(t.Threshold, 0.05, 1);
+            t.Cooldown = Math.Clamp(t.Cooldown, 0, 3600);
+        }
+        return [.. good.DistinctBy(t => t.Id)];
+    }
+
+    void RepairTriggers()
+    {
+        Voice ??= new();
+        Sound ??= new();
+        Voice.Words = Repair(Voice.Words);
+        Sound.Clips = Repair(Sound.Clips);
+        foreach (var w in Voice.Words) w.Text ??= "";
+        Sound.Device ??= "";
+        foreach (var c in Sound.Clips)
+        {
+            c.Name ??= "";
+            // Only ever a name in the folder of recordings, also in a file edited by hand.
+            c.File = Path.GetFileName(c.File ?? "");
+            c.MatchSeconds = Math.Clamp(c.MatchSeconds, 0.1, 3);
+        }
+    }
+}
+
+public sealed partial class Config
+{
+    /// <summary>The microphone for words. Empty is the one Windows uses.</summary>
+    public string VoiceInput { get; set; } = "";
+    /// <summary>In test mode what is heard is only shown.</summary>
+    public bool VoiceTest { get; set; }
+    public bool SoundTest { get; set; }
+    /// <summary>F7 and F8 start and stop listening, also when another program is in front.</summary>
+    public bool VoiceKey { get; set; } = true;
+    public bool SoundKey { get; set; } = true;
+    public int RecordSeconds { get; set; } = 5;
+
+    public VoiceSetup VoiceSetup()
+    {
+        var v = Current.Voice;
+        return new(VoiceInput, v.Language, v.Sentences, VoiceTest, ToTriggers(DeviceIds.Voice, v.Words, w => w.Text));
+    }
+
+    public SoundSetup SoundSetup()
+    {
+        var s = Current.Sound;
+        var clips = ToTriggers(DeviceIds.Sound, s.Clips, c => c.Name);
+        return new(s.ToSource(), SoundTest, [.. s.Clips.Zip(clips, (c, t) => new ClipSetup(t, c.File, c.MatchSeconds))]);
+    }
+
+    List<TriggerSetup> ToTriggers<T>(string device, List<T> from, Func<T, string> name) where T : Trigger
+    {
+        var macros = SetupFor(device).Buttons;
+        return [.. from.Select(t => new TriggerSetup(t.Id, name(t), t.Active, t.Threshold, t.Cooldown, macros.GetValueOrDefault(t.Id)))];
+    }
+}
+
+// Private copies for the listening threads. Nobody changes them afterwards.
+public sealed record TriggerSetup(string Id, string Name, bool Active, double Threshold, double Cooldown, Macro? Macro);
+public sealed record VoiceSetup(string Input, VoiceLanguage Language, bool Sentences, bool Test, IReadOnlyList<TriggerSetup> Words);
+public sealed record ClipSetup(TriggerSetup Trigger, string File, double MatchSeconds);
+public sealed record SoundSetup(AudioSource Source, bool Test, IReadOnlyList<ClipSetup> Clips);
+
+public enum ListenState { Off, Starting, On, Stopping }
+public enum NoteKind { Plain, Quiet, Good, Warning }
+
+/// <summary>Listens on a thread of its own and runs the macros of what it hears, one at a time.</summary>
+public abstract class Listener(MacroPlayer player, string device) : IDisposable
+{
+    readonly Lock _lock = new();
+    CancellationTokenSource? _stop;
+    Thread? _thread;
+    bool _disposed;
+
+    public ListenState State { get; private set; }
+    /// <summary>What is going on while it starts.</summary>
+    public string Detail { get; private set; } = "";
+    /// <summary>The state or its detail changed. Comes from any thread, like the others.</summary>
+    public event Action? StateChanged;
+    /// <summary>A line for the monitor.</summary>
+    public event Action<NoteKind, string>? Noted;
+    /// <summary>Something in the list was heard.</summary>
+    public event Action<string>? Hit;
+
+    protected abstract void Listen(CancellationToken stop);
+
+    protected void Note(NoteKind kind, string text) => Noted?.Invoke(kind, text);
+
+    protected void Show(ListenState state, string detail = "")
+    {
+        lock (_lock)
+        {
+            // Stop was pressed while it was starting.
+            if (State == ListenState.Stopping && state is ListenState.Starting or ListenState.On && _stop is { IsCancellationRequested: true }) return;
+            (State, Detail) = (state, detail);
+        }
+        StateChanged?.Invoke();
+    }
+
+    public void Toggle()
+    {
+        if (State == ListenState.Off) Start();
+        else Stop();
+    }
+
+    public void Start()
+    {
+        lock (_lock)
+        {
+            if (_disposed || State != ListenState.Off) return;
+            var stop = _stop = new();
+            State = ListenState.Starting;
+            Detail = "";
+            _thread = new Thread(() => Run(stop)) { IsBackground = true, Name = $"Listening for {device}" };
+            _thread.Start();
+        }
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>Also stops the macro that is running and lets go of its keys.</summary>
+    public void Stop()
+    {
+        lock (_lock)
+        {
+            if (State is ListenState.Off or ListenState.Stopping) return;
+            State = ListenState.Stopping;
+            _stop!.Cancel();
+        }
+        StateChanged?.Invoke();
+        Task.Run(() => player.StopAll(device));
+    }
+
+    void Run(CancellationTokenSource stop)
+    {
+        try { Listen(stop.Token); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception e) { Note(NoteKind.Warning, e.Message); }
+        // Without listening nothing could stop a repeating macro by voice or sound.
+        player.StopAll(device);
+        Show(ListenState.Off);
+        Note(NoteKind.Quiet, "Listening stopped");
+    }
+
+    /// <summary>Runs the macro, unless something speaks against it, and says what happened.</summary>
+    protected (NoteKind Kind, string Text) React(TriggerSetup t, bool test)
+    {
+        Hit?.Invoke(t.Id);
+        if (test) return (NoteKind.Good, "test mode, macro not run");
+        if (t.Macro is not { } m || m.Steps.Count == 0 && !m.HoldsUntilRelease) return (NoteKind.Warning, "no macro is set");
+        string slot = MacroPlayer.Slot(device, t.Id);
+        if (player.IsRunning(slot) && m.Repeat == RepeatMode.Toggle)
+        {
+            player.Press(slot, m);
+            return (NoteKind.Good, "macro stopped");
+        }
+        if (player.AnyRunning(device)) return (NoteKind.Warning, "skipped, another macro is still running");
+        // Nothing is held here, so a macro for holding plays once.
+        if (!m.HoldsUntilRelease && m.Repeat is RepeatMode.Hold or RepeatMode.WhileHeld)
+        {
+            m = m.Copy();
+            m.Repeat = RepeatMode.Once;
+        }
+        player.Press(slot, m);
+        if (m.HoldsUntilRelease) player.Release(slot);
+        return (NoteKind.Good, "macro run");
+    }
+
+    public virtual void Dispose()
+    {
+        lock (_lock) _disposed = true;
+        Stop();
+        _thread?.Join(3000);
+        GC.SuppressFinalize(this);
+    }
+}

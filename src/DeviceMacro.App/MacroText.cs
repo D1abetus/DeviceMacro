@@ -68,7 +68,7 @@ public static class MacroText
         StepKind.KeyUp => $"Let {KeyLabels.InMacro(s.Key)} up",
         StepKind.Shortcut => $"Shortcut {Keys(s.Shortcut)}",
         StepKind.Text => $"Type \"{(s.Text ?? "").ReplaceLineEndings(" ")}\"" + (s.Ms > 0 ? $", {s.Ms} ms per letter" : ""),
-        StepKind.Wait => $"Wait {s.Ms ?? 0} ms",
+        StepKind.Wait => $"Wait {s.Ms ?? 0} ms" + (s.RandomMs > 0 ? $" and up to {s.RandomMs} ms more" : ""),
         StepKind.Click => $"Click the {Name(s.Button)} mouse button",
         StepKind.MouseDown => s.Ms > 0 ? $"Hold the {Name(s.Button)} mouse button for {s.Ms} ms" : $"Press the {Name(s.Button)} mouse button down",
         StepKind.MouseUp => $"Let the {Name(s.Button)} mouse button up",

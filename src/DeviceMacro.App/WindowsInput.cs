@@ -32,6 +32,26 @@ public sealed unsafe partial class WindowsInput : IInputSender
     [LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
     private static partial uint MapVirtualKey(uint code, uint type);
 
+    static readonly Dictionary<int, string> KeyCodes = new()
+    {
+        [0x08] = "Backspace", [0x09] = "Tab", [0x0D] = "Enter", [0x10] = "ShiftLeft", [0x11] = "ControlLeft", [0x12] = "AltLeft", [0x13] = "Pause", [0x14] = "CapsLock",
+        [0x1B] = "Escape", [0x20] = "Space", [0x21] = "PageUp", [0x22] = "PageDown", [0x23] = "End", [0x24] = "Home", [0x25] = "ArrowLeft", [0x26] = "ArrowUp",
+        [0x27] = "ArrowRight", [0x28] = "ArrowDown", [0x2C] = "PrintScreen", [0x2D] = "Insert", [0x2E] = "Delete", [0x5B] = "MetaLeft", [0x5C] = "MetaRight", [0x5D] = "ContextMenu",
+        [0x6A] = "NumPadMultiply", [0x6B] = "NumPadAdd", [0x6D] = "NumPadSubtract", [0x6E] = "NumPadDecimal", [0x6F] = "NumPadDivide", [0x90] = "NumLock", [0x91] = "ScrollLock"
+    };
+
+    /// <summary>The key with this Windows key code. Signs are where the person's own keyboard language has them.</summary>
+    public static string? KeyByCode(int code)
+    {
+        if (KeyCodes.TryGetValue(code, out var id)) return id;
+        if (code is >= 'A' and <= 'Z') return $"Key{(char)code}";
+        if (code is >= '0' and <= '9') return $"Digit{(char)code}";
+        if (code is >= 0x60 and <= 0x69) return $"NumPad{code - 0x60}";
+        if (code is >= 0x70 and <= 0x87) return $"F{code - 0x6F}";
+        if (!OperatingSystem.IsWindows() || MapVirtualKey((uint)code, 0) is not (> 0 and var scan)) return null;
+        return InputKeys.All.FirstOrDefault(k => !k.Extended && k.Scan == scan)?.Id;
+    }
+
     static void Send(params Input[] inputs)
     {
         fixed (Input* p = inputs)

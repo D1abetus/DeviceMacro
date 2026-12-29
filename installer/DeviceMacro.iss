@@ -45,6 +45,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
 Source: "..\publish\DeviceMacro.exe"; DestDir: "{app}"; Flags: replacesameversion
+Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"
 
 [Icons]
 Name: "{autoprograms}\DeviceMacro"; Filename: "{app}\DeviceMacro.exe"
@@ -57,6 +58,9 @@ Filename: "{app}\DeviceMacro.exe"; Description: "{cm:LaunchProgram,DeviceMacro}"
 ; Left by the program's own updates.
 Type: files; Name: "{app}\DeviceMacro.exe.old"
 Type: files; Name: "{app}\DeviceMacro.exe.new"
+; The speech model, which the program downloads again when it is needed.
+Type: filesandordirs; Name: "{localappdata}\DeviceMacro\model"
+Type: dirifempty; Name: "{localappdata}\DeviceMacro"
 
 [Code]
 const

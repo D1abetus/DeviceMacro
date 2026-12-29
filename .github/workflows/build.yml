@@ -21,7 +21,15 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test tests/DeviceMacro.Tests
-      - run: dotnet publish src/DeviceMacro.App -c Release -r win-x64 -o publish
+      - name: Publish
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $vc = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\vcruntime140_1.dll" | Sort-Object { $_.VersionInfo.FileVersionRaw } | Select-Object -Last 1
+          if (-not $vc) { throw 'The Visual C++ runtime was not found' }
+          Write-Host "Visual C++ runtime $($vc.VersionInfo.FileVersion) from $($vc.DirectoryName)"
+          dotnet publish src/DeviceMacro.App -c Release -r win-x64 -o publish "-p:VcRuntime=$($vc.DirectoryName)"
+          exit $LASTEXITCODE
       - name: Start the finished program
         shell: pwsh
         run: ./tools/smoke-test.ps1 -Exe publish/DeviceMacro.exe

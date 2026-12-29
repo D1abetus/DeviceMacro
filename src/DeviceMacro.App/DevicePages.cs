@@ -6,19 +6,24 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
+/// <summary>What fills the window below the profile row.</summary>
+public abstract class Page : UserControl
+{
+    public abstract void Reload();
+    /// <summary>Text on keys changed with the keyboard layout.</summary>
+    public abstract void Refresh();
+    public abstract void OnKey(KeyEventArgs e, bool down);
+    public abstract void StopCapture();
+}
+
 /// <summary>Everything the window shows for one device, under its tab.</summary>
-public abstract class DevicePage : UserControl
+public abstract class DevicePage : Page
 {
     public abstract string Title { get; }
     /// <summary>The picture on this device's tab.</summary>
     public abstract DeviceIcon Icon { get; }
     public abstract SessionStatus Status { get; }
     public abstract void Reconnect();
-    public abstract void Reload();
-    /// <summary>Text on keys changed with the keyboard layout.</summary>
-    public abstract void Refresh();
-    public abstract void OnKey(KeyEventArgs e, bool down);
-    public abstract void StopCapture();
 }
 
 public sealed class KeyboardPage : DevicePage

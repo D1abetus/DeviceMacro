@@ -12,6 +12,14 @@ public static class Paths
     /// <summary>Where the separate Launchpad Macro app keeps its pads. Only read, never changed.</summary>
     public static readonly string OldLaunchpad = Environment.GetEnvironmentVariable("LAUNCHPADMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaunchpadMacro");
+    /// <summary>Where the separate VoiceMacro app keeps its words and its speech model. Only read, never changed.</summary>
+    public static readonly string OldVoice = Path.Combine(Environment.GetEnvironmentVariable("VOICEMACRO_HOME")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoiceMacro"), "settings.json");
+    static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    public static readonly string OldSpeechModel = Path.Combine(Local, "VoiceMacro", "model");
+    /// <summary>650 MB, so not in the folder that Windows may copy between computers. The uninstaller removes it.</summary>
+    public static readonly string SpeechModel = Path.Combine(Local, "DeviceMacro", "model");
+    public static readonly string Recordings = Path.Combine(Folder, "sounds");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
 }
 

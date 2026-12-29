@@ -68,12 +68,16 @@ public sealed class ActionPanel : UserControl
     public void Reload()
     {
         if (Editor != null) return;
+        // It may have a new name.
+        _button = _find(_button.Id);
         _macro = _model.Config.FindMacro(Action?.MacroId);
         Load();
     }
 
     void Set(ButtonAction? action)
     {
+        // The word or sound was deleted, or the open profile has none.
+        if (_button.Id.Length == 0) return;
         if (action == null) Actions.Remove(_button.Id);
         else Actions[_button.Id] = action;
         _model.Touch();
@@ -291,6 +295,13 @@ public sealed class ActionPanel : UserControl
             if (_model.Profile == profile) Set(before);
             else _model.Touch();
         });
+    }
+
+    /// <summary>Opens the macro of the chosen button, or a new one.</summary>
+    public void EditMacro()
+    {
+        if (_model.Config.FindMacro(Action is { Kind: ActionKind.Macro } a ? a.MacroId : null) is { } m) Edit(m);
+        else Create();
     }
 
     void Edit(Macro m, Action? closed = null)
