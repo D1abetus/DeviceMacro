@@ -80,20 +80,47 @@ public sealed class HomePage : Page
         TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 18, Content = new ScrollViewer { Content = body, FontSize = 14 } };
         var back = Ui.Row(Ui.Button("← Back", () => (_front.IsVisible, _settings.IsVisible) = (true, false)), Ui.Heading("Settings"));
         var tabs = new TabControl { Padding = new Thickness(0, 12, 0, 0), Items = { Tab("Sounds", _sounds) } };
-        var shortcuts = Ui.Column(Ui.Heading("Start and stop listening"));
+        var shortcuts = Ui.Column();
+        if (_model.Voice != null || _model.Sound != null) shortcuts.Children.Add(Ui.Heading("Start and stop listening"));
         if (_model.Voice != null) shortcuts.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
         if (_model.Sound != null) shortcuts.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
-        if (shortcuts.Children.Count > 1)
-        {
-            var card = Ui.Card(shortcuts);
-            (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
-            tabs.Items.Add(Tab("Shortcuts", card));
-        }
+        shortcuts.Children.Add(Ui.Heading("Macro Recorder"));
+        foreach (var use in new[] { HotKeys.Use.Record, HotKeys.Use.Play, HotKeys.Use.StopAll }) shortcuts.Children.Add(Ui.Field(ShortcutRow.NameOf(use), new ShortcutRow(_model, use)));
+        var card = Ui.Card(shortcuts);
+        (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
+        tabs.Items.Add(Tab("Shortcuts", card));
         tabs.Items.Add(Tab("Connections", new ConnectionPanel(_model)));
         tabs.Items.Add(Tab("Battery", new BatterySettings(_model)));
         tabs.Items.Add(Tab("Backup", BackupCards()));
+        if (_model.Startup is { } startup) tabs.Items.Add(Tab("Windows", StartupCard(startup)));
         DockPanel.SetDock(back, Dock.Top);
         return new DockPanel { Children = { back, tabs } };
+    }
+
+    Control StartupCard(IStartup startup)
+    {
+        var open = new CheckBox { Content = "Open DeviceMacro when Windows starts" };
+        void Show()
+        {
+            try { open.IsChecked = startup.On; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Log.Write($"Startup entry not read: {e.Message}"); }
+        }
+        open.IsCheckedChanged += (_, _) =>
+        {
+            bool on = open.IsChecked == true;
+            try { if (on != startup.On) startup.Set(on); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                _model.Say($"Windows did not let this be changed: {e.Message}");
+                Avalonia.Threading.Dispatcher.UIThread.Post(Show);
+            }
+        };
+        // It can be changed in the Task Manager too.
+        open.AttachedToVisualTree += (_, _) => Show();
+        Show();
+        var card = Ui.Card(Ui.Column(Ui.Heading("Start with Windows"), open, Ui.Hint("Its window opens after you sign in to Windows, and your macros and lights are in use right away.")));
+        (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
+        return card;
     }
 
     Control BackupCards()

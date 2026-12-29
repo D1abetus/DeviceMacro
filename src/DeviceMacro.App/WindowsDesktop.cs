@@ -103,6 +103,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Windows.Place(program, title, x, y, width, height);
     public void CloseWindow(string program, string title) => Windows.Close(program, title);
 
+    public bool LeaveFront() => Windows.LeaveFront();
     public bool IsRunning(string program)
     {
         string name = Path.GetFileName(program.Trim().Trim('"').Replace('\\', '/'));

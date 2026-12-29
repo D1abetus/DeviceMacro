@@ -32,6 +32,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         public readonly CancellationTokenSource LetGo = new();
         public bool Pad, HoldsKeys;
         public required RepeatMode Mode;
+        public required string Macro;
         public PlayOptions? Options;
         public Task Task = Task.CompletedTask;
     }
@@ -56,6 +57,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     /// <summary>Raised when a macro fails, for example because a program was not found.</summary>
     public event Action<string, string>? Failed;
+    /// <summary>A macro has started, under this name.</summary>
+    public event Action<string>? Started;
     /// <summary>A macro has ended, for whatever reason.</summary>
     public event Action<string>? Ended;
 
@@ -76,10 +79,11 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             }
             if (macro.Steps.Count == 0) return;
             // Holding plays the steps only once, so opening a program is fine there.
-            var run = new Run { Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
+            var run = new Run { Macro = macro.Id, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
             _runs[slot] = run;
             run.Task = Task.Run(() => Play(slot, macro, run));
         }
+        Started?.Invoke(slot);
     }
 
     public void Release(string slot)
@@ -98,6 +102,18 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public bool IsRunning(string slot)
     {
         lock (_lock) return _runs.TryGetValue(slot, out var run) && !run.Task.IsCompleted;
+    }
+
+    /// <summary>True while the macro runs, whatever started it.</summary>
+    public bool IsMacroRunning(string id)
+    {
+        lock (_lock) return _runs.Values.Any(r => r.Macro == id && !r.Task.IsCompleted);
+    }
+
+    /// <summary>Stops the macro, whatever started it, and does not wait for it.</summary>
+    public void StopMacro(string id)
+    {
+        lock (_lock) foreach (var r in _runs.Values) if (r.Macro == id) r.Stop.Cancel();
     }
 
     /// <summary>True while a macro started from the device is running.</summary>

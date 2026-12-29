@@ -26,10 +26,19 @@ $out.Write([Text.Encoding]::ASCII.GetBytes('data')); $out.Write([int]$tone.Lengt
 $out.Close()
 $other = Join-Path $folder 'tone.wave'
 Copy-Item $wav $other
+# The speech library must write no statistics for Microsoft. Windows records here everything that it writes.
+$trace = Join-Path $folder 'statistics.etl'
+logman start DeviceMacroStatistics -p '{3a26b1ff-7484-7484-7484-15261f42614d}' 0xffffffffffffffff 0xff -o $trace -ets | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'The recording of statistics did not start' }
 foreach ($sound in $wav, $other) {
     $check = Start-Process $app -ArgumentList '--check', "`"$sound`"" -PassThru -Wait
     if ($check.ExitCode -ne 0) { throw "MIDI or sound check failed for ${sound}: $(Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw -ErrorAction Ignore)" }
 }
+logman stop DeviceMacroStatistics -ets | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'The recording of statistics did not stop' }
+$written = @(Get-WinEvent -Path $trace -Oldest -ErrorAction Ignore | Where-Object { $_.ProviderId -eq '3a26b1ff-7484-7484-7484-15261f42614d' })
+Write-Host "Statistics written by the speech library: $($written.Count)"
+if ($written.Count -gt 0) { throw "The speech library wrote statistics: $($written | Select-Object -First 5 | ForEach-Object { $_.ToXml() })" }
 $checked = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
 if ($checked -notmatch 'samples 48000') { throw 'The sound was not read in full' }
 if ($checked -notmatch 'speech library works') { throw 'The speech library was not tried' }

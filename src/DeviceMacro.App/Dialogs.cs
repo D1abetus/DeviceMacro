@@ -220,28 +220,26 @@ public sealed class RecorderSettingsWindow : Dialog
     Control Shortcuts()
     {
         var problem = Ui.Hint("");
-        Control Picker(string label, List<string> now, Action<List<string>> set)
+        Control Picker(HotKeys.Use use)
         {
+            var now = ShortcutRow.Keys(_model.Config, use);
             var p = new ShortcutPicker(now, keys =>
             {
                 problem.Text = ListenShortcut.Problem(_model.Config, keys, now);
-                Change(() => set(now = keys));
+                now = keys;
+                string more = "";
+                Change(() => more = ShortcutRow.Set(_model.Config, use, keys));
+                if (more == "") return;
+                (_keyboard.IsChecked, _mouse.IsChecked) = (false, false);
+                _note.Text = more;
             });
             _pickers.Add(p);
-            return Ui.Field(label, p);
+            return Ui.Field(ShortcutRow.NameOf(use), p);
         }
         return Ui.Column(
-            Picker("Record, and stop recording", S.RecordKeys, k => S.RecordKeys = k),
-            Picker("Play, and stop playing", S.PlayKeys, k =>
-            {
-                S.PlayKeys = k;
-                if (!S.BlockKeyboard && !S.BlockMouse) return;
-                // The new one has not been tested.
-                S.BlockKeyboard = S.BlockMouse = false;
-                (_keyboard.IsChecked, _mouse.IsChecked) = (false, false);
-                _note.Text = "Blocking was turned off, because the shortcut changed.";
-            }),
-            Picker("Stop all macros", S.StopAllKeys, k => S.StopAllKeys = k),
+            Picker(HotKeys.Use.Record),
+            Picker(HotKeys.Use.Play),
+            Picker(HotKeys.Use.StopAll),
             problem,
             Ui.Hint("Record and Play work while a macro is open here, also inside another program. Stop all macros works always. The other program does not get the key then."));
     }

@@ -45,6 +45,8 @@ public sealed class AppModel : IDisposable
     readonly IInputSender _input;
     IDisposable? _ripple;
     public IDesktop? Desktop { get; }
+    /// <summary>Null where the app cannot open with Windows.</summary>
+    public IStartup? Startup { get; set; } = OperatingSystem.IsWindows() && Environment.ProcessPath is { } program ? new WindowsStartup(program) : null;
     public Recorder Recorder { get; }
     readonly ISoundPlayer? _sounds;
     public Updater? Updater { get; }
@@ -574,7 +576,7 @@ public sealed class AppModel : IDisposable
         Headset?.Start();
         SetSounds();
         LendMacros();
-        OldStartup.Remove();
+        (Startup as WindowsStartup)?.Repair();
         WatchPrograms();
         if (Notice == null && !Session.Off && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);

@@ -382,6 +382,8 @@ public partial class UiTests
         Assert.Empty(Directory.GetFiles(Paths.Recordings));
         Dispatcher.UIThread.RunJobs();
 
+        var startup = new FakeStartup();
+        model.Startup = startup;
         // The home page has the sound settings of every part, and the parts show what is chosen there.
         Part("Home");
         Click(w, "Settings");
@@ -404,10 +406,25 @@ public partial class UiTests
         Assert.True(Shows("Choose an open window"));
         Shot(w, "37-sound-settings-window");
         var tabs = w.GetVisualDescendants().OfType<TabControl>().Single(c => c.Items.OfType<TabItem>().Any(i => i.Header as string == "Sounds"));
-        Assert.Equal(["Sounds", "Shortcuts", "Connections", "Battery", "Backup"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
+        Assert.Equal(["Sounds", "Shortcuts", "Connections", "Battery", "Backup", "Windows"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
         tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(2, w.GetVisualDescendants().OfType<ListenShortcut>().Count());
+        tabs.SelectedIndex = 5;
+        Dispatcher.UIThread.RunJobs();
+        var open = w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Open DeviceMacro when Windows starts");
+        Assert.False(open.IsChecked);
+        open.IsChecked = true;
+        Assert.True(startup.On);
+        Shot(w, "39-windows");
+        open.IsChecked = false;
+        Assert.False(startup.On);
+        startup.Refuses = true;
+        open.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(open.IsChecked);
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
         // A change elsewhere leaves the same tab open.
         model.SoundsChosen(null);
         Assert.Equal(1, tabs.SelectedIndex);
@@ -429,9 +446,41 @@ public partial class UiTests
         picker.Close();
         Assert.False(model.Recorder.Aside);
         Assert.Equal(["F6"], Config.Parse(model.Config.ToJson()).VoiceKeys);
-        foreach (var window in new Window[] { w, voiceWindow })
-            Assert.Contains(window.GetVisualDescendants().OfType<CheckBox>(), c => c.Content as string == "F6 starts and stops");
+        Assert.Contains(w.GetVisualDescendants().OfType<CheckBox>(), c => c.Content as string == "F6 starts and stops");
+        // The part's own page has only the button. A key that is chosen comes into use.
+        Assert.DoesNotContain(voiceWindow.GetVisualDescendants().OfType<CheckBox>(), c => c.Content is string t && t.EndsWith("starts and stops"));
+        model.Config.VoiceKey = false;
+        Click(voiceWindow, "Shortcut");
+        var own = voiceWindow.OwnedWindows.OfType<ListenShortcutWindow>().Single();
+        Assert.False(model.Config.VoiceKey);
+        Click(own, "Set by pressing keys");
+        own.KeyPressQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
+        own.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(model.Config.VoiceKey);
+        own.Close();
+        // The Macro Recorder's shortcuts are there too, and the same key in two places is told on both.
+        bool Clash(string with) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == $"This shortcut is already used for: {with}." && t.IsEffectivelyVisible);
+        Assert.Equal(3, w.GetVisualDescendants().OfType<ShortcutRow>().Count());
+        Assert.False(Clash("VoiceMacro"));
+        model.Config.Recorder.BlockKeyboard = true;
+        Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Change the shortcut: Play, and stop playing"));
+        var play = w.OwnedWindows.OfType<ShortcutWindow>().Single();
+        Click(play, "Set by pressing keys");
+        play.KeyPressQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
+        play.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
+        play.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["F6"], model.Config.Recorder.PlayKeys);
+        Assert.False(model.Config.Recorder.BlockKeyboard); // the new key has not been tested
+        Assert.True(Clash("VoiceMacro") && Clash("Play in the Macro Recorder"));
         Shot(w, "39-shortcuts-home");
+        model.Config.VoiceKey = false;
+        model.Touch();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(Clash("VoiceMacro") || Clash("Play in the Macro Recorder"));
+        model.Config.VoiceKey = true;
+        model.Touch();
         Shot(voiceWindow, "39-shortcuts-voice");
         voiceWindow.Close();
         Click(w, "← Back");

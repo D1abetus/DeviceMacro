@@ -102,6 +102,12 @@ sealed class FakeDesktop : IDesktop
     public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
     public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Done.Add($"place {program} {x},{y} {width}x{height}");
     public void CloseWindow(string program, string title) => Done.Add("close " + program);
+    public bool Leaves = true;
+    public bool LeaveFront()
+    {
+        lock (Done) Done.Add("leave front");
+        return Leaves;
+    }
     public bool IsRunning(string program) => Running.Contains(program);
     public void Recycle(string path) => Done.Add("recycle " + path);
     public string ClipboardText() => Clipboard;
@@ -137,4 +143,15 @@ sealed class FakeWatcher : IInputWatcher
     public bool Key(string key, bool down, long time = 0) => Send(new(SeenKind.Key, key, default, down, 0, 0, 0, false, false, false, time));
     public bool Button(DeviceMacro.Core.MouseButton b, bool down, int x, int y, long time = 0) => Send(new(SeenKind.Button, null, b, down, x, y, 0, false, false, false, time));
     public bool Move(int x, int y, long time = 0) => Send(new(SeenKind.Move, null, default, false, x, y, 0, false, false, false, time));
+}
+
+sealed class FakeStartup : DeviceMacro.App.IStartup
+{
+    public bool On { get; private set; }
+    public bool Refuses;
+    public void Set(bool on)
+    {
+        if (Refuses) throw new UnauthorizedAccessException("no");
+        On = on;
+    }
 }

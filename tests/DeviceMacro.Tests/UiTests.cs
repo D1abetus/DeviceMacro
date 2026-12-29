@@ -80,6 +80,9 @@ public partial class UiTests
         return w.Keyboard.IsEffectivelyVisible && w.Keyboard.View.Bounds.Width > 0;
     }
 
+    /// <summary>A device's tab comes a moment after the device connects, when the window hears of it.</summary>
+    static bool Tabs(Window w, params string[] names) => names.All(n => w.GetVisualDescendants().OfType<Button>().Any(b => ToolTip.GetTip(b) as string == n && b.IsEffectivelyVisible));
+
     static T? Asked<T>(Window w) where T : Window => w.OwnedWindows.OfType<T>().SingleOrDefault();
 
     static void OpenPart(MainWindow w, string name)
@@ -603,7 +606,7 @@ public partial class UiTests
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.LogiKeys!.Status.Connected && model.Marathon!.Status.Connected && model.Powerplay!.HasLight == true; }, "devices");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w, "G915", "M705", "Powerplay") && model.LogiKeys!.Status.Connected && model.Marathon!.Status.Connected && model.Powerplay!.HasLight == true; }, "devices");
         void Tab(string name)
         {
             Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == name && b.IsEffectivelyVisible));
@@ -629,6 +632,37 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task Many_devices_go_on_to_new_rows_and_hide_nothing()
+    {
+        File.Delete(Paths.Config);
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), mouse: new FakeMouse(), launchpad: new FakeLaunchpad(), mx: new FakeMx(), deck: new FakeDeck(), headset: new FakeHeadset(),
+            wheel: new FakeBox(G27.Simple, BoxTests.Describe(BoxTests.Wheel)), sideWinder: new FakeBox(SideWinder.X4, BoxTests.Describe(BoxTests.Keys)), oldK95: new FakeKeyboard(), scimitar: new FakeScimitar());
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        List<Button> Tabs() => [.. w.GetVisualDescendants().OfType<Button>().Where(b => b is { Height: 80, IsEffectivelyVisible: true })];
+        SelectableTextBlock Status() => w.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.IsEffectivelyVisible && t.Text?.StartsWith("Connected: ") == true);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs().Count == 10; }, "ten tabs");
+        Rect In(Visual v) => new(v.TranslatePoint(default, w)!.Value, v.Bounds.Size);
+        foreach (int width in new[] { 1390, 1090 })
+        {
+            w.Width = width;
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            var shown = Tabs().Append<Control>(Status()).Concat(w.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible
+                && b.Content as string is "Disable" or "Reconnect" or "Devices" or "New" or "Automatic" or "Settings" or "Stop all macros")).Select(In).ToList();
+            Assert.All(shown, r => Assert.True(r.Width > 20 && r.Right <= width, $"{r} in {width}"));
+            for (int a = 0; a < shown.Count; a++)
+                for (int b = a + 1; b < shown.Count; b++) Assert.False(shown[a].Intersects(shown[b]), $"{shown[a]} and {shown[b]} in {width}");
+            Assert.True(Tabs().Select(t => In(t).Y).Distinct().Count() > 1);
+            Assert.True(In(Status()).Y > Tabs().Max(t => In(t).Bottom));
+            Shot(w, $"100-many-devices-{width}");
+        }
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task G27_and_SideWinder_have_their_own_tabs()
     {
         File.Delete(Paths.Config);
@@ -639,7 +673,7 @@ public partial class UiTests
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Wheel!.Status.Connected && model.SideWinder!.Status.Connected; }, "devices");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w, "G27", "SideWinder X4") && model.Wheel!.Status.Connected && model.SideWinder!.Status.Connected; }, "devices");
         void Click(Func<Button, bool> which)
         {
             Press(w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && which(b)));
@@ -678,7 +712,7 @@ public partial class UiTests
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.OldK95!.Status.Connected && model.Scimitar!.Status.Connected; }, "devices");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w, "K95 RGB", "Scimitar") && model.OldK95!.Status.Connected && model.Scimitar!.Status.Connected; }, "devices");
         void Tab(string name)
         {
             Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == name && b.IsEffectivelyVisible));

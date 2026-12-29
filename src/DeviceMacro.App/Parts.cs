@@ -33,18 +33,59 @@ public abstract class AppPart : Page
     }
 }
 
+/// <summary>
+/// A row with its first child on the left and its second on the right. The third goes to the space between them,
+/// or below them when it does not fit there.
+/// </summary>
+class EndsPanel : Panel
+{
+    const double Gap = 16, LineGap = 8;
+    bool _below;
+
+    protected override Size MeasureOverride(Size space)
+    {
+        foreach (var c in Children) c.Measure(Size.Infinity);
+        double ends = Children[0].DesiredSize.Width + Gap + Children[1].DesiredSize.Width;
+        double height = Math.Max(Children[0].DesiredSize.Height, Children[1].DesiredSize.Height);
+        _below = false;
+        if (Children.Count < 3) return new(Math.Min(ends, space.Width), height);
+        var middle = Children[2];
+        _below = ends + Gap + middle.DesiredSize.Width > space.Width;
+        if (!_below) return new(ends + Gap + middle.DesiredSize.Width, Math.Max(height, middle.DesiredSize.Height));
+        middle.Measure(new(space.Width, double.PositiveInfinity));
+        return new(Math.Min(Math.Max(ends, middle.DesiredSize.Width), space.Width), height + LineGap + middle.DesiredSize.Height);
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        var (left, right) = (Children[0].DesiredSize, Children[1].DesiredSize);
+        double line = Math.Max(left.Height, right.Height);
+        if (Children.Count > 2)
+        {
+            var middle = Children[2].DesiredSize;
+            if (!_below) line = size.Height;
+            Children[2].Arrange(_below
+                ? new(Math.Max(0, size.Width - middle.Width), line + LineGap, Math.Min(middle.Width, size.Width), middle.Height)
+                : new(size.Width - right.Width - Gap - middle.Width, 0, middle.Width, line));
+        }
+        Children[0].Arrange(new(0, 0, left.Width, line));
+        Children[1].Arrange(new(size.Width - right.Width, 0, right.Width, line));
+        return size;
+    }
+}
+
 /// <summary>Chooses the profile, which all devices and parts share.</summary>
-sealed class ProfileBar : DockPanel
+sealed class ProfileBar : EndsPanel
 {
     readonly AppModel _model;
     readonly ComboBox _profiles = new() { MinWidth = 180 };
     readonly Button _delete;
     bool _loading;
 
-    public ProfileBar(AppModel model, params Control[] right)
+    /// <param name="middle">Shown in the free space of the row, or null.</param>
+    public ProfileBar(AppModel model, Control? middle = null, params Control[] right)
     {
         _model = model;
-        LastChildFill = false;
         _delete = Ui.Button("Delete", model.DeleteProfile);
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) => Ui.AskName(rename, model.Profile.Name, name => model.RenameProfile(name));
@@ -52,10 +93,9 @@ sealed class ProfileBar : DockPanel
         ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
         auto.Click += (_, _) => _ = new ProgramsWindow(model).Open(auto);
         _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex); };
-        var end = Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]);
-        SetDock(end, Dock.Right);
-        Children.Add(end);
         Children.Add(Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => model.AddProfile(false)), Ui.Button("Copy", () => model.AddProfile(true)), rename, _delete, auto));
+        Children.Add(Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]));
+        if (middle != null) Children.Add(middle);
     }
 
     public void Reload()
@@ -73,14 +113,15 @@ public sealed class DevicesPart : AppPart
 {
     readonly DevicePage[] _pages;
     readonly (DevicePage Page, Button Tab)[] _tabs;
-    readonly StackPanel _deviceTabs = new() { Orientation = Orientation.Horizontal, Spacing = 6, Height = 80 };
+    // Goes on to a new row when there are more devices than fit in one.
+    readonly WrapPanel _deviceTabs = new() { ItemSpacing = 6, LineSpacing = 6, MinHeight = 80 };
     readonly Border _main = new();
     readonly Control _nothing;
     readonly Button _reconnect, _off, _keyboard = new() { Content = "Settings" };
     readonly ProfileBar _bar;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
     // Selectable, so that the text of an error can be copied.
-    readonly SelectableTextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 380, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly SelectableTextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     /// <summary>The device whose tab is open, or null when none is connected.</summary>
     DevicePage? _page;
 
@@ -104,12 +145,17 @@ public sealed class DevicesPart : AppPart
             model.SetOff(p.Session, !p.Session.Off);
             ShowDeviceTabs();
         });
-        var status = Ui.Row(_dot, _status, _off, _reconnect, devices);
-        status.VerticalAlignment = VerticalAlignment.Top;
+        var buttons = Ui.Row(_off, _reconnect, devices);
+        buttons.VerticalAlignment = VerticalAlignment.Top;
+        buttons.Margin = new Thickness(16, 0, 0, 0);
+        _dot.Margin = new Thickness(0, 0, 8, 0);
+        // Under the device tabs, because in their row it was left behind them.
+        var status = new Grid { ColumnDefinitions = new("Auto,*"), Children = { _dot, _status } };
+        Grid.SetColumn(_status, 1);
         ToolTip.SetTip(_keyboard, "The layout of your keyboard");
         _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
-        _bar = new ProfileBar(model, _keyboard);
-        Content = Frame(_deviceTabs, status, _bar, _main);
+        _bar = new ProfileBar(model, status, _keyboard);
+        Content = Frame(_deviceTabs, buttons, _bar, _main);
 
         void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
         foreach (var p in pages) p.Session.StatusChanged += Show;
@@ -119,7 +165,7 @@ public sealed class DevicesPart : AppPart
 
     Button DeviceTab(DevicePage p)
     {
-        var tab = new Button { Content = p.Icon, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
+        var tab = new Button { Height = 80, Content = p.Icon, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
         tab.Click += (_, _) => { OpenPage(p); ShowDeviceTabs(); };
         ToolTip.SetTip(tab, p.Title);
         Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);

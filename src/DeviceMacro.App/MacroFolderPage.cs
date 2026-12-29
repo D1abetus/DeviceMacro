@@ -291,20 +291,14 @@ public sealed class RecorderPart : AppPart
         _model = model;
         _folders = new MacroFolderPage(model, Config.General);
         _folders.OpenRequested += Edit;
-        var title = new TextBlock { Text = "Macro Recorder", FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        var settings = new Button { Content = "Settings" };
-        settings.Click += (_, _) => _ = new RecorderSettingsWindow(model).Open(settings);
-        _head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-        var right = Ui.Row(settings, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys"));
-        DockPanel.SetDock(right, Dock.Right);
-        _head.Children.AddRange([right, title]);
         var grid = new Grid { RowDefinitions = new("Auto,*"), Children = { _head, _place } };
         Grid.SetRow(_place, 1);
         Content = grid;
         _place.Child = Ui.Card(_folders);
     }
 
-    readonly DockPanel _head;
+    // The settings are about recording and playing, so their button is in the editor and not here.
+    readonly TextBlock _head = new() { Text = "Macro Recorder", FontSize = 20, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 10) };
 
     public void Edit(Macro m, bool made)
     {
@@ -319,7 +313,7 @@ public sealed class RecorderPart : AppPart
             _place.Child = Ui.Card(_folders);
             _model.Touch();
         };
-        // The editor has the same buttons in its own top row.
+        // The editor has its own top row.
         _head.IsVisible = false;
         if (_place.Child is Border card) card.Child = null;
         _place.Child = Editor;

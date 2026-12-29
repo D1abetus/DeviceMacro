@@ -239,6 +239,13 @@ public partial class UiTests
             return found;
         }
         ButtonAction G1() => model.Profile.Buttons[DeviceIds.K95]["G1"];
+        // The keyboard has just connected, and what the window hears of it can still draw the page again.
+        await Wait.Until(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            return w.Keyboard.Buttons.GetVisualDescendants().OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "How it plays");
+        }, "the choice of how it plays");
         Assert.False(How().IsEnabled); // no macro yet
         Press(WithText(w, "One"));
         Assert.Equal((true, 0), (How().IsEnabled, How().SelectedIndex));
@@ -273,6 +280,7 @@ public partial class UiTests
         w.Show();
         OpenPart(w, "Macro Recorder");
         Shot(w, "40-folders");
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string is "Settings" or "Stop all macros");
 
         bool On(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check " + name).IsChecked == true;
         Point At(string name) => WithText(w, name).TranslatePoint(new Point(250, 20), w)!.Value;
@@ -506,6 +514,67 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task Play_turns_into_Stop_while_the_macro_runs()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            var (input, desk) = (new FakeInput(), new FakeDesktop());
+            using var model = Model(input, desk, new FakeWatcher());
+            var macro = new Macro { Id = "long", Name = "Long", Repeat = RepeatMode.Toggle, HotKey = new() { Keys = ["F6"], Repeats = true }, Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            model.Config.Macros.Add(macro);
+            var w = new Window { Width = 1100, Height = 700 };
+            var editor = new MacroEditor(model, macro);
+            w.Content = editor;
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var play = WithText(w, "PLAY");
+            bool Says(string text) => play.GetVisualDescendants().OfType<TextBlock>().Single().Text == text;
+            async Task Until(string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Says(text); }, text);
+
+            // Pressed: the same button is Stop, and the window stays in sight. The keys go elsewhere.
+            RecorderBar.DoubleClick = 600_000;
+            Press(play);
+            await Until("STOP");
+            Assert.Equal((WindowState.Normal, true, null), (w.WindowState, w.Topmost, editor.Bar));
+            Assert.Contains("leave front", desk.Done);
+            Shot(w, "60-play-is-stop");
+            Press(play); // the second half of a double click
+            RecorderBar.DoubleClick = 0;
+            await Wait.Until(() => input.Log.Contains("-KeyQ"), "the key");
+            Assert.True(Says("STOP"));
+            Press(play);
+            await Until("PLAY");
+            Assert.False(w.Topmost);
+
+            // Started with the macro's own shortcut.
+            model.OnMacroKey("long");
+            await Until("STOP");
+            Assert.False(w.Topmost);
+            Press(play);
+            await Until("PLAY");
+
+            // The keyboard could not be given away, so the window goes, as it does for a macro that clicks.
+            desk.Leaves = false;
+            Press(play);
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing && editor.Bar != null; }, "playing");
+            Assert.Equal((WindowState.Minimized, false), (w.WindowState, w.Topmost));
+            model.Recorder.StopPlaying();
+            await Until("PLAY");
+
+            // Closed in the middle.
+            desk.Leaves = true;
+            Press(play);
+            await Until("STOP");
+            w.Content = null;
+            Assert.False(w.Topmost);
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle; }, "stopped");
+            w.Close();
+        }
+        finally { RecorderBar.DoubleClick = 300; File.Delete(Paths.Config); }
+    }
+
+    [AvaloniaFact]
     public async Task Stop_comes_to_the_place_of_Play()
     {
         File.Delete(Paths.Config);
@@ -515,7 +584,7 @@ public partial class UiTests
         {
             var input = new FakeInput();
             using var model = Model(input, new FakeDesktop(), new FakeWatcher());
-            var macro = new Macro { Id = "long", Name = "Long", Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            var macro = new Macro { Id = "long", Name = "Long", Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }, new() { Kind = StepKind.Wait, Ms = 60_000 }, new() { Kind = StepKind.MouseMove, X = 1, Y = 1 }] };
             var w = new Window { Width = 1100, Height = 700 };
             var editor = new MacroEditor(model, macro);
             w.Content = editor;

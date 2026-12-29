@@ -72,7 +72,7 @@ public abstract class ListenPage : Page
             else config.SoundTest = on;
             model.Touch();
         };
-        Options = Ui.Row(test, new ListenShortcut(model, voice));
+        Options = Ui.Row(test, ListenShortcut.ChangeButton(model, voice, "Shortcut"));
         ((StackPanel)Options).Spacing = 16;
 
         listener.StateChanged += () => Dispatcher.UIThread.Post(ShowState);
