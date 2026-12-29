@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Clock, Counter, Stopwatch, Timer }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Clock, Counter, Stopwatch, Timer, Stealth }
 
 /// <summary>What one button of a device does.</summary>
 public sealed class ButtonAction
@@ -77,6 +77,7 @@ public sealed partial class Config
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });
             else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
+            else if (a.Kind == ActionKind.Stealth) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckStealth }] };
             else if (a.Kind == ActionKind.Page) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckPage, Page = a.Page ?? DeckPage.Next }] };
             else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m)
             {

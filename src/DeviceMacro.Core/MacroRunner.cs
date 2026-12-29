@@ -429,6 +429,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.StopSounds: player.Sounds?.Stop(); break;
             case StepKind.PadColor: player.Pads?.Recolor(slot, s.Color, s.Effect ?? PadEffect.Steady); break;
             case StepKind.PadPage when s.Page != null: player.Pads?.GoToPage(s.Page); break;
+            case StepKind.DeckStealth: player.Deck?.ToggleStealth(); break;
             case StepKind.DeckPage: player.Deck?.GoToPage(s.Page ?? DeckPage.Next); break;
             case StepKind.PadStealth: player.Pads?.ToggleStealth(); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
