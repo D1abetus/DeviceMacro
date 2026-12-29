@@ -1,0 +1,369 @@
+using System.Collections.Concurrent;
+
+namespace DeviceMacro.Core;
+
+public interface IDeckFinder
+{
+    /// <summary>Opens the first Stream Deck, or returns null. The problem is empty when none is connected.</summary>
+    IDeckLink? Open(out string problem);
+}
+
+public interface IDeckLink : IDisposable
+{
+    DeckModel Model { get; }
+    /// <summary>False once the device is unplugged.</summary>
+    bool Present { get; }
+    /// <summary>Comes on a thread that must not be kept waiting.</summary>
+    event Action<byte[]>? Report;
+    void Start();
+    void Write(byte[] message);
+    void SetFeature(byte[] message);
+}
+
+/// <summary>Draws keys in the form that the model wants. Used from the session's thread.</summary>
+public interface IDeckPainter
+{
+    byte[] Key(DeckModel model, DeckFace face);
+    /// <summary>The strip or small display, with its parts side by side.</summary>
+    byte[] Window(DeckModel model, IReadOnlyList<DeckFace> parts);
+}
+
+/// <summary>What macro steps can do to the Stream Deck.</summary>
+public interface IDeckControl
+{
+    void GoToPage(string page);
+}
+
+/// <summary>Keeps a Stream Deck connected, turns its keys and dials into macros and draws its keys.</summary>
+public sealed class DeckSession : IDeckControl, IDisposable
+{
+    const string NotFound = "Stream Deck not found. Check its cable.";
+    /// <summary>Notches that wait for their turn. More would go on long after the dial has stopped.</summary>
+    const int MostWaiting = 10;
+    const int MostKept = 300;
+
+    readonly IDeckFinder _finder;
+    readonly IDeckPainter _painter;
+    readonly MacroPlayer _player;
+    readonly Thread _thread;
+    readonly AutoResetEvent _wake = new(false);
+    readonly ConcurrentQueue<byte[]> _reports = new();
+    readonly Lock _lock = new();
+    volatile bool _quit, _again;
+
+    // Guarded by the lock.
+    DeckSetup _setup;
+    string _page;
+
+    // Used by the session's thread only.
+    /// <summary>The macro started by each key or dial that is down. The page may change before it comes up.</summary>
+    readonly Dictionary<string, string> _held = [];
+    readonly Dictionary<string, (Macro Macro, int Count)> _waiting = [];
+    readonly Dictionary<DeckFace, byte[]> _images = [];
+    bool[] _keys = [], _dials = [];
+
+    public event Action<SessionStatus>? StatusChanged;
+    public event Action<DeckPlace>? KeyPressed;
+    /// <summary>Another page is open, or another model is connected.</summary>
+    public event Action? ViewChanged;
+    /// <summary>Technical details for the log.</summary>
+    public event Action<string>? Detail;
+
+    public SessionStatus Status { get; private set; } = new(false, "Looking for the Stream Deck", false);
+    /// <summary>The connected model, or the last one.</summary>
+    public DeckModel Model { get; private set; } = DeckModel.Standard;
+    public string Page { get { lock (_lock) return _page; } }
+
+    public DeckSession(IDeckFinder finder, IDeckPainter painter, MacroPlayer player, DeckSetup setup)
+    {
+        (_finder, _painter, _player, _setup, _page) = (finder, painter, player, setup, setup.Pages[0].Id);
+        _thread = new Thread(Loop) { IsBackground = true, Name = "Stream Deck" };
+        player.Ended += slot => { if (slot.StartsWith(MacroPlayer.Slot(DeviceIds.StreamDeck, ""))) _wake.Set(); };
+    }
+
+    public void Start() => _thread.Start();
+
+    public void Reconnect()
+    {
+        _again = true;
+        _wake.Set();
+    }
+
+    public void SetUp(DeckSetup setup)
+    {
+        bool moved;
+        lock (_lock)
+        {
+            _setup = setup;
+            moved = !setup.Pages.Any(p => p.Id == _page);
+            if (moved) _page = setup.Pages[0].Id;
+        }
+        if (moved) ViewChanged?.Invoke();
+        _wake.Set();
+    }
+
+    /// <summary>Another profile starts on its first page.</summary>
+    public void StartOver()
+    {
+        string first;
+        lock (_lock) first = _setup.Pages[0].Id;
+        GoToPage(first);
+    }
+
+    /// <summary>Opens a page by its id, or the next or previous one, going round at the ends.</summary>
+    public void GoToPage(string page)
+    {
+        lock (_lock)
+        {
+            var ids = _setup.Pages.Select(p => p.Id).ToList();
+            if (page is DeckPage.Next or DeckPage.Previous)
+                page = ids[(ids.IndexOf(_page) + (page == DeckPage.Next ? 1 : ids.Count - 1)) % ids.Count];
+            if (page == _page) return;
+            if (!ids.Contains(page)) throw new InvalidOperationException("That page does not exist in this profile.");
+            _page = page;
+        }
+        _wake.Set();
+        ViewChanged?.Invoke();
+    }
+
+    /// <summary>What the place shows right now, also while no Stream Deck is connected.</summary>
+    public DeckFace FaceOf(DeckPlace p)
+    {
+        DeckFace? face;
+        lock (_lock) face = _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Faces.GetValueOrDefault(p.Key);
+        return face == null ? DeckFace.Empty : face with { Active = _player.IsRunning(MacroPlayer.Slot(DeviceIds.StreamDeck, p.Id)) };
+    }
+
+    /// <summary>The parts of the strip above the dials, or the page's name on the small display.</summary>
+    IReadOnlyList<DeckFace> Window(DeckModel model, string page)
+    {
+        if (model.HasStrip) return [.. Enumerable.Range(1, model.Dials).Select(i => FaceOf(new(page, $"t{i}")))];
+        lock (_lock) return [new(_setup.Pages.FirstOrDefault(p => p.Id == page)?.Name ?? "", "#000000")];
+    }
+
+    /// <summary>The touch keys are lit when they do something.</summary>
+    public Rgb TouchKeyColor(DeckPlace p)
+    {
+        lock (_lock)
+        {
+            if (_setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Faces.GetValueOrDefault(p.Key) is { } face && Rgb.TryParse(face.Color, out var c)) return c;
+            return !_setup.Buttons.ContainsKey(p.Id) && _setup.Pages.Count > 1 ? new(120, 120, 120) : Rgb.Black;
+        }
+    }
+
+    void SetStatus(bool connected, string text, bool present)
+    {
+        var s = new SessionStatus(connected, text, present);
+        if (s == Status) return;
+        Status = s;
+        StatusChanged?.Invoke(s);
+    }
+
+    void Loop()
+    {
+        while (!_quit)
+        {
+            _again = false;
+            IDeckLink? link = null;
+            int wait = 3000;
+            try
+            {
+                link = _finder.Open(out string problem);
+                if (link == null) SetStatus(false, problem.Length > 0 ? problem : NotFound, problem.Length > 0);
+                else
+                {
+                    Drive(link);
+                    wait = 500; // Long enough for Windows to notice an unplugged device.
+                }
+            }
+            catch (Exception e)
+            {
+                Detail?.Invoke($"Stream Deck connection failed: {e}");
+                SetStatus(false, $"Lost the Stream Deck: {e.Message}", link?.Present == true);
+            }
+            finally
+            {
+                _held.Clear();
+                _waiting.Clear();
+                _player.StopAll(DeviceIds.StreamDeck);
+                try { link?.Dispose(); }
+                catch (Exception e) { Detail?.Invoke($"Closing the Stream Deck failed: {e.Message}"); }
+            }
+            if (!_quit && !_again) _wake.WaitOne(wait);
+        }
+    }
+
+    void Drive(IDeckLink link)
+    {
+        var model = link.Model;
+        void Keep(byte[] report)
+        {
+            _reports.Enqueue(report);
+            _wake.Set();
+        }
+        _reports.Clear();
+        _images.Clear();
+        (_keys, _dials) = (new bool[model.KeyCount + model.TouchKeys], new bool[model.Dials]);
+        link.Report += Keep;
+        try
+        {
+            link.Start();
+            if (Model != model)
+            {
+                Model = model;
+                ViewChanged?.Invoke();
+            }
+            SetStatus(true, model.Name, true);
+            var shown = new Dictionary<string, object>();
+            long seen = Environment.TickCount64;
+            while (!_quit && !_again)
+            {
+                long now = Environment.TickCount64;
+                // A long gap means the PC slept, and the Stream Deck may have lost its images.
+                if (now - seen > 10_000) _again = true;
+                seen = now;
+                if (!link.Present) return;
+                Listen(model);
+                Show(link, shown);
+                // Macros of this app report when they end, so this only has to be quick enough for their start.
+                _wake.WaitOne(50);
+            }
+            if (model.HasImages) link.SetFeature(model.Logo());
+        }
+        finally { link.Report -= Keep; }
+    }
+
+    // --- showing -----------------------------------------------------------------------
+
+    /// <summary>Sends what looks different now. Keys pressed meanwhile are answered between two images.</summary>
+    void Show(IDeckLink link, Dictionary<string, object> shown)
+    {
+        var model = link.Model;
+        if (!model.HasImages) return;
+        string page = Page;
+        int brightness;
+        lock (_lock) brightness = _setup.Brightness;
+        bool New(string what, object now)
+        {
+            if (shown.TryGetValue(what, out var old) && old.Equals(now)) return false;
+            shown[what] = now;
+            return true;
+        }
+        if (New("brightness", brightness)) link.SetFeature(model.Brightness(brightness));
+        for (int i = 0; i < model.KeyCount; i++)
+        {
+            var face = FaceOf(new(page, $"{i % model.Columns},{i / model.Columns}"));
+            if (!New($"key {i}", face)) continue;
+            foreach (var message in model.KeyImage(i, Image(face, () => _painter.Key(model, face)))) link.Write(message);
+            Listen(model);
+            if (_quit || page != Page) return; // the next round draws the new page
+        }
+        for (int i = 0; i < model.TouchKeys; i++)
+        {
+            var color = TouchKeyColor(new(page, $"n{i + 1}"));
+            if (New($"touch {i}", color)) link.SetFeature(model.TouchKeyLight(i, color));
+        }
+        if (model.WindowWidth == 0) return;
+        var parts = Window(model, page);
+        if (New("window", string.Join('\n', parts)))
+            foreach (var message in model.WindowImage(_painter.Window(model, parts))) link.Write(message);
+    }
+
+    /// <summary>Drawing takes longer than sending, and pages are opened again and again.</summary>
+    byte[] Image(DeckFace face, Func<byte[]> draw)
+    {
+        if (_images.TryGetValue(face, out var image)) return image;
+        if (_images.Count >= MostKept) _images.Clear();
+        return _images[face] = draw();
+    }
+
+    // --- pressing ----------------------------------------------------------------------
+
+    void Listen(DeckModel model)
+    {
+        while (_reports.TryDequeue(out var raw))
+        {
+            if (model.Decode(raw) is not { } r) continue;
+            if (r.Keys != null)
+                Follow(_keys, r.Keys, i => i < model.KeyCount ? $"{i % model.Columns},{i / model.Columns}" : $"n{i - model.KeyCount + 1}");
+            if (r.Dials != null) Follow(_dials, r.Dials, i => $"d{i + 1}");
+            if (r.Turns != null)
+                for (int i = 0; i < r.Turns.Length; i++)
+                    if (r.Turns[i] != 0) Turn(i + 1, r.Turns[i]);
+            if (r.Touch is { } x && model.HasStrip) Tap($"t{Math.Clamp(x * model.Dials / model.WindowWidth, 0, model.Dials - 1) + 1}", 1);
+            if (r.Swipe != 0) GoToPage(r.Swipe > 0 ? DeckPage.Next : DeckPage.Previous);
+        }
+        foreach (var (slot, (macro, count)) in _waiting.ToList())
+        {
+            if (_player.IsRunning(slot)) continue;
+            _player.Press(slot, macro);
+            if (count > 1) _waiting[slot] = (macro, count - 1);
+            else _waiting.Remove(slot);
+        }
+    }
+
+    void Follow(bool[] was, bool[] now, Func<int, string> name)
+    {
+        for (int i = 0; i < was.Length; i++)
+        {
+            if (was[i] == now[i]) continue;
+            was[i] = now[i];
+            string key = name(i);
+            if (!now[i])
+            {
+                if (_held.Remove(key, out var started)) _player.Release(started);
+                continue;
+            }
+            var (place, macro) = Find(key);
+            KeyPressed?.Invoke(place);
+            if (macro == null) continue;
+            string slot = MacroPlayer.Slot(DeviceIds.StreamDeck, place.Id);
+            _held[key] = slot;
+            _player.Press(slot, macro, pad: true);
+        }
+    }
+
+    (DeckPlace Place, Macro? Macro) Find(string key)
+    {
+        lock (_lock)
+        {
+            var place = new DeckPlace(_page, key);
+            if (!_setup.Buttons.TryGetValue(place.Id, out var macro) && key[0] == 'n')
+                macro = new() { Steps = [new() { Kind = StepKind.DeckPage, Page = key == "n1" ? DeckPage.Previous : DeckPage.Next }] };
+            return (place, macro);
+        }
+    }
+
+    void Turn(int dial, int notches)
+    {
+        // Turning back ends what is left of the other way.
+        _waiting.Remove(MacroPlayer.Slot(DeviceIds.StreamDeck, new DeckPlace(Page, $"d{dial}{(notches > 0 ? '-' : '+')}").Id));
+        Tap($"d{dial}{(notches > 0 ? '+' : '-')}", Math.Abs(notches));
+    }
+
+    /// <summary>For things that are over at once, so there is nothing to hold. Each one is played, also when they come faster than the macro.</summary>
+    void Tap(string key, int times)
+    {
+        var (place, macro) = Find(key);
+        KeyPressed?.Invoke(place);
+        if (macro == null) return;
+        if (macro.Repeat is RepeatMode.WhileHeld or RepeatMode.Hold)
+        {
+            bool tap = macro.HoldsUntilRelease;
+            macro = macro.Copy();
+            macro.Repeat = RepeatMode.Once;
+            if (tap) macro.Steps[0].Ms = 30;
+        }
+        string slot = MacroPlayer.Slot(DeviceIds.StreamDeck, place.Id);
+        // A second tap or turn stops a macro that would go on by itself.
+        if (macro.Repeat == RepeatMode.Toggle) _player.Press(slot, macro);
+        else _waiting[slot] = (macro, Math.Min(MostWaiting, _waiting.GetValueOrDefault(slot).Count + times));
+    }
+
+    public void Dispose()
+    {
+        _quit = true;
+        _wake.Set();
+        if (_thread.IsAlive) _thread.Join(3000);
+    }
+}

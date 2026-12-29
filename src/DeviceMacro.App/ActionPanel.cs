@@ -33,6 +33,9 @@ public sealed class ActionPanel : UserControl
     MenuFlyout? _menu;
     readonly HashSet<Control> _closesMenu = [];
 
+    /// <summary>For a device with pages: those that a button can open, by name and id.</summary>
+    public Func<IEnumerable<(string Name, string Page)>>? Pages { get; init; }
+
     public string Button => _button.Id;
     /// <summary>The macro tool, while it is open.</summary>
     public MacroEditor? Editor { get; private set; }
@@ -147,6 +150,9 @@ public sealed class ActionPanel : UserControl
                 Item(b.ToString(), a?.Kind == ActionKind.Click && (a.Button ?? MouseButton.Left) == b, () => Set(new() { Kind = ActionKind.Click, Button = b }))))
         ];
         foreach (var i in items) menu.Items.Add(i);
+        if (Pages != null)
+            menu.Items.Insert(3, Sub("Go to page", a?.Kind == ActionKind.Page, Pages().Select(p =>
+                Item(p.Name, a?.Kind == ActionKind.Page && a.Page == p.Page, () => Set(new() { Kind = ActionKind.Page, Page = p.Page })))));
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = "Left click can't be changed, so the mouse always works", IsEnabled = false });
         return menu;
     }

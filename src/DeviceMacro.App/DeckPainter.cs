@@ -1,0 +1,233 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using Avalonia.Platform;
+using DeviceMacro.Core;
+using SkiaSharp;
+
+namespace DeviceMacro.App;
+
+/// <summary>Draws the keys of the Stream Deck, the same way for the device and for the window.</summary>
+public sealed class DeckPainter : IDeckPainter
+{
+    /// <summary>The biggest key is 120 pixels, and a sharp screen shows it bigger.</summary>
+    const int MostSide = 288;
+    public static readonly string[] Types = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp", "*.ico"];
+
+    static readonly Lazy<SKTypeface> Font = new(() =>
+    {
+        try
+        {
+            using var s = AssetLoader.Open(new Uri("avares://Avalonia.Fonts.Inter/Assets/Inter-SemiBold.ttf"));
+            return SKTypeface.FromStream(s) ?? SKTypeface.Default;
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { return SKTypeface.Default; }
+    });
+    readonly ConcurrentDictionary<string, SKBitmap?> _pictures = new();
+
+    public static bool IsPicture(string file) => Types.Contains($"*{Path.GetExtension(file).ToLowerInvariant()}");
+
+    /// <summary>Copies a picture to the app's folder, so that the original can go. Returns its name there, or null when it can't be read.</summary>
+    public static string? Keep(string file)
+    {
+        using var all = SKBitmap.Decode(file);
+        if (all == null || all.Width == 0 || all.Height == 0) return null;
+        double scale = Math.Min(1, (double)MostSide / Math.Max(all.Width, all.Height));
+        using var small = all.Resize(new SKImageInfo(Math.Max(1, (int)(all.Width * scale)), Math.Max(1, (int)(all.Height * scale)), SKColorType.Bgra8888, SKAlphaType.Premul), SKFilterQuality.High);
+        if (small == null) return null;
+        using var data = small.Encode(SKEncodedImageFormat.Png, 100);
+        byte[] png = data.ToArray();
+        string name = $"{Convert.ToHexString(SHA256.HashData(png))[..24].ToLowerInvariant()}.png";
+        Directory.CreateDirectory(Paths.DeckImages);
+        File.WriteAllBytes(Path.Combine(Paths.DeckImages, name), png);
+        return name;
+    }
+
+    SKBitmap? Picture(string name) => _pictures.GetOrAdd(name, n =>
+        // Only a plain name, because settings can come from elsewhere.
+        Path.GetFileName(n) == n && Path.Combine(Paths.DeckImages, n) is var path && File.Exists(path) ? SKBitmap.Decode(path) : null);
+
+    public byte[] Key(DeckModel model, DeckFace face)
+    {
+        using var upright = Draw(face, model.KeyWidth, model.KeyHeight);
+        return Encode(model, upright);
+    }
+
+    public byte[] Window(DeckModel model, IReadOnlyList<DeckFace> parts)
+    {
+        using var all = new SKBitmap(new SKImageInfo(model.WindowWidth, model.WindowHeight, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using (var canvas = new SKCanvas(all))
+        {
+            canvas.Clear(SKColors.Black);
+            int width = model.WindowWidth / parts.Count;
+            foreach (var (i, face) in parts.Index())
+            {
+                using var part = Draw(face, width, model.WindowHeight);
+                canvas.DrawBitmap(part, i * width, 0);
+            }
+        }
+        return Encode(model, all);
+    }
+
+    // --- drawing -----------------------------------------------------------------------
+
+    public SKBitmap Draw(DeckFace face, int width, int height)
+    {
+        var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using var canvas = new SKCanvas(bitmap);
+        var back = SKColor.TryParse(face.Color, out var c) ? c.WithAlpha(255) : SKColors.Black;
+        canvas.Clear(back);
+        int side = Math.Min(width, height);
+        var picture = face.Image == null ? null : Picture(face.Image);
+        if (picture != null)
+        {
+            float scale = Math.Min((float)width / picture.Width, (float)height / picture.Height);
+            var (w, h) = (picture.Width * scale, picture.Height * scale);
+            using var smooth = new SKPaint { FilterQuality = SKFilterQuality.High, IsAntialias = true };
+            canvas.DrawBitmap(picture, SKRect.Create((width - w) / 2, (height - h) / 2, w, h), smooth);
+        }
+        string text = face.Text.Trim();
+        if (text.Length > 0)
+        {
+            bool dark = picture == null && 0.3 * back.Red + 0.59 * back.Green + 0.11 * back.Blue > 150;
+            using var paint = new SKPaint { IsAntialias = true, Color = dark ? SKColors.Black : SKColors.White };
+            float room = width - side * 0.12f;
+            var (size, lines) = Fit(text, room, picture != null ? 1 : side < 80 ? 2 : 3, side * (picture != null ? 0.17f : 0.23f), side * 0.14f);
+            float line = size * 1.18f, top = picture != null ? height - line - side * 0.05f : (height - lines.Count * line) / 2;
+            if (picture != null)
+            {
+                // Keeps the text readable on any picture.
+                using var shade = new SKPaint { Color = SKColors.Black.WithAlpha(150) };
+                canvas.DrawRect(0, top - side * 0.03f, width, height, shade);
+            }
+            foreach (var (i, l) in lines.Index()) DrawText(canvas, l, (width - Measure(l, size)) / 2, top + i * line + size * 0.95f, size, paint);
+        }
+        if (face.Active)
+        {
+            float edge = side * 0.06f;
+            using var ring = new SKPaint { Color = SKColors.White, Style = SKPaintStyle.Stroke, StrokeWidth = edge, IsAntialias = true };
+            canvas.DrawRoundRect(SKRect.Create(edge / 2, edge / 2, width - edge, height - edge), edge * 1.5f, edge * 1.5f, ring);
+        }
+        return bitmap;
+    }
+
+    /// <summary>The biggest size at which the text fits, and its lines. What does not fit at the smallest one is cut.</summary>
+    static (float Size, List<string> Lines) Fit(string text, float room, int most, float biggest, float smallest)
+    {
+        for (float size = biggest; ; size -= 1)
+        {
+            var lines = Wrap(text, room, size);
+            if (lines.Count <= most && lines.All(l => Measure(l, size) <= room)) return (size, lines);
+            if (size > smallest) continue;
+            var kept = lines.Take(most).ToList();
+            for (int i = 0; i < kept.Count; i++)
+                if (Measure(kept[i], size) > room || i == most - 1 && lines.Count > most) kept[i] = Cut(kept[i], room, size);
+            return (size, kept);
+        }
+    }
+
+    static List<string> Wrap(string text, float room, float size)
+    {
+        var lines = new List<string>();
+        foreach (string word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            if (lines.Count > 0 && Measure($"{lines[^1]} {word}", size) <= room) lines[^1] += $" {word}";
+            else lines.Add(word);
+        return lines;
+    }
+
+    static string Cut(string text, float room, float size)
+    {
+        var runes = text.EnumerateRunes().ToList();
+        while (runes.Count > 1 && Measure(string.Concat(runes) + "…", size) > room) runes.RemoveAt(runes.Count - 1);
+        return string.Concat(runes).TrimEnd() + "…";
+    }
+
+    /// <summary>The app's font has no emoji or Asian letters, so those come from a font of Windows.</summary>
+    static IEnumerable<(string Text, SKTypeface Face)> Runs(string text)
+    {
+        var run = new StringBuilder();
+        SKTypeface? face = null;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var next = Font.Value.ContainsGlyph(rune.Value) ? Font.Value : Other.GetOrAdd(rune.Value, v => SKFontManager.Default.MatchCharacter(v) ?? Font.Value);
+            if (face != null && next.FamilyName != face.FamilyName)
+            {
+                yield return (run.ToString(), face);
+                run.Clear();
+            }
+            face = next;
+            run.Append(rune);
+        }
+        if (face != null) yield return (run.ToString(), face);
+    }
+
+    static readonly ConcurrentDictionary<int, SKTypeface> Other = new();
+
+    static float Measure(string text, float size)
+    {
+        using var p = new SKPaint { TextSize = size };
+        return Runs(text).Sum(r => { p.Typeface = r.Face; return p.MeasureText(r.Text); });
+    }
+
+    static void DrawText(SKCanvas canvas, string text, float x, float y, float size, SKPaint paint)
+    {
+        paint.TextSize = size;
+        foreach (var (part, face) in Runs(text))
+        {
+            paint.Typeface = face;
+            canvas.DrawText(part, x, y, paint);
+            x += paint.MeasureText(part);
+        }
+    }
+
+    // --- the forms that the devices want -----------------------------------------------
+
+    static byte[] Encode(DeckModel model, SKBitmap upright)
+    {
+        using var turned = Turn(upright, model.Turn);
+        if (model.IsBitmap) return Bitmap(turned);
+        using var data = turned.Encode(SKEncodedImageFormat.Jpeg, 92);
+        return data.ToArray();
+    }
+
+    internal static SKBitmap Turn(SKBitmap from, DeckTurn turn)
+    {
+        bool side = turn is DeckTurn.Left or DeckTurn.Mirrored;
+        var to = new SKBitmap(new SKImageInfo(side ? from.Height : from.Width, side ? from.Width : from.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using var canvas = new SKCanvas(to);
+        canvas.SetMatrix(turn switch
+        {
+            DeckTurn.Half => new SKMatrix(-1, 0, from.Width, 0, -1, from.Height, 0, 0, 1),
+            DeckTurn.Left => new SKMatrix(0, 1, 0, -1, 0, from.Width, 0, 0, 1),
+            DeckTurn.Mirrored => new SKMatrix(0, 1, 0, 1, 0, 0, 0, 0, 1),
+            _ => SKMatrix.Identity
+        });
+        canvas.DrawBitmap(from, 0, 0);
+        return to;
+    }
+
+    /// <summary>A plain 24-bit bitmap file, whose rows start from the bottom.</summary>
+    static byte[] Bitmap(SKBitmap b)
+    {
+        const int head = 54;
+        int row = (b.Width * 3 + 3) / 4 * 4;
+        var file = new byte[head + row * b.Height];
+        void Int(int at, int value) => BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(at), value);
+        (file[0], file[1]) = ((byte)'B', (byte)'M');
+        Int(2, file.Length);
+        Int(10, head);
+        Int(14, 40);
+        Int(18, b.Width);
+        Int(22, b.Height);
+        (file[26], file[28]) = (1, 24);
+        Int(34, row * b.Height);
+        Int(38, 3780);
+        Int(42, 3780);
+        var pixels = b.GetPixelSpan();
+        for (int y = 0; y < b.Height; y++)
+            for (int x = 0; x < b.Width; x++)
+                pixels.Slice(y * b.RowBytes + x * 4, 3).CopyTo(file.AsSpan(head + (b.Height - 1 - y) * row + x * 3));
+        return file;
+    }
+}

@@ -18,6 +18,15 @@ public static class MacroText
     /// <summary>Pages of the open profile by id, set by the Launchpad's page. Steps name the page they go to.</summary>
     public static Func<string?, string?> PageName { get; set; } = _ => null;
 
+    /// <summary>The same for the Stream Deck.</summary>
+    public static Func<string?, string?> DeckPageName { get; set; } = _ => null;
+
+    /// <summary>A page of the Stream Deck that a step or a button opens.</summary>
+    public static string DeckPageText(string? page) => page switch
+    {
+        null or DeckPage.Next => "Next page", DeckPage.Previous => "Previous page", _ => DeckPageName(page) is { } name ? $"Page {name}" : "Page (not in this profile)"
+    };
+
     public static readonly (string Name, string[] Keys)[] Shortcuts =
     [
         ("Copy", ["ControlLeft", "KeyC"]), ("Paste", ["ControlLeft", "KeyV"]), ("Cut", ["ControlLeft", "KeyX"]),
@@ -142,6 +151,7 @@ public static class MacroText
         StepKind.StopSounds => "Stop sounds",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
         StepKind.PadPage => $"Go to Launchpad page {PageName(s.Page) ?? "(not in this profile)"}",
+        StepKind.DeckPage => $"Stream Deck: {Lower(DeckPageText(s.Page))}",
         StepKind.PadStealth => "Launchpad stealth on or off",
         _ => Media(s.Media)
     };
@@ -194,6 +204,7 @@ public static class MacroText
             ActionKind.Key => $"Key {KeyLabels.InMacro(a.Key)}",
             ActionKind.Click => Click(a.Button),
             ActionKind.Shortcut => Shortcuts.FirstOrDefault(s => s.Keys.SequenceEqual(a.Shortcut ?? [])).Name ?? Keys(a.Shortcut),
+            ActionKind.Page => DeckPageText(a.Page),
             ActionKind.Macro when config.FindMacro(a.MacroId) is { } m => m.Name,
             _ => standard
         };

@@ -1,0 +1,371 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+/// <summary>The Stream Deck's tab: its pages, a picture of the keys, and the look of the chosen one.</summary>
+public sealed class StreamDeckPage : DevicePage
+{
+    static readonly (string Name, string Hex)[] Swatches =
+    [
+        ("Navy", DeckLook.FirstColor), ("Black", "#000000"), ("Grey", "#4B5563"), ("Red", "#B91C1C"), ("Orange", "#EA580C"), ("Yellow", "#EAB308"),
+        ("Green", "#15803D"), ("Cyan", "#0891B2"), ("Blue", "#2563EB"), ("Purple", "#7C3AED"), ("Pink", "#DB2777"), ("White", "#F4F4F5")
+    ];
+    const int MostUndo = 100, MostShown = 12;
+
+    readonly AppModel _model;
+    readonly DeckSession _session;
+    readonly WrapPanel _pages = new() { ItemSpacing = 6, LineSpacing = 6 };
+    readonly ContentControl _key = new();
+    readonly Button _deletePage, _addPage;
+    readonly Slider _brightness = new() { Minimum = 5, Maximum = 100, Width = 130 };
+    readonly Control _brightnessField;
+
+    // Undoing covers what keys do and look like, and pages. It starts again with each profile.
+    readonly List<string> _undo = [];
+    readonly Stopwatch _sinceEdit = new();
+    Profile? _tracked;
+    string _last = "";
+    bool _merge, _loading;
+    (ButtonAction? Action, DeckLook? Look)? _copied;
+
+    public ActionPanel Buttons { get; }
+    public DeckView View { get; }
+
+    public override string Title => "Stream Deck";
+    public override DeviceIcon Icon { get; } = new StreamDeckIcon();
+    public override SessionStatus Status => _session.Status;
+    public override void Reconnect() => _session.Reconnect();
+
+    DeckPlace Place => new(_session.Page, View.Selected);
+    Profile Profile => _model.Profile;
+    DeckPage Page => Profile.DeckPages.FirstOrDefault(p => p.Id == _session.Page) ?? Profile.DeckPages[0];
+    ButtonAction? ActionOf(DeckPlace p) => Profile.ButtonsOf(DeviceIds.StreamDeck).GetValueOrDefault(p.Id);
+
+    public StreamDeckPage(AppModel model, DeckSession session)
+    {
+        (_model, _session) = (model, session);
+        MacroText.DeckPageName = id => Profile.DeckPages.FirstOrDefault(p => p.Id == id)?.Name;
+        View = new(model.DeckPainter)
+        {
+            MinHeight = 340,
+            FaceOf = key => key == "window" ? new(Page.Name, "#000000") : session.FaceOf(new(session.Page, key)),
+            LightOf = key => session.TouchKeyColor(new(session.Page, key)),
+            IsUsed = key => new DeckPlace(session.Page, key) is var p && (ActionOf(p) != null || Profile.DeckLookOf(p) != null)
+        };
+        View.Show(session.Model);
+        Buttons = new ActionPanel(model, DeviceIds.StreamDeck, id => DeckPlace.Parse(id) is { } p ? new(id, p.Name, p.Default) : new(id, id, "Nothing"), Place.Id)
+        {
+            IsVisible = false,
+            Pages = () => [("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous), .. Profile.DeckPages.Select(p => (p.Name, p.Id))]
+        };
+
+        var rename = new Button { Content = "Rename" };
+        rename.Click += (_, _) => Ui.AskName(rename, Page.Name, name => { Page.Name = name; _model.Touch(); ShowPages(); });
+        var delete = _deletePage = new Button { Content = "Delete" };
+        delete.Click += (_, _) => Ui.Confirm(delete, $"Delete the page \"{Page.Name}\" and what its keys do? Ctrl+Z brings it back.", "Delete page", () =>
+        {
+            Profile.DeleteDeckPage(Page);
+            _model.Touch();
+            ShowPages();
+            Follow();
+        });
+        _addPage = Ui.Button("+ Page", AddPage, "Adds a page of keys");
+        _brightness.ValueChanged += (_, e) =>
+        {
+            if (_loading) return;
+            _model.Config.DeckBrightness = (int)e.NewValue;
+            _model.Touch();
+        };
+        _brightnessField = Ui.Row(new TextBlock { Text = "Brightness", Foreground = Ui.Muted }, _brightness);
+        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _brightnessField);
+        tools.VerticalAlignment = VerticalAlignment.Top;
+        DockPanel.SetDock(tools, Dock.Right);
+        var top = new DockPanel { Children = { tools, _pages } };
+
+        var side = Ui.Card(new ScrollViewer { Content = _key });
+        side.Width = 380;
+        var body = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 14, Children = { View, side } };
+        Grid.SetColumn(side, 1);
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { top, body } };
+        Grid.SetRow(body, 1);
+        Content = new Panel { Children = { grid, Buttons } };
+
+        View.SelectionChanged += Follow;
+        View.Clicked += at => Buttons.ShowMenu(View, at, this);
+        View.Dropped += (a, b) =>
+        {
+            Profile.SwapDeckKeys(new(_session.Page, a), new(_session.Page, b));
+            _model.Touch();
+        };
+        View.PictureDropped += (key, file) => SetPicture(new(_session.Page, key), file);
+        Buttons.OpenChanged += () =>
+        {
+            (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
+            // A key may have opened another page meanwhile.
+            if (!Buttons.IsOpen) Follow();
+            else LeaveMissingPage();
+        };
+        _model.Changed += () =>
+        {
+            Track();
+            // The box that the person is typing in must stay.
+            if (!_merge) ShowKey();
+            View.Update();
+        };
+        session.ViewChanged += () => Dispatcher.UIThread.Post(() =>
+        {
+            Buttons.CloseMenu();
+            View.Show(_session.Model);
+            ShowPages();
+            Follow();
+        });
+        session.KeyPressed += p => Dispatcher.UIThread.Post(() =>
+        {
+            // Pressing a real key jumps to it.
+            if (IsEffectivelyVisible && !Buttons.IsOpen && p.Page == _session.Page && TopLevel.GetTopLevel(this) is Window { IsActive: true }) View.Select(p.Key);
+        });
+        // Shows which macros are running.
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) => { if (View.IsEffectivelyVisible) View.Update(); };
+        AttachedToVisualTree += (_, _) => { View.Update(); timer.Start(); };
+        DetachedFromVisualTree += (_, _) => timer.Stop();
+        Reload();
+    }
+
+    /// <summary>Everything follows the chosen key and the open page.</summary>
+    void Follow()
+    {
+        Buttons.Pick(Place.Id);
+        ShowKey();
+        View.Update();
+        View.InvalidateVisual();
+    }
+
+    /// <summary>The profile can change while a macro is open, and its key may be on a page that the new one lacks.</summary>
+    void LeaveMissingPage()
+    {
+        if (DeckPlace.Parse(Buttons.Button) is { } p && !Profile.DeckPages.Any(x => x.Id == p.Page)) Buttons.Pick(Place.Id, whileOpen: true);
+    }
+
+    void ShowPages()
+    {
+        _pages.Children.Clear();
+        foreach (var p in Profile.DeckPages)
+        {
+            var b = new Button { Content = new TextBlock { Text = p.Name.Length > 0 ? p.Name : $"Page {p.Id}" }, Background = p == Page ? Ui.Chosen : Ui.Line };
+            b.Click += (_, _) => _session.GoToPage(p.Id);
+            _pages.Children.Add(b);
+        }
+        _deletePage.IsEnabled = Profile.DeckPages.Count > 1;
+        _addPage.IsEnabled = Profile.DeckPages.Count < Profile.MaxDeckPages;
+        _brightnessField.IsVisible = View.Model.HasImages;
+        _loading = true;
+        _brightness.Value = _model.Config.DeckBrightness;
+        _loading = false;
+    }
+
+    void AddPage()
+    {
+        if (Profile.DeckPages.Count >= Profile.MaxDeckPages) return;
+        var page = Profile.AddDeckPage($"Page {Profile.DeckPages.Count + 1}");
+        _model.Touch();
+        _session.GoToPage(page.Id);
+    }
+
+    // --- the chosen key ----------------------------------------------------------------
+
+    void SetLook(DeckPlace p, DeckLook look, bool typing = false)
+    {
+        _merge = typing;
+        Profile.SetDeckLook(p, look);
+        _model.Touch();
+        _merge = false;
+    }
+
+    void ShowKey()
+    {
+        if (Buttons.IsOpen) return;
+        var place = Place;
+        DeckLook Now() => Profile.DeckLookOf(place) ?? new DeckLook();
+        var look = Now();
+        var all = Ui.Column(Ui.Heading(place.Name));
+
+        if (View.CanShow(place.Key))
+        {
+            var label = Ui.Input(look.Label, "What the key does", v => { if (place == Place) SetLook(place, Now() with { Label = v }, typing: true); });
+            label.MaxLength = 60;
+            all.Children.Add(Ui.Field("Text", label));
+        }
+        if (View.CanShow(place.Key) || place.Key[0] == 'n')
+        {
+            var swatches = Ui.Wrap([.. Swatches.Select(s =>
+            {
+                var b = new Button
+                {
+                    Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = new SolidColorBrush(Color.Parse(s.Hex)),
+                    BorderBrush = look.Color.Equals(s.Hex, StringComparison.OrdinalIgnoreCase) ? Brushes.White : Ui.Line, BorderThickness = new Thickness(2)
+                };
+                ToolTip.SetTip(b, s.Name);
+                b.Click += (_, _) => SetLook(place, Now() with { Color = s.Hex });
+                return (Control)b;
+            })]);
+            all.Children.Add(Ui.Field("Color", swatches));
+            all.Children.Add(Ui.Field("Other color", Ui.PickColor(look.Color, v => { if (place == Place) SetLook(place, Now() with { Color = v }, typing: true); })));
+        }
+        if (View.CanShow(place.Key))
+        {
+            var remove = Ui.Button("Remove", () => SetLook(place, Now() with { Image = null }));
+            remove.IsEnabled = look.Image != null;
+            all.Children.Add(Ui.Field("Picture", Ui.Row(Ui.Button("Choose a picture", () => _ = ChoosePicture(place), "Or drop a picture on the key"), remove)));
+        }
+
+        var paste = Ui.Button("Paste", Paste, "Ctrl+V");
+        paste.IsEnabled = _copied != null;
+        var undo = Ui.Button("Undo", Undo, "Ctrl+Z");
+        undo.IsEnabled = _undo.Count > 0;
+        all.Children.Add(Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo));
+
+        all.Children.Add(Ui.Field("When used", new TextBlock
+        {
+            Text = MacroText.Describe(_model.Config, DeviceIds.StreamDeck, place.Id, place.Default), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold
+        }));
+        if (ActionOf(place) is { Kind: ActionKind.Macro } a && _model.Config.FindMacro(a.MacroId) is { } macro)
+        {
+            var does = new StackPanel { Spacing = 3 };
+            foreach (var (i, s) in macro.Steps.Take(MostShown).Index())
+                does.Children.Add(new TextBlock { Text = $"{i + 1}   {MacroText.Describe(s)}", FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (macro.Steps.Count == 0) does.Children.Add(Ui.Hint("The macro has no steps yet."));
+            else if (macro.Steps.Count > MostShown) does.Children.Add(Ui.Hint($"and {macro.Steps.Count - MostShown} more"));
+            all.Children.Add(new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = does });
+        }
+        all.Children.Add(Ui.Button("Macro", Buttons.OpenMacros, "Opens the macro folder, where a macro is chosen or made for this key"));
+        all.Children.Add(Ui.Hint("Click a key to choose what it does. Drag it onto another to swap them, or drop a picture on it. A key has a white edge while its macro runs."
+            + (View.Model.Dials > 0 ? " On a dial, the arrows are for turning and the middle for pressing." : "")));
+        _key.Content = all;
+    }
+
+    async Task ChoosePicture(DeckPlace place)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose a picture", FileTypeFilter = [new("Pictures") { Patterns = DeckPainter.Types }] });
+        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) SetPicture(place, path);
+    }
+
+    public void SetPicture(DeckPlace place, string file)
+    {
+        string? name = null;
+        try { name = DeckPainter.Keep(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Picture not kept: {e.Message}"); }
+        if (name == null) _model.Say($"The picture {Path.GetFileName(file)} can't be read.");
+        else SetLook(place, (Profile.DeckLookOf(place) ?? new DeckLook()) with { Image = name });
+    }
+
+    void Copy()
+    {
+        _copied = (ActionOf(Place), Profile.DeckLookOf(Place));
+        ShowKey();
+    }
+
+    void Put(ButtonAction? action, DeckLook? look)
+    {
+        var buttons = Profile.ButtonsOf(DeviceIds.StreamDeck);
+        // Actions are replaced and never changed, so two keys can hold the same one. A macro deleted meanwhile leaves nothing to do.
+        if (action == null || action.Kind == ActionKind.Macro && _model.Config.FindMacro(action.MacroId) == null) buttons.Remove(Place.Id);
+        else buttons[Place.Id] = action;
+        Profile.SetDeckLook(Place, look);
+        _model.Touch();
+        Buttons.Reload();
+    }
+
+    void Paste()
+    {
+        if (_copied is var (action, look)) Put(action, look);
+    }
+
+    void Clear() => Put(null, null);
+
+    void Cut()
+    {
+        Copy();
+        Clear();
+    }
+
+    /// <summary>Remembers how the keys were before each change. Changes that quickly follow each other while typing count as one.</summary>
+    void Track()
+    {
+        string now = Profile.SaveDeck();
+        if (Profile != _tracked)
+        {
+            (_tracked, _last) = (Profile, now);
+            _undo.Clear();
+        }
+        if (now == _last) return;
+        if (!(_merge && _sinceEdit.IsRunning && _sinceEdit.ElapsedMilliseconds < 1500)) _undo.Add(_last);
+        if (_undo.Count > MostUndo) _undo.RemoveAt(0);
+        if (_merge) _sinceEdit.Restart();
+        else _sinceEdit.Reset();
+        _last = now;
+    }
+
+    void Undo()
+    {
+        if (_undo.Count == 0) return;
+        _last = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+        Profile.RestoreDeck(_last);
+        // A macro deleted meanwhile can't come back.
+        var buttons = Profile.ButtonsOf(DeviceIds.StreamDeck);
+        foreach (string id in buttons.Where(b => b.Value.Kind == ActionKind.Macro && _model.Config.FindMacro(b.Value.MacroId) == null).Select(b => b.Key).ToList()) buttons.Remove(id);
+        _last = Profile.SaveDeck();
+        _model.Touch();
+        Reload();
+    }
+
+    // --- the window --------------------------------------------------------------------
+
+    public override void Reload()
+    {
+        Track();
+        ShowPages();
+        Buttons.Pick(Place.Id);
+        LeaveMissingPage();
+        Buttons.Reload();
+        ShowKey();
+        View.Update();
+    }
+
+    public override void Refresh()
+    {
+        Buttons.Refresh();
+        ShowKey();
+        View.Update();
+    }
+
+    public override void OnKey(KeyEventArgs e, bool down)
+    {
+        Buttons.OnKey(e, down);
+        if (!down || e.Handled || Buttons.IsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
+        Action? act = (e.Key, e.KeyModifiers) switch
+        {
+            (Key.C, KeyModifiers.Control) => Copy,
+            (Key.X, KeyModifiers.Control) => Cut,
+            (Key.V, KeyModifiers.Control) => Paste,
+            (Key.Z, KeyModifiers.Control) => Undo,
+            (Key.Delete, KeyModifiers.None) => Clear,
+            _ => null
+        };
+        if (act == null) return;
+        act();
+        e.Handled = true;
+    }
+
+    public override void StopCapture() => Buttons.StopCapture();
+}

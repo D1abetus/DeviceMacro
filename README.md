@@ -1,12 +1,12 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS, and turns a Novation Launchpad into a macro keyboard, without iCUE or G HUB.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS, and turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, without iCUE, G HUB or the Stream Deck app.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
 ## Install it
 
-1. Quit iCUE, G HUB, Launchpad Macro, Ableton Live and other software that uses the devices.
+1. Quit iCUE, G HUB, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds and **VoiceMacro** for spoken words. The arrow on top shrinks it to pictures.
@@ -80,6 +80,19 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
   the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
 - Don't run both apps at once.
 
+## Stream Deck
+
+Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, Studio and Pedal. One of them is used at a time.
+
+- Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does.
+- Each profile has up to 32 pages. **Go to page** in the menu of a key opens one, and so does the "Go to page" step of a macro.
+- Drop a picture on a key, or drag a key onto another to swap them. Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work on the chosen key.
+- A key has a white edge while its macro runs, and pressing it again stops the macro.
+- Dials have three places: turning left, pressing and turning right. The touch strip above them works as one key for each dial, and swiping it changes the page.
+- On the Neo, the two touch keys change the page until you choose something else for them, and the small display shows the page's name.
+- Pictures are copied to `%APPDATA%\DeviceMacro\key-images`. Only the first image of an animation is shown.
+- Elgato's own app must not run at the same time. Its profiles and plugins are not brought in.
+
 ## VoiceMacro
 
 Say a word, and its macro runs. Speech is recognized on your computer and is not sent anywhere.
@@ -140,10 +153,11 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 
 `DeviceMacro.Core` holds macros, lighting, profiles and the keyboard protocol, and has no Windows code.
 `DeviceMacro.App` holds the window, USB access and Windows input.
-A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink` or `ILaunchpadFinder`, `ILaunchpadLink`), a session that plays its `DeviceSetup`, and a `DevicePage` for its tab.
+A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink` `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
 Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects.
+Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 Sounds are played with [NAudio](https://github.com/naudio/NAudio).
 Keyboard protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.

@@ -114,7 +114,8 @@ public sealed record ConnectedDevice(string Name, string Code, bool Supported);
 public static class DeviceScan
 {
     public static bool IsSupported(int vendor, int product) =>
-        vendor == Protocol.VendorId && product is Protocol.PlatinumPid or Protocol.PlatinumSePid || vendor == 0x046D && G502X.IsCable(product);
+        vendor == Protocol.VendorId && product is Protocol.PlatinumPid or Protocol.PlatinumSePid || vendor == 0x046D && G502X.IsCable(product)
+        || vendor == DeckModel.Vendor && DeckModel.Find(product) != null;
 
     /// <summary>A receiver is not a device of its own: what matters is the mouse behind it.</summary>
     public static IReadOnlyList<ConnectedDevice> List() =>
