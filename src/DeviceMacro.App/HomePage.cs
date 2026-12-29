@@ -111,7 +111,7 @@ public sealed class HomePage : Page
         restore.Click += async (_, _) => { if (await BackupFiles.Open(this, "Restore a backup") is { } file) await AskToRestore(file); };
         var cards = Ui.Column(
             Ui.Card(Ui.Column(Ui.Heading("Save"),
-                Ui.Hint("Puts everything in one file: macros, profiles, buttons, lights, pads, words, sounds, pictures and settings. The sound files that macros play go with it. Lights and settings stored in a device's own memory, and the speech model of VoiceMacro, do not."),
+                Ui.Hint("Puts everything in one file: macros, profiles, buttons, lights, pads, words, sounds, pictures and settings. The sound files that macros play go with it. Lights and settings stored in a device's own memory, the speech model of VoiceMacro, and the connections to OBS and Discord do not."),
                 Ui.Hint("The file also has every text that your macros type, passwords too, as plain text. To give a friend only some macros, use Export in the Macro Recorder."),
                 Ui.Row(save))),
             Ui.Card(Ui.Column(Ui.Heading("Restore"),

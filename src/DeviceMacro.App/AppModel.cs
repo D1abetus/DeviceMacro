@@ -622,7 +622,6 @@ public sealed class AppModel : IDisposable
         NoticeChanged?.Invoke(text);
     }
 
-    /// <summary>Call after changing any setting.</summary>
     void SaveSoon()
     {
         _dirty = true;
@@ -630,6 +629,7 @@ public sealed class AppModel : IDisposable
         _saveTimer.Start();
     }
 
+    /// <summary>Call after changing any setting.</summary>
     public void Touch()
     {
         SaveSoon();

@@ -58,6 +58,45 @@ public class BackupTests
     }
 
     [Fact]
+    public void Backup_has_the_settings_of_every_part_and_device()
+    {
+        var c = Config.Fresh();
+        (c.WheelFull, c.BatteryWarnAt) = (true, 35);
+        c.BatteryWarningsOff.Add(DeviceIds.MxMaster4);
+        c.Macros.Add(new() { Id = "m1", Name = "Boom", Folder = Config.General, HotKey = new() { Keys = ["ControlLeft", "F7"], Repeats = true, RepeatDelayMs = 70 } });
+        c.Current.Programs.Add(new() { Program = "game.exe" });
+        c.Current.OtherPrograms = true;
+        c.Current.ButtonsOf(DeviceIds.G27)["Gear1"] = new() { Kind = ActionKind.Step, Step = new() { Kind = StepKind.Obs, Obs = ObsAction.Scene, Target = "Game" } };
+        c.Current.ButtonsOf(DeviceIds.StreamDeck)["0,0"] = new() { Kind = ActionKind.Counter, Tool = "t1" };
+        c.DeckTallies["t1"] = new(4);
+        c = Config.Parse(c.ToJson());
+        Backup.Prepare(Zip, c, _home, Now)();
+        var b = Backup.Read(Zip, Now).Config;
+        Assert.Equal(c.ToJson(), b.ToJson());
+        Assert.True(b.WheelFull);
+        Assert.Equal((35, "F7", "game.exe", true), (b.BatteryWarnAt, b.FindMacro("m1")!.HotKey!.Keys[1], b.Current.Programs[0].Program, b.Current.OtherPrograms));
+        Assert.Equal([DeviceIds.MxMaster4], b.BatteryWarningsOff);
+        Assert.Equal("Game", b.Current.ButtonsOf(DeviceIds.G27)["Gear1"].Step!.Target);
+        Assert.Equal(4, b.DeckTallies["t1"].Value);
+    }
+
+    [Fact]
+    public void Imported_macro_leaves_out_a_shortcut_that_is_in_use()
+    {
+        Macro Keyed(string id, string key) => new() { Id = id, Name = id, Folder = Config.General, HotKey = new() { Keys = ["ControlLeft", key] } };
+        var from = new Config { Macros = [Keyed("a", "F7"), Keyed("b", "F8"), Keyed("c", "F8")] };
+        var here = Config.Fresh();
+        here.Macros.Add(Keyed("mine", "F7"));
+        bool Taken(List<string> keys) => ListenShortcut.Problem(here, keys, []).Length > 0;
+        Assert.Equal(3, Backup.AddMacros(here, from, Taken));
+        Assert.Null(here.FindMacro("a")!.HotKey);
+        Assert.Equal(["ControlLeft", "F8"], here.FindMacro("b")!.HotKey!.Keys);
+        Assert.Null(here.FindMacro("c")!.HotKey);
+        // The same file again brings nothing, though the macros differ by the shortcut now.
+        Assert.Equal(0, Backup.AddMacros(here, from, Taken));
+    }
+
+    [Fact]
     public void Sound_that_is_still_in_its_place_is_played_from_there()
     {
         Backup.Prepare(Zip, Full(out string sound), _home, Now)();

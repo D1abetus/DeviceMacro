@@ -1,7 +1,6 @@
 using DeviceMacro.Core;
 using System.Diagnostics;
 using System.Security.Cryptography;
-using DeviceMacro.Core;
 using Microsoft.Win32;
 
 namespace DeviceMacro.App;
