@@ -70,7 +70,8 @@ public static class Wav
 
     public static float[] Read(string path, int rate)
     {
-        using var f = File.OpenRead(path);
+        // Windows would otherwise refuse to delete a recording while its curve is being drawn.
+        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         return Read(f, rate);
     }
 
