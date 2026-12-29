@@ -204,7 +204,9 @@ public static unsafe partial class Windows
     public static bool LeaveFront()
     {
         if (!OperatingSystem.IsWindows()) return false;
-        nint next = List().FirstOrDefault(w => !IsIconic(w.Handle))?.Handle ?? GetShellWindow();
+        // Not to the see-through windows that some programs keep on top of everything.
+        const long noKeys = 0x08000000 | 0x20;
+        nint next = List().FirstOrDefault(w => !IsIconic(w.Handle) && (GetWindowLong(w.Handle, ExtendedStyle) & noKeys) == 0)?.Handle ?? GetShellWindow();
         for (int i = 0; i < 25; i++)
         {
             nint front = GetForegroundWindow();

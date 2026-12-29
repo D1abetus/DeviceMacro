@@ -219,7 +219,8 @@ public sealed partial class Config
     /// <param name="describe">Says what the button with this id does, for keys without a text of their own.</param>
     public DeckSetup DeckSetup(Func<string, string> describe)
     {
-        var actions = Current.ButtonsOf(DeviceIds.StreamDeck);
+        var profile = CurrentOf(DeviceIds.StreamDeck);
+        var actions = profile.ButtonsOf(DeviceIds.StreamDeck);
         DeckPageSetup Page(DeckPage p)
         {
             var faces = p.Keys.ToDictionary(k => k.Key, k => new DeckFace(k.Value.Label, k.Value.Color, k.Value.Image));
@@ -230,7 +231,7 @@ public sealed partial class Config
                 if (a is { Kind: ActionKind.Page, Page: DeckPage.Indicator })
                 {
                     // The number comes first, because the end of a long text may be cut.
-                    faces[place.Key] = face with { Text = $"{Current.DeckPages.IndexOf(p) + 1}/{Current.DeckPages.Count}\n{(face.Text.Length > 0 ? face.Text : p.Name)}" };
+                    faces[place.Key] = face with { Text = $"{profile.DeckPages.IndexOf(p) + 1}/{profile.DeckPages.Count}\n{(face.Text.Length > 0 ? face.Text : p.Name)}" };
                     continue;
                 }
                 if (a.Kind == ActionKind.Clock)
@@ -253,7 +254,7 @@ public sealed partial class Config
             }
             return new(p.Id, p.Name, faces);
         }
-        return new([.. Current.DeckPages.Select(Page)], SetupFor(DeviceIds.StreamDeck).Buttons, DeckBrightness, DeckTallies.ToDictionary());
+        return new([.. profile.DeckPages.Select(Page)], SetupFor(DeviceIds.StreamDeck).Buttons, DeckBrightness, DeckTallies.ToDictionary());
     }
 }
 

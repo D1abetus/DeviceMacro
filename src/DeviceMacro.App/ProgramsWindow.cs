@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using DeviceMacro.Core;
 
@@ -30,7 +31,7 @@ public sealed class ProgramsWindow : Dialog
         var add = Ui.Row(StepDialog.PickWindow(w => Add(w.Program, w.Program == StoreApps ? w.Title : "")), Ui.Button("Choose a file", () => _ = AddFile()), Ui.Button("Write the name", () => Add("", "")));
         var hint = Ui.Hint("A profile that you change by hand stays until you go to another program. DeviceMacro's own window changes nothing.");
         var body = Ui.Column(on, new ScrollViewer { Content = _rows, MaxHeight = 380 }, _note, Ui.Field("Add a program", add), Ui.Field("In all other programs", _others), hint);
-        (body.Width, body.Spacing) = (760, 14);
+        (body.Width, body.Spacing) = (900, 14);
         SetBody(body);
         Load();
         // The profiles can change from a window of their own.
@@ -51,20 +52,24 @@ public sealed class ProgramsWindow : Dialog
     void Fill()
     {
         _rows.Children.Clear();
-        if (_rules.Count > 0) _rows.Children.Add(Line(Ui.Hint("Program"), Ui.Hint("Title contains (optional)"), Ui.Hint("Profile"), new Control()));
+        if (_rules.Count > 0) _rows.Children.Add(Line(Ui.Hint("Program"), Ui.Hint("Title contains (optional)"), Ui.Hint("Profile"), Ui.Hint("Changes it on"), new Control()));
         foreach (var rule in _rules) _rows.Children.Add(Row(rule));
         if (_rules.Count == 0) _rows.Children.Add(Ui.Hint("No programs yet, so the profile only changes when you change it. Add a program or game below, and choose its profile."));
-        _others.Content = Ui.Choice<Profile?>([("Keep the profile that is open", null), .. Profiles.Select(p => (p.Name, (Profile?)p))], Profiles.Find(p => p.OtherPrograms), chosen =>
+        var others = Ui.Choice<Profile?>([("Keep the profile that is open", null), .. Profiles.Select(p => (p.Name, (Profile?)p))], Profiles.Find(p => p.OtherPrograms), chosen =>
         {
             foreach (var p in Profiles) p.OtherPrograms = p == chosen;
             _model.ProgramsChanged();
+            Fill();
         });
+        var where = PartsButton(() => _model.Config.OtherProgramsParts, v => _model.Config.OtherProgramsParts = v);
+        (where.Width, where.IsVisible) = (240, Profiles.Exists(p => p.OtherPrograms));
+        _others.Content = Ui.Row(others, where);
         Check();
     }
 
     static Grid Line(params Control[] cells)
     {
-        var g = new Grid { ColumnDefinitions = new("210,230,210,*"), ColumnSpacing = 8 };
+        var g = new Grid { ColumnDefinitions = new("190,190,180,240,*"), ColumnSpacing = 8 };
         for (int i = 0; i < cells.Length; i++)
         {
             Grid.SetColumn(cells[i], i);
@@ -95,14 +100,49 @@ public sealed class ProgramsWindow : Dialog
             Fill();
         }, "Remove from the list");
         Avalonia.Automation.AutomationProperties.SetName(remove, $"Remove {rule.Program}");
-        return Line(Ui.Input(rule.Program, "Such as chrome", v => { rule.Program = v; Changed(); }), Ui.Input(rule.Title, "", v => { rule.Title = v; Changed(); }), profile, remove);
+        return Line(Ui.Input(rule.Program, "Such as chrome", v => { rule.Program = v; Changed(); }), Ui.Input(rule.Title, "", v => { rule.Title = v; Changed(); }), profile, PartsButton(() => rule.Parts, v => rule.Parts = v), remove);
+    }
+
+    /// <summary>Says what a line changes, and opens the list to choose from.</summary>
+    Button PartsButton(Func<List<string>?> parts, Action<List<string>?> set)
+    {
+        var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        var button = new Button { Content = text, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+        void Name()
+        {
+            text.Text = parts() is not { } some ? "Everything" : some.Count == 0 ? "Choose devices" : string.Join(", ", _model.ProfileParts.Where(p => some.Contains(p.Part)).Select(p => p.Name));
+            ToolTip.SetTip(button, text.Text);
+        }
+        Name();
+        button.Click += (_, _) =>
+        {
+            var list = Ui.Column();
+            list.Spacing = 2;
+            var all = new CheckBox { Content = "Everything", IsChecked = parts() == null };
+            var each = _model.ProfileParts.Select(p => (p.Part, Box: new CheckBox { Content = new TextBlock { Text = p.Name }, IsChecked = parts()?.Contains(p.Part) == true, IsEnabled = parts() != null })).ToList();
+            void Changed()
+            {
+                bool some = all.IsChecked != true;
+                set(some ? [.. each.Where(e => e.Box.IsChecked == true).Select(e => e.Part)] : null);
+                foreach (var (_, box) in each) box.IsEnabled = some;
+                Name();
+                _model.ProgramsChanged();
+                Check();
+            }
+            list.Children.Add(all);
+            foreach (var (_, box) in each) list.Children.Add(box);
+            foreach (var box in each.Select(e => e.Box).Prepend(all)) box.IsCheckedChanged += (_, _) => Changed();
+            new Flyout { Content = new ScrollViewer { Content = list, MaxHeight = 360 } }.ShowAt(button);
+        };
+        return button;
     }
 
     void Check()
     {
-        var twice = _rules.FirstOrDefault(r => !r.IsEmpty && _rules.Any(o => o != r && o.SameAs(r)));
-        _note.Text = twice == null ? "" : $"{ProgramRule.NameOf(twice.Program)} is on the list twice, so only one of the lines is used. Remove one, or tell them apart by the title.";
-        _note.IsVisible = twice != null;
+        var twice = _rules.FirstOrDefault(r => !r.IsEmpty && _rules.Any(o => o != r && o.Clashes(r)));
+        var idle = _rules.FirstOrDefault(r => !r.IsEmpty && r.Parts is { Count: 0 });
+        _note.Text = twice == null ? idle == null ? "" : $"The line of {ProgramRule.NameOf(idle.Program)} changes nothing yet. Choose its devices." : $"{ProgramRule.NameOf(twice.Program)} is on the list twice, so only one of the lines is used. Remove one, tell them apart by the title, or choose other devices for one.";
+        _note.IsVisible = twice != null || idle != null;
     }
 
     void Add(string program, string title)

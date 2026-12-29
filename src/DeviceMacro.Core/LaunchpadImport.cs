@@ -92,7 +92,7 @@ public sealed class LaunchpadImport
         var used = new HashSet<string>();
         foreach (var p in config.Profiles.Where(p => p.HasPads))
         {
-            if (p == config.Current) file.Active = file.Profiles.Count;
+            if (p == config.CurrentOf(DeviceIds.Launchpad)) file.Active = file.Profiles.Count;
             var buttons = p.ButtonsOf(DeviceIds.Launchpad);
             file.Profiles.Add(new() { Name = p.Name, Pads = new() { Pages = p.PadPages, Buttons = buttons } });
             foreach (var a in buttons.Values.Where(a => a.Kind == ActionKind.Macro && a.MacroId != null)) used.Add(a.MacroId!);
@@ -252,9 +252,9 @@ public sealed class LaunchpadImport
         var known = new Dictionary<string, string>();
         foreach (var m in config.Macros) known.TryAdd(Content(m), m.Id);
 
-        var home = config.Current;
+        var home = config.CurrentOf(DeviceIds.Launchpad);
         bool intoCurrent = !home.HasPads;
-        int open = config.Active;
+        Profile open = home;
         for (int i = 0; i < _profiles.Count; i++)
         {
             var old = _profiles[i];
@@ -265,7 +265,7 @@ public sealed class LaunchpadImport
                 for (int n = 2; config.Profiles.Any(p => p.Name == name); n++) name = $"{old.Name} {n}";
                 target = home.Copy(name);
                 config.Profiles.Add(target);
-                if (i == _open) open = config.Profiles.Count - 1;
+                if (i == _open) open = target;
             }
             target.PadPages = old.Pages;
             var buttons = target.Buttons[DeviceIds.Launchpad] = [];
@@ -284,7 +284,7 @@ public sealed class LaunchpadImport
                 buttons[pad.Place.Id] = new() { Kind = ActionKind.Macro, MacroId = id, Repeat = pad.Action?.Repeat, RepeatDelayMs = pad.Action?.RepeatDelayMs };
             }
         }
-        config.Active = open;
+        if (open != home) config.Use(open);
         config.SettleMacros();
     }
 }

@@ -449,7 +449,7 @@ public partial class UiTests
 
         kb.Hold(KeyMap.FirstGKey);
         kb.Hold();
-        model.AddProfile(false);
+        model.AddProfile();
         Assert.Equal(2, model.Config.Profiles.Count);
         kb.Hold(KeyMap.ProfileKey);
         Dispatcher.UIThread.RunJobs();
@@ -547,6 +547,8 @@ public partial class UiTests
         Click(w, "Devices");
         await Task.Delay(1500);
         Shot(w, "11-devices");
+        var headings = w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is "Everything Windows sees" or "Supported devices").OrderBy(t => t.TranslatePoint(default, w)!.Value.Y);
+        Assert.Equal(["Everything Windows sees", "Supported devices"], headings.Select(t => t.Text));
         Assert.True(DeviceScan.IsTested(0x0FD9, 0x006C)); // Stream Deck XL
         Assert.False(DeviceScan.IsTested(0x0FD9, 0x0063)); // Mini
         Assert.True(DeviceScan.IsTested(0x046D, 0xC095));
@@ -656,7 +658,10 @@ public partial class UiTests
             for (int a = 0; a < shown.Count; a++)
                 for (int b = a + 1; b < shown.Count; b++) Assert.False(shown[a].Intersects(shown[b]), $"{shown[a]} and {shown[b]} in {width}");
             Assert.True(Tabs().Select(t => In(t).Y).Distinct().Count() > 1);
-            Assert.True(In(Status()).Y > Tabs().Max(t => In(t).Bottom));
+            // Between the buttons of the device and those of the profile row.
+            double Edge(string name, Func<Rect, double> of) => of(In(w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content as string == name)));
+            Assert.True(In(Status()).Y > Edge("Reconnect", b => b.Bottom) && In(Status()).Bottom < Edge("Stop all macros", b => b.Y));
+            Assert.Equal(Edge("Devices", b => b.Right), In(Status()).Right, 1.0);
             Shot(w, $"100-many-devices-{width}");
         }
         w.Close();
@@ -950,7 +955,7 @@ public partial class UiTests
         model.ImportPads(exported);
         Assert.Equal(profiles + 1, model.Config.Profiles.Count);
         Assert.Equal("#EC4899", model.Profile.LookOf(new("1", 6, 6))!.Color);
-        model.DeleteProfile();
+        model.DeleteProfile(model.Profile);
         Dispatcher.UIThread.RunJobs();
         page.View.Select(6, 6);
 
@@ -1019,7 +1024,7 @@ public partial class UiTests
         model.Launchpad.GoToPage("3");
         Dispatcher.UIThread.RunJobs();
         Choose(page.Buttons, "Macro");
-        model.AddProfile(false);
+        model.AddProfile();
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("1/6,6", page.Buttons.Button);
         Click(w, "← Back");

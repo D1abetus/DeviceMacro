@@ -59,7 +59,7 @@ public sealed class ActionPanel : UserControl
         Reload();
     }
 
-    Dictionary<string, ButtonAction> Actions => _model.Profile.ButtonsOf(_device);
+    Dictionary<string, ButtonAction> Actions => _model.ProfileOf(_device).ButtonsOf(_device);
     ButtonAction? Action => Actions.GetValueOrDefault(_button.Id);
 
     public void Pick(string id, bool whileOpen = false)
@@ -206,7 +206,7 @@ public sealed class ActionPanel : UserControl
     async Task SetStep(MacroStep step, string name, bool asks)
     {
         string button = _button.Id;
-        var profile = _model.Profile;
+        var profile = _model.ProfileOf(_device);
         if (asks)
         {
             var dialog = new StepDialog(_model, step, $"{_button.Name}: {name}");
@@ -214,7 +214,7 @@ public sealed class ActionPanel : UserControl
             step = dialog.Step;
         }
         // A key of the keyboard can change the profile while the window is open.
-        if (button == _button.Id && profile == _model.Profile) Set(new() { Kind = ActionKind.Step, Step = step });
+        if (button == _button.Id && profile == _model.ProfileOf(_device)) Set(new() { Kind = ActionKind.Step, Step = step });
     }
 
     /// <summary>Opens the menu at a point of the picture.</summary>
@@ -317,7 +317,7 @@ public sealed class ActionPanel : UserControl
     void Made(Macro m)
     {
         var before = Action;
-        var profile = _model.Profile;
+        var profile = _model.ProfileOf(_device);
         string name = m.Name;
         Use(m);
         Edit(m, () =>
@@ -325,7 +325,7 @@ public sealed class ActionPanel : UserControl
             // Opened by mistake: nothing was put in it, so nothing should remain.
             if (m.Steps.Count > 0 || m.Name != name || Editor?.Saved == true) return;
             _model.Config.DeleteMacro(m);
-            if (_model.Profile == profile) Set(before);
+            if (_model.ProfileOf(_device) == profile) Set(before);
             else _model.Touch();
         });
     }

@@ -79,7 +79,9 @@ public sealed class MainWindow : Window
         Voice = model.Voice is { } voice ? new VoicePage(model, voice) : null;
         Sound = model.Sound is { } sound ? new SoundPage(model, sound) : null;
         Recorder = new RecorderPart(model);
-        _home = new HomePage(model);
+        DevicePage[] pages = [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()];
+        model.TitleOf = id => pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
+        _home = new HomePage(model, pages);
 
         _shrink = new Button { Width = 32, Height = 32, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         _shrink.Click += (_, _) =>
@@ -91,7 +93,7 @@ public sealed class MainWindow : Window
         var list = new StackPanel { Spacing = 6, Margin = new Thickness(8, 10) };
         list.Children.Add(_shrink);
         _open = Add(list, "Home", new AppLogo(36), null, null);
-        Add(list, new DevicesPart(model, [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()]), null);
+        Add(list, new DevicesPart(model, pages), null);
         Add(list, Recorder, null);
         if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
         if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);

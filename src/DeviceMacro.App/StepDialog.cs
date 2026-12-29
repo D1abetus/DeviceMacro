@@ -123,9 +123,9 @@ public sealed class StepDialog : Dialog
         StepKind.Obs => ObsParts(s),
         StepKind.Discord => [TurnTo(s, MacroText.DiscordActions.First(a => a.Value == (s.Discord ?? DiscordAction.Microphone)) is var (_, _, on, off) ? (on, off) : default), Hint("Discord must be connected in Settings > Connections on the home page.")],
         StepKind.PadPage => [Field("Page of the Launchpad in this profile", Ui.Choice([("Next page", PadPage.Next), ("Previous page", PadPage.Previous),
-            .. _model.Profile.PadPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.Profile.PadPages[0].Id, v => s.Page = v))],
+            .. _model.ProfileOf(DeviceIds.Launchpad).PadPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.ProfileOf(DeviceIds.Launchpad).PadPages[0].Id, v => s.Page = v))],
         StepKind.DeckPage => [Field("Page of the Stream Deck in this profile", Ui.Choice([("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous),
-            .. _model.Profile.DeckPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.Profile.DeckPages[0].Id, v => s.Page = v))],
+            .. _model.ProfileOf(DeviceIds.StreamDeck).DeckPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.ProfileOf(DeviceIds.StreamDeck).DeckPages[0].Id, v => s.Page = v))],
         _ => [Ui.Choice(MacroText.MediaActions, s.Media ?? MediaAction.PlayPause, v => s.Media = v)]
     };
 

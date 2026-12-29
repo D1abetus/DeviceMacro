@@ -76,11 +76,11 @@ public sealed class HeadsetPage : DevicePage
         _loading = false;
     }
 
-    HeadsetSettings Now => _model.Profile.Headset ?? new();
+    HeadsetSettings Now => _model.ProfileOf(DeviceIds.Headset).Headset ?? new();
 
     void Set(Action<HeadsetSettings> change)
     {
-        change(_model.Profile.Headset ??= new());
+        change(_model.ProfileOf(DeviceIds.Headset).Headset ??= new());
         _model.Touch();
     }
 

@@ -53,7 +53,7 @@ public sealed class LaunchpadPage : DevicePage
     bool SettingsOpen => _settings.IsVisible;
 
     PadPlace Pad => new(_session.Page, View.Selected.X, View.Selected.Y);
-    Profile Profile => _model.Profile;
+    Profile Profile => _model.ProfileOf(DeviceIds.Launchpad);
     PadPage Page => Profile.PadPages.FirstOrDefault(p => p.Id == _session.Page) ?? Profile.PadPages[0];
 
     public LaunchpadPage(AppModel model, LaunchpadSession session)

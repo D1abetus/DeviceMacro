@@ -11,7 +11,10 @@ namespace DeviceMacro.App;
 /// <summary>Plays sound files on one output of this computer, or on two at once. A microphone can be mixed into the second.</summary>
 public sealed class Sounds : ISoundPlayer, IDisposable
 {
-    sealed record Playing(WasapiPlayer Out, WaveStream File, MMDevice Device);
+    sealed record Playing(WasapiPlayer Out, WaveStream File, MMDevice Device)
+    {
+        public readonly TaskCompletionSource Over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     const int Most = 32;
     static readonly string[] Endings = [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".wma"];
@@ -64,14 +67,14 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return names;
     }
 
-    public void Play(string file, int volume)
+    public Task Play(string file, int volume, CancellationToken stop = default)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
         file = Environment.ExpandEnvironmentVariables(file.Trim().Trim('"'));
         if (!File.Exists(file)) throw new FileNotFoundException($"The sound file {file} was not found.");
         string output = _output;
-        Start(file, volume, output);
-        if (_second is { } second && second != output) Start(file, volume, second);
+        var first = Start(file, volume, output, stop);
+        return _second is { } second && second != output ? Task.WhenAll(first, Start(file, volume, second, stop)) : first;
     }
 
     /// <summary>WAV files are read directly. Windows itself decodes the others.</summary>
@@ -111,9 +114,9 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return [.. all];
     }
 
-    void Start(string file, int volume, string output)
+    Task Start(string file, int volume, string output, CancellationToken stop)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
         MMDevice? device = null;
         WaveStream? sound = null;
         WasapiPlayer? player = null;
@@ -140,6 +143,10 @@ public sealed class Sounds : ISoundPlayer, IDisposable
             }
             if (oldest != null) End(oldest);
             player.Play();
+            // Closing waits for the sound's thread, so not on the thread that stops it.
+            var asked = stop.Register(() => Task.Run(() => End(p)));
+            p.Over.Task.ContinueWith(_ => asked.Dispose(), TaskScheduler.Default);
+            return p.Over.Task;
         }
         catch
         {
@@ -163,6 +170,7 @@ public sealed class Sounds : ISoundPlayer, IDisposable
             p.Device.Dispose();
         }
         catch (Exception e) { Log.Write($"Closing a sound failed: {e.Message}"); }
+        finally { p.Over.TrySetResult(); }
     }
 
     public void Stop()

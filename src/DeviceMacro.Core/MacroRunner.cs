@@ -374,7 +374,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.Record: await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s.Turn ?? Turn.Toggle, stop); break;
             case StepKind.PlayClip:
                 string clip = player.Clips?.Latest() ?? throw new InvalidOperationException("There is no clip to play yet. Record one first.");
-                player.Sounds?.Play(clip, Math.Clamp(s.Volume ?? 100, 0, 100));
+                player.PlaySound(slot, clip, Math.Clamp(s.Volume ?? 100, 0, 100));
                 break;
             case StepKind.Scroll:
                 await GoToSpot(s.X == null ? new() : s);
@@ -433,7 +433,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (image is { } found) await GoToFound(s, found);
                 break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
-            case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.Sounds?.Play(s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
+            case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
             case StepKind.StopSounds: player.Sounds?.Stop(); break;
             case StepKind.PadColor: player.Pads?.Recolor(slot, s.Color, s.Effect ?? PadEffect.Steady); break;
             case StepKind.PadPage when s.Page != null: player.Pads?.GoToPage(s.Page); break;

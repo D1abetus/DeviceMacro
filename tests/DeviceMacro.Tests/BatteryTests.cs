@@ -77,6 +77,50 @@ public class BatteryTests
 public partial class UiTests
 {
     [AvaloniaFact]
+    public async Task Home_shows_running_macros_devices_and_batteries()
+    {
+        File.Delete(Paths.Config);
+        var (kb, mouse, headset, input) = (new FakeKeyboard(), new FakeMouse(), new FakeHeadset { Battery = 6 }, new FakeInput());
+        using var model = new AppModel(kb, input, mouse: mouse, headset: headset);
+        var w = new MainWindow(model);
+        w.Show();
+        var row = w.GetVisualDescendants().OfType<StatusRow>().Single();
+        string[] Texts()
+        {
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            return [.. row.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")];
+        }
+        Assert.Equal(["No macro is running", "No device is connected"], Texts());
+
+        model.Start();
+        mouse.Charge(64, 8, 0, 0);
+        await Wait.Until(() => Texts() is var t && t.Contains("K95 RGB Platinum") && t.Contains("G502 X PLUS") && t.Contains("64%") && t.Contains("Arctis Nova Pro Wireless") && t.Contains("75%"), "devices and batteries");
+        // The keyboard has a cable.
+        Assert.Equal(2, row.GetVisualDescendants().OfType<BatteryView>().Count(b => b.IsVisible));
+        mouse.Charge(41, 4, 0, 0);
+        await Wait.Until(() => Texts().Contains("41%"), "new charge");
+
+        model.Test(new Macro { Id = "a", Name = "Collect ore", Steps = [new() { Kind = StepKind.KeyDown, Key = "KeyA" }, new() { Kind = StepKind.MouseDown, Button = MouseButton.Left }, new() { Kind = StepKind.Wait, Ms = 60_000 }] });
+        await Wait.Until(() => Texts().Contains("Running: Collect ore"), "running macro");
+        Shot(w, "110-home-status");
+        (w.Width, w.Height) = (1090, 640);
+        Shot(w, "111-home-status-small");
+        await Wait.Until(() => input.Log.Contains("+Left"), "held key and button");
+        Assert.DoesNotContain("-KeyA", input.Log);
+        Press(w.GetVisualDescendants().OfType<EmergencyButton>().Single());
+        await Wait.Until(() => Texts().Contains("No macro is running"), "macro ended");
+        Assert.Equal(["+KeyA", "+Left", "-Left", "-KeyA"], input.Log);
+
+        kb.Unplug();
+        await Wait.Until(() => !Texts().Contains("K95 RGB Platinum"), "keyboard gone");
+        model.SetOff(model.Mouse!, true);
+        await Wait.Until(() => !Texts().Contains("G502 X PLUS"), "mouse disabled");
+        w.Close();
+        File.Delete(Paths.Config);
+    }
+
+    [AvaloniaFact]
     public async Task Low_batteries_are_told_in_a_window_and_can_be_disabled_for_each_device()
     {
         var (mouse, headset) = (new FakeMouse(), new FakeHeadset { Battery = 6 });

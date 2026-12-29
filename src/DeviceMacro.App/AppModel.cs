@@ -13,7 +13,20 @@ public sealed class AppModel : IDisposable
     bool _dirty;
 
     public Config Config { get; }
+    /// <summary>The profile on the home page. A program can give some devices another one, see <see cref="ProfileOf"/>.</summary>
     public Profile Profile => Config.Current;
+    /// <summary>The profile that a device, SoundMacro or VoiceMacro uses now.</summary>
+    /// <param name="part">One of <see cref="DeviceIds"/>.</param>
+    public Profile ProfileOf(string part) => Config.CurrentOf(part);
+    /// <summary>What the window calls a device.</summary>
+    public Func<string, string> TitleOf { get; set; } = id => id;
+
+    /// <summary>What can have a profile of its own: the devices that have been here, SoundMacro and VoiceMacro.</summary>
+    public IReadOnlyList<(string Part, string Name)> ProfileParts =>
+        [.. Devices.Where(d => d.Status.Present || d.Off || Config.FoldersMade.Contains(d.Device) || InRules(d.Device)).Select(d => (d.Device, TitleOf(d.Device))),
+            (DeviceIds.Sound, "SoundMacro"), (DeviceIds.Voice, "VoiceMacro")];
+
+    bool InRules(string part) => Config.OtherProgramsParts?.Contains(part) == true || Config.Profiles.Any(p => p.Programs.Any(r => r.Parts?.Contains(part) == true));
     public KeyboardSession Session { get; }
     public MouseSession? Mouse { get; }
     public MxSession? Mx { get; }
@@ -59,6 +72,13 @@ public sealed class AppModel : IDisposable
     /// <summary>Any setting changed.</summary>
     public event Action? Changed;
     public event Action<string>? NoticeChanged;
+    /// <summary>A macro started or ended. Raised on any thread.</summary>
+    public event Action? MacrosRunningChanged;
+    /// <summary>The names of the macros that run now, whatever started them.</summary>
+    public IReadOnlyList<string> RunningMacros => _player.RunningNames;
+    public IReadOnlyList<RunningMacro> Running => _player.Running;
+    /// <summary>Stops one macro and its sounds.</summary>
+    public void StopMacro(RunningMacro macro) => _player.Stop(macro);
     public event Action<Update>? UpdateFound;
     public event Action? UpdateStateChanged;
     public bool UpdateBusy { get; private set; }
@@ -83,13 +103,16 @@ public sealed class AppModel : IDisposable
         _keys.MacroPressed += id => Post(() => OnMacroKey(id));
         _keys.MacroTaken += id => Post(() => { if (Config.FindMacro(id) is { HotKey: { } k } m) Say($"The shortcut {MacroText.Keys(k.Keys)} of the macro \"{m.Name}\" is already used by another program."); });
         if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
+        _player.Started += _ => MacrosRunningChanged?.Invoke();
+        _player.Ended += _ => MacrosRunningChanged?.Invoke();
+        _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
         Hear(Session);
         void Hear(KeyboardSession k)
         {
             k.ProfileKeyPressed += () => Post(NextProfile);
-            k.BrightnessChanged += b => Post(() => { Profile.Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
+            k.BrightnessChanged += b => Post(() => { ProfileOf(k.Device).Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
             k.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
             k.StatusChanged += s => { Log.Write($"Status: {s.Text}"); Found(k.Device, s); };
             k.ReportSeen += text => Log.Write($"Report, {text}");
@@ -179,7 +202,7 @@ public sealed class AppModel : IDisposable
         }
         if (powerplay != null)
         {
-            Powerplay = new PowerplaySession(powerplay, Profile.MatLight);
+            Powerplay = new PowerplaySession(powerplay, ProfileOf(DeviceIds.Powerplay).MatLight);
             Powerplay.Detail += Log.Write;
             Powerplay.StatusChanged += s => Log.Write($"Powerplay: {s.Text}");
             // The mouse is there at once instead of at the next look.
@@ -223,7 +246,7 @@ public sealed class AppModel : IDisposable
         }
         if (headset != null)
         {
-            Headset = new HeadsetSession(headset, Profile.Headset);
+            Headset = new HeadsetSession(headset, ProfileOf(DeviceIds.Headset).Headset);
             _player.Headset = Headset;
             Headset.Detail += Log.Write;
             bool warned = false;
@@ -324,7 +347,7 @@ public sealed class AppModel : IDisposable
     /// <summary>Key presses are only watched while the ripple light needs them. They are not kept.</summary>
     void SetRipple()
     {
-        bool on = _watcher != null && !_disposed && Profile.Lighting.Effect == LightEffect.Ripple && Session.Status.Connected;
+        bool on = _watcher != null && !_disposed && ProfileOf(DeviceIds.K95).Lighting.Effect == LightEffect.Ripple && Session.Status.Connected;
         if (on == (_ripple != null)) return;
         if (!on)
         {
@@ -360,7 +383,7 @@ public sealed class AppModel : IDisposable
         if (slot == Recorder.Slot) return "Macro stopped";
         var parts = slot.Split(':', 2);
         if (parts is [ShortcutSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
-        return parts.Length == 2 ? ButtonName(Profile, parts[0], parts[1]) : slot;
+        return parts.Length == 2 ? ButtonName(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
     }
 
     /// <summary>What a button is called in messages.</summary>
@@ -543,9 +566,9 @@ public sealed class AppModel : IDisposable
     {
         // A window that is open, or a recording, belongs to the profile it was started in.
         if (_keepProfile > 0 || Dialog.AnyOpen || Recorder.State == RecorderState.Recording) return;
-        if (_switch.Look(Config, Desktop!.ProgramInFront()) is not { } profile) return;
-        Log.Write($"Profile \"{profile.Name}\", because of the program in front");
-        Select(Config.Profiles.IndexOf(profile));
+        if (_switch.Look(Config, Desktop!.ProgramInFront()) is not { } change || !Change(() => Config.Use(change))) return;
+        var used = change.Parts.Select(p => $"{p.Key}: {p.Value.Name}");
+        Log.Write($"Profile changed by the program in front: {string.Join(", ", change.Everything is { } all ? used.Prepend(all.Name) : used)}");
     }
 
     /// <summary>Programs don't change the profile until the result is disposed.</summary>
@@ -664,10 +687,10 @@ public sealed class AppModel : IDisposable
         Wheel?.SetUp(Config.SetupFor(DeviceIds.G27));
         SideWinder?.SetUp(Config.SetupFor(DeviceIds.SideWinder));
         LogiKeys?.SetUp(Config.SetupFor(DeviceIds.LogiKeys));
-        Powerplay?.SetLight(Profile.MatLight);
+        Powerplay?.SetLight(ProfileOf(DeviceIds.Powerplay).MatLight);
         Launchpad?.SetUp(Config.LaunchpadSetup());
         StreamDeck?.SetUp(DeckSetup());
-        Headset?.SetUp(Profile.Headset);
+        Headset?.SetUp(ProfileOf(DeviceIds.Headset).Headset);
         Voice?.SetUp(Config.VoiceSetup());
         Sound?.SetUp(Config.SoundSetup());
         SetClips();
@@ -686,19 +709,30 @@ public sealed class AppModel : IDisposable
         device.Off = off;
     }
 
+    /// <summary>Chooses the profile of everything.</summary>
     public void Select(int index)
     {
-        if (index == Config.Active || index < 0 || index >= Config.Profiles.Count) return;
-        Config.Active = index;
-        Touch();
-        Launchpad?.StartOver();
-        StreamDeck?.StartOver();
-        Reloaded?.Invoke();
+        if (index >= 0 && index < Config.Profiles.Count) Change(() => Config.Use(Config.Profiles[index]));
     }
 
-    public void RenameProfile(string name)
+    /// <summary>Changes which profiles are in use. Pages of a device start over only when its own profile is another one.</summary>
+    /// <param name="change">Tells whether something changed.</param>
+    bool Change(Func<bool> change)
     {
-        Profile.Name = name;
+        var (pads, deck) = (ProfileOf(DeviceIds.Launchpad), ProfileOf(DeviceIds.StreamDeck));
+        if (!change()) return false;
+        Touch();
+        if (pads != ProfileOf(DeviceIds.Launchpad)) Launchpad?.StartOver();
+        if (deck != ProfileOf(DeviceIds.StreamDeck)) StreamDeck?.StartOver();
+        Reloaded?.Invoke();
+        return true;
+    }
+
+    public void RenameProfile(string name) => RenameProfile(Profile, name);
+
+    public void RenameProfile(Profile profile, string name)
+    {
+        profile.Name = name;
         Touch();
         Reloaded?.Invoke();
     }
@@ -710,10 +744,11 @@ public sealed class AppModel : IDisposable
         LayoutChanged?.Invoke();
     }
 
-    public void AddProfile(bool copy)
+    /// <param name="like">The profile to copy, or null for an empty one.</param>
+    public void AddProfile(Profile? like = null)
     {
-        string name = FreeName(copy ? $"{Profile.Name} copy" : "New profile");
-        Config.Profiles.Add(copy ? Profile.Copy(name) : new Profile { Name = name });
+        string name = FreeName(like == null ? "New profile" : $"{like.Name} copy");
+        Config.Profiles.Add(like == null ? new Profile { Name = name } : like.Copy(name));
         Select(Config.Profiles.Count - 1);
     }
 
@@ -724,17 +759,16 @@ public sealed class AppModel : IDisposable
         return name;
     }
 
-    public void DeleteProfile()
+    public void DeleteProfile(Profile profile)
     {
         if (Config.Profiles.Count < 2) return;
-        var recordings = Profile.Sound.Clips.Select(c => c.File).ToList();
-        Config.Profiles.RemoveAt(Config.Active);
-        DropRecordings(recordings);
-        Config.Active = Math.Min(Config.Active, Config.Profiles.Count - 1);
-        Touch();
-        Launchpad?.StartOver();
-        StreamDeck?.StartOver();
-        Reloaded?.Invoke();
+        var recordings = profile.Sound.Clips.Select(c => c.File).ToList();
+        Change(() =>
+        {
+            Config.Remove(profile);
+            DropRecordings(recordings);
+            return true;
+        });
     }
 
     /// <summary>For the test button of an "Open" step.</summary>
@@ -765,7 +799,7 @@ public sealed class AppModel : IDisposable
     public Task SaveToKeyboard(int slot)
     {
         List<MemoryFile> layers;
-        try { layers = StoredLights.Build(Profile.Lighting, Config.IsIso); }
+        try { layers = StoredLights.Build(ProfileOf(DeviceIds.K95).Lighting, Config.IsIso); }
         catch (KeyboardMemoryException e)
         {
             Say(e.Message);
@@ -780,7 +814,7 @@ public sealed class AppModel : IDisposable
     /// <summary>Stores the speeds and lights of this profile in the mouse itself. Only call this when the person asks for it.</summary>
     public async Task SaveToMouse()
     {
-        if (Mouse == null || MouseBusy || Profile.Mouse is not { IsEmpty: false } settings) return;
+        if (Mouse == null || MouseBusy || ProfileOf(DeviceIds.G502X).Mouse is not { IsEmpty: false } settings) return;
         MouseBusy = true;
         MemoryBusyChanged?.Invoke();
         try

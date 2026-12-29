@@ -75,37 +75,70 @@ class EndsPanel : Panel
 }
 
 /// <summary>Chooses the profile, which all devices and parts share.</summary>
-sealed class ProfileBar : EndsPanel
+sealed class ProfileChooser : StackPanel
 {
     readonly AppModel _model;
     readonly ComboBox _profiles = new() { MinWidth = 180 };
     readonly Button _delete;
     bool _loading;
 
-    /// <param name="middle">Shown in the free space of the row, or null.</param>
-    public ProfileBar(AppModel model, Control? middle = null, params Control[] right)
+    readonly Func<string?> _part;
+    /// <summary>The profile that shows. The devices can have different ones after a program changed only some of them.</summary>
+    Profile Shown => _part() is { } p ? _model.ProfileOf(p) : _model.Profile;
+
+    /// <param name="part">Whose profile shows. Null is that of everything.</param>
+    /// <param name="small">Leaves out what changes the profile itself.</param>
+    public ProfileChooser(AppModel model, Func<string?> part, bool small = false)
     {
-        _model = model;
-        _delete = Ui.Button("Delete", model.DeleteProfile);
+        (_model, _part) = (model, part);
+        (Orientation, Spacing) = (Orientation.Horizontal, 8);
+        _delete = Ui.Button("Delete", () => model.DeleteProfile(Shown));
         var rename = new Button { Content = "Rename" };
-        rename.Click += (_, _) => Ui.AskName(rename, model.Profile.Name, name => model.RenameProfile(name));
+        rename.Click += (_, _) =>
+        {
+            var profile = Shown;
+            Ui.AskName(rename, profile.Name, name => model.RenameProfile(profile, name));
+        };
         var auto = new Button { Content = "Automatic" };
         ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
         auto.Click += (_, _) => _ = new ProgramsWindow(model).Open(auto);
+        ToolTip.SetTip(_profiles, "Choosing a profile here changes it on every device, in SoundMacro and in VoiceMacro");
         _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex); };
-        Children.Add(Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => model.AddProfile(false)), Ui.Button("Copy", () => model.AddProfile(true)), rename, _delete, auto));
-        Children.Add(Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]));
-        if (middle != null) Children.Add(middle);
+        var add = Ui.Button("New", () => model.AddProfile());
+        Children.AddRange([new TextBlock { Text = "Profile" }, _profiles, add]);
+        if (!small) Children.AddRange([Ui.Button("Copy", () => model.AddProfile(Shown)), rename, _delete]);
+        Children.Add(auto);
+        foreach (var c in Children) c.VerticalAlignment = VerticalAlignment.Center;
     }
 
     public void Reload()
     {
         _loading = true;
         _profiles.ItemsSource = _model.Config.Profiles.Select(p => p.Name).ToArray();
-        _profiles.SelectedIndex = _model.Config.Active;
+        // Without a choice, so that picking any profile gives it to all.
+        bool several = _part() == null && _model.Config.ActiveIn.Count > 0;
+        _profiles.PlaceholderText = "Several profiles";
+        _profiles.SelectedIndex = several ? -1 : _model.Config.Profiles.IndexOf(Shown);
         _delete.IsEnabled = _model.Config.Profiles.Count > 1;
         _loading = false;
     }
+}
+
+/// <summary>The row with the profile on the devices, SoundMacro and VoiceMacro.</summary>
+sealed class ProfileBar : DockPanel
+{
+    readonly ProfileChooser _profiles;
+
+    /// <param name="part">Whose profile shows.</param>
+    public ProfileBar(AppModel model, Func<string?> part, params Control[] right)
+    {
+        LastChildFill = false;
+        var end = Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]);
+        SetDock(end, Dock.Right);
+        Children.AddRange([end, _profiles = new ProfileChooser(model, part)]);
+    }
+
+    public void Reload() => _profiles.Reload();
 }
 
 /// <summary>DeviceMacro: a tab for each connected device.</summary>
@@ -121,7 +154,7 @@ public sealed class DevicesPart : AppPart
     readonly ProfileBar _bar;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
     // Selectable, so that the text of an error can be copied.
-    readonly SelectableTextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly SelectableTextBlock _status = new() { MaxWidth = 300, MaxLines = 2, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
     /// <summary>The device whose tab is open, or null when none is connected.</summary>
     DevicePage? _page;
 
@@ -146,16 +179,16 @@ public sealed class DevicesPart : AppPart
             ShowDeviceTabs();
         });
         var buttons = Ui.Row(_off, _reconnect, devices);
-        buttons.VerticalAlignment = VerticalAlignment.Top;
-        buttons.Margin = new Thickness(16, 0, 0, 0);
-        _dot.Margin = new Thickness(0, 0, 8, 0);
-        // Under the device tabs, because in their row it was left behind them.
-        var status = new Grid { ColumnDefinitions = new("Auto,*"), Children = { _dot, _status } };
+        buttons.HorizontalAlignment = HorizontalAlignment.Right;
+        // Room for two lines, for what is wrong when a device does not connect.
+        (_dot.Margin, _dot.VerticalAlignment) = (new(0, 4, 8, 0), VerticalAlignment.Top);
+        var status = new Grid { ColumnDefinitions = new("Auto,Auto"), HorizontalAlignment = HorizontalAlignment.Right, Children = { _dot, _status } };
         Grid.SetColumn(_status, 1);
+        var right = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Children = { buttons, status } };
         ToolTip.SetTip(_keyboard, "The layout of your keyboard");
         _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
-        _bar = new ProfileBar(model, status, _keyboard);
-        Content = Frame(_deviceTabs, buttons, _bar, _main);
+        _bar = new ProfileBar(model, () => _page?.Session.Device, _keyboard);
+        Content = Frame(_deviceTabs, right, _bar, _main);
 
         void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
         foreach (var p in pages) p.Session.StatusChanged += Show;
@@ -198,6 +231,7 @@ public sealed class DevicesPart : AppPart
         _page = page;
         // Macros are shared, so another device may have changed them.
         page?.Refresh();
+        _bar.Reload();
         ShowPage();
     }
 
@@ -238,11 +272,12 @@ public sealed class DevicesPart : AppPart
             return;
         }
         list.Children.Clear();
-        list.Children.Add(Ui.Heading("Supported devices"));
-        foreach (var p in _pages) list.Children.Add(DeviceRow(p.Title, p.Session.Off ? "Disabled" : p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present && !p.Session.Off, p.Support));
+        // First what is connected, the supported ones on top.
         list.Children.Add(Ui.Heading("Everything Windows sees"));
         foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? DeviceScan.Support(d.Tested) : "", d.Supported));
         if (found.Count == 0) list.Children.Add(Ui.Hint("No keyboards, mice or similar devices found."));
+        list.Children.Add(Ui.Heading("Supported devices"));
+        foreach (var p in _pages.OrderByDescending(p => p.Status.Present)) list.Children.Add(DeviceRow(p.Title, p.Session.Off ? "Disabled" : p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present && !p.Session.Off, p.Support));
     }
 
     static Control DeviceRow(string name, string state, bool good, string? support = null)
@@ -285,7 +320,7 @@ public sealed class ListenPart : AppPart
     {
         _page = page;
         Title = page is VoicePage ? "VoiceMacro" : "SoundMacro";
-        Content = Frame(page.Head, page.Options, _bar = new ProfileBar(model), page);
+        Content = Frame(page.Head, page.Options, _bar = new ProfileBar(model, () => page.Part), page);
     }
 
     public override void Reload()

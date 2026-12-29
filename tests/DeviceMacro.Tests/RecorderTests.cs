@@ -514,6 +514,119 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task Stop_stays_while_the_macros_sound_plays()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            var sounds = new FakeSounds { Long = true };
+            using var model = new AppModel(new FakeKeyboard(), new FakeInput(), sounds: sounds, desktop: new FakeDesktop(), watcher: new FakeWatcher());
+            PlayingBar? bar = null;
+            int bars = 0;
+            PlayingBar.Watch(model, b => { bar = b; bars++; b.Closed += (_, _) => bar = null; });
+            var macro = new Macro { Id = "horn", Name = "Horn", Steps = [new() { Kind = StepKind.Sound, Target = "horn.wav", Volume = 50 }] };
+            model.Config.Macros.Add(macro);
+            var w = new Window { Width = 1100, Height = 700 };
+            var editor = new MacroEditor(model, macro);
+            w.Content = editor;
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            RecorderBar.DoubleClick = 0;
+            var play = WithText(w, "PLAY");
+            bool Says(string text) => play.GetVisualDescendants().OfType<TextBlock>().Single().Text == text;
+            async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
+            int Stopped() => sounds.Log.Count(l => l == "one stopped");
+
+            // The macro itself ends at once. Its sound goes on, and Stop ends it.
+            Press(play);
+            await Until(() => sounds.Log.Contains("horn.wav 50") && model.Recorder.State == RecorderState.Idle, "the macro to end");
+            Assert.True(Says("STOP"));
+            Assert.Equal(["Horn"], model.RunningMacros);
+            await Until(() => bar != null, "the bar");
+            Assert.Contains(bar!.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Sound");
+            Press(play);
+            await Until(() => Says("PLAY") && bar == null, "Play");
+            Assert.Equal(1, Stopped());
+
+            // From the shortcut of Play.
+            model.Recorder.OnHotKey(HotKeys.Use.Play);
+            await Until(() => Says("STOP") && model.Recorder.State == RecorderState.Idle, "Stop");
+            model.Recorder.OnHotKey(HotKeys.Use.Play);
+            await Until(() => Says("PLAY"), "Play");
+            Assert.Equal(2, Stopped());
+
+            // From the bar.
+            Press(play);
+            await Until(() => bar != null, "the bar");
+            Press(bar!.GetVisualDescendants().OfType<Button>().Single());
+            await Until(() => Says("PLAY") && bar == null, "Play");
+            Assert.Equal(3, Stopped());
+
+            // The sound ends by itself, before the bar has come up.
+            int before = bars;
+            PlayingBar.Wait = 600_000;
+            Press(play);
+            await Until(() => Says("STOP") && model.Recorder.State == RecorderState.Idle, "Stop");
+            sounds.End();
+            await Until(() => Says("PLAY"), "Play");
+            Assert.Equal((3, before), (Stopped(), bars));
+            Assert.Empty(model.RunningMacros);
+            w.Close();
+        }
+        finally { (RecorderBar.DoubleClick, PlayingBar.Wait) = (300, 500); File.Delete(Paths.Config); }
+    }
+
+    [AvaloniaFact]
+    public async Task A_bar_at_the_top_counts_the_rounds_and_stops_the_macro()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+            PlayingBar.Wait = 0;
+            PlayingBar? bar = null;
+            PlayingBar.Watch(model, b => { bar = b; b.Closed += (_, _) => bar = null; });
+            List<MacroStep> steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }, new() { Kind = StepKind.Wait, Ms = 150 }];
+            model.Config.Macros.Add(new() { Id = "a", Name = "Collect wood", Repeat = RepeatMode.Toggle, HotKey = new() { Keys = ["F6"], Repeats = true }, Steps = steps });
+            model.Config.Macros.Add(new() { Id = "b", Name = "Horn", HotKey = new() { Keys = ["F7"] }, Steps = [new() { Kind = StepKind.Wait, Ms = 60_000 }] });
+            bool Has(string text) => bar != null && bar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == text);
+            async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
+
+            model.OnMacroKey("a");
+            await Until(() => Has("Round 3"), "the third round");
+            Assert.False(bar!.ShowActivated);
+            model.OnMacroKey("b");
+            await Until(() => Has("Horn"), "the other macro");
+            bar!.UpdateLayout();
+            Shot(bar!, "61-playing-bar");
+            Press(Named(bar!, "Stop Horn"));
+            await Until(() => !Has("Horn"), "the other macro to end");
+            Assert.True(Has("Collect wood"));
+            Press(Named(bar!, "Stop Collect wood"));
+            await Until(() => bar == null, "the bar to go");
+            Assert.Empty(model.Running);
+
+            // Play in the recorder, with a number of rounds.
+            model.Recorder.Settings.Repeat = 3;
+            model.Recorder.StartPlaying(new() { Id = "c", Name = "Three times", Steps = steps });
+            await Until(() => Has("Round 2 / 3"), "the second round");
+            Assert.True(Has("Stop (F10)"));
+            Shot(bar!, "62-playing-bar-rounds");
+            await Until(() => bar == null, "the end");
+        }
+        finally { PlayingBar.Wait = 500; File.Delete(Paths.Config); }
+    }
+
+    [Fact]
+    public void The_bar_stays_away_from_the_spots_of_the_macro()
+    {
+        var (area, size) = (new PixelRect(0, 0, 1920, 1040), new PixelSize(400, 50));
+        Assert.Equal(new PixelPoint(760, 8), PlayingBar.Spot(area, size, [(960, 500)]));
+        Assert.Equal(new PixelPoint(1512, 8), PlayingBar.Spot(area, size, [(960, 30)]));
+        Assert.Equal(new PixelPoint(8, 8), PlayingBar.Spot(area, size, [(960, 30), (1900, 20)]));
+    }
+
+    [AvaloniaFact]
     public async Task Play_turns_into_Stop_while_the_macro_runs()
     {
         File.Delete(Paths.Config);
