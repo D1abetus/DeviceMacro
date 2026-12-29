@@ -93,7 +93,7 @@ public sealed class DevicesPart : AppPart
         _pages = pages;
         _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
-            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502 X or MX Master 4, a Novation Launchpad, an Elgato Stream Deck, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502, MX Master, G915, G913, G815 or Powerplay mat, a Novation Launchpad, an Elgato Stream Deck, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
         var devices = new Button { Content = "Devices" };
         ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
         devices.Click += (_, _) => ShowDevices(devices);
@@ -136,6 +136,9 @@ public sealed class DevicesPart : AppPart
         {
             if (!here.Contains(p)) continue;
             tab.BorderBrush = p == _page ? Ui.Accent : Brushes.Transparent;
+            // Another model of the same family can come in its place.
+            ToolTip.SetTip(tab, p.Title);
+            Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
             p.Icon.Opacity = p.Session.Off ? 0.4 : 1;
             _deviceTabs.Children.Add(tab);
         }

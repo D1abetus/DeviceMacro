@@ -1,6 +1,6 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS and MX Master 4, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice and the G-keys of a G915, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
@@ -11,8 +11,12 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 | Corsair | K95 RGB Platinum | ✅ Supported, tested |
 | Corsair | K95 RGB Platinum SE | Supported, not tested |
 | Logitech | G502 X PLUS | ✅ Supported, tested |
-| Logitech | G502 X, G502 X LIGHTSPEED | Supported, not tested |
-| Logitech | MX Master 4 | Supported, not tested |
+| Logitech | G502 X, G502 X LIGHTSPEED, G502 LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
+| Logitech | G900, G PRO Wireless | Supported, not tested |
+| Logitech | MX Master 4, 3S, 3, 2S and the original | Supported, not tested |
+| Logitech | M705 | Supported, not tested |
+| Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
+| Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
 | Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
 | Elgato | Stream Deck XL | ✅ Supported, tested |
@@ -94,13 +98,44 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - The left button always stays a left click, so that the mouse can always be used.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 
-## MX Master 4
+## Other G502 mice, G900 and G PRO Wireless
 
-Works over Bluetooth and with a Logi Bolt receiver. The cable only charges the mouse.
+They work like the G502 X PLUS above, with these differences:
 
+- Their settings can't be saved in the mouse. DeviceMacro uses them while it runs.
+- The turning of the wheel can be set only on the G502 X models and the G502 LIGHTSPEED.
+- The two buttons on the right side of the G900 and the G PRO Wireless do what is stored in the mouse until you set them. The button under the G PRO Wireless goes to the next speed.
+- One of these gaming mice is used at a time. When one sleeps and another is awake, the awake one is used.
+
+## Powerplay
+
+The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only charges, so there is nothing in it to connect to.
+
+- A mouse that is paired with the mat works as it does with its own receiver, and has its own tab.
+- **Pair a mouse** opens pairing for 30 seconds. Switch the mouse off and on close to the mat. The mat has room for one mouse, so the new one probably replaces the old one.
+- **Light** has the effect, color and brightness of the mat's light, for each profile. Nothing is written to the mat's memory.
+
+## G915, G913 and G815
+
+- G1 to G5, M1 to M3 and MR can be set. The keyboard gives all of them to programs or none, so when one is set, the others stop doing what is stored in the keyboard.
+- The lights are not changed. Quit G HUB, because it takes the same keys.
+
+## M705
+
+Works with its USB receiver. There are two versions, and the app shows which buttons yours lets programs use.
+
+- The old one (M-R0009 on the label) gives the thumb button and the sides of the wheel. Its other buttons can't be changed.
+- The newer one (M-R0073) gives the middle, back and forward buttons and the sides of the wheel, but not the thumb button.
+- Quit Logi Options and SetPoint, because they take the same buttons.
+
+## MX Master
+
+Works over Bluetooth and with a Logi Bolt or Unifying receiver. The cable only charges the mouse.
+
+- The haptic panel is only on the MX Master 4. On the 2S and the original, the thumb wheel can't be set.
 - Every button can be set except left and right click, which the mouse does not let programs change. The haptic panel, the gesture button, the wheel mode button and both directions of both wheels can be set too.
 - A button that has nothing set stays with the mouse and works as before. The haptic panel does nothing by itself without Logi Options+.
-- **Sensitivity** has the speed, from 200 to 8000 DPI, for each profile.
+- **Sensitivity** has the speed, from 200 DPI to the highest that the mouse has, for each profile.
 - Nothing is written to the mouse's memory. Quitting the app, or switching the mouse off and on, gives it back its own settings.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 - Quit Logi Options+, because it takes the same buttons.
@@ -212,7 +247,7 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi).
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel.
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
 Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).

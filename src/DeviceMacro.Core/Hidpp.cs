@@ -7,6 +7,8 @@ public interface IHidppLink : IDisposable
 {
     /// <summary>A receiver passes messages on to the mouse; without one the mouse is on its cable.</summary>
     bool IsReceiver { get; }
+    /// <summary>The USB or Bluetooth id of what is connected, or 0 when it is not known.</summary>
+    int Product => 0;
     event Action<byte[]>? Report;
     event Action? Lost;
     void Start();
@@ -45,7 +47,8 @@ public sealed class HidppChannel(IHidppLink link, byte device, int timeoutMs = 1
     {
         if (r.Length < ShortLength || r[0] is not (Short or Long) || r[1] != device && !(r[1] == Cable && _asksReceiver)) return;
         if (r[0] == Short && r[2] == 0x41 && r[1] == device && device != Cable) LinkChanged?.Invoke((r[4] & 0x40) == 0);
-        else if (r[2] is 0x8F or 0xFF or 0x83 || (r[3] & 0x0F) == Us) _answers.Add(r);
+        else if (r[0] == Short && r[2] == 0x06 && device != Cable && r[3] != Us) ExtraButtons?.Invoke(r[3] | r[4] << 8);
+        else if (r[2] is 0x8F or 0xFF or 0x83 or 0x80 or 0x81 || (r[3] & 0x0F) == Us) _answers.Add(r);
         else if ((r[3] & 0x0F) == 0) Event?.Invoke(r[2], r[3] >> 4, r[4..]);
     }
 
@@ -94,6 +97,31 @@ public sealed class HidppChannel(IHidppLink link, byte device, int timeoutMs = 1
         while (name.Count < length) name.AddRange(Call(f, 1, (byte)name.Count));
         return System.Text.Encoding.ASCII.GetString([.. name.Take(length)]).Trim('\0', ' ');
     }
+
+    /// <summary>The highest speed of a mouse, from the list that its speed feature (0x2201) gives. Null when it won't say.</summary>
+    public int? MostDpi(byte feature)
+    {
+        try
+        {
+            var list = Call(feature, 1, 0);
+            int most = 0;
+            for (int i = 1; i + 1 < list.Length && (list[i] << 8 | list[i + 1]) is not 0 and var v; i += 2)
+                if (v >> 13 != 7) most = Math.Max(most, v); // the others are steps between two speeds
+            return most > 0 ? most : null;
+        }
+        catch (HidppException e) when (!e.Unreachable) { return null; }
+    }
+
+    /// <summary>Reads a register of a device from before HID++ 2.0. It has three bytes.</summary>
+    public byte[] ReadRegister(byte register) => Register(0x81, register, [0, 0, 0])[4..7];
+
+    public void WriteRegister(byte register, byte[] value) => Register(0x80, register, value);
+
+    byte[] Register(byte kind, byte register, byte[] value) =>
+        Ask([Short, device, kind, register, .. value], r => r[2] == kind && r[3] == register, kind, register);
+
+    /// <summary>Which extra buttons of an old mouse are down, one bit for each.</summary>
+    public event Action<int>? ExtraButtons;
 
     /// <summary>Asks the receiver which model is paired in this place. Works while the mouse sleeps. Null when it won't say.</summary>
     public int? PairedModel() => Pairing((byte)(0x20 + device - 1)) is { } r ? r[7] << 8 | r[8] : null;

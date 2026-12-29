@@ -156,7 +156,7 @@ public class MouseTests
     [Fact]
     public async Task Another_mouse_behind_the_receiver_is_left_alone()
     {
-        var mouse = new FakeMouse { Model = 0x4079 };
+        var mouse = new FakeMouse { Model = 0x4093 };
         var input = new FakeInput();
         using var player = new MacroPlayer(input);
         using var s = new MouseSession(mouse, player, input, Setup(("Back", null)));

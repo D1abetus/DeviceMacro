@@ -225,17 +225,16 @@ public sealed class MousePage : DevicePage
     public MouseView View { get; } = new(G502XLook.Look);
     public BatteryView Battery { get; } = new();
 
-    public override string Title { get; }
-    public override string Support => DeviceScan.Support(true);
+    public override string Title => _session.Model.Name;
+    public override string Support => $"G502 X PLUS: {DeviceScan.Support(true)}. Other models: {DeviceScan.Support(false)}";
     public override DeviceIcon Icon { get; } = new MouseIcon(G502XLook.Look);
     public override IDeviceSession Session => _session;
 
     public MousePage(AppModel model, MouseSession session)
     {
         _session = session;
-        Title = "G502 X PLUS";
-        View.Describe = id => MacroText.Describe(model.Config, DeviceIds.G502X, id, G502X.Find(id).Default);
-        Buttons = new ActionPanel(model, DeviceIds.G502X, G502XLook.Look.Buttons);
+        View.Describe = id => MacroText.Describe(model.Config, DeviceIds.G502X, id, G502X.Find(id, session.Model).Default);
+        Buttons = new ActionPanel(model, DeviceIds.G502X, id => G502X.Find(id, session.Model) is var c ? new(c.Id, c.Name, c.Default, c.Id == G502X.Left) : null!, G502X.Left);
         Buttons.IsVisible = false;
         _speed = new MouseSpeedPanel(model, session);
         _lights = new MouseLightsPanel(model, session);
@@ -250,7 +249,7 @@ public sealed class MousePage : DevicePage
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
         Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         model.Changed += View.InvalidateVisual;
-        session.StatusChanged += _ => Dispatcher.UIThread.Post(() => { _speed.Load(); _lights.Load(); });
+        session.StatusChanged += _ => Dispatcher.UIThread.Post(() => { View.Show(G502XLook.Of(session.Model)); Buttons.Reload(); _speed.Load(); _lights.Load(); });
         session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real button jumps to it, but the main ones are needed for using this window.

@@ -4,7 +4,7 @@ using static DeviceMacro.App.MouseLook;
 
 namespace DeviceMacro.App;
 
-/// <summary>How the MX Master 4 looks.</summary>
+/// <summary>How the MX Masters look.</summary>
 public static class MxLook
 {
     // The view from above starts at x 0 and the one from the side at x 690.
@@ -51,6 +51,18 @@ public static class MxLook
         new(G("M 989,184 C 995,180 1003,180 1008,184 L 1011,216 C 1006,221 998,222 992,220 Z"), Small, Groove),
         new(G("M 993,228 C 999,224 1007,224 1012,228 C 1016,246 1016,258 1013,268 C 1008,273 1000,273 995,268 Z"), Small, Groove)
     ];
+
+    /// <summary>The older ones have the gesture button in the thumb rest, where the newest has the haptic panel.</summary>
+    static MouseLook Older(bool thumbWheel) => Look with
+    {
+        Spots = [.. Spots.Where(s => s.Id is not ("Haptic" or "Gesture") && (thumbWheel || s.Id is not (MxMaster4.ThumbForward or MxMaster4.ThumbBack))), new("Gesture", new(955, 246), LabelSide.Left, 298, 716)],
+        FromSide = [.. FromSide.Where((_, i) => i != TopThumbButton)]
+    };
+
+    static MouseLook? _three, _two;
+    public static MouseLook Of(MxModel model) => model.Haptic ? Look : model.ThumbWheel ? _three ??= Older(true) : _two ??= Older(false);
+
+    const int TopThumbButton = 6;
 
     public static readonly MouseLook Look = new([.. MxMaster4.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default, c.Locked))], Spots, FromAbove, FromSide,
         [.. Enumerable.Range(0, 13).Select(i => (new Point(367, 76 + i * 6), 22.0)), .. Enumerable.Range(0, 10).Select(i => (new Point(262, 187 + i * 6), 14.0))], new Rect(230, 41, 260, 386));

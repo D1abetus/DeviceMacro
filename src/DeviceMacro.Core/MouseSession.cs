@@ -11,14 +11,14 @@ public interface IMouseFinder
 }
 
 /// <summary>
-/// Keeps a G502 X connected and turns its buttons into macros.
+/// Keeps a G502, G900 or G PRO Wireless connected and turns its buttons into macros.
 /// It changes only the mouse's working state, so turning the mouse off undoes everything. Its memory is written only by <see cref="Save"/>.
 /// </summary>
 public sealed class MouseSession : IDeviceSession, IDisposable
 {
-    const ushort Profiles = 0x8100, ButtonSpy = 0x8110, Dpi = 0x2201, Wheel = 0x2121, Rate = 0x8060, Lights = 0x8071, WirelessStatus = 0x1D4B, BatteryState = 0x1004;
+    const ushort Profiles = 0x8100, ButtonSpy = 0x8110, Dpi = 0x2201, Wheel = 0x2121, Rate = 0x8060, Lights = 0x8071, WirelessStatus = 0x1D4B, BatteryState = 0x1004, BatteryVolts = 0x1001, OldBattery = 0x1000;
     const byte OnBoard = 1, Host = 2;
-    const string NotFound = "G502 X not found. Check its cable or receiver.";
+    const string NotFound = "Mouse not found. Check its cable or receiver.";
 
     readonly IMouseFinder _finder;
     readonly MacroPlayer _player;
@@ -39,8 +39,9 @@ public sealed class MouseSession : IDeviceSession, IDisposable
 
     // State of the connected mouse. Set up on the session's thread, read when reports arrive.
     HidppChannel _mouse = null!;
-    byte _profiles, _spy, _dpi, _wheel, _wireless, _rate, _lights, _battery;
+    byte _profiles, _spy, _dpi, _wheel, _wireless, _rate, _lights, _battery, _volts, _oldBattery;
     int _sector, _sectorSize, _ownRate;
+    int _mostDpi = MouseSettings.MostDpi;
     int[] _ownSteps = [], _rates = [];
     int _ownShift;
     bool _byCable, _lightsTaken;
@@ -48,7 +49,11 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     MouseSettings? _given;
     /// <summary>For each group of lights, the place of each effect in its list.</summary>
     List<Dictionary<int, byte>> _lightGroups = [];
+    /// <summary>The lights of the models that have the older kind.</summary>
+    ColorLeds? _leds;
     volatile string[] _order = [];
+    /// <summary>What each button does in the factory profile.</summary>
+    (BuiltIn What, byte Native)[] _factory = [];
     volatile bool _host, _diverted;
     // What the mouse may still be set to after a lost connection, so that it can be undone later.
     bool _leftInHost, _leftDiverted;
@@ -63,6 +68,8 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     public event Action<string>? ButtonPressed;
     /// <summary>G9 was pressed without anything set on it.</summary>
     public event Action? ProfileButtonPressed;
+    /// <summary>The mouse that was seen last.</summary>
+    public G502Model Model { get; private set; } = G502X.Plus;
     /// <summary>Known while a mouse is connected.</summary>
     public MouseAbilities? Abilities { get; private set; }
 
@@ -115,8 +122,8 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     /// <summary>Asked only at the start, because the mouse tells about every change and asking could keep it awake.</summary>
     void ReadBattery()
     {
-        if (_battery == 0) return;
-        try { SetBattery(BatteryLevel.Read(_mouse.Call(_battery, 1))); }
+        if (_battery == 0 && _volts == 0 && _oldBattery == 0) return;
+        try { SetBattery(_battery != 0 ? BatteryLevel.Read(_mouse.Call(_battery, 1)) : _volts != 0 ? BatteryLevel.ReadVolts(_mouse.Call(_volts, 0)) : BatteryLevel.ReadOld(_mouse.Call(_oldBattery, 0))); }
         catch (HidppException e) when (!e.Unreachable) { Detail?.Invoke($"Battery not read: {e.Message}"); }
     }
 
@@ -145,8 +152,10 @@ public sealed class MouseSession : IDeviceSession, IDisposable
                 foreach (var link in links)
                 {
                     if (_quit) break;
-                    var s = Try(link);
-                    if (s.Present) { found = s; break; }
+                    var s = Try(link, out bool worked);
+                    if (s.Present) found = s;
+                    // Another mouse can be awake while this one sleeps.
+                    if (worked) break;
                 }
                 SetStatus(false, found.Text, found.Present);
             }
@@ -160,9 +169,9 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     }
 
     /// <summary>Uses the mouse behind this link for as long as it lasts, then says why it ended.</summary>
-    SessionStatus Try(IHidppLink link)
+    SessionStatus Try(IHidppLink link, out bool worked)
     {
-        _lost = false;
+        worked = _lost = false;
         link.Lost += () => { _lost = true; _wake.Set(); };
         bool started = false;
         foreach (byte place in link.IsReceiver ? new byte[] { 1, 2 } : [HidppChannel.Cable])
@@ -172,16 +181,20 @@ public sealed class MouseSession : IDeviceSession, IDisposable
             if (!started) link.Start();
             started = true;
             bool ours = !link.IsReceiver;
+            if (ours && G502X.ByProduct(link.Product) is { } known) Model = known;
             try
             {
                 if (link.IsReceiver && channel.PairedModel() is { } model)
                 {
-                    if (!G502X.IsPaired(model)) continue;
+                    if (G502X.ByProduct(model) is not { } paired) continue;
+                    Model = paired;
                     ours = true;
                 }
                 string name = channel.ReadName();
                 if (!G502X.IsName(name)) continue;
                 ours = true;
+                Model = G502X.ByName(name);
+                worked = true;
                 Drive(link, channel, name);
                 return new(false, _lost ? "Mouse disconnected" : "Reconnecting", true);
             }
@@ -212,6 +225,10 @@ public sealed class MouseSession : IDeviceSession, IDisposable
         _rate = mouse.FeatureIndex(Rate);
         _lights = mouse.FeatureIndex(Lights);
         _battery = mouse.FeatureIndex(BatteryState);
+        _volts = _battery == 0 ? mouse.FeatureIndex(BatteryVolts) : (byte)0;
+        _oldBattery = _battery == 0 && _volts == 0 ? mouse.FeatureIndex(OldBattery) : (byte)0;
+        _leds = null;
+        _mostDpi = MouseSettings.MostDpi;
         (_byCable, _lightsTaken, _given) = (!link.IsReceiver, false, null);
         if (_profiles == 0 || _spy == 0) throw new HidppException($"{name} does not let programs use its buttons.", false);
         ReadStored();
@@ -220,7 +237,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
 
         mouse.Event += OnEvent;
         mouse.LinkChanged += here => { if (here) _reset = true; else _again = true; _wake.Set(); };
-        string text = $"{name}, {(link.IsReceiver ? "wireless" : "cable")}";
+        string text = $"{Model.Name}, {(link.IsReceiver ? "wireless" : "cable")}";
         try
         {
             _reset = false;
@@ -241,6 +258,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
                     _reset = false;
                     LetGo();
                     (_host, _diverted, _map, _given, _lightsTaken) = (false, false, null, null, false);
+                    _leds?.Forget();
                     _changed = true;
                     ReadBattery();
                 }
@@ -249,7 +267,9 @@ public sealed class MouseSession : IDeviceSession, IDisposable
                     _changed = false;
                     Apply();
                 }
-                while (_jobs.TryDequeue(out var job)) job();
+                while (_jobs.TryDequeue(out var job))
+                    try { job(); }
+                    catch (HidppException e) when (!e.Unreachable) { Detail?.Invoke($"Mouse speed not set: {e.Message}"); }
                 while (_saves.TryDequeue(out var save)) RunSave(save);
                 _wake.WaitOne(1000);
             }
@@ -275,7 +295,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     void ReadStored()
     {
         byte[]? factory = null, active = null;
-        int count = G502X.ButtonCount;
+        int count = Model.ButtonCount;
         try
         {
             var about = _mouse.Call(_profiles, 0);
@@ -287,7 +307,8 @@ public sealed class MouseSession : IDeviceSession, IDisposable
             active = sector is 0 or 0xFFFF ? factory : ReadSector(sector, size);
         }
         catch (HidppException e) when (!e.Unreachable) { Detail?.Invoke($"Stored profile not read: {e.Message}"); }
-        _order = G502X.Order(factory, count);
+        _order = G502X.Order(Model, factory, count);
+        _factory = [.. Enumerable.Range(0, count).Select(i => G502X.Function(factory, i))];
         (_dpiSteps, _dpiShift) = (_ownSteps, _ownShift) = G502X.ReadDpi(active ?? factory);
         _ownButtonsStored = factory != null && active != null && G502X.ButtonsDiffer(active, factory, count);
         Detail?.Invoke($"Mouse buttons: {string.Join(",", _order)}; DPI {string.Join(",", _dpiSteps)}, shift {_dpiShift}; own buttons stored: {_ownButtonsStored}"
@@ -315,7 +336,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     {
         var buttons = _setup.Buttons;
         var wanted = _setup.Mouse;
-        bool needHost = _ownButtonsStored || wanted != null || G502X.Controls.Any(c => c.BuiltIn != BuiltIn.Wheel && buttons.ContainsKey(c.Id));
+        bool needHost = _ownButtonsStored || wanted != null || Model.Controls.Any(c => c.BuiltIn != BuiltIn.Wheel && buttons.ContainsKey(c.Id));
         if (needHost && !_host)
         {
             if (_dpi != 0 && _mouse.Call(_dpi, 2, 0) is var d && (d[1] << 8 | d[2]) is > 0 and var now) _dpiNow = now;
@@ -333,7 +354,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
         if (needHost) Give(wanted);
         var map = new byte[16];
         for (int i = 0; needHost && i < _order.Length; i++)
-            if (_order[i] is { Length: > 0 } id && !buttons.ContainsKey(id)) map[i] = G502X.Find(id).Native;
+            if (_order[i] is { Length: > 0 } id && !buttons.ContainsKey(id)) map[i] = Does(i, id).Native;
         // Most changes, such as a letter in a macro's name, need nothing from the mouse.
         if (_map == null || _host != needHost || !map.SequenceEqual(_map))
         {
@@ -353,6 +374,10 @@ public sealed class MouseSession : IDeviceSession, IDisposable
         }
     }
 
+    /// <summary>What a button does when nothing is set on it, and the number of its click.</summary>
+    (BuiltIn What, byte Native) Does(int number, string id) =>
+        G502X.Find(id, Model) is { BuiltIn: not BuiltIn.AsStored } c ? (c.BuiltIn, c.Native) : number < _factory.Length ? _factory[number] : (BuiltIn.Click, (byte)0);
+
     void HandBack() => Guard(() =>
     {
         if (_diverted) _mouse.Call(_wheel, 2, _wheelMode);
@@ -370,6 +395,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
         try
         {
             if (_dpi != 0 && _mouse.Call(_dpi, 2, 0) is var d) dpi = d[1] << 8 | d[2];
+            if (_dpi != 0) _mostDpi = Math.Min(_mouse.MostDpi(_dpi) ?? _mostDpi, MouseSettings.MostDpi);
             if (_rate != 0)
             {
                 int bits = _mouse.Call(_rate, 0)[0];
@@ -377,10 +403,11 @@ public sealed class MouseSession : IDeviceSession, IDisposable
                 _ownRate = _mouse.Call(_rate, 1)[0];
             }
             if (_lights != 0) ReadLights();
+            else _leds = ColorLeds.Find(_mouse);
         }
         catch (HidppException e) when (!e.Unreachable) { Detail?.Invoke($"Mouse abilities not read: {e.Message}"); }
-        Abilities = new(_ownSteps, _ownShift, dpi, _rates, _lightGroups.Count > 0, !_byCable);
-        Detail?.Invoke($"Mouse rates {string.Join(",", _rates)}, now {_ownRate}; light effects {string.Join(" / ", _lightGroups.Select(g => string.Join(",", g.Keys)))}; profile {_sector:X4}");
+        Abilities = new(_ownSteps, _ownShift, dpi, _rates, _lightGroups.Count > 0 || _leds != null, !_byCable, _mostDpi);
+        Detail?.Invoke($"Mouse {Model.Name}, DPI up to {_mostDpi}, rates {string.Join(",", _rates)}, now {_ownRate}; light effects {string.Join(" / ", _lightGroups.Select(g => string.Join(",", g.Keys)))}{_leds}; profile {_sector:X4}");
     }
 
     void ReadLights()
@@ -431,12 +458,17 @@ public sealed class MouseSession : IDeviceSession, IDisposable
                     if (_lightGroups[g].TryGetValue(look[0], out byte place)) _mouse.Call(_lights, 1, [g, place, .. look[1..], 1]);
             });
         }
+        else if (now?.Light is { } color && _leds is { } leds)
+        {
+            if (before?.Light is not { } last || !leds.Taken || !MouseProfile.Light(last).SequenceEqual(MouseProfile.Light(color))) Try("lights", () => leds.Give(color));
+        }
         else LeaveLights();
         _given = now;
     }
 
     void LeaveLights()
     {
+        _leds?.Leave();
         if (!_lightsTaken) return;
         _lightsTaken = false;
         _mouse.Call(_lights, 5, 1, 0, 0);
@@ -460,6 +492,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     public Task Save(MouseSettings settings, string backups)
     {
         if (!Status.Connected) return Task.FromException(new HidppException("Connect the mouse first.", true));
+        if (!Model.IsX) return Task.FromException(new HidppException($"Saving to the memory of the {Model.Name} is not supported.", false));
         var s = new Saving(settings.Copy(), backups, new(TaskCreationOptions.RunContinuationsAsynchronously));
         _saves.Enqueue(s);
         _wake.Set();
@@ -515,6 +548,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
 
     void SetDpi(int dpi)
     {
+        dpi = Math.Min(dpi, _mostDpi);
         if (_dpi != 0) _mouse.Call(_dpi, 3, 0, (byte)(dpi >> 8), (byte)dpi);
     }
 
@@ -524,6 +558,8 @@ public sealed class MouseSession : IDeviceSession, IDisposable
         if (feature == _spy && number == 0) OnButtons(data[0] << 8 | data[1]);
         else if (feature == _wheel && _wheel != 0 && number == 0) OnWheel(data[0], (short)(data[1] << 8 | data[2]));
         else if (feature == _battery && _battery != 0 && number == 0) SetBattery(BatteryLevel.Read(data));
+        else if (feature == _volts && _volts != 0 && number == 0) SetBattery(BatteryLevel.ReadVolts(data));
+        else if (feature == _oldBattery && _oldBattery != 0 && number == 0) SetBattery(BatteryLevel.ReadOld(data));
         else if (feature == _wireless && _wireless != 0)
         {
             // The mouse was off and has forgotten its setup.
@@ -547,7 +583,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
             {
                 if (down && macro != null) _player.Press(slot, macro);
             }
-            else if (_host) Default(G502X.Find(id).BuiltIn, down);
+            else if (_host) Default(Does(i, id).What, down);
         }
     }
 
@@ -562,6 +598,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
                 break;
             case BuiltIn.DpiUp when down: Later(() => Step(_dpiSteps.Where(d => d > _dpiNow).DefaultIfEmpty(_dpiNow).Min())); break;
             case BuiltIn.DpiDown when down: Later(() => Step(_dpiSteps.Where(d => d < _dpiNow).DefaultIfEmpty(_dpiNow).Max())); break;
+            case BuiltIn.DpiCycle when down: Later(() => Step(_dpiSteps.Where(d => d > _dpiNow).DefaultIfEmpty(_dpiSteps.Min()).Min())); break;
             case BuiltIn.DpiShift: Later(() => SetDpi(down ? _dpiShift : _dpiNow)); break;
             case BuiltIn.NextProfile when down: ProfileButtonPressed?.Invoke(); break;
         }

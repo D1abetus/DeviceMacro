@@ -75,6 +75,7 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
             (3, 0) => [(byte)Name.Length],
             (3, 1) => System.Text.Encoding.ASCII.GetBytes(Name)[a[0]..],
             (6, 1) => Battery,
+            (7, 1) => [0, 0, 100, 0xE0, 50, 0x64, 0],
             (7, 2) => [0, (byte)(Dpi >> 8), (byte)Dpi],
             (7, 3) => Do($"dpi {Dpi = a[1] << 8 | a[2]}"),
             (8, 1) => [WheelMode],
