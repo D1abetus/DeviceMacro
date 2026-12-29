@@ -50,7 +50,7 @@ public sealed class LogiKeysPage : DevicePage
     public BatteryView Battery { get; } = new();
 
     public override string Title => _session.Model.Name;
-    public override DeviceIcon Icon { get; } = new KeyboardIcon(true);
+    public override DeviceIcon Icon { get; } = new KeyboardIcon("#3D9BE9");
     public override IDeviceSession Session => _session;
 
     public LogiKeysPage(AppModel model, LogiKeysSession session)

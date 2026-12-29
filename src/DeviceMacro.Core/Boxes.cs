@@ -1,0 +1,285 @@
+namespace DeviceMacro.Core;
+
+/// <summary>One value from a device's report: what it is in the USB tables, and where it is in its range.</summary>
+public readonly record struct BoxValue(uint Usage, int Value, int Least, int Most);
+
+/// <summary>An open connection to a device that only tells which of its buttons are down.</summary>
+public interface IBoxLink : IDisposable
+{
+    int Product { get; }
+    /// <summary>All values of the part of the device that just reported. Arrives on a background thread.</summary>
+    event Action<IReadOnlyList<BoxValue>>? Report;
+    event Action? Lost;
+    void Start();
+    /// <summary>Sends a report. The first byte is its number, or 0 when the device has only one.</summary>
+    void Write(byte[] report);
+}
+
+public interface IBoxFinder
+{
+    IBoxLink? Open(out string problem);
+}
+
+/// <summary>
+/// Shared by devices that tell their buttons in ordinary reports, without any command: keeps the device connected and turns its buttons into macros.
+/// </summary>
+public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, string device, string name, string notFound) : IDeviceSession, IDisposable
+{
+    readonly AutoResetEvent _wake = new(false);
+    readonly HashSet<string> _down = [];
+    /// <summary>Buttons that have been seen up, for <see cref="CanRestDown"/>.</summary>
+    readonly HashSet<string> _ready = [];
+    Thread? _thread;
+    volatile DeviceSetup _setup = setup;
+    volatile bool _quit, _again, _lost, _off;
+    int _reports;
+
+    public string Device => device;
+    public bool Off
+    {
+        get => _off;
+        set { _off = value; _wake.Set(); }
+    }
+
+    public event Action<SessionStatus>? StatusChanged;
+    public event Action<string>? ButtonPressed;
+    /// <summary>Technical details for the log.</summary>
+    public event Action<string>? Detail;
+    public SessionStatus Status { get; private set; } = new(false, $"Looking for the {name}", false);
+
+    /// <summary>Which of the device's buttons this value tells about, and whether each is down.</summary>
+    protected abstract IEnumerable<(string Id, bool Down)> Read(BoxValue value, Func<string, bool> wasDown);
+    /// <summary>A gear can be in, or a pedal without power, when the device is connected. That is not a press, so these must be seen up first.</summary>
+    protected virtual bool CanRestDown(string id) => false;
+    /// <summary>What is shown while this device is connected.</summary>
+    protected virtual string Title(int product) => name;
+    /// <summary>Runs on the session's thread after connecting and after each <see cref="Wake"/>.</summary>
+    protected virtual void Work(IBoxLink link) { }
+
+    protected void Wake() => _wake.Set();
+    protected void Say(string detail) => Detail?.Invoke(detail);
+
+    public void Start()
+    {
+        _thread = new Thread(Loop) { IsBackground = true, Name = name };
+        _thread.Start();
+    }
+
+    public void Reconnect()
+    {
+        _again = true;
+        _wake.Set();
+    }
+
+    /// <summary>Nothing is sent to the device, so new buttons only have to be remembered.</summary>
+    public void SetUp(DeviceSetup now) => _setup = now;
+
+    void SetStatus(SessionStatus s)
+    {
+        if (s == Status) return;
+        Status = s;
+        StatusChanged?.Invoke(s);
+    }
+
+    void Loop()
+    {
+        while (!_quit)
+        {
+            if (_off)
+            {
+                SetStatus(new(false, SessionStatus.OffText, true));
+                _wake.WaitOne();
+                continue;
+            }
+            _again = _lost = false;
+            try
+            {
+                using var link = finder.Open(out string problem);
+                if (link != null) Use(link);
+                else SetStatus(new(false, problem.Length > 0 ? problem : notFound, problem.Length > 0));
+            }
+            catch (Exception e) { SetStatus(new(false, $"Lost the {name}: {e.Message}", false)); }
+            finally { LetGo(); }
+            if (!_quit && !_again && !_off) _wake.WaitOne(3000);
+        }
+    }
+
+    void Use(IBoxLink link)
+    {
+        _reports = 0;
+        lock (_down) _ready.Clear();
+        link.Lost += () => { _lost = true; _wake.Set(); };
+        link.Report += Hear;
+        try
+        {
+            link.Start();
+            SetStatus(new(true, Title(link.Product), true));
+            while (!_quit && !_lost && !_off && !_again)
+            {
+                Work(link);
+                _wake.WaitOne(1000);
+            }
+            if (_lost) SetStatus(new(false, $"The {name} was disconnected", false));
+        }
+        finally { link.Report -= Hear; }
+    }
+
+    void Hear(IReadOnlyList<BoxValue> values)
+    {
+        foreach (var v in values)
+            foreach (var (id, down) in Read(v, id => { lock (_down) return _down.Contains(id); }).ToList())
+                Hold(id, down);
+    }
+
+    void Hold(string id, bool down)
+    {
+        lock (_down)
+        {
+            if (!down) _ready.Add(id);
+            else if (CanRestDown(id) && !_ready.Contains(id)) return;
+            if (down ? !_down.Add(id) : !_down.Remove(id)) return;
+        }
+        if (Interlocked.Increment(ref _reports) <= 10) Say($"{name}: {id} {(down ? "down" : "up")}");
+        string slot = MacroPlayer.Slot(device, id);
+        if (!down)
+        {
+            player.Release(slot);
+            return;
+        }
+        ButtonPressed?.Invoke(id);
+        if (_setup.Buttons.GetValueOrDefault(id) is { } macro) player.Press(slot, macro);
+    }
+
+    void LetGo()
+    {
+        lock (_down) _down.Clear();
+        player.StopAll(device);
+    }
+
+    public void Dispose()
+    {
+        _quit = true;
+        _wake.Set();
+        if (_thread is { IsAlive: true }) _thread.Join(3000);
+        GC.SuppressFinalize(this);
+    }
+}
+
+/// <summary>One button of a device in <see cref="BoxSession"/>.</summary>
+public sealed record BoxControl(string Id, string Name);
+
+/// <summary>
+/// The Logitech G27 wheel with its pedals and shifter. Its commands are from the Linux kernel (hid-lg4ff). The numbers of its buttons are pieced
+/// together from what players have written, so they need a try on a real one.
+/// </summary>
+public static class G27
+{
+    public const int Vendor = 0x046D, Full = 0xC29B, Simple = 0xC294;
+    const uint ButtonPage = 0x0009_0000, Hat = 0x0001_0039, Throttle = 0x0001_0031, Brake = 0x0001_0035, Clutch = 0x0001_0036;
+
+    /// <summary>Several old wheels start with the same number. The version tells which one it is.</summary>
+    public static bool IsSimple(int product, int version) => product == Simple && (version & 0xFFF0) == 0x1230;
+
+    /// <summary>In the order of the wheel's own numbers.</summary>
+    static readonly BoxControl[] Numbered =
+    [
+        new("Red1", "Red button 1"), new("Red2", "Red button 2"), new("Red3", "Red button 3"), new("Red4", "Red button 4"),
+        new("PaddleRight", "Right paddle"), new("PaddleLeft", "Left paddle"), new("Right1", "Right, top"), new("Left1", "Left, top"),
+        new("Black1", "Black button 1"), new("Black2", "Black button 2"), new("Black3", "Black button 3"), new("Black4", "Black button 4"),
+        new("Gear1", "1st gear"), new("Gear2", "2nd gear"), new("Gear3", "3rd gear"), new("Gear4", "4th gear"), new("Gear5", "5th gear"), new("Gear6", "6th gear"),
+        new("Reverse", "Reverse"), new("Right2", "Right, middle"), new("Left2", "Left, middle"), new("Right3", "Right, bottom"), new("Left3", "Left, bottom")
+    ];
+    static readonly BoxControl[] Pad = [new("PadUp", "D-pad up"), new("PadRight", "D-pad right"), new("PadDown", "D-pad down"), new("PadLeft", "D-pad left")];
+    static readonly BoxControl[] Feet = [new("Clutch", "Clutch"), new("Brake", "Brake"), new("Throttle", "Throttle")];
+    public static readonly IReadOnlyList<BoxControl> Controls = [.. Numbered, .. Pad, .. Feet];
+    public static BoxControl Find(string id) => Controls.First(c => c.Id == id);
+    public static bool CanRestDown(string id) => id.StartsWith("Gear") || id == "Reverse" || Feet.Any(f => f.Id == id);
+
+    public static IEnumerable<(string Id, bool Down)> Read(BoxValue v, Func<string, bool> wasDown)
+    {
+        if (v.Usage > ButtonPage && v.Usage <= ButtonPage + Numbered.Length) yield return (Numbered[v.Usage - ButtonPage - 1].Id, v.Value != 0);
+        else if (v.Usage == Hat)
+            // Eight directions, clockwise from up. Between two, both are down.
+            for (int i = 0; i < 4; i++) yield return (Pad[i].Id, v.Value is >= 0 and < 8 && (v.Value - i * 2 + 8) % 8 is 0 or 1 or 7);
+        else if ((v.Usage switch { Throttle => "Throttle", Brake => "Brake", Clutch => "Clutch", _ => null }) is { } pedal && v.Most > v.Least)
+        {
+            // A pedal that is up gives its highest value. It counts as pressed past half way, and as let go a little higher up.
+            double pressed = 1 - (double)(v.Value - v.Least) / (v.Most - v.Least);
+            yield return (pedal, pressed > (wasDown(pedal) ? 0.4 : 0.5));
+        }
+    }
+
+    /// <summary>Makes the wheel show itself as a G27 with all its parts, until it is unplugged.</summary>
+    public static readonly byte[][] ToFull = [[0, 0xF8, 0x0A, 0, 0, 0, 0, 0], [0, 0xF8, 0x09, 0x04, 0x01, 0, 0, 0]];
+    /// <summary>Two and a half turns from end to end.</summary>
+    public static readonly byte[] WholeTurn = [0, 0xF8, 0x81, 900 & 0xFF, 900 >> 8, 0, 0, 0];
+}
+
+/// <summary>Keeps a G27 connected. Without Logitech's software it starts as a simple wheel without a shifter and clutch, and is switched when the person asks for it.</summary>
+public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool full = false)
+    : BoxSession(finder, player, setup, DeviceIds.G27, "G27", "G27 not found. Check its USB cable and power supply.")
+{
+    volatile bool _full = full, _switched;
+
+    /// <summary>The wheel is in its simple mode, where the shifter and the clutch do not work.</summary>
+    public bool IsSimple { get; private set; }
+    /// <summary>Whether the wheel is switched to its full mode every time it is connected.</summary>
+    public bool Full
+    {
+        get => _full;
+        set { _full = value; Wake(); }
+    }
+
+    protected override bool CanRestDown(string id) => G27.CanRestDown(id);
+
+    protected override string Title(int product)
+    {
+        _switched &= !(IsSimple = product == G27.Simple);
+        return IsSimple ? "G27, simple mode" : "G27";
+    }
+
+    protected override void Work(IBoxLink link)
+    {
+        if (IsSimple && _full && !_switched)
+        {
+            _switched = true;
+            Say("G27: switching to its full mode");
+            foreach (var command in G27.ToFull) link.Write(command);
+        }
+        else if (!IsSimple && _switched)
+        {
+            _switched = false;
+            link.Write(G27.WholeTurn);
+        }
+    }
+
+    protected override IEnumerable<(string Id, bool Down)> Read(BoxValue value, Func<string, bool> wasDown) => G27.Read(value, wasDown);
+}
+
+/// <summary>The Microsoft SideWinder X4 keyboard. The numbers of its keys are from https://lkml.iu.edu/hypermail/linux/kernel/1404.1/01204.html.</summary>
+public static class SideWinder
+{
+    public const int Vendor = 0x045E, X4 = 0x0768;
+    const int FirstS = 0xFB01, RecordKey = 0xFD12, BankKey = 0xFD15;
+
+    public static readonly IReadOnlyList<BoxControl> Controls =
+        [.. Enumerable.Range(1, 6).Select(i => new BoxControl($"S{i}", $"S{i} key")), new("Bank", "Bank key"), new("Record", "Record key")];
+    public static BoxControl Find(string id) => Controls.First(c => c.Id == id);
+
+    public static IEnumerable<(string Id, bool Down)> Read(BoxValue v)
+    {
+        // Only the maker's own pages, because the same numbers mean other things elsewhere.
+        if (v.Usage >> 16 < 0xFF00) yield break;
+        int key = (int)(v.Usage & 0xFFFF);
+        if (key is >= FirstS and < FirstS + 6) yield return ($"S{key - FirstS + 1}", v.Value != 0);
+        else if (key == RecordKey) yield return ("Record", v.Value != 0);
+        else if (key == BankKey) yield return ("Bank", v.Value != 0);
+    }
+}
+
+/// <summary>Keeps a SideWinder X4 connected and turns its macro keys into macros. Nothing is sent to the keyboard.</summary>
+public sealed class SideWinderSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup)
+    : BoxSession(finder, player, setup, DeviceIds.SideWinder, "SideWinder X4", "SideWinder X4 not found. Check its cable.")
+{
+    protected override IEnumerable<(string Id, bool Down)> Read(BoxValue value, Func<string, bool> wasDown) => SideWinder.Read(value);
+}

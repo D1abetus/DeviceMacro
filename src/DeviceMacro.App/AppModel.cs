@@ -16,6 +16,8 @@ public sealed class AppModel : IDisposable
     public MouseSession? Mouse { get; }
     public MxSession? Mx { get; }
     public MarathonSession? Marathon { get; }
+    public G27Session? Wheel { get; }
+    public SideWinderSession? SideWinder { get; }
     public LogiKeysSession? LogiKeys { get; }
     public PowerplaySession? Powerplay { get; }
     public LaunchpadSession? Launchpad { get; }
@@ -23,7 +25,7 @@ public sealed class AppModel : IDisposable
     public DeckPainter DeckPainter { get; } = new();
     public HeadsetSession? Headset { get; }
     /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, LogiKeys, Mouse, Mx, Marathon, Powerplay, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
+    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, LogiKeys, SideWinder, Mouse, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     readonly HotKeys _keys = new();
@@ -50,7 +52,7 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null)
     {
         Updater = updater;
         _input = input;
@@ -126,6 +128,21 @@ public sealed class AppModel : IDisposable
                 warned = true;
                 Post(() => Say("Logi Options is running and will fight over the buttons of the M705. Quit it."));
             };
+        }
+        if (wheel != null)
+        {
+            Wheel = new G27Session(wheel, _player, Config.SetupFor(DeviceIds.G27), Config.WheelFull);
+            Listen(Wheel);
+        }
+        if (sideWinder != null)
+        {
+            SideWinder = new SideWinderSession(sideWinder, _player, Config.SetupFor(DeviceIds.SideWinder));
+            Listen(SideWinder);
+        }
+        void Listen(BoxSession s)
+        {
+            s.Detail += Log.Write;
+            s.StatusChanged += now => { Log.Write($"{s.Device}: {now.Text}"); Found(s.Device, now); };
         }
         if (powerplay != null)
         {
@@ -266,6 +283,8 @@ public sealed class AppModel : IDisposable
     public static string ButtonName(Profile profile, string device, string button) => device switch
     {
         DeviceIds.G502X => $"mouse {G502X.Find(button).Name}",
+        DeviceIds.G27 => $"G27 {MacroText.Lower(G27.Find(button).Name)}",
+        DeviceIds.SideWinder => $"SideWinder X4 {MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)}",
         DeviceIds.Marathon => $"M705 {MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, true).Name)}",
         DeviceIds.LogiKeys => $"G915 {button}",
         DeviceIds.MxMaster4 => $"MX Master {MacroText.Lower(MxMaster4.Find(button).Name)}",
@@ -426,6 +445,8 @@ public sealed class AppModel : IDisposable
         Mouse?.Start();
         Mx?.Start();
         Marathon?.Start();
+        Wheel?.Start();
+        SideWinder?.Start();
         LogiKeys?.Start();
         Powerplay?.Start();
         Launchpad?.Start();
@@ -510,6 +531,8 @@ public sealed class AppModel : IDisposable
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
         Marathon?.SetUp(Config.SetupFor(DeviceIds.Marathon));
+        Wheel?.SetUp(Config.SetupFor(DeviceIds.G27));
+        SideWinder?.SetUp(Config.SetupFor(DeviceIds.SideWinder));
         LogiKeys?.SetUp(Config.SetupFor(DeviceIds.LogiKeys));
         Powerplay?.SetLight(Profile.MatLight);
         Launchpad?.SetUp(Config.LaunchpadSetup());
@@ -693,6 +716,8 @@ public sealed class AppModel : IDisposable
         Mouse?.Dispose();
         Mx?.Dispose();
         Marathon?.Dispose();
+        Wheel?.Dispose();
+        SideWinder?.Dispose();
         LogiKeys?.Dispose();
         Powerplay?.Dispose();
         Launchpad?.Dispose();

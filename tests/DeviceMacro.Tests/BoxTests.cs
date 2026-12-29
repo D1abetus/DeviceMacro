@@ -1,0 +1,154 @@
+using DeviceMacro.App;
+using DeviceMacro.Core;
+using HidSharp.Reports;
+
+namespace DeviceMacro.Tests;
+
+public class BoxTests
+{
+    // A wheel with a hat, 23 buttons and four axes, described the way joysticks do it.
+    public const string Wheel = "05 01 09 04 A1 01  15 00 25 07 35 00 46 3B 01 65 14 09 39 75 04 95 01 81 42  65 00 25 01 45 01 05 09 19 01 29 17 75 01 95 17 81 02  75 05 95 01 81 03 "
+        + "26 FF 00 46 FF 00 05 01 09 30 09 31 09 35 09 36 75 08 95 04 81 02 C0";
+    // Report 8 with 30 single bits for the macro keys, and report 1 with the special key that is down.
+    public const string Keys = "06 00 FF 09 01 A1 01  85 08 1A 01 FB 2A 1E FB 15 00 25 01 75 01 95 1E 81 02 75 02 95 01 81 03  85 01 1A 00 00 2A FF FF 15 00 27 FF FF 00 00 75 10 95 01 81 00 C0";
+
+    public static ReportDescriptor Describe(string hex) => new(Convert.FromHexString(hex.Replace(" ", "")));
+
+    [Fact]
+    public void The_wheels_report_is_read_the_way_it_describes_itself()
+    {
+        var reader = new BoxReader(Describe(Wheel));
+        // The hat up and to the right, the first and last button, the wheel in the middle, throttle down, brake up, clutch half way.
+        uint bits = 1 | 1u << 4 | 1u << 26;
+        byte[] report = [0, (byte)bits, (byte)(bits >> 8), (byte)(bits >> 16), (byte)(bits >> 24), 128, 0, 255, 120];
+        var down = reader.Read(report).SelectMany(v => G27.Read(v, _ => false)).Where(b => b.Down).Select(b => b.Id).Order().ToList();
+        Assert.Equal(new[] { "Clutch", "Left3", "PadRight", "PadUp", "Red1", "Throttle" }, down);
+    }
+
+    [Fact]
+    public void Macro_keys_are_found_as_single_bits_and_special_keys_in_a_list()
+    {
+        var reader = new BoxReader(Describe(Keys));
+        IEnumerable<string> Down(params byte[] report) => reader.Read(report).SelectMany(SideWinder.Read).Where(b => b.Down).Select(b => b.Id);
+        Assert.Equal(["S1", "S6"], Down(8, 0b100001, 0, 0, 0));
+        Assert.Empty(Down(8, 0, 0, 0, 0));
+        Assert.Equal(["Record"], Down(1, 0x12, 0xFD));
+        Assert.Equal(["Bank"], Down(1, 0x15, 0xFD));
+        Assert.Empty(Down(1, 0, 0));
+    }
+
+    static byte[] Hands(uint bits, byte throttle = 255, byte brake = 255, byte clutch = 255) => [0, (byte)bits, (byte)(bits >> 8), (byte)(bits >> 16), (byte)(bits >> 24), 128, throttle, brake, clutch];
+    const uint HatRest = 8;
+    static uint Button(int number) => HatRest | 1u << (3 + number);
+
+    static Macro Text(string t) => new() { Steps = [new() { Kind = StepKind.Text, Text = t }] };
+    static DeviceSetup Setup(params string[] ids) => new(new(), ids.ToDictionary(i => i, i => (Macro?)Text(i)));
+
+    [Fact]
+    public async Task Wheel_buttons_gears_and_pedals_run_macros()
+    {
+        var box = new FakeBox(G27.Full, Describe(Wheel));
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new G27Session(box, player, Setup("Red1", "Gear2", "Gear3", "Brake", "PadLeft"));
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "wheel");
+        async Task Next(string id)
+        {
+            int n = input.Log.Count + 1;
+            await Wait.Until(() => input.Log.Count >= n || input.Log.LastOrDefault() == "text:" + id, id);
+            Assert.Equal("text:" + id, input.Log.Last());
+        }
+        // Second gear is in and the brake has no power when the wheel is connected. The first press of a button counts all the same.
+        box.Say(Hands(Button(14) | Button(1), brake: 0));
+        await Next("Red1");
+        box.Say(Hands(HatRest));
+        box.Say(Hands(Button(15)));
+        await Next("Gear3");
+        box.Say(Hands(Button(14)));
+        await Next("Gear2");
+        box.Say(Hands(6)); // the hat to the left
+        await Next("PadLeft");
+        box.Say(Hands(HatRest, brake: 120));
+        await Next("Brake");
+        // Shaking around the half way does not press again, but a real new press does.
+        box.Say(Hands(HatRest, brake: 135));
+        box.Say(Hands(HatRest, brake: 120));
+        await Task.Delay(100);
+        Assert.Equal(5, input.Log.Count);
+        box.Say(Hands(HatRest, brake: 200));
+        box.Say(Hands(HatRest, brake: 20));
+        await Wait.Until(() => input.Log.Count == 6, "second brake");
+        Assert.Empty(box.Written);
+    }
+
+    [Fact]
+    public async Task Wheel_is_switched_to_its_full_mode_only_when_asked()
+    {
+        var box = new FakeBox(G27.Simple, Describe(Wheel));
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new G27Session(box, player, DeviceSetup.Empty);
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "wheel");
+        Assert.True(s.IsSimple);
+        await Task.Delay(100);
+        Assert.Empty(box.Written);
+        s.Full = true;
+        await Wait.Until(() => box.Written.Count == 2, "switch");
+        Assert.Equal(["00F80A0000000000", "00F8090401000000"], box.Written);
+        // The wheel leaves and comes back as a G27.
+        box.Product = G27.Full;
+        box.Leave();
+        s.Reconnect();
+        await Wait.Until(() => box.Written.Count == 3, "turning range");
+        Assert.False(s.IsSimple);
+        Assert.Equal("00F8818403000000", box.Written[2]);
+    }
+
+    [Fact]
+    public async Task SideWinder_keys_run_macros_from_the_first_press()
+    {
+        var box = new FakeBox(SideWinder.X4, Describe(Keys));
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new SideWinderSession(box, player, Setup("S1", "S6", "Record", "Bank"));
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "keyboard");
+        foreach (byte[] r in new byte[][] { [8, 1, 0, 0, 0], [8, 1, 0, 0, 0], [8, 0, 0, 0, 0], [8, 32, 0, 0, 0], [8, 0, 0, 0, 0], [1, 0x12, 0xFD], [1, 0, 0], [1, 0x12, 0xFD], [1, 0, 0], [1, 0x15, 0xFD], [1, 0, 0] })
+        {
+            box.Say(r);
+            await Task.Delay(40);
+        }
+        Assert.Equal(["text:S1", "text:S6", "text:Record", "text:Record", "text:Bank"], input.Log);
+    }
+
+    [Theory, InlineData(0xC294, 0x1238, true), InlineData(0xC294, 0x1350, false), InlineData(0xC29B, 0x1238, false)]
+    public void Other_old_wheels_are_not_taken_for_a_G27(int product, int version, bool simple) => Assert.Equal(simple, G27.IsSimple(product, version));
+}
+
+/// <summary>A device that only has buttons. Its reports go through the same reader as real ones.</summary>
+public sealed class FakeBox(int product, ReportDescriptor about) : IBoxFinder
+{
+    Link? _link;
+    public int Product { get; set; } = product;
+    public List<string> Written { get; } = [];
+    public IBoxLink? Open(out string problem)
+    {
+        problem = "";
+        return _link = new Link(this, new BoxReader(about));
+    }
+    public void Say(byte[] report) => _link!.Say(report);
+    public void Leave() => _link!.Leave();
+
+    sealed class Link(FakeBox box, BoxReader reader) : IBoxLink
+    {
+        public int Product { get; } = box.Product;
+        public event Action<IReadOnlyList<BoxValue>>? Report;
+        public event Action? Lost;
+        public void Start() { }
+        public void Say(byte[] report) => Report?.Invoke(reader.Read(report));
+        public void Leave() => Lost?.Invoke();
+        public void Write(byte[] report) => box.Written.Add(Convert.ToHexString(report));
+        public void Dispose() { }
+    }
+}

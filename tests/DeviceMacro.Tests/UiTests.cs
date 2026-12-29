@@ -629,6 +629,46 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task G27_and_SideWinder_have_their_own_tabs()
+    {
+        File.Delete(Paths.Config);
+        var wheel = new FakeBox(G27.Simple, BoxTests.Describe(BoxTests.Wheel));
+        var x4 = new FakeBox(SideWinder.X4, BoxTests.Describe(BoxTests.Keys));
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), wheel: wheel, sideWinder: x4);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Wheel!.Status.Connected && model.SideWinder!.Status.Connected; }, "devices");
+        void Click(Func<Button, bool> which)
+        {
+            Press(w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && which(b)));
+            Dispatcher.UIThread.RunJobs();
+        }
+        Click(b => ToolTip.GetTip(b) as string == "SideWinder X4");
+        ClickAll(w, w.SideWinder!.View, w.SideWinder.Buttons, SideWinder.Controls.Select(c => c.Id));
+        Shot(w, "97-sidewinder-x4");
+        Click(b => ToolTip.GetTip(b) as string == "G27");
+        var page = w.Wheel!;
+        Shot(w, "98-g27-simple");
+        Click(b => b.Content as string == "Turn on the shifter and clutch");
+        await Wait.Until(() => wheel.Written.Count == 2, "switch");
+        Assert.True(model.Config.WheelFull);
+        ClickAll(w, page.View, page.Buttons, G27Look.Wheel.Buttons.Select(b => b.Id));
+        Shot(w, "98-g27-wheel");
+        page.Show(1);
+        Dispatcher.UIThread.RunJobs();
+        ClickAll(w, page.View, page.Buttons, G27Look.Shifter.Buttons.Select(b => b.Id));
+        Shot(w, "98-g27-shifter");
+        page.Show(2);
+        Dispatcher.UIThread.RunJobs();
+        ClickAll(w, page.View, page.Buttons, G27Look.Pedals.Buttons.Select(b => b.Id));
+        Shot(w, "98-g27-pedals");
+        Assert.Equal(G27.Controls.Count, new[] { G27Look.Wheel, G27Look.Shifter, G27Look.Pedals }.Sum(l => l.Buttons.Count));
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task MX_Master_has_its_own_tab_buttons_and_speed()
     {
         var mouse = new FakeMx();

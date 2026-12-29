@@ -1,6 +1,6 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice and the G-keys of a G915, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
@@ -17,6 +17,8 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 | Logitech | M705 | Supported, not tested |
 | Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
+| Logitech | G27 wheel with its pedals and shifter | Supported, not tested |
+| Microsoft | SideWinder X4 | Supported, not tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
 | Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
 | Elgato | Stream Deck XL | ✅ Supported, tested |
@@ -115,6 +117,19 @@ Works with its USB receiver. There are two versions, and the app shows which but
 - The old one (M-R0009 on the label) gives the thumb button and the sides of the wheel. Its other buttons can't be changed.
 - The newer one (M-R0073) gives the middle, back and forward buttons and the sides of the wheel, but not the thumb button.
 - Quit Logi Options and SetPoint, because they take the same buttons.
+
+## G27
+
+The wheel, the shifter and the pedals each have a picture. Press a button on the real wheel, and it is chosen in the app.
+
+- The buttons, paddles, gears, D-pad and pedals can be set. A pedal counts as pressed past half way.
+- Without Logitech's software the wheel starts in a simple mode, where the shifter and the clutch do nothing. **Turn on the shifter and clutch** changes that, and the app then does it every time the wheel is connected. Nothing is stored in the wheel.
+- Games go on seeing the same buttons, because hiding them would need a driver.
+
+## SideWinder X4
+
+- S1 to S6, the bank key and the record key can be set. Its lights are not changed.
+- Quit Microsoft Mouse and Keyboard Center if it is running, because it uses the same keys.
 
 ## MX Master
 
@@ -235,7 +250,7 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too.
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
 Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).

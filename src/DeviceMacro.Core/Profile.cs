@@ -246,6 +246,8 @@ public sealed partial class Config
     [JsonIgnore] public bool IsIso => KeyboardNow != Keyboards.UnitedStates;
     /// <summary>The left edge shows only the logos.</summary>
     public bool SmallEdge { get; set; }
+    /// <summary>A G27 is switched from its simple mode to the one with a shifter and clutch.</summary>
+    public bool WheelFull { get; set; }
 
     /// <summary>Devices that the person has disabled, so that other programs can use them.</summary>
     public List<string> DevicesOff { get; set; } = [];

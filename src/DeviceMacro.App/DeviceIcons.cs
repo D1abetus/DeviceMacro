@@ -104,11 +104,10 @@ public sealed class KeyboardIcon : DeviceIcon
     static readonly IBrush Shell = new SolidColorBrush(Color.Parse("#2A2E34")), Key = new SolidColorBrush(Color.Parse("#A9B2BD"));
     static readonly IPen Outline = new Pen(Key, 2);
 
-    static readonly IBrush Blue = new SolidColorBrush(Color.Parse("#3D9BE9"));
-    readonly bool _logitech;
+    readonly IBrush? _macroKeys;
 
-    /// <summary>Logitech's keyboard has its column of G-keys lit, to tell the two apart.</summary>
-    public KeyboardIcon(bool logitech = false) => (_logitech, Width, Height) = (logitech, 104, IconHeight);
+    /// <summary>The keyboards are told apart by the color of their column of macro keys.</summary>
+    public KeyboardIcon(string? macroKeys = null) => (_macroKeys, Width, Height) = (macroKeys == null ? null : new SolidColorBrush(Color.Parse(macroKeys)), 104, IconHeight);
 
     public override void Render(DrawingContext dc)
     {
@@ -118,7 +117,7 @@ public sealed class KeyboardIcon : DeviceIcon
         dc.DrawRectangle(Key, null, new Rect(11, 39, 8, 7), 1.5, 1.5);
         dc.DrawRectangle(Key, null, new Rect(23, 39, 56, 7), 1.5, 1.5);
         dc.DrawRectangle(Key, null, new Rect(83, 39, 8, 7), 1.5, 1.5);
-        for (int row = 0; _logitech && row < 3; row++) dc.DrawRectangle(Blue, null, new Rect(11, 15 + row * 12, 8, 7), 1.5, 1.5);
+        for (int row = 0; _macroKeys != null && row < 3; row++) dc.DrawRectangle(_macroKeys, null, new Rect(11, 15 + row * 12, 8, 7), 1.5, 1.5);
     }
 }
 
@@ -136,6 +135,25 @@ public sealed class PowerplayIcon : DeviceIcon
         dc.DrawRectangle(Plate, Outline, new Rect(2, 8, 80, 48), 7, 7);
         dc.DrawRectangle(Module, Outline, new Rect(6, 3, 24, 12), 3, 3);
         dc.DrawGeometry(Flash, null, Bolt);
+    }
+}
+
+/// <summary>A steering wheel with three spokes.</summary>
+public sealed class WheelIcon : DeviceIcon
+{
+    static readonly IBrush Light = new SolidColorBrush(Color.Parse("#A9B2BD"));
+    static readonly IPen Rim = new Pen(Light, 7), Spoke = new Pen(Light, 6);
+
+    public WheelIcon() => (Width, Height) = (IconHeight, IconHeight);
+
+    public override void Render(DrawingContext dc)
+    {
+        var c = new Point(IconHeight / 2, IconHeight / 2);
+        double r = IconHeight / 2 - 5;
+        dc.DrawEllipse(null, Rim, c, r, r);
+        dc.DrawLine(Spoke, new(c.X - r, c.Y - 3), new(c.X + r, c.Y - 3));
+        dc.DrawLine(Spoke, c, new(c.X, c.Y + r));
+        dc.DrawEllipse(Light, null, c, 9, 9);
     }
 }
 
