@@ -101,6 +101,27 @@ public class MxTests
     }
 
     [Fact]
+    public async Task The_way_of_pressing_that_a_button_has_is_used()
+    {
+        var mouse = new FakeMx();
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        var c = new Config();
+        c.Macros.Add(new() { Id = "m", Name = "m", Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyA" }] });
+        var b = c.Current.ButtonsOf(DeviceIds.MxMaster4);
+        b["Gesture"] = new() { Kind = ActionKind.Macro, MacroId = "m", Repeat = RepeatMode.Once };
+        b["Haptic"] = new() { Kind = ActionKind.Macro, MacroId = "m", Repeat = RepeatMode.WhileHeld, RepeatDelayMs = 10 };
+        using var s = await Connect(mouse, player, input, c.SetupFor(DeviceIds.MxMaster4));
+        mouse.Hold(0xC3);
+        await Task.Delay(300);
+        mouse.Hold();
+        Assert.Equal(["+KeyA", "-KeyA"], input.Log);
+        mouse.Hold(0x1A0);
+        await Wait.Until(() => input.Log.Count >= 6, "repeats");
+        mouse.Hold();
+    }
+
+    [Fact]
     public async Task Speed_follows_the_profile_and_goes_back()
     {
         var mouse = new FakeMx();
