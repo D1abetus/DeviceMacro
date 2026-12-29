@@ -81,6 +81,20 @@ public class BackupTests
     }
 
     [Fact]
+    public void Folder_for_clips_is_kept_only_where_it_exists()
+    {
+        foreach (var (folder, stays) in new[] { (_other, true), (Path.Combine(_other, "gone"), false) })
+        {
+            var c = Config.Fresh();
+            c.ClipFolder = folder;
+            Backup.Prepare(Zip, c, _home, Now)();
+            var b = Backup.Read(Zip, Now);
+            Backup.Unpack(b, _home);
+            Assert.Equal(stays ? folder : null, b.Config.ClipFolder);
+        }
+    }
+
+    [Fact]
     public void Imported_macro_leaves_out_a_shortcut_that_is_in_use()
     {
         Macro Keyed(string id, string key) => new() { Id = id, Name = id, Folder = Config.General, HotKey = new() { Keys = ["ControlLeft", key] } };

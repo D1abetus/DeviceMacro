@@ -22,7 +22,7 @@ public sealed class ButtonAction
     public MouseButton? Button { get; set; }
     /// <summary>The Stream Deck page to open: an id, <see cref="DeckPage.Next"/> or <see cref="DeckPage.Previous"/>. <see cref="DeckPage.Indicator"/> only shows the open one.</summary>
     public string? Page { get; set; }
-    /// <summary>One step that is done without a macro, for OBS and Discord.</summary>
+    /// <summary>One step that is done without a macro, for OBS, Discord and recording sound.</summary>
     public MacroStep? Step { get; set; }
     /// <summary>What a clock on a key shows.</summary>
     public ClockStyle? Clock { get; set; }

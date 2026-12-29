@@ -232,6 +232,13 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 - The OBS password, the client secret and Discord's permission are in `%APPDATA%\DeviceMacro\connections.dat`, which only your Windows user on this computer can read. They are not in the settings file.
 - Without the connection, a **Shortcut** step can mute and start things too, if you choose that shortcut in the Keybinds settings of Discord or the Hotkeys of OBS.
 
+## Recording clips
+
+**Record sound** is in the menu of every button and among the steps of macros. The first press starts recording, and the next one stops and saves the clip as a WAV file. In a macro you can also choose only to start or only to stop.
+
+- **Settings > Sounds** on the home page chooses what is recorded: the same device as the audio input, another microphone, or what an output plays. The folder of the clips is there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long, and it has one channel.
+
 ## VoiceMacro
 
 Say a word, and its macro runs. Speech is recognized on your computer and is not sent anywhere.
@@ -264,6 +271,7 @@ Good to know about both:
 
 - The file has the macros, profiles, buttons, lights, pads, words, recorded sounds, key pictures and settings, and the sound files that macros play. What is stored in a device's own memory and the speech model are not in it. The OBS password and the permission from Discord are not either, so connect them again on another computer.
 - Restoring replaces everything and restarts the app. What you had before is first kept in `%APPDATA%\DeviceMacro\backups`, and can be restored the same way.
+- Recorded clips are your own files and are not in the file. If the folder chosen for them is not on the computer where you restore, clips go to **DeviceMacro clips** in your music.
 - Programs that macros open are not in the file, so on another computer they must be installed in the same place.
 - To share only some macros, check them in the Macro Recorder and press **Export**. The macros that they run go with them. **Import** adds macros from such a file, or from a backup, and replaces nothing.
 - The file is plain text inside, also for passwords that macros type. Only open files you trust, because macros can open programs and type.

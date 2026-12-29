@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -55,7 +56,7 @@ static class AudioSettings
         {
             var devices = Devices([("Computer sound (default)", ""), .. outputs.Distinct().Select(n => ($"Computer sound: {n}", n)),
                 ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n))],
-                s.Microphone ? Mic + s.Device : s.Device, "Device", v => { (s.Microphone, s.Device) = (v.StartsWith(Mic), v.TrimStart(Mic[0])); model.SoundsChosen(from); });
+                s.Microphone ? Mic + s.Device : s.Device, "Device", v => { (s.Microphone, s.Device) = (v.StartsWith(Mic[0]), v.TrimStart(Mic[0])); model.SoundsChosen(from); });
             return ([("Listen to", what, null), ("Device", devices, refresh)], hint);
         }
         var window = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, Content = new TextBlock { Text = string.IsNullOrEmpty(s.Program) ? "Choose an open window" : $"{(string.IsNullOrEmpty(s.Title) ? "" : $"{s.Title} ")}({s.Program})", TextTrimming = TextTrimming.CharacterEllipsis } };
@@ -66,6 +67,42 @@ static class AudioSettings
             reload();
         });
         return ([("Listen to", what, null), ("Window", window, null)], hint);
+    }
+
+    /// <summary>What "Record sound" records, and where the clips go.</summary>
+    public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload)
+    {
+        var c = model.Config;
+        const string same = "\u0002";
+        var device = Devices([("Same as the audio input above", same), ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n)),
+            ("Computer sound (Windows default)", ""), .. outputs.Distinct().Select(n => ($"Computer sound: {n}", n))],
+            c.ClipDevice == null ? same : c.ClipPlaying ? c.ClipDevice : Mic + c.ClipDevice, "Record from", v =>
+            {
+                (c.ClipDevice, c.ClipPlaying) = v == same ? (null, false) : (v.TrimStart(Mic[0]), !v.StartsWith(Mic[0]));
+                model.SoundsChosen(from);
+            });
+        var folder = new TextBlock { Text = model.ClipFolder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(folder, model.ClipFolder);
+        async Task Choose()
+        {
+            if (TopLevel.GetTopLevel(folder) is not { } window) return;
+            if (await window.StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose a folder for the clips" }) is not [var f, ..] || f.TryGetLocalPath() is not { } path) return;
+            c.ClipFolder = path;
+            model.SoundsChosen(from);
+            reload();
+        }
+        void Open()
+        {
+            try
+            {
+                Directory.CreateDirectory(model.ClipFolder);
+                model.OpenForTest(model.ClipFolder, "", false);
+            }
+            catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
+        }
+        return [Form(("Record from", device, null), ("Folder", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open)))),
+            Ui.Hint("Choose \"Record sound\" in the menu of a button, or as a step of a macro. The first press starts recording, and the next one stops and saves the clip as a WAV file. "
+                + "When the audio input is None, the microphone that Windows uses is recorded.")];
     }
 
     static void PickWindow(Button from, Action<OpenWindow> picked)

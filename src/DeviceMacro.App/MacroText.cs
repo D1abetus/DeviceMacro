@@ -158,6 +158,7 @@ public static class MacroText
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Y < 0 ? "left" : "right")}{Notches(s)}" : $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{Notches(s)}",
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.StopSounds => "Stop sounds",
+        StepKind.Record => LinkText(s),
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
         StepKind.PadPage when s.Page is PadPage.Next or PadPage.Previous => $"Launchpad: {(s.Page == PadPage.Next ? "next" : "previous")} page",
         StepKind.PadPage => $"Go to Launchpad page {PageName(s.Page) ?? "(not in this profile)"}",
@@ -206,11 +207,12 @@ public static class MacroText
         ("Push to talk", DiscordAction.PushToTalk, "Push to talk", "Voice activity"), ("Leave the call", DiscordAction.Leave, null, null)
     ];
 
-    /// <summary>What an OBS or Discord step does, short enough for a key of the Stream Deck.</summary>
+    /// <summary>What an OBS, Discord or recording step does, short enough for a key of the Stream Deck.</summary>
     public static string LinkText(MacroStep s)
     {
         string name = string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target;
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
+        if (s.Kind == StepKind.Record) return By("Start recording sound", "Stop recording sound", "Record sound");
         if (s.Kind == StepKind.Discord)
             return s.Discord switch
             {

@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -101,7 +101,7 @@ public sealed class MacroStep
     /// <summary>What happens in OBS. Target is the scene, sound or source, and Title the scene that the source is in, or empty for the open one.</summary>
     public ObsAction? Obs { get; set; }
     public DiscordAction? Discord { get; set; }
-    /// <summary>For OBS and Discord. Null is the other way than now.</summary>
+    /// <summary>For OBS, Discord and recording sound. Null is the other way than now.</summary>
     public Turn? Turn { get; set; }
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>

@@ -9,6 +9,8 @@ sealed class FakeAudio : IAudioFinder
     public readonly ConcurrentQueue<AudioSource> Opened = new();
     readonly ConcurrentQueue<float> _sound = new();
     public string? Problem;
+    /// <summary>How much of the sound has not been read yet.</summary>
+    public int Left => _sound.Count;
 
     public void Play(IEnumerable<float> sound) { foreach (float x in sound) _sound.Enqueue(x); }
 

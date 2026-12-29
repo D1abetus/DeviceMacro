@@ -50,6 +50,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IHeadsetControl? Headset { get; set; }
     public IObsControl? Obs { get; set; }
     public IDiscordControl? Discord { get; set; }
+    public ClipRecorder? Clips { get; set; }
     /// <summary>The macros that "Run macro" steps can start. Replaced as a whole, never changed.</summary>
     public IReadOnlyDictionary<string, Macro> Library { get; set; } = new Dictionary<string, Macro>();
 
