@@ -117,6 +117,7 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task Update_is_offered_and_waits_for_the_person()
     {
+        File.Delete(Paths.Config); // the test before may have left its settings
         string exe = Path.Combine(Directory.CreateTempSubdirectory().FullName, "DeviceMacro.exe");
         File.WriteAllText(exe, "old");
         var (updater, web) = UpdaterTests.Make(UpdaterTests.Release("v9.0.0"), exe);
@@ -149,6 +150,7 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task Lights_go_to_the_keyboards_memory_only_after_a_yes()
     {
+        File.Delete(Paths.Config); // the test before may have left its settings
         var keyboard = new FakeKeyboard { Memory = new FakeMemory() };
         keyboard.Memory.Fill(0, ("PROFILE.I", [0x49, .. new byte[267]]), ("PROFILE.DAT", [0x50, 1, 0, 0]), ("PROFILE.MAP", [0x41, 0, 0, 0]), ("lghtcnt.cnt", new byte[4]));
         using var model = new AppModel(keyboard, new FakeInput());
@@ -176,6 +178,7 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task Person_can_color_keys_and_record_macros()
     {
+        File.Delete(Paths.Config); // the test before may have left its settings
         var kb = new FakeKeyboard();
         using var model = new AppModel(kb, new FakeInput());
         var w = new MainWindow(model);
@@ -426,6 +429,7 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task Tabs_follow_the_connected_devices_and_mouse_buttons_can_be_set()
     {
+        File.Delete(Paths.Config); // the test before may have left its settings
         var kb = new FakeKeyboard { Present = false };
         var mouse = new FakeMouse { Plugged = false };
         var input = new FakeInput();

@@ -16,9 +16,11 @@ public sealed class AppModel : IDisposable
     public MouseSession? Mouse { get; }
     public MxSession? Mx { get; }
     public LaunchpadSession? Launchpad { get; }
+    public DeckSession? StreamDeck { get; }
+    public DeckPainter DeckPainter { get; } = new();
     public HeadsetSession? Headset { get; }
     /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, Mouse, Mx, Launchpad, Headset }.OfType<IDeviceSession>();
+    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, Mouse, Mx, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     readonly HotKeys _keys = new();
@@ -45,7 +47,7 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IHeadsetFinder? headset = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null)
     {
         Updater = updater;
         _input = input;
@@ -108,6 +110,18 @@ public sealed class AppModel : IDisposable
                     Post(() => Say("Launchpad Macro is running too, so pads would do things twice. Quit it from its icon by the clock."));
             };
         }
+        if (deck != null)
+        {
+            _player.Deck = StreamDeck = new DeckSession(deck, DeckPainter, _player, DeckSetup());
+            StreamDeck.Detail += Log.Write;
+            StreamDeck.StatusChanged += s => Found(DeviceIds.StreamDeck, s);
+            StreamDeck.StatusChanged += s =>
+            {
+                Log.Write($"Stream Deck: {s.Text}");
+                if (s.Connected && OtherSoftware.StreamDeckRunning())
+                    Post(() => Say("Elgato's Stream Deck app is running and will fight over the keys. Quit it from its icon by the clock."));
+            };
+        }
         if (headset != null)
         {
             Headset = new HeadsetSession(headset, Profile.Headset);
@@ -134,6 +148,8 @@ public sealed class AppModel : IDisposable
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
     }
+
+    DeckSetup DeckSetup() => Config.DeckSetup(id => MacroText.Describe(Config, DeviceIds.StreamDeck, id, ""));
 
     public bool MouseConnected => Mouse?.Status.Connected == true || Mx?.Status.Connected == true;
 
@@ -214,6 +230,8 @@ public sealed class AppModel : IDisposable
         DeviceIds.MxMaster4 => $"MX Master 4 {MacroText.Lower(MxMaster4.Find(button).Name)}",
         DeviceIds.Launchpad when PadPlace.Parse(button) is { } p =>
             $"Launchpad {(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}",
+        DeviceIds.StreamDeck when DeckPlace.Parse(button) is { } p =>
+            $"Stream Deck {(profile.DeckPages.Count > 1 ? $"{profile.DeckPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}",
         DeviceIds.Voice => $"the word \"{profile.Voice.Words.FirstOrDefault(w => w.Id == button)?.Text}\"",
         DeviceIds.Sound => $"the sound \"{profile.Sound.Clips.FirstOrDefault(c => c.Id == button)?.Name}\"",
         _ => button
@@ -267,6 +285,7 @@ public sealed class AppModel : IDisposable
         foreach (string s in result.Skipped) Log.Write($"Not brought in: {s}");
         Touch();
         Launchpad?.StartOver();
+        StreamDeck?.StartOver();
         Reloaded?.Invoke();
         Say(Summary(result, "pads", "steps"));
     }
@@ -357,6 +376,7 @@ public sealed class AppModel : IDisposable
         Mouse?.Start();
         Mx?.Start();
         Launchpad?.Start();
+        StreamDeck?.Start();
         Headset?.Start();
         SetSounds();
         LendMacros();
@@ -437,6 +457,7 @@ public sealed class AppModel : IDisposable
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
         Launchpad?.SetUp(Config.LaunchpadSetup());
+        StreamDeck?.SetUp(DeckSetup());
         Headset?.SetUp(Profile.Headset);
         Voice?.SetUp(Config.VoiceSetup());
         Sound?.SetUp(Config.SoundSetup());
@@ -460,6 +481,7 @@ public sealed class AppModel : IDisposable
         Config.Active = index;
         Touch();
         Launchpad?.StartOver();
+        StreamDeck?.StartOver();
         Reloaded?.Invoke();
     }
 
@@ -500,6 +522,7 @@ public sealed class AppModel : IDisposable
         Config.Active = Math.Min(Config.Active, Config.Profiles.Count - 1);
         Touch();
         Launchpad?.StartOver();
+        StreamDeck?.StartOver();
         Reloaded?.Invoke();
     }
 
@@ -614,6 +637,7 @@ public sealed class AppModel : IDisposable
         Mouse?.Dispose();
         Mx?.Dispose();
         Launchpad?.Dispose();
+        StreamDeck?.Dispose();
         Headset?.Dispose();
         (_sounds as IDisposable)?.Dispose();
         Session.Dispose();

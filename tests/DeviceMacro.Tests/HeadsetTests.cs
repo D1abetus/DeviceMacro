@@ -147,8 +147,9 @@ public class HeadsetTests
         using var c = new KeyboardSession(new FakeKeyboard(), player, DeviceSetup.Empty);
         using var d = new LaunchpadSession(new FakeLaunchpad(), player, Config.Fresh().LaunchpadSetup());
         using var e = new MouseSession(new FakeMouse(), player, input, setup);
-        a.Start(); b.Start(); c.Start(); d.Start(); e.Start();
-        IDeviceSession[] all = [a, b, c, d, e];
+        using var f = new DeckSession(new FakeDeck(), new DeckPainter(), player, Config.Fresh().DeckSetup(id => id));
+        f.Start(); a.Start(); b.Start(); c.Start(); d.Start(); e.Start();
+        IDeviceSession[] all = [a, b, c, d, e, f];
         for (int round = 0; round < 2; round++)
         {
             foreach (var s in all) await Wait.Until(() => s.Status.Connected, s.Device);

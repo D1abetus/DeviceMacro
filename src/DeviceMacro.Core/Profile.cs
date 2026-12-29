@@ -5,7 +5,7 @@ namespace DeviceMacro.Core;
 
 /// <summary>Hold plays the steps once and keeps their keys and mouse buttons down until the button is let go.</summary>
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
-public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth,
+public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
@@ -47,7 +47,7 @@ public sealed class MacroStep
     /// <summary>For a pad's look. No color means the pad's own look.</summary>
     public string? Color { get; set; }
     public PadEffect? Effect { get; set; }
-    /// <summary>Id of the Launchpad page to open.</summary>
+    /// <summary>Id of the Launchpad or Stream Deck page to open.</summary>
     public string? Page { get; set; }
 
     // From version 0.12 on, with the Macro Recorder.
@@ -219,6 +219,7 @@ public sealed partial class Profile
         Headset?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
         RepairPads();
+        RepairDeck();
         RepairTriggers();
     }
 }
@@ -291,6 +292,7 @@ public sealed partial class Config
         c.SoundOutput ??= "";
         c.DevicesOff ??= [];
         c.VoiceInput ??= "";
+        c.DeckBrightness = Math.Clamp(c.DeckBrightness, 0, 100);
         c.RecordSeconds = Math.Clamp(c.RecordSeconds, 1, 20);
         converted = c.Folders is not { Count: > 0 };
         c.MoveOldMacros();
@@ -319,5 +321,6 @@ public sealed partial class Config
 [JsonSerializable(typeof(Profile))]
 [JsonSerializable(typeof(Macro))]
 [JsonSerializable(typeof(PadState))]
+[JsonSerializable(typeof(DeckState))]
 [JsonSerializable(typeof(PadFile))]
 internal partial class ConfigJson : JsonSerializerContext;

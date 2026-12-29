@@ -155,6 +155,7 @@ public static class DeviceScan
 {
     public static bool IsSupported(int vendor, int product) =>
         vendor == Protocol.VendorId && product is Protocol.PlatinumPid or Protocol.PlatinumSePid || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product))
+        || vendor == DeckModel.Vendor && DeckModel.Find(product) != null
         || vendor == NovaPro.VendorId && NovaPro.Is(product);
 
     /// <summary>A receiver is not a device of its own: what matters is the mouse behind it.</summary>

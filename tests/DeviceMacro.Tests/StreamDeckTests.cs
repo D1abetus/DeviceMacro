@@ -1,0 +1,376 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeviceMacro.App;
+using DeviceMacro.Core;
+using SkiaSharp;
+
+namespace DeviceMacro.Tests;
+
+public class StreamDeckTests
+{
+    static DeckModel Of(int product) => DeckModel.Find(product)!;
+
+    [Fact]
+    public void Every_model_has_its_own_product_numbers()
+    {
+        var all = DeckModel.All.SelectMany(m => m.Products).ToList();
+        Assert.Equal(all.Count, all.Distinct().Count());
+        Assert.All(DeckModel.All, m => Assert.All(m.Places, k => Assert.True(DeckPlace.IsKey(k))));
+        Assert.Equal((15, 6, 32, 10, 24, 54), (Of(0x80).Places.Count(), Of(0x63).Places.Count(), Of(0x6C).Places.Count(), Of(0x9A).Places.Count(), Of(0x84).Places.Count(), Of(0xC6).Places.Count() - 6));
+    }
+
+    [Theory]
+    [InlineData("1/0,0", true), InlineData("1/15,1", true), InlineData("2/d1-", true), InlineData("2/d6", true), InlineData("1/n2", true), InlineData("1/t4", true)]
+    [InlineData("1/16,0", false), InlineData("1/d7", false), InlineData("1/t1+", false), InlineData("0,0", false), InlineData("/0,0", false), InlineData("1/", false), InlineData("1/x", false)]
+    public void Places_are_read_from_settings(string id, bool good)
+    {
+        Assert.Equal(good, DeckPlace.Parse(id) != null);
+        if (good) Assert.NotEmpty(DeckPlace.Parse(id)!.Value.Name);
+    }
+
+    [Fact]
+    public void Key_reports_are_read()
+    {
+        var mk2 = Of(0x80).Decode([1, 0, 15, 0, 0, 1, .. new byte[13]])!;
+        Assert.Equal([1], Enumerable.Range(0, 15).Where(i => mk2.Keys![i]));
+        // The first model has no head and counts from the right.
+        var first = Of(0x60).Decode([1, 1, .. new byte[14]])!;
+        Assert.Equal([4], Enumerable.Range(0, 15).Where(i => first.Keys![i]));
+        var mini = Of(0x63).Decode([1, 0, 0, 0, 0, 0, 1])!;
+        Assert.Equal([5], Enumerable.Range(0, 6).Where(i => mini.Keys![i]));
+        Assert.Null(Of(0x80).Decode([2, 0]));
+        Assert.Null(Of(0x84).Decode([1, 3]));
+    }
+
+    [Fact]
+    public void Images_are_cut_into_reports()
+    {
+        byte[] image = [.. Enumerable.Range(0, 2500).Select(i => (byte)i)];
+        var current = Of(0x80).KeyImage(3, image).ToList();
+        Assert.Equal(3, current.Count);
+        Assert.All(current, m => Assert.Equal(1024, m.Length));
+        Assert.Equal([2, 7, 3, 0, 0xF8, 3, 0, 0], current[0][..8]);
+        Assert.Equal([2, 7, 3, 1, 468 & 255, 468 >> 8, 2, 0], current[2][..8]);
+        Assert.Equal(image[2032..], current[2][8..476]);
+
+        var mini = Of(0x63).KeyImage(3, image).ToList();
+        Assert.Equal(3, mini.Count);
+        Assert.Equal([2, 1, 2, 0, 1, 4], mini[2][..6]);
+        Assert.Equal(image[2016..], mini[2][16..500]);
+
+        var first = Of(0x60).KeyImage(0, new byte[15606]).ToList();
+        Assert.Equal(2, first.Count);
+        Assert.All(first, m => Assert.Equal(8191, m.Length));
+        Assert.Equal([2, 1, 1, 0, 0, 5], first[0][..6]);
+        Assert.Equal([2, 1, 2, 0, 1, 5], first[1][..6]);
+    }
+
+    [AvaloniaFact]
+    public void Images_are_turned_the_way_each_model_wants()
+    {
+        // Red top left corner, green top right, blue bottom left.
+        using var b = new SKBitmap(new SKImageInfo(8, 8, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        b.Erase(SKColors.Black);
+        b.SetPixel(0, 0, SKColors.Red);
+        b.SetPixel(7, 0, SKColors.Lime);
+        b.SetPixel(0, 7, SKColors.Blue);
+        (SKColor, SKColor, SKColor) Corners(DeckTurn t)
+        {
+            using var x = DeckPainter.Turn(b, t);
+            return (x.GetPixel(0, 0), x.GetPixel(7, 0), x.GetPixel(0, 7));
+        }
+        Assert.Equal((SKColors.Red, SKColors.Lime, SKColors.Blue), Corners(DeckTurn.None));
+        Assert.Equal((SKColors.Black, SKColors.Blue, SKColors.Lime), Corners(DeckTurn.Half));
+        Assert.Equal((SKColors.Lime, SKColors.Black, SKColors.Red), Corners(DeckTurn.Left));
+        Assert.Equal((SKColors.Red, SKColors.Blue, SKColors.Lime), Corners(DeckTurn.Mirrored));
+
+        var painter = new DeckPainter();
+        foreach (var m in DeckModel.All.Where(m => m.HasImages))
+        {
+            byte[] key = painter.Key(m, new("Teksti äö 🎵", "#FF0000"));
+            using var back = SKBitmap.Decode(key);
+            bool side = m.Turn is DeckTurn.Left or DeckTurn.Mirrored;
+            Assert.Equal(side ? (m.KeyHeight, m.KeyWidth) : (m.KeyWidth, m.KeyHeight), (back.Width, back.Height));
+            Assert.Equal(m.IsBitmap, key[0] == 'B');
+            if (m.Kind == DeckModel.Family.Original) Assert.Equal(15606, key.Length);
+            Assert.InRange(back.GetPixel(2, 2).Red, 245, 255);
+        }
+    }
+
+    static (Config, Macro) With(params (string Id, ButtonAction Action)[] buttons)
+    {
+        var c = Config.Fresh();
+        var m = new Macro { Id = "m", Name = "Paste", Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyV" }] };
+        c.Macros.Add(m);
+        foreach (var (id, a) in buttons) c.Current.ButtonsOf(DeviceIds.StreamDeck)[id] = a;
+        return (c, m);
+    }
+
+    static ButtonAction Run(string macro = "m") => new() { Kind = ActionKind.Macro, MacroId = macro };
+
+    static int Presses(FakeInput input) => input.Log.Count(l => l.Contains("KeyV") && l.Contains("down", StringComparison.OrdinalIgnoreCase) || l == "+KeyV");
+
+    [AvaloniaFact]
+    public async Task Keys_play_macros_and_pages_change()
+    {
+        var (c, _) = With(("1/1,0", Run()), ("1/2,0", new() { Kind = ActionKind.Page, Page = "2" }), ("2/1,0", new() { Kind = ActionKind.Page, Page = DeckPage.Next }));
+        c.Current.AddDeckPage("Second");
+        var deck = new FakeDeck();
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        player.Deck = s;
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 15, "images");
+        Assert.Equal((true, "Stream Deck"), (s.Status.Connected, s.Status.Text));
+        Assert.Contains(deck.Features, f => f[0] == 3 && f[1] == 8 && f[2] == 70);
+        Assert.NotEqual(deck.Images[0], deck.Images[1]);
+        Assert.Equal(deck.Images[0], deck.Images[14]);
+
+        deck.Key(1, true);
+        deck.Key(1, false);
+        await Wait.Until(() => Presses(input) == 1, "the macro");
+        var before = deck.Images[1];
+        deck.Key(2, true);
+        await Wait.Until(() => s.Page == "2", "page 2");
+        deck.Key(2, false);
+        await Wait.Until(() => !deck.Images[1].SequenceEqual(before), "images of page 2");
+        deck.Key(1, true);
+        deck.Key(1, false);
+        await Wait.Until(() => s.Page == "1", "round to page 1");
+
+        // Only what changed is sent again.
+        await Task.Delay(300);
+        int count = deck.ImageCount;
+        c.Current.SetDeckLook(new("1", "4,2"), new() { Label = "Hei" });
+        s.SetUp(c.DeckSetup(id => id));
+        await Wait.Until(() => deck.ImageCount == count + 1, "one image");
+
+        deck.Present = false;
+        await Wait.Until(() => !s.Status.Present, "unplugged");
+        deck.Images.Clear();
+        deck.Present = true;
+        await Wait.Until(() => s.Status.Connected && deck.Images.Count == 15, "back again");
+    }
+
+    [AvaloniaFact]
+    public async Task Dials_and_touch_strip_play_macros()
+    {
+        var (c, _) = With(("1/d1+", Run()), ("1/d2", Run()), ("1/t4", Run()));
+        c.Current.AddDeckPage("Second");
+        var deck = new FakeDeck(0x0084);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 8 && deck.Window != null, "images");
+        using (var strip = SKBitmap.Decode(deck.Window)) Assert.Equal((800, 100), (strip.Width, strip.Height));
+        // Quick notches are all played, although each macro takes a moment.
+        deck.Turn(0, 3);
+        await Wait.Until(() => Presses(input) == 3, "three notches");
+        deck.Turn(0, -2);
+        deck.Dial(1, true);
+        deck.Dial(1, false);
+        await Wait.Until(() => Presses(input) == 4, "a press");
+        deck.Touch(790);
+        await Wait.Until(() => Presses(input) == 5, "a touch");
+        deck.Touch(10);
+        deck.Swipe(700, 100);
+        await Wait.Until(() => s.Page == "2", "a swipe");
+        deck.Swipe(100, 700);
+        await Wait.Until(() => s.Page == "1", "a swipe back");
+        Assert.Equal(5, Presses(input));
+    }
+
+    [AvaloniaFact]
+    public async Task Each_key_plays_the_macro_its_own_way()
+    {
+        ButtonAction As(RepeatMode mode) => new() { Kind = ActionKind.Macro, MacroId = "m", Repeat = mode, RepeatDelayMs = 10 };
+        var (c, _) = With(("1/0,0", As(RepeatMode.Once)), ("1/1,0", As(RepeatMode.WhileHeld)), ("1/d1+", As(RepeatMode.WhileHeld)));
+        var deck = new FakeDeck(0x0084);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        s.Start();
+        await Wait.Until(() => deck.Window != null, "images");
+        deck.Key(0, true);
+        await Wait.Until(() => Presses(input) == 1, "once");
+        await Task.Delay(500);
+        Assert.Equal(1, Presses(input));
+        deck.Key(0, false);
+        deck.Key(1, true);
+        await Wait.Until(() => Presses(input) >= 4, "repeating");
+        deck.Key(1, false);
+        await Wait.Until(() => !player.AnyRunning(DeviceIds.StreamDeck), "the end");
+        int before = Presses(input);
+        deck.Turn(0, 1);
+        await Wait.Until(() => Presses(input) == before + 1, "one notch");
+        await Task.Delay(500);
+        Assert.Equal(before + 1, Presses(input));
+    }
+
+    [AvaloniaFact]
+    public async Task Touch_keys_of_the_Neo_change_pages()
+    {
+        var (c, _) = With();
+        c.Current.AddDeckPage("Second");
+        c.Current.AddDeckPage("Third");
+        var deck = new FakeDeck(0x009A);
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        player.Deck = s;
+        s.Start();
+        await Wait.Until(() => deck.Window != null, "window");
+        Assert.Contains(deck.Features, f => f[1] == 6 && f[2] == 9 && f[3] > 0);
+        deck.Key(9, true);
+        deck.Key(9, false);
+        await Wait.Until(() => s.Page == "2", "next");
+        deck.Key(8, true);
+        deck.Key(8, false);
+        await Wait.Until(() => s.Page == "1", "previous");
+    }
+
+    [Fact]
+    public void Pages_and_looks_are_saved_and_repaired()
+    {
+        var (c, _) = With(("1/0,0", Run()));
+        var p = c.Current;
+        var two = p.AddDeckPage("Games");
+        p.SetDeckLook(new("1", "0,0"), new() { Label = "A", Image = "x.png" });
+        p.SwapDeckKeys(new("1", "0,0"), new("2", "4,2"));
+        c = Config.Parse(c.ToJson());
+        p = c.Current;
+        Assert.Equal("A", p.DeckLookOf(new("2", "4,2"))!.Label);
+        Assert.Null(p.DeckLookOf(new("1", "0,0")));
+        Assert.Equal("m", p.ButtonsOf(DeviceIds.StreamDeck)["2/4,2"].MacroId);
+        string saved = p.SaveDeck();
+        p.DeleteDeckPage(p.DeckPages[1]);
+        Assert.Empty(p.ButtonsOf(DeviceIds.StreamDeck));
+        p.RestoreDeck(saved);
+        Assert.Equal("Games", p.DeckPages[1].Name);
+
+        c = Config.Parse("""{"Profiles":[{"Name":"x","DeckPages":[{"Id":"3","Keys":{"0,0":{"Label":null,"Color":"zz"},"99,1":{},"1,1":null}},{"Id":""}]}],"DeckBrightness":400}""");
+        Assert.Equal((100, "3"), (c.DeckBrightness, Assert.Single(c.Current.DeckPages).Id));
+        Assert.Equal(new DeckLook(), Assert.Single(c.Current.DeckPages[0].Keys).Value);
+        Assert.Single(Config.Parse("""{"Profiles":[{"Name":"x","DeckPages":null}]}""").Current.DeckPages);
+    }
+}
+
+public partial class UiTests
+{
+    [AvaloniaTheory]
+    [InlineData(0x0080, "mk2"), InlineData(0x0084, "plus"), InlineData(0x009A, "neo"), InlineData(0x006C, "xl")]
+    public async Task Stream_Deck_has_its_own_tab(int product, string shot)
+    {
+        File.Delete(Paths.Config);
+        var deck = new FakeDeck(product);
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), deck: deck);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        Button? Tab()
+        {
+            Dispatcher.UIThread.RunJobs();
+            return w.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && ToolTip.GetTip(b) as string == "Stream Deck");
+        }
+        await Wait.Until(() => model.StreamDeck!.Status.Connected && Tab() != null, "the tab");
+        Press(Tab()!);
+        var page = w.StreamDeck!;
+        Assert.True(page.IsEffectivelyVisible);
+        Assert.Same(deck.Model, page.View.Model);
+        Assert.Equal("Stream Deck", model.Config.Folders.Single(f => f.Id == DeviceIds.StreamDeck).Name);
+
+        Avalonia.Point At(string key) => page.View.TranslatePoint(page.View.PointOf(key), w)!.Value;
+        void ClickKey(string key)
+        {
+            w.MouseDown(At(key), Avalonia.Input.MouseButton.Left);
+            w.MouseUp(At(key), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Look(string key, DeckLook look) { model.Profile.SetDeckLook(new(model.StreamDeck!.Page, key), look); model.Touch(); }
+
+        ClickKey("1,0");
+        Assert.Equal("1/1,0", page.Buttons.Button);
+        Shot(w, $"70-streamdeck-{shot}-menu");
+        Choose(page.Buttons, "Media buttons", "Play or pause");
+        ClickKey("2,0");
+        Choose(page.Buttons, "Shortcuts", "Copy (Ctrl + C)");
+        ClickKey("3,0");
+        Choose(page.Buttons, "Go to page", "Next page");
+        Assert.Equal("Next page", MacroText.Describe(model.Config, DeviceIds.StreamDeck, "1/3,0", ""));
+        page.Buttons.CloseMenu();
+        Click(w, "+ Page");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("2", model.StreamDeck!.Page);
+        model.StreamDeck.GoToPage("1");
+        Dispatcher.UIThread.RunJobs();
+
+        // A picture is copied, so that the original can go.
+        string file = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+        using (var b = new SKBitmap(500, 400))
+        {
+            b.Erase(SKColors.Orange);
+            using (var canvas = new SKCanvas(b)) canvas.DrawCircle(250, 200, 120, new SKPaint { Color = SKColors.White, IsAntialias = true });
+            using var data = b.Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(file, data.ToArray());
+        }
+        page.SetPicture(new("1", "0,0"), file);
+        File.Delete(file);
+        string image = model.Profile.DeckLookOf(new("1", "0,0"))!.Image!;
+        Assert.True(File.Exists(Path.Combine(Paths.DeckImages, image)));
+        Look("0,0", model.Profile.DeckLookOf(new("1", "0,0"))! with { Label = "OBS" });
+        Look("0,1", new() { Label = "Avaa sähköposti", Color = "#15803D" });
+        Look("1,1", new() { Label = "Mikrofoni", Color = "#EAB308" });
+        if (deck.Model.HasStrip)
+        {
+            ClickKey("d1+");
+            Choose(page.Buttons, "Media buttons", "Volume up");
+            ClickKey("t1");
+            Choose(page.Buttons, "Media buttons", "Mute");
+            Look("t2", new() { Label = "Kirkkaus", Color = "#7C3AED" });
+            Assert.Equal("Dial 1 right", new DeckPlace("1", "d1+").Name);
+        }
+        // The way of pressing is chosen with the macro, and a dial can't be held.
+        model.Config.Macros.Add(new() { Id = "x", Name = "X", Folder = DeviceIds.StreamDeck, Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyX" }] });
+        foreach (string key in deck.Model.Dials > 0 ? ["3,1", "d2+"] : new[] { "3,1" })
+        {
+            model.Profile.ButtonsOf(DeviceIds.StreamDeck)[$"1/{key}"] = new() { Kind = ActionKind.Macro, MacroId = "x" };
+            model.Touch();
+            ClickKey(key);
+            page.Buttons.CloseMenu();
+            page.Buttons.OpenMacros();
+            Dispatcher.UIThread.RunJobs();
+            var ways = page.GetVisualDescendants().OfType<ComboBox>().Where(b => b.IsEffectivelyVisible).Select(b => b.ItemCount);
+            Assert.Contains(key == "3,1" ? 4 : 2, ways);
+            Shot(w, $"72-streamdeck-{shot}-way-{(key == "3,1" ? "key" : "dial")}");
+            Click(w, "← Back");
+            model.Profile.ButtonsOf(DeviceIds.StreamDeck).Remove($"1/{key}");
+            model.Touch();
+        }
+        page.SetPicture(new("1", "2,1"), Paths.Config + "none.png");
+        Assert.Contains("can't be read", model.Notice);
+        Click(w, "Dismiss");
+        ClickKey("0,1");
+        page.Buttons.CloseMenu();
+        await Wait.Until(() => deck.Images.Count == deck.Model.KeyCount && deck.Images[0].Length > 0, "images");
+        page.View.Update();
+        Shot(w, $"71-streamdeck-{shot}");
+
+        // Dragging swaps, and undo brings it back.
+        w.MouseDown(At("0,0"), Avalonia.Input.MouseButton.Left);
+        w.MouseMove(At("2,1"));
+        w.MouseMove(At("2,1") + new Avalonia.Point(2, 2));
+        w.MouseUp(At("2,1"), Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(image, model.Profile.DeckLookOf(new("1", "2,1"))!.Image);
+        Click(w, "Undo");
+        Assert.Equal(image, model.Profile.DeckLookOf(new("1", "0,0"))!.Image);
+        Assert.Null(model.Profile.DeckLookOf(new("1", "2,1")));
+        w.Close();
+    }
+}

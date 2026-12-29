@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page }
 
 /// <summary>What one button of a device does.</summary>
 public sealed class ButtonAction
@@ -20,12 +20,14 @@ public sealed class ButtonAction
     public string? Key { get; set; }
     /// <summary>The mouse button that is down for as long as this one is.</summary>
     public MouseButton? Button { get; set; }
+    /// <summary>The Stream Deck page to open: an id, or <see cref="DeckPage.Next"/> or <see cref="DeckPage.Previous"/>.</summary>
+    public string? Page { get; set; }
 }
 
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
 public static class DeviceIds
 {
-    public const string K95 = "k95", G502X = "g502x", MxMaster4 = "mxmaster4", Launchpad = "launchpad", Headset = "novapro", Voice = "voice", Sound = "sound";
+    public const string K95 = "k95", G502X = "g502x", MxMaster4 = "mxmaster4", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
 }
 
 /// <summary>
@@ -69,6 +71,7 @@ public sealed partial class Config
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });
             else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
+            else if (a.Kind == ActionKind.Page) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckPage, Page = a.Page ?? DeckPage.Next }] };
             else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m)
             {
                 var copy = m.Copy();

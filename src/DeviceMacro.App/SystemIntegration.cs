@@ -21,6 +21,8 @@ public static class Paths
     /// <summary>650 MB, so not in the folder that Windows may copy between computers. The uninstaller removes it.</summary>
     public static readonly string SpeechModel = Path.Combine(Local, "DeviceMacro", "model");
     public static readonly string Recordings = Path.Combine(Folder, "sounds");
+    /// <summary>The pictures on the keys of the Stream Deck.</summary>
+    public static readonly string DeckImages = Path.Combine(Folder, "key-images");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
 }
 
@@ -92,6 +94,7 @@ public static class OtherSoftware
     public static bool GHubRunning() => Running("lghub_agent") || Running("lghub");
     public static bool OptionsRunning() => Running("logioptionsplus_agent") || Running("LogiOptionsMgr");
 
+    public static bool StreamDeckRunning() => Running("StreamDeck");
     public static bool SteelSeriesRunning() => Running("SteelSeriesGG") || Running("SteelSeriesGGClient") || Running("SteelSeriesEngine");
 
     static bool Running(string name)
