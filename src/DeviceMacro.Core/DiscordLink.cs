@@ -69,7 +69,8 @@ public sealed class DiscordLink(ConnectionStore store, HttpClient http, string p
                 await stream.ReadExactlyAsync(text);
                 var m = length == 0 ? null : JsonNode.Parse(text) as JsonObject;
                 if (kind == Frame && m != null) return m;
-                if (kind == Ping) await Write(Pong, m ?? []);
+                // Not waited for: a pipe can be without a buffer, and if both sides only wrote, neither would read.
+                if (kind == Ping) _ = Write(Pong, m ?? []).ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 if (kind != CloseIt) continue;
                 Reason = (string?)m?["message"];
                 return null;
