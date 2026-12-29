@@ -20,10 +20,13 @@ public sealed class LightsPanel : UserControl
     readonly TextBox _hex = new() { Width = 110, MaxLength = 7 };
     readonly TextBlock _target = Ui.Heading("");
     readonly ComboBox _effect;
-    readonly Slider _speed, _brightness;
+    readonly Slider _speed, _brightness, _rippleTime;
+    readonly TextBlock _rippleTimeText = new() { Width = 70 };
+    readonly Avalonia.Controls.ColorPicker _rippleColor;
+    readonly Control _rippleField;
     readonly TextBlock _speedText = new() { Width = 70 }, _brightnessText = new() { Width = 70 };
     readonly Control _speedField, _colorSide;
-    readonly TextBlock _colorNote = Ui.Hint("This effect picks its own colors. Choose Static or Breathing to set colors yourself.");
+    readonly TextBlock _colorNote = Ui.Hint("This effect picks its own colors. Choose Static, Breathing or Ripple to set colors yourself.");
     bool _loading;
 
     Lighting Light => _model.Profile.Lighting;
@@ -31,7 +34,7 @@ public sealed class LightsPanel : UserControl
     static readonly (string, LightEffect)[] Effects =
     [
         ("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave),
-        ("Color cycle", LightEffect.Cycle), ("Lights off", LightEffect.Off)
+        ("Color cycle", LightEffect.Cycle), ("Ripple", LightEffect.Ripple), ("Lights off", LightEffect.Off)
     ];
 
     public LightsPanel(AppModel model, KeyboardView view)
@@ -45,6 +48,12 @@ public sealed class LightsPanel : UserControl
         _brightness = new Slider { Minimum = 0, Maximum = 100, Width = 220 };
         _brightness.ValueChanged += (_, _) => Change(() => Light.Brightness = (int)_brightness.Value);
         _speedField = Ui.Field("Time for one round", Ui.Row(_speed, _speedText));
+
+        _rippleColor = Ui.PickColor(Light.RippleColor, v => Change(() => Light.RippleColor = v));
+        _rippleTime = new Slider { Minimum = 0.3, Maximum = 5, Width = 220 };
+        _rippleTime.ValueChanged += (_, _) => Change(() => Light.RippleSeconds = Math.Round(_rippleTime.Value, 1));
+        _rippleField = Ui.Column(Ui.Field("Time for a ripple to cross the keyboard", Ui.Row(_rippleTime, _rippleTimeText)), Ui.Field("Color of the ripple", _rippleColor),
+            Ui.Hint("The keys keep their colors, and a pressed key sends out a ring. DeviceMacro notices your key presses only for this and keeps none of them."));
 
         _shade.ColorChanged += (_, _) => PickColor(_shade.HsvColor);
         _hue.ColorChanged += (_, _) => PickColor(new HsvColor(1, _hue.HsvColor.H, _shade.HsvColor.S, _shade.HsvColor.V));
@@ -76,7 +85,7 @@ public sealed class LightsPanel : UserControl
             Pick("None", _ => false));
 
         var left = Ui.Column(
-            Ui.Field("Effect", _effect), _speedField,
+            Ui.Field("Effect", _effect), _speedField, _rippleField,
             Ui.Field("Brightness", Ui.Row(_brightness, _brightnessText)),
             Ui.Field("Select", picks),
             Ui.Hint("Click or drag on the keyboard. Ctrl adds more, Ctrl+A selects all. With none selected, you set the base color."));
@@ -96,7 +105,7 @@ public sealed class LightsPanel : UserControl
         var save = Confirm("Save to keyboard", "Save now", _model.SaveToKeyboard,
             "Replaces the lights stored in the keyboard profile you choose. The whole profile is copied to this PC, cleared and written again with the new lights.",
             "Only lights are saved. Macros work only while DeviceMacro is running.",
-            "The memory holds 5 colors besides black. The profile, light and lock keys keep their stored colors, and Rainbow wave plays at full brightness.",
+            "The memory holds 5 colors besides black. The profile, light and lock keys keep their stored colors, and Rainbow wave plays at full brightness. Ripple is stored as Static.",
             "Keep the keyboard plugged in until a message says it is done.");
         var restore = Confirm("Old lights", "Put back", _model.RestoreKeyboard,
             "Puts back the lights that the keyboard profile had before you first saved to it here.");
@@ -143,7 +152,7 @@ public sealed class LightsPanel : UserControl
     void Paint(string hex) => Change(() =>
     {
         // Painting everything sets one clean base, so old single-key colors don't linger.
-        if (_view.Selected.Count >= KeyMap.ForLayout(_model.Config.IsNordic).Count) { Light.Keys.Clear(); Light.BaseColor = hex; }
+        if (_view.Selected.Count >= KeyMap.ForLayout(_model.Config.IsIso).Count) { Light.Keys.Clear(); Light.BaseColor = hex; }
         else if (_view.Selected.Count == 0) Light.BaseColor = hex;
         else foreach (var id in _view.Selected) Light.Keys[id] = hex;
     });
@@ -160,6 +169,8 @@ public sealed class LightsPanel : UserControl
         _effect.SelectedIndex = Array.FindIndex(Effects, e => e.Item2 == Light.Effect);
         _speed.Value = Light.Seconds;
         _brightness.Value = Light.Brightness;
+        _rippleTime.Value = Light.RippleSeconds;
+        if (Color.TryParse(Light.RippleColor, out var ripple)) _rippleColor.Color = ripple;
         _loading = false;
         ShowState();
         ShowSelection();
@@ -170,7 +181,9 @@ public sealed class LightsPanel : UserControl
         _speedText.Text = $"{Light.Seconds:0.0} s";
         _brightnessText.Text = $"{Light.Brightness}%";
         _speedField.IsVisible = LightRenderer.IsMoving(Light);
-        bool own = Light.Effect is LightEffect.Static or LightEffect.Breathing;
+        _rippleTimeText.Text = $"{Light.RippleSeconds:0.0} s";
+        _rippleField.IsVisible = Light.Effect == LightEffect.Ripple;
+        bool own = Light.Effect is LightEffect.Static or LightEffect.Breathing or LightEffect.Ripple;
         _colorSide.IsVisible = own;
         _colorNote.IsVisible = !own;
     }

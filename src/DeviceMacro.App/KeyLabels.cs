@@ -2,19 +2,45 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>What is printed on the keys: the Nordic letters, or those of the person's own Windows language.</summary>
+/// <summary>What is printed on the keys of the chosen keyboard.</summary>
 public static class KeyLabels
 {
-    static readonly Dictionary<string, string> Nordic = new()
+    public static readonly (string Name, Keyboards Value)[] Layouts =
+    [
+        ("Nordic (Finnish, Swedish)", Keyboards.Nordic), ("American (US)", Keyboards.UnitedStates), ("British (UK)", Keyboards.UnitedKingdom),
+        ("German", Keyboards.German), ("French", Keyboards.French), ("Spanish", Keyboards.Spanish)
+    ];
+
+    static readonly Dictionary<Keyboards, Dictionary<string, string>> Printing = new()
     {
-        ["Backquote"] = "§", ["Minus"] = "+", ["Equal"] = "´", ["BracketLeft"] = "Å", ["BracketRight"] = "¨",
-        ["Semicolon"] = "Ö", ["Quote"] = "Ä", ["IsoHash"] = "'", ["IntlBackslash"] = "<", ["Slash"] = "-"
+        [Keyboards.UnitedStates] = [],
+        [Keyboards.Nordic] = new()
+        {
+            ["Backquote"] = "§", ["Minus"] = "+", ["Equal"] = "´", ["BracketLeft"] = "Å", ["BracketRight"] = "¨",
+            ["Semicolon"] = "Ö", ["Quote"] = "Ä", ["IsoHash"] = "'", ["IntlBackslash"] = "<", ["Slash"] = "-"
+        },
+        [Keyboards.UnitedKingdom] = new() { ["IsoHash"] = "#", ["IntlBackslash"] = "\\" },
+        [Keyboards.German] = new()
+        {
+            ["KeyY"] = "Z", ["KeyZ"] = "Y", ["Backquote"] = "^", ["Minus"] = "ß", ["Equal"] = "´", ["BracketLeft"] = "Ü", ["BracketRight"] = "+",
+            ["Semicolon"] = "Ö", ["Quote"] = "Ä", ["IsoHash"] = "#", ["IntlBackslash"] = "<", ["Slash"] = "-"
+        },
+        [Keyboards.French] = new()
+        {
+            ["KeyQ"] = "A", ["KeyA"] = "Q", ["KeyW"] = "Z", ["KeyZ"] = "W", ["Semicolon"] = "M", ["KeyM"] = ",", ["Comma"] = ";", ["Period"] = ":", ["Slash"] = "!",
+            ["Backquote"] = "²", ["Minus"] = ")", ["Equal"] = "=", ["BracketLeft"] = "^", ["BracketRight"] = "$", ["Quote"] = "Ù", ["IsoHash"] = "*", ["IntlBackslash"] = "<"
+        },
+        [Keyboards.Spanish] = new()
+        {
+            ["Backquote"] = "º", ["Minus"] = "'", ["Equal"] = "¡", ["BracketLeft"] = "`", ["BracketRight"] = "+", ["Semicolon"] = "Ñ", ["Quote"] = "´",
+            ["IsoHash"] = "Ç", ["IntlBackslash"] = "<", ["Slash"] = "-"
+        }
     };
 
-    // An English Windows says nothing about the letters on a European keyboard, so those use Nordic.
+    // An English Windows says nothing about the letters on a European keyboard, so those use the table.
     static readonly bool WindowsIsEnglish = (WindowsInput.LocalLabel("Semicolon") ?? ";") == ";";
 
-    public static bool IsNordic { get; set; } = true;
+    public static Keyboards Layout { get; set; }
 
     /// <summary>The short text for a key on the keyboard picture.</summary>
     public static string OnKey(KeyInfo k) => k.Label.Length == 1 && !k.Id.StartsWith("NumPad") ? Printed(k.Id) ?? k.Label : k.Label;
@@ -23,6 +49,12 @@ public static class KeyLabels
     public static string InMacro(string? id) =>
         InputKeys.Find(id) is { Label.Length: 1 } k ? Printed(k.Id) ?? k.Label : InputKeys.Label(id);
 
-    static string? Printed(string id) => !IsNordic ? null
-        : WindowsIsEnglish ? Nordic.GetValueOrDefault(id) : WindowsInput.LocalLabel(id);
+    static string? Printed(string id)
+    {
+        // Danish and Norwegian keyboards differ a little from the table, and Windows knows how.
+        if (Layout == Keyboards.Nordic && !WindowsIsEnglish) return WindowsInput.LocalLabel(id);
+        // The key left of a tall Enter shares its code with the backslash of the American layout.
+        if (id == "Backslash" && Layout != Keyboards.UnitedStates) id = "IsoHash";
+        return Printing[Layout].GetValueOrDefault(id);
+    }
 }

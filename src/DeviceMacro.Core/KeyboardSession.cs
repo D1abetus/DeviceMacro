@@ -41,6 +41,19 @@ public sealed class KeyboardSession : IDisposable
     readonly BlockingCollection<byte[]> _replies = [];
     volatile bool _working, _quit, _lost, _again, _keyModeChanged, _winLocked;
 
+    /// <summary>The rings of the ripple effect, which the picture of the keyboard shows too.</summary>
+    public Ripples Ripples { get; } = new();
+
+    /// <summary>A key went down. It sends out a ring when that effect is on.</summary>
+    public void Ripple(string keyId)
+    {
+        var light = _setup.Lighting;
+        if (light.Effect != LightEffect.Ripple || KeyMap.All.FirstOrDefault(k => k.Id == keyId) is not { } key) return;
+        if (!Rgb.TryParse(light.RippleColor, out var color)) color = new(255, 255, 255);
+        Ripples.Add(key.X + key.W / 2, key.Y + key.H / 2, color);
+        _wake.Set();
+    }
+
     public event Action<SessionStatus>? StatusChanged;
     public event Action? ProfileKeyPressed;
     /// <summary>The keyboard's own brightness key was pressed; carries the new brightness.</summary>
@@ -186,14 +199,14 @@ public sealed class KeyboardSession : IDisposable
                 first = true;
             }
             var light = _setup.Lighting;
-            LightRenderer.Render(light, _clock.Elapsed.TotalSeconds, leds);
+            LightRenderer.Render(light, _clock.Elapsed.TotalSeconds, leds, Ripples);
             if (first || !leds.AsSpan().SequenceEqual(last))
             {
                 foreach (var p in Protocol.Colors(leds)) link.Write(p);
                 leds.CopyTo(last, 0);
                 first = false;
             }
-            _wake.WaitOne(LightRenderer.IsMoving(light) ? 33 : 1000);
+            _wake.WaitOne(LightRenderer.IsMoving(light) || light.Effect == LightEffect.Ripple && Ripples.Any ? 33 : 1000);
         }
 
         if (_lost)
@@ -256,6 +269,7 @@ public sealed class KeyboardSession : IDisposable
         if (KeyMap.IsGKey(key))
         {
             string id = GKey(key);
+            Ripple(id);
             GKeyPressed?.Invoke(id);
             if (_setup.Buttons.GetValueOrDefault(id) is { } macro) _player.Press(MacroPlayer.Slot(DeviceIds.K95, id), macro);
         }

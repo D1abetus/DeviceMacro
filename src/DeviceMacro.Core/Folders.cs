@@ -1,0 +1,83 @@
+namespace DeviceMacro.Core;
+
+/// <summary>A folder of macros. Macros point to it by the id, so it can be renamed.</summary>
+public sealed class MacroFolder
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public sealed partial class Config
+{
+    /// <summary>The folder that is always there. It takes the macros of a deleted folder.</summary>
+    public const string General = "general";
+
+    public List<MacroFolder> Folders { get; set; } = [];
+    /// <summary>Devices and parts of the app that have had their folder made, so that a deleted one stays away.</summary>
+    public List<string> FoldersMade { get; set; } = [];
+
+    static string? FolderName(string device) => device switch
+    {
+        DeviceIds.K95 => "Keyboard", DeviceIds.G502X => "Mouse", DeviceIds.Launchpad => "Launchpad", DeviceIds.Voice => "VoiceMacro", DeviceIds.Sound => "SoundMacro", _ => null
+    };
+
+    /// <summary>Makes the folder of a device when it is seen for the first time. True when one was made.</summary>
+    public bool MakeFolder(string device)
+    {
+        if (FoldersMade.Contains(device) || FolderName(device) is not { } name) return false;
+        FoldersMade.Add(device);
+        if (Folders.All(f => f.Id != device)) Folders.Add(new() { Id = device, Name = FreeFolderName(name) });
+        return true;
+    }
+
+    /// <summary>Where a new macro for this device goes: its own folder, or General when that one is deleted.</summary>
+    public string FolderFor(string device)
+    {
+        MakeFolder(device);
+        return Folders.Any(f => f.Id == device) ? device : General;
+    }
+
+    public string FreeFolderName(string wanted)
+    {
+        string name = wanted;
+        for (int i = 2; Folders.Any(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); i++) name = $"{wanted} {i}";
+        return name;
+    }
+
+    public MacroFolder AddFolder(string name)
+    {
+        var f = new MacroFolder { Id = Macro.NewId(), Name = FreeFolderName(name) };
+        Folders.Add(f);
+        return f;
+    }
+
+    /// <summary>The macros in it move to General.</summary>
+    public void DeleteFolder(MacroFolder folder)
+    {
+        if (folder.Id == General || !Folders.Remove(folder)) return;
+        foreach (var m in Macros.Where(m => m.Folder == folder.Id)) m.Folder = General;
+    }
+
+    /// <summary>Macros without a folder go to that of the first device that uses them, and the rest to General.</summary>
+    public void SettleMacros()
+    {
+        foreach (var m in Macros)
+        {
+            if (m.Folder != null) continue;
+            string? user = Profiles.SelectMany(p => p.Buttons).FirstOrDefault(d => FolderName(d.Key) != null && d.Value.Values.Any(a => a.Kind == ActionKind.Macro && a.MacroId == m.Id)).Key;
+            m.Folder = user == null ? General : FolderFor(user);
+        }
+    }
+
+    void RepairFolders()
+    {
+        Folders = Folders?.Where(f => f != null && !string.IsNullOrEmpty(f.Id)).DistinctBy(f => f.Id).ToList() ?? [];
+        FoldersMade ??= [];
+        foreach (var f in Folders) f.Name ??= "";
+        if (Folders.All(f => f.Id != General)) Folders.Insert(0, new() { Id = General, Name = "General" });
+        MakeFolder(DeviceIds.Voice);
+        MakeFolder(DeviceIds.Sound);
+        foreach (var m in Macros) if (m.Folder != null && Folders.All(f => f.Id != m.Folder)) m.Folder = General;
+        SettleMacros();
+    }
+}

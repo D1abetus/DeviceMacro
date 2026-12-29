@@ -1,0 +1,577 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using DeviceMacro.Core;
+using MouseButton = DeviceMacro.Core.MouseButton;
+
+namespace DeviceMacro.App;
+
+/// <summary>The settings window of one step. It works on a copy, which counts only after OK.</summary>
+public sealed class StepDialog : Dialog
+{
+    readonly AppModel _model;
+    readonly List<Action> _onCapture = [];
+    ShortcutPicker? _shortcut;
+    Action<string>? _keyWanted;
+    readonly TextBlock _result = Ui.Hint("");
+
+    /// <summary>The step with its new settings.</summary>
+    public MacroStep Step { get; }
+
+    public StepDialog(AppModel model, MacroStep step, string title) : base(title)
+    {
+        _model = model;
+        Step = Macro.Copy(step);
+        var aside = model.Recorder.StepAside();
+        IDisposable? capture = null;
+        void Captured() { foreach (var a in _onCapture.ToArray()) a(); }
+        model.Recorder.CapturePressed += Captured;
+        Opened += (_, _) => { if (_onCapture.Count > 0) capture = model.Recorder.UseCaptureKey(); };
+        Closed += (_, _) =>
+        {
+            model.Recorder.CapturePressed -= Captured;
+            capture?.Dispose();
+            aside.Dispose();
+        };
+        Draw();
+    }
+
+    void Draw()
+    {
+        _onCapture.Clear();
+        _shortcut = null;
+        var body = Ui.Column(Parts(Step));
+        body.Spacing = 14;
+        body.MinWidth = 420;
+        SetBody(body);
+    }
+
+    /// <summary>Called again from the settings of another step kind, such as press or hold.</summary>
+    void Redraw(Action change)
+    {
+        change();
+        Draw();
+    }
+
+    Control[] Parts(MacroStep s) => s.Kind switch
+    {
+        StepKind.KeyPress or StepKind.KeyDown or StepKind.KeyUp => [KeyChoice(s), Modifiers(s), How(s, StepKind.KeyPress, StepKind.KeyDown, StepKind.KeyUp)],
+        StepKind.Shortcut => [Ui.Hint("Press the keys of the shortcut together, or add them one by one."), _shortcut = new ShortcutPicker(s.Shortcut, v => s.Shortcut = v)],
+        StepKind.Click or StepKind.MouseDown or StepKind.MouseUp =>
+        [
+            Ui.Field("Button", Ui.Choice<MouseButton>([.. Enum.GetValues<MouseButton>().Select(b => (b.ToString(), b))], s.Button ?? MouseButton.Left, v => s.Button = v)),
+            Modifiers(s), How(s, StepKind.Click, StepKind.MouseDown, StepKind.MouseUp), MoveFirst(s)
+        ],
+        StepKind.MouseMove => [Spot(s), Wander(s)],
+        StepKind.MouseDpi => [Ui.Row(Ui.Number(s.Count ?? 800, MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v => s.Count = v), Ui.Hint("DPI")),
+            Hint(_model.Mouse?.Status.Connected == true ? "The speed lasts until something else changes it." : "No supported mouse is connected now. The macro stops at this step when there is none.")],
+        StepKind.Scroll => [Ui.Row(Ui.Choice<bool>(s.Sideways == true ? [("Right", true), ("Left", false)] : [("Up", true), ("Down", false)], !(s.Y < 0), v => s.Y = Math.Abs(s.Y ?? 1) * (v ? 1 : -1)),
+            Ui.Number(Math.Abs(s.Y ?? 1), 1, 100, 1, v => s.Y = s.Y < 0 ? -v : v), Ui.Hint("notches")), MoveFirst(s)],
+        StepKind.Wait => [Time(s.Ms ?? 0, v => s.Ms = v), RandomWait(s)],
+        StepKind.WaitWindow => [Appears(s, "The window appears", "The window is gone"), .. Window(s), Limit(s)],
+        StepKind.WaitProcess => [Appears(s, "The program is running", "The program has closed"), Program(s), Limit(s)],
+        StepKind.WaitInput => [InputChoice(s), Limit(s)],
+        StepKind.Launch => [Field("Program or file", Path(s.Target, v => s.Target = v, "Choose what to open")), Field("Parameters (optional)", Box(s.Arguments, "", v => s.Arguments = v)),
+            Check("Run as administrator", s.AsAdmin, v => s.AsAdmin = v), Check("Wait until it is open", s.Finish, v => s.Finish = v), Test("Test", OpenNow)],
+        StepKind.Url => [Field("Web address", Box(s.Target, "Such as youtube.com", v => s.Target = v))],
+        StepKind.CopyFile or StepKind.MoveFile => [Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
+            Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
+        StepKind.DeleteFile => [Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
+        StepKind.IfFile => [Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")), Opposite(s, "when it does not exist"), Test("Test", () => Say(MacroFiles.Exists(s.Target), "It exists.", "It does not exist."))],
+        StepKind.Focus or StepKind.CloseWindow => Window(s),
+        StepKind.IfWindow => [.. Window(s), Opposite(s, "when the window is not open"), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
+        StepKind.IfWindowActive => [.. Window(s), Opposite(s, "when the window is not in front")],
+        StepKind.SetClipboard => [Field("Text", Lines(s.Text, v => s.Text = v))],
+        StepKind.IfClipboard =>
+        [
+            Ui.Choice<TextTest>([("The clipboard equals", TextTest.Equals), ("The clipboard contains", TextTest.Contains), ("The clipboard is empty", TextTest.Empty)], s.Test ?? TextTest.Equals, v => Redraw(() => s.Test = v)),
+            .. s.Test == TextTest.Empty ? Array.Empty<Control>() : [Lines(s.Text, v => s.Text = v)], Opposite(s, "when that is not so"),
+            Test("Test", () => Ask(d => d.ClipboardMatches(s), "Yes, that is so now.", "No, that is not so now."))
+        ],
+        StepKind.Text => [Field("Text", Lines(s.Text, v => s.Text = v)), Ui.Row(new TextBlock { Text = "Speed" }, Ui.Number(s.Ms ?? 0, 0, 5000, 10, v => s.Ms = v), Ui.Hint("ms per letter (0 = fastest)")),
+            // Up to version 0.11 there was no choice, and typing was always finished first.
+            Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here.")],
+        StepKind.TypeDate => [DateFormat(s)],
+        StepKind.FindPixel => [ColorChoice(s, false), .. AreaChoice(s, false), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), Limit(s), Test("Test", FindNow)],
+        StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), Opposite(s, "when the color is another"),
+            Test("Test", () => Behind(d => d.PixelMatches(s), "The pixel has the color.", "The pixel has another color."))],
+        StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
+        StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Opposite(s, "when it is not found"), Test("Test", FindNow)],
+        StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
+        StepKind.RunMacro => [Field("Macro", Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v)), Hint("The next step waits until that macro has ended.")],
+        StepKind.Message => [Field("Message", Lines(s.Text, v => s.Text = v)), Hint("The macro goes on when the message is closed.")],
+        StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
+        StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown)], s.Power ?? PowerAction.Lock, v => s.Power = v),
+            Hint("Shutting down and restarting begin after 10 seconds.")],
+        StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
+            Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
+        StepKind.PadColor => PadColor(s),
+        StepKind.PadPage => [Field("Page of the Launchpad in this profile", Ui.Choice(_model.Profile.PadPages.Select(p => (p.Name, (string?)p.Id)), s.Page ??= _model.Profile.PadPages[0].Id, v => s.Page = v))],
+        _ => [Ui.Choice(MacroText.MediaActions, s.Media ?? MediaAction.PlayPause, v => s.Media = v)]
+    };
+
+    // --- small parts -------------------------------------------------------------------
+
+    static Control Field(string label, Control input) => Ui.Field(label, input);
+    static TextBlock Hint(string text)
+    {
+        var h = Ui.Hint(text);
+        (h.MaxWidth, h.HorizontalAlignment) = (460, HorizontalAlignment.Left);
+        return h;
+    }
+
+    static TextBox Box(string? now, string watermark, Action<string> set, double width = 420)
+    {
+        var t = Ui.Input(now ?? "", watermark, set);
+        (t.Width, t.HorizontalAlignment) = (width, HorizontalAlignment.Left);
+        return t;
+    }
+
+    static TextBox Lines(string? now, Action<string> set)
+    {
+        var t = Box(now, "", set, 460);
+        (t.AcceptsReturn, t.TextWrapping, t.MinHeight, t.MaxHeight, t.VerticalContentAlignment) = (true, TextWrapping.Wrap, 90, 260, VerticalAlignment.Top);
+        return t;
+    }
+
+    static CheckBox Check(string text, bool? now, Action<bool?> set)
+    {
+        var c = new CheckBox { Content = text, IsChecked = now == true };
+        c.IsCheckedChanged += (_, _) => set(c.IsChecked == true ? true : null);
+        return c;
+    }
+
+    static CheckBox Opposite(MacroStep s, string text) => Check($"The other way round: {text}", s.Not, v => s.Not = v);
+
+    static Control Appears(MacroStep s, string yes, string no) => Field("Wait until", Ui.Choice<bool>([(yes, false), (no, true)], s.Not == true, v => s.Not = v ? true : null));
+
+    async Task Browse(TextBox into, string title, bool folder, FilePickerFileType? type)
+    {
+        string? path = null;
+        if (folder)
+        {
+            if (await StorageProvider.OpenFolderPickerAsync(new() { Title = title }) is [var f, ..]) path = f.TryGetLocalPath();
+        }
+        else if (await StorageProvider.OpenFilePickerAsync(new() { Title = title, FileTypeFilter = type == null ? null : [type] }) is [var f, ..]) path = f.TryGetLocalPath();
+        if (path != null) into.Text = path;
+    }
+
+    Control Path(string? now, Action<string> set, string title, bool folder = false, FilePickerFileType? types = null)
+    {
+        var box = Box(now, "", set, 380);
+        return Ui.Row(box, Ui.Button("Browse", () => _ = Browse(box, title, folder, types)));
+    }
+
+    /// <summary>One time, as milliseconds and also as hours, minutes, seconds and the rest.</summary>
+    static Control Time(int now, Action<int> set)
+    {
+        const int most = 86_400_000;
+        bool busy = false;
+        NumericUpDown total = null!;
+        var parts = new NumericUpDown[4];
+        int[] units = [3_600_000, 60_000, 1000, 1];
+        void Show(int ms)
+        {
+            busy = true;
+            for (int i = 0; i < 4; i++)
+            {
+                parts[i].Value = ms / units[i];
+                ms %= units[i];
+            }
+            busy = false;
+        }
+        total = Ui.Number(now, 0, most, 100, v =>
+        {
+            set(v);
+            if (!busy) Show(v);
+        });
+        var grid = new StackPanel { Spacing = 6 };
+        string[] names = ["hours", "minutes", "seconds", "milliseconds"];
+        for (int i = 0; i < 4; i++)
+        {
+            parts[i] = Ui.Number(0, 0, i switch { 0 => 24, 3 => 999, _ => 59 }, 1, _ =>
+            {
+                if (busy) return;
+                busy = true;
+                total.Value = Math.Min(most, parts.Select((p, j) => (int)(p.Value ?? 0) * units[j]).Sum());
+                busy = false;
+            });
+            grid.Children.Add(Ui.Row(parts[i], Ui.Hint(names[i])));
+        }
+        Show(now);
+        return Ui.Column(Ui.Row(new TextBlock { Text = "Milliseconds", Width = 100 }, total), new Border { Padding = new Thickness(108, 0, 0, 0), Child = grid });
+    }
+
+    static Control RandomWait(MacroStep s)
+    {
+        var fields = Ui.Row(Ui.Hint("from"), Ui.Number(s.RandomMinMs ?? 0, 0, 86_400_000, 100, v => s.RandomMinMs = v > 0 ? v : null),
+            Ui.Hint("to"), Ui.Number(s.RandomMs ?? 0, 0, 86_400_000, 100, v => s.RandomMs = v > 0 ? v : null), Ui.Hint("ms"));
+        fields.IsVisible = s.RandomMs > 0;
+        var on = new CheckBox { Content = "Add a random time", IsChecked = s.RandomMs > 0 };
+        on.IsCheckedChanged += (_, _) =>
+        {
+            fields.IsVisible = on.IsChecked == true;
+            if (on.IsChecked != true) (s.RandomMinMs, s.RandomMs) = (null, null);
+            else ((NumericUpDown)fields.Children[3]).Value = s.RandomMs = 500;
+        };
+        return Ui.Column(on, fields);
+    }
+
+    /// <summary>How long to try, and what happens after that.</summary>
+    static Control Limit(MacroStep s)
+    {
+        var then = Ui.Choice<bool>([("stop the macro", false), ("go on with the next step", true)], s.GoOn == true, v => s.GoOn = v ? true : null);
+        return Ui.Column(Ui.Row(new TextBlock { Text = "Time limit" }, Ui.Number(s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)")),
+            Ui.Row(new TextBlock { Text = "When the time runs out" }, then));
+    }
+
+    // --- keys and mouse ----------------------------------------------------------------
+
+    Control KeyChoice(MacroStep s)
+    {
+        (string Name, IReadOnlyList<string> Keys)[] groups = [("Letters", MacroText.Letters()), ("Numbers", MacroText.Numbers()), .. MacroText.SpecialKeys()];
+        int group = Math.Max(0, Array.FindIndex(groups, g => g.Keys.Contains(s.Key)));
+        var keys = Ui.Choice(groups[group].Keys.Select(k => (KeyLabels.InMacro(k), k)), s.Key ?? "", v => s.Key = v);
+        var kind = Ui.Choice(groups.Select((g, i) => (g.Name, i)), group, v => Redraw(() => s.Key = groups[v].Keys[0]));
+        var capture = new Button { Content = "Capture" };
+        ToolTip.SetTip(capture, "Then press the key");
+        capture.Click += (_, _) =>
+        {
+            capture.Content = "Press the key now";
+            _keyWanted = k => Redraw(() => s.Key = k);
+        };
+        return Field("Key", Ui.Row(kind, keys, capture));
+    }
+
+    protected override void OnKey(KeyEventArgs e, bool down)
+    {
+        _shortcut?.OnKey(e, down);
+        if (_keyWanted != null)
+        {
+            e.Handled = true;
+            string id = MacroEditor.KeyId(e.PhysicalKey);
+            if (!down || InputKeys.Find(id) == null) return;
+            var wanted = _keyWanted;
+            _keyWanted = null;
+            wanted(id);
+            return;
+        }
+        // While another window is in front, the key comes through Windows instead.
+        if (down && e.Key == Key.F2 && !e.Handled && _onCapture.Count > 0 && !OperatingSystem.IsWindows())
+        {
+            foreach (var a in _onCapture.ToArray()) a();
+            e.Handled = true;
+        }
+    }
+
+    static Control Modifiers(MacroStep s)
+    {
+        var row = Ui.Row(Ui.Hint("Together with"));
+        foreach (var (name, key) in new[] { ("Ctrl", "ControlLeft"), ("Alt", "AltLeft"), ("Shift", "ShiftLeft"), ("Win", "MetaLeft") })
+        {
+            var c = new CheckBox { Content = name, IsChecked = s.Modifiers?.Contains(key) == true, MinWidth = 60 };
+            c.IsCheckedChanged += (_, _) =>
+            {
+                List<string> now = [.. (s.Modifiers ?? []).Where(k => k != key), .. c.IsChecked == true ? new[] { key } : []];
+                s.Modifiers = now.Count > 0 ? now : null;
+            };
+            row.Children.Add(c);
+        }
+        return row;
+    }
+
+    enum Way { Press, Down, Up, Hold }
+
+    Control How(MacroStep s, StepKind press, StepKind down, StepKind up)
+    {
+        var now = s.Kind == press ? Way.Press : s.Kind == up ? Way.Up : s.Ms > 0 ? Way.Hold : Way.Down;
+        var row = Ui.Row(Ui.Choice<Way>([("Press", Way.Press), ("Press down", Way.Down), ("Release up", Way.Up), ("Hold for a time", Way.Hold)], now, v => Redraw(() =>
+        {
+            s.Kind = v == Way.Press ? press : v == Way.Up ? up : down;
+            s.Ms = v == Way.Hold ? 500 : null;
+        })));
+        if (now == Way.Hold) row.Children.AddRange([Ui.Number(s.Ms ?? 500, 1, 86_400_000, 50, v => s.Ms = v), Ui.Hint("ms")]);
+        foreach (var c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
+        return Field("How", row);
+    }
+
+    Control MoveFirst(MacroStep s)
+    {
+        var on = new CheckBox { Content = "Move the mouse to a spot first", IsChecked = s.X != null };
+        on.IsCheckedChanged += (_, _) => Redraw(() =>
+        {
+            if (on.IsChecked == true) (s.X, s.Y) = (0, 0);
+            else (s.X, s.Y, s.InWindow, s.RandomPixels, s.Wander) = (null, null, null, null, null);
+        });
+        return s.X == null ? on : Ui.Column(on, Spot(s), Wander(s));
+    }
+
+    Control Spot(MacroStep s) => Ui.Column(Coordinates(s),
+        Ui.Row(new TextBlock { Text = "Randomize by" }, Ui.Number(s.RandomPixels ?? 0, 0, 1000, 1, v => s.RandomPixels = v > 0 ? v : null), Ui.Hint("px in every direction")));
+
+    Control Coordinates(MacroStep s)
+    {
+        var x = Ui.Number(s.X ?? 0, -100_000, 100_000, 1, v => s.X = v);
+        var y = Ui.Number(s.Y ?? 0, -100_000, 100_000, 1, v => s.Y = v);
+        void Capture()
+        {
+            if (_model.Desktop?.MousePosition() is not var (px, py)) return;
+            var corner = s.InWindow == true ? Windows.AreaAt(px, py) ?? _model.Desktop.FrontWindow() ?? default : default;
+            (x.Value, y.Value) = (px - corner.X, py - corner.Y);
+        }
+        _onCapture.Add(Capture);
+        var read = new Button { Content = "Capture position in 3 s" };
+        ToolTip.SetTip(read, "Move the mouse to the right spot and leave it there until the countdown ends");
+        read.Click += async (_, _) =>
+        {
+            read.IsEnabled = false;
+            for (int i = 3; i > 0; i--)
+            {
+                read.Content = $"Capturing in {i}";
+                await Task.Delay(1000);
+            }
+            Capture();
+            read.Content = "Capture position in 3 s";
+            read.IsEnabled = true;
+        };
+        return Ui.Column(Ui.Row(new TextBlock { Text = "X" }, x, new TextBlock { Text = "Y" }, y),
+            Ui.Row(read, Ui.Hint("or press F2 when the mouse is in the right spot")),
+            Ui.Row(new TextBlock { Text = "Counted from" }, Ui.Choice<bool>([("the corner of the screen", false), ("the corner of the active window", true)], s.InWindow == true, v => s.InWindow = v ? true : null)));
+    }
+
+    static Control Wander(MacroStep s)
+    {
+        var amount = new Slider { Minimum = 0, Maximum = 100, Value = s.Wander ?? 30, Width = 180, IsVisible = s.Wander != null };
+        amount.ValueChanged += (_, _) => { if (s.Wander != null) s.Wander = (int)amount.Value; };
+        var on = new CheckBox { Content = "Random way of the mouse instead of a jump", IsChecked = s.Wander != null };
+        on.IsCheckedChanged += (_, _) =>
+        {
+            amount.IsVisible = on.IsChecked == true;
+            s.Wander = on.IsChecked == true ? (int)amount.Value : null;
+        };
+        return Ui.Row(on, amount);
+    }
+
+    Control InputChoice(MacroStep s)
+    {
+        int now = s.Key != null ? 1 : s.Button != null ? 2 : 0;
+        var what = Ui.Choice([("Any key or mouse button", 0), ("One key", 1), ("One mouse button", 2)], now, v => Redraw(() => (s.Key, s.Button) = (v == 1 ? "Space" : null, v == 2 ? MouseButton.Left : null)));
+        var all = Ui.Column(Field("Wait until you press", what));
+        if (now == 1) all.Children.Add(KeyChoice(s));
+        if (now == 2) all.Children.Add(Ui.Choice<MouseButton>([.. Enum.GetValues<MouseButton>().Select(b => (b.ToString(), b))], s.Button!.Value, v => s.Button = v));
+        return all;
+    }
+
+    // --- windows and programs ----------------------------------------------------------
+
+    static Button PickWindow(Action<OpenWindow> pick)
+    {
+        var b = new Button { Content = "Choose an open window" };
+        b.Click += (_, _) =>
+        {
+            var menu = new MenuFlyout();
+            foreach (var w in Windows.List())
+            {
+                string title = w.Title.Length > 70 ? w.Title[..70] + "…" : w.Title;
+                // A plain text block, because a menu header would swallow underscores.
+                var item = new MenuItem { Header = new TextBlock { Text = $"{w.Program}: {title}" } };
+                item.Click += (_, _) => pick(w);
+                menu.Items.Add(item);
+            }
+            if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "No open windows found", IsEnabled = false });
+            menu.ShowAt(b);
+        };
+        return b;
+    }
+
+    static Control[] Window(MacroStep s)
+    {
+        var program = Box(s.Target, "Such as chrome", v => s.Target = v);
+        var title = Box(s.Title, "", v => s.Title = v);
+        return [PickWindow(w => (program.Text, title.Text) = (w.Program, "")), Field("Program", program), Field("Title contains (optional)", title)];
+    }
+
+    static Control Program(MacroStep s)
+    {
+        var program = Box(s.Target, "Such as chrome.exe", v => s.Target = v, 240);
+        return Field("Program", Ui.Row(program, PickWindow(w => program.Text = w.Program)));
+    }
+
+    // --- text --------------------------------------------------------------------------
+
+    static readonly string[] Dates = ["", "yyyy-MM-dd", "dd.MM.yyyy", "d.M.yyyy", "dd/MM/yyyy", "MM/dd/yyyy", "d MMMM yyyy", "MMMM d, yyyy", "dddd"];
+    static readonly string[] Times = ["", "HH:mm", "HH:mm:ss", "HH.mm", "h:mm tt", "h:mm:ss tt"];
+
+    static Control DateFormat(MacroStep s)
+    {
+        string now = s.Format ?? "";
+        string time = Times.Where(t => t.Length > 0 && now.EndsWith(t)).MaxBy(t => t.Length) ?? "";
+        string date = Dates.FirstOrDefault(d => d == now[..^time.Length].TrimEnd()) ?? "";
+        var shown = new TextBlock { FontSize = 18, FontWeight = FontWeight.SemiBold };
+        void Show()
+        {
+            s.Format = $"{date} {time}".Trim();
+            shown.Text = s.Format.Length == 0 ? "Choose the date, the time or both" : Now(s.Format);
+        }
+        static string Now(string f) => DateTime.Now.ToString(f, System.Globalization.CultureInfo.InvariantCulture);
+        Control Part(string name, string[] formats, string chosen, Action<string> set)
+        {
+            var list = Ui.Choice(formats.Skip(1).Select(f => (f.EndsWith("tt") ? $"{Now(f)} (12 h)" : f.StartsWith('H') ? $"{Now(f)} (24 h)" : Now(f), f)), chosen.Length > 0 ? chosen : formats[1], v => { set(v); Show(); });
+            list.IsEnabled = chosen.Length > 0;
+            list.Width = 220;
+            var on = new CheckBox { Content = name, IsChecked = chosen.Length > 0, Width = 80 };
+            on.IsCheckedChanged += (_, _) =>
+            {
+                list.IsEnabled = on.IsChecked == true;
+                set(on.IsChecked == true ? formats[1 + Math.Max(0, list.SelectedIndex)] : "");
+                Show();
+            };
+            return Ui.Row(on, list);
+        }
+        Show();
+        return Ui.Column(Part("Date", Dates, date, v => date = v), Part("Time", Times, time, v => time = v), Field("Types this now", shown));
+    }
+
+    // --- colors and images -------------------------------------------------------------
+
+    Control ColorChoice(MacroStep s, bool withSpot)
+    {
+        var patch = new Border { Width = 70, Height = 32, CornerRadius = new CornerRadius(4), BorderBrush = Ui.Muted, BorderThickness = new Thickness(1) };
+        void Show() => patch.Background = Rgb.TryParse(s.Color, out var c) ? new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)) : null;
+        var code = Box(s.Color, "#RRGGBB", v => { s.Color = v.Trim(); Show(); }, 110);
+        Show();
+        var pick = Ui.Button("Pick a color", async () =>
+        {
+            if (await ScreenPick.Color(this, _model) is not var (x, y, color)) return;
+            Redraw(() =>
+            {
+                s.Color = color.ToHex();
+                // The spot comes along where it matters. It is a place on the screen.
+                if (withSpot) (s.X, s.Y, s.InWindow) = (x, y, null);
+            });
+        }, "Shows the color and the coordinates under the mouse until you press F2");
+        return Field("Color", Ui.Row(code, patch, pick));
+    }
+
+    static Control Accuracy(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "Accuracy" }, Ui.Number(s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
+
+    Control[] AreaChoice(MacroStep s, bool withPlace)
+    {
+        var now = s.Area ?? SearchArea.Screen;
+        (string, SearchArea)[] all = [("The whole screen", SearchArea.Screen), ("The active window", SearchArea.Window), ("A chosen area", SearchArea.Region), .. withPlace ? [("Only the coordinate", SearchArea.Place)] : Array.Empty<(string, SearchArea)>()];
+        var list = Field("Search in", Ui.Choice<SearchArea>(all, now, v => Redraw(() =>
+        {
+            s.Area = v;
+            if (v == SearchArea.Region) s.Region ??= [0, 0, 400, 300];
+        })));
+        if (now == SearchArea.Place) return [list, Coordinates(s)];
+        if (now != SearchArea.Region) return [list];
+        var r = s.Region ??= [0, 0, 400, 300];
+        var row = Ui.Row();
+        foreach (var (i, name) in new[] { "Left", "Top", "Width", "Height" }.Index())
+        {
+            var n = Ui.Number(r[i], i < 2 ? -100_000 : 1, 100_000, 10, v => r[i] = v);
+            n.Width = 118;
+            row.Children.Add(Field(name, n));
+        }
+        var capture = Ui.Button("Capture", async () => { if (await ScreenPick.Area(this, _model) is var (a, _)) Redraw(() => s.Region = [a.X, a.Y, a.Width, a.Height]); }, "Drag over the area on the screen");
+        return [list, row, capture];
+    }
+
+    Control ImageChoice(MacroStep s)
+    {
+        var picture = Picture.Parse(s.Image);
+        var preview = new Border
+        {
+            Width = 200, Height = 130, Background = Ui.Line, CornerRadius = new CornerRadius(4), ClipToBounds = true,
+            Child = picture == null ? new TextBlock { Text = "No image yet", Foreground = Ui.Muted, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                : new Image { Source = ScreenPick.ToBitmap(picture), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly }
+        };
+        var capture = Ui.Button("Capture", async () =>
+        {
+            if (await ScreenPick.Area(this, _model) is not var (a, p)) return;
+            if (Math.Max(p.Width, p.Height) > Picture.MostSide)
+            {
+                _result.Text = $"That area is too big. The image can be at most {Picture.MostSide} pixels wide and high.";
+                return;
+            }
+            Redraw(() =>
+            {
+                s.Image = p.ToText();
+                if (s.Kind == StepKind.IfImage) (s.X, s.Y, s.InWindow) = (a.X, a.Y, null);
+            });
+        });
+        var hint = Hint("Press Capture, then hold the left mouse button and drag over the area on the screen. Small images are found fastest.");
+        hint.MaxWidth = 240;
+        return Ui.Row(preview, Ui.Column(capture, hint));
+    }
+
+    static Control[] ToImage(MacroStep s)
+    {
+        var where = Ui.Choice<bool>([("to the middle of the image", false), ("to a random spot on the image", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null);
+        return [Ui.Row(Check("Move the mouse", s.MoveThere, v => s.MoveThere = v), where), Wander(s)];
+    }
+
+    Control[] PadColor(MacroStep s)
+    {
+        PadEffect? now = s.Color == null ? null : s.Effect ?? PadEffect.Steady;
+        List<Control> all = [Ui.Choice<PadEffect?>([("Back to its own look", null), .. MacroText.PadEffects.Select(e => (e.Name, (PadEffect?)e.Value))], now,
+            v => Redraw(() => (s.Color, s.Effect) = v == null ? (null, null) : (s.Color ?? "#EF4444", v)))];
+        if (now is not (null or PadEffect.Off or PadEffect.Rainbow)) all.Add(Ui.PickColor(s.Color!, v => s.Color = v));
+        if (now != null) all.Add(Hint("If the pad looks like this already, it changes back."));
+        return [.. all];
+    }
+
+    // --- testing -----------------------------------------------------------------------
+
+    Control Test(string name, Action run) => Ui.Row(Ui.Button(name, () =>
+    {
+        try { run(); }
+        catch (Exception e) { _result.Text = e.Message; }
+    }), Result());
+
+    Control Result()
+    {
+        // The same line is used again when the window is drawn anew.
+        (_result.Parent as Panel)?.Children.Remove(_result);
+        _result.MaxWidth = 380;
+        return _result;
+    }
+
+    void Say(bool yes, string so, string not) => _result.Text = yes ? so : not;
+
+    void OpenNow()
+    {
+        _model.OpenForTest(Step.Target ?? "", Step.Arguments ?? "", Step.AsAdmin == true);
+        _result.Text = "Opened.";
+    }
+
+    void Ask(Func<IDesktop, bool> question, string yes, string no)
+    {
+        if (_model.Desktop is { } d) Say(question(d), yes, no);
+    }
+
+    /// <summary>For questions about the screen, which this window must not cover.</summary>
+    async void Behind(Func<IDesktop, bool> question, string yes, string no)
+    {
+        if (_model.Desktop is not { } d) return;
+        try { Say(await ScreenPick.Behind(this, () => Task.Run(() => question(d))), yes, no); }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    async void FindNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        var s = Macro.Copy(Step);
+        try
+        {
+            var found = await ScreenPick.Behind(this, () => Task.Run(() => s.Color != null ? d.FindPixel(s) is var (x, y) ? new Area(x, y, 1, 1) : (Area?)null : d.FindImage(s)));
+            _result.Text = found is { } a ? $"Found at {a.X}, {a.Y}." : "Not found.";
+        }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+}

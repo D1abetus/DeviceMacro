@@ -18,12 +18,19 @@ public sealed class AppModel : IDisposable
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     readonly HotKeys _keys = new();
+    readonly IInputWatcher? _watcher;
+    readonly IInputSender _input;
+    IDisposable? _ripple;
+    public IDesktop? Desktop { get; }
+    public Recorder Recorder { get; }
     readonly ISoundPlayer? _sounds;
     public Updater? Updater { get; }
     public string? Notice { get; private set; }
 
     /// <summary>The settings changed from outside the control being edited, so views must reload.</summary>
     public event Action? Reloaded;
+    /// <summary>Another keyboard layout was chosen.</summary>
+    public event Action? LayoutChanged;
     /// <summary>Any setting changed.</summary>
     public event Action? Changed;
     public event Action<string>? NoticeChanged;
@@ -33,19 +40,25 @@ public sealed class AppModel : IDisposable
     public string UpdateText { get; private set; } = "";
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
-        ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null)
+        ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
+        IDesktop? desktop = null, IInputWatcher? watcher = null)
     {
         Updater = updater;
+        _input = input;
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
-        _player = new MacroPlayer(input) { Sounds = _sounds = sounds };
+        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher };
+        MacroText.MacroName = id => Config.FindMacro(id)?.Name;
+        Recorder = new(this, _player, _keys, watcher);
+        _keys.Pressed += use => Post(() => OnHotKey(use));
+        _keys.Taken += use => Post(() => Say($"The shortcut for {ShortcutName(use)} is already used by another program."));
         if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
         Session.ProfileKeyPressed += () => Post(NextProfile);
         Session.BrightnessChanged += b => Post(() => { Profile.Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
         Session.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
-        Session.StatusChanged += s => Log.Write($"Status: {s.Text}");
+        Session.StatusChanged += s => { Log.Write($"Status: {s.Text}"); Found(DeviceIds.K95, s); };
         Session.ReportSeen += text => Log.Write($"Report, {text}");
         Session.MemoryDetail += text => Log.Write($"Memory: {text}");
         if (mouse != null)
@@ -53,6 +66,8 @@ public sealed class AppModel : IDisposable
             Mouse = new MouseSession(mouse, _player, input, Config.SetupFor(DeviceIds.G502X));
             Mouse.ProfileButtonPressed += () => Post(NextProfile);
             Mouse.Detail += Log.Write;
+            Mouse.StatusChanged += s => Found(DeviceIds.G502X, s);
+            _player.ChangeDpi = Mouse.ChangeDpi;
             bool warned = false;
             Mouse.StatusChanged += s =>
             {
@@ -67,6 +82,7 @@ public sealed class AppModel : IDisposable
             Launchpad = new LaunchpadSession(launchpad, _player, Config.LaunchpadSetup());
             _player.Pads = Launchpad;
             Launchpad.Detail += Log.Write;
+            Launchpad.StatusChanged += s => Found(DeviceIds.Launchpad, s);
             Launchpad.StatusChanged += s =>
             {
                 Log.Write($"Launchpad: {s.Text}");
@@ -80,16 +96,70 @@ public sealed class AppModel : IDisposable
             Sound = new SoundListener(audio, _player, Paths.Recordings, Config.SoundSetup());
             Voice.Noted += (_, text) => Log.Write($"Voice: {text}");
             Sound.Noted += (_, text) => Log.Write($"Sound: {text}");
-            _keys.Pressed += key => (key == HotKeys.F7 ? (Listener)Voice : Sound).Toggle();
-            _keys.Taken += key => Post(() => Say($"F{key - HotKeys.F7 + 7} is already used by another program, so it can't start and stop listening."));
             SetHotKeys();
         }
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
     }
 
+    /// <summary>A device that is seen for the first time gets a folder for its macros.</summary>
+    void Found(string device, SessionStatus s)
+    {
+        if (s.Present) Post(() => { if (Config.MakeFolder(device)) Touch(); });
+        if (device == DeviceIds.K95) Post(SetRipple);
+    }
+
+    string ShortcutName(HotKeys.Use use) => use switch
+    {
+        HotKeys.Use.Voice => "VoiceMacro (F7)", HotKeys.Use.Sound => "SoundMacro (F8)", HotKeys.Use.Capture => "capturing (F2)",
+        HotKeys.Use.Record => $"recording ({MacroText.Keys(Config.Recorder.RecordKeys)})", HotKeys.Use.Play => $"playing ({MacroText.Keys(Config.Recorder.PlayKeys)})",
+        _ => $"stopping all macros ({MacroText.Keys(Config.Recorder.StopAllKeys)})"
+    };
+
+    internal void OnHotKey(HotKeys.Use use)
+    {
+        if (use == HotKeys.Use.Voice) Voice?.Toggle();
+        else if (use == HotKeys.Use.Sound) Sound?.Toggle();
+        else Recorder.OnHotKey(use);
+    }
+
+    /// <summary>Key presses are only watched while the ripple light needs them. They are not kept.</summary>
+    void SetRipple()
+    {
+        bool on = _watcher != null && !_disposed && Profile.Lighting.Effect == LightEffect.Ripple && Session.Status.Connected;
+        if (on == (_ripple != null)) return;
+        if (!on)
+        {
+            _ripple!.Dispose();
+            _ripple = null;
+            return;
+        }
+        var down = new HashSet<string>();
+        _ripple = _watcher!.Watch(true, false, e =>
+        {
+            if (e.Key is not { } key) return false;
+            if (!e.Down) down.Remove(key);
+            else if (down.Add(key)) Session.Ripple(key == "Backslash" && Config.IsIso ? "IsoHash" : key);
+            return false;
+        });
+    }
+
+    bool _disposed;
+
+    /// <summary>Gives the player copies of the macros that "Run macro" steps can reach.</summary>
+    public void LendMacros(Macro? also = null)
+    {
+        var lent = new Dictionary<string, Macro>();
+        var look = new Queue<Macro>(Config.Macros.Append(also).OfType<Macro>());
+        while (look.TryDequeue(out var m))
+            foreach (var s in m.Steps)
+                if (s.Kind == StepKind.RunMacro && s.MacroId is { } id && !lent.ContainsKey(id) && Config.FindMacro(id) is { } other) lent[id] = other.Copy();
+        _player.Library = lent;
+    }
+
     string SlotName(string slot)
     {
+        if (slot == Recorder.Slot) return "Macro stopped";
         var parts = slot.Split(':', 2);
         return parts.Length == 2 ? ButtonName(Profile, parts[0], parts[1]) : slot;
     }
@@ -108,8 +178,9 @@ public sealed class AppModel : IDisposable
     /// <summary>The keys are left to other programs until there is something to listen for.</summary>
     void SetHotKeys()
     {
-        _keys.Set(HotKeys.F7, Config.VoiceKey && Config.Profiles.Any(p => p.Voice.Words.Count > 0));
-        _keys.Set(HotKeys.F8, Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0));
+        _keys.Set(HotKeys.Use.Voice, Voice != null && Config.VoiceKey && Config.Profiles.Any(p => p.Voice.Words.Count > 0) ? ["F7"] : null);
+        _keys.Set(HotKeys.Use.Sound, Sound != null && Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0) ? ["F8"] : null);
+        Recorder.SetKeys();
     }
 
     /// <summary>Uses the sound devices in the settings.</summary>
@@ -242,6 +313,7 @@ public sealed class AppModel : IDisposable
         Mouse?.Start();
         Launchpad?.Start();
         SetSounds();
+        LendMacros();
         OldStartup.Remove();
         if (Notice == null && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);
@@ -311,6 +383,8 @@ public sealed class AppModel : IDisposable
     public void Touch()
     {
         _dirty = true;
+        Config.SettleMacros();
+        LendMacros();
         _saveTimer.Stop();
         _saveTimer.Start();
         Session.SetUp(Config.SetupFor(DeviceIds.K95));
@@ -319,6 +393,7 @@ public sealed class AppModel : IDisposable
         Voice?.SetUp(Config.VoiceSetup());
         Sound?.SetUp(Config.SoundSetup());
         SetHotKeys();
+        SetRipple();
         Changed?.Invoke();
     }
 
@@ -329,6 +404,20 @@ public sealed class AppModel : IDisposable
         Touch();
         Launchpad?.StartOver();
         Reloaded?.Invoke();
+    }
+
+    public void RenameProfile(string name)
+    {
+        Profile.Name = name;
+        Touch();
+        Reloaded?.Invoke();
+    }
+
+    public void SetLayout(Keyboards layout)
+    {
+        Config.Keyboard = layout;
+        Touch();
+        LayoutChanged?.Invoke();
     }
 
     public void AddProfile(bool copy)
@@ -357,8 +446,12 @@ public sealed class AppModel : IDisposable
         Reloaded?.Invoke();
     }
 
+    /// <summary>For the test button of an "Open" step.</summary>
+    public void OpenForTest(string target, string arguments, bool admin) => _input.Launch(target, arguments, admin);
+
     public void Test(Macro macro)
     {
+        LendMacros(macro);
         var copy = macro.Copy();
         // A test has no key release, so it always plays once.
         copy.Repeat = RepeatMode.Once;
@@ -380,7 +473,7 @@ public sealed class AppModel : IDisposable
     public Task SaveToKeyboard(int slot)
     {
         List<MemoryFile> layers;
-        try { layers = StoredLights.Build(Profile.Lighting, Config.IsNordic); }
+        try { layers = StoredLights.Build(Profile.Lighting, Config.IsIso); }
         catch (KeyboardMemoryException e)
         {
             Say(e.Message);
@@ -388,6 +481,24 @@ public sealed class AppModel : IDisposable
         }
         return UseMemory(slot, m => m.SaveLights(slot, layers, Paths.KeyboardBackups),
             $"The lights are saved in keyboard profile {slot + 1}. They show when DeviceMacro is closed. If you see other lights then, press the keyboard's profile key.");
+    }
+
+    public bool MouseBusy { get; private set; }
+
+    /// <summary>Stores the speeds and lights of this profile in the mouse itself. Only call this when the person asks for it.</summary>
+    public async Task SaveToMouse()
+    {
+        if (Mouse == null || MouseBusy || Profile.Mouse is not { IsEmpty: false } settings) return;
+        MouseBusy = true;
+        MemoryBusyChanged?.Invoke();
+        try
+        {
+            await Mouse.Save(settings, Paths.MouseBackups);
+            Say("The settings are saved in the mouse. It uses them also without DeviceMacro.");
+        }
+        catch (Exception e) { Say($"Saving to the mouse failed. {e.Message}"); }
+        MouseBusy = false;
+        MemoryBusyChanged?.Invoke();
     }
 
     public Task RestoreKeyboard(int slot) =>
@@ -436,10 +547,13 @@ public sealed class AppModel : IDisposable
     public void Dispose()
     {
         Save();
+        _disposed = true;
+        _ripple?.Dispose();
         _keys.Dispose();
         Voice?.Dispose();
         Sound?.Dispose();
         _player.Dispose();
+        (_watcher as IDisposable)?.Dispose();
         Mouse?.Dispose();
         Launchpad?.Dispose();
         (_sounds as IDisposable)?.Dispose();

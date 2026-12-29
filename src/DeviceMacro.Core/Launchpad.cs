@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum PadEffect { Off, Steady, Pulse, Blink, Rainbow }
+public enum PadEffect { Off, Steady, Pulse, Blink, Rainbow, Ripple }
 
 /// <summary>How one pad looks. A record, so that two looks can be compared.</summary>
 public sealed record PadLook

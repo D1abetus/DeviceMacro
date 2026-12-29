@@ -10,7 +10,32 @@ public abstract class DeviceIcon : Control
     protected const double IconHeight = 60;
 }
 
-/// <summary>The picture of one of the three parts of the app, on the left edge.</summary>
+/// <summary>The logo of the app: a hexagon with the steps of a macro and a play sign. Drawn on a canvas of 100 by 100.</summary>
+public sealed class AppLogo : Control
+{
+    static readonly IBrush Fill = new SolidColorBrush(Color.Parse("#12161C")), Play = Brushes.White;
+    static readonly IPen Edge = new Pen(new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+        GradientStops = { new(Color.Parse("#3D9BE9"), 0), new(Color.Parse("#8B7CF6"), 1) }
+    }, 7, lineJoin: PenLineJoin.Round);
+    static readonly Geometry Hexagon = Geometry.Parse("M50,6 L88.1,28 L88.1,72 L50,94 L11.9,72 L11.9,28 Z"), Triangle = Geometry.Parse("M47,34 L72,50 L47,66 Z");
+    static readonly IPen TriangleEdge = new Pen(Play, 5, lineJoin: PenLineJoin.Round);
+    static readonly (double Y, double From, IPen Pen)[] Steps =
+        [.. new[] { (36.0, 27.0, "#3D9BE9"), (50.0, 23.0, "#8B7CF6"), (64.0, 27.0, "#3CCB7F") }.Select(s => (s.Item1, s.Item2, (IPen)new Pen(new SolidColorBrush(Color.Parse(s.Item3)), 6, lineCap: PenLineCap.Round)))];
+
+    public AppLogo(double size) => (Width, Height) = (size, size);
+
+    public override void Render(DrawingContext dc)
+    {
+        using var _ = dc.PushTransform(Matrix.CreateScale(Bounds.Width / 100, Bounds.Height / 100));
+        dc.DrawGeometry(Fill, Edge, Hexagon);
+        foreach (var (y, from, pen) in Steps) dc.DrawLine(pen, new(from, y), new(36, y));
+        dc.DrawGeometry(Play, TriangleEdge, Triangle);
+    }
+}
+
+/// <summary>The picture of one of the parts of the app, on the left edge.</summary>
 public abstract class PartIcon : Control
 {
     protected PartIcon() => (Width, Height) = (44, 36);
@@ -29,6 +54,20 @@ public sealed class DevicesIcon : PartIcon
             for (int i = 0; i < 6; i++) dc.DrawRectangle(Dark, null, new Rect(3.5 + i * 5.4, 9.5 + row * 5.6, 3.6, 3.6), 0.8, 0.8);
         dc.DrawRectangle(Light, new Pen(Dark, 2.5), new Rect(27, 13, 15, 21), 7.5, 7.5);
         dc.DrawLine(new Pen(Dark, 1.6), new Point(34.5, 16), new Point(34.5, 21));
+    }
+}
+
+/// <summary>An orange record button with a play sign beside it.</summary>
+public sealed class RecorderIcon : PartIcon
+{
+    static readonly IBrush Orange = new SolidColorBrush(Color.Parse("#F59E42"));
+    static readonly IPen Ring = Line("#F59E42", 2.8);
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.DrawEllipse(null, Ring, new Point(15, 18), 12, 12);
+        dc.DrawEllipse(Orange, null, new Point(15, 18), 6, 6);
+        dc.DrawGeometry(Orange, Ring, Geometry.Parse("M33,12 L41,18 L33,24 Z"));
     }
 }
 

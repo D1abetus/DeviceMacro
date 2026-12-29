@@ -5,10 +5,18 @@ namespace DeviceMacro.Core;
 
 /// <summary>Hold plays the steps once and keeps their keys and mouse buttons down until the button is let go.</summary>
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
-public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth }
+public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth,
+    MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment }
+/// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
+public enum SearchArea { Screen, Window, Region, Place }
+public enum TextTest { Equals, Contains, Empty }
+public enum PowerAction { ShutDown, Restart, Sleep, Lock }
 public enum MouseButton { Left, Right, Middle, Forward, Back }
+/// <summary>What is printed on the keys of the keyboard.</summary>
+public enum Keyboards { Nordic, UnitedStates, UnitedKingdom, German, French, Spanish }
 public enum MediaAction { PlayPause, Next, Previous, Stop, Mute, VolumeUp, VolumeDown }
-public enum LightEffect { Static, Breathing, Wave, Cycle, Off }
+public enum LightEffect { Static, Breathing, Wave, Cycle, Off, Ripple }
 
 /// <summary>One line of a macro. Each kind uses only the fields it needs; the rest stay out of the file.</summary>
 public sealed class MacroStep
@@ -41,6 +49,53 @@ public sealed class MacroStep
     public PadEffect? Effect { get; set; }
     /// <summary>Id of the Launchpad page to open.</summary>
     public string? Page { get; set; }
+
+    // From version 0.12 on, with the Macro Recorder.
+    /// <summary>Key ids held down around the key: Ctrl, Shift, Alt or Win.</summary>
+    public List<string>? Modifiers { get; set; }
+    /// <summary>For waiting: at least this many milliseconds more.</summary>
+    public int? RandomMinMs { get; set; }
+    /// <summary>Moves the spot by up to this many pixels, by chance.</summary>
+    public int? RandomPixels { get; set; }
+    /// <summary>X and Y count from the corner of the window in front instead of the screen.</summary>
+    public bool? InWindow { get; set; }
+    /// <summary>How much the way of the mouse wanders, 0 to 100. Null jumps straight to the spot.</summary>
+    public int? Wander { get; set; }
+    /// <summary>A recorded mouse movement, see <see cref="MouseTrail"/>.</summary>
+    public string? Trail { get; set; }
+    /// <summary>The wheel turns to the side: right is positive.</summary>
+    public bool? Sideways { get; set; }
+    /// <summary>Turns a condition around, or waits for something to go away.</summary>
+    public bool? Not { get; set; }
+    /// <summary>How long to wait or look. 0 is without an end.</summary>
+    public int? TimeoutMs { get; set; }
+    /// <summary>The macro goes on when the time runs out or nothing is found. Otherwise it stops.</summary>
+    public bool? GoOn { get; set; }
+    public bool? AsAdmin { get; set; }
+    /// <summary>Waits until the program is open, the file is copied or the text is typed.</summary>
+    public bool? Finish { get; set; }
+    /// <summary>Where a file is copied or moved to.</summary>
+    public string? To { get; set; }
+    public TextTest? Test { get; set; }
+    /// <summary>How far each of red, green and blue may be from the wanted one. 0 is identical.</summary>
+    public int? Tolerance { get; set; }
+    /// <summary>The image to look for, see <see cref="Picture"/>.</summary>
+    public string? Image { get; set; }
+    public SearchArea? Area { get; set; }
+    /// <summary>Left, top, width and height in pixels, for <see cref="SearchArea.Region"/>.</summary>
+    public List<int>? Region { get; set; }
+    public bool? MoveThere { get; set; }
+    /// <summary>Goes to any spot of the image instead of its middle.</summary>
+    public bool? AnySpot { get; set; }
+    /// <summary>How many rounds. 0 is without an end.</summary>
+    public int? Count { get; set; }
+    public string? MacroId { get; set; }
+    /// <summary>A date format of .NET.</summary>
+    public string? Format { get; set; }
+    public PowerAction? Power { get; set; }
+
+    /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage;
 }
 
 public sealed class Macro
@@ -48,6 +103,8 @@ public sealed class Macro
     /// <summary>Buttons point to a macro by this, so it can be renamed.</summary>
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+    /// <summary>Id of the folder it is in. Null until one is chosen for it.</summary>
+    public string? Folder { get; set; }
     public List<MacroStep> Steps { get; set; } = [];
     public RepeatMode Repeat { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
@@ -77,6 +134,7 @@ public sealed class Macro
     {
         Id ??= "";
         Name ??= "";
+        if (string.IsNullOrEmpty(Folder)) Folder = null;
         Steps = Steps?.Where(s => s != null).ToList() ?? [];
         MacroStep? old = Kind switch
         {
@@ -100,6 +158,10 @@ public sealed class Lighting
     public int Brightness { get; set; } = 100;
     /// <summary>Color of every light that has no color of its own.</summary>
     public string BaseColor { get; set; } = "#00A3FF";
+    /// <summary>The color of the ring that a pressed key sends out, for the ripple effect.</summary>
+    public string RippleColor { get; set; } = "#FFFFFF";
+    /// <summary>Seconds that a ring takes to cross the keyboard.</summary>
+    public double RippleSeconds { get; set; } = 1.2;
     /// <summary>Colors by key id.</summary>
     public Dictionary<string, string> Keys { get; set; } = [];
 }
@@ -137,6 +199,9 @@ public sealed partial class Profile
         Lighting.Keys ??= [];
         Lighting.Brightness = Math.Clamp(Lighting.Brightness, 0, 100);
         Lighting.Seconds = Math.Clamp(Lighting.Seconds, 0.5, 30);
+        Lighting.RippleSeconds = Math.Clamp(Lighting.RippleSeconds, 0.3, 5);
+        Lighting.RippleColor ??= "#FFFFFF";
+        Mouse?.Repair();
         RepairPads();
         RepairTriggers();
     }
@@ -149,14 +214,20 @@ public sealed partial class Config
     public List<Profile> Profiles { get; set; } = [new()];
     public int Active { get; set; }
     /// <summary>Null until the person chooses.</summary>
-    public bool? IsoLayout { get; set; }
+    public Keyboards? Keyboard { get; set; }
+    /// <summary>Read once from settings of version 0.11 and older.</summary>
+    [JsonInclude] internal bool? IsoLayout { get; set; }
     /// <summary>A microphone that is heard on the second output together with the sounds. Empty is what Windows uses, null is none.</summary>
     public string? SoundInput { get; set; }
     /// <summary>Where "Play sound" steps are heard. Empty is what Windows uses.</summary>
     public string SoundOutput { get; set; } = "";
     /// <summary>A second output that plays the same sounds, or null for none.</summary>
     public string? SecondSoundOutput { get; set; }
-    [JsonIgnore] public bool IsNordic => IsoLayout ?? true;
+    [JsonIgnore] public Keyboards KeyboardNow => Keyboard ?? Keyboards.Nordic;
+    /// <summary>European keyboards have a tall Enter and one key more than American ones.</summary>
+    [JsonIgnore] public bool IsIso => KeyboardNow != Keyboards.UnitedStates;
+    /// <summary>The left edge shows only the logos.</summary>
+    public bool SmallEdge { get; set; }
 
     [JsonIgnore] public Profile Current => Profiles[Active];
 
@@ -166,12 +237,12 @@ public sealed partial class Config
     public static Config Load(string path, out string? problem)
     {
         problem = null;
-        if (!File.Exists(path)) return new();
+        if (!File.Exists(path)) return Fresh();
         try
         {
             var c = Parse(File.ReadAllText(path), out bool converted);
             // Older versions can't read the new file, so the last one they wrote stays beside it.
-            if (converted) File.Copy(path, $"{path}.before-0.7", true);
+            if (converted) File.Copy(path, $"{path}.before-0.12", true);
             return c;
         }
         catch (Exception e) when (e is JsonException or InvalidDataException)
@@ -179,10 +250,11 @@ public sealed partial class Config
             string kept = $"{path}.unreadable-{DateTime.Now:yyyyMMdd-HHmmss}";
             File.Copy(path, kept, true);
             problem = $"Your saved settings could not be read, so this is a fresh start. The old file is kept at {kept}";
-            return new();
+            return Fresh();
         }
     }
 
+    public static Config Fresh() => Parse("{}");
     public static Config Parse(string json) => Parse(json, out _);
 
     static Config Parse(string json, out bool converted)
@@ -200,8 +272,13 @@ public sealed partial class Config
         c.SoundOutput ??= "";
         c.VoiceInput ??= "";
         c.RecordSeconds = Math.Clamp(c.RecordSeconds, 1, 20);
-        converted = c.Profiles.Any(p => p.GKeys != null);
+        converted = c.Folders is not { Count: > 0 };
         c.MoveOldMacros();
+        if (c.IsoLayout is { } iso) c.Keyboard ??= iso ? Keyboards.Nordic : Keyboards.UnitedStates;
+        c.IsoLayout = null;
+        c.Recorder ??= new();
+        c.Recorder.Repair();
+        c.RepairFolders();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);
         return c;
     }

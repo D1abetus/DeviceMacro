@@ -9,7 +9,8 @@ public interface IInputSender
     /// <summary>Turns the wheel. One notch is 120; up and right are positive.</summary>
     void Scroll(int vertical, int horizontal);
     void Media(MediaAction action);
-    void Launch(string target, string arguments);
+    /// <summary>Opens a program, file or web address. The answer says whether its window has come up.</summary>
+    Func<bool> Launch(string target, string arguments, bool admin = false);
     /// <summary>Brings a window of the program to the front, or throws if there is none.</summary>
     void Focus(string program, string title);
 }
@@ -31,6 +32,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         public readonly CancellationTokenSource LetGo = new();
         public bool Pad, HoldsKeys;
         public required RepeatMode Mode;
+        public PlayOptions? Options;
         public Task Task = Task.CompletedTask;
     }
 
@@ -40,15 +42,23 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     public ISoundPlayer? Sounds { get; set; }
     public IPadControl? Pads { get; set; }
+    public IDesktop? Desktop { get; set; }
+    public IInputWatcher? Watcher { get; set; }
+    /// <summary>Sets the speed of the connected mouse.</summary>
+    public Action<int>? ChangeDpi { get; set; }
+    /// <summary>The macros that "Run macro" steps can start. Replaced as a whole, never changed.</summary>
+    public IReadOnlyDictionary<string, Macro> Library { get; set; } = new Dictionary<string, Macro>();
 
     /// <summary>Raised when a macro fails, for example because a program was not found.</summary>
     public event Action<string, string>? Failed;
+    /// <summary>A macro has ended, for whatever reason.</summary>
+    public event Action<string>? Ended;
 
     /// <summary>
     /// Starts a button's macro. On a pad, a second press stops any macro, and a repeating one waits
     /// a moment before it repeats and always finishes its round, so that a tap plays it exactly once.
     /// </summary>
-    public void Press(string slot, Macro macro, bool pad = false)
+    public void Press(string slot, Macro macro, bool pad = false, PlayOptions? options = null)
     {
         lock (_lock)
         {
@@ -61,7 +71,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             }
             if (macro.Steps.Count == 0) return;
             // Holding plays the steps only once, so opening a program is fine there.
-            var run = new Run { Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
+            var run = new Run { Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
             _runs[slot] = run;
             run.Task = Task.Run(() => Play(slot, macro, run));
         }
@@ -72,6 +82,12 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         lock (_lock)
             if (_runs.TryGetValue(slot, out var run) && run.Mode is RepeatMode.WhileHeld or RepeatMode.Hold)
                 (run.Pad && !run.HoldsKeys ? run.LetGo : run.Stop).Cancel();
+    }
+
+    /// <summary>Stops one macro and does not wait for it.</summary>
+    public void Stop(string slot)
+    {
+        lock (_lock) if (_runs.TryGetValue(slot, out var run)) run.Stop.Cancel();
     }
 
     public bool IsRunning(string slot)
@@ -103,125 +119,58 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     async Task Play(string slot, Macro m, Run run)
     {
-        var down = new Held(sender);
+        var down = new HeldInput(sender);
         var stop = run.Stop.Token;
+        var options = run.Options;
+        var runner = new MacroRunner(this, sender, slot, down, options, stop);
+        (int X, int Y)? start = null;
+        IDisposable? guard = null;
         try
         {
+            if (options?.RestoreMouse == true) start = Desktop?.MousePosition();
+            guard = runner.Guard();
             if (run.HoldsKeys)
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
-                bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.Text) && !(s.Ms > 0));
-                await PlayOnce(slot, m, down, quick ? CancellationToken.None : stop, keep: true);
+                bool quick = m.Steps.All(s => s.Kind is StepKind.KeyDown or StepKind.KeyUp or StepKind.KeyPress or StepKind.Shortcut or StepKind.Click or StepKind.MouseDown or StepKind.MouseUp && !(s.Ms > 0) && s.X == null);
+                if (quick) await new MacroRunner(this, sender, slot, down, options, CancellationToken.None).PlayOnce(m, keep: true);
+                else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);
                 await Task.Delay(Timeout.Infinite, stop);
             }
             using var end = CancellationTokenSource.CreateLinkedTokenSource(stop, run.LetGo.Token);
-            for (bool first = true; ; first = false)
+            for (int round = 1; ; round++)
             {
-                await PlayOnce(slot, m, down, stop);
+                await runner.PlayOnce(m);
+                await runner.Background();
                 down.ReleaseAll();
-                if (run.Mode == RepeatMode.Once) break;
+                if (options != null ? options.Repeat > 0 && round >= options.Repeat : run.Mode == RepeatMode.Once) break;
                 int pause = Math.Max(10, m.RepeatDelayMs);
-                await Task.Delay(first && run.Pad && run.Mode == RepeatMode.WhileHeld ? Math.Max(FirstPause, pause) : pause, end.Token);
+                await Task.Delay(round == 1 && run.Pad && run.Mode == RepeatMode.WhileHeld ? Math.Max(FirstPause, pause) : pause, end.Token);
             }
         }
         catch (OperationCanceledException) { }
+        catch (MacroRunner.EndException) { }
         catch (Exception e) { Failed?.Invoke(slot, e.Message); }
-        finally { down.ReleaseAll(); }
-    }
-
-    /// <summary>The keys (InputKey) and mouse buttons (MouseButton) that a macro has down now.</summary>
-    sealed class Held(IInputSender sender)
-    {
-        readonly List<object> _down = [];
-
-        void Send(object what, bool down)
+        finally
         {
-            if (what is InputKey k) sender.Key(k, down);
-            else sender.Mouse((MouseButton)what, down);
+            guard?.Dispose();
+            down.ReleaseAll();
+            if (start is var (x, y))
+                try { sender.MoveMouse(x, y); }
+                catch (Exception e) { Failed?.Invoke(slot, e.Message); }
         }
-
-        public void Down(object what)
+        // Only now, so that whoever hears of it finds the macro ended.
+        _ = Task.Run(async () =>
         {
-            Send(what, true);
-            if (!_down.Contains(what)) _down.Add(what);
-        }
-
-        public void Up(object what)
-        {
-            Send(what, false);
-            _down.Remove(what);
-        }
-
-        public async Task Hold(object what, int ms, CancellationToken stop)
-        {
-            Down(what);
-            await Task.Delay(ms, stop);
-            Up(what);
-        }
-
-        public void ReleaseAll()
-        {
-            for (int i = _down.Count - 1; i >= 0; i--) Send(_down[i], false);
-            _down.Clear();
-        }
+            await Task.WhenAny(run.Task, Task.Delay(1000));
+            Ended?.Invoke(slot);
+        });
     }
 
     /// <summary>Games poll the keyboard, so a key must stay down for a moment to be seen.</summary>
-    const int Tap = 30;
+    internal const int Tap = 30;
     const int FirstPause = 350;
-
-    /// <summary>With keep, keys and mouse buttons stay down instead of being let go by their own step.</summary>
-    async Task PlayOnce(string slot, Macro m, Held held, CancellationToken stop, bool keep = false)
-    {
-        foreach (var s in m.Steps)
-        {
-            stop.ThrowIfCancellationRequested();
-            var key = InputKeys.Find(s.Key);
-            var button = s.Button ?? MouseButton.Left;
-            int ms = Math.Clamp(s.Ms ?? 0, 0, 3_600_000);
-            switch (s.Kind)
-            {
-                case StepKind.KeyPress when key != null && keep: held.Down(key); break;
-                case StepKind.Click when keep: held.Down(button); break;
-                case StepKind.KeyPress when key != null: await held.Hold(key, Tap, stop); break;
-                case StepKind.KeyDown when key != null && ms > 0: await held.Hold(key, ms, stop); break;
-                case StepKind.KeyDown when key != null: held.Down(key); break;
-                case StepKind.KeyUp when key != null: held.Up(key); break;
-                case StepKind.Click: await held.Hold(button, Tap, stop); break;
-                case StepKind.MouseDown when ms > 0: await held.Hold(button, ms, stop); break;
-                case StepKind.MouseDown: held.Down(button); break;
-                case StepKind.MouseUp: held.Up(button); break;
-                case StepKind.MouseMove: sender.MoveMouse(s.X ?? 0, s.Y ?? 0); break;
-                case StepKind.Shortcut:
-                    var keys = (s.Shortcut ?? []).Select(InputKeys.Find).OfType<InputKey>().ToList();
-                    foreach (var k in keys) held.Down(k);
-                    if (keep) break;
-                    await Task.Delay(Tap, stop);
-                    foreach (var k in Enumerable.Reverse(keys)) held.Up(k);
-                    break;
-                case StepKind.Text when ms > 0:
-                    foreach (var letter in (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes())
-                    {
-                        sender.Text(letter.ToString());
-                        await Task.Delay(ms, stop);
-                    }
-                    break;
-                case StepKind.Text: sender.Text(s.Text ?? ""); break;
-                case StepKind.Wait: await Task.Delay(ms + Random.Shared.Next(Math.Clamp(s.RandomMs ?? 0, 0, 3_600_000) + 1), stop); break;
-                case StepKind.Launch: sender.Launch(s.Target ?? "", s.Arguments ?? ""); break;
-                case StepKind.Url: sender.Launch(WebAddress(s.Target ?? ""), ""); break;
-                case StepKind.Focus: sender.Focus(s.Target ?? "", s.Title ?? ""); break;
-                case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
-                case StepKind.Scroll: sender.Scroll(120 * Math.Clamp(s.Y ?? 1, -100, 100), 0); break;
-                case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): Sounds?.Play(s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
-                case StepKind.StopSounds: Sounds?.Stop(); break;
-                case StepKind.PadColor: Pads?.Recolor(slot, s.Color, s.Effect ?? PadEffect.Steady); break;
-                case StepKind.PadPage when s.Page != null: Pads?.GoToPage(s.Page); break;
-                case StepKind.PadStealth: Pads?.ToggleStealth(); break;
-            }
-        }
-    }
 
     /// <summary>People write "example.com", but Windows only opens it in the browser with "https://" in front.</summary>
     public static string WebAddress(string typed)
@@ -234,5 +183,41 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     {
         lock (_lock) _disposed = true;
         StopAll();
+    }
+}
+
+/// <summary>How the recorder plays a macro.</summary>
+/// <param name="Repeat">How many rounds, or 0 to go on until stopped.</param>
+/// <param name="PauseFactor">What every pause is multiplied by.</param>
+/// <param name="StopKeys">The shortcut that stops playing. It is never blocked.</param>
+public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeyboard, bool BlockMouse, bool PauseOnMouse, bool RestoreMouse, IReadOnlyCollection<string> StopKeys);
+
+/// <summary>The keys (InputKey) and mouse buttons (MouseButton) that a macro has down now.</summary>
+sealed class HeldInput(IInputSender sender)
+{
+    readonly List<object> _down = [];
+
+    void Send(object what, bool down)
+    {
+        if (what is InputKey k) sender.Key(k, down);
+        else sender.Mouse((MouseButton)what, down);
+    }
+
+    public void Down(object what)
+    {
+        Send(what, true);
+        if (!_down.Contains(what)) _down.Add(what);
+    }
+
+    public void Up(object what)
+    {
+        Send(what, false);
+        _down.Remove(what);
+    }
+
+    public void ReleaseAll()
+    {
+        for (int i = _down.Count - 1; i >= 0; i--) Send(_down[i], false);
+        _down.Clear();
     }
 }

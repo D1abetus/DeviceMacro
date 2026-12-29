@@ -1,8 +1,9 @@
 using System.Runtime.InteropServices;
+using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>Keys that work while another program or a game is in front. That program does not get them.</summary>
+/// <summary>Shortcuts that work while another program or a game is in front. That program does not get them.</summary>
 public sealed partial class HotKeys : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -24,16 +25,17 @@ public sealed partial class HotKeys : IDisposable
     [LibraryImport("kernel32.dll")]
     private static partial uint GetCurrentThreadId();
 
-    public const int F7 = 0x76, F8 = 0x77;
+    public enum Use { Voice = 1, Sound, Record, Play, StopAll, Capture }
+
     const uint HotKey = 0x0312, Quit = 0x0012, Change = 0x8000, NoRepeat = 0x4000;
 
     readonly ManualResetEventSlim _ready = new();
-    readonly Dictionary<int, bool> _wanted = [];
+    readonly Dictionary<Use, long> _wanted = [];
     uint _thread;
 
-    public event Action<int>? Pressed;
-    /// <summary>Another program has the key already.</summary>
-    public event Action<int>? Taken;
+    public event Action<Use>? Pressed;
+    /// <summary>Another program has the shortcut already.</summary>
+    public event Action<Use>? Taken;
 
     public HotKeys()
     {
@@ -42,12 +44,33 @@ public sealed partial class HotKeys : IDisposable
         _ready.Wait();
     }
 
-    public void Set(int key, bool on)
+    /// <summary>One key, with Ctrl, Shift, Alt or Win if wanted. Null when Windows can't listen for these keys.</summary>
+    public static (uint Modifiers, uint Key)? Parse(IReadOnlyCollection<string> keys)
     {
-        if (_thread == 0 || _wanted.GetValueOrDefault(key) == on) return;
-        _wanted[key] = on;
-        PostThreadMessage(_thread, Change, (nuint)key, on ? 1 : 0);
+        uint modifiers = 0, key = 0;
+        foreach (string id in keys)
+        {
+            uint m = id switch { "AltLeft" or "AltRight" => 1, "ControlLeft" or "ControlRight" => 2, "ShiftLeft" or "ShiftRight" => 4, "MetaLeft" or "MetaRight" => 8, _ => 0 };
+            modifiers |= m;
+            if (m != 0) continue;
+            if (key != 0 || WindowsInput.CodeOf(id) is not (> 0 and var code)) return null;
+            key = (uint)code;
+        }
+        return key == 0 ? null : (modifiers, key);
     }
+
+    /// <summary>Null or no keys turns it off.</summary>
+    public void Set(Use use, IReadOnlyCollection<string>? keys)
+    {
+        if (_thread == 0) return;
+        long wanted = keys != null && Parse(keys) is var (m, k) ? m << 16 | k : 0;
+        if (_wanted.GetValueOrDefault(use) == wanted) return;
+        _wanted[use] = wanted;
+        PostThreadMessage(_thread, Change, (nuint)use, (nint)wanted);
+    }
+
+    /// <summary>Only for tests, where there is no Windows to press it.</summary>
+    internal void Press(Use use) => Pressed?.Invoke(use);
 
     void Loop()
     {
@@ -58,10 +81,11 @@ public sealed partial class HotKeys : IDisposable
         // Keys belong to the thread that asked for them, and go away with it.
         while (GetMessage(out var m, 0, 0, 0) > 0)
         {
-            int key = (int)m.W;
-            if (m.Kind == HotKey) Pressed?.Invoke(key);
-            else if (m.Kind == Change && m.L == 0) UnregisterHotKey(0, key);
-            else if (m.Kind == Change && !RegisterHotKey(0, key, NoRepeat, (uint)key)) Taken?.Invoke(key);
+            var use = (Use)m.W;
+            if (m.Kind == HotKey) Pressed?.Invoke(use);
+            if (m.Kind != Change) continue;
+            UnregisterHotKey(0, (int)use);
+            if (m.L != 0 && !RegisterHotKey(0, (int)use, (uint)(m.L >> 16) | NoRepeat, (uint)(m.L & 0xFFFF))) Taken?.Invoke(use);
         }
     }
 

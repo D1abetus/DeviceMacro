@@ -9,6 +9,7 @@ public static class Paths
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeviceMacro");
     public static readonly string Config = Path.Combine(Folder, "settings.json");
     public static readonly string KeyboardBackups = Path.Combine(Folder, "keyboard-backup");
+    public static readonly string MouseBackups = Path.Combine(Folder, "mouse-backup");
     /// <summary>Where the separate Launchpad Macro app keeps its pads. Only read, never changed.</summary>
     public static readonly string OldLaunchpad = Environment.GetEnvironmentVariable("LAUNCHPADMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaunchpadMacro");

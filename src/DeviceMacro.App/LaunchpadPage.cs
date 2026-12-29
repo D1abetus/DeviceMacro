@@ -20,7 +20,7 @@ public sealed class LaunchpadPage : DevicePage
         ("Red", "#EF4444"), ("Orange", "#F97316"), ("Yellow", "#EAB308"), ("Green", "#22C55E"), ("Cyan", "#06B6D4"),
         ("Blue", "#2563EB"), ("Purple", "#8B5CF6"), ("Pink", "#EC4899"), ("White", "#D4D4D8")
     ];
-    const int MostUndo = 100;
+    const int MostUndo = 100, MostShown = 12;
 
     readonly AppModel _model;
     readonly LaunchpadSession _session;
@@ -221,8 +221,6 @@ public sealed class LaunchpadPage : DevicePage
         // Choosing a color also turns the light on.
         PadLook Lit(string hex) => Now() is var l && l.Effect == PadEffect.Off ? l with { Color = hex, Effect = PadEffect.Steady } : l with { Color = hex };
 
-        var choose = new Button { Content = "Choose what it does" };
-        choose.Click += (_, _) => Buttons.ShowMenu(choose, new Point(0, choose.Bounds.Height + 4), this);
         var label = Ui.Input(look.Label, "Text on the pad (optional)", v => { if (pad == Pad) SetLook(Now() with { Label = v }, typing: true); });
         label.MaxLength = 40;
 
@@ -241,18 +239,29 @@ public sealed class LaunchpadPage : DevicePage
         var effect = Ui.Choice(MacroText.PadEffects, look.Effect, v => SetLook(Now() with { Effect = v }));
         var own = Ui.PickColor(look.Color, v => { if (pad == Pad) SetLook(Lit(v), typing: true); });
 
+        var action = ActionOf(pad);
+        var macro = _model.Config.FindMacro(action is { Kind: ActionKind.Macro } a ? a.MacroId : null);
+        var does = new StackPanel { Spacing = 3 };
+        if (macro != null)
+            foreach (var (i, s) in macro.Steps.Take(MostShown).Index())
+                does.Children.Add(new TextBlock { Text = $"{i + 1}   {MacroText.Describe(s)}", FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (macro == null) does.Children.Add(Ui.Hint("No macro on this pad."));
+        else if (macro.Steps.Count == 0) does.Children.Add(Ui.Hint("The macro has no steps yet."));
+        else if (macro.Steps.Count > MostShown) does.Children.Add(Ui.Hint($"and {macro.Steps.Count - MostShown} more"));
+
         var paste = Ui.Button("Paste", Paste, "Ctrl+V");
         paste.IsEnabled = _copied != null;
         var undo = Ui.Button("Undo", Undo, "Ctrl+Z");
         undo.IsEnabled = _undo.Count > 0;
         _pad.Content = Ui.Column(
             Ui.Heading(pad.Name),
-            Ui.Field("When pressed", new TextBlock { Text = MacroText.Describe(_model.Config, DeviceIds.Launchpad, pad.Id, "Nothing"), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
-            choose,
             Ui.Field("Label", label),
             Ui.Field("Color", swatches),
             Ui.Row(Ui.Field("Light", effect), Ui.Field("Other color", own)),
             Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo),
+            Ui.Field("When pressed", new TextBlock { Text = MacroText.Describe(_model.Config, DeviceIds.Launchpad, pad.Id, "Nothing"), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
+            new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = does },
+            Ui.Button("Macro", Buttons.OpenMacros, "Opens the macro folder, where a macro is chosen or made for this pad"),
             Ui.Hint("Click a pad to choose what it does. Drag a pad onto another to swap them, or drop a sound file on a pad. Pads turn white while their macro runs. Grey pads do nothing."));
     }
 

@@ -26,15 +26,44 @@ public abstract class DevicePage : Page
     public abstract void Reconnect();
 }
 
+/// <summary>A row of buttons that open the sections of a device. The chosen one is lit.</summary>
+sealed class SectionBar<T> : StackPanel where T : struct
+{
+    readonly List<(T Section, Button Button)> _all = [];
+
+    public SectionBar(Action<T> pick, params (string Name, T Section)[] sections)
+    {
+        (Orientation, Spacing) = (Avalonia.Layout.Orientation.Horizontal, 8);
+        foreach (var (name, section) in sections)
+        {
+            var b = new Button { Content = name, FontSize = 16, MinWidth = 96, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
+            b.Click += (_, _) => pick(section);
+            _all.Add((section, b));
+            Children.Add(b);
+        }
+    }
+
+    public void Mark(T section)
+    {
+        foreach (var (s, b) in _all) b.Classes.Set("accent", s.Equals(section));
+    }
+}
+
+public enum KeyboardSection { None, Lights, Macro }
+
 public sealed class KeyboardPage : DevicePage
 {
     static readonly DeviceButton[] GKeys = [.. Enumerable.Range(1, KeyMap.GKeyCount).Select(i => new DeviceButton($"G{i}", $"G{i}", "Nothing"))];
+    const double LeastKeyboard = 220;
 
     readonly AppModel _model;
     readonly LightsPanel _lights;
-    readonly ScrollViewer _overview = new() { FontSize = 14 };
+    readonly ScrollViewer _lightsPlace;
+    readonly SectionBar<KeyboardSection> _sections;
+    readonly TextBlock _hint = Ui.Hint("Click a G-key on the keyboard to choose what it does.");
 
-    public TabControl Tabs { get; }
+    /// <summary>The settings stay hidden until one of the two buttons is pressed.</summary>
+    public KeyboardSection Section { get; private set; }
     public ActionPanel Buttons { get; }
     public KeyboardView View { get; } = new();
 
@@ -47,48 +76,51 @@ public sealed class KeyboardPage : DevicePage
     {
         _model = model;
         View.Lighting = () => _model.Profile.Lighting;
+        View.Ripples = model.Session.Ripples;
         View.DescribeGKey = i => MacroText.Describe(_model.Config, DeviceIds.K95, $"G{i + 1}", "Nothing set");
         _lights = new LightsPanel(model, View);
+        _lightsPlace = new ScrollViewer { Content = _lights };
         Buttons = new ActionPanel(model, DeviceIds.K95, GKeys);
-        Tabs = new TabControl { Padding = new Thickness(0, 10, 0, 0) };
-        Tabs.Items.Add(new TabItem { Header = "Lights", FontSize = 18, Content = new ScrollViewer { Content = _lights, FontSize = 14 } });
-        Tabs.Items.Add(new TabItem { Header = "Macro", FontSize = 18, Content = _overview });
-        Tabs.SelectionChanged += (_, e) => { if (e.Source == Tabs) ShowTab(); };
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { View, Tabs } };
-        Grid.SetRow(Tabs, 1);
+        // The button of the open section closes it again.
+        _sections = new(s => Show(s == Section ? KeyboardSection.None : s), ("Lights", KeyboardSection.Lights), ("Macro", KeyboardSection.Macro));
+        var top = Ui.Row(_sections, _hint);
+        top.Spacing = 16;
+        var grid = new Grid { RowDefinitions = new("Auto,Auto,*"), Children = { top, _lightsPlace, View } };
+        // Not row spacing, because hidden lights leave no gap.
+        _lightsPlace.Margin = View.Margin = new Thickness(0, 10, 0, 0);
+        View.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
+        Grid.SetRow(_lightsPlace, 1);
+        Grid.SetRow(View, 2);
+        // In a low window the settings scroll, so that the keyboard stays in sight.
+        grid.SizeChanged += (_, e) => _lightsPlace.MaxHeight = Math.Max(140, e.NewSize.Height - LeastKeyboard - 60);
         Buttons.IsVisible = false;
         Content = new Panel { Children = { grid, Buttons } };
 
         View.SelectionChanged += () =>
         {
-            if (!View.GKeysOnly) _lights.ShowSelection();
+            if (Section == KeyboardSection.Lights) _lights.ShowSelection();
             else if (View.Selected.FirstOrDefault() is { } id) Buttons.Pick(id);
         };
         Buttons.ButtonChanged += Mark;
         Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         View.GKeyClicked += (_, at) => Buttons.ShowMenu(View, at);
-        _model.Changed += () => { View.InvalidateVisual(); ShowOverview(); };
+        _model.Changed += View.InvalidateVisual;
         _model.Session.GKeyPressed += id => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real G-key while setting it up jumps to it.
             if (IsEffectivelyVisible && View.GKeysOnly && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
         });
+        Show(KeyboardSection.None);
     }
 
-    /// <summary>What each G-key does, because the keyboard picture has no room for it.</summary>
-    void ShowOverview()
-    {
-        var list = Ui.Column(Ui.Hint("Click a G-key on the keyboard to choose what it does."));
-        foreach (var k in GKeys)
-            list.Children.Add(Ui.Row(new TextBlock { Text = k.Name, Width = 40, FontWeight = Avalonia.Media.FontWeight.SemiBold },
-                new TextBlock { Text = MacroText.Describe(_model.Config, DeviceIds.K95, k.Id, k.Default) }));
-        _overview.Content = Ui.Card(list);
-    }
-
-    void ShowTab()
+    public void Show(KeyboardSection section)
     {
         Buttons.StopCapture();
-        View.GKeysOnly = Tabs.SelectedIndex == 1;
+        Section = section;
+        _sections.Mark(section);
+        _lightsPlace.IsVisible = section == KeyboardSection.Lights;
+        _hint.IsVisible = View.GKeysOnly = section == KeyboardSection.Macro;
+        View.Locked = section == KeyboardSection.None;
         if (View.GKeysOnly) Mark(Buttons.Button);
         else View.Select([]);
     }
@@ -102,22 +134,21 @@ public sealed class KeyboardPage : DevicePage
     {
         _lights.Load();
         Buttons.Reload();
-        ShowOverview();
         View.InvalidateVisual();
     }
 
     public override void Refresh()
     {
-        ShowOverview();
-        View.SetLayout(_model.Config.IsNordic);
+        View.SetLayout(_model.Config.IsIso);
         Buttons.Refresh();
     }
 
     public override void OnKey(KeyEventArgs e, bool down)
     {
-        if (View.GKeysOnly) Buttons.OnKey(e, down);
+        if (Section == KeyboardSection.Macro) Buttons.OnKey(e, down);
         // Ctrl+A selects every light, unless the person is in a text.
-        else if (down && !e.Handled && e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not (TextBox or SelectableTextBlock))
+        else if (Section == KeyboardSection.Lights && down && !e.Handled && e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control
+            && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not (TextBox or SelectableTextBlock))
         {
             View.SelectWhere(_ => true);
             e.Handled = true;
@@ -127,10 +158,17 @@ public sealed class KeyboardPage : DevicePage
     public override void StopCapture() => Buttons.StopCapture();
 }
 
+public enum MouseSection { Macro, Sensitivity, Lights }
+
 public sealed class MousePage : DevicePage
 {
     readonly MouseSession _session;
+    readonly SectionBar<MouseSection> _sections;
+    readonly MouseSpeedPanel _speed;
+    readonly MouseLightsPanel _lights;
+    readonly Border _place = new();
 
+    public MouseSection Section { get; private set; }
     public ActionPanel Buttons { get; }
     public MouseView View { get; } = new();
 
@@ -146,27 +184,47 @@ public sealed class MousePage : DevicePage
         View.Describe = id => MacroText.Describe(model.Config, DeviceIds.G502X, id, G502X.Find(id).Default);
         Buttons = new ActionPanel(model, DeviceIds.G502X, [.. G502X.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default, c.Id == G502X.Left))]);
         Buttons.IsVisible = false;
-        Content = new Panel { Children = { View, Buttons } };
+        _speed = new MouseSpeedPanel(model, session);
+        _lights = new MouseLightsPanel(model, session);
+        _sections = new(Show, ("Macro", MouseSection.Macro), ("Sensitivity", MouseSection.Sensitivity), ("Lights", MouseSection.Lights));
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, _place } };
+        Grid.SetRow(_place, 1);
+        Content = new Panel { Children = { grid, Buttons } };
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
-        Buttons.OpenChanged += () => (View.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
+        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         model.Changed += View.InvalidateVisual;
+        session.StatusChanged += _ => Dispatcher.UIThread.Post(() => { _speed.Load(); _lights.Load(); });
         session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real button jumps to it, but the main ones are needed for using this window.
-            if (id is G502X.Left or "Right" || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not Window { IsActive: true }) return;
+            if (id is G502X.Left or "Right" || Section != MouseSection.Macro || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not Window { IsActive: true }) return;
             Buttons.Pick(id);
         });
+        Show(MouseSection.Macro);
+    }
+
+    public void Show(MouseSection section)
+    {
+        Buttons.StopCapture();
+        Section = section;
+        _sections.Mark(section);
+        _place.Child = section switch { MouseSection.Sensitivity => _speed, MouseSection.Lights => _lights, _ => View };
     }
 
     public override void Reload()
     {
         Buttons.Reload();
+        _speed.Load();
+        _lights.Load();
         View.InvalidateVisual();
     }
 
     public override void Refresh() => Buttons.Refresh();
-    public override void OnKey(KeyEventArgs e, bool down) => Buttons.OnKey(e, down);
+    public override void OnKey(KeyEventArgs e, bool down)
+    {
+        if (Section == MouseSection.Macro) Buttons.OnKey(e, down);
+    }
     public override void StopCapture() => Buttons.StopCapture();
 }

@@ -355,23 +355,21 @@ public abstract class ListenPage : Page
             foreach (var (i, s) in macro.Steps.Index())
                 list.Children.Add(new Border { Background = Ui.Line, CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 5), Child = new TextBlock { Text = $"{i + 1}   {MacroText.Describe(s)}", TextTrimming = TextTrimming.CharacterEllipsis } });
         if (macro == null || macro.Steps.Count == 0)
-            list.Children.Add(new Border { Padding = new Thickness(8), Child = Ui.Hint(macro != null ? "The macro has no steps yet." : action == null ? "Nothing yet. Make a macro, or choose something else that it does." : "") });
+            list.Children.Add(new Border { Padding = new Thickness(8), Child = Ui.Hint(macro != null ? "The macro has no steps yet." : action == null ? "Nothing yet. Press Add to choose or make a macro." : "") });
         var steps = new Border { Background = Dark, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new ScrollViewer { Content = list } };
         steps.DoubleTapped += (_, _) => { if (macro != null) Buttons.EditMacro(); };
 
         string does = MacroText.Describe(Model.Config, _device, t.Id, "Nothing");
         var now = new TextBlock { Text = macro != null ? $"Macro: {does}" : does, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-        var edit = Ui.Button(macro != null ? "Edit macro" : "Make a macro", Buttons.EditMacro);
-        if (macro == null) edit.Classes.Add("accent");
-        var choose = new Button { Content = "Choose what it does" };
-        choose.Click += (_, _) => Buttons.ShowMenu(choose, new Point(0, choose.Bounds.Height + 4), this);
+        var add = Ui.Button("Add", Buttons.OpenMacros, $"Opens the macro folder, where a macro is chosen or made for this {_one}. A double click on the steps opens the macro itself.");
+        if (macro == null) add.Classes.Add("accent");
         var play = Ui.TryButton(() => { if (Model.Config.SetupFor(_device).Buttons.GetValueOrDefault(t.Id) is { } m) Model.Test(m); }, action != null && action.Kind != ActionKind.Disabled && (macro == null || macro.Steps.Count > 0));
 
         var others = Items.Where(x => _checked.Contains(x.Id) && x.Id != t.Id).ToList();
         var apply = new Button
         {
-            Content = others.Count == 0 ? $"Copy this to checked {_one}s" : $"Copy this to {others.Count} checked {(others.Count == 1 ? _one : _one + "s")}",
-            IsEnabled = others.Count > 0 && action != null, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center
+            Content = others.Count == 0 ? $"Apply this macro to checked {_one}s" : $"Apply this macro to {others.Count} checked {(others.Count == 1 ? _one : _one + "s")}",
+            IsEnabled = others.Count > 0 && action != null
         };
         ToolTip.SetTip(apply, $"The checked {_one}s then run the same macro");
         apply.Click += (_, _) =>
@@ -387,7 +385,7 @@ public abstract class ListenPage : Page
             if (lost.Count == 0) Copy();
             else Ui.Confirm(apply, $"Replace what {string.Join(", ", lost)} {(lost.Count == 1 ? "does" : "do")} now?", "Replace", Copy);
         };
-        var grid = Rows("Auto,*,Auto,Auto", now, steps, Ui.Wrap(edit, choose, play), apply);
+        var grid = Rows("Auto,*,Auto", now, steps, Ui.Wrap(add, play, apply));
         grid.RowSpacing = 8;
         _macro.Content = grid;
     }

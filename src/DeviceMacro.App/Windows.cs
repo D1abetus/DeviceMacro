@@ -34,6 +34,15 @@ public static unsafe partial class Windows
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ShowWindow(nint window, int how);
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessage(nint window, uint message, nuint w, nint l);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint window, out Edges edges);
+    [StructLayout(LayoutKind.Sequential)]
+    struct Edges { public int Left, Top, Right, Bottom; }
+
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmGetWindowAttribute(nint window, int what, out int value, int size);
 
@@ -85,6 +94,35 @@ public static unsafe partial class Windows
         return windows.FirstOrDefault(w =>
             (name.Length == 0 || w.Program.Equals(name, StringComparison.OrdinalIgnoreCase)) &&
             w.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The window in front, also when it is one of ours or has no title.</summary>
+    public static DeviceMacro.Core.Area? FrontArea() =>
+        OperatingSystem.IsWindows() && GetForegroundWindow() is var w && w != 0 && GetWindowRect(w, out var e) ? new(e.Left, e.Top, e.Right - e.Left, e.Bottom - e.Top) : null;
+
+    [LibraryImport("user32.dll")]
+    private static partial nint WindowFromPoint(long point);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetAncestor(nint window, uint which);
+
+    /// <summary>The whole window under a spot of the screen.</summary>
+    public static DeviceMacro.Core.Area? AreaAt(int x, int y)
+    {
+        const uint root = 2;
+        if (!OperatingSystem.IsWindows()) return null;
+        nint w = GetAncestor(WindowFromPoint((long)y << 32 | (uint)x), root);
+        return w != 0 && GetWindowRect(w, out var e) ? new(e.Left, e.Top, e.Right - e.Left, e.Bottom - e.Top) : null;
+    }
+
+    public static bool IsInFront(string program, string title) => GetForegroundWindow() is var front && Match(List().Where(w => w.Handle == front), program, title) != null;
+
+    /// <summary>Asks the window to close, like its X button does.</summary>
+    public static void Close(string program, string title)
+    {
+        const uint close = 0x0010;
+        if (program.Trim().Length == 0 && title.Trim().Length == 0) throw new InvalidOperationException("No window is chosen.");
+        var w = Match(List(), program, title) ?? throw new InvalidOperationException($"No open window found for {(program.Trim().Length > 0 ? program : title)}.");
+        PostMessage(w.Handle, close, 0, 0);
     }
 
     public static void BringToFront(string program, string title)
