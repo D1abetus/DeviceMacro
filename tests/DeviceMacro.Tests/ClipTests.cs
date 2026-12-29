@@ -137,6 +137,26 @@ public class ClipTests
     }
 
     [Fact]
+    public async Task A_clip_can_have_a_set_length_and_be_stopped_before_it()
+    {
+        int seconds = 1;
+        using var clips = new ClipRecorder(_audio, () => new(new(""), _folder, null, seconds));
+        (string? File, string? Why) saved = default;
+        clips.Saved += (file, why) => saved = (file, why);
+        await clips.Do(Turn.Toggle);
+        await Wait.Until(() => saved.File != null && !clips.Recording, "the end of the time");
+        Assert.Null(saved.Why);
+        Assert.Equal(ClipRecorder.Rate, Wav.Read(saved.File!, ClipRecorder.Rate).Length);
+        saved = default;
+        seconds = 3600;
+        await clips.Do(Turn.Toggle);
+        await Task.Delay(50);
+        await clips.Do(Turn.Toggle);
+        Assert.False(clips.Recording);
+        Assert.InRange(Wav.Read(saved.File!, ClipRecorder.Rate).Length, 1, 3599 * ClipRecorder.Rate);
+    }
+
+    [Fact]
     public void The_audio_input_is_recorded_unless_something_else_is_chosen()
     {
         var c = Config.Fresh();
@@ -190,6 +210,14 @@ public partial class UiTests
         var format = w.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "File format");
         format.SelectedIndex = 1;
         Assert.True(Config.Parse(model.Config.ToJson()).ClipMp3);
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<NumericUpDown>(), n => Avalonia.Automation.AutomationProperties.GetName(n) == "Seconds");
+        w.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Length").SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        var seconds = w.GetVisualDescendants().OfType<NumericUpDown>().First(n => Avalonia.Automation.AutomationProperties.GetName(n) == "Seconds");
+        Assert.Equal(10, seconds.Value);
+        Shot(w, "99-record-length");
+        seconds.Value = 15;
+        Assert.True(Config.Parse(model.Config.ToJson()) is { ClipTimed: true, ClipSeconds: 15 });
         w.Close();
     }
 }

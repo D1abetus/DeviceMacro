@@ -4,9 +4,10 @@ namespace DeviceMacro.Core;
 
 /// <summary>What is recorded, and the folder that the clips go to.</summary>
 /// <param name="ToMp3">Makes an MP3 file (second) of a WAV file (first). Null keeps the WAV file.</param>
-public sealed record RecordingSetup(AudioSource Source, string Folder, Action<string, string>? ToMp3 = null);
+/// <param name="Seconds">How long a clip is. Null records until it is stopped.</param>
+public sealed record RecordingSetup(AudioSource Source, string Folder, Action<string, string>? ToMp3 = null, int? Seconds = null);
 
-/// <summary>Records sound to a file from one press to the next. There is one recording at a time, whichever button started it.</summary>
+/// <summary>Records sound to a file from one press to the next, or for a set time. There is one recording at a time, whichever button started it.</summary>
 public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup) : IDisposable
 {
     public const int Rate = 48000;
@@ -47,7 +48,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
 
     void Start()
     {
-        var (source, folder, toMp3) = setup();
+        var (source, folder, toMp3, seconds) = setup();
         var input = audio.Open(source, Rate);
         WavWriter? file = null;
         string path;
@@ -66,10 +67,10 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         _stop?.Dispose();
         var stop = (_stop = new()).Token;
         Started?.Invoke(input.Name);
-        _work = Task.Factory.StartNew(() => Record(input, file, path, toMp3, stop), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        _work = Task.Factory.StartNew(() => Record(input, file, path, toMp3, seconds, stop), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
-    void Record(IAudioStream input, WavWriter file, string path, Action<string, string>? toMp3, CancellationToken stop)
+    void Record(IAudioStream input, WavWriter file, string path, Action<string, string>? toMp3, int? seconds, CancellationToken stop)
     {
         string? why = null;
         try
@@ -78,7 +79,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             using (input)
             {
                 var block = new float[Rate / 50];
-                long left = (long)Longest.TotalSeconds * Rate;
+                long left = (seconds ?? (long)Longest.TotalSeconds) * Rate;
                 try
                 {
                     for (; left > 0; left -= block.Length)
@@ -86,7 +87,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
                         input.Read(block, stop);
                         file.Add(block);
                     }
-                    why = "A clip can be one hour long.";
+                    if (seconds == null) why = "A clip can be one hour long.";
                 }
                 catch (OperationCanceledException) { }
                 // What was recorded until then is still worth keeping.
@@ -164,6 +165,9 @@ public sealed partial class Config
     /// <summary>Where the clips go. Null is a folder in the person's music.</summary>
     public string? ClipFolder { get; set; }
 
+    /// <summary>A clip ends by itself after <see cref="ClipSeconds"/>. Otherwise it goes on until it is stopped.</summary>
+    public bool ClipTimed { get; set; }
+    public int ClipSeconds { get; set; } = 10;
     /// <summary>The clips are saved as MP3 instead of WAV.</summary>
     public bool ClipMp3 { get; set; }
 

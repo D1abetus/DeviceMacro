@@ -184,9 +184,9 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 
 ## Recording clips
 
-**Record sound** is in the menu of every button and among the steps of macros. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. In a macro you can also choose only to start or only to stop.
+**Record sound** is in the menu of every button and among the steps of macros. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. In a macro you can also choose only to start or only to stop.
 
-- **Settings > Sounds** on the home page chooses what is recorded: the same device as the audio input, another microphone, or what an output plays. The file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Settings > Sounds** on the home page chooses what is recorded: the same device as the audio input, another microphone, or what an output plays. The length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
 - **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
 - **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long, and it has one channel.
 

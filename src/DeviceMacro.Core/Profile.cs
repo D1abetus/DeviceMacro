@@ -299,6 +299,7 @@ public sealed partial class Config
         c.DevicesOff ??= [];
         c.VoiceInput ??= "";
         c.DeckBrightness = Math.Clamp(c.DeckBrightness, 0, 100);
+        c.ClipSeconds = Math.Clamp(c.ClipSeconds, 1, 3600);
         c.RecordSeconds = Math.Clamp(c.RecordSeconds, 1, 20);
         converted = c.Folders is not { Count: > 0 };
         c.MoveOldMacros();

@@ -210,7 +210,7 @@ public sealed class AppModel : IDisposable
 
     public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
 
-    void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? Sounds.ToMp3 : null);
+    void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? Sounds.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null);
 
     DeckSetup DeckSetup() => Config.DeckSetup(id => MacroText.Describe(Config, DeviceIds.StreamDeck, id, ""));
 
