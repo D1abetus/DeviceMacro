@@ -89,6 +89,43 @@ public class ProfileSwitchTests
 public partial class UiTests
 {
     [AvaloniaFact]
+    public void Profile_is_the_same_on_the_home_page_and_everywhere_else()
+    {
+        File.Delete(Paths.Config); // the test before may have left its settings
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), launchpad: new FakeLaunchpad(), sounds: new FakeSounds(), audio: new FakeAudio(), speech: new FakeSpeech());
+        var w = new MainWindow(model);
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        ComboBox Chooser() => w.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible && ToolTip.GetTip(c) as string == "The profile of every device, SoundMacro and VoiceMacro");
+        Click(w, "New");
+        model.RenameProfile("Game");
+        Assert.Equal((2, 1), (Chooser().ItemCount, Chooser().SelectedIndex));
+        string[] parts = ["DeviceMacro", "SoundMacro", "VoiceMacro"];
+        foreach (string part in parts)
+        {
+            OpenPart(w, part);
+            Assert.Equal((2, 1), (Chooser().ItemCount, Chooser().SelectedIndex));
+        }
+        OpenPart(w, "Home");
+        Shot(w, "35-home-profile");
+        Chooser().SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, model.Config.Active);
+        foreach (string part in parts)
+        {
+            OpenPart(w, part);
+            Assert.Equal(0, Chooser().SelectedIndex);
+        }
+        Click(w, "New"); // one made in VoiceMacro is on the home page too
+        OpenPart(w, "Home");
+        Assert.Equal((3, 2), (Chooser().ItemCount, Chooser().SelectedIndex));
+        (w.Width, w.Height) = (1090, 640);
+        Shot(w, "36-home-profile-small");
+        w.Close();
+        File.Delete(Paths.Config);
+    }
+
+    [AvaloniaFact]
     public async Task Person_chooses_the_profile_of_each_program()
     {
         File.Delete(Paths.Config); // the test before may have left its settings

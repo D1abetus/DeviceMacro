@@ -75,27 +75,31 @@ class EndsPanel : Panel
 }
 
 /// <summary>Chooses the profile, which all devices and parts share.</summary>
-sealed class ProfileBar : EndsPanel
+sealed class ProfileChooser : StackPanel
 {
     readonly AppModel _model;
     readonly ComboBox _profiles = new() { MinWidth = 180 };
     readonly Button _delete;
     bool _loading;
 
-    /// <param name="middle">Shown in the free space of the row, or null.</param>
-    public ProfileBar(AppModel model, Control? middle = null, params Control[] right)
+    /// <param name="small">Leaves out what changes the profile itself.</param>
+    public ProfileChooser(AppModel model, bool small = false)
     {
         _model = model;
+        (Orientation, Spacing) = (Orientation.Horizontal, 8);
         _delete = Ui.Button("Delete", model.DeleteProfile);
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) => Ui.AskName(rename, model.Profile.Name, name => model.RenameProfile(name));
         var auto = new Button { Content = "Automatic" };
         ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
         auto.Click += (_, _) => _ = new ProgramsWindow(model).Open(auto);
+        ToolTip.SetTip(_profiles, "The profile of every device, SoundMacro and VoiceMacro");
         _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex); };
-        Children.Add(Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => model.AddProfile(false)), Ui.Button("Copy", () => model.AddProfile(true)), rename, _delete, auto));
-        Children.Add(Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]));
-        if (middle != null) Children.Add(middle);
+        var add = Ui.Button("New", () => model.AddProfile(false));
+        Children.AddRange([new TextBlock { Text = "Profile" }, _profiles, add]);
+        if (!small) Children.AddRange([Ui.Button("Copy", () => model.AddProfile(true)), rename, _delete]);
+        Children.Add(auto);
+        foreach (var c in Children) c.VerticalAlignment = VerticalAlignment.Center;
     }
 
     public void Reload()
@@ -106,6 +110,22 @@ sealed class ProfileBar : EndsPanel
         _delete.IsEnabled = _model.Config.Profiles.Count > 1;
         _loading = false;
     }
+}
+
+/// <summary>The row with the profile on the devices, SoundMacro and VoiceMacro.</summary>
+sealed class ProfileBar : EndsPanel
+{
+    readonly ProfileChooser _profiles;
+
+    /// <param name="middle">Shown in the free space of the row, or null.</param>
+    public ProfileBar(AppModel model, Control? middle = null, params Control[] right)
+    {
+        Children.Add(_profiles = new ProfileChooser(model));
+        Children.Add(Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]));
+        if (middle != null) Children.Add(middle);
+    }
+
+    public void Reload() => _profiles.Reload();
 }
 
 /// <summary>DeviceMacro: a tab for each connected device.</summary>

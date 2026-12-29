@@ -6,11 +6,12 @@ using Avalonia.Media;
 
 namespace DeviceMacro.App;
 
-/// <summary>The first page: the logo, the version with its update check, and the settings of all parts.</summary>
+/// <summary>The first page: the logo, the profile, the version with its update check, and the settings of all parts.</summary>
 public sealed class HomePage : Page
 {
     readonly AppModel _model;
     readonly Panel _front = new();
+    readonly ProfileChooser _profiles;
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
     (List<string>? Inputs, List<string>? Outputs) _found;
 
@@ -26,8 +27,11 @@ public sealed class HomePage : Page
         }
         Show();
         model.UpdateStateChanged += Show;
-        var corner = Ui.Row(text, Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Sounds, shortcuts, the connections to OBS and Discord, the battery warning and backups"));
-        (corner.Spacing, corner.HorizontalAlignment, corner.VerticalAlignment) = (16, HorizontalAlignment.Right, VerticalAlignment.Top);
+        var corner = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Sounds, shortcuts, the connections to OBS and Discord, the battery warning and backups"));
+        corner.Spacing = 16;
+        _profiles = new ProfileChooser(model, small: true);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        var top = new EndsPanel { VerticalAlignment = VerticalAlignment.Top, Children = { _profiles, corner, text } };
         var middle = new StackPanel
         {
             Spacing = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -38,7 +42,7 @@ public sealed class HomePage : Page
             }
         };
         Avalonia.Automation.AutomationProperties.SetAutomationId(middle, "HomeLogo");
-        _front.Children.AddRange([middle, corner]);
+        _front.Children.AddRange([middle, top]);
         Content = new Panel { Children = { _front, _settings } };
         model.SoundsChanged += from => { if (from != this) Reload(); };
         // The middle of the whole window, not of the space that the left edge and a notice leave.
@@ -177,6 +181,7 @@ public sealed class HomePage : Page
 
     public override void Reload()
     {
+        _profiles.Reload();
         if (_settings.IsVisible) ShowSettings();
     }
 
