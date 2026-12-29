@@ -38,11 +38,18 @@ Set-ItemProperty $key DisplayVersion '0.0.1'
 $p = Open-App
 Assert ((Get-ItemProperty $key).DisplayVersion -eq $Version) 'the program corrects its version in the list'
 
+# The entry that the program makes when it is chosen to open with Windows.
+$start = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path $start)) { New-Item $start -Force | Out-Null }
+$opens = "`"$app`" --with-windows"
+Set-ItemProperty $start DeviceMacro $opens
+
 Run $Setup
 Assert $p.HasExited 'installing again closes the running program'
 Assert ($p.ExitCode -eq 0) 'it closed normally'
 
 $p = Open-App
+Assert ((Get-ItemProperty $start).DeviceMacro -eq $opens) 'opening with Windows is kept when installing again and when the program starts'
 Set-Content "$app.old" 'left by an update'
 Run (Join-Path $folder 'unins000.exe')
 # The uninstaller hands over to a copy of itself, so it can still be finishing.
@@ -51,4 +58,5 @@ Assert $p.HasExited 'uninstalling closes the running program'
 Assert (-not (Test-Path $folder)) 'the folder is gone'
 Assert (-not (Test-Path $link)) 'the Start menu entry is gone'
 Assert (-not (Test-Path $key)) 'the entry in installed apps is gone'
+Assert ((Get-Item $start).Property -notcontains 'DeviceMacro') 'it does not open with Windows any more'
 Assert (Test-Path $env:DEVICEMACRO_HOME) 'settings are kept'

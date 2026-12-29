@@ -144,3 +144,14 @@ sealed class FakeWatcher : IInputWatcher
     public bool Button(DeviceMacro.Core.MouseButton b, bool down, int x, int y, long time = 0) => Send(new(SeenKind.Button, null, b, down, x, y, 0, false, false, false, time));
     public bool Move(int x, int y, long time = 0) => Send(new(SeenKind.Move, null, default, false, x, y, 0, false, false, false, time));
 }
+
+sealed class FakeStartup : DeviceMacro.App.IStartup
+{
+    public bool On { get; private set; }
+    public bool Refuses;
+    public void Set(bool on)
+    {
+        if (Refuses) throw new UnauthorizedAccessException("no");
+        On = on;
+    }
+}

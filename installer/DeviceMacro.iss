@@ -54,6 +54,11 @@ Name: "{autodesktop}\DeviceMacro"; Filename: "{app}\DeviceMacro.exe"; Tasks: des
 [Run]
 Filename: "{app}\DeviceMacro.exe"; Description: "{cm:LaunchProgram,DeviceMacro}"; Flags: nowait postinstall skipifsilent
 
+[Registry]
+; Made by the program itself, when the person chooses that it opens with Windows. Here only so that uninstalling removes it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "DeviceMacro"; Flags: uninsdeletevalue dontcreatekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "DeviceMacro"; Flags: uninsdeletevalue dontcreatekey
+
 [UninstallDelete]
 ; Left by the program's own updates.
 Type: files; Name: "{app}\DeviceMacro.exe.old"

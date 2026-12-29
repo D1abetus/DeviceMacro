@@ -94,21 +94,63 @@ public static class Log
     }
 }
 
-/// <summary>Versions 0.1 to 0.4 could start with Windows. That option is gone, so its entry must go too.</summary>
-public static class OldStartup
+/// <summary>Whether the app opens when the person signs in to Windows.</summary>
+public interface IStartup
 {
-    public static void Remove()
+    bool On { get; }
+    /// <summary>Throws when Windows does not allow it.</summary>
+    void Set(bool on);
+}
+
+/// <summary>The entry that opens the app with Windows, for this Windows user only. Off until the person turns it on. The uninstaller removes it.</summary>
+public sealed class WindowsStartup(string program, string name = "DeviceMacro") : IStartup
+{
+    const string Entries = @"Software\Microsoft\Windows\CurrentVersion\Run", Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    /// <summary>Tells the entry from that of versions 0.1 to 0.4, whose choice does not count any more.</summary>
+    const string Mark = "--with-windows";
+
+    string Entry => $"\"{program}\" {Mark}";
+
+    static string? Read(string name)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        using var k = Registry.CurrentUser.OpenSubKey(Entries);
+        return k?.GetValue(name) as string;
+    }
+
+    public bool On
+    {
+        get
+        {
+            if (!OperatingSystem.IsWindows() || Read(name)?.EndsWith(Mark) != true) return false;
+            // Turned off in the Task Manager or in the settings of Windows: the entry stays, and an odd number here says so.
+            using var k = Registry.CurrentUser.OpenSubKey(Approved);
+            return k?.GetValue(name) is not byte[] { Length: > 0 } state || state[0] % 2 == 0;
+        }
+    }
+
+    public void Set(bool on)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var k = Registry.CurrentUser.CreateSubKey(Entries);
+        if (on) k.SetValue(name, Entry);
+        else k.DeleteValue(name, false);
+        using var approved = Registry.CurrentUser.OpenSubKey(Approved, true);
+        approved?.DeleteValue(name, false);
+    }
+
+    /// <summary>Removes the entry of an old version, and corrects one whose program has been moved away.</summary>
+    public void Repair()
     {
         if (!OperatingSystem.IsWindows()) return;
         try
         {
-            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
-            k?.DeleteValue("DeviceMacro", false);
+            if (Read(name) is not { } entry || entry == Entry) return;
+            using var k = Registry.CurrentUser.OpenSubKey(Entries, true);
+            if (!entry.EndsWith(Mark)) k?.DeleteValue(name, false);
+            else if (!File.Exists(entry[..^Mark.Length].Trim().Trim('"'))) k?.SetValue(name, Entry);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            Log.Write($"Startup entry not removed: {e.Message}");
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Log.Write($"Startup entry not corrected: {e.Message}"); }
     }
 }
 

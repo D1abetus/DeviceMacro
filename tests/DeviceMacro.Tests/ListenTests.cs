@@ -382,6 +382,8 @@ public partial class UiTests
         Assert.Empty(Directory.GetFiles(Paths.Recordings));
         Dispatcher.UIThread.RunJobs();
 
+        var startup = new FakeStartup();
+        model.Startup = startup;
         // The home page has the sound settings of every part, and the parts show what is chosen there.
         Part("Home");
         Click(w, "Settings");
@@ -404,10 +406,25 @@ public partial class UiTests
         Assert.True(Shows("Choose an open window"));
         Shot(w, "37-sound-settings-window");
         var tabs = w.GetVisualDescendants().OfType<TabControl>().Single(c => c.Items.OfType<TabItem>().Any(i => i.Header as string == "Sounds"));
-        Assert.Equal(["Sounds", "Shortcuts", "Connections", "Battery", "Backup"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
+        Assert.Equal(["Sounds", "Shortcuts", "Connections", "Battery", "Backup", "Windows"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
         tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(2, w.GetVisualDescendants().OfType<ListenShortcut>().Count());
+        tabs.SelectedIndex = 5;
+        Dispatcher.UIThread.RunJobs();
+        var open = w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Open DeviceMacro when Windows starts");
+        Assert.False(open.IsChecked);
+        open.IsChecked = true;
+        Assert.True(startup.On);
+        Shot(w, "39-windows");
+        open.IsChecked = false;
+        Assert.False(startup.On);
+        startup.Refuses = true;
+        open.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(open.IsChecked);
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
         // A change elsewhere leaves the same tab open.
         model.SoundsChosen(null);
         Assert.Equal(1, tabs.SelectedIndex);

@@ -114,6 +114,42 @@ public class WindowsInputTests
         finally { foreach (var p in started) { if (!p.HasExited) p.Kill(); p.Dispose(); } }
     }
 
+    [Fact]
+    public void Opening_with_Windows_is_turned_on_and_off()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        const string name = "DeviceMacro test", run = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run", approved = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        string program = Environment.ProcessPath!;
+        var startup = new WindowsStartup(program, name);
+        string? Entry() => Microsoft.Win32.Registry.GetValue(run, name, null) as string;
+        try
+        {
+            Assert.False(startup.On);
+            startup.Set(true);
+            Assert.True(startup.On);
+            Assert.Equal($"\"{program}\" --with-windows", Entry());
+            // Turned off in the Task Manager, and on again here.
+            Microsoft.Win32.Registry.SetValue(approved, name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+            Assert.False(startup.On);
+            startup.Set(true);
+            Assert.True(startup.On);
+            // Another copy leaves it alone while that program is there, and takes over when it is gone.
+            new WindowsStartup(@"C:\gone\DeviceMacro.exe", name).Repair();
+            Assert.StartsWith($"\"{program}\"", Entry());
+            new WindowsStartup(@"C:\gone\DeviceMacro.exe", name).Set(true);
+            startup.Repair();
+            Assert.StartsWith($"\"{program}\"", Entry());
+            startup.Set(false);
+            Assert.False(startup.On);
+            // The entry of versions 0.1 to 0.4.
+            Microsoft.Win32.Registry.SetValue(run, name, $"\"{program}\" --hidden");
+            Assert.False(startup.On);
+            startup.Repair();
+            Assert.Null(Entry());
+        }
+        finally { startup.Set(false); }
+    }
+
     [DllImport("user32.dll")]
     static extern bool ShowWindow(nint window, int how);
 
