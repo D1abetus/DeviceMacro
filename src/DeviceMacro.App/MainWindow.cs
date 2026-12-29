@@ -41,6 +41,7 @@ public sealed class MainWindow : Window
     public KeyboardPage Keyboard { get; }
     public MousePage? Mouse { get; }
     public MxPage? Mx { get; }
+    public HeadsetPage? Headset { get; }
     public LaunchpadPage? Launchpad { get; }
     public StreamDeckPage? StreamDeck { get; }
     public VoicePage? Voice { get; }
@@ -58,6 +59,7 @@ public sealed class MainWindow : Window
         Keyboard = new KeyboardPage(model);
         Mouse = model.Mouse is { } mouse ? new MousePage(model, mouse) : null;
         Mx = model.Mx is { } mx ? new MxPage(model, mx) : null;
+        Headset = model.Headset is { } headset ? new HeadsetPage(model, headset) : null;
         Launchpad = model.Launchpad is { } launchpad ? new LaunchpadPage(model, launchpad) : null;
         StreamDeck = model.StreamDeck is { } deck ? new StreamDeckPage(model, deck) : null;
         Voice = model.Voice is { } voice ? new VoicePage(model, voice) : null;
@@ -75,7 +77,7 @@ public sealed class MainWindow : Window
         var list = new StackPanel { Spacing = 6, Margin = new Thickness(8, 10) };
         list.Children.Add(_shrink);
         _open = Add(list, "Home", new AppLogo(36), null, null);
-        Add(list, new DevicesPart(model, [.. new DevicePage?[] { Keyboard, Mouse, Mx, Launchpad, StreamDeck }.OfType<DevicePage>()]), null);
+        Add(list, new DevicesPart(model, [.. new DevicePage?[] { Keyboard, Mouse, Mx, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()]), null);
         Add(list, Recorder, null);
         if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
         if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);

@@ -29,7 +29,7 @@ public interface IPadControl
 }
 
 /// <summary>Keeps a Launchpad connected, turns its pads into macros and lights them.</summary>
-public sealed class LaunchpadSession : IPadControl, IDisposable
+public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
 {
     const string NotFound = "Launchpad not found. Check its cable.";
     static readonly Rgb Running = new(255, 255, 255);
@@ -41,7 +41,14 @@ public sealed class LaunchpadSession : IPadControl, IDisposable
     readonly ConcurrentQueue<(byte Status, byte Number, byte Value)> _messages = new();
     readonly Lock _lock = new();
     readonly long _start = Environment.TickCount64;
-    volatile bool _quit, _again, _stealth;
+    volatile bool _quit, _again, _stealth, _off;
+
+    public string Device => DeviceIds.Launchpad;
+    public bool Off
+    {
+        get => _off;
+        set { _off = value; _wake.Set(); }
+    }
 
     // Guarded by the lock.
     LaunchpadSetup _setup;
@@ -181,6 +188,12 @@ public sealed class LaunchpadSession : IPadControl, IDisposable
     {
         while (!_quit)
         {
+            if (_off)
+            {
+                SetStatus(false, SessionStatus.OffText, true);
+                _wake.WaitOne();
+                continue;
+            }
             _again = false;
             ILaunchpadLink? link = null;
             int wait = 3000;
@@ -206,7 +219,7 @@ public sealed class LaunchpadSession : IPadControl, IDisposable
                 try { link?.Dispose(); }
                 catch (Exception e) { Detail?.Invoke($"Closing the Launchpad failed: {e.Message}"); }
             }
-            if (!_quit && !_again) _wake.WaitOne(wait);
+            if (!_quit && !_again && !_off) _wake.WaitOne(wait);
         }
     }
 
@@ -228,7 +241,7 @@ public sealed class LaunchpadSession : IPadControl, IDisposable
             SetStatus(true, model.Name, true);
             var shown = new Dictionary<(int, int), Rgb>();
             long seen = Environment.TickCount64, check = seen;
-            while (!_quit && !_again)
+            while (!_quit && !_again && !_off)
             {
                 long now = Environment.TickCount64;
                 // A long gap means the PC slept, and the Launchpad may have forgotten its setup.

@@ -21,10 +21,25 @@ public interface IKeyboardFinder
 }
 
 /// <summary>Present means that the device is plugged in, even if it can't be used right now.</summary>
-public sealed record SessionStatus(bool Connected, string Text, bool Present);
+public sealed record SessionStatus(bool Connected, string Text, bool Present)
+{
+    public const string OffText = "Disabled. Other programs can use it.";
+}
+
+/// <summary>What every session of a device has.</summary>
+public interface IDeviceSession
+{
+    /// <summary>One of <see cref="DeviceIds"/>.</summary>
+    string Device { get; }
+    SessionStatus Status { get; }
+    event Action<SessionStatus>? StatusChanged;
+    /// <summary>Lets go of the device, gives it back its own settings and leaves it to other programs until this is false again.</summary>
+    bool Off { get; set; }
+    void Reconnect();
+}
 
 /// <summary>Keeps the keyboard connected, plays its lights and turns G-key presses into macros.</summary>
-public sealed class KeyboardSession : IDisposable
+public sealed class KeyboardSession : IDeviceSession, IDisposable
 {
     static readonly int[] BrightnessSteps = [100, 66, 33, 0];
 
@@ -39,7 +54,14 @@ public sealed class KeyboardSession : IDisposable
     int _reports;
     readonly ConcurrentQueue<(Action<KeyboardMemory> Run, TaskCompletionSource Done)> _jobs = new();
     readonly BlockingCollection<byte[]> _replies = [];
-    volatile bool _working, _quit, _lost, _again, _keyModeChanged, _winLocked;
+    volatile bool _working, _quit, _lost, _again, _keyModeChanged, _winLocked, _off;
+
+    public string Device => DeviceIds.K95;
+    public bool Off
+    {
+        get => _off;
+        set { _off = value; _wake.Set(); }
+    }
 
     /// <summary>The rings of the ripple effect, which the picture of the keyboard shows too.</summary>
     public Ripples Ripples { get; } = new();
@@ -133,6 +155,12 @@ public sealed class KeyboardSession : IDisposable
     {
         while (!_quit)
         {
+            if (_off)
+            {
+                SetStatus(false, SessionStatus.OffText);
+                _wake.WaitOne();
+                continue;
+            }
             IKeyboardLink? link = null;
             string reason;
             try { link = _finder.Open(out reason); }
@@ -153,7 +181,7 @@ public sealed class KeyboardSession : IDisposable
                 _player.StopAll(DeviceIds.K95);
                 lock (_held) _held.Clear();
             }
-            if (!_quit && !_again) _wake.WaitOne(1000);
+            if (!_quit && !_again && !_off) _wake.WaitOne(1000);
         }
     }
 
@@ -177,7 +205,7 @@ public sealed class KeyboardSession : IDisposable
         var last = new Rgb[Protocol.LedCount];
         bool first = true;
         var seen = DateTime.UtcNow;
-        while (!_quit && !_lost)
+        while (!_quit && !_lost && !_off)
         {
             // This loop runs at least once a second. A long gap means the PC slept, and the keyboard forgot its setup.
             if (DateTime.UtcNow - seen > TimeSpan.FromSeconds(10)) _again = true;

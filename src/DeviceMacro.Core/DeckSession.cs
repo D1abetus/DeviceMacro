@@ -35,7 +35,7 @@ public interface IDeckControl
 }
 
 /// <summary>Keeps a Stream Deck connected, turns its keys and dials into macros and draws its keys.</summary>
-public sealed class DeckSession : IDeckControl, IDisposable
+public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
 {
     const string NotFound = "Stream Deck not found. Check its cable.";
     /// <summary>Notches that wait for their turn. More would go on long after the dial has stopped.</summary>
@@ -49,7 +49,14 @@ public sealed class DeckSession : IDeckControl, IDisposable
     readonly AutoResetEvent _wake = new(false);
     readonly ConcurrentQueue<byte[]> _reports = new();
     readonly Lock _lock = new();
-    volatile bool _quit, _again;
+    volatile bool _quit, _again, _off;
+
+    public string Device => DeviceIds.StreamDeck;
+    public bool Off
+    {
+        get => _off;
+        set { _off = value; _wake.Set(); }
+    }
 
     // Guarded by the lock.
     DeckSetup _setup;
@@ -163,6 +170,12 @@ public sealed class DeckSession : IDeckControl, IDisposable
     {
         while (!_quit)
         {
+            if (_off)
+            {
+                SetStatus(false, SessionStatus.OffText, true);
+                _wake.WaitOne();
+                continue;
+            }
             _again = false;
             IDeckLink? link = null;
             int wait = 3000;
@@ -189,7 +202,7 @@ public sealed class DeckSession : IDeckControl, IDisposable
                 try { link?.Dispose(); }
                 catch (Exception e) { Detail?.Invoke($"Closing the Stream Deck failed: {e.Message}"); }
             }
-            if (!_quit && !_again) _wake.WaitOne(wait);
+            if (!_quit && !_again && !_off) _wake.WaitOne(wait);
         }
     }
 
@@ -216,7 +229,7 @@ public sealed class DeckSession : IDeckControl, IDisposable
             SetStatus(true, model.Name, true);
             var shown = new Dictionary<string, object>();
             long seen = Environment.TickCount64;
-            while (!_quit && !_again)
+            while (!_quit && !_again && !_off)
             {
                 long now = Environment.TickCount64;
                 // A long gap means the PC slept, and the Stream Deck may have lost its images.

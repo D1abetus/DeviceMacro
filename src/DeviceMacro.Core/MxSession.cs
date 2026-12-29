@@ -6,7 +6,7 @@ namespace DeviceMacro.Core;
 /// Keeps an MX Master 4 connected, over Bluetooth or a Bolt receiver, and turns its buttons into macros.
 /// It changes only the mouse's working state, so switching the mouse off undoes everything.
 /// </summary>
-public sealed class MxSession : IDisposable
+public sealed class MxSession : IDeviceSession, IDisposable
 {
     const ushort ButtonControl = 0x1B04, Dpi = 0x2201, Wheel = 0x2121, ThumbWheel = 0x2150, WirelessStatus = 0x1D4B, BatteryState = 0x1004;
     const int Divertable = 0x20;
@@ -38,7 +38,14 @@ public sealed class MxSession : IDisposable
     /// <summary>Models behind a receiver that turned out to be other mice, so that they are asked only once.</summary>
     readonly HashSet<int> _others = [];
     volatile DeviceSetup _setup;
-    volatile bool _quit, _again, _lost, _changed, _reset;
+    volatile bool _quit, _again, _lost, _changed, _reset, _off;
+
+    public string Device => DeviceIds.MxMaster4;
+    public bool Off
+    {
+        get => _off;
+        set { _off = value; _wake.Set(); }
+    }
 
     // State of the connected mouse. Set up on the session's thread, read when reports arrive.
     HidppChannel _mouse = null!;
@@ -129,6 +136,12 @@ public sealed class MxSession : IDisposable
     {
         while (!_quit)
         {
+            if (_off)
+            {
+                SetStatus(new(false, SessionStatus.OffText, true));
+                _wake.WaitOne();
+                continue;
+            }
             _again = false;
             IReadOnlyList<IHidppLink> links = [];
             try
@@ -150,7 +163,7 @@ public sealed class MxSession : IDisposable
             {
                 foreach (var l in links) l.Dispose();
             }
-            if (!_quit && !_again) _wake.WaitOne(3000);
+            if (!_quit && !_again && !_off) _wake.WaitOne(3000);
         }
     }
 
@@ -228,7 +241,7 @@ public sealed class MxSession : IDisposable
             worked = true;
             SetStatus(new(true, $"{name}, {(link.IsReceiver ? "receiver" : "Bluetooth")}", true));
             var seen = DateTime.UtcNow;
-            while (!_quit && !_lost)
+            while (!_quit && !_lost && !_off)
             {
                 // A long gap means the PC slept, and the mouse may have forgotten its setup.
                 if (DateTime.UtcNow - seen > TimeSpan.FromSeconds(10)) _reset = true;
@@ -250,7 +263,7 @@ public sealed class MxSession : IDisposable
                 while (_jobs.TryDequeue(out var job)) Try("speed", job);
                 _wake.WaitOne(1000);
             }
-            if (_quit && !_lost) HandBack();
+            if ((_quit || _off) && !_lost) HandBack();
         }
         finally
         {
@@ -362,10 +375,13 @@ public sealed class MxSession : IDisposable
 
     void HandBack()
     {
+        var setup = _setup;
         _setup = DeviceSetup.Empty;
         if (_macroDpi) _givenDpi = -1;
         try { Apply(); }
         catch (Exception e) when (e is HidppException or IOException or TimeoutException) { Detail?.Invoke($"MX Master not handed back: {e.Message}"); }
+        // Needed again when the mouse was only disabled.
+        if (_setup == DeviceSetup.Empty) _setup = setup;
     }
 
     void OnEvent(byte feature, int number, byte[] data)

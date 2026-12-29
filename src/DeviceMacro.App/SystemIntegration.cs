@@ -95,6 +95,7 @@ public static class OtherSoftware
     public static bool OptionsRunning() => Running("logioptionsplus_agent") || Running("LogiOptionsMgr");
 
     public static bool StreamDeckRunning() => Running("StreamDeck");
+    public static bool SteelSeriesRunning() => Running("SteelSeriesGG") || Running("SteelSeriesGGClient") || Running("SteelSeriesEngine");
 
     static bool Running(string name)
     {

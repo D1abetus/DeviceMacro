@@ -388,7 +388,10 @@ public partial class UiTests
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => model.Session.Status.Connected && model.Mouse!.Status.Connected && Showing(w), "connect");
+        Button? KeyboardTab() => w.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => ToolTip.GetTip(b) as string == w.Keyboard.Title);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && model.Mouse!.Status.Connected && KeyboardTab() != null; }, "connect");
+        Press(KeyboardTab()!); // the tab of the device that connects first is open, and that can be the mouse
+        await Wait.Until(() => Showing(w), "keyboard page");
         Assert.Equal(["General", "VoiceMacro", "SoundMacro", "Keyboard", "Mouse"], model.Config.Folders.Select(f => f.Name).Order().OrderBy(n => Array.IndexOf(["General", "VoiceMacro", "SoundMacro", "Keyboard", "Mouse"], n)));
 
         Press(Named(w, "DeviceMacro in its own window"));

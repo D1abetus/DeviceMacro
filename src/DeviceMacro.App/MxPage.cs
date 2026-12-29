@@ -22,8 +22,7 @@ public sealed class MxPage : DevicePage
 
     public override string Title => "MX Master 4";
     public override DeviceIcon Icon { get; } = new MouseIcon(MxLook.Look);
-    public override SessionStatus Status => _session.Status;
-    public override void Reconnect() => _session.Reconnect();
+    public override IDeviceSession Session => _session;
 
     public MxPage(AppModel model, MxSession session)
     {

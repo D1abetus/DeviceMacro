@@ -41,8 +41,7 @@ public sealed class StreamDeckPage : DevicePage
 
     public override string Title => "Stream Deck";
     public override DeviceIcon Icon { get; } = new StreamDeckIcon();
-    public override SessionStatus Status => _session.Status;
-    public override void Reconnect() => _session.Reconnect();
+    public override IDeviceSession Session => _session;
 
     DeckPlace Place => new(_session.Page, View.Selected);
     Profile Profile => _model.Profile;

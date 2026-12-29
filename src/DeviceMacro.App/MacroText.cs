@@ -152,9 +152,32 @@ public static class MacroText
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
         StepKind.PadPage => $"Go to Launchpad page {PageName(s.Page) ?? "(not in this profile)"}",
         StepKind.DeckPage => $"Stream Deck: {Lower(DeckPageText(s.Page))}",
+        StepKind.Headset => HeadsetStep(s),
         StepKind.PadStealth => "Launchpad stealth on or off",
         _ => Media(s.Media)
     };
+
+    public static readonly (string Name, HeadsetChange Value)[] HeadsetChanges =
+        [("Noise control", HeadsetChange.Noise), ("Equalizer", HeadsetChange.Equalizer), ("Your own voice in the headset", HeadsetChange.Sidetone), ("Microphone volume", HeadsetChange.Microphone)];
+
+    public static readonly (string Name, int Value)[] NoiseModes = [("Off", (int)NoiseControl.Off), ("Transparency", (int)NoiseControl.Transparency), ("Noise cancelling", (int)NoiseControl.Cancelling)];
+    public static readonly (string Name, int Value)[] SidetoneLevels = [("Off", 0), ("Low", 1), ("Medium", 2), ("High", 3)];
+
+    /// <summary>The values that a headset setting can have.</summary>
+    public static (string Name, int Value)[] HeadsetValues(HeadsetChange what) => what switch
+    {
+        HeadsetChange.Noise => NoiseModes,
+        HeadsetChange.Equalizer => [.. NovaPro.Presets.Select((p, i) => (p, i))],
+        HeadsetChange.Sidetone => SidetoneLevels,
+        _ => [.. Enumerable.Range(1, 10).Select(i => ($"{i}", i))]
+    };
+
+    static string HeadsetStep(MacroStep s)
+    {
+        var what = s.Headset ?? HeadsetChange.Noise;
+        string name = $"Headset: {Lower(HeadsetChanges.First(c => c.Value == what).Name)}";
+        return HeadsetValues(what).FirstOrDefault(v => v.Value == s.Count).Name is { } value ? $"{name} to {Lower(value)}" : $"{name} to the next one";
+    }
 
     static string Notches(MacroStep s) => Math.Abs(s.Y ?? 1) > 1 ? $" {Math.Abs(s.Y!.Value)} notches" : "";
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
