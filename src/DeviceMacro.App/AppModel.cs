@@ -742,11 +742,111 @@ public sealed class AppModel : IDisposable
         MemoryBusyChanged?.Invoke();
     }
 
+    // --- backups -----------------------------------------------------------------------
+
+    bool _replaced;
+    /// <summary>The settings on the disk were replaced, and the app must start again to use them.</summary>
+    public event Action? RestartNeeded;
+    public const string RestoredArgument = "--restored";
+
+    public Task SaveBackup(string file) => WriteBackup(Backup.Prepare(file, Config, Paths.Folder, Updater.CurrentVersion), $"The backup was saved to {file}");
+
+    public Task ExportMacros(string file, IReadOnlyList<Macro> macros) =>
+        WriteBackup(Backup.Prepare(file, Config, macros, Paths.Folder, Updater.CurrentVersion), $"{Count(macros.Count, "macro")} {(macros.Count == 1 ? "was" : "were")} saved to {file}");
+
+    public static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
+
+    async Task WriteBackup(Action write, string success)
+    {
+        try
+        {
+            await Task.Run(write);
+            Say(success);
+        }
+        catch (Exception e) when (IsFileProblem(e)) { Say($"The file could not be saved: {e.Message}"); }
+    }
+
+    static bool IsFileProblem(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException;
+
+    /// <summary>Reads a backup without changing anything. Null when it can't be used, and the person is told why.</summary>
+    public async Task<BackupContent?> OpenBackup(string file)
+    {
+        try { return await Task.Run(() => Backup.Read(file, Updater.CurrentVersion)); }
+        catch (Exception e) when (IsFileProblem(e))
+        {
+            Say($"The file can't be used, and nothing was changed. {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Puts a backup in the place of all settings. What was there is kept in a backup of its own first.</summary>
+    public async Task Restore(BackupContent backup)
+    {
+        if (_replaced) return;
+        try
+        {
+            Directory.CreateDirectory(Paths.Backups);
+            var keep = Backup.Prepare(Path.Combine(Paths.Backups, $"before-restore-{DateTime.Now:yyyyMMdd-HHmmss}.zip"), Config, Paths.Folder, Updater.CurrentVersion);
+            await Task.Run(() =>
+            {
+                keep();
+                Backup.Unpack(backup, Paths.Folder);
+            });
+            // From here on the old settings must not be saved over the new ones.
+            _replaced = true;
+            backup.Config.Save(Paths.Config);
+        }
+        catch (Exception e) when (IsFileProblem(e))
+        {
+            _replaced = false;
+            Say($"The backup was not restored, and your settings are as they were. {e.Message}");
+            return;
+        }
+        Log.Write($"Restored {backup.File}");
+        RestartNeeded?.Invoke();
+    }
+
+    /// <summary>After the restart, tells that the backup is in use.</summary>
+    public void SayRestored()
+    {
+        string? kept = Directory.Exists(Paths.Backups) ? Directory.GetFiles(Paths.Backups, "before-restore-*.zip").Max(StringComparer.Ordinal) : null;
+        Say("The backup is now in use." + (kept == null ? "" : $" What you had before is kept in {kept}, and can be restored the same way."));
+    }
+
+    /// <summary>Adds the macros of a file to those that are here, and changes nothing else.</summary>
+    public async Task ImportMacros(string file)
+    {
+        if (await OpenBackup(file) is not { } backup) return;
+        int found = backup.Config.Macros.Count, added, without = 0;
+        try
+        {
+            // The sounds of the other parts and the pictures of keys are not needed.
+            backup.Config.Profiles = [new()];
+            await Task.Run(() => Backup.Unpack(backup, Paths.Folder));
+            added = Backup.AddMacros(Config, backup.Config, keys =>
+            {
+                bool taken = ListenShortcut.Problem(Config, keys, []).Length > 0;
+                if (taken) without++;
+                return taken;
+            });
+        }
+        catch (Exception e) when (IsFileProblem(e))
+        {
+            Say($"The macros could not be brought in. {e.Message}");
+            return;
+        }
+        Touch();
+        Reloaded?.Invoke();
+        Say(found == 0 ? "The file has no macros." : $"{Count(added, "macro")} {(added == 1 ? "was" : "were")} brought in."
+            + (added < found ? $" {found - added} {(found - added == 1 ? "was" : "were")} here already." : "")
+            + (without > 0 ? $" {Count(without, "shortcut")} {(without == 1 ? "was" : "were")} left out, because the keys are in use here." : ""));
+    }
+
     /// <summary>Writes the settings and macros now instead of in a moment. False when it did not work, which the person has then been told.</summary>
     public bool Save()
     {
         _saveTimer.Stop();
-        if (!_dirty) return true;
+        if (!_dirty || _replaced) return true;
         try
         {
             Config.Save(Paths.Config);

@@ -51,6 +51,16 @@ public sealed partial class Config
         return f;
     }
 
+    /// <summary>The folder here that matches one from other settings. It is made when there is none.</summary>
+    internal string SameFolder(MacroFolder other)
+    {
+        if (Folders.Any(f => f.Id == other.Id)) return other.Id;
+        if (Folders.FirstOrDefault(f => f.Name.Equals(other.Name, StringComparison.OrdinalIgnoreCase)) is { } named) return named.Id;
+        Folders.Add(new() { Id = other.Id, Name = FreeFolderName(other.Name) });
+        if (FolderName(other.Id) != null && !FoldersMade.Contains(other.Id)) FoldersMade.Add(other.Id);
+        return other.Id;
+    }
+
     /// <summary>The macros in it move to General.</summary>
     public void DeleteFolder(MacroFolder folder)
     {
