@@ -312,4 +312,18 @@ public class CoreTests
         Assert.Equal(new byte[] { 7, 4, 1 }, kb.Written.Last()[..3]);
         Assert.True(kb.Disposed);
     }
+
+    [Fact]
+    public void Each_button_plays_the_same_macro_its_own_way()
+    {
+        var c = Config.Fresh();
+        c.Macros.Add(new() { Id = "m", Name = "m", Repeat = RepeatMode.WhileHeld, RepeatDelayMs = 70, Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyA" }] });
+        var b = c.Current.ButtonsOf(DeviceIds.K95);
+        b["G1"] = new() { Kind = ActionKind.Macro, MacroId = "m" }; // from an older version
+        b["G2"] = new() { Kind = ActionKind.Macro, MacroId = "m", Repeat = RepeatMode.Toggle, RepeatDelayMs = 20 };
+        var setup = Config.Parse(c.ToJson()).SetupFor(DeviceIds.K95).Buttons;
+        Assert.Equal((RepeatMode.WhileHeld, 70), (setup["G1"]!.Repeat, setup["G1"]!.RepeatDelayMs));
+        Assert.Equal((RepeatMode.Toggle, 20), (setup["G2"]!.Repeat, setup["G2"]!.RepeatDelayMs));
+        Assert.Equal(RepeatMode.WhileHeld, c.Macros[0].Repeat);
+    }
 }

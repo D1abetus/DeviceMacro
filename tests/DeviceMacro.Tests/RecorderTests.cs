@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -215,6 +216,50 @@ public partial class UiTests
     static Button WithText(Window w, string text) => w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text));
 
     [AvaloniaFact]
+    public async Task How_a_macro_plays_is_chosen_for_the_button()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        foreach (string n in new[] { "One", "Two" }) model.Config.Macros.Add(new() { Id = n, Name = n, Folder = model.Config.FolderFor(DeviceIds.K95), Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }] });
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && w.Keyboard.IsEffectivelyVisible; }, "keyboard");
+        w.Keyboard.Show(KeyboardSection.Macro);
+        w.Keyboard.Buttons.OpenMacros();
+        ComboBox How()
+        {
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout(); // the page is new after each change, and its parts exist only after this
+            var found = w.Keyboard.Buttons.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => AutomationProperties.GetName(c) == "How it plays");
+            Assert.True(found != null, $"No choice on the page: open {w.Keyboard.Buttons.IsOpen}, visible {w.Keyboard.Buttons.IsEffectivelyVisible}, "
+                + string.Join(" | ", w.Keyboard.Buttons.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)));
+            return found;
+        }
+        ButtonAction G1() => model.Profile.Buttons[DeviceIds.K95]["G1"];
+        Assert.False(How().IsEnabled); // no macro yet
+        Press(WithText(w, "One"));
+        Assert.Equal((true, 0), (How().IsEnabled, How().SelectedIndex));
+        How().SelectedIndex = 1;
+        Assert.Equal(RepeatMode.WhileHeld, G1().Repeat);
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        var pause = w.Keyboard.Buttons.GetVisualDescendants().OfType<NumericUpDown>().Single();
+        pause.Value = 120;
+        Assert.Equal((RepeatMode.WhileHeld, 120), (G1().Repeat, G1().RepeatDelayMs));
+        Shot(w, "58-how-it-plays");
+        Press(WithText(w, "Two")); // another macro is played the same way
+        Assert.Equal(("Two", RepeatMode.WhileHeld, 120), (G1().MacroId, G1().Repeat, G1().RepeatDelayMs));
+        Assert.All(model.Config.Macros, m => Assert.Equal(RepeatMode.Once, m.Repeat));
+        w.Keyboard.Buttons.EditMacro();
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "On a button");
+        Shot(w, "59-editor-without-it");
+    }
+
+    [AvaloniaFact]
     public async Task Macro_Recorder_has_folders_records_and_plays()
     {
         File.Delete(Paths.Config);
@@ -228,10 +273,23 @@ public partial class UiTests
         OpenPart(w, "Macro Recorder");
         Shot(w, "40-folders");
 
-        void Check(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == name).IsChecked = true;
-        Check("Check One");
-        Check("Check Two");
-        Dispatcher.UIThread.RunJobs();
+        bool On(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check " + name).IsChecked == true;
+        Point At(string name) => WithText(w, name).TranslatePoint(new Point(250, 20), w)!.Value;
+        void Paint(Point from, Point to, string? shot = null)
+        {
+            w.MouseDown(from, Avalonia.Input.MouseButton.Left);
+            w.MouseMove(from + new Point(9, 0), RawInputModifiers.LeftMouseButton);
+            w.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            Dispatcher.UIThread.RunJobs();
+            if (shot != null) Shot(w, shot);
+            w.MouseUp(to, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Paint(At("Three") + new Point(300, 90), At("Two"));
+        Assert.Equal((false, true, true), (On("One"), On("Two"), On("Three")));
+        Paint(At("One"), At("Two") + new Point(200, 0), "57-paint-macros");
+        Assert.Equal((true, true, false), (On("One"), On("Two"), On("Three")));
+        Assert.Null(Asked<StepDialog>(w));
         Shot(w, "41-checked");
         Click(w, "Delete");
         Click(w, "Delete macros");

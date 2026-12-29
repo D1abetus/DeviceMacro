@@ -80,7 +80,10 @@ public sealed class ActionPanel : UserControl
         _model.Touch();
     }
 
-    void Use(Macro m) => Set(new() { Kind = ActionKind.Macro, MacroId = m.Id });
+    Macro? InUse => _model.Config.FindMacro(Action is { Kind: ActionKind.Macro } a ? a.MacroId : null);
+
+    /// <summary>Another macro is played the way that was chosen for this button.</summary>
+    void Use(Macro m) => Set(new() { Kind = ActionKind.Macro, MacroId = m.Id, Repeat = Action?.Repeat, RepeatDelayMs = Action?.RepeatDelayMs });
 
     void Go(Place place)
     {
@@ -181,23 +184,67 @@ public sealed class ActionPanel : UserControl
         _shortcut = null;
         Content = _place switch
         {
-            Place.Macros => Page("Macros", MacroPage()),
+            Place.Macros => Page("Macros", MacroPage(), HowPlayed()),
             Place.Shortcut => Page("Your own shortcut", ShortcutPage()),
             _ => null
         };
     }
 
-    Control Page(string title, Control content)
+    Control Page(string title, Control content, Control? more = null)
     {
-        var top = Ui.Row(Ui.Button("← Back", () => Go(Place.Picture)), Ui.Heading($"{title}: {_button.Name}"));
+        var top = Ui.Wrap(Ui.Button("← Back", () => Go(Place.Picture)), Ui.Heading($"{title}: {_button.Name}"));
+        if (more != null) top.Children.Add(more);
+        top.ItemSpacing = 10;
+        foreach (var c in top.Children) c.VerticalAlignment = VerticalAlignment.Center;
         var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 12, Children = { top, content } };
         Grid.SetRow(content, 1);
         return Ui.Card(grid);
     }
 
+    static readonly (string, RepeatMode)[] Held =
+        [("Once per press", RepeatMode.Once), ("Repeat while held", RepeatMode.WhileHeld), ("Press to start, press to stop", RepeatMode.Toggle), ("Keep keys down while held", RepeatMode.Hold)];
+    // A word or a sound is over at once, so nothing can be held.
+    static readonly (string, RepeatMode)[] Heard = [("Once", RepeatMode.Once), ("Start, and stop the next time", RepeatMode.Toggle)];
+
+    /// <summary>How the button plays the macro that is in use. It belongs to the button, so the same macro can work differently on another one.</summary>
+    Control HowPlayed()
+    {
+        var place = new Border();
+        (string?, bool, RepeatMode)? shown = null;
+        void Show()
+        {
+            var (m, a) = (InUse, Action);
+            var now = (a?.Repeat ?? m?.Repeat) ?? RepeatMode.Once;
+            // Drawn again only when something else is to be shown, so that a number can be typed in peace.
+            if (shown == (m?.Id, m?.CanRepeat ?? true, now)) return;
+            shown = (m?.Id, m?.CanRepeat ?? true, now);
+            if (m is { CanRepeat: false })
+            {
+                place.Child = Ui.Hint("Plays once per press, because it opens something.");
+                return;
+            }
+            void Change(RepeatMode mode, int? delay) => Set(new() { Kind = ActionKind.Macro, MacroId = m!.Id, Repeat = mode, RepeatDelayMs = delay });
+            var modes = _device is DeviceIds.Voice or DeviceIds.Sound ? Heard : Held;
+            if (modes == Heard && now != RepeatMode.Toggle) now = RepeatMode.Once;
+            var choice = Ui.Choice(modes, now, v => Change(v, Action?.RepeatDelayMs));
+            choice.IsEnabled = m != null;
+            ToolTip.SetTip(choice, m == null ? "Choose a macro first" : "How this button plays the macro");
+            Avalonia.Automation.AutomationProperties.SetName(choice, "How it plays");
+            var row = Ui.Row(new TextBlock { Text = modes == Heard ? "When heard" : "When pressed", Foreground = Ui.Muted }, choice);
+            if (m != null && now is RepeatMode.WhileHeld or RepeatMode.Toggle)
+                row.Children.AddRange([Ui.Hint("Pause"), Ui.Number(a?.RepeatDelayMs ?? m!.RepeatDelayMs, 10, 60000, 10, v => Change(now, v)), Ui.Hint("ms")]);
+            foreach (var c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
+            place.Child = row;
+        }
+        place.AttachedToVisualTree += (_, _) => { _model.Changed += Show; Show(); };
+        place.DetachedFromVisualTree += (_, _) => _model.Changed -= Show;
+        Show();
+        return place;
+    }
+
     Control MacroPage()
     {
-        var page = new MacroFolderPage(_model, _model.Config.FolderFor(_device), () => _model.Config.FindMacro(Action is { Kind: ActionKind.Macro } a ? a.MacroId : null));
+        var page = new MacroFolderPage(_model, _model.Config.FolderFor(_device), () => InUse);
         page.Used += m => { if (m != null) Use(m); else Set(null); };
         page.OpenRequested += (m, made) => { if (made) Made(m); else Edit(m); };
         return page;
@@ -226,7 +273,7 @@ public sealed class ActionPanel : UserControl
     /// <summary>Opens the macro of the chosen button, or the folder when it has none.</summary>
     public void EditMacro()
     {
-        if (_model.Config.FindMacro(Action is { Kind: ActionKind.Macro } a ? a.MacroId : null) is { } m) Edit(m);
+        if (InUse is { } m) Edit(m);
         else OpenMacros();
     }
 
