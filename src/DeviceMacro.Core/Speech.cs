@@ -122,6 +122,7 @@ public sealed class ParakeetEngine : ISpeechEngine
 
     public ParakeetEngine(string folder)
     {
+        SpeechLibrary.NoStatistics();
         using var options = new SessionOptions { IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4) };
         // About 0.7 GB less memory.
         options.AddSessionConfigEntry("session.disable_prepacking", "1");
@@ -431,6 +432,25 @@ public sealed class ParakeetEngine : ISpeechEngine
     }
 }
 
+/// <summary>The speech library, ONNX Runtime, writes statistics of its use for Microsoft unless it is told not to.</summary>
+static class SpeechLibrary
+{
+    /// <summary>
+    /// The library describes the computer as soon as it starts, before the statistics can be turned off. It leaves that out too
+    /// when this variable is set. Only needed for the start, and removed so that programs started by macros do not get it.
+    /// </summary>
+    static SpeechLibrary()
+    {
+        const string quiet = "ORT_RUNNING_UNIT_TESTS";
+        Environment.SetEnvironmentVariable(quiet, "1");
+        try { OrtEnv.Instance(); }
+        finally { Environment.SetEnvironmentVariable(quiet, null); }
+    }
+
+    /// <summary>Call before each model is opened: Windows can turn the statistics on again when its own tracing changes.</summary>
+    public static void NoStatistics() => OrtEnv.Instance().DisableTelemetryEvents();
+}
+
 static class Assets
 {
     public static Stream Open(string name) => typeof(Assets).Assembly.GetManifestResourceStream(name) ?? throw new FileNotFoundException(name);
@@ -451,6 +471,7 @@ public sealed class SpeechCutter : IDisposable
 
     public SpeechCutter()
     {
+        SpeechLibrary.NoStatistics();
         using var options = new SessionOptions { IntraOpNumThreads = 1 };
         using var file = Assets.Open("silero_vad.onnx");
         var bytes = new byte[file.Length];
