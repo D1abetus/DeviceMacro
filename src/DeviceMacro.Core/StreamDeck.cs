@@ -175,14 +175,18 @@ public sealed class DeckPage
 {
     /// <summary>The next and the previous page, in steps and actions that open a page.</summary>
     public const string Next = "+", Previous = "-";
+    /// <summary>For a key that opens nothing and shows which page is open.</summary>
+    public const string Indicator = "#";
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public Dictionary<string, DeckLook> Keys { get; set; } = [];
 }
 
 /// <summary>Everything that is drawn on a key.</summary>
+/// <param name="Text">Each line of it starts a new line on the key.</param>
 /// <param name="Active">Its macro is running.</param>
-public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false)
+/// <param name="Frame">Which image of an animation is shown. Null for a picture that stands still.</param>
+public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false, int? Frame = null)
 {
     public static readonly DeckFace Empty = new("", "#000000");
 }
@@ -215,6 +219,12 @@ public sealed partial class Config
             {
                 if (DeckPlace.Parse(id) is not { } place || place.Page != p.Id || a.Kind == ActionKind.Disabled) continue;
                 var face = faces.GetValueOrDefault(place.Key) ?? new("", DeckLook.FirstColor);
+                if (a is { Kind: ActionKind.Page, Page: DeckPage.Indicator })
+                {
+                    // The number comes first, because the end of a long text may be cut.
+                    faces[place.Key] = face with { Text = $"{Current.DeckPages.IndexOf(p) + 1}/{Current.DeckPages.Count}\n{(face.Text.Length > 0 ? face.Text : p.Name)}" };
+                    continue;
+                }
                 // A picture says enough by itself.
                 faces[place.Key] = face.Text.Length > 0 || face.Image != null ? face : face with { Text = describe(id) };
             }

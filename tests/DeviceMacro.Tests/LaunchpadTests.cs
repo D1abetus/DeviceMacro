@@ -194,6 +194,10 @@ public class LaunchpadTests
         r.Pad.Up(0, 1); // ends the macro of page 1, although page 2 is open
         await Wait.Until(() => r.Input.Log.Contains("-KeyA"), "release");
         Assert.DoesNotContain("text:second", r.Input.Log);
+        r.Session.GoToPage(PadPage.Next);
+        Assert.Equal("1", r.Session.Page); // round to the first one
+        r.Session.GoToPage(PadPage.Previous);
+        Assert.Equal("2", r.Session.Page);
         r.Config.Current.DeletePadPage(second);
         r.Session.SetUp(r.Config.LaunchpadSetup());
         Assert.Equal("1", r.Session.Page);

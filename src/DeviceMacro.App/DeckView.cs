@@ -163,7 +163,7 @@ public sealed class DeckView : Control
     {
         if (_images.TryGetValue((face, width, height), out var known)) return known;
         // Bitmaps that are still drawn somewhere must not be disposed, so the collector takes the old ones.
-        if (_images.Count > 200) _images.Clear();
+        if (_images.Count > 400) _images.Clear();
         using var b = _painter.Draw(face, width, height);
         return _images[(face, width, height)] = new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Opaque, b.GetPixels(), new PixelSize(b.Width, b.Height), new Vector(96, 96), b.RowBytes);
     }

@@ -115,9 +115,10 @@ public sealed class StepDialog : Dialog
         StepKind.Headset => [Field("Setting", Ui.Choice(MacroText.HeadsetChanges, s.Headset ??= HeadsetChange.Noise, v => Redraw(() => (s.Headset, s.Count) = (v, HeadsetSession.Next)))),
             Field("Change it to", Ui.Choice([("The next one", HeadsetSession.Next), .. MacroText.HeadsetValues(s.Headset.Value)], s.Count ??= HeadsetSession.Next, v => s.Count = v)),
             Hint("The next one goes through all of them in turn, one for each press. The macro stops at this step when the headset is not connected.")],
-        StepKind.PadPage => [Field("Page of the Launchpad in this profile", Ui.Choice(_model.Profile.PadPages.Select(p => (p.Name, (string?)p.Id)), s.Page ??= _model.Profile.PadPages[0].Id, v => s.Page = v))],
+        StepKind.PadPage => [Field("Page of the Launchpad in this profile", Ui.Choice([("Next page", PadPage.Next), ("Previous page", PadPage.Previous),
+            .. _model.Profile.PadPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.Profile.PadPages[0].Id, v => s.Page = v))],
         StepKind.DeckPage => [Field("Page of the Stream Deck in this profile", Ui.Choice([("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous),
-            .. _model.Profile.DeckPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= DeckPage.Next, v => s.Page = v))],
+            .. _model.Profile.DeckPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.Profile.DeckPages[0].Id, v => s.Page = v))],
         _ => [Ui.Choice(MacroText.MediaActions, s.Media ?? MediaAction.PlayPause, v => s.Media = v)]
     };
 

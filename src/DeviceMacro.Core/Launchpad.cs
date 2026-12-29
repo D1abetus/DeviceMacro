@@ -16,6 +16,8 @@ public sealed record PadLook
 /// <summary>One page of pads. What the pads do is in the profile's buttons; this holds how they look.</summary>
 public sealed class PadPage
 {
+    /// <summary>The next and the previous page, in steps that open a page.</summary>
+    public const string Next = "+", Previous = "-";
     /// <summary>Pads and "Go to page" steps point to a page by this, so it can be renamed.</summary>
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";

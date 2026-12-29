@@ -24,7 +24,7 @@ public static class MacroText
     /// <summary>A page of the Stream Deck that a step or a button opens.</summary>
     public static string DeckPageText(string? page) => page switch
     {
-        null or DeckPage.Next => "Next page", DeckPage.Previous => "Previous page", _ => DeckPageName(page) is { } name ? $"Page {name}" : "Page (not in this profile)"
+        null or DeckPage.Next => "Next page", DeckPage.Previous => "Previous page", DeckPage.Indicator => "Page indicator", _ => DeckPageName(page) is { } name ? name.StartsWith("Page ") ? name : $"Page {name}" : "Page (not in this profile)"
     };
 
     public static readonly (string Name, string[] Keys)[] Shortcuts =
@@ -150,6 +150,7 @@ public static class MacroText
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.StopSounds => "Stop sounds",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
+        StepKind.PadPage when s.Page is PadPage.Next or PadPage.Previous => $"Launchpad: {(s.Page == PadPage.Next ? "next" : "previous")} page",
         StepKind.PadPage => $"Go to Launchpad page {PageName(s.Page) ?? "(not in this profile)"}",
         StepKind.DeckPage => $"Stream Deck: {Lower(DeckPageText(s.Page))}",
         StepKind.Headset => HeadsetStep(s),
