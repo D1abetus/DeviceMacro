@@ -95,6 +95,7 @@ public sealed class LaunchpadPage : DevicePage
         Grid.SetRow(top, 1);
         Grid.SetRow(body, 2);
         Content = new Panel { Children = { grid, Buttons, _settings } };
+        model.SoundsChanged += from => { if (from != this && SettingsOpen) _ = FindSounds(); };
 
         View.SelectionChanged += Follow;
         // One click is enough to go on to another pad or to its colors.
@@ -405,7 +406,7 @@ public sealed class LaunchpadPage : DevicePage
     {
         try
         {
-            var (inputs, outputs) = await Task.Run(() => (Sounds.Inputs(), Sounds.Outputs()));
+            var (inputs, outputs) = await AudioSettings.Find();
             if (SettingsOpen) ShowSettings(inputs, outputs);
         }
         catch (Exception e)
@@ -418,38 +419,7 @@ public sealed class LaunchpadPage : DevicePage
     void ShowSettings(List<string>? inputs, List<string>? outputs)
     {
         var config = _model.Config;
-        static List<(string, string?)> Names(List<string>? found, params string?[] chosen)
-        {
-            List<(string, string?)> names = [("Windows default", ""), .. (found ?? []).Distinct().Select(n => (n, (string?)n))];
-            // One that is unplugged now stays chosen.
-            foreach (string? c in chosen.Distinct())
-                if (!string.IsNullOrEmpty(c) && !names.Any(n => n.Item2 == c)) names.Add((found == null ? c : $"{c} (not connected)", c));
-            return names;
-        }
-        Control Pick(string label, IEnumerable<(string, string?)> names, string? now, Action<string?> set)
-        {
-            var box = Ui.Choice(names, now, set);
-            box.Width = 420;
-            box.IsEnabled = outputs != null;
-            return Ui.Field(label, box);
-        }
-        var output = Names(outputs, config.SoundOutput, config.SecondSoundOutput);
-        var hint = Ui.Hint("");
-        void ShowHint() => hint.Text = config.SoundInput != null && config.SecondSoundOutput == null
-            ? "Choose a second output too, because the audio input is heard only there."
-            : "\"Play sound\" steps come out of both outputs at the same time. The audio input, such as your microphone, is heard on the second output together with the sounds. "
-                + "With a virtual audio cable as the second output, others in a call hear both.";
-        void Use(string? i, string o, string? second)
-        {
-            _model.ChooseSounds(i, o, second);
-            ShowHint();
-        }
-        ShowHint();
-        var audio = Ui.Column(Ui.Heading("Audio"),
-            Pick("Audio input", [("None", null), .. Names(inputs, config.SoundInput)], config.SoundInput, v => Use(v, config.SoundOutput, config.SecondSoundOutput)),
-            Pick("Audio output", output, config.SoundOutput, v => Use(config.SoundInput, v ?? "", config.SecondSoundOutput)),
-            Pick("Second output", [("None", null), .. output], config.SecondSoundOutput, v => Use(config.SoundInput, config.SoundOutput, v)),
-            hint);
+        var audio = Ui.Column([Ui.Heading("Audio"), .. AudioSettings.Playing(_model, inputs, outputs, this)]);
 
         var files = Ui.Row(Ui.Button("Export", () => _ = Export(), "Saves the pads of all profiles and their macros to a file"),
             Ui.Button("Import", () => _ = Import(), "Brings in pads from a file of DeviceMacro or Launchpad Macro"));

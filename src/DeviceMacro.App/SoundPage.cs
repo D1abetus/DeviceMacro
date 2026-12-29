@@ -25,7 +25,7 @@ public sealed class SoundPage : ListenPage
     protected override string EmptyText => "No sounds yet. Record one, or add a sound file.";
     protected override double LeastThreshold => 0.4;
 
-    public SoundPage(AppModel model, SoundListener listener) : base(model, listener, DeviceIds.Sound, "sound", "F8")
+    public SoundPage(AppModel model, SoundListener listener) : base(model, listener, DeviceIds.Sound, "sound")
     {
         _listener = listener;
         _view = new ScoreView(listener);
@@ -46,6 +46,7 @@ public sealed class SoundPage : ListenPage
         seconds.Width = 110;
         _recordText.Text = RecordHint;
         AttachedToVisualTree += (_, _) => _ = FindDevices();
+        model.SoundsChanged += from => { if (from != this) LoadSource(); };
         Build("Audio source", _source, "Sounds",
             Ui.Column(Ui.Wrap(_record, _add, _play, _rename, _delete), Ui.Row(Ui.Hint("Recording length"), seconds, Ui.Hint("s")), _recordText), null, _view);
         model.Changed += () => _view.Follow(Chosen as SoundClip, Profile.Sound.Clips);
@@ -55,48 +56,16 @@ public sealed class SoundPage : ListenPage
 
     async Task FindDevices()
     {
-        try { (_inputs, _outputs) = await Task.Run(() => (Sounds.Inputs(), Sounds.Outputs())); }
+        try { (_inputs, _outputs) = await AudioSettings.Find(); }
         catch (Exception e) { AddNote(NoteKind.Warning, $"The sound devices could not be read: {e.Message}"); }
         LoadSource();
     }
 
     protected override void LoadSource()
     {
-        var s = Profile.Sound;
-        void Changed(Action change)
-        {
-            change();
-            Model.Touch();
-        }
-        // The kind of device is part of the value, because a name alone does not tell it.
-        const string mic = "\u0001";
-        var devices = Devices([("Computer sound (default)", ""), .. _outputs.Distinct().Select(n => ($"Computer sound: {n}", n)),
-            ("Microphone (Windows default)", mic), .. _inputs.Distinct().Select(n => ($"Microphone: {n}", mic + n))],
-            s.Microphone ? mic + s.Device : s.Device, v => Changed(() => (s.Microphone, s.Device) = (v.StartsWith(mic), v.TrimStart(mic[0]))));
-        var window = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, Content = new TextBlock { Text = string.IsNullOrEmpty(s.Program) ? "Choose an open window" : $"{(string.IsNullOrEmpty(s.Title) ? "" : $"{s.Title} ")}({s.Program})", TextTrimming = TextTrimming.CharacterEllipsis } };
-        window.Click += (_, _) => PickWindow(window);
-        var what = Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { Changed(() => s.OneWindow = v); LoadSource(); });
-        what.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var output = Devices([("Windows default", ""), .. _outputs.Distinct().Select(n => (n, n))], Model.Config.SoundOutput, v => Model.ChooseSounds(Model.Config.SoundInput, v, Model.Config.SecondSoundOutput));
-        ToolTip.SetTip(output, "Where recordings and the \"Play sound\" steps of macros are heard");
-        _source.Content = Ui.Column(Form(("Listen to", what, null), s.OneWindow ? ("Window", window, null) : ("Device", devices, Ui.Button("Refresh", () => _ = FindDevices())), ("Play sounds on", output, null)),
-            Ui.Hint(!s.OneWindow ? "Everything that plays on the device, or that the microphone hears, is listened to."
-                : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? "Only this program is heard, so music and Discord can't run a macro."
-                : "Listening to one window needs Windows 10 version 2004 or newer."));
+        var (lines, hint) = AudioSettings.Source(Model, _inputs, _outputs, this, LoadSource, Ui.Button("Refresh", () => _ = FindDevices()));
+        _source.Content = Ui.Column(AudioSettings.Form([.. lines, ("Play sounds on", AudioSettings.Output(Model, _outputs, this), null)]), Ui.Hint(hint));
         ShowOffer(Model.Config.Profiles.All(p => p.Sound.Clips.Count == 0), "Do you have sounds in the separate SoundMacro app? Choose its SoundMacro.exe, and they come here with their macros. That app stays as it is.", () => _ = Import());
-    }
-
-    void PickWindow(Button from)
-    {
-        var menu = new MenuFlyout();
-        foreach (var w in Windows.List().DistinctBy(w => w.ProcessId))
-        {
-            var item = new MenuItem { Header = new TextBlock { Text = $"{(w.Title.Length > 70 ? w.Title[..70] + "…" : w.Title)}  ({w.Program})" } };
-            item.Click += (_, _) => { (Profile.Sound.Program, Profile.Sound.Title) = (w.Program, w.Title); Model.Touch(); LoadSource(); };
-            menu.Items.Add(item);
-        }
-        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "No open windows found", IsEnabled = false });
-        menu.ShowAt(from);
     }
 
     async Task Import()
