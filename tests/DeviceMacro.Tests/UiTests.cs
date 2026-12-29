@@ -19,11 +19,17 @@ namespace DeviceMacro.Tests;
 
 public static class TestAppBuilder
 {
-    public static AppBuilder BuildAvaloniaApp()
+    /// <summary>Before any test, also those without a window: the folders are read once, and must never be the real ones.</summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void OwnFolders()
     {
         Environment.SetEnvironmentVariable("VOICEMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
         Environment.SetEnvironmentVariable("LAUNCHPADMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
         Environment.SetEnvironmentVariable("DEVICEMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
+    }
+
+    public static AppBuilder BuildAvaloniaApp()
+    {
         return AppBuilder.Configure<DeviceMacro.App.App>().UseSkia().WithInterFont()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
     }
