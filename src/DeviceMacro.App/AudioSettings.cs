@@ -1,0 +1,143 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+/// <summary>The sound settings, which are both on the page of each part and together on the home page.</summary>
+static class AudioSettings
+{
+    public static Task<(List<string> Inputs, List<string> Outputs)> Find() => Task.Run(() => (Sounds.Inputs(), Sounds.Outputs()));
+
+    static ComboBox Devices(IEnumerable<(string Label, string Value)> found, string now, string name, Action<string> set)
+    {
+        List<(string, string)> all = [.. found];
+        // One that is unplugged now stays chosen.
+        if (!all.Any(d => d.Item2 == now)) all.Add((now.TrimStart(Mic[0]), now));
+        return Named(Ui.Choice(all, now, set), name);
+    }
+
+    static ComboBox Named(ComboBox box, string name)
+    {
+        box.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Avalonia.Automation.AutomationProperties.SetName(box, name);
+        return box;
+    }
+
+    static IEnumerable<(string, string)> WithDefault(IEnumerable<string> names) => [("Windows default", ""), .. names.Distinct().Select(n => (n, n))];
+
+    /// <summary>The output is one setting for the whole app, so it is the same everywhere.</summary>
+    public static ComboBox Output(AppModel model, IReadOnlyList<string> outputs, object from)
+    {
+        var box = Devices(WithDefault(outputs), model.Config.SoundOutput, "Play sounds on", v => model.ChooseSounds(model.Config.SoundInput, v, model.Config.SecondSoundOutput, from));
+        ToolTip.SetTip(box, "Where the sounds of macros are heard. The same setting is used by every part of DeviceMacro.");
+        return box;
+    }
+
+    public static ComboBox Microphone(AppModel model, IReadOnlyList<string> inputs, object from) =>
+        Devices(WithDefault(inputs), model.Config.VoiceInput, "Microphone", v => { model.Config.VoiceInput = v; model.SoundsChosen(from); });
+
+    /// <summary>In front of a microphone's name, because a name alone does not tell the kind of the device.</summary>
+    const string Mic = "\u0001";
+
+    /// <summary>What SoundMacro listens to in the current profile, and a hint about it.</summary>
+    /// <param name="reload">Shows these again after a choice that changes them.</param>
+    public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload, Control? refresh)
+    {
+        var s = model.Profile.Sound;
+        var what = Named(Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { s.OneWindow = v; model.SoundsChosen(from); reload(); }), "Listen to");
+        string hint = !s.OneWindow ? "Everything that plays on the device, or that the microphone hears, is listened to."
+            : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? "Only this program is heard, so music and Discord can't run a macro."
+            : "Listening to one window needs Windows 10 version 2004 or newer.";
+        if (!s.OneWindow)
+        {
+            var devices = Devices([("Computer sound (default)", ""), .. outputs.Distinct().Select(n => ($"Computer sound: {n}", n)),
+                ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n))],
+                s.Microphone ? Mic + s.Device : s.Device, "Device", v => { (s.Microphone, s.Device) = (v.StartsWith(Mic), v.TrimStart(Mic[0])); model.SoundsChosen(from); });
+            return ([("Listen to", what, null), ("Device", devices, refresh)], hint);
+        }
+        var window = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, Content = new TextBlock { Text = string.IsNullOrEmpty(s.Program) ? "Choose an open window" : $"{(string.IsNullOrEmpty(s.Title) ? "" : $"{s.Title} ")}({s.Program})", TextTrimming = TextTrimming.CharacterEllipsis } };
+        window.Click += (_, _) => PickWindow(window, w =>
+        {
+            (s.Program, s.Title) = (w.Program, w.Title);
+            model.SoundsChosen(from);
+            reload();
+        });
+        return ([("Listen to", what, null), ("Window", window, null)], hint);
+    }
+
+    static void PickWindow(Button from, Action<OpenWindow> picked)
+    {
+        var menu = new MenuFlyout();
+        foreach (var w in Windows.List().DistinctBy(w => w.ProcessId))
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = $"{(w.Title.Length > 70 ? w.Title[..70] + "…" : w.Title)}  ({w.Program})" } };
+            item.Click += (_, _) => picked(w);
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "No open windows found", IsEnabled = false });
+        menu.ShowAt(from);
+    }
+
+    /// <summary>The outputs of every macro, and the input that is heard on the second one.</summary>
+    /// <param name="inputs">Null while Windows has not answered yet.</param>
+    public static Control[] Playing(AppModel model, List<string>? inputs, List<string>? outputs, object from)
+    {
+        var config = model.Config;
+        static List<(string, string?)> Names(List<string>? found, params string?[] chosen)
+        {
+            List<(string, string?)> names = [("Windows default", ""), .. (found ?? []).Distinct().Select(n => (n, (string?)n))];
+            // One that is unplugged now stays chosen.
+            foreach (string? c in chosen.Distinct())
+                if (!string.IsNullOrEmpty(c) && !names.Any(n => n.Item2 == c)) names.Add((found == null ? c : $"{c} (not connected)", c));
+            return names;
+        }
+        Control Pick(string label, IEnumerable<(string, string?)> names, string? now, Action<string?> set)
+        {
+            var box = Ui.Choice(names, now, set);
+            box.Width = 420;
+            box.IsEnabled = outputs != null;
+            Avalonia.Automation.AutomationProperties.SetName(box, label);
+            return Ui.Field(label, box);
+        }
+        var output = Names(outputs, config.SoundOutput, config.SecondSoundOutput);
+        var hint = Ui.Hint("");
+        void ShowHint() => hint.Text = config.SoundInput != null && config.SecondSoundOutput == null
+            ? "Choose a second output too, because the audio input is heard only there."
+            : "\"Play sound\" steps come out of both outputs at the same time. The audio input, such as your microphone, is heard on the second output together with the sounds. "
+                + "With a virtual audio cable as the second output, others in a call hear both.";
+        void Use(string? i, string o, string? second)
+        {
+            model.ChooseSounds(i, o, second, from);
+            ShowHint();
+        }
+        ShowHint();
+        return [
+            Pick("Audio input", [("None", null), .. Names(inputs, config.SoundInput)], config.SoundInput, v => Use(v, config.SoundOutput, config.SecondSoundOutput)),
+            Pick("Audio output", output, config.SoundOutput, v => Use(config.SoundInput, v ?? "", config.SecondSoundOutput)),
+            Pick("Second output", [("None", null), .. output], config.SecondSoundOutput, v => Use(config.SoundInput, config.SoundOutput, v)),
+            hint];
+    }
+
+    /// <summary>Labels on the left, inputs on the right, and maybe a button after an input.</summary>
+    public static Grid Form(params IReadOnlyList<(string Label, Control Input, Control? After)> lines)
+    {
+        var g = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10, RowSpacing = 8 };
+        foreach (var (i, (label, input, after)) in lines.Index())
+        {
+            g.RowDefinitions.Add(new(GridLength.Auto));
+            var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+            Control[] cells = after == null ? [text, input] : [text, input, after];
+            for (int c = 0; c < cells.Length; c++)
+            {
+                Grid.SetRow(cells[c], i);
+                Grid.SetColumn(cells[c], c);
+                g.Children.Add(cells[c]);
+            }
+            if (after == null) Grid.SetColumnSpan(input, 2);
+        }
+        return g;
+    }
+}

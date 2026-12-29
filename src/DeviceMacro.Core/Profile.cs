@@ -300,6 +300,7 @@ public sealed partial class Config
         c.IsoLayout = null;
         c.Recorder ??= new();
         c.Recorder.Repair();
+        (c.VoiceKeys, c.SoundKeys) = (RecorderSettings.Known(c.VoiceKeys), RecorderSettings.Known(c.SoundKeys));
         c.RepairFolders();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);
         return c;

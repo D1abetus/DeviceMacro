@@ -19,7 +19,7 @@ public sealed class VoicePage : ListenPage
     protected override IReadOnlyList<Trigger> Items => Profile.Voice.Words;
     protected override string EmptyText => "No words yet. Press Add word, and then choose what the word does.";
 
-    public VoicePage(AppModel model, VoiceListener listener) : base(model, listener, DeviceIds.Voice, "word", "F7")
+    public VoicePage(AppModel model, VoiceListener listener) : base(model, listener, DeviceIds.Voice, "word")
     {
         _listener = listener;
         var add = new Button { Content = "Add word" };
@@ -35,13 +35,14 @@ public sealed class VoicePage : ListenPage
         timer.Tick += (_, _) => _level.Width = 120 * Math.Sqrt(Math.Clamp(_listener.Level, 0, 1));
         AttachedToVisualTree += (_, _) => { timer.Start(); _ = FindDevices(); };
         DetachedFromVisualTree += (_, _) => timer.Stop();
+        model.SoundsChanged += from => { if (from != this) LoadSource(); };
         Build("Speech input", _source, "Words",
             Ui.Column(Ui.Wrap(add, _edit, _delete), Ui.Hint("Forms that mean the same go together with a comma, for example: jump, jumping")), bar, null);
     }
 
     async Task FindDevices()
     {
-        try { (_inputs, _outputs) = await Task.Run(() => (Sounds.Inputs(), Sounds.Outputs())); }
+        try { (_inputs, _outputs) = await AudioSettings.Find(); }
         catch (Exception e) { AddNote(NoteKind.Warning, $"The sound devices could not be read: {e.Message}"); }
         LoadSource();
     }
@@ -49,11 +50,10 @@ public sealed class VoicePage : ListenPage
     protected override void LoadSource()
     {
         var voice = Profile.Voice;
-        var input = Devices([("Windows default", ""), .. _inputs.Distinct().Select(n => (n, n))], Model.Config.VoiceInput, v => { Model.Config.VoiceInput = v; Model.Touch(); });
         var language = Ui.Choice<VoiceLanguage>([("English", VoiceLanguage.English), ("Finnish", VoiceLanguage.Finnish)], voice.Language, v => { voice.Language = v; Model.Touch(); });
         var sentences = new CheckBox { Content = "Also react when a word is part of a longer sentence", IsChecked = voice.Sentences };
         sentences.IsCheckedChanged += (_, _) => { voice.Sentences = sentences.IsChecked == true; Model.Touch(); };
-        _source.Content = Ui.Column(Form(("Microphone", input, Ui.Button("Refresh", () => _ = FindDevices())), ("Play sounds on", Output(_outputs), null), ("Language", language, null)), sentences,
+        _source.Content = Ui.Column(AudioSettings.Form(("Microphone", AudioSettings.Microphone(Model, _inputs, this), Ui.Button("Refresh", () => _ = FindDevices())), ("Play sounds on", AudioSettings.Output(Model, _outputs, this), null), ("Language", language, null)), sentences,
             Ui.Hint("Your speech stays on this computer. The first start downloads the speech model, 490 MB, unless VoiceMacro has it already."));
         ShowOffer(File.Exists(Paths.OldVoice) && Model.Config.Profiles.All(p => p.Voice.Words.Count == 0),
             "Your words from VoiceMacro were found on this computer. Bringing them in leaves that app as it is.", () => Model.ImportVoice(Paths.OldVoice));

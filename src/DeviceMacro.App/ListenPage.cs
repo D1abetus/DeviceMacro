@@ -23,7 +23,7 @@ public abstract class ListenPage : Page
 
     protected readonly AppModel Model;
     protected readonly Listener Listener;
-    readonly string _device, _one, _key;
+    readonly string _device, _one;
     readonly Dictionary<string, int> _hits = [];
     readonly HashSet<string> _checked = [];
     readonly Dictionary<string, TextBlock> _hitTexts = [];
@@ -52,9 +52,9 @@ public abstract class ListenPage : Page
     protected Trigger? Chosen => Items.FirstOrDefault(t => t.Id == Selected);
 
     /// <param name="one">What one thing in the list is called.</param>
-    protected ListenPage(AppModel model, Listener listener, string device, string one, string key)
+    protected ListenPage(AppModel model, Listener listener, string device, string one)
     {
-        (Model, Listener, _device, _one, _key) = (model, listener, device, one, key);
+        (Model, Listener, _device, _one) = (model, listener, device, one);
         Buttons = new ActionPanel(model, device, id => new(id, Items.FirstOrDefault(t => t.Id == id)?.GetLabel() ?? "", "Nothing"), "") { IsVisible = false };
         _noteScroll = new() { Content = _notes, Padding = new Thickness(10, 6) };
 
@@ -72,17 +72,7 @@ public abstract class ListenPage : Page
             else config.SoundTest = on;
             model.Touch();
         };
-        var hot = new CheckBox { Content = $"{key} starts and stops", IsChecked = voice ? config.VoiceKey : config.SoundKey };
-        ToolTip.SetTip(hot, $"{key} works also inside a game. Other programs don't get the key then.");
-        hot.IsCheckedChanged += (_, _) =>
-        {
-            bool on = hot.IsChecked == true;
-            if (voice) config.VoiceKey = on;
-            else config.SoundKey = on;
-            model.Touch();
-            ShowState();
-        };
-        Options = Ui.Row(test, hot);
+        Options = Ui.Row(test, new ListenShortcut(model, voice));
         ((StackPanel)Options).Spacing = 16;
 
         listener.StateChanged += () => Dispatcher.UIThread.Post(ShowState);
@@ -92,7 +82,11 @@ public abstract class ListenPage : Page
             int n = _hits[id] = _hits.GetValueOrDefault(id) + 1;
             if (_hitTexts.TryGetValue(id, out var t)) t.Text = $"{n}";
         });
-        model.Changed += () => { if (!_loading) ShowMacro(); };
+        model.Changed += () =>
+        {
+            ShowState();
+            if (!_loading) ShowMacro();
+        };
         Buttons.OpenChanged += () =>
         {
             (_body.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
@@ -188,12 +182,12 @@ public abstract class ListenPage : Page
         foreach (string color in new[] { "ButtonBackground", "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) _listen.Resources[color] = off ? Go : End;
         _listen.IsEnabled = Listener.State != ListenState.Stopping;
         _state.Text = Listener.State switch { ListenState.Off => "Ready", ListenState.On => "Listening", ListenState.Starting => "Starting", _ => "Stopping" };
-        bool key = _device == DeviceIds.Voice ? Model.Config.VoiceKey : Model.Config.SoundKey;
+        string? key = ListenShortcut.InUse(Model.Config, _device == DeviceIds.Voice);
         _detail.Text = Listener.State switch
         {
             ListenState.Starting => Listener.Detail,
-            ListenState.Off => key ? $"{_key} starts and stops, also inside a game" : "Press Listen to start",
-            _ => key ? $"{_key} stops listening and the running macro" : ""
+            ListenState.Off => key != null ? $"{key} starts and stops, also inside a game" : "Press Listen to start",
+            _ => key != null ? $"{key} stops listening and the running macro" : ""
         };
         ToolTip.SetTip(_detail, _detail.Text.Length > 0 ? _detail.Text : null);
         OnState();
@@ -392,15 +386,6 @@ public abstract class ListenPage : Page
 
     // --- the window --------------------------------------------------------------------
 
-    /// <summary>The output is one setting for the whole app, so it is the same here, on the other page and in the Launchpad's settings.</summary>
-    protected Control Output(IReadOnlyList<string> outputs)
-    {
-        var output = Devices([("Windows default", ""), .. outputs.Distinct().Select(n => (n, n))], Model.Config.SoundOutput, v => Model.ChooseSounds(Model.Config.SoundInput, v, Model.Config.SecondSoundOutput));
-        ToolTip.SetTip(output, "Where the sounds of macros are heard. The same setting is used by every part of DeviceMacro.");
-        Avalonia.Automation.AutomationProperties.SetName(output, "Play sounds on");
-        return output;
-    }
-
     protected virtual void LoadSource() { }
 
     public override void Reload()
@@ -441,31 +426,4 @@ public abstract class ListenPage : Page
     }
 
     /// <summary>A list of devices. One that is unplugged now stays chosen.</summary>
-    protected static ComboBox Devices(IReadOnlyList<(string Label, string Value)> found, string now, Action<string> set)
-    {
-        List<(string, string)> all = [.. found];
-        if (!all.Any(d => d.Item2 == now)) all.Add((now, now));
-        var box = Ui.Choice(all, now, set);
-        box.HorizontalAlignment = HorizontalAlignment.Stretch;
-        return box;
-    }
-
-    /// <summary>Labels on the left, inputs on the right, and maybe a button after an input.</summary>
-    protected static Grid Form(params (string Label, Control Input, Control? After)[] lines)
-    {
-        var g = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10, RowSpacing = 8 };
-        foreach (var (i, (label, input, after)) in lines.Index())
-        {
-            g.RowDefinitions.Add(new(GridLength.Auto));
-            Control[] cells = after == null ? [new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, input] : [new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, input, after];
-            for (int c = 0; c < cells.Length; c++)
-            {
-                Grid.SetRow(cells[c], i);
-                Grid.SetColumn(cells[c], c);
-                g.Children.Add(cells[c]);
-            }
-            if (after == null) Grid.SetColumnSpan(input, 2);
-        }
-        return g;
-    }
 }

@@ -96,9 +96,11 @@ public sealed partial class Config
     /// <summary>In test mode what is heard is only shown.</summary>
     public bool VoiceTest { get; set; }
     public bool SoundTest { get; set; }
-    /// <summary>F7 and F8 start and stop listening, also when another program is in front.</summary>
+    /// <summary>Shortcuts start and stop listening, also when another program is in front.</summary>
     public bool VoiceKey { get; set; } = true;
     public bool SoundKey { get; set; } = true;
+    public List<string> VoiceKeys { get; set; } = ["F7"];
+    public List<string> SoundKeys { get; set; } = ["F8"];
     public int RecordSeconds { get; set; } = 5;
 
     public VoiceSetup VoiceSetup()

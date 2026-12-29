@@ -170,7 +170,7 @@ public sealed class AppModel : IDisposable
 
     string ShortcutName(HotKeys.Use use) => use switch
     {
-        HotKeys.Use.Voice => "VoiceMacro (F7)", HotKeys.Use.Sound => "SoundMacro (F8)", HotKeys.Use.Capture => "capturing (F2)",
+        HotKeys.Use.Voice => $"VoiceMacro ({MacroText.Keys(Config.VoiceKeys)})", HotKeys.Use.Sound => $"SoundMacro ({MacroText.Keys(Config.SoundKeys)})", HotKeys.Use.Capture => "capturing (F2)",
         HotKeys.Use.Record => $"recording ({MacroText.Keys(Config.Recorder.RecordKeys)})", HotKeys.Use.Play => $"playing ({MacroText.Keys(Config.Recorder.PlayKeys)})",
         _ => $"stopping all macros ({MacroText.Keys(Config.Recorder.StopAllKeys)})"
     };
@@ -238,10 +238,10 @@ public sealed class AppModel : IDisposable
     };
 
     /// <summary>The keys are left to other programs until there is something to listen for.</summary>
-    void SetHotKeys()
+    internal void SetHotKeys()
     {
-        _keys.Set(HotKeys.Use.Voice, Voice != null && Config.VoiceKey && Config.Profiles.Any(p => p.Voice.Words.Count > 0) ? ["F7"] : null);
-        _keys.Set(HotKeys.Use.Sound, Sound != null && Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0) ? ["F8"] : null);
+        _keys.Set(HotKeys.Use.Voice, !Recorder.Aside && Voice != null && Config.VoiceKey && Config.Profiles.Any(p => p.Voice.Words.Count > 0) ? Config.VoiceKeys : null);
+        _keys.Set(HotKeys.Use.Sound, !Recorder.Aside && Sound != null && Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0) ? Config.SoundKeys : null);
         Recorder.SetKeys();
     }
 
@@ -251,11 +251,20 @@ public sealed class AppModel : IDisposable
         if (_sounds is Sounds s) s.Use(Config.SoundInput, Config.SoundOutput, Config.SecondSoundOutput);
     }
 
-    public void ChooseSounds(string? input, string output, string? second)
+    public void ChooseSounds(string? input, string output, string? second, object? from = null)
     {
         (Config.SoundInput, Config.SoundOutput, Config.SecondSoundOutput) = (input, output, second);
         SetSounds();
+        SoundsChosen(from);
+    }
+
+    /// <summary>The same sound settings are in several places, and those other than the one that changed them show the new choice.</summary>
+    public event Action<object?>? SoundsChanged;
+
+    public void SoundsChosen(object? from)
+    {
         Touch();
+        SoundsChanged?.Invoke(from);
     }
 
     /// <summary>The file with the pads of the separate Launchpad Macro app, or null when there is none.</summary>
