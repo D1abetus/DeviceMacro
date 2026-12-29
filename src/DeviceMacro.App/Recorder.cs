@@ -59,7 +59,7 @@ public sealed class Recorder
     {
         if (State == state) return;
         State = state;
-        SetKeys();
+        _model.SetHotKeys();
         StateChanged?.Invoke();
     }
 
@@ -116,7 +116,7 @@ public sealed class Recorder
         return new Ending(() => { _asides--; _model.SetHotKeys(); });
     }
 
-    sealed class Ending(Action end) : IDisposable
+    internal sealed class Ending(Action end) : IDisposable
     {
         Action? _end = end;
         public void Dispose() => Interlocked.Exchange(ref _end, null)?.Invoke();

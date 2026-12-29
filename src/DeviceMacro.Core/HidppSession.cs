@@ -18,6 +18,10 @@ public abstract class HidppSession(IMouseFinder finder, MacroPlayer player, Devi
     volatile DeviceSetup _setup = setup;
     volatile bool _quit, _again, _lost, _changed, _reset, _off;
     byte _wireless, _battery, _volts, _oldBattery;
+    /// <summary>For how many milliseconds a charge that was read is good enough.</summary>
+    internal static long BatteryEvery { get; set; } = 30 * 60 * 1000;
+    long _batteryRead;
+    volatile bool _askBattery;
     int _reports;
 
     public string Device => device;
@@ -210,6 +214,11 @@ public abstract class HidppSession(IMouseFinder finder, MacroPlayer player, Devi
                     _changed = true;
                     ReadBattery(channel);
                 }
+                if (_askBattery)
+                {
+                    _askBattery = false;
+                    ReadBattery(channel);
+                }
                 if (_changed)
                 {
                     _changed = false;
@@ -230,6 +239,7 @@ public abstract class HidppSession(IMouseFinder finder, MacroPlayer player, Devi
 
     void ReadBattery(HidppChannel channel)
     {
+        _batteryRead = Environment.TickCount64;
         try { if (AskBattery(channel) is { } level) SetBattery(level); }
         catch (HidppException e) when (!e.Unreachable) { Say($"Battery not read: {e.Message}"); }
     }
@@ -265,6 +275,12 @@ public abstract class HidppSession(IMouseFinder finder, MacroPlayer player, Devi
     {
         lock (_down)
             if (id.Length == 0 || (down ? !_down.Add(id) : !_down.Remove(id))) return;
+        // Not every device tells about its battery by itself, and one that is in use is awake to answer.
+        if (Environment.TickCount64 - _batteryRead > BatteryEvery)
+        {
+            _askBattery = true;
+            _wake.Set();
+        }
         string slot = MacroPlayer.Slot(device, id);
         if (down) ButtonPressed?.Invoke(id);
         else player.Release(slot);

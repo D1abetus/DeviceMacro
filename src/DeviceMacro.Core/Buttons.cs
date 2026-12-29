@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step, Clock, Counter, Stopwatch, Timer, Stealth, Load }
 
 /// <summary>What one button of a device does.</summary>
 public sealed class ButtonAction
@@ -22,12 +22,22 @@ public sealed class ButtonAction
     public MouseButton? Button { get; set; }
     /// <summary>The Stream Deck page to open: an id, <see cref="DeckPage.Next"/> or <see cref="DeckPage.Previous"/>. <see cref="DeckPage.Indicator"/> only shows the open one.</summary>
     public string? Page { get; set; }
+    /// <summary>One step that is done without a macro, for OBS, Discord and sound clips.</summary>
+    public MacroStep? Step { get; set; }
+    /// <summary>What a clock on a key shows.</summary>
+    public ClockStyle? Clock { get; set; }
+    /// <summary>Which part of the computer a key watches.</summary>
+    public Load? Load { get; set; }
+    /// <summary>Under which name a counter, stopwatch or timer keeps what it has reached.</summary>
+    public string? Tool { get; set; }
+    /// <summary>How long a timer runs.</summary>
+    public int? Seconds { get; set; }
 }
 
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
 public static class DeviceIds
 {
-    public const string K95 = "k95", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
+    public const string K95 = "k95", OldK95 = "k95old", Scimitar = "scimitar", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", G27 = "g27", SideWinder = "sidewinder", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
 }
 
 /// <summary>
@@ -66,12 +76,14 @@ public sealed partial class Config
         var buttons = new Dictionary<string, Macro?>();
         foreach (var (id, a) in Current.Buttons.GetValueOrDefault(device) ?? [])
         {
-            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator }) buttons[id] = null;
+            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock or ActionKind.Load } || DeckTool.Is(a.Kind)) buttons[id] = null;
             else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });
             else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
+            else if (a.Kind == ActionKind.Stealth) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckStealth }] };
             else if (a.Kind == ActionKind.Page) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckPage, Page = a.Page ?? DeckPage.Next }] };
+            else if (a is { Kind: ActionKind.Step, Step: { } step }) buttons[id] = new() { Steps = [Macro.Copy(step)] };
             else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m)
             {
                 var copy = m.Copy();

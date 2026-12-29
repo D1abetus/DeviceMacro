@@ -86,8 +86,11 @@ public sealed class Updater(HttpClient http, string exePath, Version current)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Old version not removed yet: {e.Message}"); }
     }
 
-    public void StartNewVersion() =>
-        Process.Start(new ProcessStartInfo(exePath, "--restarted") { UseShellExecute = false })?.Dispose();
+    public void StartNewVersion() => Start(exePath);
+
+    /// <summary>Starts the program again. The new one waits until this one has closed.</summary>
+    public static void Start(string exe, string arguments = "") =>
+        Process.Start(new ProcessStartInfo(exe, $"--restarted {arguments}") { UseShellExecute = false })?.Dispose();
 
     public static HttpClient CreateHttp()
     {

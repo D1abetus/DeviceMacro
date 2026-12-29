@@ -5,9 +5,9 @@ namespace DeviceMacro.Core;
 
 /// <summary>Hold plays the steps once and keeps their keys and mouse buttons down until the button is let go.</summary>
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
-public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage,
+public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -84,6 +84,9 @@ public sealed class MacroStep
     public SearchArea? Area { get; set; }
     /// <summary>Left, top, width and height in pixels, for <see cref="SearchArea.Region"/>.</summary>
     public List<int>? Region { get; set; }
+    /// <summary>The new size of a window. Null leaves it as it is, like X and Y do with its place.</summary>
+    public int? Width { get; set; }
+    public int? Height { get; set; }
     public bool? MoveThere { get; set; }
     /// <summary>Goes to any spot of the image instead of its middle.</summary>
     public bool? AnySpot { get; set; }
@@ -95,9 +98,24 @@ public sealed class MacroStep
     public PowerAction? Power { get; set; }
     /// <summary>What changes on the headset. Count is the new value, or <see cref="HeadsetSession.Next"/>.</summary>
     public HeadsetChange? Headset { get; set; }
+    /// <summary>What happens in OBS. Target is the scene, sound or source, and Title the scene that the source is in, or empty for the open one.</summary>
+    public ObsAction? Obs { get; set; }
+    public DiscordAction? Discord { get; set; }
+    /// <summary>For OBS, Discord and recording sound. Null is the other way than now.</summary>
+    public Turn? Turn { get; set; }
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage;
+}
+
+/// <summary>The shortcut of a macro. It works in every program while the app runs.</summary>
+public sealed class MacroHotKey
+{
+    /// <summary>Key ids, modifiers first.</summary>
+    public List<string> Keys { get; set; } = [];
+    /// <summary>Repeats until the shortcut is pressed again, instead of playing once.</summary>
+    public bool Repeats { get; set; }
+    public int RepeatDelayMs { get; set; } = 50;
 }
 
 public sealed class Macro
@@ -111,6 +129,8 @@ public sealed class Macro
     /// <summary>Used by buttons that have no choice of their own.</summary>
     public RepeatMode Repeat { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
+    /// <summary>Plays the macro from the keyboard. Null until the person gives it one.</summary>
+    public MacroHotKey? HotKey { get; set; }
 
     // Up to version 0.2 a macro was one action with a kind. These are read once and turned into steps.
     [JsonInclude] internal string? Kind { get; set; }
@@ -149,6 +169,12 @@ public sealed class Macro
         Id ??= "";
         Name ??= "";
         if (string.IsNullOrEmpty(Folder)) Folder = null;
+        if (HotKey != null)
+        {
+            HotKey.Keys = RecorderSettings.Known(HotKey.Keys);
+            HotKey.RepeatDelayMs = Math.Clamp(HotKey.RepeatDelayMs, 10, 60000);
+            if (HotKey.Keys.Count == 0) HotKey = null;
+        }
         Steps = Steps?.Where(s => s != null).ToList() ?? [];
         MacroStep? old = Kind switch
         {
@@ -200,6 +226,8 @@ public sealed partial class Profile
     {
         var p = JsonSerializer.Deserialize(JsonSerializer.Serialize(this, ConfigJson.Default.Profile), ConfigJson.Default.Profile)!;
         p.Name = name;
+        // A program belongs to one profile, and that is the first one.
+        (p.Programs, p.OtherPrograms) = ([], false);
         return p;
     }
 
@@ -219,6 +247,7 @@ public sealed partial class Profile
         MatLight?.Repair();
         Headset?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
+        RepairPrograms();
         RepairPads();
         RepairDeck();
         RepairTriggers();
@@ -246,6 +275,8 @@ public sealed partial class Config
     [JsonIgnore] public bool IsIso => KeyboardNow != Keyboards.UnitedStates;
     /// <summary>The left edge shows only the logos.</summary>
     public bool SmallEdge { get; set; }
+    /// <summary>A G27 is switched from its simple mode to the one with a shifter and clutch.</summary>
+    public bool WheelFull { get; set; }
 
     /// <summary>Devices that the person has disabled, so that other programs can use them.</summary>
     public List<string> DevicesOff { get; set; } = [];
@@ -292,8 +323,11 @@ public sealed partial class Config
         foreach (var p in c.Profiles) p.Repair();
         c.SoundOutput ??= "";
         c.DevicesOff ??= [];
+        c.BatteryWarningsOff ??= [];
         c.VoiceInput ??= "";
         c.DeckBrightness = Math.Clamp(c.DeckBrightness, 0, 100);
+        c.PadBrightness = Math.Clamp(c.PadBrightness, LeastPadBrightness, 100);
+        c.ClipSeconds = Math.Clamp(c.ClipSeconds, 1, 3600);
         c.RecordSeconds = Math.Clamp(c.RecordSeconds, 1, 20);
         converted = c.Folders is not { Count: > 0 };
         c.MoveOldMacros();
@@ -303,6 +337,7 @@ public sealed partial class Config
         c.Recorder.Repair();
         (c.VoiceKeys, c.SoundKeys) = (RecorderSettings.Known(c.VoiceKeys), RecorderSettings.Known(c.SoundKeys));
         c.RepairFolders();
+        c.RepairTallies();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);
         return c;
     }
@@ -325,4 +360,6 @@ public sealed partial class Config
 [JsonSerializable(typeof(PadState))]
 [JsonSerializable(typeof(DeckState))]
 [JsonSerializable(typeof(PadFile))]
+[JsonSerializable(typeof(BackupNote))]
+[JsonSerializable(typeof(ConnectionSettings))]
 internal partial class ConfigJson : JsonSerializerContext;

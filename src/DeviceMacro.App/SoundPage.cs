@@ -117,6 +117,7 @@ public sealed class SoundPage : ListenPage
         }
         var stop = _recording = new();
         var profile = Profile;
+        using var keep = Model.KeepProfile();
         OnState();
         _recordText.Foreground = Brushes.Orange;
         void Tell(string text) => Dispatcher.UIThread.Post(() => { if (_recording == stop) _recordText.Text = text; });

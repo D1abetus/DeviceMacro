@@ -629,6 +629,74 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task G27_and_SideWinder_have_their_own_tabs()
+    {
+        File.Delete(Paths.Config);
+        var wheel = new FakeBox(G27.Simple, BoxTests.Describe(BoxTests.Wheel));
+        var x4 = new FakeBox(SideWinder.X4, BoxTests.Describe(BoxTests.Keys));
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), wheel: wheel, sideWinder: x4);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Wheel!.Status.Connected && model.SideWinder!.Status.Connected; }, "devices");
+        void Click(Func<Button, bool> which)
+        {
+            Press(w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && which(b)));
+            Dispatcher.UIThread.RunJobs();
+        }
+        Click(b => ToolTip.GetTip(b) as string == "SideWinder X4");
+        ClickAll(w, w.SideWinder!.View, w.SideWinder.Buttons, SideWinder.Controls.Select(c => c.Id));
+        Shot(w, "97-sidewinder-x4");
+        Click(b => ToolTip.GetTip(b) as string == "G27");
+        var page = w.Wheel!;
+        Shot(w, "98-g27-simple");
+        Click(b => b.Content as string == "Turn on the shifter and clutch");
+        await Wait.Until(() => wheel.Written.Count == 2, "switch");
+        Assert.True(model.Config.WheelFull);
+        ClickAll(w, page.View, page.Buttons, G27Look.Wheel.Buttons.Select(b => b.Id));
+        Shot(w, "98-g27-wheel");
+        page.Show(1);
+        Dispatcher.UIThread.RunJobs();
+        ClickAll(w, page.View, page.Buttons, G27Look.Shifter.Buttons.Select(b => b.Id));
+        Shot(w, "98-g27-shifter");
+        page.Show(2);
+        Dispatcher.UIThread.RunJobs();
+        ClickAll(w, page.View, page.Buttons, G27Look.Pedals.Buttons.Select(b => b.Id));
+        Shot(w, "98-g27-pedals");
+        Assert.Equal(G27.Controls.Count, new[] { G27Look.Wheel, G27Look.Shifter, G27Look.Pedals }.Sum(l => l.Buttons.Count));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Older_K95_and_Scimitar_have_their_own_tabs()
+    {
+        File.Delete(Paths.Config);
+        var old = new FakeKeyboard();
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), oldK95: old, scimitar: new FakeScimitar());
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.OldK95!.Status.Connected && model.Scimitar!.Status.Connected; }, "devices");
+        void Tab(string name)
+        {
+            Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == name && b.IsEffectivelyVisible));
+            Dispatcher.UIThread.RunJobs();
+        }
+        Tab("Scimitar");
+        ClickAll(w, w.Scimitar!.View, w.Scimitar.Buttons, Scimitar.Controls.Select(c => c.Id));
+        Shot(w, "99-scimitar");
+        Tab("K95 RGB");
+        ClickAll(w, w.OldK95!.View, w.OldK95.Buttons, OldK95.GKeys.Concat(OldK95.MKeys));
+        w.OldK95.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 }).SelectedIndex = 4;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(LightEffect.Off, model.Profile.Lighting.Effect);
+        Shot(w, "99-k95-rgb");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task MX_Master_has_its_own_tab_buttons_and_speed()
     {
         var mouse = new FakeMx();
@@ -779,6 +847,50 @@ public partial class UiTests
         page.View.Select(6, 6);
         w.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
         Assert.Equal("#EC4899", model.Profile.LookOf(new("1", 6, 6))!.Color);
+
+        // A box over many pads: only their colors change, in one step.
+        void Box(Point from, Point to, RawInputModifiers keys = RawInputModifiers.None)
+        {
+            w.MouseDown(from, Avalonia.Input.MouseButton.Left, keys);
+            w.MouseMove(to, keys);
+            w.MouseUp(to, Avalonia.Input.MouseButton.Left, keys);
+            Dispatcher.UIThread.RunJobs();
+        }
+        string Actions() => string.Join(";", buttons().OrderBy(b => b.Key).Select(b => $"{b.Key} {b.Value.Kind} {b.Value.MacroId}"));
+        var (actions, pads) = (Actions(), model.Profile.SavePads());
+        string? LabelAt(int x, int y) => model.Profile.LookOf(new("1", x, y))?.Label;
+        string? text = LabelAt(0, 1);
+        Box(At(0, 1) - new Point(50, 0), At(3, 2));
+        Assert.Equal(8, page.View.Group.Count);
+        Assert.Equal(0, Menus());
+        Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "Green" && b.IsEffectivelyVisible));
+        Assert.All(page.View.Group, p => Assert.Equal("#22C55E", model.Profile.LookOf(new("1", p.X, p.Y))!.Color));
+        Assert.Equal((actions, text), (Actions(), LabelAt(0, 1)));
+        Shot(w, "26-launchpad-many");
+        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null); // clears nothing by accident
+        Assert.Equal(actions, Actions());
+        w.MouseDown(At(7, 7), Avalonia.Input.MouseButton.Left, RawInputModifiers.Control);
+        w.MouseUp(At(7, 7), Avalonia.Input.MouseButton.Left, RawInputModifiers.Control);
+        Assert.Contains((7, 7), page.View.Group);
+        Assert.Equal(9, page.View.Group.Count);
+        Click(w, "Undo");
+        Assert.Equal(pads, model.Profile.SavePads());
+        // From a pad in use, only with Shift; without it the pad would be dragged.
+        page.View.Select(8, 8);
+        Box(At(0, 1), At(1, 1), RawInputModifiers.Shift);
+        Assert.Equal([(0, 1), (1, 1), (8, 8)], page.View.Group);
+        Assert.Equal(pads, model.Profile.SavePads());
+
+        // The slider dims every light and stays while it is dragged.
+        page.View.Select(6, 6);
+        Dispatcher.UIThread.RunJobs();
+        var slider = w.GetVisualDescendants().OfType<Slider>().First(s => s.IsEffectivelyVisible);
+        slider.Value = 50;
+        Assert.Same(slider, w.GetVisualDescendants().OfType<Slider>().First(s => s.IsEffectivelyVisible));
+        Assert.Equal(50, model.Config.PadBrightness);
+        await Wait.Until(() => pad.Light(1, 1) == (0x11 / 2, 0x62 / 2, 0x2F / 2), "dimmed");
+        Shot(w, "27-launchpad-brightness");
+        slider.Value = 100;
 
         var label = w.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.StartsWith("Text on the pad") == true);
         label.Focus();

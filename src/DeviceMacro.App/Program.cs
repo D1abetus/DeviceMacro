@@ -49,10 +49,25 @@ static class Program
             Log.Write($"Check: MIDI in {WinMidi.Inputs().Count}, out {WinMidi.Outputs().Count}");
             Log.Write($"Check: sound outputs {Sounds.Outputs().Count}, inputs {Sounds.Inputs().Count}");
             Log.Write($"Check: samples {Sounds.Measure(sound)}");
+            string made = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.wav");
+            DeviceMacro.Core.Wav.Write(made, new float[DeviceMacro.Core.ClipRecorder.Rate], DeviceMacro.Core.ClipRecorder.Rate);
+            Sounds.ToMp3(made, Path.ChangeExtension(made, ".mp3"));
+            Log.Write($"Check: MP3 made with {Sounds.Measure(Path.ChangeExtension(made, ".mp3"))} samples, {new FileInfo(Path.ChangeExtension(made, ".mp3")).Length} bytes");
+            File.Delete(made);
+            File.Delete(Path.ChangeExtension(made, ".mp3"));
             using (var cutter = new DeviceMacro.Core.SpeechCutter()) cutter.Push(new float[DeviceMacro.Core.SpeechCutter.Block]);
             foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
                 if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");
             Log.Write("Check: speech library works");
+            string secrets = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.dat");
+            Secrets.Store(secrets).Change(s => s.ObsPassword = "check");
+            if (Secrets.Store(secrets).Get().ObsPassword != "check" || System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(secrets)).Contains("check")) throw new InvalidOperationException("The passwords were not kept safely");
+            File.Delete(secrets);
+            if (new System.Text.Json.Nodes.JsonObject { ["a"] = 1, ["b"] = true, ["c"] = new System.Text.Json.Nodes.JsonArray("d") }.ToJsonString() != """{"a":1,"b":true,"c":["d"]}""") throw new InvalidOperationException("Messages can't be written");
+            // Tries the connection too, because the finished program has only the parts of .NET that it needs.
+            using (var links = new DeviceMacro.Core.ObsLink(Secrets.Store(secrets)))
+                try { links.Try().Wait(); }
+                catch (AggregateException e) when (e.InnerException is InvalidOperationException) { Log.Write($"Check: OBS says {e.InnerException.Message}"); }
             var desk = new WindowsDesktop();
             var seen = desk.Look(new DeviceMacro.Core.Area(desk.Screens().X, desk.Screens().Y, 120, 80));
             if (seen.Find(seen.Cut(new(20, 10, 60, 40))) == null) throw new InvalidOperationException("A part of the screen was not found on the screen");
@@ -78,6 +93,7 @@ static class Program
                 }
                 Log.Write($"Check: hooks saw {keys} key events and {moves} moves");
             }
+            Log.Write($"Check: program in front {desk.ProgramInFront()?.Program ?? "none"}");
             Log.Write("Check: screen, clipboard and files work");
             if (Windows.List() is [var w, ..])
                 try
@@ -85,6 +101,15 @@ static class Program
                     using var one = new AudioFinder().Open(new("", true, w.Program, w.Title), 48000);
                     one.Read(new float[4800], default);
                     Log.Write($"Check: sound of one window works, {w.Program}");
+                    string clips = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}");
+                    using (var recorder = new DeviceMacro.Core.ClipRecorder(new AudioFinder(), () => new(new("", true, w.Program, w.Title), clips)))
+                    {
+                        recorder.Do(DeviceMacro.Core.Turn.On).Wait();
+                        Thread.Sleep(500);
+                        recorder.Do(DeviceMacro.Core.Turn.Off).Wait();
+                    }
+                    Log.Write($"Check: recorded a clip with {Sounds.Measure(Directory.GetFiles(clips).Single())} samples");
+                    Directory.Delete(clips, true);
                 }
                 catch (Exception e) { Log.Write($"Check: sound of one window: {e}"); }
             return 0;
@@ -118,10 +143,12 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            WindowsClock.Use();
             _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
                 new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
-                new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder());
+                new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder());
             _window = new MainWindow(_model);
+            BatteryWindow.Watch(_model);
             _window.Closing += (_, e) =>
             {
                 if (e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown) return;
@@ -133,6 +160,15 @@ public sealed class App : Application
             {
                 _model.Updater!.StartNewVersion();
                 desktop.Shutdown();
+            };
+            _model.RestartNeeded += () =>
+            {
+                try
+                {
+                    Updater.Start(Environment.ProcessPath!, AppModel.RestoredArgument);
+                    desktop.Shutdown();
+                }
+                catch (System.ComponentModel.Win32Exception e) { _model.Say($"The backup is in place, but DeviceMacro could not start again: {e.Message}. Quit it from its icon by the clock, and open it again."); }
             };
             desktop.Exit += (_, _) => _model.Dispose();
 
@@ -153,6 +189,7 @@ public sealed class App : Application
             InstalledApp.ShowVersion(Updater.CurrentVersion);
 
             if (!(desktop.Args ?? []).Contains("--hidden")) ShowWindow();
+            if ((desktop.Args ?? []).Contains(AppModel.RestoredArgument)) _model.SayRestored();
             _model.Start();
             if (!_window.IsVisible) _ = _model.CheckForUpdate();
         }

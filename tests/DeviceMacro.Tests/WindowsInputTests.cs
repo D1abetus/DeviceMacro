@@ -43,6 +43,41 @@ public class WindowsInputTests
 
     /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
     [Fact]
+    public async Task Shortcuts_of_macros_are_heard_and_can_change_places()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var keys = new App.HotKeys();
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        keys.MacroPressed += seen.Enqueue;
+        keys.MacroTaken += id => seen.Enqueue("taken " + id);
+        keys.Pressed += use => seen.Enqueue(use.ToString());
+        var input = new WindowsInput();
+        async Task Expect(string key, string what)
+        {
+            Assert.True(keys.WaitForChanges());
+            string[] all = ["ControlLeft", "AltLeft", key];
+            foreach (string k in all) input.Key(InputKeys.Find(k)!, true);
+            foreach (string k in all.Reverse()) input.Key(InputKeys.Find(k)!, false);
+            await Wait.Until(() => !seen.IsEmpty, what);
+            Assert.True(seen.TryDequeue(out var got));
+            Assert.Equal(what, got);
+        }
+        List<string> Keys(string key) => ["ControlLeft", "AltLeft", key];
+        keys.SetMacros(new Dictionary<string, List<string>> { ["one"] = Keys("F7"), ["two"] = Keys("F8") }, () => { });
+        await Expect("F7", "one");
+        await Expect("F8", "two");
+        // Each takes the other's keys, and then one gives its own to the app.
+        keys.SetMacros(new Dictionary<string, List<string>> { ["one"] = Keys("F8"), ["two"] = Keys("F7") }, () => { });
+        await Expect("F7", "two");
+        await Expect("F8", "one");
+        keys.SetMacros(new Dictionary<string, List<string>> { ["two"] = Keys("F7") }, () => keys.Set(App.HotKeys.Use.Voice, Keys("F8")));
+        await Expect("F8", "Voice");
+        await Expect("F7", "two");
+        Assert.Empty(seen);
+    }
+
+    /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
+    [Fact]
     public async Task Windows_come_to_the_front_even_when_minimized()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -51,14 +86,29 @@ public class WindowsInputTests
         try
         {
             OpenWindow? Find(string p) => App.Windows.Match(App.Windows.List(), p, "");
-            foreach (string p in programs) await Wait.Until(() => Find(p) != null, p + " window");
+            // On a busy machine a program can take many seconds to open.
+            foreach (string p in programs) await Wait.Until(() => Find(p) != null, p + " window", 30);
             ShowWindow(Find("notepad")!.Handle, 6); // minimize
             foreach (string p in new[] { "notepad", "charmap", "notepad" })
             {
                 new WindowsInput().Focus(p, "");
                 Assert.Equal(Find(p)!.Handle, GetForegroundWindow());
+                Assert.Equal(p, App.Windows.FrontProgram()?.Program, true);
             }
             Assert.Throws<InvalidOperationException>(() => new WindowsInput().Focus("not-a-program", ""));
+
+            // What is asked for is what shows, without the invisible edges, also from a full or minimized window.
+            foreach (int how in new[] { 1, 3, 6 })
+            {
+                ShowWindow(Find("notepad")!.Handle, how);
+                App.Windows.Place("notepad", "", 40, 60, 500, 400);
+                Assert.Equal(new Area(40, 60, 500, 400), App.Windows.AreaOf("notepad", ""));
+            }
+            App.Windows.Place("notepad", "", 90, 70, null, null);
+            Assert.Equal(new Area(90, 70, 500, 400), App.Windows.AreaOf("notepad", ""));
+            App.Windows.Place("notepad", "", null, null, 600, 450);
+            Assert.Equal(new Area(90, 70, 600, 450), App.Windows.AreaOf("notepad", ""));
+            Assert.Throws<InvalidOperationException>(() => App.Windows.Place("not-a-program", "", 0, 0, null, null));
         }
         finally { foreach (var p in started) { if (!p.HasExited) p.Kill(); p.Dispose(); } }
     }

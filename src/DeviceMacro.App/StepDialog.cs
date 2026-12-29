@@ -85,6 +85,7 @@ public sealed class StepDialog : Dialog
         StepKind.DeleteFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
         StepKind.IfFile => [Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")), Opposite(s, "when it does not exist"), Test("Test", () => Say(MacroFiles.Exists(s.Target), "It exists.", "It does not exist."))],
         StepKind.Focus or StepKind.CloseWindow => [Kinds(s, ("Activate", StepKind.Focus), ("Close", StepKind.CloseWindow)), .. Window(s)],
+        StepKind.PlaceWindow => [.. Window(s), .. PlaceAndSize(s), Test("Test", () => PlaceNow(s))],
         StepKind.IfWindow => [WindowIs(s), .. Window(s), Opposite(s, "when the window is not open"), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
         StepKind.IfWindowActive => [WindowIs(s), .. Window(s), Opposite(s, "when the window is not in front")],
         StepKind.SetClipboard => [Field("Text", Lines(s.Text, v => s.Text = v))],
@@ -111,10 +112,16 @@ public sealed class StepDialog : Dialog
             Hint("Shutting down and restarting begin after 10 seconds.")],
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
             Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
+        StepKind.Record => [Field("What to do", Pick<Turn>([("Start, and stop the next time", Turn.Toggle), ("Start", Turn.On), ("Stop and save", Turn.Off)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v)),
+            Hint("What is recorded, and the folder of the clips, are chosen in Settings > Sounds on the home page. The macro goes on while the recording runs.")],
+        StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
+            Hint("Plays the newest clip that \"Record sound\" has saved.")],
         StepKind.PadColor => PadColor(s),
         StepKind.Headset => [Field("Setting", Ui.Choice(MacroText.HeadsetChanges, s.Headset ??= HeadsetChange.Noise, v => Redraw(() => (s.Headset, s.Count) = (v, HeadsetSession.Next)))),
             Field("Change it to", Ui.Choice([("The next one", HeadsetSession.Next), .. MacroText.HeadsetValues(s.Headset.Value)], s.Count ??= HeadsetSession.Next, v => s.Count = v)),
             Hint("The next one goes through all of them in turn, one for each press. The macro stops at this step when the headset is not connected.")],
+        StepKind.Obs => ObsParts(s),
+        StepKind.Discord => [TurnTo(s, MacroText.DiscordActions.First(a => a.Value == (s.Discord ?? DiscordAction.Microphone)) is var (_, _, on, off) ? (on, off) : default), Hint("Discord must be connected in Settings > Connections on the home page.")],
         StepKind.PadPage => [Field("Page of the Launchpad in this profile", Ui.Choice([("Next page", PadPage.Next), ("Previous page", PadPage.Previous),
             .. _model.Profile.PadPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.Profile.PadPages[0].Id, v => s.Page = v))],
         StepKind.DeckPage => [Field("Page of the Stream Deck in this profile", Ui.Choice([("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous),
@@ -402,9 +409,59 @@ public sealed class StepDialog : Dialog
         return all;
     }
 
+    // --- OBS and Discord ---------------------------------------------------------------
+
+    static Control TurnTo(MacroStep s, (string? On, string? Off) names) =>
+        Field("Change it to", Pick<Turn>([("The other way", Turn.Toggle), (names.On!, Turn.On), (names.Off!, Turn.Off)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v));
+
+    /// <summary>A name in OBS. It can be written, or chosen from a list when OBS is open.</summary>
+    Control ObsName(string label, string? now, Action<string> set, Func<Task<List<string>>> find)
+    {
+        var box = Box(now, "", set, 300);
+        Avalonia.Automation.AutomationProperties.SetName(box, label);
+        var choose = new Button { Content = "Choose" };
+        choose.Click += async (_, _) =>
+        {
+            choose.IsEnabled = false;
+            _result.Text = "";
+            try
+            {
+                var names = await Task.Run(find);
+                var menu = new MenuFlyout();
+                foreach (string n in names)
+                {
+                    var item = new MenuItem { Header = new TextBlock { Text = n } };
+                    item.Click += (_, _) => box.Text = n;
+                    menu.Items.Add(item);
+                }
+                if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "OBS has none", IsEnabled = false });
+                choose.IsEnabled = true;
+                menu.ShowAt(choose);
+            }
+            catch (Exception e) { _result.Text = e.Message; }
+            choose.IsEnabled = true;
+        };
+        return Field(label, Ui.Row(box, choose));
+    }
+
+    Control[] ObsParts(MacroStep s)
+    {
+        var (_, action, on, off) = MacroText.ObsActions.First(a => a.Value == (s.Obs ?? ObsAction.Scene));
+        (_result.Text, _result.MaxWidth) = ("OBS must be connected in Settings > Connections on the home page.", 460);
+        Control[] what = action switch
+        {
+            ObsAction.Scene => [ObsName("Scene", s.Target, v => s.Target = v, () => _model.Obs.Scenes())],
+            ObsAction.Sound => [ObsName("Sound", s.Target, v => s.Target = v, () => _model.Obs.SoundInputs())],
+            ObsAction.Source => [ObsName("Scene (empty is the one that is open)", s.Title, v => s.Title = v, () => _model.Obs.Scenes()),
+                ObsName("Source", s.Target, v => s.Target = v, () => _model.Obs.Sources(s.Title ?? ""))],
+            _ => []
+        };
+        return [.. what, .. on == null ? Array.Empty<Control>() : [TurnTo(s, (on, off))], _result];
+    }
+
     // --- windows and programs ----------------------------------------------------------
 
-    static Button PickWindow(Action<OpenWindow> pick)
+    internal static Button PickWindow(Action<OpenWindow> pick)
     {
         var b = new Button { Content = "Choose an open window" };
         b.Click += (_, _) =>
@@ -429,6 +486,57 @@ public sealed class StepDialog : Dialog
         var program = Box(s.Target, "Such as chrome", v => s.Target = v);
         var title = Box(s.Title, "", v => s.Title = v);
         return [PickWindow(w => (program.Text, title.Text) = (w.Program, "")), Field("Program", program), Field("Title contains (optional)", title)];
+    }
+
+    Control[] PlaceAndSize(MacroStep s)
+    {
+        static Control Pair(string first, NumericUpDown a, string second, NumericUpDown b)
+        {
+            (a.Width, b.Width) = (130, 130);
+            var row = Ui.Row(Field(first, a), Field(second, b));
+            row.Margin = new Thickness(28, 0, 0, 0);
+            return row;
+        }
+        CheckBox Part(string text, bool on, Action<bool> set)
+        {
+            var c = new CheckBox { Content = text, IsChecked = on };
+            c.IsCheckedChanged += (_, _) => Redraw(() => set(c.IsChecked == true));
+            return c;
+        }
+        var parts = new List<Control> { Part("Move it", s.X != null, on => s.X = s.Y = on ? 0 : null) };
+        if (s.X != null) parts.Add(Pair("Left", Ui.Number(s.X.Value, -100_000, 100_000, 10, v => s.X = v), "Top", Ui.Number(s.Y ??= 0, -100_000, 100_000, 10, v => s.Y = v)));
+        parts.Add(Part("Change its size", s.Width != null, on => (s.Width, s.Height) = (on ? 1280 : null, on ? 720 : null)));
+        if (s.Width != null) parts.Add(Pair("Width", Ui.Number(s.Width.Value, 50, 100_000, 10, v => s.Width = v), "Height", Ui.Number(s.Height ??= 720, 50, 100_000, 10, v => s.Height = v)));
+        void Take(Area a) => Redraw(() =>
+        {
+            // Only what is in use, or both when nothing is yet.
+            bool all = s.X == null && s.Width == null;
+            if (all || s.X != null) (s.X, s.Y) = (a.X, a.Y);
+            if (all || s.Width != null) (s.Width, s.Height) = (a.Width, a.Height);
+        });
+        void Capture()
+        {
+            // With no window chosen yet, it is the one that was put in its place just now.
+            if (string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) && Windows.Chosen("", "") is { } front) s.Target = front.Program;
+            if (_model.Desktop?.WindowArea(s.Target ?? "", s.Title ?? "") is { } a)
+            {
+                Take(a);
+                _result.Text = $"Captured: {a.X}, {a.Y}, {a.Width} x {a.Height}.";
+            }
+            else _result.Text = "No such window is open, or it is minimized.";
+        }
+        _onCapture.Add(Capture);
+        var capture = Ui.Button("Capture", Capture, "Remembers where the window is now and how big it is");
+        capture.Classes.Add("accent");
+        parts.Insert(0, Ui.Column(Hint("Put the window where you want it and press Capture, or F2. The macro then takes it there every time. With no program and title, the macro moves the window that is in front."), Ui.Row(capture,
+            Ui.Button("Draw the area", async () => { if (await ScreenPick.Area(this, _model) is var (a, _)) Take(a); }, "Drag over the place on the screen where the window should be"))));
+        return [.. parts];
+    }
+
+    void PlaceNow(MacroStep s)
+    {
+        _model.Desktop?.PlaceWindow(s.Target ?? "", s.Title ?? "", s.X, s.Y, s.Width, s.Height);
+        _result.Text = "Done.";
     }
 
     static Control Program(MacroStep s)

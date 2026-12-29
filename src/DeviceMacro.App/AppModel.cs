@@ -7,7 +7,9 @@ namespace DeviceMacro.App;
 public sealed class AppModel : IDisposable
 {
     readonly MacroPlayer _player;
-    readonly DispatcherTimer _saveTimer;
+    readonly DispatcherTimer _saveTimer, _frontTimer;
+    readonly ProfileSwitch _switch = new();
+    int _keepProfile;
     bool _dirty;
 
     public Config Config { get; }
@@ -16,17 +18,29 @@ public sealed class AppModel : IDisposable
     public MouseSession? Mouse { get; }
     public MxSession? Mx { get; }
     public MarathonSession? Marathon { get; }
+    public KeyboardSession? OldK95 { get; }
+    public ScimitarSession? Scimitar { get; }
+    public G27Session? Wheel { get; }
+    public SideWinderSession? SideWinder { get; }
     public LogiKeysSession? LogiKeys { get; }
     public PowerplaySession? Powerplay { get; }
     public LaunchpadSession? Launchpad { get; }
     public DeckSession? StreamDeck { get; }
     public DeckPainter DeckPainter { get; } = new();
     public HeadsetSession? Headset { get; }
+    public BatteryWarnings Batteries { get; }
     /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, LogiKeys, Mouse, Mx, Marathon, Powerplay, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
+    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
+    /// <summary>What OBS and Discord need for their connections.</summary>
+    public ConnectionStore Connections { get; } = Secrets.Store(Paths.Connections);
+    public ObsLink Obs { get; }
+    public DiscordLink Discord { get; }
+    /// <summary>Records clips for the "Record sound" step.</summary>
+    public ClipRecorder? Clips { get; }
     readonly HotKeys _keys = new();
+    readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? new() : null;
     readonly IInputWatcher? _watcher;
     readonly IInputSender _input;
     IDisposable? _ripple;
@@ -50,25 +64,34 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null)
     {
         Updater = updater;
         _input = input;
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher };
+        Connections.Problem += text => Post(() => Say(text));
+        _player.Obs = Obs = new ObsLink(Connections);
+        _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
         Recorder = new(this, _player, _keys, watcher);
         _keys.Pressed += use => Post(() => OnHotKey(use));
         _keys.Taken += use => Post(() => Say($"The shortcut for {ShortcutName(use)} is already used by another program."));
+        _keys.MacroPressed += id => Post(() => OnMacroKey(id));
+        _keys.MacroTaken += id => Post(() => { if (Config.FindMacro(id) is { HotKey: { } k } m) Say($"The shortcut {MacroText.Keys(k.Keys)} of the macro \"{m.Name}\" is already used by another program."); });
         if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
-        Session.ProfileKeyPressed += () => Post(NextProfile);
-        Session.BrightnessChanged += b => Post(() => { Profile.Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
-        Session.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
-        Session.StatusChanged += s => { Log.Write($"Status: {s.Text}"); Found(DeviceIds.K95, s); };
-        Session.ReportSeen += text => Log.Write($"Report, {text}");
+        Hear(Session);
+        void Hear(KeyboardSession k)
+        {
+            k.ProfileKeyPressed += () => Post(NextProfile);
+            k.BrightnessChanged += b => Post(() => { Profile.Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
+            k.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
+            k.StatusChanged += s => { Log.Write($"Status: {s.Text}"); Found(k.Device, s); };
+            k.ReportSeen += text => Log.Write($"Report, {text}");
+        }
         Session.MemoryDetail += text => Log.Write($"Memory: {text}");
         if (mouse != null)
         {
@@ -127,6 +150,31 @@ public sealed class AppModel : IDisposable
                 Post(() => Say("Logi Options is running and will fight over the buttons of the M705. Quit it."));
             };
         }
+        if (oldK95 != null)
+        {
+            OldK95 = new KeyboardSession(oldK95, _player, Config.SetupFor(DeviceIds.OldK95), KeyboardModel.Old);
+            Hear(OldK95);
+        }
+        if (scimitar != null)
+        {
+            Scimitar = new ScimitarSession(scimitar, _player, Config.SetupFor(DeviceIds.Scimitar));
+            Listen(Scimitar);
+        }
+        if (wheel != null)
+        {
+            Wheel = new G27Session(wheel, _player, Config.SetupFor(DeviceIds.G27), Config.WheelFull);
+            Listen(Wheel);
+        }
+        if (sideWinder != null)
+        {
+            SideWinder = new SideWinderSession(sideWinder, _player, Config.SetupFor(DeviceIds.SideWinder));
+            Listen(SideWinder);
+        }
+        void Listen(BoxSession s)
+        {
+            s.Detail += Log.Write;
+            s.StatusChanged += now => { Log.Write($"{s.Device}: {now.Text}"); Found(s.Device, now); };
+        }
         if (powerplay != null)
         {
             Powerplay = new PowerplaySession(powerplay, Profile.MatLight);
@@ -151,8 +199,18 @@ public sealed class AppModel : IDisposable
         }
         if (deck != null)
         {
-            _player.Deck = StreamDeck = new DeckSession(deck, DeckPainter, _player, DeckSetup());
+            _player.Deck = StreamDeck = new DeckSession(deck, DeckPainter, _player, DeckSetup()) { Meter = _load };
             StreamDeck.Detail += Log.Write;
+            StreamDeck.Tallied += (id, tally) => Post(() =>
+            {
+                Config.DeckTallies[id] = tally;
+                SaveSoon();
+            });
+            StreamDeck.TimeIsUp += () =>
+            {
+                Alert.Play();
+                Post(() => Say("The timer on the Stream Deck has finished."));
+            };
             StreamDeck.StatusChanged += s => Found(DeviceIds.StreamDeck, s);
             StreamDeck.StatusChanged += s =>
             {
@@ -175,18 +233,36 @@ public sealed class AppModel : IDisposable
                 Post(() => Say("SteelSeries GG is running and will change the headset's settings too. Quit it from its icon by the clock, or disable the headset here."));
             };
         }
+        Batteries = new(this);
         foreach (var d in Devices) d.Off = Config.DevicesOff.Contains(d.Device);
+        if (audio != null)
+        {
+            _player.Clips = Clips = new ClipRecorder(audio, () => _clipSetup);
+            SetClips();
+            Clips.Started += name => Post(() => Say($"Recording {name}"));
+            Clips.Saved += (file, why) => Post(() => Say($"The clip was saved: {file}{(why == null ? "" : $" {why}")}"));
+            Clips.Failed += why => Post(() => Say($"No clip was saved. {why}"));
+        }
         if (audio != null && speech != null)
         {
             Voice = new VoiceListener(audio, speech, _player, Config.VoiceSetup());
             Sound = new SoundListener(audio, _player, Paths.Recordings, Config.SoundSetup());
             Voice.Noted += (_, text) => Log.Write($"Voice: {text}");
             Sound.Noted += (_, text) => Log.Write($"Sound: {text}");
-            SetHotKeys();
         }
+        SetHotKeys();
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
+        _frontTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _frontTimer.Tick += (_, _) => FollowProgram();
     }
+
+    /// <summary>Read by the recorder on its own thread, so replaced as a whole.</summary>
+    volatile RecordingSetup _clipSetup = new(new(""), Paths.Clips);
+
+    public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
+
+    void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? Sounds.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null);
 
     DeckSetup DeckSetup() => Config.DeckSetup(id => MacroText.Describe(Config, DeviceIds.StreamDeck, id, ""));
 
@@ -219,6 +295,28 @@ public sealed class AppModel : IDisposable
         if (use == HotKeys.Use.Voice) Voice?.Toggle();
         else if (use == HotKeys.Use.Sound) Sound?.Toggle();
         else Recorder.OnHotKey(use);
+    }
+
+    const string ShortcutSlot = "shortcut";
+    readonly HashSet<string> _waiting = [];
+
+    /// <summary>The shortcut of a macro was pressed.</summary>
+    internal async void OnMacroKey(string id)
+    {
+        if (Recorder.Aside || Config.FindMacro(id) is not { HotKey: { } hot }) return;
+        string slot = MacroPlayer.Slot(ShortcutSlot, id);
+        if (hot.Keys.Any(InputKeys.IsModifier) && !_player.IsRunning(slot))
+        {
+            // Ctrl and the like are still down from the shortcut, and would change what the macro types.
+            if (!_waiting.Add(id)) return;
+            for (int i = 0; i < 500 && HotKeys.ModifiersDown(); i++) await Task.Delay(10);
+            _waiting.Remove(id);
+            if (HotKeys.ModifiersDown() || _disposed) return;
+        }
+        if (Config.FindMacro(id) is not { HotKey: { } now } macro) return;
+        var copy = macro.Copy();
+        (copy.Repeat, copy.RepeatDelayMs) = (now.Repeats ? RepeatMode.Toggle : RepeatMode.Once, now.RepeatDelayMs);
+        _player.Press(slot, copy);
     }
 
     /// <summary>Key presses are only watched while the ripple light needs them. They are not kept.</summary>
@@ -259,6 +357,7 @@ public sealed class AppModel : IDisposable
     {
         if (slot == Recorder.Slot) return "Macro stopped";
         var parts = slot.Split(':', 2);
+        if (parts is [ShortcutSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
         return parts.Length == 2 ? ButtonName(Profile, parts[0], parts[1]) : slot;
     }
 
@@ -266,6 +365,10 @@ public sealed class AppModel : IDisposable
     public static string ButtonName(Profile profile, string device, string button) => device switch
     {
         DeviceIds.G502X => $"mouse {G502X.Find(button).Name}",
+        DeviceIds.OldK95 => $"K95 RGB {button}",
+        DeviceIds.Scimitar => $"Scimitar {MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)}",
+        DeviceIds.G27 => $"G27 {MacroText.Lower(G27.Find(button).Name)}",
+        DeviceIds.SideWinder => $"SideWinder X4 {MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)}",
         DeviceIds.Marathon => $"M705 {MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, true).Name)}",
         DeviceIds.LogiKeys => $"G915 {button}",
         DeviceIds.MxMaster4 => $"MX Master {MacroText.Lower(MxMaster4.Find(button).Name)}",
@@ -280,6 +383,13 @@ public sealed class AppModel : IDisposable
 
     /// <summary>The keys are left to other programs until there is something to listen for.</summary>
     internal void SetHotKeys()
+    {
+        // While recording, a shortcut belongs to what is recorded.
+        var macros = Recorder.Aside || Recorder.State == RecorderState.Recording ? [] : Config.Macros.Where(m => m.HotKey != null).ToDictionary(m => m.Id, m => m.HotKey!.Keys);
+        _keys.SetMacros(macros, SetOwnKeys);
+    }
+
+    void SetOwnKeys()
     {
         _keys.Set(HotKeys.Use.Voice, !Recorder.Aside && Voice != null && Config.VoiceKey && Config.Profiles.Any(p => p.Voice.Words.Count > 0) ? Config.VoiceKeys : null);
         _keys.Set(HotKeys.Use.Sound, !Recorder.Aside && Sound != null && Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0) ? Config.SoundKeys : null);
@@ -416,6 +526,33 @@ public sealed class AppModel : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { }
     }
 
+    /// <summary>Call after changing which programs bring a profile into use.</summary>
+    public void ProgramsChanged()
+    {
+        _switch.StartOver();
+        Touch();
+    }
+
+    /// <summary>The program in front is only looked at while some profile has a program.</summary>
+    void WatchPrograms() => _frontTimer.IsEnabled = Desktop != null && !_disposed && Config.SwitchProfiles && Config.HasPrograms;
+
+    /// <summary>Changes the profile when the program in front has one.</summary>
+    internal void FollowProgram()
+    {
+        // A window that is open, or a recording, belongs to the profile it was started in.
+        if (_keepProfile > 0 || Dialog.AnyOpen || Recorder.State == RecorderState.Recording) return;
+        if (_switch.Look(Config, Desktop!.ProgramInFront()) is not { } profile) return;
+        Log.Write($"Profile \"{profile.Name}\", because of the program in front");
+        Select(Config.Profiles.IndexOf(profile));
+    }
+
+    /// <summary>Programs don't change the profile until the result is disposed.</summary>
+    public IDisposable KeepProfile()
+    {
+        _keepProfile++;
+        return new Recorder.Ending(() => _keepProfile--);
+    }
+
     void NextProfile() => Select((Config.Active + 1) % Config.Profiles.Count);
 
     static void Post(Action a) => Dispatcher.UIThread.Post(a);
@@ -426,6 +563,10 @@ public sealed class AppModel : IDisposable
         Mouse?.Start();
         Mx?.Start();
         Marathon?.Start();
+        OldK95?.Start();
+        Scimitar?.Start();
+        Wheel?.Start();
+        SideWinder?.Start();
         LogiKeys?.Start();
         Powerplay?.Start();
         Launchpad?.Start();
@@ -434,6 +575,7 @@ public sealed class AppModel : IDisposable
         SetSounds();
         LendMacros();
         OldStartup.Remove();
+        WatchPrograms();
         if (Notice == null && !Session.Off && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);
     }
@@ -498,18 +640,27 @@ public sealed class AppModel : IDisposable
         NoticeChanged?.Invoke(text);
     }
 
+    void SaveSoon()
+    {
+        _dirty = true;
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
     /// <summary>Call after changing any setting.</summary>
     public void Touch()
     {
-        _dirty = true;
+        SaveSoon();
         Config.SettleMacros();
         LendMacros();
-        _saveTimer.Stop();
-        _saveTimer.Start();
         Session.SetUp(Config.SetupFor(DeviceIds.K95));
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
         Marathon?.SetUp(Config.SetupFor(DeviceIds.Marathon));
+        OldK95?.SetUp(Config.SetupFor(DeviceIds.OldK95));
+        Scimitar?.SetUp(Config.SetupFor(DeviceIds.Scimitar));
+        Wheel?.SetUp(Config.SetupFor(DeviceIds.G27));
+        SideWinder?.SetUp(Config.SetupFor(DeviceIds.SideWinder));
         LogiKeys?.SetUp(Config.SetupFor(DeviceIds.LogiKeys));
         Powerplay?.SetLight(Profile.MatLight);
         Launchpad?.SetUp(Config.LaunchpadSetup());
@@ -517,8 +668,10 @@ public sealed class AppModel : IDisposable
         Headset?.SetUp(Profile.Headset);
         Voice?.SetUp(Config.VoiceSetup());
         Sound?.SetUp(Config.SoundSetup());
+        SetClips();
         SetHotKeys();
         SetRipple();
+        WatchPrograms();
         Changed?.Invoke();
     }
 
@@ -594,11 +747,12 @@ public sealed class AppModel : IDisposable
         _player.Press("Try it", copy);
     }
 
-    /// <summary>Stops every running macro and sound, lets go of keys and gives pads their own colors back.</summary>
+    /// <summary>Stops every running macro, sound and recording, lets go of keys and gives pads their own colors back.</summary>
     public void StopMacros() => Task.Run(() =>
     {
         _player.StopAll();
         _sounds?.Stop();
+        _ = Clips?.Do(Turn.Off);
         Launchpad?.ResetLooks();
     });
 
@@ -665,18 +819,121 @@ public sealed class AppModel : IDisposable
         MemoryBusyChanged?.Invoke();
     }
 
-    void Save()
+    // --- backups -----------------------------------------------------------------------
+
+    bool _replaced;
+    /// <summary>The settings on the disk were replaced, and the app must start again to use them.</summary>
+    public event Action? RestartNeeded;
+    public const string RestoredArgument = "--restored";
+
+    public Task SaveBackup(string file) => WriteBackup(Backup.Prepare(file, Config, Paths.Folder, Updater.CurrentVersion), $"The backup was saved to {file}");
+
+    public Task ExportMacros(string file, IReadOnlyList<Macro> macros) =>
+        WriteBackup(Backup.Prepare(file, Config, macros, Paths.Folder, Updater.CurrentVersion), $"{Count(macros.Count, "macro")} {(macros.Count == 1 ? "was" : "were")} saved to {file}");
+
+    public static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
+
+    async Task WriteBackup(Action write, string success)
+    {
+        try
+        {
+            await Task.Run(write);
+            Say(success);
+        }
+        catch (Exception e) when (IsFileProblem(e)) { Say($"The file could not be saved: {e.Message}"); }
+    }
+
+    static bool IsFileProblem(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException;
+
+    /// <summary>Reads a backup without changing anything. Null when it can't be used, and the person is told why.</summary>
+    public async Task<BackupContent?> OpenBackup(string file)
+    {
+        try { return await Task.Run(() => Backup.Read(file, Updater.CurrentVersion)); }
+        catch (Exception e) when (IsFileProblem(e))
+        {
+            Say($"The file can't be used, and nothing was changed. {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Puts a backup in the place of all settings. What was there is kept in a backup of its own first.</summary>
+    public async Task Restore(BackupContent backup)
+    {
+        if (_replaced) return;
+        try
+        {
+            Directory.CreateDirectory(Paths.Backups);
+            var keep = Backup.Prepare(Path.Combine(Paths.Backups, $"before-restore-{DateTime.Now:yyyyMMdd-HHmmss}.zip"), Config, Paths.Folder, Updater.CurrentVersion);
+            await Task.Run(() =>
+            {
+                keep();
+                Backup.Unpack(backup, Paths.Folder);
+            });
+            // From here on the old settings must not be saved over the new ones.
+            _replaced = true;
+            backup.Config.Save(Paths.Config);
+        }
+        catch (Exception e) when (IsFileProblem(e))
+        {
+            _replaced = false;
+            Say($"The backup was not restored, and your settings are as they were. {e.Message}");
+            return;
+        }
+        Log.Write($"Restored {backup.File}");
+        RestartNeeded?.Invoke();
+    }
+
+    /// <summary>After the restart, tells that the backup is in use.</summary>
+    public void SayRestored()
+    {
+        string? kept = Directory.Exists(Paths.Backups) ? Directory.GetFiles(Paths.Backups, "before-restore-*.zip").Max(StringComparer.Ordinal) : null;
+        Say("The backup is now in use." + (kept == null ? "" : $" What you had before is kept in {kept}, and can be restored the same way."));
+    }
+
+    /// <summary>Adds the macros of a file to those that are here, and changes nothing else.</summary>
+    public async Task ImportMacros(string file)
+    {
+        if (await OpenBackup(file) is not { } backup) return;
+        int found = backup.Config.Macros.Count, added, without = 0;
+        try
+        {
+            // The sounds of the other parts and the pictures of keys are not needed.
+            backup.Config.Profiles = [new()];
+            await Task.Run(() => Backup.Unpack(backup, Paths.Folder));
+            added = Backup.AddMacros(Config, backup.Config, keys =>
+            {
+                bool taken = ListenShortcut.Problem(Config, keys, []).Length > 0;
+                if (taken) without++;
+                return taken;
+            });
+        }
+        catch (Exception e) when (IsFileProblem(e))
+        {
+            Say($"The macros could not be brought in. {e.Message}");
+            return;
+        }
+        Touch();
+        Reloaded?.Invoke();
+        Say(found == 0 ? "The file has no macros." : $"{Count(added, "macro")} {(added == 1 ? "was" : "were")} brought in."
+            + (added < found ? $" {found - added} {(found - added == 1 ? "was" : "were")} here already." : "")
+            + (without > 0 ? $" {Count(without, "shortcut")} {(without == 1 ? "was" : "were")} left out, because the keys are in use here." : ""));
+    }
+
+    /// <summary>Writes the settings and macros now instead of in a moment. False when it did not work, which the person has then been told.</summary>
+    public bool Save()
     {
         _saveTimer.Stop();
-        if (!_dirty) return;
+        if (!_dirty || _replaced) return true;
         try
         {
             Config.Save(Paths.Config);
             _dirty = false;
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Say($"Could not save settings: {e.Message}");
+            return false;
         }
     }
 
@@ -684,19 +941,28 @@ public sealed class AppModel : IDisposable
     {
         Save();
         _disposed = true;
+        _frontTimer.Stop();
         _ripple?.Dispose();
         _keys.Dispose();
         Voice?.Dispose();
         Sound?.Dispose();
         _player.Dispose();
+        Clips?.Dispose();
+        Obs.Dispose();
+        Discord.Dispose();
         (_watcher as IDisposable)?.Dispose();
         Mouse?.Dispose();
         Mx?.Dispose();
         Marathon?.Dispose();
+        OldK95?.Dispose();
+        Scimitar?.Dispose();
+        Wheel?.Dispose();
+        SideWinder?.Dispose();
         LogiKeys?.Dispose();
         Powerplay?.Dispose();
         Launchpad?.Dispose();
         StreamDeck?.Dispose();
+        _load?.Dispose();
         Headset?.Dispose();
         (_sounds as IDisposable)?.Dispose();
         Session.Dispose();

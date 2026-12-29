@@ -100,6 +100,10 @@ public sealed class MacroFolderPage : UserControl
             }
             menu.ShowAt(move);
         };
+        var export = Ui.Button("Export", () => _ = Export(), "Saves the checked macros to a file, for another computer or a friend");
+        var import = Ui.Button("Import", () => _ = Import(), "Adds the macros of an exported file or a backup. Only import files you trust, because macros can open programs and type.");
+        // Where a macro is chosen for a button there is only what that needs.
+        export.IsVisible = import.IsVisible = _used == null;
         var all = new CheckBox { MinWidth = 0, IsEnabled = shown.Count > 0, IsChecked = shown.Count > 0 && _checked.Count == shown.Count, Margin = new Thickness(12, 0, 4, 0) };
         ToolTip.SetTip(all, "Checks every macro in the folder");
         Avalonia.Automation.AutomationProperties.SetName(all, "Check all macros");
@@ -108,7 +112,7 @@ public sealed class MacroFolderPage : UserControl
         {
             int n = Chosen.Count;
             edit.IsEnabled = rename.IsEnabled = n == 1;
-            delete.IsEnabled = n > 0;
+            delete.IsEnabled = export.IsEnabled = n > 0;
             move.IsEnabled = n > 0 && Config.Folders.Count > (_folder == null ? 0 : 1);
             count.Text = _checked.Count > 0 ? $"{_checked.Count} checked" : "";
         }
@@ -119,7 +123,7 @@ public sealed class MacroFolderPage : UserControl
             if (on) _checked.UnionWith(shown.Select(m => m.Id));
             Load();
         };
-        var tools = Ui.Row(all, create, edit, rename, delete, move, count);
+        var tools = Ui.Row(all, create, edit, rename, delete, move, export, import, count);
 
         // --- the macros
         var list = new StackPanel { Spacing = 4 };
@@ -137,6 +141,8 @@ public sealed class MacroFolderPage : UserControl
                 ShowTools();
             };
             var name = new TextBlock { Text = m.Name, FontWeight = FontWeight.SemiBold };
+            // Where a macro is chosen for a button, the shortcut is only told.
+            if (_used != null && m.HotKey != null) name.Text += $"  ({MacroText.Keys(m.HotKey.Keys)})";
             string where = _folder == null ? $"{Config.Folders.FirstOrDefault(f => f.Id == m.Folder)?.Name}: " : "";
             var row = new Button
             {
@@ -158,7 +164,20 @@ public sealed class MacroFolderPage : UserControl
                 OpenRequested?.Invoke(m, false);
             }, RoutingStrategies.Tunnel);
             DockPanel.SetDock(check, Dock.Left);
-            list.Children.Add(new DockPanel { Children = { check, row } });
+            var line = new DockPanel { Children = { check } };
+            string? keys = m.HotKey is { } hot ? MacroText.Keys(hot.Keys) : null;
+            if (_used == null)
+            {
+                var shortcut = new Button { Content = keys ?? "Add shortcut", MinWidth = 130, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
+                if (keys != null) shortcut.FontWeight = FontWeight.SemiBold;
+                ToolTip.SetTip(shortcut, keys == null ? "Choose keys that play this macro in any program" : "Plays this macro in any program. Press to change or remove it.");
+                Avalonia.Automation.AutomationProperties.SetName(shortcut, $"Shortcut for {m.Name}");
+                shortcut.Click += (_, _) => _ = new MacroShortcutWindow(_model, m).Open(shortcut);
+                DockPanel.SetDock(shortcut, Dock.Right);
+                line.Children.Add(shortcut);
+            }
+            line.Children.Add(row);
+            list.Children.Add(line);
         }
         if (shown.Count == 0) list.Children.Add(Ui.Hint(Config.Macros.Count == 0 ? "No macros yet. Press Create to make the first one." : "This folder is empty. Press Create to make a macro in it."));
         ShowTools();
@@ -217,6 +236,18 @@ public sealed class MacroFolderPage : UserControl
         Config.Macros.Add(m);
         _current = m.Id;
         OpenRequested?.Invoke(m, true);
+    }
+
+    async Task Export()
+    {
+        var macros = Chosen;
+        string name = macros is [var one] ? string.Concat(one.Name.Split(Path.GetInvalidFileNameChars())).Trim() : "";
+        if (await BackupFiles.Save(this, "Export macros", name.Length > 0 ? name : "DeviceMacro-macros") is { } file) await _model.ExportMacros(file, macros);
+    }
+
+    async Task Import()
+    {
+        if (await BackupFiles.Open(this, "Import macros") is { } file) await _model.ImportMacros(file);
     }
 
     /// <summary>Which buttons play a macro, over all profiles and devices.</summary>
@@ -282,7 +313,7 @@ public sealed class RecorderPart : AppPart
         Editor.Closed += () =>
         {
             // Opened by mistake: nothing was put in it, so nothing should remain.
-            if (made && m.Steps.Count == 0 && m.Name == name) _model.Config.DeleteMacro(m);
+            if (made && !Editor.Saved && m.Steps.Count == 0 && m.Name == name) _model.Config.DeleteMacro(m);
             Editor = null;
             _head.IsVisible = true;
             _place.Child = Ui.Card(_folders);

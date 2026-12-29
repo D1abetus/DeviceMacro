@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -13,6 +14,7 @@ namespace DeviceMacro.App;
 /// <summary>The Stream Deck's tab: its pages, a picture of the keys, and the look of the chosen one.</summary>
 public sealed class StreamDeckPage : DevicePage
 {
+    readonly ToggleButton _stealth = new() { Content = "Stealth" };
     static readonly (string Name, string Hex)[] Swatches =
     [
         ("Navy", DeckLook.FirstColor), ("Black", "#000000"), ("Grey", "#4B5563"), ("Red", "#B91C1C"), ("Orange", "#EA580C"), ("Yellow", "#EAB308"),
@@ -88,7 +90,9 @@ public sealed class StreamDeckPage : DevicePage
             _model.Touch();
         };
         _brightnessField = Ui.Row(new TextBlock { Text = "Brightness", Foreground = Ui.Muted }, _brightness);
-        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _brightnessField);
+        ToolTip.SetTip(_stealth, "Turns all displays and lights of the Stream Deck off. The keys keep working.");
+        _stealth.Click += (_, _) => _session.ToggleStealth();
+        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, _brightnessField);
         tools.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(tools, Dock.Right);
         var top = new DockPanel { Children = { tools, _pages } };
@@ -169,9 +173,10 @@ public sealed class StreamDeckPage : DevicePage
         }
         _deletePage.IsEnabled = Profile.DeckPages.Count > 1;
         _addPage.IsEnabled = Profile.DeckPages.Count < Profile.MaxDeckPages;
-        _brightnessField.IsVisible = View.Model.HasImages;
+        _stealth.IsVisible = _brightnessField.IsVisible = View.Model.HasImages;
         _loading = true;
         _brightness.Value = _model.Config.DeckBrightness;
+        _stealth.IsChecked = _session.Stealth;
         _loading = false;
     }
 
@@ -240,6 +245,25 @@ public sealed class StreamDeckPage : DevicePage
         {
             Text = MacroText.Describe(_model.Config, DeviceIds.StreamDeck, place.Id, place.Default), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold
         }));
+        if (ActionOf(place) is { Tool: { } id } tool)
+        {
+            void Take(int seconds)
+            {
+                if (place != Place || ActionOf(place)?.Tool != id) return;
+                _merge = true;
+                Profile.ButtonsOf(DeviceIds.StreamDeck)[place.Id] = new() { Kind = ActionKind.Timer, Tool = id, Seconds = Math.Clamp(seconds, 1, DeckTool.MostSeconds) };
+                _model.Touch();
+                _merge = false;
+                _session.StartToolOver(id);
+            }
+            int Time() => ActionOf(place)?.Seconds ?? DeckTool.FirstSeconds;
+            if (tool.Kind == ActionKind.Timer)
+                all.Children.Add(Ui.Field("Minutes and seconds", Ui.Row(Ui.Number(Time() / 60, 0, 5999, 1, v => Take(v * 60 + Time() % 60)), Ui.Number(Time() % 60, 0, 59, 5, v => Take(Time() / 60 * 60 + v)))));
+            all.Children.Add(Ui.Button("Reset", () => _session.StartToolOver(id), "Puts it back to its start, like holding the key down"));
+            all.Children.Add(Ui.Hint(tool.Kind == ActionKind.Counter ? "Each press adds one. Hold the key down to go back to 0."
+                : tool.Kind == ActionKind.Stopwatch ? "A press starts and stops it. Hold the key down to go back to 0."
+                : "A press starts and stops it. When the time is up, the key blinks and Windows plays a sound. Hold the key down to start over."));
+        }
         if (ActionOf(place) is { Kind: ActionKind.Macro } a && _model.Config.FindMacro(a.MacroId) is { } macro)
         {
             var does = new StackPanel { Spacing = 3 };
@@ -282,7 +306,9 @@ public sealed class StreamDeckPage : DevicePage
         var buttons = Profile.ButtonsOf(DeviceIds.StreamDeck);
         // Actions are replaced and never changed, so two keys can hold the same one. A macro deleted meanwhile leaves nothing to do.
         if (action == null || action.Kind == ActionKind.Macro && _model.Config.FindMacro(action.MacroId) == null) buttons.Remove(Place.Id);
-        else buttons[Place.Id] = action;
+        // A copy of a counter counts by itself, and one that was cut goes on.
+        else buttons[Place.Id] = action.Tool != null && buttons.Any(b => b.Key != Place.Id && b.Value.Tool == action.Tool)
+            ? new() { Kind = action.Kind, Tool = Macro.NewId(), Seconds = action.Seconds } : action;
         Profile.SetDeckLook(Place, look);
         _model.Touch();
         Buttons.Reload();

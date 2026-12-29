@@ -48,11 +48,14 @@ sealed class ProfileBar : DockPanel
         _delete = Ui.Button("Delete", model.DeleteProfile);
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) => Ui.AskName(rename, model.Profile.Name, name => model.RenameProfile(name));
+        var auto = new Button { Content = "Automatic" };
+        ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
+        auto.Click += (_, _) => _ = new ProgramsWindow(model).Open(auto);
         _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex); };
         var end = Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]);
         SetDock(end, Dock.Right);
         Children.Add(end);
-        Children.Add(Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => model.AddProfile(false)), Ui.Button("Copy", () => model.AddProfile(true)), rename, _delete));
+        Children.Add(Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => model.AddProfile(false)), Ui.Button("Copy", () => model.AddProfile(true)), rename, _delete, auto));
     }
 
     public void Reload()
@@ -90,7 +93,7 @@ public sealed class DevicesPart : AppPart
         _pages = pages;
         _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
-            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502, MX Master, G915, G913, G815 or Powerplay mat, a Novation Launchpad, an Elgato Stream Deck, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+            Ui.Hint("Connect a Corsair K95 RGB or Scimitar, a Logitech G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
         var devices = new Button { Content = "Devices" };
         ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
         devices.Click += (_, _) => ShowDevices(devices);

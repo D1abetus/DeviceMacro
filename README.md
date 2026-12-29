@@ -1,6 +1,6 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice and the G-keys of a G915, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, a Corsair Scimitar mouse and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
@@ -10,6 +10,8 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 | --- | --- | --- |
 | Corsair | K95 RGB Platinum | ✅ Supported, tested |
 | Corsair | K95 RGB Platinum SE | Supported, not tested |
+| Corsair | K95 RGB (the older one with 18 G-keys) | Supported, not tested |
+| Corsair | Scimitar RGB, PRO RGB and RGB Elite (with a cable) | Supported, not tested |
 | Logitech | G502 X PLUS | ✅ Supported, tested |
 | Logitech | G502 X, G502 X LIGHTSPEED, G502 LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
 | Logitech | G900, G PRO Wireless | Supported, not tested |
@@ -17,6 +19,8 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 | Logitech | M705 | Supported, not tested |
 | Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
+| Logitech | G27 wheel with its pedals and shifter | Supported, not tested |
+| Microsoft | SideWinder X4 | Supported, not tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
 | Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
 | Elgato | Stream Deck XL | ✅ Supported, tested |
@@ -49,13 +53,25 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Macros:** shared by all devices and kept in folders. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
 - **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
+- **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the home page has two tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The same choices are on the parts' own pages.
+**Settings** on the home page has five tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The same choices are on the parts' own pages. **Connections** sets up [OBS and Discord](#obs-and-discord). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup).
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
 waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
+
+## Automatic profiles
+
+Press **Automatic** on the profile row, add a program and choose its profile. When its window comes to the front, the profile changes in about half a second.
+
+- **Choose an open window** lists what is running. **Choose a file** takes a program that is closed, and **Write the name** works for both.
+- With **Title contains**, only windows with that text in their title count. If two lines fit, the one with the longer text is used.
+- **In all other programs** keeps the open profile until you choose one for them.
+- A profile that you change by hand stays until another program comes to the front. The window of DeviceMacro itself changes nothing, so you can edit any profile.
+- The profile does not change while you record, or while a settings window of DeviceMacro is open.
+- Only the name and title of the window in front are looked at, and only while a program is on the list. They are not saved or sent anywhere.
 
 ## Macro Recorder
 
@@ -65,10 +81,14 @@ waits for a key, pauses or blocks input is playing. Only a recording keeps the k
 - The pictures on the left add steps: keys, text, mouse, waiting, windows, programs, files, clipboard, finding a color or an image on the screen, IF and REPEAT blocks, sounds and more.
 - Double-click a step to change it and drag over many to select them. Drag the selected ones to move them. Ctrl+A chooses all, and Ctrl+C, Ctrl+V and Delete work too, also between macros.
 - **Settings** has the playback (repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse), what is recorded, and the shortcuts. The playback settings are for **Play** here; how a device's button plays the macro is chosen for that button, above its macro folders: once, repeat while held, start and stop, or keep the keys down.
+- **Windows > Move or resize a window** puts a program's window in its place. Set the window where you want it once, press **Capture** or F2, and the macro takes it there every time.
+- Changes are saved by themselves. **Save**, beside the macro's name, or Ctrl+S saves at once and tells that it is done.
+- **Add shortcut**, on the right of each macro in the list, gives the macro keys that play it in any program: once per press, or until you press them again. No macro has a shortcut until you add one.
 - A recording holds everything you type, passwords too, as plain text on this computer.
 
 ## Good to know
 
+- When the battery of a wireless mouse, keyboard or headset goes down to 20%, a small window tells it in the corner of the screen, and once more at half of that. It shows also while DeviceMacro is hidden, but not on top of a game that uses exclusive full screen. **Disable battery warning**, beside the battery on each device's page, stops it for that device.
 - A game or program running as administrator only accepts macros if DeviceMacro also runs as administrator.
 - Some online games ban macros. Check the rules of the game.
 - Settings and the log are in `%APPDATA%\DeviceMacro`. Macro text is stored there as plain text.
@@ -116,6 +136,30 @@ Works with its USB receiver. There are two versions, and the app shows which but
 - The newer one (M-R0073) gives the middle, back and forward buttons and the sides of the wheel, but not the thumb button.
 - Quit Logi Options and SetPoint, because they take the same buttons.
 
+## Older K95 RGB
+
+- G1 to G18, M1 to M3 and MR can be set. The brightness and lock keys work as on the K95 Platinum.
+- The lights have an effect, a color and a brightness for each profile, but no colors for single keys. Nothing is saved in the keyboard.
+
+## Scimitar
+
+- The twelve side buttons and the two behind the wheel can be set. The mouse is left alone until one of them has something set.
+- While one is set, DeviceMacro changes the speed when the buttons behind the wheel are pressed, with the speeds that are stored in the mouse.
+- The lights are not changed. Quit iCUE, because it takes the same buttons.
+
+## G27
+
+The wheel, the shifter and the pedals each have a picture. Press a button on the real wheel, and it is chosen in the app.
+
+- The buttons, paddles, gears, D-pad and pedals can be set. A pedal counts as pressed past half way.
+- Without Logitech's software the wheel starts in a simple mode, where the shifter and the clutch do nothing. **Turn on the shifter and clutch** changes that, and the app then does it every time the wheel is connected. Nothing is stored in the wheel.
+- Games go on seeing the same buttons, because hiding them would need a driver.
+
+## SideWinder X4
+
+- S1 to S6, the bank key and the record key can be set. Its lights are not changed.
+- Quit Microsoft Mouse and Keyboard Center if it is running, because it uses the same keys.
+
 ## MX Master
 
 Works over Bluetooth and with a Logi Bolt or Unifying receiver. The cable only charges the mouse.
@@ -150,6 +194,8 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 - A pad turns white while its macro runs, and pressing it again stops the macro.
 - "Change pad color" in a macro gives its pad another look, or its own look back when it has that one already.
 - **Stealth** turns all lights off while the pads keep working. 
+- To color many pads at once, draw a box over them with the mouse, starting beside the pads or on a grey pad. Hold Ctrl or Shift to start anywhere, or to add pads by clicking. Only color and light change; macros, sounds and labels stay.
+- **Brightness of all lights**, under a pad's light, dims the whole Launchpad on every page and in every profile.
 - **Launchpad settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone,
   is heard on the second output together with the sounds. With a virtual audio cable there, others in a call hear both.
 - **Export** in **Launchpad settings** saves the pads of all profiles and their macros to a file, and **Import** brings them in again.
@@ -164,12 +210,38 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
 - **Page indicator**, also in **Pages**, makes the key show the number and name of the open page. Pressing it does nothing.
+- **CPU, GPU and RAM** in the menu of a key shows how busy that part of the computer is, once a second, as in the Task Manager. The temperature of the graphics card is there too. That of the processor is not, because it needs a driver.
+- **Stealth** turns all displays and lights off while the keys keep working. It is a button in the window, a choice in the menu of a key and a step of a macro.
+- **Clock, timer and counter** in the menu of a key makes it one of these. A text of your own goes below the time or the number.
+  - **Stopwatch** starts and stops with a press, and **Counter** goes up by one. Hold the key down for a moment to go back to 0.
+  - **Timer** starts and stops with a press, and its time is set on the right. When it is up, the key blinks and Windows plays a sound. Hold the key down to start over.
+  - They keep what they have reached when the app is closed, and a running stopwatch goes on.
+  - **Clock** shows the time, the time with seconds, or the time and date, in the format of your Windows settings.
 - Drop a picture on a key, or drag a key onto another to swap them. Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work on the chosen key.
 - A key has a white edge while its macro runs, and pressing it again stops the macro.
 - Dials have three places: turning left, pressing and turning right. The touch strip above them works as one key for each dial, and swiping it changes the page.
 - On the Neo, the two touch keys change the page until you choose something else for them, and the small display shows the page's name.
 - Pictures are copied to `%APPDATA%\DeviceMacro\key-images`. GIFs and animated WebP pictures move on the key. One of more than 2048 x 2048 pixels or 30 MB stands still.
 - Elgato's own app must not run at the same time. Its profiles and plugins are not brought in.
+
+## OBS and Discord
+
+The menu of every button has **OBS** and **Discord**, and macros have the same steps. In a macro you can also choose on or off instead of the other way than now.
+
+- **OBS:** switch the scene, mute a sound, show or hide a source, the stream, the recording and its pause, the replay buffer and the virtual camera.
+  In OBS 28 or newer, switch on **Enable WebSocket server** under **Tools > WebSocket Server Settings**. Then press **Get from OBS** in **Settings > Connections** on the home page. OBS must be on the same computer.
+- **Discord:** mute the microphone, deafen, push to talk, and leave the call. Discord lets programs do this only through an application of your own, which is free and made once. **Settings > Connections** shows the steps.
+- Discord takes the changes back when DeviceMacro quits. While DeviceMacro is connected, other programs may not be able to change the same settings.
+- The OBS password, the client secret and Discord's permission are in `%APPDATA%\DeviceMacro\connections.dat`, which only your Windows user on this computer can read. They are not in the settings file.
+- Without the connection, a **Shortcut** step can mute and start things too, if you choose that shortcut in the Keybinds settings of Discord or the Hotkeys of OBS.
+
+## Recording clips
+
+**Record sound** is in the menu of every button and among the steps of macros. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. In a macro you can also choose only to start or only to stop.
+
+- **Settings > Sounds** on the home page chooses what is recorded: the same device as the audio input, another microphone, or what an output plays. The length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
+- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long, and it has one channel.
 
 ## VoiceMacro
 
@@ -196,6 +268,18 @@ Good to know about both:
 - One macro runs at a time for the words, and one for the sounds. **Test mode** shows hits without running anything.
 - While a profile has words or sounds, its shortcut does not reach other programs. Clear **F7 starts and stops** or **F8 starts and stops** to free the key, or press **Change** next to it to use other keys.
 - Close the separate VoiceMacro and SoundMacro apps, so that macros don't run twice.
+
+## Backup
+
+**Settings > Backup** on the home page saves everything to one zip file, and restores it on this or another computer.
+
+- The file has the macros, profiles, buttons, lights, pads, words, recorded sounds, key pictures and settings, and the sound files that macros play. What is stored in a device's own memory and the speech model are not in it. The OBS password and the permission from Discord are not either, so connect them again on another computer.
+- Restoring replaces everything and restarts the app. What you had before is first kept in `%APPDATA%\DeviceMacro\backups`, and can be restored the same way.
+- Recorded clips are your own files and are not in the file. If the folder chosen for them is not on the computer where you restore, clips go to **DeviceMacro clips** in your music.
+- Programs that macros open are not in the file, so on another computer they must be installed in the same place.
+- To share only some macros, check them in the Macro Recorder and press **Export**. The macros that they run go with them. **Import** adds macros from such a file, or from a backup, and replaces nothing.
+- The file is plain text inside, also for passwords that macros type. Only open files you trust, because macros can open programs and type.
+- A file from a newer version is refused until you update the app.
 
 ## Lights in the keyboard's memory
 
@@ -235,7 +319,7 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too.
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
 Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).

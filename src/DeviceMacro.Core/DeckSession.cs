@@ -34,6 +34,7 @@ public interface IDeckPainter
 public interface IDeckControl
 {
     void GoToPage(string page);
+    void ToggleStealth();
 }
 
 /// <summary>Keeps a Stream Deck connected, turns its keys and dials into macros and draws its keys.</summary>
@@ -42,6 +43,10 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     const string NotFound = "Stream Deck not found. Check its cable.";
     /// <summary>Notches that wait for their turn. More would go on long after the dial has stopped.</summary>
     const int MostWaiting = 10;
+    /// <summary>How long a counter, stopwatch or timer is held to start over.</summary>
+    const int HoldMs = 700;
+    /// <summary>The color that a finished timer blinks in.</summary>
+    const string OverColor = "#DC2626";
     const int MostKept = 1500;
 
     readonly IDeckFinder _finder;
@@ -51,7 +56,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     readonly AutoResetEvent _wake = new(false);
     readonly ConcurrentQueue<byte[]> _reports = new();
     readonly Lock _lock = new();
-    volatile bool _quit, _again, _off;
+    volatile bool _quit, _again, _off, _stealth;
 
     public string Device => DeviceIds.StreamDeck;
     public bool Off
@@ -63,10 +68,16 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     // Guarded by the lock.
     DeckSetup _setup;
     string _page;
+    /// <summary>What counters, stopwatches and timers have reached, of all profiles.</summary>
+    readonly Dictionary<string, DeckTally> _tallies = [];
+    /// <summary>Finished timers that were told about.</summary>
+    readonly HashSet<string> _over = [];
 
     // Used by the session's thread only.
     /// <summary>The macro started by each key or dial that is down. The page may change before it comes up.</summary>
     readonly Dictionary<string, string> _held = [];
+    /// <summary>The counters, stopwatches and timers that are down, and since when. The time is null once they have started over.</summary>
+    readonly Dictionary<string, (DeckTool Tool, long? Since)> _tools = [];
     readonly Dictionary<string, (Macro Macro, int Count)> _waiting = [];
     readonly Dictionary<DeckFace, byte[]> _images = [];
     bool[] _keys = [], _dials = [];
@@ -75,7 +86,11 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
 
     public event Action<SessionStatus>? StatusChanged;
     public event Action<DeckPlace>? KeyPressed;
-    /// <summary>Another page is open, or another model is connected.</summary>
+    /// <summary>A counter, stopwatch or timer has changed, and this is to be saved under its name.</summary>
+    public event Action<string, DeckTally>? Tallied;
+    /// <summary>A timer has just finished.</summary>
+    public event Action? TimeIsUp;
+    /// <summary>Another page is open, stealth went on or off, or another model is connected.</summary>
     public event Action? ViewChanged;
     /// <summary>Technical details for the log.</summary>
     public event Action<string>? Detail;
@@ -83,12 +98,17 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     public SessionStatus Status { get; private set; } = new(false, "Looking for the Stream Deck", false);
     /// <summary>The connected model, or the last one.</summary>
     public DeckModel Model { get; private set; } = DeckModel.Standard;
+    public ILoadMeter? Meter { get; init; }
+    public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
     public string Page { get { lock (_lock) return _page; } }
 
     public DeckSession(IDeckFinder finder, IDeckPainter painter, MacroPlayer player, DeckSetup setup)
     {
         (_finder, _painter, _player, _setup, _page) = (finder, painter, player, setup, setup.Pages[0].Id);
         _thread = new Thread(Loop) { IsBackground = true, Name = "Stream Deck" };
+        AddTallies(setup);
+        // One that finished while the app was closed only blinks.
+        foreach (var (id, t) in _tallies) if (t.IsOver(DateTimeOffset.Now)) _over.Add(id);
         player.Ended += slot => { if (slot.StartsWith(MacroPlayer.Slot(DeviceIds.StreamDeck, ""))) _wake.Set(); };
     }
 
@@ -106,11 +126,45 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         lock (_lock)
         {
             _setup = setup;
+            AddTallies(setup);
             moved = !setup.Pages.Any(p => p.Id == _page);
             if (moved) _page = setup.Pages[0].Id;
         }
         if (moved) ViewChanged?.Invoke();
         _wake.Set();
+    }
+
+    /// <summary>Only unknown ones, because this session knows best how far the others are.</summary>
+    void AddTallies(DeckSetup setup)
+    {
+        foreach (var (id, t) in setup.Tallies ?? new Dictionary<string, DeckTally>()) _tallies.TryAdd(id, t);
+    }
+
+    /// <summary>Counts, starts or stops.</summary>
+    void Use(DeckTool tool) => Change(tool.Id, t => tool.Press(t, Now()));
+
+    /// <summary>Puts a counter, stopwatch or timer back to its start.</summary>
+    public void StartToolOver(string id) => Change(id, _ => new());
+
+    void Change(string id, Func<DeckTally, DeckTally> change)
+    {
+        DeckTally now;
+        lock (_lock)
+        {
+            now = _tallies[id] = change(_tallies.GetValueOrDefault(id) ?? new());
+            _over.Remove(id);
+        }
+        Tallied?.Invoke(id, now);
+        _wake.Set();
+    }
+
+    void FindFinished()
+    {
+        bool any = false;
+        lock (_lock)
+            foreach (var (id, t) in _tallies)
+                if (t.IsOver(Now()) && _over.Add(id)) any = true;
+        if (any) TimeIsUp?.Invoke();
     }
 
     /// <summary>Another profile starts on its first page.</summary>
@@ -137,17 +191,44 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         ViewChanged?.Invoke();
     }
 
-    /// <summary>What the place shows right now, also while no Stream Deck is connected.</summary>
+    /// <summary>All displays and lights are dark, while the keys keep working.</summary>
+    public bool Stealth => _stealth;
+
+    public void ToggleStealth()
+    {
+        _stealth = !_stealth;
+        _wake.Set();
+        ViewChanged?.Invoke();
+    }
+
+    /// <summary>What the place shows right now, also while no Stream Deck is connected. Stealth is left to the caller.</summary>
     public DeckFace FaceOf(DeckPlace p)
     {
         DeckFace? face;
-        lock (_lock) face = _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Faces.GetValueOrDefault(p.Key);
+        DeckTally tally = new();
+        lock (_lock)
+        {
+            face = _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Faces.GetValueOrDefault(p.Key);
+            if (face?.Tool is { } t) tally = _tallies.GetValueOrDefault(t.Id) ?? tally;
+        }
+        if (face?.Tool is { } tool)
+        {
+            var now = Now();
+            bool over = tally.IsOver(now), blink = over && now.Millisecond < 500;
+            face = face with { Text = $"{tool.Text(tally, now)}\n{face.Text}", Color = blink ? OverColor : face.Color };
+            // The white edge shows that it runs, as it does for macros.
+            return face with { Active = over ? blink : tally.Since != null, Frame = FrameOf(face) };
+        }
         return face == null ? DeckFace.Empty : face with
         {
+            Text = face.Load is { } load ? $"{(Meter?.Value(load) is { } value ? $"{value}{load.Unit()}" : "–")}\n{(face.Text.Length > 0 ? face.Text : load.Name())}"
+                : face.Clock is { } clock ? DeckClock.Text(clock, face.Text, Now().LocalDateTime) : face.Text,
             Active = _player.IsRunning(MacroPlayer.Slot(DeviceIds.StreamDeck, p.Id)),
-            Frame = face.Image == null ? null : _painter.FrameOf(face.Image, Environment.TickCount64)
+            Frame = FrameOf(face)
         };
     }
+
+    int? FrameOf(DeckFace face) => face.Image == null ? null : _painter.FrameOf(face.Image, Environment.TickCount64);
 
     /// <summary>The parts of the strip above the dials, or the page's name on the small display.</summary>
     IReadOnlyList<DeckFace> Window(DeckModel model, string page)
@@ -185,6 +266,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 continue;
             }
             _again = false;
+            FindFinished(); // also while it is unplugged
             IDeckLink? link = null;
             int wait = 3000;
             try
@@ -205,6 +287,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             finally
             {
                 _held.Clear();
+                _tools.Clear();
                 _waiting.Clear();
                 _player.StopAll(DeviceIds.StreamDeck);
                 try { link?.Dispose(); }
@@ -245,6 +328,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 seen = now;
                 if (!link.Present) return;
                 Listen(model);
+                FindFinished();
                 Show(link, shown);
                 // Macros of this app report when they end, so this only has to be quick enough for their start.
                 _wake.WaitOne(_moving ? 20 : 50);
@@ -262,6 +346,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         var model = link.Model;
         if (!model.HasImages) return;
         string page = Page;
+        bool dark = _stealth;
         int brightness;
         lock (_lock) brightness = _setup.Brightness;
         bool New(string what, object now)
@@ -271,23 +356,24 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             return true;
         }
         _moving = false;
+        if (dark) brightness = 0;
         if (New("brightness", brightness)) link.SetFeature(model.Brightness(brightness));
         for (int i = 0; i < model.KeyCount; i++)
         {
-            var face = FaceOf(new(page, $"{i % model.Columns},{i / model.Columns}"));
+            var face = dark ? DeckFace.Empty : FaceOf(new(page, $"{i % model.Columns},{i / model.Columns}"));
             _moving |= face.Frame != null;
             if (!New($"key {i}", face)) continue;
             foreach (var message in model.KeyImage(i, Image(face, () => _painter.Key(model, face)))) link.Write(message);
             Listen(model);
-            if (_quit || page != Page) return; // the next round draws the new page
+            if (_quit || page != Page || dark != _stealth) return; // the next round draws the new page
         }
         for (int i = 0; i < model.TouchKeys; i++)
         {
-            var color = TouchKeyColor(new(page, $"n{i + 1}"));
+            var color = dark ? Rgb.Black : TouchKeyColor(new(page, $"n{i + 1}"));
             if (New($"touch {i}", color)) link.SetFeature(model.TouchKeyLight(i, color));
         }
         if (model.WindowWidth == 0) return;
-        var parts = Window(model, page);
+        IReadOnlyList<DeckFace> parts = dark ? [DeckFace.Empty] : Window(model, page);
         _moving |= parts.Any(p => p.Frame != null);
         if (New("window", string.Join('\n', parts)))
             foreach (var message in model.WindowImage(_painter.Window(model, parts))) link.Write(message);
@@ -314,8 +400,14 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             if (r.Turns != null)
                 for (int i = 0; i < r.Turns.Length; i++)
                     if (r.Turns[i] != 0) Turn(i + 1, r.Turns[i]);
-            if (r.Touch is { } x && model.HasStrip) Tap($"t{Math.Clamp(x * model.Dials / model.WindowWidth, 0, model.Dials - 1) + 1}", 1);
+            if (r.Touch is { } x && model.HasStrip) Tap($"t{Math.Clamp(x * model.Dials / model.WindowWidth, 0, model.Dials - 1) + 1}", 1, r.Long);
             if (r.Swipe != 0) GoToPage(r.Swipe > 0 ? DeckPage.Next : DeckPage.Previous);
+        }
+        foreach (var (key, (tool, since)) in _tools.ToList())
+        {
+            if (since == null || Environment.TickCount64 - since < HoldMs) continue;
+            _tools[key] = (tool, null);
+            StartToolOver(tool.Id);
         }
         foreach (var (slot, (macro, count)) in _waiting.ToList())
         {
@@ -335,16 +427,29 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             string key = name(i);
             if (!now[i])
             {
+                // A counter goes up when it is let go, so that holding it does not count first.
+                if (_tools.Remove(key, out var down) && down is ({ Kind: ActionKind.Counter }, not null)) Use(down.Tool);
                 if (_held.Remove(key, out var started)) _player.Release(started);
                 continue;
             }
             var (place, macro) = Find(key);
             KeyPressed?.Invoke(place);
+            if (ToolAt(place) is { } tool)
+            {
+                _tools[key] = (tool, Environment.TickCount64);
+                if (tool.Kind != ActionKind.Counter) Use(tool);
+                continue;
+            }
             if (macro == null) continue;
             string slot = MacroPlayer.Slot(DeviceIds.StreamDeck, place.Id);
             _held[key] = slot;
             _player.Press(slot, macro, pad: true);
         }
+    }
+
+    DeckTool? ToolAt(DeckPlace p)
+    {
+        lock (_lock) return _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Faces.GetValueOrDefault(p.Key)?.Tool;
     }
 
     (DeckPlace Place, Macro? Macro) Find(string key)
@@ -366,10 +471,16 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     }
 
     /// <summary>For things that are over at once, so there is nothing to hold. Each one is played, also when they come faster than the macro.</summary>
-    void Tap(string key, int times)
+    void Tap(string key, int times, bool hold = false)
     {
         var (place, macro) = Find(key);
         KeyPressed?.Invoke(place);
+        if (ToolAt(place) is { } tool)
+        {
+            if (hold) StartToolOver(tool.Id);
+            else Use(tool);
+            return;
+        }
         if (macro == null) return;
         if (macro.Repeat is RepeatMode.WhileHeld or RepeatMode.Hold)
         {

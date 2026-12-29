@@ -18,7 +18,7 @@ public sealed partial class Config
 
     static string? FolderName(string device) => device switch
     {
-        DeviceIds.K95 => "Keyboard", DeviceIds.G502X => "Mouse", DeviceIds.MxMaster4 => "MX Master", DeviceIds.Marathon => "M705", DeviceIds.LogiKeys => "G915", DeviceIds.Launchpad => "Launchpad", DeviceIds.StreamDeck => "Stream Deck", DeviceIds.Voice => "VoiceMacro", DeviceIds.Sound => "SoundMacro", _ => null
+        DeviceIds.K95 => "Keyboard", DeviceIds.OldK95 => "K95 RGB", DeviceIds.Scimitar => "Scimitar", DeviceIds.G502X => "Mouse", DeviceIds.MxMaster4 => "MX Master", DeviceIds.Marathon => "M705", DeviceIds.G27 => "G27", DeviceIds.SideWinder => "SideWinder X4", DeviceIds.LogiKeys => "G915", DeviceIds.Launchpad => "Launchpad", DeviceIds.StreamDeck => "Stream Deck", DeviceIds.Voice => "VoiceMacro", DeviceIds.Sound => "SoundMacro", _ => null
     };
 
     /// <summary>Makes the folder of a device when it is seen for the first time. True when one was made.</summary>
@@ -49,6 +49,16 @@ public sealed partial class Config
         var f = new MacroFolder { Id = Macro.NewId(), Name = FreeFolderName(name) };
         Folders.Add(f);
         return f;
+    }
+
+    /// <summary>The folder here that matches one from other settings. It is made when there is none.</summary>
+    internal string SameFolder(MacroFolder other)
+    {
+        if (Folders.Any(f => f.Id == other.Id)) return other.Id;
+        if (Folders.FirstOrDefault(f => f.Name.Equals(other.Name, StringComparison.OrdinalIgnoreCase)) is { } named) return named.Id;
+        Folders.Add(new() { Id = other.Id, Name = FreeFolderName(other.Name) });
+        if (FolderName(other.Id) != null && !FoldersMade.Contains(other.Id)) FoldersMade.Add(other.Id);
+        return other.Id;
     }
 
     /// <summary>The macros in it move to General.</summary>

@@ -158,6 +158,19 @@ public sealed class ActionPanel : UserControl
                 Item(b.ToString(), a?.Kind == ActionKind.Click && (a.Button ?? MouseButton.Left) == b, () => Set(new() { Kind = ActionKind.Click, Button = b }))))
         ];
         foreach (var i in items) menu.Items.Add(i);
+        // Without a macro. What has a name, or is not a plain on and off, is chosen in the settings window of the step.
+        MenuItem Do(string name, MacroStep step, bool asks)
+        {
+            bool now = a is { Kind: ActionKind.Step, Step: { } s } && (s.Kind, s.Obs, s.Discord) == (step.Kind, step.Obs, step.Discord);
+            return Item(asks ? $"{name}…" : MacroText.LinkText(now ? a!.Step! : step), now, () => _ = SetStep(now ? a!.Step! : step, name, asks));
+        }
+        menu.Items.Add(Sub("OBS", a?.Step?.Kind == StepKind.Obs, MacroText.ObsActions.Select(o => Do(o.Name, new() { Kind = StepKind.Obs, Obs = o.Value }, o.Value is ObsAction.Scene or ObsAction.Sound or ObsAction.Source))));
+        menu.Items.Add(Sub("Discord", a?.Step?.Kind == StepKind.Discord, MacroText.DiscordActions.Select(d => Do(d.Name, new() { Kind = StepKind.Discord, Discord = d.Value }, false))));
+        foreach (var clip in new[] { Do("Record sound", new() { Kind = StepKind.Record }, false), Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false) })
+        {
+            clip.IsEnabled = !_button.Locked;
+            menu.Items.Add(clip);
+        }
         if (Pages != null)
         {
             string? open = a?.Kind == ActionKind.Page ? a.Page ?? DeckPage.Next : null;
@@ -166,9 +179,42 @@ public sealed class ActionPanel : UserControl
                 Sub("Go to page", Pages().Any(p => p.Page == open), Pages().Select(p => To(p.Name, p.Page)))];
             if (ShowsText(_button.Id)) pages.Add(To("Page indicator", DeckPage.Indicator));
             menu.Items.Insert(3, Sub("Pages", open != null, pages));
+            menu.Items.Insert(4, Item("Stealth on or off", a?.Kind == ActionKind.Stealth, () => Set(new() { Kind = ActionKind.Stealth })));
+        }
+        if (ShowsText(_button.Id))
+        {
+            // What it has reached stays when the same thing is chosen again.
+            MenuItem Tool(string name, ActionKind kind, int? seconds = null) => Item(name, a?.Kind == kind && a.Seconds == seconds, () =>
+            {
+                if (a?.Kind != kind || a.Seconds != seconds) Set(new() { Kind = kind, Tool = Macro.NewId(), Seconds = seconds });
+            });
+            menu.Items.Insert(4, Sub("Clock, timer and counter", a != null && (a.Kind == ActionKind.Clock || DeckTool.Is(a.Kind)),
+            [
+                Sub("Clock", a?.Kind == ActionKind.Clock, MacroText.Clocks.Select(c =>
+                    Item(c.Name, a?.Kind == ActionKind.Clock && (a.Clock ?? ClockStyle.Time) == c.Value, () => Set(new() { Kind = ActionKind.Clock, Clock = c.Value })))),
+                Tool("Stopwatch", ActionKind.Stopwatch),
+                Sub("Timer", a?.Kind == ActionKind.Timer, new[] { 1, 3, 5, 10, 15, 25, 30, 45, 60 }.Select(m => Tool(m == 1 ? "1 minute" : $"{m} minutes", ActionKind.Timer, m * 60))),
+                Tool("Counter", ActionKind.Counter)
+            ]));
+            menu.Items.Insert(5, Sub("CPU, GPU and RAM", a?.Kind == ActionKind.Load, Enum.GetValues<Core.Load>().Select(l =>
+                Item(l == Core.Load.GpuTemperature ? "GPU temperature" : $"{l.Name()} %", a?.Kind == ActionKind.Load && (a.Load ?? Core.Load.Cpu) == l, () => Set(new() { Kind = ActionKind.Load, Load = l })))));
         }
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
         return menu;
+    }
+
+    async Task SetStep(MacroStep step, string name, bool asks)
+    {
+        string button = _button.Id;
+        var profile = _model.Profile;
+        if (asks)
+        {
+            var dialog = new StepDialog(_model, step, $"{_button.Name}: {name}");
+            if (!await dialog.Open(this)) return;
+            step = dialog.Step;
+        }
+        // A key of the keyboard can change the profile while the window is open.
+        if (button == _button.Id && profile == _model.Profile) Set(new() { Kind = ActionKind.Step, Step = step });
     }
 
     /// <summary>Opens the menu at a point of the picture.</summary>
@@ -277,7 +323,7 @@ public sealed class ActionPanel : UserControl
         Edit(m, () =>
         {
             // Opened by mistake: nothing was put in it, so nothing should remain.
-            if (m.Steps.Count > 0 || m.Name != name) return;
+            if (m.Steps.Count > 0 || m.Name != name || Editor?.Saved == true) return;
             _model.Config.DeleteMacro(m);
             if (_model.Profile == profile) Set(before);
             else _model.Touch();

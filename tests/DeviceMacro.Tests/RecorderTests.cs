@@ -93,11 +93,12 @@ public class RecorderTests
             new() { Kind = StepKind.DeleteFile, Target = a }, new() { Kind = StepKind.SetClipboard, Text = "Hello there" },
             new() { Kind = StepKind.IfClipboard, Test = TextTest.Contains, Text = "hello" }, Say("has"), Only(StepKind.EndIf),
             Only(StepKind.ClearClipboard), new() { Kind = StepKind.IfClipboard, Test = TextTest.Empty }, Say("empty"), Only(StepKind.EndIf),
+            new() { Kind = StepKind.PlaceWindow, Target = "notepad", X = -5, Y = 7 }, new() { Kind = StepKind.PlaceWindow, Width = 800, Height = 600 },
             new() { Kind = StepKind.CloseWindow, Target = "notepad" }, new() { Kind = StepKind.WaitProcess, Target = "gone", Not = true }, new() { Kind = StepKind.Message, Text = "hi" },
             new() { Kind = StepKind.KeyPress, Key = "KeyA", Modifiers = ["ControlLeft"] }, new() { Kind = StepKind.MouseMove, X = 5, Y = 6, InWindow = true }]);
         Assert.Empty(failed);
         Assert.Equal(["text:copied", "text:has", "text:empty", "+ControlLeft", "+KeyA", "-KeyA", "-ControlLeft", "move:105,56"], input.Log);
-        Assert.Equal(["recycle " + a, "close notepad", "message hi"], desk.Done);
+        Assert.Equal(["recycle " + a, "place notepad -5,7 x", "place  , 800x600", "close notepad", "message hi"], desk.Done);
         Assert.True(File.Exists(b));
     }
 
@@ -344,6 +345,23 @@ public partial class UiTests
         mouseMenu.Flyout!.ShowAt(mouseMenu);
         Shot(w, "54-mouse-menu");
         mouseMenu.Flyout.Hide();
+        AddStep(w, "Windows", "Move or resize a window", d =>
+        {
+            Assert.Equal("Move the window in front to 0, 0 and resize it to 1280 x 720", MacroText.Describe(d.Step));
+            d.Step.Target = "notepad";
+            Click(d, "Capture");
+            Assert.Equal((0, 1280), (d.Step.X, d.Step.Width));
+            desk.Open.Add("notepad");
+            model.OnHotKey(HotKeys.Use.Capture);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((100, 50, 200, 200), (d.Step.X, d.Step.Y, d.Step.Width, d.Step.Height));
+            Shot(d, "64-place-window");
+            d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Change its size").IsChecked = false;
+            Dispatcher.UIThread.RunJobs();
+            Click(d, "Test");
+            Assert.Equal("place notepad 100,50 x", desk.Done[^1]);
+            Assert.StartsWith("Move the window", MacroText.Describe(d.Step));
+        });
         AddStep(w, "Pixel color", "Find a pixel color", d => Shot(d, "47-pixel"));
         AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
@@ -373,9 +391,118 @@ public partial class UiTests
         tabs.SelectedIndex = 2;
         Shot(settings, "52-shortcuts");
         Click(settings, "Close");
+        File.Delete(Paths.Config);
+        Click(w, "Save");
+        Assert.Contains(macro.Id, File.ReadAllText(Paths.Config));
+        Assert.Contains(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Saved ✓");
+        Shot(w, "63-save");
         Click(w, "← Back");
+
+        // A new macro without steps goes away with Back, unless it was saved.
+        int before = model.Config.Macros.Count;
+        Click(w, "Create");
+        Click(w, "← Back");
+        Assert.Equal(before, model.Config.Macros.Count);
+        Click(w, "Create");
+        Click(w, "Save");
+        Click(w, "← Back");
+        Assert.Equal(before + 1, model.Config.Macros.Count);
         w.Close();
         File.Delete(Paths.Config);
+    }
+
+    [AvaloniaFact]
+    public async Task A_macro_gets_its_own_shortcut()
+    {
+        File.Delete(Paths.Config);
+        var down = HotKeys.ModifiersDown;
+        try
+        {
+            var input = new FakeInput();
+            using var model = Model(input, new FakeDesktop(), new FakeWatcher());
+            Macro one = new() { Id = "one", Name = "One", Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }] }, two = new() { Id = "two", Name = "Two", Steps = [new() { Kind = StepKind.Url, Target = "example.com" }] };
+            model.Config.Macros.AddRange([one, two]);
+            model.Touch();
+            var w = new MainWindow(model);
+            w.Show();
+            OpenPart(w, "Macro Recorder");
+            Button Of(string name) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "Shortcut for " + name);
+            void Hit(Window d, PhysicalKey key, RawInputModifiers with = RawInputModifiers.None)
+            {
+                Click(d, "Set by pressing keys");
+                if (with != default) d.KeyPressQwerty(PhysicalKey.ControlLeft, RawInputModifiers.None);
+                d.KeyPressQwerty(key, with);
+                d.KeyReleaseQwerty(key, with);
+                if (with != default) d.KeyReleaseQwerty(PhysicalKey.ControlLeft, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+            }
+            bool Ok(Window d) => d.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "OK").IsEnabled;
+            bool Says(Window d, string text) => d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(text) == true);
+
+            // None by default.
+            Assert.Null(one.HotKey);
+            Assert.Equal("Add shortcut", Of("One").Content);
+            Assert.DoesNotContain("HotKey", model.Config.ToJson());
+
+            Press(Of("One"));
+            var d = Asked<MacroShortcutWindow>(w)!;
+            Hit(d, PhysicalKey.F9);
+            Assert.True(Says(d, "already used for: Record in the Macro Recorder"));
+            Assert.False(Ok(d));
+            Hit(d, PhysicalKey.M);
+            Assert.True(Ok(d) && Says(d, "can't be used for typing"));
+            Hit(d, PhysicalKey.M, RawInputModifiers.Control);
+            Assert.False(Says(d, "can't be used for typing"));
+            Shot(d, "62-macro-shortcut");
+            Click(d, "OK");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["ControlLeft", "KeyM"], Config.Parse(model.Config.ToJson()).Macros.Single(m => m.Id == "one").HotKey!.Keys);
+            Assert.Equal(MacroText.Keys(["ControlLeft", "KeyM"]), Of("One").Content);
+            Shot(w, "61-macro-shortcuts");
+
+            // The same keys can't be for two macros, and Cancel changes nothing.
+            Press(Of("Two"));
+            d = Asked<MacroShortcutWindow>(w)!;
+            Hit(d, PhysicalKey.M, RawInputModifiers.Control);
+            Assert.True(!Ok(d) && Says(d, "the macro \"One\""));
+            Click(d, "Cancel");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(two.HotKey);
+
+            // It plays when Ctrl is up again, so that Q stays Q.
+            bool held = true;
+            HotKeys.ModifiersDown = () => held;
+            model.OnMacroKey("one");
+            await Task.Delay(60);
+            Assert.Empty(input.Log);
+            held = false;
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return input.Log.Contains("-KeyQ"); }, "the macro");
+
+            // Start and stop with the same keys.
+            one.HotKey = new() { Keys = ["F6"], Repeats = true, RepeatDelayMs = 10 };
+            model.Touch();
+            await Task.Delay(50);
+            input.Log.Clear();
+            model.OnMacroKey("one");
+            await Wait.Until(() => input.Log.Count(x => x == "-KeyQ") > 2, "repeating");
+            model.OnMacroKey("one");
+            await Task.Delay(150);
+            int count = input.Log.Count;
+            await Task.Delay(150);
+            Assert.Equal(count, input.Log.Count);
+
+            Press(Of("One"));
+            d = Asked<MacroShortcutWindow>(w)!;
+            // Not while a window asks for keys.
+            model.OnMacroKey("one");
+            Click(d, "Clear");
+            Click(d, "OK");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(one.HotKey);
+            Assert.Equal(count, input.Log.Count);
+            w.Close();
+        }
+        finally { HotKeys.ModifiersDown = down; File.Delete(Paths.Config); }
     }
 
     [AvaloniaFact]

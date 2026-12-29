@@ -283,6 +283,223 @@ public class StreamDeckTests
         Assert.Equal(count, deck.ImageCount);
     }
 
+    [Fact]
+    public void Clock_follows_the_formats_of_the_computer()
+    {
+        var t = new DateTime(2026, 12, 29, 21, 5, 7);
+        try
+        {
+            DeckClock.UseFormats(null, null, null);
+            Assert.Equal("21:05", DeckClock.Text(ClockStyle.Time, "", t));
+            DeckClock.UseFormats("H.mm", "H.mm.ss", "d.M.yyyy"); // Finland
+            Assert.Equal("21.05\nTue 29.12.", DeckClock.Text(ClockStyle.Date, "", t));
+            Assert.Equal("21.05.07\nKoti", DeckClock.Text(ClockStyle.Seconds, "Koti", t));
+            DeckClock.UseFormats("h:mm tt", "h:mm:ss tt", "M/d/yyyy"); // United States
+            Assert.Equal("9:05\nPM", DeckClock.Text(ClockStyle.Time, "", t));
+            Assert.Equal("9:05 PM\nTue 12/29", DeckClock.Text(ClockStyle.Date, "", t));
+            DeckClock.UseFormats("HH:mm", "HH:mm:ss", "yyyy-MM-dd");
+            Assert.Equal("21:05\nTue 12-29", DeckClock.Text(ClockStyle.Date, "", t));
+            DeckClock.UseFormats("%", "", "yyyy");
+            Assert.Equal("21:05\nTue 29.12.", DeckClock.Text(ClockStyle.Date, "", t));
+        }
+        finally { DeckClock.UseFormats(null, null, null); }
+    }
+
+    [AvaloniaFact]
+    public async Task Clock_moves_on_the_key()
+    {
+        var (c, _) = With(("1/0,0", new() { Kind = ActionKind.Clock, Clock = ClockStyle.Time }));
+        c = Config.Parse(c.ToJson());
+        var time = new DateTime(2026, 12, 29, 21, 5, 58);
+        var deck = new FakeDeck(0x006C);
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id)) { Now = () => time };
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 32, "images");
+        await Task.Delay(200);
+        int count = deck.ImageCount;
+        var before = deck.Images[0];
+        time = time.AddSeconds(1); // the same minute
+        await Task.Delay(200);
+        Assert.Equal(count, deck.ImageCount);
+        time = time.AddSeconds(1);
+        await Wait.Until(() => deck.ImageCount == count + 1, "the next minute");
+        Assert.NotEqual(before, deck.Images[0]);
+        deck.Key(0, true); // only shows
+        deck.Key(0, false);
+    }
+
+    sealed class FakeLoad : ILoadMeter
+    {
+        public int? Cpu = 37;
+        public int? Value(Load what) => what switch { Load.Cpu => Cpu, Load.Gpu => null, Load.GpuTemperature => 58, _ => 64 };
+    }
+
+    [AvaloniaFact]
+    public async Task Load_of_the_computer_is_shown()
+    {
+        ButtonAction Watch(Load l) => new() { Kind = ActionKind.Load, Load = l };
+        var (c, _) = With(("1/0,0", Watch(Load.Cpu)), ("1/1,0", Watch(Load.Gpu)), ("1/2,0", Watch(Load.Ram)), ("1/3,0", Watch(Load.GpuTemperature)));
+        c = Config.Parse(c.ToJson());
+        c.Current.SetDeckLook(new("1", "2,0"), new() { Label = "Muisti" });
+        var deck = new FakeDeck(0x006C);
+        var load = new FakeLoad();
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id)) { Meter = load };
+        string Text(string key) => s.FaceOf(new("1", key)).Text;
+        Assert.Equal(("37%\nCPU", "–\nGPU", "64%\nMuisti", "58°\nGPU"), (Text("0,0"), Text("1,0"), Text("2,0"), Text("3,0")));
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 32, "images");
+        await Task.Delay(150);
+        int count = deck.ImageCount;
+        load.Cpu = 100;
+        await Wait.Until(() => deck.ImageCount == count + 1, "the new number");
+        await Task.Delay(150);
+        Assert.Equal(count + 1, deck.ImageCount);
+    }
+
+    [Fact]
+    public void Graphics_card_is_as_busy_as_its_busiest_part()
+    {
+        Assert.Null(WindowsLoad.BusiestEngine([]));
+        Assert.Equal(45, WindowsLoad.BusiestEngine([("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 30), ("pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 15), ("pid_1_luid_0x0_0x1_phys_0_eng_1_engtype_Copy", 40)]));
+    }
+
+    /// <summary>Only runs on Windows. The graphics card may stay unknown, because GitHub's computer may not have one.</summary>
+    [Fact]
+    public async Task Windows_tells_how_busy_it_is()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var load = new WindowsLoad();
+        await Wait.Until(() => load.Value(Load.Cpu) != null && load.Value(Load.Ram) != null, "the counters of Windows");
+        Assert.InRange(load.Value(Load.Cpu)!.Value, 0, 100);
+        Assert.InRange(load.Value(Load.Ram)!.Value, 1, 100);
+        if (load.Value(Load.GpuTemperature) is { } degrees) Assert.InRange(degrees, 1, 150);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0x006C), InlineData(0x009A), InlineData(0x0084)]
+    public async Task Stealth_darkens_everything_and_keys_still_work(int product)
+    {
+        var (c, _) = With(("1/0,0", new() { Kind = ActionKind.Stealth }), ("1/1,0", Run()), ("1/t1", new() { Kind = ActionKind.Clock }));
+        c.Current.AddDeckPage("Second");
+        var deck = new FakeDeck(product);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        player.Deck = s;
+        s.Start();
+        int keys = deck.Model.KeyCount;
+        await Wait.Until(() => deck.Images.Count == keys && (deck.Model.WindowWidth == 0 || deck.Window != null), "images");
+        var (first, window) = (deck.Images[0], deck.Window);
+        int Brightness() => deck.Features.Last(f => f[0] == 3 && f[1] == 8)[2];
+        void Tap(int key)
+        {
+            deck.Key(key, true);
+            deck.Key(key, false);
+        }
+        Tap(0);
+        await Wait.Until(() => s.Stealth && Brightness() == 0 && deck.Images.Values.All(i => i.SequenceEqual(deck.Images[keys - 1])), "darkness");
+        if (window != null) await Wait.Until(() => !deck.Window!.SequenceEqual(window), "a dark window");
+        if (deck.Model.TouchKeys > 0) await Wait.Until(() => deck.Features.Last(f => f[1] == 6)[3..6].All(b => b == 0), "dark touch keys");
+        Tap(1);
+        await Wait.Until(() => Presses(input) == 1, "a macro in the dark");
+        Tap(0);
+        await Wait.Until(() => !s.Stealth && Brightness() == 70 && deck.Images[0].SequenceEqual(first), "light again");
+    }
+
+    [AvaloniaFact]
+    public async Task Counter_stopwatch_and_timer_run_on_their_keys()
+    {
+        var (c, _) = With(("1/0,0", new() { Kind = ActionKind.Counter, Tool = "c" }), ("1/1,0", new() { Kind = ActionKind.Stopwatch, Tool = "s" }),
+            ("1/2,0", new() { Kind = ActionKind.Timer, Tool = "t", Seconds = 90 }), ("1/t4", new() { Kind = ActionKind.Counter, Tool = "strip" }));
+        c.Current.SetDeckLook(new("1", "0,0"), new() { Label = "Voitot" });
+        var time = new DateTimeOffset(2026, 12, 29, 21, 0, 0, TimeSpan.Zero);
+        var deck = new FakeDeck(0x0084);
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id)) { Now = () => time };
+        int rang = 0;
+        s.Tallied += (id, t) => { lock (c) c.DeckTallies[id] = t; };
+        s.TimeIsUp += () => rang++;
+        string Text(string key) => s.FaceOf(new("1", key)).Text.Trim();
+        bool Active(string key) => s.FaceOf(new("1", key)).Active;
+        async Task Tap(int key)
+        {
+            deck.Key(key, true);
+            await Task.Delay(60);
+            deck.Key(key, false);
+            await Task.Delay(100);
+        }
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 8, "images");
+        Assert.Equal(("0\nVoitot", "0:00", "1:30"), (Text("0,0"), Text("1,0"), Text("2,0")));
+
+        await Tap(0);
+        await Tap(0);
+        Assert.Equal("2\nVoitot", Text("0,0"));
+        s.SetUp(c.DeckSetup(id => id)); // other changes don't touch it
+        Assert.Equal("2\nVoitot", Text("0,0"));
+        deck.Key(0, true);
+        await Wait.Until(() => Text("0,0") == "0\nVoitot", "holding starts over");
+        deck.Key(0, false);
+        await Task.Delay(100);
+        Assert.Equal("0\nVoitot", Text("0,0")); // letting go does not count
+
+        await Tap(1);
+        Assert.True(Active("1,0"));
+        time = time.AddMilliseconds(61_900);
+        Assert.Equal("1:01", Text("1,0"));
+        await Tap(1);
+        time = time.AddMinutes(5);
+        Assert.Equal(("1:01", false), (Text("1,0"), Active("1,0")));
+        await Tap(1);
+        time = time.AddHours(1);
+        Assert.Equal("1:01:01", Text("1,0"));
+        deck.Key(1, true);
+        await Wait.Until(() => Text("1,0") == "0:00" && !Active("1,0"), "the stopwatch at its start");
+        deck.Key(1, false);
+        await Task.Delay(100);
+        Assert.False(Active("1,0"));
+
+        await Tap(2);
+        time = time.AddMilliseconds(500);
+        Assert.Equal("1:30", Text("2,0"));
+        time = time.AddSeconds(60);
+        Assert.Equal("0:30", Text("2,0"));
+        Assert.Equal(0, rang);
+        time = time.AddSeconds(31).AddMilliseconds(100);
+        await Wait.Until(() => rang == 1, "the alarm");
+        Assert.Equal("0:00", Text("2,0"));
+        bool lit = Active("2,0");
+        time = time.AddMilliseconds(500);
+        Assert.NotEqual(lit, Active("2,0"));
+        await Task.Delay(150);
+        Assert.Equal(1, rang);
+        await Tap(2); // a press ends the blinking
+        Assert.Equal(("1:30", false), (Text("2,0"), Active("2,0")));
+
+        deck.Touch(750);
+        await Wait.Until(() => Text("t4") == "1", "the strip");
+        deck.Touch(750, hold: true);
+        await Wait.Until(() => Text("t4") == "0", "the strip at 0");
+    }
+
+    [Fact]
+    public void Counters_are_saved_until_their_key_is_gone()
+    {
+        var (c, _) = With(("1/0,0", new() { Kind = ActionKind.Counter, Tool = "c" }), ("1/1,0", new() { Kind = ActionKind.Timer, Tool = "t", Seconds = 60 }));
+        var start = new DateTimeOffset(2026, 12, 29, 21, 0, 0, TimeSpan.Zero);
+        c.DeckTallies["c"] = new(7);
+        c.DeckTallies["t"] = new(0, start, 60);
+        c.DeckTallies["gone"] = new(3);
+        c = Config.Parse(c.ToJson());
+        Assert.Equal(["c", "t"], c.DeckTallies.Keys.Order());
+        Assert.Equal(new DeckTally(7), c.DeckTallies["c"]);
+        Assert.True(c.DeckTallies["t"].IsOver(start.AddSeconds(60)));
+        Assert.False(c.DeckTallies["t"].IsOver(start.AddSeconds(59)));
+        Assert.Empty(Config.Parse("""{"DeckTallies":null}""").DeckTallies);
+    }
+
     [AvaloniaFact]
     public async Task Page_indicator_shows_the_open_page()
     {
@@ -370,6 +587,9 @@ public partial class UiTests
         }
         void Look(string key, DeckLook look) { model.Profile.SetDeckLook(new(model.StreamDeck!.Page, key), look); model.Touch(); }
 
+        Press(page.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First(b => b.Content as string == "Stealth"));
+        Assert.True(model.StreamDeck!.Stealth);
+        model.StreamDeck.ToggleStealth();
         ClickKey("1,0");
         Assert.Equal("1/1,0", page.Buttons.Button);
         Shot(w, $"70-streamdeck-{shot}-menu");
@@ -431,6 +651,46 @@ public partial class UiTests
             model.Profile.ButtonsOf(DeviceIds.StreamDeck).Remove($"1/{key}");
             model.Touch();
         }
+        ClickKey("1,0");
+        Choose(page.Buttons, "Clock, timer and counter", "Clock", "Time and date");
+        ClickKey("2,0");
+        Choose(page.Buttons, "Clock, timer and counter", "Clock", "Time with seconds");
+        Assert.Equal("Clock: time with seconds", MacroText.Describe(model.Config, DeviceIds.StreamDeck, "1/2,0", ""));
+        Assert.Matches(@"^\d+:\d\d:\d\d$", page.View.FaceOf("2,0").Text);
+        ClickKey("3,0");
+        Choose(page.Buttons, "Clock, timer and counter", "Clock", "Time");
+        page.Buttons.CloseMenu(); // it covers the key below
+        Shot(w, $"74-streamdeck-{shot}-clock");
+        foreach (var (key, choice) in new[] { ("1,0", "Stopwatch"), ("2,0", "Timer"), ("3,0", "Counter") })
+        {
+            ClickKey(key);
+            Choose(page.Buttons, choice == "Timer" ? ["Clock, timer and counter", choice, "25 minutes"] : ["Clock, timer and counter", choice]);
+            page.Buttons.CloseMenu();
+        }
+        deck.Key(3, true);
+        deck.Key(3, false);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.DeckTallies.Values.Any(t => t.Value == 1); }, "the count in the settings");
+        Assert.Equal("25:00", page.View.FaceOf("2,0").Text.Trim());
+        ClickKey("2,0");
+        page.Buttons.CloseMenu();
+        page.View.Update();
+        Shot(w, $"75-streamdeck-{shot}-timer");
+        // A copy counts by itself.
+        ClickKey("3,0");
+        page.Buttons.CloseMenu();
+        Click(w, "Copy", last: true);
+        ClickKey("1,0");
+        page.Buttons.CloseMenu();
+        Click(w, "Paste");
+        Assert.Equal(("0", "1"), (page.View.FaceOf("1,0").Text.Trim(), page.View.FaceOf("3,0").Text.Trim()));
+        ClickKey("3,0");
+        page.Buttons.CloseMenu();
+        Click(w, "Reset");
+        Assert.Equal("0", page.View.FaceOf("3,0").Text.Trim());
+        ClickKey("1,0");
+        Choose(page.Buttons, "CPU, GPU and RAM", "GPU %");
+        Assert.Equal("GPU load", MacroText.Describe(model.Config, DeviceIds.StreamDeck, "1/1,0", ""));
+        page.Buttons.CloseMenu();
         ClickKey("3,1");
         var pages = w.GetVisualDescendants().OfType<MenuItem>().First(i => i.Header as string == "Pages");
         pages.Open();

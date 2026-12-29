@@ -8,11 +8,17 @@ public interface IDesktop
     Area Screens();
     /// <summary>The window in front, or null when there is none.</summary>
     Area? FrontWindow();
+    /// <summary>The program in front, or null when there is none or it is this app.</summary>
+    FrontProgram? ProgramInFront();
     /// <summary>A copy of what shows in an area of the screen.</summary>
     Picture Look(Area area);
     bool IsWindowOpen(string program, string title);
     bool IsWindowInFront(string program, string title);
     void CloseWindow(string program, string title);
+    /// <summary>The place and size of a window as the person sees them. Without a program and a title it is the window in front. Null when there is none.</summary>
+    Area? WindowArea(string program, string title);
+    /// <summary>Moves a window, changes its size, or both. What is null stays as it is.</summary>
+    void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height);
     bool IsRunning(string program);
     /// <summary>Moves a file or folder to the Recycle Bin.</summary>
     void Recycle(string path);

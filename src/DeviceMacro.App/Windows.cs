@@ -86,9 +86,7 @@ public static unsafe partial class Windows
     /// <summary>A program name matches with or without ".exe" or a folder in front.</summary>
     public static OpenWindow? Match(IEnumerable<OpenWindow> windows, string program, string title)
     {
-        string name = program.Trim().Trim('"');
-        name = name[(name.LastIndexOfAny(['\\', '/']) + 1)..];
-        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        string name = DeviceMacro.Core.ProgramRule.NameOf(program);
         title = title.Trim();
         if (name.Length == 0 && title.Length == 0) return null;
         return windows.FirstOrDefault(w =>
@@ -99,6 +97,28 @@ public static unsafe partial class Windows
     /// <summary>The window in front, also when it is one of ours or has no title.</summary>
     public static DeviceMacro.Core.Area? FrontArea() =>
         OperatingSystem.IsWindows() && GetForegroundWindow() is var w && w != 0 && GetWindowRect(w, out var e) ? new(e.Left, e.Top, e.Right - e.Left, e.Bottom - e.Top) : null;
+
+    static (nint Window, uint Id, string Program) _front;
+
+    /// <summary>The program in front, also when its window has no title. Null when there is none, or it is this app. Used from the UI thread.</summary>
+    public static DeviceMacro.Core.FrontProgram? FrontProgram()
+    {
+        if (!OperatingSystem.IsWindows() || GetForegroundWindow() is var w && w == 0) return null;
+        GetWindowThreadProcessId(w, out uint id);
+        if (id == 0 || id == Environment.ProcessId) return null;
+        // This is asked all the time, and the name of a program does not change.
+        if ((_front.Window, _front.Id) != (w, id))
+        {
+            try
+            {
+                using var p = Process.GetProcessById((int)id);
+                _front = (w, id, p.ProcessName);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return null; } // It closed just now.
+        }
+        char* text = stackalloc char[512];
+        return new(_front.Program, new string(text, 0, GetWindowText(w, text, 512)));
+    }
 
     [LibraryImport("user32.dll")]
     private static partial nint WindowFromPoint(long point);
@@ -123,6 +143,58 @@ public static unsafe partial class Windows
         if (program.Trim().Length == 0 && title.Trim().Length == 0) throw new InvalidOperationException("No window is chosen.");
         var w = Match(List(), program, title) ?? throw new InvalidOperationException($"No open window found for {(program.Trim().Length > 0 ? program : title)}.");
         PostMessage(w.Handle, close, 0, 0);
+    }
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint how);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsZoomed(nint window);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsHungAppWindow(nint window);
+    [LibraryImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static partial int GetFrame(nint window, int what, out Edges edges, int size);
+
+    /// <summary>The chosen window. Without a program and a title it is the one in front, or the next one when that is ours.</summary>
+    public static OpenWindow? Chosen(string program, string title)
+    {
+        var all = List();
+        if (program.Trim().Length > 0 || title.Trim().Length > 0) return Match(all, program, title);
+        nint front = OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;
+        return all.FirstOrDefault(w => w.Handle == front) ?? all.FirstOrDefault(w => !IsIconic(w.Handle));
+    }
+
+    /// <summary>What shows of a window, and how much the real one is bigger: Windows leaves invisible edges around it for the mouse.</summary>
+    static (DeviceMacro.Core.Area Seen, Edges Extra)? Measure(nint window)
+    {
+        const int frame = 9;
+        if (!GetWindowRect(window, out var all)) return null;
+        if (GetFrame(window, frame, out var e, sizeof(Edges)) != 0) e = all;
+        return (new(e.Left, e.Top, e.Right - e.Left, e.Bottom - e.Top), new() { Left = e.Left - all.Left, Top = e.Top - all.Top, Right = all.Right - e.Right, Bottom = all.Bottom - e.Bottom });
+    }
+
+    public static DeviceMacro.Core.Area? AreaOf(string program, string title) => Chosen(program, title) is { } w && !IsIconic(w.Handle) ? Measure(w.Handle)?.Seen : null;
+
+    public static void Place(string program, string title, int? x, int? y, int? width, int? height)
+    {
+        const uint noSize = 0x1, noMove = 0x2, noOrder = 0x4, noActivate = 0x10;
+        string wanted = program.Trim().Length > 0 ? program : title.Trim().Length > 0 ? $"\"{title}\"" : "the window in front";
+        var w = Chosen(program, title)?.Handle ?? throw new InvalidOperationException($"No open window found for {wanted}.");
+        if (IsHungAppWindow(w)) throw new InvalidOperationException($"The window of {wanted} does not answer now, so it was not moved.");
+        // A minimized or full window has no place of its own.
+        if (IsIconic(w) || IsZoomed(w)) ShowWindow(w, Restore);
+        bool moves = x != null || y != null, sizes = width != null || height != null;
+        // On a screen with another scale the window can change its size when it arrives there, so it is looked at again.
+        for (int i = 0; i < 3 && Measure(w) is var (seen, extra); i++)
+        {
+            DeviceMacro.Core.Area goal = new(x ?? seen.X, y ?? seen.Y, width ?? seen.Width, height ?? seen.Height);
+            if (goal == seen) return;
+            if (!SetWindowPos(w, 0, goal.X - extra.Left, goal.Y - extra.Top, goal.Width + extra.Left + extra.Right, goal.Height + extra.Top + extra.Bottom,
+                noOrder | noActivate | (moves ? 0 : noMove) | (sizes ? 0 : noSize)))
+                throw new InvalidOperationException($"Windows did not let the window of {wanted} be moved. A program that runs as administrator can only be moved when DeviceMacro does too.");
+        }
     }
 
     public static void BringToFront(string program, string title)

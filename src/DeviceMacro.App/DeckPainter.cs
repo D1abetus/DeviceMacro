@@ -104,10 +104,10 @@ public sealed class DeckPainter : IDeckPainter
             canvas.DrawBitmap(picture, SKRect.Create((width - w) / 2, (height - h) / 2, w, h), smooth);
         }
         string text = face.Text.Trim();
-        if (text.Length > 0)
+        if (face.IsBig && picture == null) Time(canvas, text.Split('\n', 2), back, width, height);
+        else if (text.Length > 0)
         {
-            bool dark = picture == null && 0.3 * back.Red + 0.59 * back.Green + 0.11 * back.Blue > 150;
-            using var paint = new SKPaint { IsAntialias = true, Color = dark ? SKColors.Black : SKColors.White };
+            using var paint = new SKPaint { IsAntialias = true, Color = picture == null ? On(back) : SKColors.White };
             float room = width - side * 0.12f;
             var (size, lines) = Fit(text, room, picture != null ? 1 : side < 80 ? 2 : 3, side * (picture != null ? 0.17f : 0.23f), side * 0.14f);
             float line = size * 1.18f, top = picture != null ? height - line - side * 0.05f : (height - lines.Count * line) / 2;
@@ -126,6 +126,23 @@ public sealed class DeckPainter : IDeckPainter
             canvas.DrawRoundRect(SKRect.Create(edge / 2, edge / 2, width - edge, height - edge), edge * 1.5f, edge * 1.5f, ring);
         }
         return bitmap;
+    }
+
+    static SKColor On(SKColor back) => 0.3 * back.Red + 0.59 * back.Green + 0.11 * back.Blue > 150 ? SKColors.Black : SKColors.White;
+
+    /// <summary>The time or the number as big as the key is wide, and the rest small below it.</summary>
+    static void Time(SKCanvas canvas, string[] lines, SKColor back, int width, int height)
+    {
+        int side = Math.Min(width, height);
+        float room = width - side * 0.12f;
+        using var paint = new SKPaint { IsAntialias = true, Color = On(back) };
+        // Always as wide as with the same number of eights, so that the size stays the same while the time changes.
+        string widest = string.Concat(lines[0].Select(c => char.IsDigit(c) ? '8' : c));
+        float big = Math.Min(side * 0.4f, side * 0.4f * room / Measure(widest, side * 0.4f));
+        var (small, below) = lines.Length > 1 ? Fit(lines[1], room, 1, side * 0.21f, side * 0.14f) : (0, []);
+        float top = (height - big * 1.18f - below.Count * small * 1.18f) / 2;
+        DrawText(canvas, lines[0], (width - Measure(lines[0], big)) / 2, top + big * 0.95f, big, paint);
+        foreach (string l in below) DrawText(canvas, l, (width - Measure(l, small)) / 2, top + big * 1.18f + small * 0.95f, small, paint);
     }
 
     /// <summary>The biggest size at which the text fits, and its lines. What does not fit at the smallest one is cut.</summary>

@@ -50,7 +50,7 @@ public sealed class LogiKeysPage : DevicePage
     public BatteryView Battery { get; } = new();
 
     public override string Title => _session.Model.Name;
-    public override DeviceIcon Icon { get; } = new KeyboardIcon(true);
+    public override DeviceIcon Icon { get; } = new KeyboardIcon("#3D9BE9");
     public override IDeviceSession Session => _session;
 
     public LogiKeysPage(AppModel model, LogiKeysSession session)
@@ -62,8 +62,11 @@ public sealed class LogiKeysPage : DevicePage
         hint.MaxWidth = 900;
         hint.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         hint.MinHeight = 24;
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { hint, Battery, View } };
+        var battery = new BatteryCorner(model, DeviceIds.LogiKeys, Battery);
+        var grid = new Grid { RowDefinitions = new("Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { hint, battery, View } };
+        Grid.SetColumn(battery, 1);
         Grid.SetRow(View, 1);
+        Grid.SetColumnSpan(View, 2);
         Content = new Panel { Children = { grid, Buttons } };
         Battery.Show(session.Battery);
         session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));

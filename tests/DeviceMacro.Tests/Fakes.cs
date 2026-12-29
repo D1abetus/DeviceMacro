@@ -63,9 +63,9 @@ sealed class FakeKeyboard : IKeyboardLink, IKeyboardFinder
 
 static class Wait
 {
-    public static async Task Until(Func<bool> done, string what)
+    public static async Task Until(Func<bool> done, string what, int seconds = 3)
     {
-        for (int i = 0; i < 300; i++)
+        for (int i = 0; i < seconds * 100; i++)
         {
             if (done()) return;
             await Task.Delay(10);
@@ -94,9 +94,13 @@ sealed class FakeDesktop : IDesktop
     public (int X, int Y)? MousePosition() => Mouse;
     public Area Screens() => new(0, 0, 400, 300);
     public Area? FrontWindow() => Front;
+    public FrontProgram? Program;
+    public FrontProgram? ProgramInFront() => Program;
     public Picture Look(Area area) => Screen.Cut(area);
     public bool IsWindowOpen(string program, string title) => Open.Contains(program);
     public bool IsWindowInFront(string program, string title) => InFront == program;
+    public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
+    public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Done.Add($"place {program} {x},{y} {width}x{height}");
     public void CloseWindow(string program, string title) => Done.Add("close " + program);
     public bool IsRunning(string program) => Running.Contains(program);
     public void Recycle(string path) => Done.Add("recycle " + path);
