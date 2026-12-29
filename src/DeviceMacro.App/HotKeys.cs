@@ -30,12 +30,17 @@ public sealed partial class HotKeys : IDisposable
     const uint HotKey = 0x0312, Quit = 0x0012, Change = 0x8000, NoRepeat = 0x4000;
 
     readonly ManualResetEventSlim _ready = new();
-    readonly Dictionary<Use, long> _wanted = [];
+    readonly Dictionary<int, long> _wanted = [];
+    /// <summary>The shortcuts of macros have the numbers from this on. A number is not used again for another macro, because a press can still be on its way.</summary>
+    const int FirstMacro = 100;
+    readonly List<string> _macros = [];
     uint _thread;
 
     public event Action<Use>? Pressed;
     /// <summary>Another program has the shortcut already.</summary>
     public event Action<Use>? Taken;
+    /// <summary>The same two for the shortcut of a macro, by the macro's id.</summary>
+    public event Action<string>? MacroPressed, MacroTaken;
 
     public HotKeys()
     {
@@ -62,12 +67,49 @@ public sealed partial class HotKeys : IDisposable
     /// <summary>Null or no keys turns it off.</summary>
     public void Set(Use use, IReadOnlyCollection<string>? keys)
     {
-        if (_thread == 0) return;
-        long wanted = keys != null && Parse(keys) is var (m, k) ? m << 16 | k : 0;
-        if (_wanted.GetValueOrDefault(use) == wanted) return;
-        _wanted[use] = wanted;
-        PostThreadMessage(_thread, Change, (nuint)use, (nint)wanted);
+        Set((int)use, Code(keys));
     }
+
+    static long Code(IReadOnlyCollection<string>? keys) => keys != null && Parse(keys) is var (m, k) ? (long)m << 16 | k : 0;
+
+    void Set(int id, long wanted)
+    {
+        if (_thread == 0 || _wanted.GetValueOrDefault(id) == wanted) return;
+        _wanted[id] = wanted;
+        PostThreadMessage(_thread, Change, (nuint)id, (nint)wanted);
+    }
+
+    /// <summary>The shortcuts of macros, by the macro's id. Those that are not here are let go.</summary>
+    /// <param name="others">Sets the other shortcuts. Done in between, so that a key can move from a macro to them and back.</param>
+    public void SetMacros(IReadOnlyDictionary<string, List<string>> keys, Action others)
+    {
+        int IdOf(string macro)
+        {
+            int at;
+            lock (_macros)
+            {
+                at = _macros.IndexOf(macro);
+                if (at < 0)
+                {
+                    at = _macros.Count;
+                    _macros.Add(macro);
+                }
+            }
+            return FirstMacro + at;
+        }
+        string[] known;
+        lock (_macros) known = [.. _macros];
+        foreach (string id in known)
+            if (IdOf(id) is var n && _wanted.GetValueOrDefault(n) != Code(keys.GetValueOrDefault(id))) Set(n, 0);
+        others();
+        foreach (var (id, k) in keys) Set(IdOf(id), Code(k));
+    }
+
+    /// <summary>True while Ctrl, Shift, Alt or Win is down. What a macro types then would become something else.</summary>
+    internal static Func<bool> ModifiersDown { get; set; } = () => OperatingSystem.IsWindows() && new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(k => GetAsyncKeyState(k) < 0);
+
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int key);
 
     /// <summary>Only for tests, where there is no Windows to press it.</summary>
     internal void Press(Use use) => Pressed?.Invoke(use);
@@ -81,12 +123,24 @@ public sealed partial class HotKeys : IDisposable
         // Keys belong to the thread that asked for them, and go away with it.
         while (GetMessage(out var m, 0, 0, 0) > 0)
         {
-            var use = (Use)m.W;
-            if (m.Kind == HotKey) Pressed?.Invoke(use);
+            int id = (int)m.W;
+            if (m.Kind == HotKey) Tell(id, Pressed, MacroPressed);
             if (m.Kind != Change) continue;
-            UnregisterHotKey(0, (int)use);
-            if (m.L != 0 && !RegisterHotKey(0, (int)use, (uint)(m.L >> 16) | NoRepeat, (uint)(m.L & 0xFFFF))) Taken?.Invoke(use);
+            UnregisterHotKey(0, id);
+            if (m.L != 0 && !RegisterHotKey(0, id, (uint)(m.L >> 16) | NoRepeat, (uint)(m.L & 0xFFFF))) Tell(id, Taken, MacroTaken);
         }
+    }
+
+    void Tell(int id, Action<Use>? use, Action<string>? macro)
+    {
+        if (id < FirstMacro)
+        {
+            use?.Invoke((Use)id);
+            return;
+        }
+        string? which;
+        lock (_macros) which = _macros.ElementAtOrDefault(id - FirstMacro);
+        if (which != null) macro?.Invoke(which);
     }
 
     public void Dispose()

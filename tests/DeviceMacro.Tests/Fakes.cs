@@ -63,9 +63,9 @@ sealed class FakeKeyboard : IKeyboardLink, IKeyboardFinder
 
 static class Wait
 {
-    public static async Task Until(Func<bool> done, string what)
+    public static async Task Until(Func<bool> done, string what, int seconds = 3)
     {
-        for (int i = 0; i < 300; i++)
+        for (int i = 0; i < seconds * 100; i++)
         {
             if (done()) return;
             await Task.Delay(10);

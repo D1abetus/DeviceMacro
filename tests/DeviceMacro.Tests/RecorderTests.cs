@@ -379,6 +379,100 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task A_macro_gets_its_own_shortcut()
+    {
+        File.Delete(Paths.Config);
+        var down = HotKeys.ModifiersDown;
+        try
+        {
+            var input = new FakeInput();
+            using var model = Model(input, new FakeDesktop(), new FakeWatcher());
+            Macro one = new() { Id = "one", Name = "One", Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }] }, two = new() { Id = "two", Name = "Two", Steps = [new() { Kind = StepKind.Url, Target = "example.com" }] };
+            model.Config.Macros.AddRange([one, two]);
+            model.Touch();
+            var w = new MainWindow(model);
+            w.Show();
+            OpenPart(w, "Macro Recorder");
+            Button Of(string name) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "Shortcut for " + name);
+            void Hit(Window d, PhysicalKey key, RawInputModifiers with = RawInputModifiers.None)
+            {
+                Click(d, "Set by pressing keys");
+                if (with != default) d.KeyPressQwerty(PhysicalKey.ControlLeft, RawInputModifiers.None);
+                d.KeyPressQwerty(key, with);
+                d.KeyReleaseQwerty(key, with);
+                if (with != default) d.KeyReleaseQwerty(PhysicalKey.ControlLeft, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+            }
+            bool Ok(Window d) => d.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "OK").IsEnabled;
+            bool Says(Window d, string text) => d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(text) == true);
+
+            // None by default.
+            Assert.Null(one.HotKey);
+            Assert.Equal("Add shortcut", Of("One").Content);
+            Assert.DoesNotContain("HotKey", model.Config.ToJson());
+
+            Press(Of("One"));
+            var d = Asked<MacroShortcutWindow>(w)!;
+            Hit(d, PhysicalKey.F9);
+            Assert.True(Says(d, "already used for: Record in the Macro Recorder"));
+            Assert.False(Ok(d));
+            Hit(d, PhysicalKey.M);
+            Assert.True(Ok(d) && Says(d, "can't be used for typing"));
+            Hit(d, PhysicalKey.M, RawInputModifiers.Control);
+            Assert.False(Says(d, "can't be used for typing"));
+            Shot(d, "62-macro-shortcut");
+            Click(d, "OK");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["ControlLeft", "KeyM"], Config.Parse(model.Config.ToJson()).Macros.Single(m => m.Id == "one").HotKey!.Keys);
+            Assert.Equal(MacroText.Keys(["ControlLeft", "KeyM"]), Of("One").Content);
+            Shot(w, "61-macro-shortcuts");
+
+            // The same keys can't be for two macros, and Cancel changes nothing.
+            Press(Of("Two"));
+            d = Asked<MacroShortcutWindow>(w)!;
+            Hit(d, PhysicalKey.M, RawInputModifiers.Control);
+            Assert.True(!Ok(d) && Says(d, "the macro \"One\""));
+            Click(d, "Cancel");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(two.HotKey);
+
+            // It plays when Ctrl is up again, so that Q stays Q.
+            bool held = true;
+            HotKeys.ModifiersDown = () => held;
+            model.OnMacroKey("one");
+            await Task.Delay(60);
+            Assert.Empty(input.Log);
+            held = false;
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return input.Log.Contains("-KeyQ"); }, "the macro");
+
+            // Start and stop with the same keys.
+            one.HotKey = new() { Keys = ["F6"], Repeats = true, RepeatDelayMs = 10 };
+            model.Touch();
+            await Task.Delay(50);
+            input.Log.Clear();
+            model.OnMacroKey("one");
+            await Wait.Until(() => input.Log.Count(x => x == "-KeyQ") > 2, "repeating");
+            model.OnMacroKey("one");
+            await Task.Delay(150);
+            int count = input.Log.Count;
+            await Task.Delay(150);
+            Assert.Equal(count, input.Log.Count);
+
+            Press(Of("One"));
+            d = Asked<MacroShortcutWindow>(w)!;
+            // Not while a window asks for keys.
+            model.OnMacroKey("one");
+            Click(d, "Clear");
+            Click(d, "OK");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(one.HotKey);
+            Assert.Equal(count, input.Log.Count);
+            w.Close();
+        }
+        finally { HotKeys.ModifiersDown = down; File.Delete(Paths.Config); }
+    }
+
+    [AvaloniaFact]
     public async Task Stop_comes_to_the_place_of_Play()
     {
         File.Delete(Paths.Config);

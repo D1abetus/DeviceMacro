@@ -100,6 +100,16 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage;
 }
 
+/// <summary>The shortcut of a macro. It works in every program while the app runs.</summary>
+public sealed class MacroHotKey
+{
+    /// <summary>Key ids, modifiers first.</summary>
+    public List<string> Keys { get; set; } = [];
+    /// <summary>Repeats until the shortcut is pressed again, instead of playing once.</summary>
+    public bool Repeats { get; set; }
+    public int RepeatDelayMs { get; set; } = 50;
+}
+
 public sealed class Macro
 {
     /// <summary>Buttons point to a macro by this, so it can be renamed.</summary>
@@ -111,6 +121,8 @@ public sealed class Macro
     /// <summary>Used by buttons that have no choice of their own.</summary>
     public RepeatMode Repeat { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
+    /// <summary>Plays the macro from the keyboard. Null until the person gives it one.</summary>
+    public MacroHotKey? HotKey { get; set; }
 
     // Up to version 0.2 a macro was one action with a kind. These are read once and turned into steps.
     [JsonInclude] internal string? Kind { get; set; }
@@ -149,6 +161,12 @@ public sealed class Macro
         Id ??= "";
         Name ??= "";
         if (string.IsNullOrEmpty(Folder)) Folder = null;
+        if (HotKey != null)
+        {
+            HotKey.Keys = RecorderSettings.Known(HotKey.Keys);
+            HotKey.RepeatDelayMs = Math.Clamp(HotKey.RepeatDelayMs, 10, 60000);
+            if (HotKey.Keys.Count == 0) HotKey = null;
+        }
         Steps = Steps?.Where(s => s != null).ToList() ?? [];
         MacroStep? old = Kind switch
         {
