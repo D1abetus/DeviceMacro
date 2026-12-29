@@ -3,9 +3,10 @@ using System.Text.Json.Serialization;
 namespace DeviceMacro.Core;
 
 /// <summary>What is recorded, and the folder that the clips go to.</summary>
-public sealed record RecordingSetup(AudioSource Source, string Folder);
+/// <param name="ToMp3">Makes an MP3 file (second) of a WAV file (first). Null keeps the WAV file.</param>
+public sealed record RecordingSetup(AudioSource Source, string Folder, Action<string, string>? ToMp3 = null);
 
-/// <summary>Records sound to a WAV file from one press to the next. There is one recording at a time, whichever button started it.</summary>
+/// <summary>Records sound to a file from one press to the next. There is one recording at a time, whichever button started it.</summary>
 public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup) : IDisposable
 {
     public const int Rate = 48000;
@@ -16,6 +17,8 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     CancellationTokenSource? _stop;
     Task _work = Task.CompletedTask;
     bool _disposed;
+    /// <summary>The file that is being recorded now.</summary>
+    volatile string? _unfinished;
 
     /// <summary>The name of what is being recorded.</summary>
     public event Action<string>? Started;
@@ -44,7 +47,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
 
     void Start()
     {
-        var (source, folder) = setup();
+        var (source, folder, toMp3) = setup();
         var input = audio.Open(source, Rate);
         WavWriter? file = null;
         string path;
@@ -59,13 +62,14 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             input.Dispose();
             throw;
         }
+        _unfinished = path;
         _stop?.Dispose();
         var stop = (_stop = new()).Token;
         Started?.Invoke(input.Name);
-        _work = Task.Factory.StartNew(() => Record(input, file, path, stop), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        _work = Task.Factory.StartNew(() => Record(input, file, path, toMp3, stop), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
-    void Record(IAudioStream input, WavWriter file, string path, CancellationToken stop)
+    void Record(IAudioStream input, WavWriter file, string path, Action<string, string>? toMp3, CancellationToken stop)
     {
         string? why = null;
         try
@@ -90,6 +94,11 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             }
             if (file.Samples > 0)
             {
+                if (toMp3 != null)
+                    try { path = Convert(path, toMp3); }
+                    // The WAV file is still there, so nothing is lost.
+                    catch (Exception e) { why = $"{why} It stayed a WAV file, because the MP3 file could not be made: {e.Message}".Trim(); }
+                _unfinished = null;
                 Saved?.Invoke(path, why);
                 return;
             }
@@ -99,10 +108,39 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         catch (Exception e) { Failed?.Invoke(e.Message); }
     }
 
+    /// <summary>The WAV file goes only when the whole MP3 file is ready.</summary>
+    static string Convert(string wav, Action<string, string> toMp3)
+    {
+        string mp3 = Path.ChangeExtension(wav, ".mp3"), half = Path.ChangeExtension(wav, ".part.mp3");
+        try
+        {
+            toMp3(wav, half);
+            File.Move(half, mp3);
+        }
+        catch
+        {
+            File.Delete(half);
+            throw;
+        }
+        File.Delete(wav);
+        return mp3;
+    }
+
+    /// <summary>The newest finished clip in the folder, also from before a restart. Null when there is none.</summary>
+    public string? Latest()
+    {
+        string folder = setup().Folder;
+        string? now = _unfinished is { } file ? Path.GetFileNameWithoutExtension(file) : null;
+        if (!Directory.Exists(folder)) return null;
+        return new DirectoryInfo(folder).EnumerateFiles("Clip *")
+            .Where(f => f.Extension.ToLowerInvariant() is ".wav" or ".mp3" && !f.Name.EndsWith(".part.mp3") && Path.GetFileNameWithoutExtension(f.Name) != now)
+            .MaxBy(f => f.LastWriteTimeUtc)?.FullName;
+    }
+
     static string FreeName(string folder)
     {
         string name = $"Clip {DateTime.Now:yyyy-MM-dd HH.mm.ss}", path = Path.Combine(folder, $"{name}.wav");
-        for (int i = 2; File.Exists(path); i++) path = Path.Combine(folder, $"{name} ({i}).wav");
+        for (int i = 2; File.Exists(path) || File.Exists(Path.ChangeExtension(path, ".mp3")); i++) path = Path.Combine(folder, $"{name} ({i}).wav");
         return path;
     }
 
@@ -112,7 +150,8 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         _disposed = true;
         try { _stop?.Cancel(); }
         catch (ObjectDisposedException) { }
-        _work.Wait(3000);
+        // Making an MP3 file of a long clip takes a while. If it is not enough, the WAV file remains.
+        _work.Wait(15_000);
     }
 }
 
@@ -124,6 +163,9 @@ public sealed partial class Config
     public bool ClipPlaying { get; set; }
     /// <summary>Where the clips go. Null is a folder in the person's music.</summary>
     public string? ClipFolder { get; set; }
+
+    /// <summary>The clips are saved as MP3 instead of WAV.</summary>
+    public bool ClipMp3 { get; set; }
 
     /// <summary>Without an audio input the microphone of Windows is recorded.</summary>
     [JsonIgnore] public AudioSource ClipSource => ClipDevice is { } device ? new(device, ClipPlaying) : new(SoundInput ?? "");

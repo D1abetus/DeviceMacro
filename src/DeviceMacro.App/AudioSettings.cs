@@ -81,6 +81,7 @@ static class AudioSettings
                 (c.ClipDevice, c.ClipPlaying) = v == same ? (null, false) : (v.TrimStart(Mic[0]), !v.StartsWith(Mic[0]));
                 model.SoundsChosen(from);
             });
+        var format = Named(Ui.Choice<bool>([("WAV (exact, larger file)", false), ("MP3 (small file)", true)], c.ClipMp3, v => { c.ClipMp3 = v; model.SoundsChosen(from); }), "File format");
         var folder = new TextBlock { Text = model.ClipFolder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(folder, model.ClipFolder);
         async Task Choose()
@@ -100,8 +101,8 @@ static class AudioSettings
             }
             catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
         }
-        return [Form(("Record from", device, null), ("Folder", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open)))),
-            Ui.Hint("Choose \"Record sound\" in the menu of a button, or as a step of a macro. The first press starts recording, and the next one stops and saves the clip as a WAV file. "
+        return [Form(("Record from", device, null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open)))),
+            Ui.Hint("Choose \"Record sound\" in the menu of a button, or as a step of a macro. The first press starts recording, and the next one stops and saves the clip. \"Play the latest clip\" plays it from another button. "
                 + "When the audio input is None, the microphone that Windows uses is recorded.")];
     }
 

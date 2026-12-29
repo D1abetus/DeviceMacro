@@ -113,6 +113,8 @@ public sealed class StepDialog : Dialog
             Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
         StepKind.Record => [Field("What to do", Pick<Turn>([("Start, and stop the next time", Turn.Toggle), ("Start", Turn.On), ("Stop and save", Turn.Off)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v)),
             Hint("What is recorded, and the folder of the clips, are chosen in Settings > Sounds on the home page. The macro goes on while the recording runs.")],
+        StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
+            Hint("Plays the newest clip that \"Record sound\" has saved.")],
         StepKind.PadColor => PadColor(s),
         StepKind.Headset => [Field("Setting", Ui.Choice(MacroText.HeadsetChanges, s.Headset ??= HeadsetChange.Noise, v => Redraw(() => (s.Headset, s.Count) = (v, HeadsetSession.Next)))),
             Field("Change it to", Ui.Choice([("The next one", HeadsetSession.Next), .. MacroText.HeadsetValues(s.Headset.Value)], s.Count ??= HeadsetSession.Next, v => s.Count = v)),

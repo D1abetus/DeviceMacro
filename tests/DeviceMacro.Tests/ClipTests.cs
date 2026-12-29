@@ -84,6 +84,59 @@ public class ClipTests
     }
 
     [Fact]
+    public async Task A_clip_can_be_an_mp3_and_a_failure_keeps_the_wav()
+    {
+        Action<string, string> convert = (wav, mp3) => File.Copy(wav, mp3);
+        using var clips = new ClipRecorder(_audio, () => new(new(""), _folder, convert));
+        (string File, string? Why) saved = default;
+        clips.Saved += (file, why) => saved = (file, why);
+        async Task Clip()
+        {
+            await clips.Do(Turn.On);
+            await Task.Delay(50);
+            await clips.Do(Turn.Off);
+        }
+        await Clip();
+        Assert.Equal(saved.File, Assert.Single(Files()));
+        Assert.EndsWith(".mp3", saved.File);
+        Assert.Null(saved.Why);
+        convert = (_, mp3) => { File.WriteAllText(mp3, "half"); throw new InvalidOperationException("No encoder."); };
+        await Clip();
+        Assert.EndsWith(".wav", saved.File);
+        Assert.Contains("No encoder.", saved.Why);
+        Assert.Equal(2, Files().Length);
+        Assert.NotEmpty(Wav.Read(saved.File!, ClipRecorder.Rate));
+    }
+
+    [Fact]
+    public async Task The_latest_clip_is_played()
+    {
+        var sounds = new FakeSounds();
+        using var clips = Recorder();
+        using var player = new MacroPlayer(new FakeInput()) { Clips = clips, Sounds = sounds };
+        string? failed = null;
+        player.Failed += (_, why) => failed = why;
+        var play = new Macro { Steps = [new() { Kind = StepKind.PlayClip }] };
+        player.Press("k95:G2", play);
+        await Wait.Until(() => failed?.StartsWith("There is no clip") == true, "the reason");
+        string last = "";
+        clips.Saved += (file, _) => last = file;
+        for (int i = 0; i < 2; i++)
+        {
+            await clips.Do(Turn.On);
+            await Task.Delay(50);
+            await clips.Do(Turn.Off);
+            Assert.Equal(last, clips.Latest());
+        }
+        // One that is still being recorded is not ready to be played.
+        await clips.Do(Turn.On);
+        Assert.Equal(last, clips.Latest());
+        await Wait.Until(() => !player.IsRunning("k95:G2"), "the first press");
+        player.Press("k95:G2", play);
+        await Wait.Until(() => sounds.Log.Any(l => l.Contains(last)), "the clip");
+    }
+
+    [Fact]
     public void The_audio_input_is_recorded_unless_something_else_is_chosen()
     {
         var c = Config.Fresh();
@@ -110,7 +163,8 @@ public partial class UiTests
         await Wait.Until(() => Showing(w), "the keyboard");
         Choose(w.Keyboard.Buttons, "Record sound");
         Assert.Equal(StepKind.Record, model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step?.Kind);
-        Shot(w, "97-record-button");
+        Choose(w.Keyboard.Buttons, "Play the latest clip");
+        Assert.Equal("Play the latest clip", MacroText.Describe(model.Config, DeviceIds.K95, "G1", ""));
         var step = new MacroStep { Kind = StepKind.Record };
         Assert.True(StepCatalog.HasSettings(step));
         var macro = new Macro { Steps = [step] };
@@ -133,6 +187,9 @@ public partial class UiTests
         Assert.NotNull(model.Config.ClipDevice);
         from.SelectedIndex = 0;
         Assert.Null(model.Config.ClipDevice);
+        var format = w.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "File format");
+        format.SelectedIndex = 1;
+        Assert.True(Config.Parse(model.Config.ToJson()).ClipMp3);
         w.Close();
     }
 }

@@ -49,6 +49,12 @@ static class Program
             Log.Write($"Check: MIDI in {WinMidi.Inputs().Count}, out {WinMidi.Outputs().Count}");
             Log.Write($"Check: sound outputs {Sounds.Outputs().Count}, inputs {Sounds.Inputs().Count}");
             Log.Write($"Check: samples {Sounds.Measure(sound)}");
+            string made = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.wav");
+            DeviceMacro.Core.Wav.Write(made, new float[DeviceMacro.Core.ClipRecorder.Rate], DeviceMacro.Core.ClipRecorder.Rate);
+            Sounds.ToMp3(made, Path.ChangeExtension(made, ".mp3"));
+            Log.Write($"Check: MP3 made with {Sounds.Measure(Path.ChangeExtension(made, ".mp3"))} samples, {new FileInfo(Path.ChangeExtension(made, ".mp3")).Length} bytes");
+            File.Delete(made);
+            File.Delete(Path.ChangeExtension(made, ".mp3"));
             using (var cutter = new DeviceMacro.Core.SpeechCutter()) cutter.Push(new float[DeviceMacro.Core.SpeechCutter.Block]);
             foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
                 if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");

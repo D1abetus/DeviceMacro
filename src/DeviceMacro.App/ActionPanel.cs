@@ -166,9 +166,11 @@ public sealed class ActionPanel : UserControl
         }
         menu.Items.Add(Sub("OBS", a?.Step?.Kind == StepKind.Obs, MacroText.ObsActions.Select(o => Do(o.Name, new() { Kind = StepKind.Obs, Obs = o.Value }, o.Value is ObsAction.Scene or ObsAction.Sound or ObsAction.Source))));
         menu.Items.Add(Sub("Discord", a?.Step?.Kind == StepKind.Discord, MacroText.DiscordActions.Select(d => Do(d.Name, new() { Kind = StepKind.Discord, Discord = d.Value }, false))));
-        var record = Do("Record sound", new() { Kind = StepKind.Record }, false);
-        record.IsEnabled = !_button.Locked;
-        menu.Items.Add(record);
+        foreach (var clip in new[] { Do("Record sound", new() { Kind = StepKind.Record }, false), Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false) })
+        {
+            clip.IsEnabled = !_button.Locked;
+            menu.Items.Add(clip);
+        }
         if (Pages != null)
         {
             string? open = a?.Kind == ActionKind.Page ? a.Page ?? DeckPage.Next : null;
