@@ -1,5 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeviceMacro.App;
@@ -20,7 +22,7 @@ public class ProfileSwitchTests
     static string See(ProfileSwitch s, Config c, string program, string title = "")
     {
         for (int i = 0; i < 2; i++)
-            if (s.Look(c, new(program, title)) is { } p) c.Active = c.Profiles.IndexOf(p);
+            if (s.Look(c, new(program, title)) is { } change) c.Use(change);
         return c.Current.Name;
     }
 
@@ -54,6 +56,40 @@ public class ProfileSwitchTests
         c.Active = 0;
         s.StartOver();
         Assert.Equal("Game", See(s, c, "game"));
+    }
+
+    [Fact]
+    public void A_program_can_change_only_some_devices()
+    {
+        var (c, s) = (Three(), new ProfileSwitch());
+        string Now() => string.Join(" ", new[] { DeviceIds.K95, DeviceIds.G502X, DeviceIds.Voice }.Select(p => c.CurrentOf(p).Name).Prepend(c.Current.Name));
+        c.Profiles[1].Programs[0].Parts = [DeviceIds.K95];
+        c.Profiles[1].ButtonsOf(DeviceIds.K95)["G1"] = new() { Kind = ActionKind.Disabled };
+        See(s, c, "game");
+        Assert.Equal("Desk Game Desk Desk", Now());
+        Assert.True(c.SetupFor(DeviceIds.K95).Buttons.ContainsKey("G1"));
+        c = Config.Parse(c.ToJson()); // also after a restart
+        Assert.Equal("Desk Game Desk Desk", Now());
+        // Another line of the same program for another device, and one for the rest.
+        c.Profiles[2].Programs.Add(new() { Program = "game", Parts = [DeviceIds.G502X, DeviceIds.K95], Title = "level" });
+        See(s, c, "chrome");
+        See(s, c, "game", "Level 1");
+        Assert.Equal("Desk Mine Mine Desk", Now());
+        c.Profiles[0].Programs.Add(new() { Program = "game" });
+        c.Use(c.Profiles[2]);
+        Assert.Equal("Mine Mine Mine Mine", Now());
+        See(s, c, "chrome");
+        See(s, c, "game", "Menu");
+        Assert.Equal("Desk Desk Desk Desk", Now()); // the first line for the keyboard is the one for everything
+        // All other programs, for the keyboard only.
+        (c.Profiles[2].OtherPrograms, c.OtherProgramsParts) = (true, [DeviceIds.K95]);
+        See(s, c, "chrome");
+        Assert.Equal("Desk Mine Desk Desk", Now());
+        c.Remove(c.Profiles[1]);
+        Assert.Equal("Desk Mine Desk Desk", Now());
+        c.Remove(c.Profiles[0]);
+        Assert.Equal("Mine Mine Mine Mine", Now());
+        Assert.Empty(c.ActiveIn);
     }
 
     [Fact]
@@ -96,7 +132,7 @@ public partial class UiTests
         var w = new MainWindow(model);
         w.Show();
         Dispatcher.UIThread.RunJobs();
-        ComboBox Chooser() => w.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible && ToolTip.GetTip(c) as string == "The profile of every device, SoundMacro and VoiceMacro");
+        ComboBox Chooser() => w.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible && ToolTip.GetTip(c) as string == "Choosing a profile here changes it on every device, in SoundMacro and in VoiceMacro");
         Click(w, "New");
         model.RenameProfile("Game");
         Assert.Equal((2, 1), (Chooser().ItemCount, Chooser().SelectedIndex));
@@ -134,7 +170,7 @@ public partial class UiTests
         var w = new MainWindow(model);
         w.Show();
         model.Start();
-        model.AddProfile(false);
+        model.AddProfile();
         model.RenameProfile("Game");
         model.Select(0);
         OpenPart(w, "DeviceMacro");
@@ -168,6 +204,19 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.DoesNotContain(All<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.Contains("on the list twice") == true);
         Shot(d, "33-programs");
+        // The second line for some devices only.
+        Press(All<Button>().Last(b => (b.Content as TextBlock)?.Text == "Everything"));
+        CheckBox Tick(string name) => d.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content as string == name || (c.Content as TextBlock)?.Text == name);
+        Tick("Everything").IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(All<TextBlock>(), t => t.Text?.Contains("changes nothing yet") == true);
+        Tick("K95 RGB Platinum").IsChecked = true;
+        Tick("SoundMacro").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal([DeviceIds.K95, DeviceIds.Sound], model.Config.Profiles[0].Programs.Single().Parts!);
+        Shot(d, "33-programs-parts");
+        d.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
         Click(d, "✕", last: true);
         Assert.Empty(model.Config.Profiles[0].Programs);
         All<ComboBox>()[^1].SelectedIndex = 1; // in all other programs
@@ -189,6 +238,24 @@ public partial class UiTests
             Assert.Equal(1, model.Config.Active);
         }
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Active == 0; }, "the profile of other programs");
+        // Only for the keyboard: its page has the game's profile, and the home page tells about it.
+        model.Config.Profiles[1].Programs.Single().Parts = [DeviceIds.K95];
+        model.ProgramsChanged();
+        desk.Program = new("game", "");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.ProfileOf(DeviceIds.K95).Name == "Game"; }, "the profile of the keyboard");
+        Assert.Equal(0, model.Config.Active);
+        ComboBox Shown() => w.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible);
+        Assert.Equal(1, Shown().SelectedIndex);
+        OpenPart(w, "Home");
+        Assert.Equal(-1, Shown().SelectedIndex);
+        Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "K95 RGB Platinum: Game\nEverything else: Default");
+        Shot(w, "37-home-several");
+        Shown().SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(model.Config.ActiveIn);
+        Assert.Equal("Default", model.ProfileOf(DeviceIds.K95).Name);
+        desk.Program = new("notepad", "");
+        await Task.Delay(700);
         model.Config.SwitchProfiles = false;
         model.ProgramsChanged();
         desk.Program = new("game", "");

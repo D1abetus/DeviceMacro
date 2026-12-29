@@ -46,10 +46,10 @@ public sealed class PowerplayPage : DevicePage
     {
         _loading = true;
         Control inside = _session.HasLight == false ? Ui.Hint("This mat does not let programs change its light.")
-            : LightEditor.Draw(_model.Profile.MatLight, "As the mat has it", (light, redraw) =>
+            : LightEditor.Draw(_model.ProfileOf(DeviceIds.Powerplay).MatLight, "As the mat has it", (light, redraw) =>
             {
                 if (_loading) return;
-                _model.Profile.MatLight = light;
+                _model.ProfileOf(DeviceIds.Powerplay).MatLight = light;
                 _model.Touch();
                 if (redraw) DrawLight();
             });

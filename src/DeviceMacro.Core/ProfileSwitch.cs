@@ -12,6 +12,10 @@ public sealed class ProgramRule
     public string Program { get; set; } = "";
     /// <summary>Part of the window title. Empty is any window of the program.</summary>
     public string Title { get; set; } = "";
+    /// <summary>What changes its profile: devices, "voice" and "sound" of <see cref="DeviceIds"/>. Null is everything.</summary>
+    public List<string>? Parts { get; set; }
+
+    public bool Covers(string part) => Parts == null || Parts.Contains(part);
 
     [JsonIgnore] public bool IsEmpty => NameOf(Program).Length == 0;
 
@@ -20,6 +24,9 @@ public sealed class ProgramRule
 
     public bool SameAs(ProgramRule other) =>
         NameOf(Program).Equals(NameOf(other.Program), StringComparison.OrdinalIgnoreCase) && Title.Trim().Equals(other.Title.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Both are for the same windows and change some of the same things.</summary>
+    public bool Clashes(ProgramRule other) => SameAs(other) && (Parts == null ? other.Parts is not { Count: 0 } : Parts.Any(other.Covers));
 
     /// <summary>The name of a program without its folder and ".exe".</summary>
     public static string NameOf(string program)
@@ -41,6 +48,7 @@ public sealed partial class Profile
     {
         Programs = Programs?.Where(r => r != null).ToList() ?? [];
         foreach (var r in Programs) (r.Program, r.Title) = (r.Program ?? "", r.Title ?? "");
+        foreach (var r in Programs) r.Parts = r.Parts?.Where(p => p != null).Distinct().ToList();
         Programs.RemoveAll(r => r.IsEmpty);
     }
 }
@@ -49,39 +57,91 @@ public sealed partial class Config
 {
     /// <summary>Lets the programs in the profiles change the profile. Nothing changes until there is one.</summary>
     public bool SwitchProfiles { get; set; } = true;
+    /// <summary>What the profile for all other programs changes. Null is everything.</summary>
+    public List<string>? OtherProgramsParts { get; set; }
+    /// <summary>The profiles of devices and parts that a program has given another profile than <see cref="Active"/>, by <see cref="DeviceIds"/>.</summary>
+    public Dictionary<string, int> ActiveIn { get; set; } = [];
 
     [JsonIgnore] public bool HasPrograms => Profiles.Any(p => p.Programs.Any(r => !r.IsEmpty));
+
+    /// <summary>The profile that a device, "voice" or "sound" uses now.</summary>
+    public Profile CurrentOf(string part) => Profiles[ActiveIn.GetValueOrDefault(part, Active)];
+
+    /// <summary>Gives everything the same profile. True when something changed.</summary>
+    public bool Use(Profile profile) => Use(new ProfileChange(profile, new Dictionary<string, Profile>()));
+
+    /// <summary>True when something changed.</summary>
+    public bool Use(ProfileChange change)
+    {
+        var (active, own) = (Active, ActiveIn.ToDictionary());
+        if (change.Everything is { } all)
+        {
+            Active = Profiles.IndexOf(all);
+            ActiveIn.Clear();
+        }
+        foreach (var (part, profile) in change.Parts) ActiveIn[part] = Profiles.IndexOf(profile);
+        RepairActive();
+        return active != Active || own.Count != ActiveIn.Count || own.Any(o => ActiveIn.GetValueOrDefault(o.Key, -1) != o.Value);
+    }
+
+    /// <summary>What used the profile goes to the one that takes its place in the list. One profile always stays.</summary>
+    public void Remove(Profile profile)
+    {
+        int gone = Profiles.IndexOf(profile);
+        if (gone < 0 || Profiles.Count < 2) return;
+        Profiles.RemoveAt(gone);
+        int After(int i) => Math.Min(i > gone ? i - 1 : i, Profiles.Count - 1);
+        foreach (string part in ActiveIn.Keys.ToList())
+            if (ActiveIn[part] == gone) ActiveIn.Remove(part);
+            else ActiveIn[part] = After(ActiveIn[part]);
+        Active = After(Active);
+        RepairActive();
+    }
+
+    void RepairActive()
+    {
+        ActiveIn ??= [];
+        foreach (string part in ActiveIn.Where(a => a.Value == Active || a.Value < 0 || a.Value >= Profiles.Count).Select(a => a.Key).ToList()) ActiveIn.Remove(part);
+    }
 }
+
+/// <summary>Which profiles come into use.</summary>
+/// <param name="Everything">The one for all devices and parts, or null to leave those that are not in the list.</param>
+public sealed record ProfileChange(Profile? Everything, IReadOnlyDictionary<string, Profile> Parts);
 
 /// <summary>Decides when the program in front changes the profile. A profile chosen by hand stays until another program comes to the front.</summary>
 public sealed class ProfileSwitch
 {
-    /// <summary>What was last acted on. All programs without a profile count as one. Null acts at the next look.</summary>
-    (Profile? Profile, string Program)? _last;
-    (Profile? Profile, string Program)? _seen;
+    /// <summary>What was last acted on: the program with the rules for it. All programs without a rule count as one. Null acts at the next look.</summary>
+    string? _last, _seen;
 
     /// <summary>Call after the programs of a profile change.</summary>
     public void StartOver() => (_last, _seen) = (null, null);
 
     /// <summary>
-    /// The profile to change to, or null to leave it. Call it a few times a second. Null for the program means that nothing is in front, or this app is.
+    /// The profiles to change to, or null to leave them. Call it a few times a second. Null for the program means that nothing is in front, or this app is.
     /// A program counts when it is seen twice in a row, so that windows that only flash by change nothing.
     /// </summary>
-    public Profile? Look(Config config, FrontProgram? front)
+    public ProfileChange? Look(Config config, FrontProgram? front)
     {
         if (front is not { } f)
         {
             _seen = null;
             return null;
         }
-        // The rule that asks for more of the title is the closer one.
-        var found = config.Profiles.SelectMany(p => p.Programs.Where(r => r.Matches(f)).Select(r => (Profile: p, Rule: r))).OrderByDescending(x => x.Rule.Title.Trim().Length).FirstOrDefault();
-        (Profile?, string) now = found.Rule == null ? (null, "") : (found.Profile, ProgramRule.NameOf(f.Program).ToLowerInvariant());
+        // The rule that asks for more of the title is the closer one, and comes first.
+        var found = config.Profiles.SelectMany(p => p.Programs.Where(r => r.Matches(f)).Select(r => (Profile: p, Rule: r))).OrderByDescending(x => x.Rule.Title.Trim().Length).ToList();
+        string now = found.Count == 0 ? "" : $"{ProgramRule.NameOf(f.Program).ToLowerInvariant()}|{string.Join('|', found.Select(x => x.Rule.Title.Trim()))}";
         bool steady = _seen == now;
         _seen = now;
         if (!steady || _last == now) return null;
         _last = now;
-        var wanted = found.Profile ?? config.Profiles.FirstOrDefault(p => p.OtherPrograms);
-        return wanted == config.Current ? null : wanted;
+        if (found.Count == 0)
+        {
+            if (config.Profiles.Find(p => p.OtherPrograms) is not { } other) return null;
+            return config.OtherProgramsParts is { } some ? new(null, some.Distinct().ToDictionary(x => x, _ => other)) : new(other, new Dictionary<string, Profile>());
+        }
+        var parts = found.SelectMany(x => x.Rule.Parts ?? []).Distinct().ToDictionary(part => part, part => found.First(x => x.Rule.Covers(part)).Profile);
+        return new(found.Find(x => x.Rule.Parts == null).Profile, parts);
     }
 }

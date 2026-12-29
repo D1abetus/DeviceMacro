@@ -69,7 +69,9 @@ Press **Automatic** on the profile row, add a program and choose its profile. Wh
 
 - **Choose an open window** lists what is running. **Choose a file** takes a program that is closed, and **Write the name** works for both.
 - With **Title contains**, only windows with that text in their title count. If two lines fit, the one with the longer text is used.
-- **In all other programs** keeps the open profile until you choose one for them.
+- **Changes it on** is **Everything** at first. Untick that to choose the devices, SoundMacro or VoiceMacro that the line changes. The others keep their profile. One program can have several lines, such as one profile for the keyboard and another for the mouse.
+- **In all other programs** keeps the open profile until you choose one for them. It has the same choice of devices.
+- While the devices have different profiles, the home page says which has which. Choosing a profile by hand, there or on a profile row, gives it to all again.
 - A profile that you change by hand stays until another program comes to the front. The window of DeviceMacro itself changes nothing, so you can edit any profile.
 - The profile does not change while you record, or while a settings window of DeviceMacro is open.
 - Only the name and title of the window in front are looked at, and only while a program is on the list. They are not saved or sent anywhere.

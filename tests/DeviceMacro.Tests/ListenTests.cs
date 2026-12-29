@@ -344,7 +344,7 @@ public partial class UiTests
         Assert.Equal(model.Config.Macros.Single(m => m.Name == "kartta").Id, model.Profile.ButtonsOf(DeviceIds.Voice)[jump.Id].MacroId);
 
         // Another profile has words of its own.
-        model.AddProfile(false);
+        model.AddProfile();
         Dispatcher.UIThread.RunJobs();
         Assert.False(Shows("Macro: kartta"));
         model.Select(0);
@@ -373,12 +373,12 @@ public partial class UiTests
         await Wait.Until(() => model.Sound!.State == ListenState.Off, "stop");
 
         // A copied profile shares the recordings, so they stay until both are gone.
-        model.AddProfile(true);
-        model.DeleteProfile();
+        model.AddProfile(model.Profile);
+        model.DeleteProfile(model.Profile);
         Assert.Equal(2, Directory.GetFiles(Paths.Recordings).Length);
         Dispatcher.UIThread.RunJobs();
         model.Select(0);
-        model.DeleteProfile();
+        model.DeleteProfile(model.Profile);
         Assert.Empty(Directory.GetFiles(Paths.Recordings));
         Dispatcher.UIThread.RunJobs();
 

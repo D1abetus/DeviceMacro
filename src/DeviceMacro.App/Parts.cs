@@ -82,22 +82,31 @@ sealed class ProfileChooser : StackPanel
     readonly Button _delete;
     bool _loading;
 
+    readonly Func<string?> _part;
+    /// <summary>The profile that shows. The devices can have different ones after a program changed only some of them.</summary>
+    Profile Shown => _part() is { } p ? _model.ProfileOf(p) : _model.Profile;
+
+    /// <param name="part">Whose profile shows. Null is that of everything.</param>
     /// <param name="small">Leaves out what changes the profile itself.</param>
-    public ProfileChooser(AppModel model, bool small = false)
+    public ProfileChooser(AppModel model, Func<string?> part, bool small = false)
     {
-        _model = model;
+        (_model, _part) = (model, part);
         (Orientation, Spacing) = (Orientation.Horizontal, 8);
-        _delete = Ui.Button("Delete", model.DeleteProfile);
+        _delete = Ui.Button("Delete", () => model.DeleteProfile(Shown));
         var rename = new Button { Content = "Rename" };
-        rename.Click += (_, _) => Ui.AskName(rename, model.Profile.Name, name => model.RenameProfile(name));
+        rename.Click += (_, _) =>
+        {
+            var profile = Shown;
+            Ui.AskName(rename, profile.Name, name => model.RenameProfile(profile, name));
+        };
         var auto = new Button { Content = "Automatic" };
         ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
         auto.Click += (_, _) => _ = new ProgramsWindow(model).Open(auto);
-        ToolTip.SetTip(_profiles, "The profile of every device, SoundMacro and VoiceMacro");
+        ToolTip.SetTip(_profiles, "Choosing a profile here changes it on every device, in SoundMacro and in VoiceMacro");
         _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex); };
-        var add = Ui.Button("New", () => model.AddProfile(false));
+        var add = Ui.Button("New", () => model.AddProfile());
         Children.AddRange([new TextBlock { Text = "Profile" }, _profiles, add]);
-        if (!small) Children.AddRange([Ui.Button("Copy", () => model.AddProfile(true)), rename, _delete]);
+        if (!small) Children.AddRange([Ui.Button("Copy", () => model.AddProfile(Shown)), rename, _delete]);
         Children.Add(auto);
         foreach (var c in Children) c.VerticalAlignment = VerticalAlignment.Center;
     }
@@ -106,7 +115,10 @@ sealed class ProfileChooser : StackPanel
     {
         _loading = true;
         _profiles.ItemsSource = _model.Config.Profiles.Select(p => p.Name).ToArray();
-        _profiles.SelectedIndex = _model.Config.Active;
+        // Without a choice, so that picking any profile gives it to all.
+        bool several = _part() == null && _model.Config.ActiveIn.Count > 0;
+        _profiles.PlaceholderText = "Several profiles";
+        _profiles.SelectedIndex = several ? -1 : _model.Config.Profiles.IndexOf(Shown);
         _delete.IsEnabled = _model.Config.Profiles.Count > 1;
         _loading = false;
     }
@@ -117,10 +129,11 @@ sealed class ProfileBar : EndsPanel
 {
     readonly ProfileChooser _profiles;
 
+    /// <param name="part">Whose profile shows.</param>
     /// <param name="middle">Shown in the free space of the row, or null.</param>
-    public ProfileBar(AppModel model, Control? middle = null, params Control[] right)
+    public ProfileBar(AppModel model, Func<string?> part, Control? middle = null, params Control[] right)
     {
-        Children.Add(_profiles = new ProfileChooser(model));
+        Children.Add(_profiles = new ProfileChooser(model, part));
         Children.Add(Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]));
         if (middle != null) Children.Add(middle);
     }
@@ -174,7 +187,7 @@ public sealed class DevicesPart : AppPart
         Grid.SetColumn(_status, 1);
         ToolTip.SetTip(_keyboard, "The layout of your keyboard");
         _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
-        _bar = new ProfileBar(model, status, _keyboard);
+        _bar = new ProfileBar(model, () => _page?.Session.Device, status, _keyboard);
         Content = Frame(_deviceTabs, buttons, _bar, _main);
 
         void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
@@ -218,6 +231,7 @@ public sealed class DevicesPart : AppPart
         _page = page;
         // Macros are shared, so another device may have changed them.
         page?.Refresh();
+        _bar.Reload();
         ShowPage();
     }
 
@@ -305,7 +319,7 @@ public sealed class ListenPart : AppPart
     {
         _page = page;
         Title = page is VoicePage ? "VoiceMacro" : "SoundMacro";
-        Content = Frame(page.Head, page.Options, _bar = new ProfileBar(model), page);
+        Content = Frame(page.Head, page.Options, _bar = new ProfileBar(model, () => page.Part), page);
     }
 
     public override void Reload()

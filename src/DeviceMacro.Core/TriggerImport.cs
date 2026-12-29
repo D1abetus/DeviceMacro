@@ -178,8 +178,7 @@ public static class TriggerImport
         int count = 0;
         // Copied macros are the same again, and one in the list is enough.
         var known = new Dictionary<string, string>();
-        var home = config.Current;
-        int active = config.Active;
+        var home = config.CurrentOf(device);
         bool homeFree = listOf(home).Count == 0;
         foreach (var old in profiles.Where(p => p.Triggers.Count > 0))
         {
@@ -211,7 +210,6 @@ public static class TriggerImport
             }
             target.Repair();
         }
-        config.Active = active;
         config.SettleMacros();
         return count;
     }

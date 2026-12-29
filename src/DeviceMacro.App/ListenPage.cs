@@ -47,7 +47,9 @@ public abstract class ListenPage : Page
     /// <summary>Test mode and the hot key, in the corner of the window.</summary>
     public Control Options { get; }
     protected string Selected { get; private set; } = "";
-    protected Profile Profile => Model.Profile;
+    /// <summary>"voice" or "sound".</summary>
+    public string Part => _device;
+    protected Profile Profile => Model.ProfileOf(_device);
     protected abstract IReadOnlyList<Trigger> Items { get; }
     protected Trigger? Chosen => Items.FirstOrDefault(t => t.Id == Selected);
 

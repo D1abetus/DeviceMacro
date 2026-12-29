@@ -92,20 +92,20 @@ public sealed class MxSpeedPanel : UserControl
 
     public void Load()
     {
-        int most = _session.MostDpi, now = Math.Min(_model.Profile.MxDpi ?? _session.OwnDpi ?? MxMaster4.StandardDpi, most);
+        int most = _session.MostDpi, now = Math.Min(_model.ProfileOf(DeviceIds.MxMaster4).MxDpi ?? _session.OwnDpi ?? MxMaster4.StandardDpi, most);
         var reset = Ui.Button("Use the mouse's own speed", () =>
         {
-            _model.Profile.MxDpi = null;
+            _model.ProfileOf(DeviceIds.MxMaster4).MxDpi = null;
             _model.Touch();
             Load();
         });
-        reset.IsEnabled = _model.Profile.MxDpi != null;
+        reset.IsEnabled = _model.ProfileOf(DeviceIds.MxMaster4).MxDpi != null;
         var bar = new Slider { Minimum = MxMaster4.LeastDpi, Maximum = most, Value = now, Width = 360, TickFrequency = MxMaster4.DpiStep, IsSnapToTickEnabled = true };
         var number = Ui.Number(now, MxMaster4.LeastDpi, most, MxMaster4.DpiStep, v =>
         {
             int dpi = MxMaster4.Speed(v);
             if (dpi == now) return;
-            _model.Profile.MxDpi = now = dpi;
+            _model.ProfileOf(DeviceIds.MxMaster4).MxDpi = now = dpi;
             _model.Touch();
             bar.Value = dpi;
             reset.IsEnabled = true;

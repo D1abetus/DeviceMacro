@@ -13,15 +13,15 @@ public abstract class MousePanel(AppModel model, MouseSession session) : UserCon
     protected readonly MouseSession Session = session;
     bool _loading;
 
-    protected MouseSettings Now => Model.Profile.Mouse ?? new();
+    protected MouseSettings Now => Model.ProfileOf(DeviceIds.G502X).Mouse ?? new();
 
     protected void Change(Action<MouseSettings> change, bool redraw = false)
     {
         if (_loading) return;
-        var s = Model.Profile.Mouse?.Copy() ?? new();
+        var s = Model.ProfileOf(DeviceIds.G502X).Mouse?.Copy() ?? new();
         change(s);
         // Settings are replaced and never changed, because the mouse's own thread reads them.
-        Model.Profile.Mouse = s.IsEmpty ? null : s;
+        Model.ProfileOf(DeviceIds.G502X).Mouse = s.IsEmpty ? null : s;
         Model.Touch();
         if (redraw) Load();
     }
@@ -43,7 +43,7 @@ public abstract class MousePanel(AppModel model, MouseSession session) : UserCon
         b.Classes.Add("accent");
         void Show()
         {
-            b.IsEnabled = !Model.MouseBusy && Session.Status.Connected && Model.Profile.Mouse != null;
+            b.IsEnabled = !Model.MouseBusy && Session.Status.Connected && Model.ProfileOf(DeviceIds.G502X).Mouse != null;
             b.Content = Model.MouseBusy ? "Saving" : "Save to mouse";
         }
         b.Click += (_, _) => Ui.Confirm(b, "This writes the speeds, the report rate and the lights of this profile into the mouse, so that it uses them also without DeviceMacro and on another computer. "
@@ -51,7 +51,7 @@ public abstract class MousePanel(AppModel model, MouseSession session) : UserCon
         Model.MemoryBusyChanged += Show;
         b.DetachedFromVisualTree += (_, _) => Model.MemoryBusyChanged -= Show;
         Show();
-        return Ui.Row(b, Ui.Hint(Model.Profile.Mouse == null ? "Nothing is changed here yet, so there is nothing to save." : "DeviceMacro uses these settings at once. Saving is only needed for using the mouse without it."));
+        return Ui.Row(b, Ui.Hint(Model.ProfileOf(DeviceIds.G502X).Mouse == null ? "Nothing is changed here yet, so there is nothing to save." : "DeviceMacro uses these settings at once. Saving is only needed for using the mouse without it."));
     }
 
     protected static Control Section(string title, params Control[] items) => Ui.Column([Ui.Heading(title), .. items]);

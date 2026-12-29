@@ -127,7 +127,7 @@ public sealed class KeyboardPage : DevicePage
     public KeyboardPage(AppModel model)
     {
         _model = model;
-        View.Lighting = () => _model.Profile.Lighting;
+        View.Lighting = () => _model.ProfileOf(DeviceIds.K95).Lighting;
         View.Ripples = model.Session.Ripples;
         View.DescribeGKey = i => MacroText.Describe(_model.Config, DeviceIds.K95, $"G{i + 1}", "Nothing set");
         _lights = new LightsPanel(model, View);

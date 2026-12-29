@@ -80,6 +80,7 @@ public sealed class MainWindow : Window
         Sound = model.Sound is { } sound ? new SoundPage(model, sound) : null;
         Recorder = new RecorderPart(model);
         DevicePage[] pages = [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()];
+        model.TitleOf = id => pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
         _home = new HomePage(model, pages);
 
         _shrink = new Button { Width = 32, Height = 32, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
