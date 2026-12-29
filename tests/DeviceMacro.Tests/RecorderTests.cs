@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -228,10 +229,23 @@ public partial class UiTests
         OpenPart(w, "Macro Recorder");
         Shot(w, "40-folders");
 
-        void Check(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == name).IsChecked = true;
-        Check("Check One");
-        Check("Check Two");
-        Dispatcher.UIThread.RunJobs();
+        bool On(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check " + name).IsChecked == true;
+        Point At(string name) => WithText(w, name).TranslatePoint(new Point(250, 20), w)!.Value;
+        void Paint(Point from, Point to, string? shot = null)
+        {
+            w.MouseDown(from, Avalonia.Input.MouseButton.Left);
+            w.MouseMove(from + new Point(9, 0), RawInputModifiers.LeftMouseButton);
+            w.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            Dispatcher.UIThread.RunJobs();
+            if (shot != null) Shot(w, shot);
+            w.MouseUp(to, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Paint(At("Three") + new Point(300, 90), At("Two"));
+        Assert.Equal((false, true, true), (On("One"), On("Two"), On("Three")));
+        Paint(At("One"), At("Two") + new Point(200, 0), "57-paint-macros");
+        Assert.Equal((true, true, false), (On("One"), On("Two"), On("Three")));
+        Assert.Null(Asked<StepDialog>(w));
         Shot(w, "41-checked");
         Click(w, "Delete");
         Click(w, "Delete macros");

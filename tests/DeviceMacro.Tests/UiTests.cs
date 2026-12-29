@@ -290,6 +290,7 @@ public partial class UiTests
         void Drag(int from, Point to, bool drop = true)
         {
             var start = Row(from);
+            if (!table.Selection.IsSelected(from)) ClickAt(start); // only selected steps move
             w.MouseDown(start, Avalonia.Input.MouseButton.Left);
             w.MouseMove(start + new Point(0, 20 * Math.Sign(to.Y - start.Y)), RawInputModifiers.LeftMouseButton);
             w.MouseMove(to, RawInputModifiers.LeftMouseButton);
@@ -309,6 +310,27 @@ public partial class UiTests
         Drag(1, Row(0) - new Point(0, 10), drop: false);
         Press(Key.Escape, PhysicalKey.Escape); // changes nothing
         w.MouseUp(Row(0), Avalonia.Input.MouseButton.Left);
+        Assert.Equal(before, g3.Steps);
+        // From a step that is not selected, the mouse draws a box that selects.
+        void Paint(Point from, Point to, RawInputModifiers with = RawInputModifiers.None, string? shot = null)
+        {
+            w.MouseDown(from, Avalonia.Input.MouseButton.Left, with);
+            w.MouseMove(from + new Point(9, 0), with | RawInputModifiers.LeftMouseButton);
+            w.MouseMove(to, with | RawInputModifiers.LeftMouseButton);
+            Dispatcher.UIThread.RunJobs();
+            if (shot != null) Shot(w, shot);
+            w.MouseUp(to, Avalonia.Input.MouseButton.Left, with);
+            Dispatcher.UIThread.RunJobs();
+        }
+        ClickAt(Row(last));
+        Paint(Row(1), Row(3) + new Point(200, 0), shot: "56-paint-steps");
+        Assert.Equal([1, 2, 3], table.Selection.SelectedIndexes);
+        Paint(Row(5), Row(last) + new Point(-90, 100), RawInputModifiers.Control);
+        Assert.Equal([1, 2, 3, .. Enumerable.Range(5, last - 4)], table.Selection.SelectedIndexes);
+        Paint(Row(last) + new Point(0, 120), Row(last)); // from the empty part below
+        Assert.Equal([last], table.Selection.SelectedIndexes);
+        ClickAt(Row(last) + new Point(0, 120));
+        Assert.Empty(table.Selection.SelectedIndexes);
         Assert.Equal(before, g3.Steps);
         // Two at a time.
         ClickAt(Row(0));
