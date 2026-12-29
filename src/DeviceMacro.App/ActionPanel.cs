@@ -38,6 +38,8 @@ public sealed class ActionPanel : UserControl
 
     /// <summary>False for a button that is over at once, such as a notch of a dial.</summary>
     public Func<string, bool> CanHold { get; init; } = _ => true;
+    /// <summary>Whether the button is a small display, which can show the open page.</summary>
+    public Func<string, bool> ShowsText { get; init; } = _ => false;
 
     public string Button => _button.Id;
     /// <summary>The macro tool, while it is open.</summary>
@@ -157,8 +159,14 @@ public sealed class ActionPanel : UserControl
         ];
         foreach (var i in items) menu.Items.Add(i);
         if (Pages != null)
-            menu.Items.Insert(3, Sub("Go to page", a?.Kind == ActionKind.Page, Pages().Select(p =>
-                Item(p.Name, a?.Kind == ActionKind.Page && a.Page == p.Page, () => Set(new() { Kind = ActionKind.Page, Page = p.Page })))));
+        {
+            string? open = a?.Kind == ActionKind.Page ? a.Page ?? DeckPage.Next : null;
+            MenuItem To(string name, string page) => Item(name, open == page, () => Set(new() { Kind = ActionKind.Page, Page = page }));
+            List<object> pages = [To("Next page", DeckPage.Next), To("Previous page", DeckPage.Previous),
+                Sub("Go to page", Pages().Any(p => p.Page == open), Pages().Select(p => To(p.Name, p.Page)))];
+            if (ShowsText(_button.Id)) pages.Add(To("Page indicator", DeckPage.Indicator));
+            menu.Items.Insert(3, Sub("Pages", open != null, pages));
+        }
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
         return menu;
     }

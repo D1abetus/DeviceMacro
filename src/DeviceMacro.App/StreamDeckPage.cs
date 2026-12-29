@@ -65,7 +65,8 @@ public sealed class StreamDeckPage : DevicePage
             IsVisible = false,
             // Turning and tapping are over at once.
             CanHold = id => DeckPlace.Parse(id) is not { } p || p.Key[0] != 't' && p.Key[^1] is not ('-' or '+'),
-            Pages = () => [("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous), .. Profile.DeckPages.Select(p => (p.Name, p.Id))]
+            ShowsText = id => DeckPlace.Parse(id) is { } p && View.CanShow(p.Key),
+            Pages = () => [.. Profile.DeckPages.Select(p => (p.Name.Length > 0 ? p.Name : $"Page {p.Id}", p.Id))]
         };
 
         var rename = new Button { Content = "Rename" };
@@ -225,7 +226,7 @@ public sealed class StreamDeckPage : DevicePage
         {
             var remove = Ui.Button("Remove", () => SetLook(place, Now() with { Image = null }));
             remove.IsEnabled = look.Image != null;
-            all.Children.Add(Ui.Field("Picture", Ui.Row(Ui.Button("Choose a picture", () => _ = ChoosePicture(place), "Or drop a picture on the key"), remove)));
+            all.Children.Add(Ui.Field("Picture", Ui.Row(Ui.Button("Choose a picture", () => _ = ChoosePicture(place), "Or drop a picture or a GIF on the key"), remove)));
         }
 
         var paste = Ui.Button("Paste", Paste, "Ctrl+V");
@@ -248,7 +249,7 @@ public sealed class StreamDeckPage : DevicePage
             all.Children.Add(new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = does });
         }
         all.Children.Add(Ui.Button("Macro", Buttons.OpenMacros, "Opens the macro folder, where a macro is chosen or made for this key"));
-        all.Children.Add(Ui.Hint("Click a key to choose what it does. Drag it onto another to swap them, or drop a picture on it. A key has a white edge while its macro runs."
+        all.Children.Add(Ui.Hint("Click a key to choose what it does. Drag it onto another to swap them, or drop a picture or a GIF on it. A key has a white edge while its macro runs."
             + (View.Model.Dials > 0 ? " On a dial, the arrows are for turning and the middle for pressing." : "")));
         _key.Content = all;
     }

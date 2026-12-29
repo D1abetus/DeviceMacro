@@ -20,7 +20,7 @@ public sealed class ButtonAction
     public string? Key { get; set; }
     /// <summary>The mouse button that is down for as long as this one is.</summary>
     public MouseButton? Button { get; set; }
-    /// <summary>The Stream Deck page to open: an id, or <see cref="DeckPage.Next"/> or <see cref="DeckPage.Previous"/>.</summary>
+    /// <summary>The Stream Deck page to open: an id, <see cref="DeckPage.Next"/> or <see cref="DeckPage.Previous"/>. <see cref="DeckPage.Indicator"/> only shows the open one.</summary>
     public string? Page { get; set; }
 }
 
@@ -66,7 +66,7 @@ public sealed partial class Config
         var buttons = new Dictionary<string, Macro?>();
         foreach (var (id, a) in Current.Buttons.GetValueOrDefault(device) ?? [])
         {
-            if (a.Kind == ActionKind.Disabled) buttons[id] = null;
+            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator }) buttons[id] = null;
             else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });

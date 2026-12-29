@@ -25,28 +25,43 @@ public sealed class DeckPainter : IDeckPainter
         catch (Exception e) when (e is IOException or InvalidOperationException) { return SKTypeface.Default; }
     });
     readonly ConcurrentDictionary<string, SKBitmap?> _pictures = new();
+    readonly ConcurrentDictionary<string, DeckAnimation?> _animations = new();
 
     public static bool IsPicture(string file) => Types.Contains($"*{Path.GetExtension(file).ToLowerInvariant()}");
 
     /// <summary>Copies a picture to the app's folder, so that the original can go. Returns its name there, or null when it can't be read.</summary>
     public static string? Keep(string file)
     {
+        if (DeckAnimation.CanPlay(file))
+        {
+            byte[] moving = File.ReadAllBytes(file);
+            return Store(moving, Path.GetExtension(file).ToLowerInvariant());
+        }
         using var all = SKBitmap.Decode(file);
         if (all == null || all.Width == 0 || all.Height == 0) return null;
         double scale = Math.Min(1, (double)MostSide / Math.Max(all.Width, all.Height));
         using var small = all.Resize(new SKImageInfo(Math.Max(1, (int)(all.Width * scale)), Math.Max(1, (int)(all.Height * scale)), SKColorType.Bgra8888, SKAlphaType.Premul), SKFilterQuality.High);
         if (small == null) return null;
         using var data = small.Encode(SKEncodedImageFormat.Png, 100);
-        byte[] png = data.ToArray();
-        string name = $"{Convert.ToHexString(SHA256.HashData(png))[..24].ToLowerInvariant()}.png";
+        return Store(data.ToArray(), ".png");
+    }
+
+    static string Store(byte[] picture, string type)
+    {
+        string name = $"{Convert.ToHexString(SHA256.HashData(picture))[..24].ToLowerInvariant()}{type}";
         Directory.CreateDirectory(Paths.DeckImages);
-        File.WriteAllBytes(Path.Combine(Paths.DeckImages, name), png);
+        File.WriteAllBytes(Path.Combine(Paths.DeckImages, name), picture);
         return name;
     }
 
-    SKBitmap? Picture(string name) => _pictures.GetOrAdd(name, n =>
-        // Only a plain name, because settings can come from elsewhere.
-        Path.GetFileName(n) == n && Path.Combine(Paths.DeckImages, n) is var path && File.Exists(path) ? SKBitmap.Decode(path) : null);
+    /// <summary>Only a plain name, because settings can come from elsewhere.</summary>
+    static string? PathOf(string name) => Path.GetFileName(name) == name && Path.Combine(Paths.DeckImages, name) is var path && File.Exists(path) ? path : null;
+
+    SKBitmap? Picture(string name) => _pictures.GetOrAdd(name, n => PathOf(n) is { } path ? SKBitmap.Decode(path) : null);
+
+    DeckAnimation? Animation(string name) => _animations.GetOrAdd(name, n => PathOf(n) is { } path && DeckAnimation.CanPlay(path) ? new DeckAnimation(path) : null);
+
+    public int? FrameOf(string image, long time) => Animation(image)?.FrameAt(time);
 
     public byte[] Key(DeckModel model, DeckFace face)
     {
@@ -79,7 +94,8 @@ public sealed class DeckPainter : IDeckPainter
         var back = SKColor.TryParse(face.Color, out var c) ? c.WithAlpha(255) : SKColors.Black;
         canvas.Clear(back);
         int side = Math.Min(width, height);
-        var picture = face.Image == null ? null : Picture(face.Image);
+        using var frame = face is { Image: { } moving, Frame: { } at } ? Animation(moving)?.Frame(at) : null;
+        var picture = frame ?? (face.Image == null ? null : Picture(face.Image));
         if (picture != null)
         {
             float scale = Math.Min((float)width / picture.Width, (float)height / picture.Height);
@@ -130,9 +146,13 @@ public sealed class DeckPainter : IDeckPainter
     static List<string> Wrap(string text, float room, float size)
     {
         var lines = new List<string>();
-        foreach (string word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            if (lines.Count > 0 && Measure($"{lines[^1]} {word}", size) <= room) lines[^1] += $" {word}";
-            else lines.Add(word);
+        foreach (string line in text.Split('\n'))
+        {
+            int start = lines.Count;
+            foreach (string word in line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                if (lines.Count > start && Measure($"{lines[^1]} {word}", size) <= room) lines[^1] += $" {word}";
+                else lines.Add(word);
+        }
         return lines;
     }
 

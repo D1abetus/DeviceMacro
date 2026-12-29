@@ -26,6 +26,8 @@ public interface IDeckPainter
     byte[] Key(DeckModel model, DeckFace face);
     /// <summary>The strip or small display, with its parts side by side.</summary>
     byte[] Window(DeckModel model, IReadOnlyList<DeckFace> parts);
+    /// <summary>Which image of an animation to show at a time in milliseconds, or null for a picture that stands still. Used from any thread.</summary>
+    int? FrameOf(string image, long time) => null;
 }
 
 /// <summary>What macro steps can do to the Stream Deck.</summary>
@@ -40,7 +42,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     const string NotFound = "Stream Deck not found. Check its cable.";
     /// <summary>Notches that wait for their turn. More would go on long after the dial has stopped.</summary>
     const int MostWaiting = 10;
-    const int MostKept = 300;
+    const int MostKept = 1500;
 
     readonly IDeckFinder _finder;
     readonly IDeckPainter _painter;
@@ -68,6 +70,8 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     readonly Dictionary<string, (Macro Macro, int Count)> _waiting = [];
     readonly Dictionary<DeckFace, byte[]> _images = [];
     bool[] _keys = [], _dials = [];
+    /// <summary>The open page has an animation.</summary>
+    bool _moving;
 
     public event Action<SessionStatus>? StatusChanged;
     public event Action<DeckPlace>? KeyPressed;
@@ -138,7 +142,11 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     {
         DeckFace? face;
         lock (_lock) face = _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Faces.GetValueOrDefault(p.Key);
-        return face == null ? DeckFace.Empty : face with { Active = _player.IsRunning(MacroPlayer.Slot(DeviceIds.StreamDeck, p.Id)) };
+        return face == null ? DeckFace.Empty : face with
+        {
+            Active = _player.IsRunning(MacroPlayer.Slot(DeviceIds.StreamDeck, p.Id)),
+            Frame = face.Image == null ? null : _painter.FrameOf(face.Image, Environment.TickCount64)
+        };
     }
 
     /// <summary>The parts of the strip above the dials, or the page's name on the small display.</summary>
@@ -239,7 +247,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 Listen(model);
                 Show(link, shown);
                 // Macros of this app report when they end, so this only has to be quick enough for their start.
-                _wake.WaitOne(50);
+                _wake.WaitOne(_moving ? 20 : 50);
             }
             if (model.HasImages) link.SetFeature(model.Logo());
         }
@@ -262,10 +270,12 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             shown[what] = now;
             return true;
         }
+        _moving = false;
         if (New("brightness", brightness)) link.SetFeature(model.Brightness(brightness));
         for (int i = 0; i < model.KeyCount; i++)
         {
             var face = FaceOf(new(page, $"{i % model.Columns},{i / model.Columns}"));
+            _moving |= face.Frame != null;
             if (!New($"key {i}", face)) continue;
             foreach (var message in model.KeyImage(i, Image(face, () => _painter.Key(model, face)))) link.Write(message);
             Listen(model);
@@ -278,6 +288,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         }
         if (model.WindowWidth == 0) return;
         var parts = Window(model, page);
+        _moving |= parts.Any(p => p.Frame != null);
         if (New("window", string.Join('\n', parts)))
             foreach (var message in model.WindowImage(_painter.Window(model, parts))) link.Write(message);
     }

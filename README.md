@@ -110,12 +110,13 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, Studio and Pedal. One of them is used at a time.
 
 - Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does.
-- Each profile has up to 32 pages. **Go to page** in the menu of a key opens one, and so does the "Go to page" step of a macro.
+- Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
+- **Page indicator**, also in **Pages**, makes the key show the number and name of the open page. Pressing it does nothing.
 - Drop a picture on a key, or drag a key onto another to swap them. Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work on the chosen key.
 - A key has a white edge while its macro runs, and pressing it again stops the macro.
 - Dials have three places: turning left, pressing and turning right. The touch strip above them works as one key for each dial, and swiping it changes the page.
 - On the Neo, the two touch keys change the page until you choose something else for them, and the small display shows the page's name.
-- Pictures are copied to `%APPDATA%\DeviceMacro\key-images`. Only the first image of an animation is shown.
+- Pictures are copied to `%APPDATA%\DeviceMacro\key-images`. GIFs and animated WebP pictures move on the key. One of more than 2048 x 2048 pixels or 30 MB stands still.
 - Elgato's own app must not run at the same time. Its profiles and plugins are not brought in.
 
 ## VoiceMacro

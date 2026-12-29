@@ -121,8 +121,11 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
     {
         lock (_lock)
         {
+            var ids = _setup.Pages.Select(p => p.Id).ToList();
+            if (page is PadPage.Next or PadPage.Previous)
+                page = ids[(ids.IndexOf(_page) + (page == PadPage.Next ? 1 : ids.Count - 1)) % ids.Count];
             if (page == _page) return;
-            if (!_setup.Pages.Any(p => p.Id == page)) throw new InvalidOperationException("That page does not exist in this profile.");
+            if (!ids.Contains(page)) throw new InvalidOperationException("That page does not exist in this profile.");
             _page = page;
         }
         _wake.Set();

@@ -234,6 +234,82 @@ public class StreamDeckTests
         await Wait.Until(() => s.Page == "1", "previous");
     }
 
+    /// <summary>8 x 8 pixels: all red for 100 ms, then the left half blue for 200 ms and red again, then the right half green without a time.</summary>
+    internal const string Gif = "R0lGODlhCAAIAJEAAP8AAAAA/wD/AAAAACH5BAUKAAMALAAAAAAIAAgAAAIlBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBQAh+QQNFAADACwAAAAABAAIAAACE0yYMGHChAkTJkyYMGHChAkTJgUAIfkEBQAAAwAsBAAAAAQACAAAAhOUKFGiRIkSJUqUKFGiRIkSJUoFADs=";
+
+    internal static string GifFile()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.gif");
+        File.WriteAllBytes(file, Convert.FromBase64String(Gif));
+        return file;
+    }
+
+    [AvaloniaFact]
+    public async Task Animations_move_at_their_own_speed()
+    {
+        string file = GifFile();
+        Assert.True(DeckAnimation.CanPlay(file));
+        var a = new DeckAnimation(file);
+        await a.Loading;
+        Assert.Equal([0, 0, 1, 1, 2, 2, 0], new long[] { 0, 99, 100, 299, 300, 399, 400 }.Select(t => a.FrameAt(t)!.Value));
+        (SKColor, SKColor) Colors(int frame)
+        {
+            using var b = a.Frame(frame)!;
+            return (b.GetPixel(1, 3), b.GetPixel(6, 3));
+        }
+        Assert.Equal((SKColors.Red, SKColors.Red), Colors(0));
+        Assert.Equal((SKColors.Blue, SKColors.Red), Colors(1));
+        Assert.Equal((SKColors.Red, SKColors.Lime), Colors(2));
+        Assert.Null(a.Frame(3));
+
+        string name = DeckPainter.Keep(file)!;
+        File.Delete(file);
+        Assert.EndsWith(".gif", name);
+        var (c, _) = With();
+        c.Current.AddDeckPage("Second");
+        c.Current.SetDeckLook(new("1", "1,0"), new() { Image = name });
+        var deck = new FakeDeck(0x006C);
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        s.Start();
+        var seen = new HashSet<string>();
+        await Wait.Until(() => { if (deck.Images.TryGetValue(1, out var i)) seen.Add(Convert.ToBase64String(i)); return seen.Count == 3; }, "three images");
+
+        // Nothing moves on another page.
+        s.GoToPage("2");
+        await Task.Delay(300);
+        int count = deck.ImageCount;
+        await Task.Delay(400);
+        Assert.Equal(count, deck.ImageCount);
+    }
+
+    [AvaloniaFact]
+    public async Task Page_indicator_shows_the_open_page()
+    {
+        var indicator = new ButtonAction { Kind = ActionKind.Page, Page = DeckPage.Indicator };
+        var (c, _) = With(("1/0,0", indicator), ("2/0,0", indicator), ("2/1,0", new() { Kind = ActionKind.Page, Page = DeckPage.Previous }));
+        c.Current.AddDeckPage("Games");
+        c.Current.SetDeckLook(new("2", "0,0"), new() { Label = "Pelit" });
+        var deck = new FakeDeck();
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        player.Deck = s;
+        Assert.Equal("1/2\nMain", s.FaceOf(new("1", "0,0")).Text);
+        Assert.Equal("2/2\nPelit", s.FaceOf(new("2", "0,0")).Text);
+        c.Current.AddDeckPage("Third");
+        s.SetUp(c.DeckSetup(id => id));
+        Assert.Equal("1/3\nMain", s.FaceOf(new("1", "0,0")).Text);
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 15, "images");
+        s.GoToPage("2");
+        deck.Key(0, true); // only shows
+        deck.Key(0, false);
+        await Task.Delay(150);
+        Assert.Equal("2", s.Page);
+        deck.Key(1, true);
+        await Wait.Until(() => s.Page == "1", "previous");
+    }
+
     [Fact]
     public void Pages_and_looks_are_saved_and_repaired()
     {
@@ -301,7 +377,7 @@ public partial class UiTests
         ClickKey("2,0");
         Choose(page.Buttons, "Shortcuts", "Copy (Ctrl + C)");
         ClickKey("3,0");
-        Choose(page.Buttons, "Go to page", "Next page");
+        Choose(page.Buttons, "Pages", "Next page");
         Assert.Equal("Next page", MacroText.Describe(model.Config, DeviceIds.StreamDeck, "1/3,0", ""));
         page.Buttons.CloseMenu();
         Click(w, "+ Page");
@@ -326,6 +402,9 @@ public partial class UiTests
         Look("0,0", model.Profile.DeckLookOf(new("1", "0,0"))! with { Label = "OBS" });
         Look("0,1", new() { Label = "Avaa sähköposti", Color = "#15803D" });
         Look("1,1", new() { Label = "Mikrofoni", Color = "#EAB308" });
+        ClickKey("2,1");
+        Choose(page.Buttons, "Pages", "Page indicator");
+        Assert.Equal("1/2\nMain", page.View.FaceOf("2,1").Text);
         if (deck.Model.HasStrip)
         {
             ClickKey("d1+");
@@ -352,6 +431,15 @@ public partial class UiTests
             model.Profile.ButtonsOf(DeviceIds.StreamDeck).Remove($"1/{key}");
             model.Touch();
         }
+        ClickKey("3,1");
+        var pages = w.GetVisualDescendants().OfType<MenuItem>().First(i => i.Header as string == "Pages");
+        pages.Open();
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, $"73-streamdeck-{shot}-pages");
+        Choose(page.Buttons, "Pages", "Go to page", "Page 2");
+        Assert.Equal("Page 2", MacroText.Describe(model.Config, DeviceIds.StreamDeck, "1/3,1", ""));
+        page.SetPicture(new("1", "3,1"), StreamDeckTests.GifFile());
+        await Wait.Until(() => page.View.FaceOf("3,1").Frame == 1, "the animation in the window");
         page.SetPicture(new("1", "2,1"), Paths.Config + "none.png");
         Assert.Contains("can't be read", model.Notice);
         Click(w, "Dismiss");
