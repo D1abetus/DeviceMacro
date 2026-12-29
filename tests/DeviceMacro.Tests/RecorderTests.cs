@@ -373,7 +373,22 @@ public partial class UiTests
         tabs.SelectedIndex = 2;
         Shot(settings, "52-shortcuts");
         Click(settings, "Close");
+        File.Delete(Paths.Config);
+        Click(w, "Save");
+        Assert.Contains(macro.Id, File.ReadAllText(Paths.Config));
+        Assert.Contains(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Saved ✓");
+        Shot(w, "63-save");
         Click(w, "← Back");
+
+        // A new macro without steps goes away with Back, unless it was saved.
+        int before = model.Config.Macros.Count;
+        Click(w, "Create");
+        Click(w, "← Back");
+        Assert.Equal(before, model.Config.Macros.Count);
+        Click(w, "Create");
+        Click(w, "Save");
+        Click(w, "← Back");
+        Assert.Equal(before + 1, model.Config.Macros.Count);
         w.Close();
         File.Delete(Paths.Config);
     }

@@ -697,18 +697,21 @@ public sealed class AppModel : IDisposable
         MemoryBusyChanged?.Invoke();
     }
 
-    void Save()
+    /// <summary>Writes the settings and macros now instead of in a moment. False when it did not work, which the person has then been told.</summary>
+    public bool Save()
     {
         _saveTimer.Stop();
-        if (!_dirty) return;
+        if (!_dirty) return true;
         try
         {
             Config.Save(Paths.Config);
             _dirty = false;
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Say($"Could not save settings: {e.Message}");
+            return false;
         }
     }
 
