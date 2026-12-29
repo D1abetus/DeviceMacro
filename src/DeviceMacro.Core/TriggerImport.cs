@@ -212,6 +212,7 @@ public static class TriggerImport
             target.Repair();
         }
         config.Active = active;
+        config.SettleMacros();
         return count;
     }
 }

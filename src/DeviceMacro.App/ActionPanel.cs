@@ -29,8 +29,6 @@ public sealed class ActionPanel : UserControl
     readonly Func<string, DeviceButton> _find;
     DeviceButton _button;
     Place _place;
-    /// <summary>The macro that Delete, Rename and Edit act on.</summary>
-    Macro? _macro;
     ShortcutPicker? _shortcut;
     MenuFlyout? _menu;
     readonly HashSet<Control> _closesMenu = [];
@@ -70,7 +68,6 @@ public sealed class ActionPanel : UserControl
         if (Editor != null) return;
         // It may have a new name.
         _button = _find(_button.Id);
-        _macro = _model.Config.FindMacro(Action?.MacroId);
         Load();
     }
 
@@ -83,12 +80,7 @@ public sealed class ActionPanel : UserControl
         _model.Touch();
     }
 
-    void Use(Macro m)
-    {
-        _macro = m;
-        Set(new() { Kind = ActionKind.Macro, MacroId = m.Id });
-        Load();
-    }
+    void Use(Macro m) => Set(new() { Kind = ActionKind.Macro, MacroId = m.Id });
 
     void Go(Place place)
     {
@@ -203,89 +195,20 @@ public sealed class ActionPanel : UserControl
         return Ui.Card(grid);
     }
 
-    /// <summary>Which buttons play a macro, over all profiles and devices.</summary>
-    List<string> UsersOf(Macro m) =>
-        [.. from p in _model.Config.Profiles
-            from d in p.Buttons
-            from b in d.Value
-            where b.Value.Kind == ActionKind.Macro && b.Value.MacroId == m.Id
-            select $"{AppModel.ButtonName(p, d.Key, b.Key)} ({p.Name})"];
-
     Control MacroPage()
     {
-        var list = new StackPanel { Spacing = 4 };
-        foreach (var m in _model.Config.Macros)
-        {
-            var text = new StackPanel { Children =
-            {
-                new TextBlock { Text = m.Name, FontWeight = FontWeight.SemiBold },
-                new TextBlock { Text = MacroText.Describe(m), Foreground = Ui.Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis }
-            } };
-            bool used = Action is { Kind: ActionKind.Macro } a && a.MacroId == m.Id;
-            var row = Choice(text, used, () => Use(m));
-            row.DoubleTapped += (_, _) => Edit(m);
-            list.Children.Add(row);
-        }
-        if (_model.Config.Macros.Count == 0) list.Children.Add(Ui.Hint("No macros yet. Press Create to make the first one."));
-
-        var create = Ui.Button("Create", Create, "Makes a new macro for this button");
-        create.Classes.Add("accent");
-        var delete = new Button { Content = "Delete" };
-        delete.Click += (_, _) => ConfirmDelete(delete);
-        var rename = new Button { Content = "Rename" };
-        rename.Click += (_, _) => { if (_macro is { } m) Ui.AskName(rename, m.Name, name => { m.Name = name; _model.Touch(); Load(); }); };
-        var edit = Ui.Button("Edit", () => { if (_macro != null) Edit(_macro); });
-        foreach (var b in new[] { delete, rename, edit }) b.IsEnabled = _macro != null;
-
-        var grid = new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 12, Children = { new ScrollViewer { Content = list }, Ui.Row(create, delete, rename, edit) } };
-        Grid.SetRow(grid.Children[1], 1);
-        return grid;
+        var page = new MacroFolderPage(_model, _model.Config.FolderFor(_device), () => _model.Config.FindMacro(Action is { Kind: ActionKind.Macro } a ? a.MacroId : null));
+        page.Used += m => { if (m != null) Use(m); else Set(null); };
+        page.OpenRequested += (m, made) => { if (made) Made(m); else Edit(m); };
+        return page;
     }
 
-    static Button Choice(Control content, bool chosen, Action pick)
-    {
-        var b = new Button
-        {
-            Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-            Background = chosen ? Ui.Chosen : Ui.Line, Padding = new Thickness(12, 6)
-        };
-        b.Click += (_, _) => pick();
-        return b;
-    }
-
-    void ConfirmDelete(Button from)
-    {
-        if (_macro is not { } m) return;
-        var users = UsersOf(m);
-        var fly = new Flyout();
-        var yes = Ui.Button("Delete macro", () =>
-        {
-            fly.Hide();
-            _model.Config.DeleteMacro(m);
-            _macro = null;
-            _model.Touch();
-            Load();
-        });
-        fly.Content = new StackPanel
-        {
-            Spacing = 10, MaxWidth = 360,
-            Children =
-            {
-                Ui.Hint(users.Count == 0 ? $"Delete \"{m.Name}\"? No button uses it."
-                    : $"Delete \"{m.Name}\"? These buttons go back to their default: {string.Join(", ", users)}."),
-                yes
-            }
-        };
-        fly.ShowAt(from);
-    }
-
-    void Create()
+    /// <summary>A new macro is for the button that is being set up.</summary>
+    void Made(Macro m)
     {
         var before = Action;
         var profile = _model.Profile;
-        var m = new Macro { Id = Macro.NewId(), Name = _model.Config.FreeMacroName("New macro") };
         string name = m.Name;
-        _model.Config.Macros.Add(m);
         Use(m);
         Edit(m, () =>
         {
@@ -297,16 +220,18 @@ public sealed class ActionPanel : UserControl
         });
     }
 
-    /// <summary>Opens the macro of the chosen button, or a new one.</summary>
+    /// <summary>Opens the macro folder of this device, to pick or make a macro for the chosen button.</summary>
+    public void OpenMacros() => Go(Place.Macros);
+
+    /// <summary>Opens the macro of the chosen button, or the folder when it has none.</summary>
     public void EditMacro()
     {
         if (_model.Config.FindMacro(Action is { Kind: ActionKind.Macro } a ? a.MacroId : null) is { } m) Edit(m);
-        else Create();
+        else OpenMacros();
     }
 
     void Edit(Macro m, Action? closed = null)
     {
-        _macro = m;
         Editor = new MacroEditor(_model, m);
         Editor.Closed += () =>
         {

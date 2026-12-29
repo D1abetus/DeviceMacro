@@ -12,6 +12,7 @@ static class Ui
     public static readonly IBrush Line = new SolidColorBrush(Color.Parse("#282C32"));
     public static readonly IBrush Chosen = new SolidColorBrush(Color.Parse("#27507A"));
     public static readonly IBrush Panel = new SolidColorBrush(Color.Parse("#1D2024"));
+    public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#3D9BE9"));
 
     public static Button Button(string text, Action click, string? tip = null)
     {
@@ -69,7 +70,7 @@ static class Ui
     public static Avalonia.Controls.ColorPicker PickColor(string hex, Action<string> changed)
     {
         Color.TryParse(hex, out var start);
-        var pick = new Avalonia.Controls.ColorPicker { Color = start, IsAlphaVisible = false, IsAlphaEnabled = false };
+        var pick = new Avalonia.Controls.ColorPicker { Color = start, IsAlphaVisible = false, IsAlphaEnabled = false, HorizontalAlignment = HorizontalAlignment.Left };
         pick.ColorChanged += (_, e) => changed($"#{e.NewColor.R:X2}{e.NewColor.G:X2}{e.NewColor.B:X2}");
         return pick;
     }

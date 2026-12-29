@@ -24,6 +24,7 @@ public sealed unsafe partial class WindowsInput : IInputSender
     [StructLayout(LayoutKind.Sequential)]
     struct Input { public uint Type; public InputUnion U; }
 
+    internal const nuint Ours = 0x444D4143;
     const uint Extended = 1, KeyUp = 2, Unicode = 4, ScanCode = 8;
 
     [LibraryImport("user32.dll", SetLastError = true)]
@@ -54,6 +55,10 @@ public sealed unsafe partial class WindowsInput : IInputSender
 
     static void Send(params Input[] inputs)
     {
+        // Marks our own events, so that recording and blocking can tell them from the person's.
+        for (int i = 0; i < inputs.Length; i++)
+            if (inputs[i].Type == 1) inputs[i].U.Key.Extra = Ours;
+            else inputs[i].U.Mouse.Extra = Ours;
         fixed (Input* p = inputs)
         {
             if (SendInput((uint)inputs.Length, p, sizeof(Input)) == inputs.Length) return;
@@ -154,14 +159,22 @@ public sealed unsafe partial class WindowsInput : IInputSender
         Send(KeyEvent(vk, 0, Extended), KeyEvent(vk, 0, Extended | KeyUp));
     }
 
-    public void Launch(string target, string arguments)
+    public Func<bool> Launch(string target, string arguments, bool admin = false)
     {
         if (string.IsNullOrWhiteSpace(target)) throw new InvalidOperationException("No program, file or web address is set.");
         string path = Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
         var info = new ProcessStartInfo(path, arguments) { UseShellExecute = true };
+        if (admin) info.Verb = "runas";
         if (File.Exists(path)) info.WorkingDirectory = Path.GetDirectoryName(path) ?? "";
-        Process.Start(info)?.Dispose();
+        var before = Windows.List().Select(w => w.Handle).ToHashSet();
+        using var started = Process.Start(info);
+        int id = started?.Id ?? 0;
+        // Many programs hand over to another process, so any new window counts when the started one has none.
+        return () => Windows.List().Any(w => w.ProcessId == id || !before.Contains(w.Handle));
     }
+
+    /// <summary>The Windows key code of a key, or 0.</summary>
+    public static int CodeOf(string id) => Enumerable.Range(1, 254).FirstOrDefault(c => KeyByCode(c) == id);
 
     internal static void EmptyInput() => Send(new Input());
 

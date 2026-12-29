@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Headless;
 using System.Collections.Concurrent;
 using System.Formats.Tar;
 using System.Net;
@@ -296,6 +298,7 @@ public partial class UiTests
         var w = new MainWindow(model);
         w.Show();
         model.Start();
+        OpenPart(w, "DeviceMacro");
         await Wait.Until(() => Showing(w), "connect");
         Shot(w, "30-parts");
         void Part(string name) => Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == name));
@@ -318,14 +321,19 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
 
         // The macro tool is the same as for buttons.
-        Click(w, "Edit macro");
-        AddStep(w, "Type text");
+        Click(w, "Add");
+        var used = w.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "kartta" && t.IsEffectivelyVisible);
+        Assert.Equal(DeviceIds.Voice, model.Config.Macros.Single(m => m.Name == "kartta").Folder);
+        var at = used.TranslatePoint(new Point(5, 5), w)!.Value;
+        for (int i = 0; i < 2; i++) { w.MouseDown(at, Avalonia.Input.MouseButton.Left); w.MouseUp(at, Avalonia.Input.MouseButton.Left); Dispatcher.UIThread.RunJobs(); }
+        AddStep(w, "Text", "Type text");
+        Click(w, "← Back");
         Click(w, "← Back");
         Assert.True(Shows("4   Type \"\""));
         var jump = model.Profile.Voice.Words[1];
         w.Voice!.GetVisualDescendants().OfType<CheckBox>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Check hyppää, hyppy").IsChecked = true;
         Dispatcher.UIThread.RunJobs();
-        Click(w, "Copy this to 1 checked word");
+        Click(w, "Apply this macro to 1 checked word");
         Assert.Equal(model.Config.Macros.Single(m => m.Name == "kartta").Id, model.Profile.ButtonsOf(DeviceIds.Voice)[jump.Id].MacroId);
 
         // Another profile has words of its own.

@@ -1,0 +1,187 @@
+using Avalonia.Threading;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+public enum RecorderState { Idle, Recording, Playing }
+
+/// <summary>Records and plays for the macro that is open in the editor, also while another program is in front. Used from the UI thread.</summary>
+public sealed class Recorder
+{
+    public const string Slot = "recorder:play";
+
+    readonly AppModel _model;
+    readonly MacroPlayer _player;
+    readonly HotKeys _keys;
+    readonly IInputWatcher? _watcher;
+    readonly Lock _lock = new();
+    MacroEditor? _editor;
+    MacroRecorder? _recording;
+    IDisposable? _watch;
+    TaskCompletionSource<bool>? _test;
+    bool _shown = true;
+    int _captures, _asides;
+
+    public RecorderState State { get; private set; }
+    /// <summary>Recording needs Windows.</summary>
+    public bool CanRecord => _watcher != null;
+    public event Action? StateChanged;
+    /// <summary>F2 was pressed while a window asked for it.</summary>
+    public event Action? CapturePressed;
+    /// <summary>True for spots on the app's own bar, whose clicks are not part of a recording. Asked from the hook's thread.</summary>
+    public Func<int, int, bool> OnOwnBar { get; set; } = (_, _) => false;
+
+    public RecorderSettings Settings => _model.Config.Recorder;
+    public int Recorded { get { lock (_lock) return _recording?.Count ?? 0; } }
+
+    public Recorder(AppModel model, MacroPlayer player, HotKeys keys, IInputWatcher? watcher)
+    {
+        (_model, _player, _keys, _watcher) = (model, player, keys, watcher);
+        player.Ended += slot => { if (slot == Slot) Dispatcher.UIThread.Post(() => { if (State == RecorderState.Playing && !_player.IsRunning(Slot)) Set(RecorderState.Idle); }); };
+    }
+
+    public void OnHotKey(HotKeys.Use use)
+    {
+        switch (use)
+        {
+            case HotKeys.Use.Capture: CapturePressed?.Invoke(); break;
+            case HotKeys.Use.StopAll: _model.StopMacros(); break;
+            case HotKeys.Use.Play when _test != null: _test.TrySetResult(true); break;
+            case HotKeys.Use.Play when State == RecorderState.Recording: StopRecording(); break;
+            case HotKeys.Use.Play when State == RecorderState.Playing: StopPlaying(); break;
+            case HotKeys.Use.Play: _editor?.Play(); break;
+            case HotKeys.Use.Record when State == RecorderState.Recording: StopRecording(); break;
+            case HotKeys.Use.Record when State == RecorderState.Idle: _editor?.Record(); break;
+        }
+    }
+
+    void Set(RecorderState state)
+    {
+        if (State == state) return;
+        State = state;
+        SetKeys();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>The keys are left to other programs unless a macro is open.</summary>
+    public void SetKeys()
+    {
+        bool on = (_editor != null && _shown || State != RecorderState.Idle) && _asides == 0;
+        _keys.Set(HotKeys.Use.Record, on && CanRecord ? Settings.RecordKeys : null);
+        _keys.Set(HotKeys.Use.Play, on || _test != null ? Settings.PlayKeys : null);
+        _keys.Set(HotKeys.Use.StopAll, _asides == 0 ? Settings.StopAllKeys : null);
+        _keys.Set(HotKeys.Use.Capture, _captures > 0 ? ["F2"] : null);
+    }
+
+    public bool IsOpen(MacroEditor editor) => _editor == editor;
+
+    public void Open(MacroEditor editor)
+    {
+        _editor = editor;
+        _shown = true;
+        SetKeys();
+    }
+
+    public void Close(MacroEditor editor)
+    {
+        if (_editor != editor) return;
+        if (State == RecorderState.Recording) StopRecording();
+        StopPlaying();
+        _editor = null;
+        SetKeys();
+    }
+
+    public void WindowShown(bool shown)
+    {
+        _shown = shown;
+        SetKeys();
+    }
+
+    /// <summary>Uses F2 until the result is disposed.</summary>
+    public IDisposable UseCaptureKey()
+    {
+        _captures++;
+        SetKeys();
+        return new Ending(() => { _captures--; SetKeys(); });
+    }
+
+    /// <summary>Leaves the shortcuts alone until the result is disposed, for windows that ask for keys themselves.</summary>
+    public IDisposable StepAside()
+    {
+        _asides++;
+        SetKeys();
+        return new Ending(() => { _asides--; SetKeys(); });
+    }
+
+    sealed class Ending(Action end) : IDisposable
+    {
+        Action? _end = end;
+        public void Dispose() => Interlocked.Exchange(ref _end, null)?.Invoke();
+    }
+
+    // --- recording ---------------------------------------------------------------------
+
+    public void StartRecording()
+    {
+        if (State != RecorderState.Idle || _watcher == null) return;
+        var settings = Settings;
+        if (!settings.RecordKeyboard && !settings.RecordMouse)
+        {
+            _model.Say("Nothing is recorded, because both the keyboard and the mouse are off in the recorder's settings.");
+            return;
+        }
+        var ignored = settings.RecordKeys.Concat(settings.PlayKeys).Where(k => !InputKeys.IsModifier(k)).ToList();
+        lock (_lock) _recording = new MacroRecorder(settings, ignored);
+        _watch = _watcher.Watch(settings.RecordKeyboard, settings.RecordMouse, e =>
+        {
+            if (e.Kind == SeenKind.Button && OnOwnBar(e.X, e.Y)) return false;
+            lock (_lock) _recording?.Add(e);
+            return false;
+        });
+        Set(RecorderState.Recording);
+    }
+
+    public void StopRecording()
+    {
+        if (State != RecorderState.Recording) return;
+        _watch?.Dispose();
+        _watch = null;
+        List<MacroStep> steps;
+        lock (_lock)
+        {
+            steps = _recording!.Finish();
+            _recording = null;
+        }
+        Set(RecorderState.Idle);
+        _editor?.AddRecorded(steps);
+    }
+
+    // --- playing -----------------------------------------------------------------------
+
+    public void StartPlaying(Macro macro)
+    {
+        if (State != RecorderState.Idle || macro.Steps.Count == 0) return;
+        var s = Settings;
+        _model.LendMacros(macro);
+        Set(RecorderState.Playing);
+        _player.Press(Slot, macro.Copy(), options: new(s.Repeat, RecorderSettings.PauseFactor(s.Speed), s.BlockKeyboard, s.BlockMouse, s.PauseOnMouse, s.RestoreMouse, [.. s.PlayKeys]));
+    }
+
+    public void StopPlaying()
+    {
+        if (State == RecorderState.Playing) _player.Stop(Slot);
+    }
+
+    /// <summary>True when the person presses the shortcut that stops playing within the time.</summary>
+    public async Task<bool> TestStopKey(TimeSpan time)
+    {
+        if (Settings.PlayKeys.Count == 0) return false;
+        _test?.TrySetResult(false);
+        var test = _test = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        SetKeys();
+        await Task.WhenAny(test.Task, Task.Delay(time));
+        if (_test == test) _test = null;
+        SetKeys();
+        return test.Task is { IsCompletedSuccessfully: true, Result: true };
+    }
+}

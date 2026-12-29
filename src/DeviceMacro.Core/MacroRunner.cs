@@ -1,0 +1,449 @@
+namespace DeviceMacro.Core;
+
+/// <summary>Finds which steps belong together: IF with its ELSE and END IF, and REPEAT with its END.</summary>
+public static class MacroBlocks
+{
+    /// <summary>
+    /// For IF its ELSE or END IF, for ELSE its END IF, for REPEAT its end and the other way round. An open block reaches to the end of the macro.
+    /// -1 for all other steps, and for an ELSE or an end that has no beginning.
+    /// </summary>
+    public static int[] Partners(IReadOnlyList<MacroStep> steps)
+    {
+        var partner = new int[steps.Count];
+        Array.Fill(partner, -1);
+        var open = new Stack<int>();
+        for (int i = 0; i < steps.Count; i++)
+        {
+            var kind = steps[i].Kind;
+            if (steps[i].IsCondition || kind == StepKind.Repeat)
+            {
+                partner[i] = steps.Count;
+                open.Push(i);
+            }
+            else if (kind is StepKind.Else or StepKind.EndIf or StepKind.EndRepeat)
+            {
+                if (!open.TryPeek(out int start) || (steps[start].Kind == StepKind.Repeat) != (kind == StepKind.EndRepeat) || kind == StepKind.Else && steps[start].Kind == StepKind.Else) continue;
+                open.Pop();
+                partner[start] = i;
+                if (kind == StepKind.EndRepeat) partner[i] = start;
+                if (kind != StepKind.Else) continue;
+                partner[i] = steps.Count;
+                open.Push(i);
+            }
+        }
+        return partner;
+    }
+
+    /// <summary>How far each step is indented.</summary>
+    public static int[] Depths(IReadOnlyList<MacroStep> steps)
+    {
+        var partner = Partners(steps);
+        var depth = new int[steps.Count];
+        int now = 0;
+        for (int i = 0; i < steps.Count; i++)
+        {
+            bool closes = steps[i].Kind == StepKind.EndIf && partner.AsSpan(0, i).Contains(i) || steps[i].Kind == StepKind.EndRepeat && partner[i] >= 0 || steps[i].Kind == StepKind.Else && partner[i] >= 0;
+            if (closes) now--;
+            depth[i] = now;
+            if (partner[i] > i) now++;
+        }
+        return depth;
+    }
+
+    /// <summary>What is wrong with the blocks, or null.</summary>
+    public static string? Problem(IReadOnlyList<MacroStep> steps)
+    {
+        var partner = Partners(steps);
+        // The innermost open one is what keeps the others open too.
+        if (Array.LastIndexOf(partner, steps.Count) is >= 0 and var open)
+            return steps[open].Kind switch
+            {
+                StepKind.Repeat => $"The REPEAT on line {open + 1} has no END REPEAT, so it reaches to the end.",
+                StepKind.Else => $"The ELSE on line {open + 1} has no END IF, so it reaches to the end.",
+                _ => $"The IF on line {open + 1} has no END IF, so it reaches to the end."
+            };
+        for (int i = 0; i < steps.Count; i++)
+        {
+            var kind = steps[i].Kind;
+            if (kind is StepKind.Else or StepKind.EndRepeat && partner[i] < 0 || kind == StepKind.EndIf && !partner.Contains(i)) return $"Line {i + 1} ends something that never began, so it does nothing.";
+        }
+        return null;
+    }
+}
+
+/// <summary>The question of an "IF file exists" step.</summary>
+public static class MacroFiles
+{
+    public static bool Exists(string? path) => MacroRunner.FileExists(path);
+}
+
+/// <summary>Plays the steps of one macro.</summary>
+sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, CancellationToken stop)
+{
+    /// <summary>A "Stop macro" step was reached.</summary>
+    public sealed class EndException : Exception;
+
+    const int Look = 100, MostDepth = 10, OpenTime = 30_000;
+    static readonly TimeSpan StillTime = TimeSpan.FromSeconds(1);
+
+    readonly List<Task> _background = [];
+    readonly double _factor = options?.PauseFactor ?? 1;
+    long _mouseMoved = long.MinValue;
+
+    IDesktop Desk => player.Desktop ?? throw new InvalidOperationException("This step needs Windows.");
+
+    // --- the person's own keyboard and mouse -------------------------------------------
+
+    /// <summary>Blocks the keyboard or mouse and notices a moving mouse, as the settings ask, until it is disposed.</summary>
+    public IDisposable? Guard()
+    {
+        if (options is not { } o || player.Watcher is not { } watcher || !(o.BlockKeyboard || o.BlockMouse || o.PauseOnMouse)) return null;
+        // Without a way to stop, nothing may be blocked.
+        bool keys = o.BlockKeyboard && o.StopKeys.Count > 0, mouse = o.BlockMouse && o.StopKeys.Count > 0;
+        var swallowed = new HashSet<object>();
+        (int X, int Y)? at = null;
+        return watcher.Watch(keys, mouse || o.PauseOnMouse, e =>
+        {
+            if (e.Made || e.Ours) return false;
+            if (e.Kind == SeenKind.Move && o.PauseOnMouse)
+            {
+                // A desk that shakes is not a hand.
+                if (at is not var (x, y)) at = (e.X, e.Y);
+                else if (Math.Abs(e.X - x) + Math.Abs(e.Y - y) > 4 || Volatile.Read(ref _mouseMoved) != long.MinValue)
+                {
+                    at = (e.X, e.Y);
+                    Volatile.Write(ref _mouseMoved, Environment.TickCount64);
+                }
+            }
+            if (e.Kind == SeenKind.Key)
+            {
+                if (!keys || e.Key != null && o.StopKeys.Contains(e.Key)) return false;
+                // A key that was down before must be allowed to come up.
+                return e.Key == null || (e.Down ? swallowed.Add(e.Key) || true : swallowed.Remove(e.Key));
+            }
+            if (!mouse) return false;
+            return e.Kind != SeenKind.Button || (e.Down ? swallowed.Add(e.Button) || true : swallowed.Remove(e.Button));
+        });
+    }
+
+    /// <summary>Waits while the person moves the mouse, and a little longer.</summary>
+    async Task WhileMouseMoves()
+    {
+        while (Volatile.Read(ref _mouseMoved) is var last && last != long.MinValue)
+        {
+            if (Environment.TickCount64 - last >= StillTime.TotalMilliseconds)
+            {
+                Interlocked.CompareExchange(ref _mouseMoved, long.MinValue, last);
+                continue;
+            }
+            await Task.Delay(50, stop);
+        }
+    }
+
+    // --- time --------------------------------------------------------------------------
+
+    /// <summary>A pause of the macro, which the speed changes.</summary>
+    async Task Pause(int ms)
+    {
+        double left = Math.Min(ms * _factor, int.MaxValue / 2);
+        await WhileMouseMoves();
+        await Task.Delay((int)Math.Round(left), stop);
+        await WhileMouseMoves();
+    }
+
+    static int Clamp(int? ms) => Math.Clamp(ms ?? 0, 0, 86_400_000);
+
+    /// <summary>Asks again and again until the answer is yes. False when the time runs out.</summary>
+    async Task<bool> Until(Func<bool> done, int timeout)
+    {
+        long start = Environment.TickCount64;
+        while (true)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (done()) return true;
+            if (timeout > 0 && Environment.TickCount64 - start >= timeout) return false;
+            await Task.Delay(Look, stop);
+            await WhileMouseMoves();
+        }
+    }
+
+    async Task Expect(MacroStep s, Func<bool> done, string failure)
+    {
+        if (!await Until(done, Clamp(s.TimeoutMs)) && s.GoOn != true) throw new InvalidOperationException(failure);
+    }
+
+    /// <summary>Work that goes on beside the next steps.</summary>
+    Task Beside(MacroStep s, Func<Task> work)
+    {
+        if (s.Finish == true) return work();
+        _background.Add(Task.Run(work, CancellationToken.None));
+        return Task.CompletedTask;
+    }
+
+    public async Task Background()
+    {
+        await Task.WhenAll(_background);
+        _background.Clear();
+    }
+
+    // --- the mouse ---------------------------------------------------------------------
+
+    async Task Go((int X, int Y) to, int? wander, int? randomPixels = null)
+    {
+        int r = Math.Clamp(randomPixels ?? 0, 0, 1000);
+        if (r > 0) to = (to.X + Random.Shared.Next(-r, r + 1), to.Y + Random.Shared.Next(-r, r + 1));
+        if (wander is { } w && player.Desktop?.MousePosition() is { } from)
+            foreach (var p in MouseTrail.Between(from, to, w, Random.Shared))
+            {
+                sender.MoveMouse(p.X, p.Y);
+                await Pause(p.Ms);
+            }
+        else sender.MoveMouse(to.X, to.Y);
+    }
+
+    /// <summary>Clicks can bring the mouse to their spot first.</summary>
+    async Task GoToSpot(MacroStep s)
+    {
+        if (s.X == null) return;
+        await Go(s.InWindow == true ? Desk.SpotOf(s) : (s.X.Value, s.Y ?? 0), s.Wander, s.RandomPixels);
+        // Programs need a moment to notice what is under the mouse.
+        await Task.Delay(15, stop);
+    }
+
+    async Task GoToFound(MacroStep s, Area found)
+    {
+        if (s.MoveThere != true) return;
+        var spot = s.AnySpot == true ? (found.X + Random.Shared.Next(found.Width), found.Y + Random.Shared.Next(found.Height)) : found.Middle;
+        await Go(spot, s.Wander);
+    }
+
+    // --- keys --------------------------------------------------------------------------
+
+    async Task Hold(object what, int ms)
+    {
+        held.Down(what);
+        await Task.Delay(ms, stop);
+        held.Up(what);
+    }
+
+    /// <summary>With keep, keys and mouse buttons stay down instead of being let go by their own step.</summary>
+    async Task Press(MacroStep s, object what, StepKind press, StepKind down, bool keep)
+    {
+        var modifiers = (s.Modifiers ?? []).Select(InputKeys.Find).OfType<InputKey>().ToList();
+        if (s.Kind == press || s.Kind == down)
+        {
+            foreach (var k in modifiers) held.Down(k);
+            if (keep && (s.Kind == press || !(s.Ms > 0)) || s.Kind == down && !(s.Ms > 0))
+            {
+                held.Down(what);
+                return;
+            }
+            if (s.Kind == press) await Hold(what, MacroPlayer.Tap);
+            else
+            {
+                held.Down(what);
+                await Pause(Clamp(s.Ms));
+                held.Up(what);
+            }
+        }
+        else held.Up(what);
+        for (int i = modifiers.Count - 1; i >= 0; i--) held.Up(modifiers[i]);
+    }
+
+    async Task Type(string text, int ms)
+    {
+        if (ms <= 0)
+        {
+            sender.Text(text);
+            return;
+        }
+        foreach (var letter in text.ReplaceLineEndings("\n").EnumerateRunes())
+        {
+            stop.ThrowIfCancellationRequested();
+            sender.Text(letter.ToString());
+            await Pause(ms);
+        }
+    }
+
+    // --- the steps ---------------------------------------------------------------------
+
+    public async Task PlayOnce(Macro m, bool keep = false, int depth = 0)
+    {
+        var steps = m.Steps;
+        var partner = MacroBlocks.Partners(steps);
+        var loops = new Stack<(int Start, int Left)>();
+        for (int i = 0; i < steps.Count; i++)
+        {
+            stop.ThrowIfCancellationRequested();
+            await WhileMouseMoves();
+            var s = steps[i];
+            switch (s.Kind)
+            {
+                case StepKind.Else when partner[i] > i: i = partner[i]; break;
+                case StepKind.Repeat: loops.Push((i, s.Count is > 0 and var n ? n : -1)); break;
+                case StepKind.EndRepeat when loops.TryPeek(out var loop) && loop.Start == partner[i]:
+                    loops.Pop();
+                    if (loop.Left == 1) break;
+                    loops.Push((loop.Start, loop.Left < 0 ? -1 : loop.Left - 1));
+                    i = loop.Start;
+                    // A loop without any waits must not take all of the processor.
+                    await Task.Delay(1, stop);
+                    break;
+                case StepKind.LeaveRepeat when loops.TryPop(out var leave): i = partner[leave.Start]; break;
+                case StepKind.StopMacro: throw new EndException();
+                case StepKind.RunMacro:
+                    if (depth >= MostDepth) throw new InvalidOperationException("Macros run each other without an end.");
+                    if (s.MacroId == null || !player.Library.TryGetValue(s.MacroId, out var other)) throw new InvalidOperationException("The macro to run does not exist any more.");
+                    await PlayOnce(other, false, depth + 1);
+                    break;
+                default:
+                    if (!s.IsCondition) await Play(s, keep);
+                    else if (await Holds(s) == (s.Not == true)) i = partner[i];
+                    break;
+            }
+        }
+    }
+
+    async Task<bool> Holds(MacroStep s)
+    {
+        switch (s.Kind)
+        {
+            case StepKind.IfWindow: return Desk.IsWindowOpen(s.Target ?? "", s.Title ?? "");
+            case StepKind.IfWindowActive: return Desk.IsWindowInFront(s.Target ?? "", s.Title ?? "");
+            case StepKind.IfFile: return FileExists(s.Target);
+            case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
+            case StepKind.IfPixel:
+                if (!Desk.PixelMatches(s)) return false;
+                if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
+                return true;
+            default:
+                if (Desk.FindImage(s, stop) is not { } found) return false;
+                await GoToFound(s, found);
+                return true;
+        }
+    }
+
+    public static bool FileExists(string? path) => FilePath(path) is { Length: > 0 } p && (File.Exists(p) || Directory.Exists(p));
+
+    static string FilePath(string? typed) => Environment.ExpandEnvironmentVariables((typed ?? "").Trim().Trim('"'));
+
+    static void Transfer(MacroStep s)
+    {
+        string from = FilePath(s.Target), to = FilePath(s.To);
+        if (from.Length == 0 || to.Length == 0) throw new InvalidOperationException("Choose which file, and where it goes.");
+        if (!File.Exists(from)) throw new InvalidOperationException($"The file {from} was not found.");
+        if (Directory.Exists(to) || to.EndsWith('\\') || to.EndsWith('/')) to = Path.Combine(to, Path.GetFileName(from));
+        if (Path.GetFullPath(from).Equals(Path.GetFullPath(to), StringComparison.OrdinalIgnoreCase)) return;
+        if (Path.GetDirectoryName(to) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
+        // Moving to another drive copies first and deletes only when that went well.
+        if (s.Kind == StepKind.MoveFile) File.Move(from, to, true);
+        else File.Copy(from, to, true);
+    }
+
+    async Task Play(MacroStep s, bool keep)
+    {
+        int ms = Clamp(s.Ms);
+        string window = string.IsNullOrWhiteSpace(s.Target) ? s.Title ?? "" : s.Target;
+        switch (s.Kind)
+        {
+            case StepKind.KeyPress or StepKind.KeyDown or StepKind.KeyUp:
+                if (InputKeys.Find(s.Key) is { } key) await Press(s, key, StepKind.KeyPress, StepKind.KeyDown, keep);
+                break;
+            case StepKind.Click or StepKind.MouseDown or StepKind.MouseUp:
+                await GoToSpot(s);
+                await Press(s, s.Button ?? MouseButton.Left, StepKind.Click, StepKind.MouseDown, keep);
+                break;
+            case StepKind.MouseMove: await Go(Spot(s), s.Wander, s.RandomPixels); break;
+            case StepKind.MousePath:
+                foreach (var p in MouseTrail.Parse(s.Trail))
+                {
+                    await Pause(p.Ms);
+                    sender.MoveMouse(p.X, p.Y);
+                }
+                break;
+            case StepKind.MouseDpi: (player.ChangeDpi ?? throw new InvalidOperationException("No supported mouse is connected."))(s.Count ?? 800); break;
+            case StepKind.Scroll:
+                await GoToSpot(s.X == null ? new() : s);
+                int by = 120 * Math.Clamp(s.Y ?? 1, -100, 100);
+                if (s.Sideways == true) sender.Scroll(0, by);
+                else sender.Scroll(by, 0);
+                break;
+            case StepKind.Shortcut:
+                var keys = (s.Shortcut ?? []).Select(InputKeys.Find).OfType<InputKey>().ToList();
+                foreach (var k in keys) held.Down(k);
+                if (keep) break;
+                await Task.Delay(MacroPlayer.Tap, stop);
+                foreach (var k in Enumerable.Reverse(keys)) held.Up(k);
+                break;
+            case StepKind.Text:
+                // Up to version 0.11 there was no choice, and typing was always finished first.
+                if (s.Finish == false && ms > 0) await Beside(s, () => Type(s.Text ?? "", ms));
+                else await Type(s.Text ?? "", ms);
+                break;
+            case StepKind.TypeDate: sender.Text(DateTime.Now.ToString(string.IsNullOrEmpty(s.Format) ? "yyyy-MM-dd HH:mm" : s.Format, System.Globalization.CultureInfo.InvariantCulture)); break;
+            case StepKind.Wait:
+                int least = Clamp(s.RandomMinMs), most = Math.Max(least, Clamp(s.RandomMs));
+                await Pause(ms + Random.Shared.Next(least, most + 1));
+                break;
+            case StepKind.WaitWindow: await Expect(s, () => Desk.IsWindowOpen(s.Target ?? "", s.Title ?? "") != (s.Not == true), $"The window {window} did not {(s.Not == true ? "close" : "appear")} in time."); break;
+            case StepKind.WaitProcess: await Expect(s, () => Desk.IsRunning(s.Target ?? "") != (s.Not == true), $"The program {s.Target} did not {(s.Not == true ? "close" : "start")} in time."); break;
+            case StepKind.WaitInput: await WaitInput(s); break;
+            case StepKind.Launch:
+                var opened = sender.Launch(s.Target ?? "", s.Arguments ?? "", s.AsAdmin == true);
+                if (s.Finish == true && !await Until(opened, OpenTime)) throw new InvalidOperationException($"{s.Target} did not open in 30 seconds.");
+                break;
+            case StepKind.Url: sender.Launch(MacroPlayer.WebAddress(s.Target ?? ""), ""); break;
+            case StepKind.CopyFile or StepKind.MoveFile: await Beside(s, () => Task.Run(() => Transfer(s), CancellationToken.None)); break;
+            case StepKind.DeleteFile:
+                if (!FileExists(s.Target)) throw new InvalidOperationException($"The file {s.Target} was not found.");
+                Desk.Recycle(FilePath(s.Target));
+                break;
+            case StepKind.Focus: sender.Focus(s.Target ?? "", s.Title ?? ""); break;
+            case StepKind.CloseWindow: Desk.CloseWindow(s.Target ?? "", s.Title ?? ""); break;
+            case StepKind.ClearClipboard: Desk.SetClipboard(null); break;
+            case StepKind.SetClipboard: Desk.SetClipboard(s.Text ?? ""); break;
+            case StepKind.PasteClipboard:
+                held.Down(InputKeys.Find("ControlLeft")!);
+                await Hold(InputKeys.Find("KeyV")!, MacroPlayer.Tap);
+                held.Up(InputKeys.Find("ControlLeft")!);
+                break;
+            case StepKind.FindPixel:
+                (int X, int Y)? pixel = null;
+                await Expect(s, () => (pixel = Desk.FindPixel(s)) != null, $"The color {s.Color} was not found.");
+                if (pixel is var (px, py)) await GoToFound(s, new(px, py, 1, 1));
+                break;
+            case StepKind.FindImage:
+                Area? image = null;
+                await Expect(s, () => (image = Desk.FindImage(s, stop)) != null, "The image was not found on the screen.");
+                if (image is { } found) await GoToFound(s, found);
+                break;
+            case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
+            case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.Sounds?.Play(s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
+            case StepKind.StopSounds: player.Sounds?.Stop(); break;
+            case StepKind.PadColor: player.Pads?.Recolor(slot, s.Color, s.Effect ?? PadEffect.Steady); break;
+            case StepKind.PadPage when s.Page != null: player.Pads?.GoToPage(s.Page); break;
+            case StepKind.PadStealth: player.Pads?.ToggleStealth(); break;
+            case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
+            case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
+        }
+    }
+
+    (int X, int Y) Spot(MacroStep s) => s.InWindow == true ? Desk.SpotOf(s) : (s.X ?? 0, s.Y ?? 0);
+
+    async Task WaitInput(MacroStep s)
+    {
+        if (player.Watcher is not { } watcher) throw new InvalidOperationException("This step needs Windows.");
+        var came = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (watcher.Watch(s.Button == null, s.Key == null, e =>
+        {
+            if (!e.Ours && e.Down && (e.Kind == SeenKind.Key && (s.Key == null ? s.Button == null : e.Key == s.Key) || e.Kind == SeenKind.Button && (s.Button == null ? s.Key == null : e.Button == s.Button))) came.TrySetResult();
+            return false;
+        }))
+        {
+            int timeout = Clamp(s.TimeoutMs);
+            var first = await Task.WhenAny(came.Task, Task.Delay(timeout > 0 ? timeout : Timeout.Infinite, stop));
+            stop.ThrowIfCancellationRequested();
+            if (first != came.Task && s.GoOn != true) throw new InvalidOperationException("Nothing was pressed in time.");
+        }
+    }
+}

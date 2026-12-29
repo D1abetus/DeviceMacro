@@ -1,0 +1,108 @@
+namespace DeviceMacro.Core;
+
+/// <summary>What macros can see and do on the computer, apart from pressing keys and buttons.</summary>
+public interface IDesktop
+{
+    (int X, int Y)? MousePosition();
+    /// <summary>All screens together.</summary>
+    Area Screens();
+    /// <summary>The window in front, or null when there is none.</summary>
+    Area? FrontWindow();
+    /// <summary>A copy of what shows in an area of the screen.</summary>
+    Picture Look(Area area);
+    bool IsWindowOpen(string program, string title);
+    bool IsWindowInFront(string program, string title);
+    void CloseWindow(string program, string title);
+    bool IsRunning(string program);
+    /// <summary>Moves a file or folder to the Recycle Bin.</summary>
+    void Recycle(string path);
+    /// <summary>The text on the clipboard. Empty when there is none.</summary>
+    string ClipboardText();
+    /// <summary>Null empties the clipboard.</summary>
+    void SetClipboard(string? text);
+    void Power(PowerAction action);
+    /// <summary>Shows a text and returns when the person has closed it.</summary>
+    Task Message(string text, CancellationToken stop);
+}
+
+public enum SeenKind { Key, Button, Move, Wheel }
+
+/// <summary>Something the person did with the keyboard or mouse, seen before other programs get it.</summary>
+/// <param name="Key">Key id, or null for a key that macros don't know.</param>
+/// <param name="Amount">For the wheel: 120 for each notch, up and right being positive.</param>
+/// <param name="Made">Made by a program and not by a hand.</param>
+public readonly record struct SeenInput(SeenKind Kind, string? Key, MouseButton Button, bool Down, int X, int Y, int Amount, bool Sideways, bool Made, bool Ours, long Time);
+
+/// <summary>Watches the keyboard and mouse for as long as somebody needs it, and not longer.</summary>
+public interface IInputWatcher
+{
+    /// <summary>
+    /// The function is called for every key or mouse event, on a thread that must not wait. Returning true keeps the event from other programs.
+    /// Disposing the result ends it.
+    /// </summary>
+    IDisposable Watch(bool keys, bool mouse, Func<SeenInput, bool> seen);
+}
+
+/// <summary>The answers of an <see cref="IDesktop"/> to the conditions and searches of macro steps.</summary>
+public static class DesktopQuestions
+{
+    /// <summary>Where the step's X and Y are on the screen.</summary>
+    public static (int X, int Y) SpotOf(this IDesktop desk, MacroStep s)
+    {
+        if (s.InWindow != true) return (s.X ?? 0, s.Y ?? 0);
+        var front = desk.FrontWindow() ?? throw new InvalidOperationException("No window is in front.");
+        return (front.X + (s.X ?? 0), front.Y + (s.Y ?? 0));
+    }
+
+    /// <summary>The part of the screen that a step looks at.</summary>
+    public static Area AreaOf(this IDesktop desk, MacroStep s, int width = 1, int height = 1)
+    {
+        var screens = desk.Screens();
+        var area = s.Area switch
+        {
+            SearchArea.Window => desk.FrontWindow() ?? default,
+            SearchArea.Region when s.Region is [var x, var y, var w, var h] => new Area(x, y, w, h),
+            SearchArea.Region => default,
+            SearchArea.Place => desk.SpotOf(s) is var (px, py) ? new Area(px, py, width, height) : default,
+            _ => screens
+        };
+        return area.Within(screens);
+    }
+
+    public static (int X, int Y)? FindPixel(this IDesktop desk, MacroStep s)
+    {
+        if (!Rgb.TryParse(s.Color, out var color)) throw new InvalidOperationException("No color is chosen.");
+        var area = desk.AreaOf(s);
+        if (area.IsEmpty) return null;
+        return desk.Look(area).Find(color, s.Tolerance ?? 0) is var (x, y) ? (area.X + x, area.Y + y) : null;
+    }
+
+    /// <summary>The place of the image on the screen.</summary>
+    public static Area? FindImage(this IDesktop desk, MacroStep s, CancellationToken stop = default)
+    {
+        var image = Picture.Parse(s.Image) ?? throw new InvalidOperationException("No image is chosen.");
+        var area = desk.AreaOf(s, image.Width, image.Height);
+        if (area.Width < image.Width || area.Height < image.Height) return null;
+        return desk.Look(area).Find(image, s.Tolerance ?? 0, stop) is var (x, y) ? new(area.X + x, area.Y + y, image.Width, image.Height) : null;
+    }
+
+    /// <summary>Whether the pixel at the step's own spot has its color.</summary>
+    public static bool PixelMatches(this IDesktop desk, MacroStep s)
+    {
+        if (!Rgb.TryParse(s.Color, out var color)) throw new InvalidOperationException("No color is chosen.");
+        var (x, y) = desk.SpotOf(s);
+        var spot = new Area(x, y, 1, 1).Within(desk.Screens());
+        return !spot.IsEmpty && Picture.Near(desk.Look(spot)[0, 0], color, s.Tolerance ?? 0);
+    }
+
+    public static bool ClipboardMatches(this IDesktop desk, MacroStep s)
+    {
+        string now = desk.ClipboardText();
+        return s.Test switch
+        {
+            TextTest.Empty => now.Length == 0,
+            TextTest.Contains => now.Contains(s.Text ?? "", StringComparison.OrdinalIgnoreCase),
+            _ => now.ReplaceLineEndings("\n") == (s.Text ?? "").ReplaceLineEndings("\n")
+        };
+    }
+}

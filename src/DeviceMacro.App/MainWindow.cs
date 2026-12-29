@@ -1,8 +1,7 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -10,295 +9,209 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
+/// <summary>The left edge with the apps, and the one that is open.</summary>
 public sealed class MainWindow : Window
 {
-    readonly AppModel _model;
-    readonly KeyboardPage _keyboard;
-    readonly MousePage? _mouse;
-    readonly LaunchpadPage? _launchpad;
-    readonly DevicePage[] _pages;
-    static readonly IBrush ChosenTab = new SolidColorBrush(Color.Parse("#3D9BE9"));
-    readonly (DevicePage Page, Button Tab)[] _tabs;
-    readonly StackPanel _deviceTabs = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
-    readonly Control _nothing;
-    readonly Border _main = new();
-    readonly Button _reconnect;
-    readonly CheckBox _iso;
-    readonly List<(Part Part, Button Button, Ellipse On)> _parts = [];
-    readonly Panel _left = new(), _corner = new();
-    readonly StackPanel _deviceStatus;
-    /// <summary>The parts of the app, from the left edge. Each has the whole window below the profile row.</summary>
-    enum Part { Devices, Voice, Sound }
-    Part _part;
-    /// <summary>The device whose tab is open, or null when none is connected.</summary>
-    DevicePage? _page;
-    readonly ComboBox _profiles = new() { MinWidth = 180 };
-    readonly Button _delete;
-    readonly Ellipse _dot = new() { Width = 10, Height = 10 };
-    // Selectable, so that the text of an error can be copied.
-    readonly SelectableTextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 330, TextTrimming = TextTrimming.CharacterEllipsis };
-    readonly SelectableTextBlock _notice = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-    readonly Border _noticeBar;
-    bool _loading;
+    const double Wide = 212, Narrow = 72;
+    static readonly IBrush Edge = new SolidColorBrush(Color.Parse("#4A5058")), Away = new SolidColorBrush(Color.Parse("#141619"));
 
+    /// <summary>A line on the left edge. Home has no part, because it stays in this window.</summary>
+    sealed class Entry
+    {
+        public required string Name { get; init; }
+        public AppPart? Part { get; init; }
+        public required Button Button { get; init; }
+        public required Control Label { get; init; }
+        public Button? PopOut { get; init; }
+        /// <summary>The window of its own, while it has one.</summary>
+        public PartWindow? Window { get; set; }
+    }
+
+    readonly AppModel _model;
+    readonly HomePage _home;
+    readonly List<Entry> _entries = [];
+    readonly Border _main = new(), _edge = new() { Background = new SolidColorBrush(Color.Parse("#0C0D0F")) };
+    readonly Button _shrink;
+    readonly NoticeBar _notice;
+    Entry _open;
     Update? _update;
 
     public event Action? RestartRequested;
 
-    public KeyboardPage Keyboard => _keyboard;
-    public MousePage? Mouse => _mouse;
-    public LaunchpadPage? Launchpad => _launchpad;
+    public KeyboardPage Keyboard { get; }
+    public MousePage? Mouse { get; }
+    public LaunchpadPage? Launchpad { get; }
     public VoicePage? Voice { get; }
     public SoundPage? Sound { get; }
-    ListenPage? Listening => _part switch { Part.Voice => Voice, Part.Sound => Sound, _ => null };
-    /// <summary>What is open now, a device or one of the other parts.</summary>
-    Page? Shown => (Page?)Listening ?? _page;
+    public RecorderPart Recorder { get; }
+    Page Shown => (Page?)_open.Part ?? _home;
 
     public MainWindow(AppModel model)
     {
         _model = model;
         Title = "DeviceMacro";
-        Width = 1370;
-        Height = 900;
-        MinWidth = 1170;
-        MinHeight = 640;
+        (Width, Height, MinWidth, MinHeight) = (1390, 900, 1090, 640);
+        KeyLabels.Layout = model.Config.KeyboardNow;
 
-        _keyboard = new KeyboardPage(model);
-        _mouse = model.Mouse is { } mouse ? new MousePage(model, mouse) : null;
-        _launchpad = model.Launchpad is { } launchpad ? new LaunchpadPage(model, launchpad) : null;
-        _pages = [.. new DevicePage?[] { _keyboard, _mouse, _launchpad }.OfType<DevicePage>()];
-        _tabs = [.. _pages.Select(p => (p, DeviceTab(p)))];
+        Keyboard = new KeyboardPage(model);
+        Mouse = model.Mouse is { } mouse ? new MousePage(model, mouse) : null;
+        Launchpad = model.Launchpad is { } launchpad ? new LaunchpadPage(model, launchpad) : null;
         Voice = model.Voice is { } voice ? new VoicePage(model, voice) : null;
         Sound = model.Sound is { } sound ? new SoundPage(model, sound) : null;
-        _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
-            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502 X or a Novation Launchpad, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+        Recorder = new RecorderPart(model);
+        _home = new HomePage(model);
 
-        _delete = Ui.Button("Delete", _model.DeleteProfile);
-        var rename = new Button { Content = "Rename" };
-        rename.Click += (_, _) => Ui.AskName(rename, _model.Profile.Name, name => { _model.Profile.Name = name; _model.Touch(); Reload(); });
-        _profiles.SelectionChanged += (_, _) => { if (!_loading) _model.Select(_profiles.SelectedIndex); };
-
-        _iso = new CheckBox { Content = "Nordic layout", IsChecked = model.Config.IsNordic };
-        _iso.IsCheckedChanged += (_, _) =>
+        _shrink = new Button { Width = 32, Height = 32, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+        _shrink.Click += (_, _) =>
         {
-            _model.Config.IsoLayout = _iso.IsChecked == true;
-            _model.Touch();
-            ApplyLayout();
+            model.Config.SmallEdge = !model.Config.SmallEdge;
+            model.Touch();
+            ShowEdge();
         };
+        var list = new StackPanel { Spacing = 6, Margin = new Thickness(8, 10) };
+        list.Children.Add(_shrink);
+        _open = Add(list, "Home", new AppLogo(36), null, null);
+        Add(list, new DevicesPart(model, [.. new DevicePage?[] { Keyboard, Mouse, Launchpad }.OfType<DevicePage>()]), null);
+        Add(list, Recorder, null);
+        if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
+        if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);
+        _edge.Child = new ScrollViewer { Content = list };
 
-        var header = new DockPanel { LastChildFill = false };
-        var left = Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => _model.AddProfile(false)),
-            Ui.Button("Copy", () => _model.AddProfile(true)), rename, _delete);
-        var right = Ui.Row(_iso, Ui.Button("Stop all macros", _model.StopMacros, "Stops running macros and lets go of their keys"));
-        right.Spacing = 16;
-        DockPanel.SetDock(right, Dock.Right);
-        header.Children.Add(right);
-        header.Children.Add(left);
+        _notice = new NoticeBar(model, () => _ = UpdateNow());
+        var root = new Grid { RowDefinitions = new("Auto,*"), Margin = new Thickness(16, 10, 16, 16), Children = { _notice, _main } };
+        Grid.SetRow(_main, 1);
+        DockPanel.SetDock(_edge, Dock.Left);
+        Content = new DockPanel { Children = { _edge, root } };
 
-        _noticeBar = new Border
+        model.Reloaded += Reload;
+        model.UpdateFound += update => _update = update;
+        model.LayoutChanged += () =>
         {
-            Background = new SolidColorBrush(Color.Parse("#4A3A12")), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 6), IsVisible = false,
-            Child = new DockPanel()
+            KeyLabels.Layout = model.Config.KeyboardNow;
+            foreach (var p in Parts) p.Refresh();
         };
-        var install = Ui.Button("Update now", () => _ = UpdateNow());
-        install.IsVisible = false;
-        install.Margin = new Thickness(0, 0, 8, 0);
-        DockPanel.SetDock(install, Dock.Right);
-        var close = Ui.Button("Dismiss", () => _noticeBar.IsVisible = false);
-        DockPanel.SetDock(close, Dock.Right);
-        ((DockPanel)_noticeBar.Child).Children.AddRange([close, install, _notice]);
-
-        var check = Ui.Button("Check for updates", () => _ = _model.CheckForUpdate());
-        var checkText = Ui.Hint("");
-        void ShowUpdateState()
-        {
-            check.IsEnabled = _model.Updater != null && !_model.UpdateBusy;
-            checkText.Text = _model.UpdateText;
-        }
-        ShowUpdateState();
-        _model.UpdateStateChanged += ShowUpdateState;
-        var devices = new Button { Content = "Devices" };
-        ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
-        devices.Click += (_, _) => ShowDevices(devices);
-        var about = Ui.Row(checkText, Ui.Hint($"Version {Updater.CurrentVersion}"), check, devices);
-        about.Spacing = 16;
-        _reconnect = Ui.Button("Reconnect", () => _page?.Reconnect(), "Sets the device up again");
-        var status = _deviceStatus = Ui.Row(_dot, _status, _reconnect);
-        // Both rows fit beside the device tabs, so they take no height of their own.
-        about.HorizontalAlignment = status.HorizontalAlignment = HorizontalAlignment.Right;
-        var corner = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, Children = { about, _corner } };
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { _left, corner } };
-        header.Margin = _noticeBar.Margin = new Thickness(0, 0, 0, 10); // not row spacing: a hidden notice leaves no gap
-        var root = new Grid { RowDefinitions = new("Auto,Auto,Auto,*"), Margin = new Thickness(16, 10, 16, 16) };
-        Control[] rows = [top, header, _noticeBar, _main];
-        for (int i = 0; i < rows.Length; i++)
-        {
-            Grid.SetRow(rows[i], i);
-            root.Children.Add(rows[i]);
-        }
-        DockPanel.SetDock(corner, Dock.Right);
-        top.Children.Move(1, 0);
-        var parts = new StackPanel { Spacing = 6, Margin = new Thickness(10, 10, 10, 0) };
-        AddPart(parts, Part.Devices, "DeviceMacro", new DevicesIcon(), null);
-        if (model.Voice != null) AddPart(parts, Part.Voice, "VoiceMacro", new VoiceIcon(), model.Voice);
-        if (model.Sound != null) AddPart(parts, Part.Sound, "SoundMacro", new SoundIcon(), model.Sound);
-        var edge = new Border { Background = new SolidColorBrush(Color.Parse("#0C0D0F")), Width = 194, Child = parts };
-        DockPanel.SetDock(edge, Dock.Left);
-        Content = new DockPanel { Children = { edge, root } };
-
-        _model.Reloaded += Reload;
-        _model.NoticeChanged += text => { install.IsVisible = false; ShowNotice(text); };
-        _model.UpdateFound += update =>
-        {
-            _update = update;
-            install.IsVisible = true;
-            ShowNotice($"Version {update.Version} is available. Updating restarts DeviceMacro.");
-        };
-        _model.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
-        if (_model.Mouse != null) _model.Mouse.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
-
-        if (_model.Launchpad != null) _model.Launchpad.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
-
-        AddHandler(KeyDownEvent, (_, e) => Shown?.OnKey(e, true), RoutingStrategies.Tunnel, true);
-        AddHandler(KeyUpEvent, (_, e) => Shown?.OnKey(e, false), RoutingStrategies.Tunnel, true);
-        Deactivated += (_, _) => { Shown?.StopCapture(); Shown?.Refresh(); };
-        OpenPart(Part.Devices);
-
-        ShowDeviceTabs();
-        ApplyLayout();
+        PartWindow.Watch(this, () => Shown);
+        ShowEdge();
+        Open(_open);
         Reload();
-        if (_model.Notice is { } n) ShowNotice(n);
+        if (model.Notice is { } n) _notice.Show(n, false);
     }
 
-    void ApplyLayout()
-    {
-        KeyLabels.IsNordic = _model.Config.IsNordic;
-        foreach (var p in AllPages) p.Refresh();
-    }
+    IEnumerable<AppPart> Parts => _entries.Select(e => e.Part).OfType<AppPart>();
 
-    IEnumerable<Page> AllPages => _pages.Concat(new Page?[] { Voice, Sound }.OfType<Page>());
+    void Add(StackPanel list, AppPart part, Listener? listener) => Add(list, part.Title, part.NewIcon(), part, listener);
 
-    void AddPart(StackPanel edge, Part part, string name, PartIcon icon, Listener? listener)
+    Entry Add(StackPanel list, string name, Control icon, AppPart? part, Listener? listener)
     {
-        var on = new Ellipse { Width = 9, Height = 9, Fill = new SolidColorBrush(Color.Parse("#3CCB7F")), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+        var on = new Ellipse
+        {
+            Width = 11, Height = 11, Fill = new SolidColorBrush(Color.Parse("#3CCB7F")), Stroke = Ui.Panel, StrokeThickness = 1.5, IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+        };
         ToolTip.SetTip(on, "Listening");
-        DockPanel.SetDock(icon, Dock.Left);
-        DockPanel.SetDock(on, Dock.Right);
+        if (listener != null) listener.StateChanged += () => Dispatcher.UIThread.Post(() => on.IsVisible = listener.State is ListenState.On or ListenState.Starting);
+        var picture = new Panel { Width = 44, Height = 40, Children = { icon, on } };
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        var label = new TextBlock { Text = name, FontSize = 14, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         var button = new Button
         {
-            Height = 66, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
-            Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 6),
-            Content = new DockPanel { Children = { icon, on, new TextBlock { Text = name, FontSize = 15, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center } } }
+            Height = 62, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Center,
+            BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), Padding = new Thickness(4),
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { picture, label } }
         };
-        Avalonia.Automation.AutomationProperties.SetName(button, name);
-        button.Click += (_, _) => OpenPart(part);
-        if (listener != null) listener.StateChanged += () => Dispatcher.UIThread.Post(() => on.IsVisible = listener.State is ListenState.On or ListenState.Starting);
-        _parts.Add((part, button, on));
-        edge.Children.Add(button);
-    }
-
-    void OpenPart(Part part)
-    {
-        Shown?.StopCapture();
-        _part = part;
-        foreach (var (p, button, _) in _parts) button.BorderBrush = p == part ? ChosenTab : new SolidColorBrush(Color.Parse("#4A5058"));
-        Fill(_left, Listening?.Head ?? _deviceTabs);
-        Fill(_corner, Listening?.Options ?? _deviceStatus);
-        // Macros are shared, so another part may have changed them.
-        Shown?.Refresh();
-        ShowPage();
-    }
-
-    static void Fill(Panel place, Control with)
-    {
-        if (place.Children is [var now] && now == with) return;
-        place.Children.Clear();
-        place.Children.Add(with);
-    }
-
-    void ShowPage()
-    {
-        _main.Child = Shown ?? _nothing;
-        _reconnect.IsVisible = _page != null;
-        _iso.IsVisible = _part == Part.Devices && _page == _keyboard;
-    }
-
-    Button DeviceTab(DevicePage p)
-    {
-        var tab = new Button { Content = p.Icon, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
-        tab.Click += (_, _) => { Open(p); ShowDeviceTabs(); };
-        ToolTip.SetTip(tab, p.Title);
-        Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
-        return tab;
-    }
-
-    /// <summary>One tab for each connected device that is supported. They come and go with the devices.</summary>
-    void ShowDeviceTabs()
-    {
-        var here = _pages.Where(p => p.Status.Present).ToList();
-        if (_page == null || !here.Contains(_page)) Open(here.FirstOrDefault());
-        _deviceTabs.Children.Clear();
-        foreach (var (p, tab) in _tabs)
+        AutomationProperties.SetName(button, name);
+        Button? out_ = null;
+        if (part != null)
         {
-            if (!here.Contains(p)) continue;
-            tab.BorderBrush = p == _page ? ChosenTab : Brushes.Transparent;
-            _deviceTabs.Children.Add(tab);
+            out_ = new Button
+            {
+                Content = new PopOutIcon(), Width = 26, Height = 26, Padding = new Thickness(0), Background = Brushes.Transparent, Margin = new Thickness(0, 0, 6, 0),
+                HorizontalAlignment = HorizontalAlignment.Right, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
+            };
+            AutomationProperties.SetName(out_, $"{name} in its own window");
+            ToolTip.SetTip(out_, "Open in its own window");
         }
-        ShowStatus();
-    }
-
-    void Open(DevicePage? page)
-    {
-        if (page == _page) return;
-        _page?.StopCapture();
-        _page = page;
-        // Macros are shared, so another device may have changed them.
-        page?.Refresh();
-        ShowPage();
-    }
-
-    void ShowStatus()
-    {
-        var s = _page?.Status ?? new(false, "Waiting for a device", false);
-        _dot.Fill = new SolidColorBrush(Color.Parse(s.Connected ? "#3CCB7F" : "#E0A030"));
-        ToolTip.SetTip(_status, s.Text);
-        _status.Text = s.Connected ? $"Connected: {s.Text}" : s.Text;
-    }
-
-    /// <summary>Lists what is connected to the computer, and looks for supported devices again.</summary>
-    async void ShowDevices(Button from)
-    {
-        var list = new StackPanel { Spacing = 6, Children = { Ui.Hint("Checking") } };
-        var fly = new Flyout { Content = new ScrollViewer { Content = list, MaxHeight = 460, Width = 420 } };
-        fly.ShowAt(from);
-        foreach (var p in _pages) if (!p.Status.Connected) p.Reconnect();
-        IReadOnlyList<ConnectedDevice> found;
-        try { found = await Task.Run(DeviceScan.List); }
-        catch (Exception e)
+        var entry = new Entry { Name = name, Part = part, Button = button, Label = label, PopOut = out_ };
+        button.Click += (_, _) => Open(entry);
+        var line = new Panel { Children = { button } };
+        if (out_ != null)
         {
-            Log.Write($"Device check failed: {e}");
-            list.Children[0] = new SelectableTextBlock { Text = $"The devices could not be read: {e.Message}", TextWrapping = TextWrapping.Wrap };
+            out_.Click += (_, _) => PopOut(entry);
+            line.Children.Add(out_);
+            // The small edge has room only for the logos.
+            var item = new MenuItem { Header = "Open in its own window" };
+            item.Click += (_, _) => PopOut(entry);
+            button.ContextFlyout = new MenuFlyout { Items = { item } };
+        }
+        _entries.Add(entry);
+        list.Children.Add(line);
+        return entry;
+    }
+
+    void ShowEdge()
+    {
+        bool small = _model.Config.SmallEdge;
+        _edge.Width = small ? Narrow : Wide;
+        _shrink.Content = small ? "»" : "«";
+        _shrink.HorizontalAlignment = small ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        ToolTip.SetTip(_shrink, small ? "Show the names" : "Show only the logos");
+        AutomationProperties.SetName(_shrink, small ? "Show the names" : "Show only the logos");
+        foreach (var e in _entries)
+        {
+            bool away = e.Window != null;
+            e.Label.IsVisible = !small;
+            if (e.PopOut != null) e.PopOut.IsVisible = !small && !away;
+            e.Button.BorderBrush = e == _open ? Ui.Accent : away ? Brushes.Transparent : Edge;
+            e.Button.Background = away ? Away : Ui.Panel;
+            ((Control)e.Button.Content!).Opacity = away ? 0.35 : 1;
+            ToolTip.SetTip(e.Button, away ? $"{e.Name} is in its own window. A click brings it to the front." : small ? e.Name : null);
+        }
+    }
+
+    /// <summary>Opens an app by its name, for the rest of the app and for tests.</summary>
+    public void Open(string name) => Open(_entries.First(e => e.Name == name));
+
+    void Open(Entry entry)
+    {
+        if (entry.Window is { } own)
+        {
+            own.BringForward();
             return;
         }
-        list.Children.Clear();
-        list.Children.Add(Ui.Heading("Supported devices"));
-        foreach (var p in _pages) list.Children.Add(DeviceRow(p.Title, p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present));
-        list.Children.Add(Ui.Heading("Everything Windows sees"));
-        foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? "Supported" : "", d.Supported));
-        if (found.Count == 0) list.Children.Add(Ui.Hint("No keyboards, mice or similar devices found."));
+        Shown.StopCapture();
+        _open = entry;
+        ShowEdge();
+        // Macros are shared, so another part may have changed them.
+        if (_main.Child != Shown) Shown.Refresh();
+        _main.Child = Shown;
     }
 
-    static Control DeviceRow(string name, string state, bool good)
+    public PartWindow PopOut(string name)
     {
-        var right = new TextBlock { Text = state, Foreground = good ? Brushes.LightGreen : Ui.Muted, MaxWidth = 200, TextWrapping = TextWrapping.Wrap };
-        DockPanel.SetDock(right, Dock.Right);
-        return new DockPanel { Children = { right, new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis } } };
+        var e = _entries.First(e => e.Name == name);
+        PopOut(e);
+        return e.Window!;
     }
 
-    void ShowNotice(string text)
+    void PopOut(Entry entry)
     {
-        _notice.Text = text;
-        _noticeBar.IsVisible = true;
+        if (entry.Window != null)
+        {
+            entry.Window.BringForward();
+            return;
+        }
+        if (_open == entry) Open(_entries[0]);
+        var w = new PartWindow(_model, entry.Part!, () => _ = UpdateNow()) { Icon = Icon };
+        entry.Window = w;
+        w.Closed += (_, _) =>
+        {
+            entry.Window = null;
+            ShowEdge();
+        };
+        ShowEdge();
+        entry.Part!.Refresh();
+        w.Show();
     }
 
     async Task UpdateNow()
@@ -310,11 +223,14 @@ public sealed class MainWindow : Window
 
     void Reload()
     {
-        _loading = true;
-        _profiles.ItemsSource = _model.Config.Profiles.Select(p => p.Name).ToArray();
-        _profiles.SelectedIndex = _model.Config.Active;
-        _delete.IsEnabled = _model.Config.Profiles.Count > 1;
-        _loading = false;
-        foreach (var p in AllPages) p.Reload();
+        foreach (var p in Parts) p.Reload();
     }
+}
+
+/// <summary>A window with an arrow out of it.</summary>
+sealed class PopOutIcon : Control
+{
+    static readonly IPen Pen = new Pen(Ui.Muted, 1.6, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+    public PopOutIcon() => (Width, Height) = (16, 16);
+    public override void Render(DrawingContext dc) => dc.DrawGeometry(null, Pen, Geometry.Parse("M7,3 H2.5 V13.5 H13 V9 M9.5,2 H14 V6.5 M14,2 L7.5,8.5"));
 }

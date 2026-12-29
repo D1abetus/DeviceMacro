@@ -1,0 +1,309 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+/// <summary>One of the apps on the left edge. It works the same in the main window and in a window of its own.</summary>
+public abstract class AppPart : Page
+{
+    public abstract string Title { get; }
+    /// <summary>A new picture each time, because one can only be in one place.</summary>
+    public abstract PartIcon NewIcon();
+    /// <summary>What the keyboard goes to.</summary>
+    protected abstract Page? Open { get; }
+
+    public override void OnKey(KeyEventArgs e, bool down) => Open?.OnKey(e, down);
+    public override void StopCapture() => Open?.StopCapture();
+
+    protected static Grid Frame(Control left, Control right, Control bar, Control main)
+    {
+        right.HorizontalAlignment = HorizontalAlignment.Right;
+        DockPanel.SetDock(right, Dock.Right);
+        var g = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10, Children = { new DockPanel { Children = { right, left } }, bar, main } };
+        Grid.SetRow(bar, 1);
+        Grid.SetRow(main, 2);
+        return g;
+    }
+}
+
+/// <summary>Chooses the profile, which all devices and parts share.</summary>
+sealed class ProfileBar : DockPanel
+{
+    readonly AppModel _model;
+    readonly ComboBox _profiles = new() { MinWidth = 180 };
+    readonly Button _delete;
+    bool _loading;
+
+    public ProfileBar(AppModel model, params Control[] right)
+    {
+        _model = model;
+        LastChildFill = false;
+        _delete = Ui.Button("Delete", model.DeleteProfile);
+        var rename = new Button { Content = "Rename" };
+        rename.Click += (_, _) => Ui.AskName(rename, model.Profile.Name, name => model.RenameProfile(name));
+        _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex); };
+        var end = Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]);
+        SetDock(end, Dock.Right);
+        Children.Add(end);
+        Children.Add(Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => model.AddProfile(false)), Ui.Button("Copy", () => model.AddProfile(true)), rename, _delete));
+    }
+
+    public void Reload()
+    {
+        _loading = true;
+        _profiles.ItemsSource = _model.Config.Profiles.Select(p => p.Name).ToArray();
+        _profiles.SelectedIndex = _model.Config.Active;
+        _delete.IsEnabled = _model.Config.Profiles.Count > 1;
+        _loading = false;
+    }
+}
+
+/// <summary>DeviceMacro: a tab for each connected device.</summary>
+public sealed class DevicesPart : AppPart
+{
+    readonly DevicePage[] _pages;
+    readonly (DevicePage Page, Button Tab)[] _tabs;
+    readonly StackPanel _deviceTabs = new() { Orientation = Orientation.Horizontal, Spacing = 6, Height = 80 };
+    readonly Border _main = new();
+    readonly Control _nothing;
+    readonly Button _reconnect;
+    readonly ProfileBar _bar;
+    readonly Ellipse _dot = new() { Width = 10, Height = 10 };
+    // Selectable, so that the text of an error can be copied.
+    readonly SelectableTextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 380, TextTrimming = TextTrimming.CharacterEllipsis };
+    /// <summary>The device whose tab is open, or null when none is connected.</summary>
+    DevicePage? _page;
+
+    public override string Title => "DeviceMacro";
+    public override PartIcon NewIcon() => new DevicesIcon();
+    protected override Page? Open => _page;
+
+    public DevicesPart(AppModel model, params DevicePage[] pages)
+    {
+        _pages = pages;
+        _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
+        _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
+            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502 X or a Novation Launchpad, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+        var devices = new Button { Content = "Devices" };
+        ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
+        devices.Click += (_, _) => ShowDevices(devices);
+        _reconnect = Ui.Button("Reconnect", () => _page?.Reconnect(), "Sets the device up again");
+        var status = Ui.Row(_dot, _status, _reconnect, devices);
+        status.VerticalAlignment = VerticalAlignment.Top;
+        var settings = new Button { Content = "Settings" };
+        ToolTip.SetTip(settings, "The layout of your keyboard");
+        settings.Click += (_, _) => _ = new LayoutWindow(model).Open(settings);
+        _bar = new ProfileBar(model, settings);
+        Content = Frame(_deviceTabs, status, _bar, _main);
+
+        void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
+        model.Session.StatusChanged += Show;
+        if (model.Mouse != null) model.Mouse.StatusChanged += Show;
+        if (model.Launchpad != null) model.Launchpad.StatusChanged += Show;
+        ShowDeviceTabs();
+        ShowPage();
+    }
+
+    Button DeviceTab(DevicePage p)
+    {
+        var tab = new Button { Content = p.Icon, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
+        tab.Click += (_, _) => { OpenPage(p); ShowDeviceTabs(); };
+        ToolTip.SetTip(tab, p.Title);
+        Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
+        return tab;
+    }
+
+    /// <summary>One tab for each connected device that is supported. They come and go with the devices.</summary>
+    void ShowDeviceTabs()
+    {
+        var here = _pages.Where(p => p.Status.Present).ToList();
+        if (_page == null || !here.Contains(_page)) OpenPage(here.FirstOrDefault());
+        _deviceTabs.Children.Clear();
+        foreach (var (p, tab) in _tabs)
+        {
+            if (!here.Contains(p)) continue;
+            tab.BorderBrush = p == _page ? Ui.Accent : Brushes.Transparent;
+            _deviceTabs.Children.Add(tab);
+        }
+        ShowStatus();
+    }
+
+    void OpenPage(DevicePage? page)
+    {
+        if (page == _page) return;
+        _page?.StopCapture();
+        _page = page;
+        // Macros are shared, so another device may have changed them.
+        page?.Refresh();
+        ShowPage();
+    }
+
+    void ShowPage()
+    {
+        _main.Child = _page ?? _nothing;
+        _reconnect.IsVisible = _page != null;
+    }
+
+    void ShowStatus()
+    {
+        var s = _page?.Status ?? new(false, "Waiting for a device", false);
+        _dot.Fill = new SolidColorBrush(Color.Parse(s.Connected ? "#3CCB7F" : "#E0A030"));
+        ToolTip.SetTip(_status, s.Text);
+        _status.Text = s.Connected ? $"Connected: {s.Text}" : s.Text;
+    }
+
+    /// <summary>Lists what is connected to the computer, and looks for supported devices again.</summary>
+    async void ShowDevices(Button from)
+    {
+        var list = new StackPanel { Spacing = 6, Children = { Ui.Hint("Checking") } };
+        var fly = new Flyout { Content = new ScrollViewer { Content = list, MaxHeight = 460, Width = 420 } };
+        fly.ShowAt(from);
+        foreach (var p in _pages) if (!p.Status.Connected) p.Reconnect();
+        IReadOnlyList<ConnectedDevice> found;
+        try { found = await Task.Run(DeviceScan.List); }
+        catch (Exception e)
+        {
+            Log.Write($"Device check failed: {e}");
+            list.Children[0] = new SelectableTextBlock { Text = $"The devices could not be read: {e.Message}", TextWrapping = TextWrapping.Wrap };
+            return;
+        }
+        list.Children.Clear();
+        list.Children.Add(Ui.Heading("Supported devices"));
+        foreach (var p in _pages) list.Children.Add(DeviceRow(p.Title, p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present));
+        list.Children.Add(Ui.Heading("Everything Windows sees"));
+        foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? "Supported" : "", d.Supported));
+        if (found.Count == 0) list.Children.Add(Ui.Hint("No keyboards, mice or similar devices found."));
+    }
+
+    static Control DeviceRow(string name, string state, bool good)
+    {
+        var right = new TextBlock { Text = state, Foreground = good ? Brushes.LightGreen : Ui.Muted, MaxWidth = 200, TextWrapping = TextWrapping.Wrap };
+        DockPanel.SetDock(right, Dock.Right);
+        return new DockPanel { Children = { right, new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis } } };
+    }
+
+    public override void Reload()
+    {
+        _bar.Reload();
+        foreach (var p in _pages) p.Reload();
+    }
+
+    public override void Refresh()
+    {
+        foreach (var p in _pages) p.Refresh();
+    }
+}
+
+/// <summary>VoiceMacro or SoundMacro.</summary>
+public sealed class ListenPart : AppPart
+{
+    readonly ListenPage _page;
+    readonly ProfileBar _bar;
+
+    public override string Title { get; }
+    public override PartIcon NewIcon() => _page is VoicePage ? new VoiceIcon() : new SoundIcon();
+    protected override Page Open => _page;
+
+    public ListenPart(AppModel model, ListenPage page)
+    {
+        _page = page;
+        Title = page is VoicePage ? "VoiceMacro" : "SoundMacro";
+        Content = Frame(page.Head, page.Options, _bar = new ProfileBar(model), page);
+    }
+
+    public override void Reload()
+    {
+        _bar.Reload();
+        _page.Reload();
+    }
+
+    public override void Refresh() => _page.Refresh();
+}
+
+/// <summary>Tells what happened, above the page.</summary>
+sealed class NoticeBar : Border
+{
+    readonly SelectableTextBlock _text = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _install;
+
+    public NoticeBar(AppModel model, Action install)
+    {
+        Background = new SolidColorBrush(Color.Parse("#4A3A12"));
+        (CornerRadius, Padding, Margin, IsVisible) = (new(6), new(12, 6), new(0, 0, 0, 10), false);
+        _install = Ui.Button("Update now", install);
+        _install.IsVisible = false;
+        _install.Margin = new Thickness(0, 0, 8, 0);
+        var close = Ui.Button("Dismiss", () => IsVisible = false);
+        DockPanel.SetDock(_install, Dock.Right);
+        DockPanel.SetDock(close, Dock.Right);
+        Child = new DockPanel { Children = { close, _install, _text } };
+        model.NoticeChanged += OnNotice;
+        model.UpdateFound += OnUpdate;
+        _forget = () =>
+        {
+            model.NoticeChanged -= OnNotice;
+            model.UpdateFound -= OnUpdate;
+        };
+    }
+
+    readonly Action _forget;
+    public void Forget() => _forget();
+
+    void OnNotice(string text) => Show(text, false);
+    void OnUpdate(Update update) => Show($"Version {update.Version} is available. Updating restarts DeviceMacro.", true);
+
+    public void Show(string text, bool install)
+    {
+        (_text.Text, _install.IsVisible, IsVisible) = (text, install, true);
+    }
+}
+
+/// <summary>A part of the app in a window of its own. Closing it gives the part back to the main window.</summary>
+public sealed class PartWindow : Window
+{
+    readonly NoticeBar _notice;
+    readonly Grid _root;
+    public AppPart Part { get; }
+
+    public PartWindow(AppModel model, AppPart part, Action install)
+    {
+        Part = part;
+        Title = part.Title;
+        (Width, Height, MinWidth, MinHeight) = (1180, 860, 980, 600);
+        _notice = new NoticeBar(model, install);
+        _root = new Grid { RowDefinitions = new("Auto,*"), Margin = new Thickness(16, 10, 16, 16), Children = { _notice, part } };
+        Grid.SetRow(part, 1);
+        Content = _root;
+        Watch(this, () => part);
+    }
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (e.Cancel) return;
+        Part.StopCapture();
+        _notice.Forget();
+        _root.Children.Remove(Part);
+    }
+
+    /// <summary>Brings the keys of a window to the page in it, before any control sees them.</summary>
+    internal static void Watch(Window w, Func<Page?> page)
+    {
+        w.AddHandler(KeyDownEvent, (_, e) => page()?.OnKey(e, true), RoutingStrategies.Tunnel, true);
+        w.AddHandler(KeyUpEvent, (_, e) => page()?.OnKey(e, false), RoutingStrategies.Tunnel, true);
+        w.Deactivated += (_, _) => page()?.StopCapture();
+    }
+
+    public void BringForward()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+}

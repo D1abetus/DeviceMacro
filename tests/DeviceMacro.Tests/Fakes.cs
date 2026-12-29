@@ -13,10 +13,12 @@ sealed class FakeInput : IInputSender
     public void Scroll(int vertical, int horizontal) => Log.Enqueue($"scroll:{vertical},{horizontal}");
     public void Media(MediaAction action) => Log.Enqueue("media:" + action);
     public void Focus(string program, string title) => Log.Enqueue("focus:" + program);
-    public void Launch(string target, string arguments) 
+    public bool Opened = true;
+    public Func<bool> Launch(string target, string arguments, bool admin = false)
     {
         if (target.EndsWith(".exe")) throw new InvalidOperationException("not found: " + target);
-        Log.Enqueue("open:" + target);
+        Log.Enqueue((admin ? "admin:" : "open:") + target);
+        return () => Opened;
     }
 }
 
@@ -70,4 +72,65 @@ static class Wait
         }
         Assert.Fail("Timed out waiting for: " + what);
     }
+}
+
+/// <summary>A screen of 400 by 300 pixels, a clipboard and some windows.</summary>
+sealed class FakeDesktop : IDesktop
+{
+    public readonly Picture Screen = new(400, 300, new byte[400 * 300 * 4]);
+    public (int X, int Y) Mouse = (10, 20);
+    public Area? Front = new Area(100, 50, 200, 200);
+    public string Clipboard = "";
+    public readonly HashSet<string> Open = [], Running = [];
+    public string InFront = "";
+    public readonly List<string> Done = [];
+
+    public void Fill(Area a, Rgb c)
+    {
+        for (int y = a.Y; y < a.Y + a.Height; y++)
+            for (int x = a.X; x < a.X + a.Width; x++) new byte[] { c.B, c.G, c.R, 255 }.CopyTo(Screen.Pixels, (y * 400 + x) * 4);
+    }
+
+    public (int X, int Y)? MousePosition() => Mouse;
+    public Area Screens() => new(0, 0, 400, 300);
+    public Area? FrontWindow() => Front;
+    public Picture Look(Area area) => Screen.Cut(area);
+    public bool IsWindowOpen(string program, string title) => Open.Contains(program);
+    public bool IsWindowInFront(string program, string title) => InFront == program;
+    public void CloseWindow(string program, string title) => Done.Add("close " + program);
+    public bool IsRunning(string program) => Running.Contains(program);
+    public void Recycle(string path) => Done.Add("recycle " + path);
+    public string ClipboardText() => Clipboard;
+    public void SetClipboard(string? text) => Clipboard = text ?? "";
+    public void Power(PowerAction action) => Done.Add(action.ToString());
+    public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
+}
+
+sealed class FakeWatcher : IInputWatcher
+{
+    readonly List<(bool Keys, bool Mouse, Func<SeenInput, bool> Seen)> _all = [];
+    public int Count { get { lock (_all) return _all.Count; } }
+
+    sealed class End(Action end) : IDisposable { public void Dispose() => end(); }
+
+    public IDisposable Watch(bool keys, bool mouse, Func<SeenInput, bool> seen)
+    {
+        var w = (keys, mouse, seen);
+        lock (_all) _all.Add(w);
+        return new End(() => { lock (_all) _all.Remove(w); });
+    }
+
+    /// <summary>True when somebody kept it from other programs.</summary>
+    public bool Send(SeenInput e)
+    {
+        (bool Keys, bool Mouse, Func<SeenInput, bool> Seen)[] now;
+        lock (_all) now = [.. _all];
+        bool kept = false;
+        foreach (var w in now) if (e.Kind == SeenKind.Key ? w.Keys : w.Mouse) kept |= w.Seen(e);
+        return kept;
+    }
+
+    public bool Key(string key, bool down, long time = 0) => Send(new(SeenKind.Key, key, default, down, 0, 0, 0, false, false, false, time));
+    public bool Button(DeviceMacro.Core.MouseButton b, bool down, int x, int y, long time = 0) => Send(new(SeenKind.Button, null, b, down, x, y, 0, false, false, false, time));
+    public bool Move(int x, int y, long time = 0) => Send(new(SeenKind.Move, null, default, false, x, y, 0, false, false, false, time));
 }

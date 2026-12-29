@@ -13,7 +13,7 @@ public static class MacroText
     ];
 
     public static readonly (string Name, PadEffect Value)[] PadEffects =
-        [("Off", PadEffect.Off), ("Steady", PadEffect.Steady), ("Pulse", PadEffect.Pulse), ("Blink", PadEffect.Blink), ("Rainbow", PadEffect.Rainbow)];
+        [("Off", PadEffect.Off), ("Static", PadEffect.Steady), ("Pulse", PadEffect.Pulse), ("Blink", PadEffect.Blink), ("Rainbow", PadEffect.Rainbow), ("Ripple", PadEffect.Ripple)];
 
     /// <summary>Pages of the open profile by id, set by the Launchpad's page. Steps name the page they go to.</summary>
     public static Func<string?, string?> PageName { get; set; } = _ => null;
@@ -48,7 +48,10 @@ public static class MacroText
     }
 
     public static IReadOnlyList<string> Letters() =>
-        [.. "ABCDEFGHIJKLMNOPQRSTUVWXYZ".Select(c => $"Key{c}"), .. KeyLabels.IsNordic ? new[] { "BracketLeft", "Quote", "Semicolon" } : []];
+        [.. "ABCDEFGHIJKLMNOPQRSTUVWXYZ".Select(c => $"Key{c}"), .. KeyLabels.Layout switch
+        {
+            Keyboards.Nordic or Keyboards.German => new[] { "BracketLeft", "Quote", "Semicolon" }, Keyboards.Spanish => ["Semicolon"], _ => []
+        }];
 
     public static IReadOnlyList<string> Numbers() => [.. "1234567890".Select(c => $"Digit{c}")];
 
@@ -61,24 +64,81 @@ public static class MacroText
 
     static string Name(MouseButton? b) => (b ?? MouseButton.Left).ToString().ToLowerInvariant();
 
+    /// <summary>Names of the shared macros by id, set by the model. "Run macro" steps name the one they run.</summary>
+    public static Func<string?, string?> MacroName { get; set; } = _ => null;
+
+    static string FileName(string? path) => string.IsNullOrWhiteSpace(path) ? "(none chosen)" : path[(path.TrimEnd('\\', '/').LastIndexOfAny(['\\', '/']) + 1)..];
+    static string Window(MacroStep s) => string.IsNullOrEmpty(s.Target) ? string.IsNullOrEmpty(s.Title) ? "(none chosen)" : s.Title : s.Target;
+    static string Short(string? text) => (text ?? "").ReplaceLineEndings(" ") is var t && t.Length > 80 ? t[..80] + "…" : t;
+    static string With(MacroStep s, string what) => s.Modifiers is { Count: > 0 } m ? $"{Keys(m)} + {what}" : what;
+    /// <summary>Clicks can go to a spot first.</summary>
+    static string At(MacroStep s) => s.X == null ? "" : $" at {s.X}, {s.Y ?? 0}";
+
+    /// <summary>A time in the biggest units that fit, such as "1 min 30 s".</summary>
+    public static string Time(int ms)
+    {
+        if (ms < 1000) return $"{ms} ms";
+        var parts = new List<string>();
+        void Part(int unit, string name)
+        {
+            if (ms >= unit) parts.Add($"{ms / unit} {name}");
+            ms %= unit;
+        }
+        Part(3_600_000, "h");
+        Part(60_000, "min");
+        Part(1000, "s");
+        Part(1, "ms");
+        return string.Join(" ", parts);
+    }
+
     public static string Describe(MacroStep s) => s.Kind switch
     {
-        StepKind.KeyPress => $"Press {KeyLabels.InMacro(s.Key)}",
-        StepKind.KeyDown => s.Ms > 0 ? $"Hold {KeyLabels.InMacro(s.Key)} for {s.Ms} ms" : $"Press {KeyLabels.InMacro(s.Key)} down",
-        StepKind.KeyUp => $"Let {KeyLabels.InMacro(s.Key)} up",
+        StepKind.KeyPress => $"Press {With(s, KeyLabels.InMacro(s.Key))}",
+        StepKind.KeyDown => s.Ms > 0 ? $"Hold {With(s, KeyLabels.InMacro(s.Key))} for {Time(s.Ms.Value)}" : $"Press {With(s, KeyLabels.InMacro(s.Key))} down",
+        StepKind.KeyUp => $"Let {With(s, KeyLabels.InMacro(s.Key))} up",
         StepKind.Shortcut => $"Shortcut {Keys(s.Shortcut)}",
-        StepKind.Text => $"Type \"{(s.Text ?? "").ReplaceLineEndings(" ")}\"" + (s.Ms > 0 ? $", {s.Ms} ms per letter" : ""),
-        StepKind.Wait => $"Wait {s.Ms ?? 0} ms" + (s.RandomMs > 0 ? $" and up to {s.RandomMs} ms more" : ""),
-        StepKind.Click => $"Click the {Name(s.Button)} mouse button",
-        StepKind.MouseDown => s.Ms > 0 ? $"Hold the {Name(s.Button)} mouse button for {s.Ms} ms" : $"Press the {Name(s.Button)} mouse button down",
-        StepKind.MouseUp => $"Let the {Name(s.Button)} mouse button up",
+        StepKind.Text => $"Type \"{Short(s.Text)}\"",
+        StepKind.TypeDate => $"Type the date or time, such as {DateTime.Now.ToString(string.IsNullOrEmpty(s.Format) ? "yyyy-MM-dd HH:mm" : s.Format, System.Globalization.CultureInfo.InvariantCulture)}",
+        StepKind.Wait => $"Wait {Time(s.Ms ?? 0)}" + (s.RandomMs > 0 ? s.RandomMinMs > 0 ? $" and {Time(s.RandomMinMs.Value)} to {Time(Math.Max(s.RandomMinMs.Value, s.RandomMs.Value))} more" : $" and up to {Time(s.RandomMs.Value)} more" : ""),
+        StepKind.WaitWindow => $"Wait until the window {Window(s)} {(s.Not == true ? "is gone" : "appears")}",
+        StepKind.WaitProcess => $"Wait until the program {FileName(s.Target)} {(s.Not == true ? "has closed" : "is running")}",
+        StepKind.WaitInput => s.Key != null ? $"Wait until you press {KeyLabels.InMacro(s.Key)}" : s.Button != null ? $"Wait until you press the {Name(s.Button)} mouse button" : "Wait until you press any key or mouse button",
+        StepKind.Click => $"Click the {Name(s.Button)} mouse button{At(s)}",
+        StepKind.MouseDown => (s.Ms > 0 ? $"Hold the {Name(s.Button)} mouse button for {Time(s.Ms.Value)}" : $"Press the {Name(s.Button)} mouse button down") + At(s),
+        StepKind.MouseUp => $"Let the {Name(s.Button)} mouse button up{At(s)}",
         StepKind.MouseMove => $"Move the mouse to {s.X ?? 0}, {s.Y ?? 0}",
+        StepKind.MousePath => "Move the mouse as recorded",
+        StepKind.MouseDpi => $"Change the mouse speed to {s.Count ?? 800} DPI",
         StepKind.Launch => string.IsNullOrWhiteSpace(s.Target) ? "Open a file (none chosen)" : $"Open {s.Target}",
         StepKind.Url => string.IsNullOrWhiteSpace(s.Target) ? "Open a web address (none set)" : $"Open {s.Target}",
-        StepKind.Focus => string.IsNullOrEmpty(s.Target) && string.IsNullOrEmpty(s.Title) ? "Activate a window (none chosen)"
-            : $"Activate the window {(string.IsNullOrEmpty(s.Target) ? s.Title : s.Target)}",
-        StepKind.Scroll => $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{(Math.Abs(s.Y ?? 1) > 1 ? $" {Math.Abs(s.Y!.Value)} notches" : "")}",
-        StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {s.Target[(s.Target.LastIndexOfAny(['\\', '/']) + 1)..]}",
+        StepKind.CopyFile => $"Copy {FileName(s.Target)} to {(string.IsNullOrWhiteSpace(s.To) ? "(nowhere yet)" : s.To)}",
+        StepKind.MoveFile => $"Move {FileName(s.Target)} to {(string.IsNullOrWhiteSpace(s.To) ? "(nowhere yet)" : s.To)}",
+        StepKind.DeleteFile => $"Delete {FileName(s.Target)} to the Recycle Bin",
+        StepKind.Focus => $"Activate the window {Window(s)}",
+        StepKind.CloseWindow => $"Close the window {Window(s)}",
+        StepKind.ClearClipboard => "Clear the clipboard",
+        StepKind.SetClipboard => $"Put \"{Short(s.Text)}\" on the clipboard",
+        StepKind.PasteClipboard => "Paste from the clipboard",
+        StepKind.FindPixel => $"Find the color {s.Color ?? "(none chosen)"}{Then(s)}",
+        StepKind.FindImage => $"Find {Image(s)} on the screen{Then(s)}",
+        StepKind.IfWindow => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} open",
+        StepKind.IfWindowActive => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} in front",
+        StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
+        StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
+        StepKind.IfPixel => $"IF the pixel at {s.X ?? 0}, {s.Y ?? 0} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
+        StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
+        StepKind.Else => "ELSE",
+        StepKind.EndIf => "END IF",
+        StepKind.Repeat => s.Count > 0 ? $"REPEAT {s.Count} {(s.Count == 1 ? "time" : "times")}" : "REPEAT until stopped",
+        StepKind.EndRepeat => "END REPEAT",
+        StepKind.LeaveRepeat => "Leave the REPEAT",
+        StepKind.StopMacro => "Stop this macro",
+        StepKind.RunMacro => $"Run the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
+        StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
+        StepKind.Comment => Short(s.Text),
+        StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", _ => "Lock the computer" },
+        StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Y < 0 ? "left" : "right")}{Notches(s)}" : $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{Notches(s)}",
+        StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.StopSounds => "Stop sounds",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
         StepKind.PadPage => $"Go to Launchpad page {PageName(s.Page) ?? "(not in this profile)"}",
@@ -86,8 +146,38 @@ public static class MacroText
         _ => Media(s.Media)
     };
 
+    static string Notches(MacroStep s) => Math.Abs(s.Y ?? 1) > 1 ? $" {Math.Abs(s.Y!.Value)} notches" : "";
+    static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
+    static string Image(MacroStep s) => s.Image?.Split(':')[0] is { Length: > 0 } size ? $"the image ({size})" : "an image (none chosen)";
+
+    /// <summary>The settings that <see cref="Describe(MacroStep)"/> leaves out.</summary>
+    public static string Details(MacroStep s)
+    {
+        var all = new List<string>();
+        void Add(bool when, string text) { if (when) all.Add(text); }
+        Add(s.InWindow == true, "in the window in front");
+        Add(s.RandomPixels > 0, $"± {s.RandomPixels} px");
+        Add(s.Wander != null, $"wandering {s.Wander}%");
+        Add(s.Kind == StepKind.Text && s.Ms > 0, $"{s.Ms} ms per letter");
+        Add(s.Kind is StepKind.Focus or StepKind.CloseWindow or StepKind.WaitWindow or StepKind.IfWindow or StepKind.IfWindowActive && !string.IsNullOrEmpty(s.Target) && !string.IsNullOrEmpty(s.Title), $"title contains \"{s.Title}\"");
+        Add(!string.IsNullOrWhiteSpace(s.Arguments), s.Arguments ?? "");
+        Add(s.AsAdmin == true, "as administrator");
+        Add(s.Finish == true && s.Kind != StepKind.Text, s.Kind == StepKind.Launch ? "waits until open" : "waits until done");
+        Add(s.Kind == StepKind.Text && s.Finish == false && s.Ms > 0, "does not wait");
+        Add(s.Tolerance > 0, $"accuracy {s.Tolerance}");
+        Add(s.Area == SearchArea.Window, "in the window in front");
+        Add(s.Area == SearchArea.Region && s.Region is { Count: 4 }, s.Region is [var x, var y, var w, var h] ? $"area {x}, {y}, {w} x {h}" : "");
+        Add(s.Area == SearchArea.Place, $"at {s.X}, {s.Y}");
+        Add(s.AnySpot == true, "random spot");
+        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.FindPixel or StepKind.FindImage;
+        Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {(s.GoOn == true ? "goes on" : "stops")}" : "without a time limit");
+        Add(s.Volume is { } v && v != 100, $"volume {s.Volume}%");
+        Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
+        return string.Join(", ", all);
+    }
+
     static string Look(string color, PadEffect effect) =>
-        effect is PadEffect.Off or PadEffect.Rainbow ? effect.ToString().ToLowerInvariant() : $"{color}, {effect.ToString().ToLowerInvariant()}";
+        effect is PadEffect.Off or PadEffect.Rainbow ? PadEffects.First(e => e.Value == effect).Name.ToLowerInvariant() : $"{color}, {PadEffects.First(e => e.Value == effect).Name.ToLowerInvariant()}";
 
     public static string Click(MouseButton? b) => b is MouseButton.Forward or MouseButton.Back ? $"{b}" : $"{b ?? MouseButton.Left} click";
 

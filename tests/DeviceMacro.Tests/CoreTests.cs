@@ -109,10 +109,11 @@ public class CoreTests
     public void Settings_survive_a_round_trip_and_a_damaged_file_is_kept()
     {
         string dir = Directory.CreateTempSubdirectory().FullName, path = Path.Combine(dir, "s", "settings.json");
-        var c = new Config();
+        var c = Config.Fresh();
         c.Macros.Add(new() { Id = "a", Name = "Pause", Steps = [new() { Kind = StepKind.Wait, Ms = 5 }] });
         c.Current.ButtonsOf(DeviceIds.G502X)["Back"] = new() { Kind = ActionKind.Macro, MacroId = "a" };
         c.Current.Lighting.Keys["KeyA"] = "#123456";
+        c.SettleMacros();
         c.Save(path);
         var back = Config.Load(path, out var problem);
         Assert.Null(problem);
@@ -140,7 +141,7 @@ public class CoreTests
         Assert.Equal((RepeatMode.Toggle, 70, "n"), (On("G1").Repeat, On("G1").RepeatDelayMs, On("G1").Name));
         Assert.Equal(["n", "n 2", "n 3", "n 4", "n 5"], c.Macros.Select(m => m.Name));
         Assert.Equal(c.ToJson(), Config.Parse(c.ToJson()).ToJson());
-        Assert.True(Config.Parse("""{"Profiles":[],"IsoLayout":null}""").IsNordic);
+        Assert.True(Config.Parse("""{"Profiles":[],"IsoLayout":null}""").IsIso);
     }
 
     [Fact]
@@ -155,7 +156,7 @@ public class CoreTests
         var m = Assert.Single(c.Macros); // the copied profile shares it
         Assert.Equal("G2 macro", m.Name);
         Assert.All(c.Profiles, p => Assert.Equal(m.Id, Assert.Single(p.Buttons[DeviceIds.K95]).Value.MacroId));
-        Assert.Equal(old, File.ReadAllText(path + ".before-0.7"));
+        Assert.Equal(old, File.ReadAllText(path + ".before-0.12"));
         c.Save(path);
         Assert.DoesNotContain("GKeys", File.ReadAllText(path));
         Assert.Equal(c.ToJson(), Config.Load(path, out _).ToJson());

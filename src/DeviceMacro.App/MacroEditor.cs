@@ -1,49 +1,52 @@
-using System.Diagnostics;
+using System.Collections;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeviceMacro.Core;
-using MouseButton = DeviceMacro.Core.MouseButton;
 
 namespace DeviceMacro.App;
 
-/// <summary>The macro tool: edits the steps of one macro.</summary>
+/// <summary>
+/// The recorder's window for one macro: record and play on top, the steps that can be added on the left, and the steps as a table.
+/// Steps are replaced and never changed, so that undo can keep the old ones.
+/// </summary>
 public sealed class MacroEditor : UserControl
 {
     static readonly (string, RepeatMode)[] Repeats =
         [("Once per press", RepeatMode.Once), ("Repeat while held", RepeatMode.WhileHeld), ("Press to start, press to stop", RepeatMode.Toggle),
             ("Keep keys down while held", RepeatMode.Hold)];
-    enum Press { Once, Down, Up, Hold }
+    const int MostUndo = 200;
+
+    /// <summary>One line of the table.</summary>
+    sealed record Line(int Number, MacroStep Step, int Depth);
 
     readonly AppModel _model;
-    readonly Stopwatch _sinceLast = new();
-    readonly HashSet<string> _held = [];
-    readonly List<Border> _rows = [];
-    readonly ScrollViewer _scroll = new();
-    /// <summary>Shows where a dragged step lands.</summary>
+    readonly ListBox _list;
+    readonly Stack<MacroStep[]> _undo = new();
+    readonly Border _top = new();
+    readonly Button _record, _play, _undoButton, _edit, _delete, _delays;
+    readonly TextBlock _note = Ui.Hint(""), _empty = Ui.Hint("No steps yet. Press RECORD, or add steps from the pictures on the left.");
+    /// <summary>Shows where dragged steps land.</summary>
     readonly Border _dropLine = new()
     {
         Height = 3, CornerRadius = new CornerRadius(1.5), Background = Brushes.DodgerBlue, VerticalAlignment = VerticalAlignment.Top, IsVisible = false, IsHitTestVisible = false
     };
     readonly DispatcherTimer _dragScroll = new() { Interval = TimeSpan.FromMilliseconds(20) };
-    /// <summary>The copied step. It can also be pasted into another macro.</summary>
-    static MacroStep? _copied;
-    Button? _delete, _edit, _up, _down;
-    ShortcutPicker? _shortcut;
-    bool _recording, _recordPauses = true, _editing;
-    int _selected = -1;
-    /// <summary>The step that the mouse button is down on, where it went down, and where the mouse is in the visible list.</summary>
-    int _pressed = -1;
+    /// <summary>The copied steps. They can also be pasted into another macro.</summary>
+    static List<MacroStep> _copied = [];
+    List<Line> _lines = [];
+    int _pressed = -1, _dropAt = -1;
+    bool _keepOnPress;
     Point _pressedAt;
     double _dragY;
-    /// <summary>The step goes before the one with this number. -1 while nothing is dragged.</summary>
-    int _dropAt = -1;
+    RecorderBar? _bar;
 
     /// <summary>The person is done with this macro.</summary>
     public event Action? Closed;
@@ -51,444 +54,549 @@ public sealed class MacroEditor : UserControl
 
     public MacroEditor(AppModel model, Macro macro)
     {
-        _model = model;
-        Macro = macro;
-        // Takes the keyboard from a text box when a step is clicked, so that Delete means the step.
-        Focusable = true;
-        FocusAdorner = null;
-        _dragScroll.Tick += (_, _) => ScrollWhileDragging();
-        Load();
-    }
+        (_model, Macro) = (model, macro);
+        _record = Big("RECORD", "#F05D5E", true);
+        _record.Click += (_, _) => { if (model.Recorder.State == RecorderState.Recording) model.Recorder.StopRecording(); else Record(); };
+        _play = Big("PLAY", "#F59E42", false);
+        _play.Click += (_, _) => { if (model.Recorder.State == RecorderState.Playing) model.Recorder.StopPlaying(); else Play(); };
 
-    void Changed(Action change)
-    {
-        change();
-        _model.Touch();
-    }
-
-    void Rebuild(Action change)
-    {
-        Changed(change);
-        Load();
-    }
-
-    /// <summary>New steps go below the selected one, so a macro can be filled in from the middle.</summary>
-    void Add(MacroStep s)
-    {
-        StopCapture();
-        int at = _selected >= 0 && _selected < Macro.Steps.Count ? _selected + 1 : Macro.Steps.Count;
-        Rebuild(() => { Macro.Steps.Insert(at, s); _selected = at; _editing = true; });
-    }
-
-    void Delete(int i)
-    {
-        if (i < 0 || i >= Macro.Steps.Count) return;
-        StopCapture();
-        Rebuild(() =>
+        _undoButton = Tool("Undo", "M4,9 h10 a5,5 0 0 1 0,10 h-6 M8,5 l-4,4 l4,4", Ui.Muted, "Undo (Ctrl+Z)");
+        _undoButton.Click += (_, _) => Undo();
+        var tools = new StackPanel { Spacing = 3, Children = { _undoButton, new Border { Height = 1, Background = Ui.Muted, Opacity = 0.3, Margin = new Thickness(4, 2) } } };
+        foreach (var g in StepCatalog.Groups)
         {
-            Macro.Steps.RemoveAt(i);
-            if (i == _selected) _editing = false;
-            if (i < _selected) _selected--;
-            _selected = Math.Min(_selected, Macro.Steps.Count - 1);
-        });
-        Focus();
-    }
+            var b = Tool(g.Name, g.Shape, g.Brush, g.Name);
+            b.Flyout = MenuOf(g);
+            tools.Children.Add(b);
+        }
 
-    void Paste()
-    {
-        if (_copied == null) return;
-        Add(Macro.Copy(_copied));
-        _editing = false;
+        _list = new ListBox
+        {
+            SelectionMode = SelectionMode.Multiple, Background = Brushes.Transparent, Padding = new Thickness(0),
+            ItemTemplate = new FuncDataTemplate<Line>((l, _) => l == null ? null : LineView(l)),
+            ItemContainerTheme = RowTheme(), ContextFlyout = ContextMenuOf()
+        };
+        _list.AddHandler(PointerPressedEvent, ListPressed, RoutingStrategies.Tunnel);
+        _list.AddHandler(PointerMovedEvent, ListMoved, RoutingStrategies.Tunnel, true);
+        _list.AddHandler(PointerReleasedEvent, ListReleased, RoutingStrategies.Tunnel, true);
+        _list.PointerCaptureLost += (_, _) => EndDrag();
+        _list.SelectionChanged += (_, _) => ShowTools();
+        _dragScroll.Tick += (_, _) => ScrollWhileDragging();
+
+        var header = Columns(Head("#"), Head("Command"), Head("What it does"), Head("Settings"));
+        header.Margin = new Thickness(10, 6);
+        _empty.Margin = new Thickness(14);
+        var table = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#111316")), CornerRadius = new CornerRadius(6), ClipToBounds = true,
+            Child = new DockPanel { Children = { Dock_(new Border { Background = Ui.Line, Child = header }, Dock.Top), new Panel { Children = { _empty, _list, _dropLine } } } }
+        };
+        _edit = Ui.Button("Edit step", EditSelected, "Opens the settings of the selected step. A double click or Enter does the same.");
+        _delete = Ui.Button("Delete steps", DeleteSelected, "Deletes the selected steps. The Delete key does the same.");
+        _delays = Ui.Button("Edit selected waits", EditDelays, "Gives all selected Wait steps the same time");
+        var bottom = new DockPanel { Children = { Dock_(Ui.Row(_edit, _delete, _delays), Dock.Right), _note } };
+        _note.VerticalAlignment = VerticalAlignment.Center;
+
+        var side = new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new ScrollViewer { Content = tools } };
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), ColumnDefinitions = new("Auto,*"), RowSpacing = 12, ColumnSpacing = 10, Children = { _top, side, table, bottom } };
+        Grid.SetColumnSpan(_top, 2);
+        Grid.SetRow(side, 1);
+        Grid.SetRow(table, 1);
+        Grid.SetColumn(table, 1);
+        Grid.SetRow(bottom, 2);
+        Grid.SetColumnSpan(bottom, 2);
+        Content = Ui.Card(grid);
+
+        // In the tray the shortcuts are left to other programs.
+        IDisposable? host = null;
+        AttachedToVisualTree += (_, _) =>
+        {
+            model.Recorder.Open(this);
+            host = (TopLevel.GetTopLevel(this) as Window)?.GetObservable(IsVisibleProperty).Subscribe(new Seen(on => { if (model.Recorder.IsOpen(this)) model.Recorder.WindowShown(on); }));
+            model.Recorder.StateChanged += OnRecorder;
+            model.Changed += OnChanged;
+            OnRecorder();
+            OnChanged();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            host?.Dispose();
+            model.Recorder.Close(this);
+            model.Recorder.StateChanged -= OnRecorder;
+            model.Changed -= OnChanged;
+            _bar?.Close();
+            _bar = null;
+        };
+        // Two macros can be open in two windows. The shortcuts belong to the one that was used last.
+        AddHandler(PointerPressedEvent, (_, _) => model.Recorder.Open(this), RoutingStrategies.Tunnel, true);
         Load();
     }
 
-    void Move(int by)
+    sealed class Seen(Action<bool> next) : IObserver<bool>
     {
-        int to = _selected + by;
-        var steps = Macro.Steps;
-        if (_selected < 0 || to < 0 || to >= steps.Count) return;
-        Rebuild(() => { (steps[_selected], steps[to]) = (steps[to], steps[_selected]); _selected = to; });
+        public void OnNext(bool value) => next(value);
+        public void OnCompleted() { }
+        public void OnError(Exception error) { }
     }
 
-    /// <summary>A click on a step opens it for editing and closes the one that was open.</summary>
-    void OpenRow(int i)
+    // --- how it looks ------------------------------------------------------------------
+
+    static Control Dock_(Control c, Dock where)
     {
-        Focus();
-        if (i == _selected && _editing) return;
-        StopCapture();
-        _selected = i;
-        _editing = true;
-        Load();
+        DockPanel.SetDock(c, where);
+        return c;
     }
 
-    /// <summary>True on a text box, list or button inside the row, which use the mouse themselves.</summary>
-    static bool OnInput(object? source, Border row)
+    static TextBlock Head(string text) => new() { Text = text, Foreground = Ui.Muted, FontSize = 12 };
+
+    static Button Big(string text, string color, bool round)
     {
-        for (var v = source as Visual; v != row; v = v.GetVisualParent())
-            if (v is null or InputElement { Focusable: true }) return true;
-        return false;
+        var brush = new SolidColorBrush(Color.Parse(color));
+        Control sign = round ? new Ellipse { Width = 20, Height = 20, Fill = brush } : new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M0,0 L16,10 L0,20 Z"), Fill = brush };
+        sign.VerticalAlignment = VerticalAlignment.Center;
+        return new Button { Height = 46, Padding = new Thickness(14, 0), Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { sign, new TextBlock { Text = text, FontSize = 16, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center } } }, VerticalContentAlignment = VerticalAlignment.Center };
     }
 
-    void RowPressed(Border row, int i, PointerPressedEventArgs e)
+    static void SetText(Button big, string text) => ((TextBlock)((StackPanel)big.Content!).Children[1]).Text = text;
+
+    static Button Tool(string name, string shape, IBrush brush, string tip) => Tool(name, Geometry.Parse(shape), brush, tip);
+
+    static Button Tool(string name, Geometry shape, IBrush brush, string tip)
     {
-        if (_recording || !e.GetCurrentPoint(row).Properties.IsLeftButtonPressed || OnInput(e.Source, row)) return;
-        _pressed = i;
-        _pressedAt = e.GetPosition(row);
-        e.Pointer.Capture(row);
+        var b = new Button { Padding = new Thickness(6, 3), Background = Brushes.Transparent, Content = new Icon(shape, brush) };
+        Avalonia.Automation.AutomationProperties.SetName(b, name);
+        ToolTip.SetTip(b, tip);
+        return b;
+    }
+
+    sealed class Icon : Control
+    {
+        readonly Geometry _shape;
+        readonly IPen _pen;
+        public Icon(Geometry shape, IBrush brush, double size = 24)
+        {
+            (_shape, _pen) = (shape, new Pen(brush, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round));
+            (Width, Height) = (size, size);
+        }
+        public override void Render(DrawingContext dc)
+        {
+            using var _ = dc.PushTransform(Matrix.CreateScale(Bounds.Width / 24, Bounds.Height / 24));
+            dc.DrawGeometry(null, _pen, _shape);
+        }
+    }
+
+    MenuItem Item(string text, Action act, object? key = null)
+    {
+        var item = new MenuItem { Header = text };
+        if (key is KeyGesture g) item.InputGesture = g;
+        item.Click += (_, _) => act();
+        return item;
+    }
+
+    MenuFlyout MenuOf(StepGroup g)
+    {
+        var menu = new MenuFlyout { Placement = PlacementMode.RightEdgeAlignedTop };
+        foreach (var c in g.Choices) menu.Items.Add(Item(c.Name, () => _ = Add(c)));
+        if (g.Name == "Wait")
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item("Edit all selected waits", EditDelays));
+        }
+        return menu;
+    }
+
+    MenuFlyout ContextMenuOf()
+    {
+        var menu = new MenuFlyout();
+        foreach (var i in new object[]
+        {
+            Item("Edit", EditSelected, new KeyGesture(Key.Enter)), new Separator(), Item("Cut", Cut, new KeyGesture(Key.X, KeyModifiers.Control)), Item("Copy", Copy, new KeyGesture(Key.C, KeyModifiers.Control)),
+            Item("Paste", Paste, new KeyGesture(Key.V, KeyModifiers.Control)), Item("Delete", DeleteSelected, new KeyGesture(Key.Delete)), new Separator(),
+            Item("Select all", () => _list!.SelectAll(), new KeyGesture(Key.A, KeyModifiers.Control)), Item("Edit all selected waits", EditDelays)
+        }) menu.Items.Add(i);
+        return menu;
+    }
+
+    static Avalonia.Styling.ControlTheme RowTheme()
+    {
+        // Thinner than the theme's own rows, which are made for fingers.
+        Application.Current!.TryGetResource(typeof(ListBoxItem), null, out var basis);
+        return new(typeof(ListBoxItem))
+        {
+            BasedOn = basis as Avalonia.Styling.ControlTheme,
+            Setters = { new Avalonia.Styling.Setter(PaddingProperty, new Thickness(0)), new Avalonia.Styling.Setter(MinHeightProperty, 0.0) }
+        };
+    }
+
+    static Grid Columns(params Control[] cells)
+    {
+        var g = new Grid { ColumnDefinitions = new("44,150,3*,2*"), ColumnSpacing = 8 };
+        for (int i = 0; i < cells.Length; i++)
+        {
+            Grid.SetColumn(cells[i], i);
+            cells[i].VerticalAlignment = VerticalAlignment.Center;
+            g.Children.Add(cells[i]);
+        }
+        return g;
+    }
+
+    static Control LineView(Line l)
+    {
+        var g = StepCatalog.GroupOf(l.Step);
+        var command = Ui.Row(new Icon(g.Shape, g.Brush, 18), new TextBlock { Text = g.Name, Foreground = g.Brush, FontSize = 13 });
+        bool block = l.Step.IsCondition || l.Step.Kind is StepKind.Else or StepKind.EndIf or StepKind.Repeat or StepKind.EndRepeat;
+        var what = new TextBlock
+        {
+            Text = MacroText.Describe(l.Step), Margin = new Thickness(l.Depth * 24, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = block ? FontWeight.SemiBold : FontWeight.Normal,
+            FontStyle = l.Step.Kind == StepKind.Comment ? FontStyle.Italic : FontStyle.Normal
+        };
+        var more = new TextBlock { Text = MacroText.Details(l.Step), Foreground = Ui.Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+        var line = Columns(new TextBlock { Text = $"{l.Number + 1}", Foreground = Ui.Muted }, command, what, more);
+        return new Border { Background = g.Tint, Padding = new Thickness(10, 5), BorderBrush = Ui.Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = line };
+    }
+
+    void LoadTop()
+    {
+        var m = Macro;
+        var name = Ui.Input(m.Name, "Name", v => { m.Name = v; _model.Touch(); });
+        name.Width = 220;
+        // An empty name would leave a blank line in the macro list.
+        name.LostFocus += (_, _) => { if (string.IsNullOrWhiteSpace(m.Name)) { m.Name = _model.Config.FreeMacroName("Macro"); _model.Touch(); name.Text = m.Name; } };
+        var settings = new Button { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = "Settings" };
+        ToolTip.SetTip(settings, "Playback, recording and shortcuts");
+        settings.Click += async (_, _) =>
+        {
+            await new RecorderSettingsWindow(_model).Open(settings);
+            OnRecorder();
+        };
+        var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
+        if (m.CanRepeat)
+        {
+            right.Children.Add(Ui.Row(new TextBlock { Text = "On a button", Foreground = Ui.Muted }, Ui.Choice(Repeats, m.Repeat, v => { m.Repeat = v; _model.Touch(); LoadTop(); })));
+            if (m.Repeat is RepeatMode.WhileHeld or RepeatMode.Toggle)
+                right.Children.Add(Ui.Row(Ui.Hint("Pause"), Ui.Number(m.RepeatDelayMs, 10, 60000, 10, v => { m.RepeatDelayMs = v; _model.Touch(); }), Ui.Hint("ms")));
+        }
+        (_record.Parent as Panel)?.Children.Clear();
+        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, right);
+        wrap.ItemSpacing = 10;
+        foreach (var c in wrap.Children) c.VerticalAlignment = VerticalAlignment.Center;
+        _top.Child = wrap;
+    }
+
+    /// <summary>Draws the macro again, for example after its keys got other names.</summary>
+    public void Load()
+    {
+        LoadTop();
+        ShowLines(Selected);
+    }
+
+    List<int> Selected => [.. _list.Selection.SelectedIndexes.Where(i => i >= 0 && i < Macro.Steps.Count).Order()];
+
+    void ShowLines(IReadOnlyCollection<int> selected, bool scroll = false)
+    {
+        var depths = MacroBlocks.Depths(Macro.Steps);
+        _lines = [.. Macro.Steps.Select((s, i) => new Line(i, s, depths[i]))];
+        var place = (_list.Scroll as ScrollViewer)?.Offset;
+        _list.ItemsSource = _lines;
+        _list.Selection.BeginBatchUpdate();
+        _list.Selection.Clear();
+        foreach (int i in selected) if (i < _lines.Count) _list.Selection.Select(i);
+        _list.Selection.EndBatchUpdate();
+        _empty.IsVisible = _lines.Count == 0;
+        if (scroll && selected.Count > 0) _list.ScrollIntoView(selected.Last());
+        else if (place is { } p && _list.Scroll is ScrollViewer v) v.Offset = p;
+        ShowTools();
+    }
+
+    void ShowTools()
+    {
+        var selected = Selected;
+        _edit.IsEnabled = selected.Count == 1 && StepCatalog.HasSettings(Macro.Steps[selected[0]]);
+        _delete.IsEnabled = selected.Count > 0;
+        _delays.IsEnabled = selected.Any(i => Macro.Steps[i].Kind == StepKind.Wait);
+        _undoButton.IsEnabled = _undo.Count > 0;
+        string? wrong = MacroBlocks.Problem(Macro.Steps);
+        _note.Foreground = wrong != null ? Brushes.Orange : Ui.Muted;
+        _note.Text = wrong ?? (selected.Count > 1 ? $"{selected.Count} of {Macro.Steps.Count} steps selected" : $"{Macro.Steps.Count} {(Macro.Steps.Count == 1 ? "step" : "steps")}. Ctrl or Shift selects many, Ctrl+A all. Drag to move.");
+    }
+
+    // --- changing the steps ------------------------------------------------------------
+
+    void Change(IEnumerable<MacroStep> next, IReadOnlyCollection<int> select, bool undoable = true)
+    {
+        List<MacroStep> now = [.. next];
+        if (undoable)
+        {
+            _undo.Push([.. Macro.Steps]);
+            if (_undo.Count > MostUndo)
+            {
+                var kept = _undo.Take(MostUndo).Reverse().ToList();
+                _undo.Clear();
+                foreach (var u in kept) _undo.Push(u);
+            }
+        }
+        bool could = Macro.CanRepeat;
+        Macro.Steps = now;
+        ShowLines(select, true);
+        _model.Touch();
+        if (could != Macro.CanRepeat) LoadTop();
+    }
+
+    /// <summary>The same macro can be changed or deleted in another window.</summary>
+    void OnChanged()
+    {
+        if (_model.Config.FindMacro(Macro.Id) == null) CloseEditor();
+        else if (!_lines.Select(l => l.Step).SequenceEqual(Macro.Steps)) ShowLines([]);
+    }
+
+    /// <summary>New steps go below the selected ones, so a macro can be filled in from the middle.</summary>
+    void Insert(IReadOnlyList<MacroStep> steps, int select = -1)
+    {
+        if (steps.Count == 0) return;
+        int at = Selected is [.., var last] ? last + 1 : Macro.Steps.Count;
+        Change([.. Macro.Steps.Take(at), .. steps, .. Macro.Steps.Skip(at)], select >= 0 ? [at + select] : [.. Enumerable.Range(at, steps.Count)]);
+        FocusList();
+    }
+
+    void FocusList()
+    {
+        if (Selected is [.., var last] && _list.ContainerFromIndex(last) is { } row) row.Focus();
+        else _list.Focus();
+    }
+
+    async Task Add(StepChoice c)
+    {
+        var step = c.Make();
+        if (c.HasSettings)
+        {
+            var dialog = new StepDialog(_model, step, c.Name);
+            if (!await dialog.Open(this)) return;
+            step = dialog.Step;
+        }
+        // The end comes along, and the next steps go between the two.
+        MacroStep? end = step.IsCondition ? new() { Kind = StepKind.EndIf } : step.Kind == StepKind.Repeat ? new() { Kind = StepKind.EndRepeat } : null;
+        if (end == null) Insert([step]);
+        else Insert([step, end], 0);
+    }
+
+    async void EditSelected()
+    {
+        if (Selected is not [var i] || !StepCatalog.HasSettings(Macro.Steps[i])) return;
+        var old = Macro.Steps[i];
+        var dialog = new StepDialog(_model, old, $"Step {i + 1}: {StepCatalog.GroupOf(old).Name}");
+        if (!await dialog.Open(this)) return;
+        // It may have moved meanwhile, when a recording ended.
+        int at = Macro.Steps.IndexOf(old);
+        if (at >= 0) Change(Macro.Steps.Select(s => s == old ? dialog.Step : s), [at]);
+    }
+
+    async void EditDelays()
+    {
+        var waits = Selected.Select(i => Macro.Steps[i]).Where(s => s.Kind == StepKind.Wait).ToHashSet();
+        if (waits.Count == 0) return;
+        var dialog = new StepDialog(_model, waits.First(), $"{waits.Count} selected {(waits.Count == 1 ? "wait" : "waits")}");
+        if (!await dialog.Open(this)) return;
+        var selected = Selected;
+        Change(Macro.Steps.Select(s => waits.Contains(s) ? Macro.Copy(dialog.Step) : s), selected);
+    }
+
+    void DeleteSelected()
+    {
+        var gone = Selected.ToHashSet();
+        if (gone.Count == 0) return;
+        int next = Math.Min(gone.Min(), Macro.Steps.Count - gone.Count - 1);
+        Change(Macro.Steps.Where((_, i) => !gone.Contains(i)), next >= 0 ? [next] : []);
+        FocusList();
+    }
+
+    void Copy() { if (Selected is { Count: > 0 } s) _copied = [.. s.Select(i => Macro.Steps[i])]; }
+    void Cut() { Copy(); DeleteSelected(); }
+    void Paste() => Insert([.. _copied.Select(Macro.Copy)]);
+
+    void Undo()
+    {
+        if (!_undo.TryPop(out var before)) return;
+        Change(before, [], false);
+    }
+
+    // --- dragging ----------------------------------------------------------------------
+
+    int IndexAt(object? source) => (source as Visual)?.FindAncestorOfType<ListBoxItem>(true) is { } row ? _list.IndexFromContainer(row) : -1;
+
+    bool _opening;
+
+    void ListPressed(object? sender, PointerPressedEventArgs e)
+    {
+        EndDrag();
+        // DoubleTapped does not come when the first click was taken here, as it is with many steps selected.
+        _opening = e.ClickCount == 2 && e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed && e.KeyModifiers == KeyModifiers.None && IndexAt(e.Source) >= 0;
+        if (!e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed || e.KeyModifiers != KeyModifiers.None || e.ClickCount > 1) return;
+        int i = IndexAt(e.Source);
+        if (i < 0) return;
+        (_pressed, _pressedAt) = (i, e.GetPosition(_list));
+        // Pressing one of many selected steps may start dragging them all, so the others are let go only on release.
+        _keepOnPress = _list.Selection.Count > 1 && _list.Selection.IsSelected(i);
+        if (!_keepOnPress) return;
+        e.Handled = true;
+        e.Pointer.Capture(_list);
+    }
+
+    void ListMoved(object? sender, PointerEventArgs e)
+    {
+        if (_pressed < 0) return;
+        _dragY = e.GetPosition(_list).Y;
+        // A hand that shakes a little during a click is not dragging.
+        if (_dropAt < 0 && Math.Abs(_dragY - _pressedAt.Y) < 8) return;
+        _dragScroll.Start();
+        ShowDrop();
         e.Handled = true;
     }
 
-    void RowMoved(Border row, PointerEventArgs e)
+    void ListReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (_pressed < 0) return;
-        var moved = e.GetPosition(row) - _pressedAt;
-        // A hand that shakes a little during a click is not dragging.
-        if (_dropAt < 0 && Math.Abs(moved.Y) < 8) return;
-        row.Opacity = 0.5;
-        _dragY = e.GetPosition(_scroll).Y;
-        _dragScroll.Start();
-        ShowDrop();
-    }
-
-    void RowReleased(PointerReleasedEventArgs e)
-    {
-        var (from, to) = (_pressed, _dropAt);
-        if (from < 0) return;
+        var (from, to, kept) = (_pressed, _dropAt, _keepOnPress);
         EndDrag();
-        e.Pointer.Capture(null);
-        if (to < 0) OpenRow(from);
-        else MoveTo(from, to > from ? to - 1 : to);
+        if (_opening)
+        {
+            _opening = false;
+            // After this click is over, so that the window does not open in the middle of it.
+            Avalonia.Threading.Dispatcher.UIThread.Post(EditSelected);
+            return;
+        }
+        if (from < 0) return;
+        if (kept) e.Pointer.Capture(null);
+        if (to < 0)
+        {
+            if (kept) _list.SelectedIndex = from;
+            return;
+        }
+        e.Handled = true;
+        var moved = Selected;
+        if (!moved.Contains(from)) moved = [from];
+        var steps = moved.Select(i => Macro.Steps[i]).ToList();
+        var rest = Macro.Steps.Where((_, i) => !moved.Contains(i)).ToList();
+        int at = to - moved.Count(i => i < to);
+        rest.InsertRange(at, steps);
+        if (!rest.SequenceEqual(Macro.Steps)) Change(rest, [.. Enumerable.Range(at, steps.Count)]);
     }
 
     void EndDrag()
     {
-        if (_pressed >= 0 && _pressed < _rows.Count) _rows[_pressed].Opacity = 1;
-        _pressed = _dropAt = -1;
+        (_pressed, _dropAt, _keepOnPress) = (-1, -1, false);
         _dropLine.IsVisible = false;
         _dragScroll.Stop();
     }
 
     void ShowDrop()
     {
-        double y = _dragY + _scroll.Offset.Y;
-        _dropAt = _rows.Count(r => r.Bounds.Center.Y < y);
-        double top = _dropAt < _rows.Count ? _rows[_dropAt].Bounds.Top - 3.5 : _rows[^1].Bounds.Bottom + 0.5;
-        _dropLine.Margin = new Thickness(0, Math.Max(0, top), 0, 0);
+        double? line = null;
+        foreach (var row in _list.GetRealizedContainers().OrderBy(_list.IndexFromContainer))
+        {
+            if (row.TranslatePoint(default, _list) is not { } top) continue;
+            int i = _list.IndexFromContainer(row);
+            if (top.Y + row.Bounds.Height / 2 >= _dragY)
+            {
+                (_dropAt, line) = (i, top.Y);
+                break;
+            }
+            (_dropAt, line) = (i + 1, top.Y + row.Bounds.Height);
+        }
+        if (line is not { } y) return;
+        _dropLine.Margin = new Thickness(0, Math.Max(0, y - 1.5), 0, 0);
         _dropLine.IsVisible = true;
     }
 
     /// <summary>Near the edge of a long list, the list moves along.</summary>
     void ScrollWhileDragging()
     {
-        const double edge = 36;
-        double by = _dragY < edge ? _dragY - edge : Math.Max(0, _dragY - (_scroll.Viewport.Height - edge));
+        const double edge = 30;
+        if (_list.Scroll is not ScrollViewer v) return;
+        double by = _dragY < edge ? _dragY - edge : Math.Max(0, _dragY - (_list.Bounds.Height - edge));
         if (by == 0) return;
-        double most = Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height);
-        _scroll.Offset = _scroll.Offset.WithY(Math.Clamp(_scroll.Offset.Y + Math.Clamp(by / 3, -14, 14), 0, most));
+        v.Offset = v.Offset.WithY(Math.Clamp(v.Offset.Y + Math.Clamp(by / 3, -14, 14), 0, Math.Max(0, v.Extent.Height - v.Viewport.Height)));
         ShowDrop();
     }
 
-    void MoveTo(int from, int to)
+    // --- recording and playing ---------------------------------------------------------
+
+    void OnRecorder()
     {
-        StopCapture();
-        Rebuild(() =>
+        var r = _model.Recorder;
+        SetText(_record, r.State == RecorderState.Recording ? "STOP" : "RECORD");
+        SetText(_play, r.State == RecorderState.Playing ? "STOP" : "PLAY");
+        _record.IsEnabled = r.CanRecord && r.State != RecorderState.Playing;
+        _play.IsEnabled = r.State != RecorderState.Recording;
+        string Key(List<string> keys) => keys.Count > 0 ? $" ({MacroText.Keys(keys)})" : "";
+        ToolTip.SetTip(_record, $"Records your keys and mouse until you stop it{Key(r.Settings.RecordKeys)}");
+        ToolTip.SetTip(_play, $"Plays this macro as the recorder's settings say{Key(r.Settings.PlayKeys)}");
+        if (r.State == RecorderState.Idle && _bar != null)
         {
-            var s = Macro.Steps[from];
-            Macro.Steps.RemoveAt(from);
-            Macro.Steps.Insert(to, s);
-            if (from != _selected) _editing = false;
-            _selected = to;
-        });
-        Focus();
-    }
-
-    void ToggleEdit()
-    {
-        StopCapture();
-        _editing = !_editing;
-        Load();
-    }
-
-    void SelectRow(int i)
-    {
-        _selected = i;
-        for (int r = 0; r < _rows.Count; r++) _rows[r].Background = r == i ? Ui.Chosen : Ui.Line;
-        if (_delete != null) _delete.IsEnabled = i >= 0;
-        if (_edit != null) _edit.IsEnabled = i >= 0;
-        if (_up != null) _up.IsEnabled = i > 0;
-        if (_down != null) _down.IsEnabled = i >= 0 && i < _rows.Count - 1;
-    }
-
-    public void Load()
-    {
-        var m = Macro;
-        var name = Ui.Input(m.Name, "Name", v => Changed(() => m.Name = v));
-        name.Width = 240;
-        // An empty name would leave a blank line in the macro list.
-        name.LostFocus += (_, _) => { if (string.IsNullOrWhiteSpace(m.Name)) { Changed(() => m.Name = _model.Config.FreeMacroName("Macro")); name.Text = m.Name; } };
-        var top = Ui.Row(Ui.Button("← Back", Close), name);
-        if (m.CanRepeat)
-        {
-            top.Children.Add(Ui.Choice(Repeats, m.Repeat, v => Rebuild(() => m.Repeat = v)));
-            if (m.Repeat is RepeatMode.WhileHeld or RepeatMode.Toggle)
-                top.Children.Add(Ui.Row(Ui.Hint("Pause between"), Ui.Number(m.RepeatDelayMs, 10, 60000, 10, v => Changed(() => m.RepeatDelayMs = v)), Ui.Hint("ms")));
+            _bar.Close();
+            _bar = null;
+            ComeBack();
         }
-        top.Children.Add(Ui.TryButton(() => _model.Test(Macro), Macro.Steps.Count > 0));
-
-        bool recording = _recording;
-        _shortcut = null;
-        var add = new Button { Content = "Add", Flyout = AddMenu() };
-        add.Classes.Add("accent");
-        _delete = Ui.Button("Delete", () => Delete(_selected), "Deletes the selected step. The Delete key does the same.");
-        _edit = Ui.Button(_editing ? "Close step" : "Edit", ToggleEdit, "Shows or hides the settings of the selected step");
-        _up = Ui.Button("↑", () => Move(-1), "Moves the selected step up");
-        _down = Ui.Button("↓", () => Move(1), "Moves the selected step down");
-        var record = Ui.Button(recording ? "Stop recording" : "Record keys", () =>
-        {
-            if (recording) StopCapture();
-            else { StopCapture(); _recording = true; _selected = -1; _editing = false; }
-            Load();
-        });
-        if (recording) record.Classes.Add("accent");
-        var pauses = new CheckBox { Content = "Record pauses", IsChecked = _recordPauses };
-        pauses.IsCheckedChanged += (_, _) => _recordPauses = pauses.IsChecked == true;
-        var tools = Ui.Row(add, _delete, _edit, _up, _down, new Border { Width = 16 }, record, pauses);
-
-        EndDrag();
-        _rows.Clear();
-        _editing &= _selected >= 0 && _selected < m.Steps.Count;
-        var list = new StackPanel { Spacing = 4 };
-        for (int i = 0; i < m.Steps.Count; i++)
-        {
-            var row = StepRow(m.Steps[i], i);
-            _rows.Add(row);
-            list.Children.Add(row);
-        }
-        if (m.Steps.Count == 0)
-            list.Children.Add(Ui.Hint(recording ? "Type now. Each key shows up here." : "No steps yet. Press Add, or record some keys."));
-        SelectRow(Math.Min(_selected, m.Steps.Count - 1));
-
-        // The same scroll viewer is used again, so that the list stays where it is.
-        (_scroll.Parent as Grid)?.Children.Remove(_scroll);
-        (_dropLine.Parent as Panel)?.Children.Remove(_dropLine);
-        _scroll.Content = new Panel { VerticalAlignment = VerticalAlignment.Top, Children = { list, _dropLine } };
-        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 12, Children = { top, _scroll, tools } };
-        for (int i = 0; i < 3; i++) Grid.SetRow(grid.Children[i], i);
-        Content = Ui.Card(grid);
-        int show = recording ? _rows.Count - 1 : _selected;
-        Dispatcher.UIThread.Post(() => { if (show >= 0 && show < _rows.Count) _rows[show].BringIntoView(); }, DispatcherPriority.Background);
     }
 
-    void Close()
+    (Window Window, WindowState State, bool Active)? _away;
+
+    /// <summary>The window goes out of the way, but only when a shortcut can bring it back.</summary>
+    async Task GoAway(List<string> stopKeys)
     {
+        if (TopLevel.GetTopLevel(this) is not Window w) return;
+        _away = (w, w.WindowState, w.IsActive);
+        if (stopKeys.Count == 0 || w.WindowState == WindowState.Minimized) return;
+        w.WindowState = WindowState.Minimized;
+        await Task.Delay(ScreenPick.Settle);
+    }
+
+    void ComeBack()
+    {
+        if (_away is not var (w, state, active)) return;
+        _away = null;
+        if (w.WindowState != state) w.WindowState = state;
+        if (active) w.Activate();
+    }
+
+    void ShowBar(string text, List<string> keys, Action stop)
+    {
+        _bar = new RecorderBar(_model.Recorder, text, keys, stop);
+        _bar.Show();
+    }
+
+    public async void Record()
+    {
+        var r = _model.Recorder;
+        if (r.State != RecorderState.Idle || !r.CanRecord || _away != null) return;
+        await GoAway(r.Settings.RecordKeys);
+        r.StartRecording();
+        if (r.State == RecorderState.Recording) ShowBar("Recording", r.Settings.RecordKeys, r.StopRecording);
+        else ComeBack();
+    }
+
+    public async void Play()
+    {
+        var r = _model.Recorder;
+        if (r.State != RecorderState.Idle || Macro.Steps.Count == 0 || _away != null) return;
+        await GoAway(r.Settings.PlayKeys);
+        r.StartPlaying(Macro);
+        if (r.State == RecorderState.Playing) ShowBar("Playing", r.Settings.PlayKeys, r.StopPlaying);
+        else ComeBack();
+    }
+
+    public void AddRecorded(List<MacroStep> steps) => Insert(steps);
+
+    bool _closed;
+
+    /// <summary>Once only: what follows can change the settings, and that would lead back here.</summary>
+    void CloseEditor()
+    {
+        if (_closed) return;
+        _closed = true;
         StopCapture();
         Closed?.Invoke();
     }
 
-    MenuFlyout AddMenu()
-    {
-        var menu = new MenuFlyout();
-        MenuItem Item(string text, Func<MacroStep> step)
-        {
-            var item = new MenuItem { Header = text };
-            item.Click += (_, _) => Add(step());
-            return item;
-        }
-        object[] items =
-        [
-            Item("Key", () => new() { Kind = StepKind.KeyPress, Key = "KeyA" }),
-            Item("Mouse click", () => new() { Kind = StepKind.Click, Button = MouseButton.Left }),
-            Item("Mouse move", () => new() { Kind = StepKind.MouseMove, X = 0, Y = 0 }),
-            Item("Activate window", () => new() { Kind = StepKind.Focus, Target = "", Title = "" }),
-            Item("Open file", () => new() { Kind = StepKind.Launch, Target = "", Arguments = "" }),
-            Item("Open URL", () => new() { Kind = StepKind.Url, Target = "" }),
-            Item("Type text", () => new() { Kind = StepKind.Text, Text = "", Ms = 0 }),
-            Item("Media button", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause }),
-            Item("Mouse wheel", () => new() { Kind = StepKind.Scroll, Y = 1 }),
-            Item("Play sound", () => new() { Kind = StepKind.Sound, Target = "", Volume = 100 }),
-            Item("Stop sounds", () => new() { Kind = StepKind.StopSounds }),
-            new MenuItem { Header = "Launchpad", ItemsSource = new[]
-            {
-                Item("Change pad color", () => new() { Kind = StepKind.PadColor, Color = "#EF4444", Effect = PadEffect.Steady }),
-                Item("Go to page", () => new() { Kind = StepKind.PadPage, Page = _model.Profile.PadPages[0].Id }),
-                Item("Stealth on or off", () => new() { Kind = StepKind.PadStealth })
-            } },
-            new Separator(),
-            Item("Shortcut", () => new() { Kind = StepKind.Shortcut, Shortcut = [] }),
-            Item("Wait", () => new() { Kind = StepKind.Wait, Ms = 100 })
-        ];
-        foreach (var i in items) menu.Items.Add(i);
-        return menu;
-    }
-
-    Border StepRow(MacroStep s, int i)
-    {
-        TextBox Box(string? value, string hint, double width, Action<string> set)
-        {
-            var t = Ui.Input(value ?? "", hint, v => Changed(() => set(v)));
-            t.Width = width;
-            return t;
-        }
-        static TextBlock Label(string text) => new() { Text = text, Width = 110 };
-
-        Control what = !(_editing && i == _selected)
-            ? new TextBlock { Text = MacroText.Describe(s), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } : s.Kind switch
-        {
-            StepKind.KeyDown or StepKind.KeyUp or StepKind.KeyPress => Ui.Row(
-                Label("Key"),
-                PressChoice(s, StepKind.KeyPress, StepKind.KeyDown, StepKind.KeyUp),
-                Ui.Choice(InputKeys.All.Select(k => (KeyLabels.InMacro(k.Id), k.Id)), s.Key ?? "", v => Changed(() => s.Key = v)),
-                Duration(s, StepKind.KeyDown)),
-            StepKind.Shortcut => Ui.Row(Label("Shortcut"), _shortcut = new ShortcutPicker(s.Shortcut, v => Changed(() => s.Shortcut = v))),
-            StepKind.Text => Ui.Row(Label("Type text"), Multiline(Box(s.Text, "Text to type. Saved as plain text, so no passwords.", 460, v => s.Text = v)),
-                Ui.Hint("Speed"), Ui.Number(s.Ms ?? 0, 0, 5000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms per letter (0 = fastest)")),
-            StepKind.Wait => Ui.Row(Label("Wait"), Ui.Number(s.Ms ?? 0, 0, 3600000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms"),
-                Ui.Hint("and at random up to"), Ui.Number(s.RandomMs ?? 0, 0, 3600000, 10, v => Changed(() => s.RandomMs = v > 0 ? v : null)), Ui.Hint("ms more")),
-            StepKind.Click or StepKind.MouseDown or StepKind.MouseUp => Ui.Row(
-                Label("Mouse click"),
-                PressChoice(s, StepKind.Click, StepKind.MouseDown, StepKind.MouseUp),
-                Ui.Choice<MouseButton>([.. Enum.GetValues<MouseButton>().Select(b => (b.ToString(), b))],
-                    s.Button ?? MouseButton.Left, v => Changed(() => s.Button = v)),
-                Duration(s, StepKind.MouseDown)),
-            StepKind.MouseMove => MoveRow(s, Label("Mouse move")),
-            StepKind.Launch => LaunchRow(s, Label("Open file"), Box),
-            StepKind.Url => Ui.Row(Label("Open URL"), Box(s.Target, "Web address, such as youtube.com", 480, v => s.Target = v)),
-            StepKind.Focus => FocusRow(s, Label("Activate window"), Box),
-            StepKind.Scroll => Ui.Row(Label("Mouse wheel"),
-                Ui.Choice<bool>([("Up", true), ("Down", false)], !(s.Y < 0), v => Changed(() => s.Y = Math.Abs(s.Y ?? 1) * (v ? 1 : -1))),
-                Ui.Number(Math.Abs(s.Y ?? 1), 1, 100, 1, v => Changed(() => s.Y = s.Y < 0 ? -v : v)), Ui.Hint("notches")),
-            StepKind.Sound => SoundRow(s, Label("Play sound"), Box),
-            StepKind.StopSounds => Ui.Row(Label("Stop sounds"), Ui.Hint("Stops every sound that a macro started.")),
-            StepKind.PadColor => PadColorRow(s, Label("Pad color")),
-            StepKind.PadPage => Ui.Row(Label("Go to page"), Ui.Choice(_model.Profile.PadPages.Select(p => (p.Name, p.Id)), s.Page ?? "", v => Changed(() => s.Page = v)),
-                Ui.Hint("Page of the Launchpad in this profile")),
-            StepKind.PadStealth => Ui.Row(Label("Stealth"), Ui.Hint("Turns all lights of the Launchpad off, or back on. The pads keep working.")),
-            _ => Ui.Row(Label("Media button"), Ui.Choice(MacroText.MediaActions, s.Media ?? MediaAction.PlayPause, v => Changed(() => s.Media = v)))
-        };
-        static TextBox Multiline(TextBox t)
-        {
-            t.AcceptsReturn = true;
-            t.TextWrapping = TextWrapping.Wrap;
-            return t;
-        }
-
-        var remove = Ui.Button("✕", () => Delete(i), "Deletes this step");
-        remove.Background = Brushes.Transparent;
-        Avalonia.Automation.AutomationProperties.SetName(remove, $"Delete step {i + 1}");
-        var line = new Grid
-        {
-            ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 8,
-            Children = { new TextBlock { Text = $"{i + 1}", Width = 24, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }, what, remove }
-        };
-        for (int c = 0; c < 3; c++) Grid.SetColumn(line.Children[c], c);
-        var row = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6), Background = Ui.Line, MinHeight = 44, Child = line };
-        row.PointerPressed += (_, e) => RowPressed(row, i, e);
-        row.PointerMoved += (_, e) => RowMoved(row, e);
-        row.PointerReleased += (_, e) => RowReleased(e);
-        row.PointerCaptureLost += (_, _) => EndDrag();
-        return row;
-    }
-
-    Control PressChoice(MacroStep s, StepKind press, StepKind down, StepKind up)
-    {
-        var now = s.Kind == press ? Press.Once : s.Kind == up ? Press.Up : s.Ms > 0 ? Press.Hold : Press.Down;
-        return Ui.Choice<Press>([("Press", Press.Once), ("Press down", Press.Down), ("Up", Press.Up), ("Hold for a time", Press.Hold)], now, v => Rebuild(() =>
-        {
-            s.Kind = v == Press.Once ? press : v == Press.Up ? up : down;
-            s.Ms = v == Press.Hold ? 500 : null;
-        }));
-    }
-
-    /// <summary>Shown only for a hold with a time. "Press down" lasts until an "Up" step or the end of the macro.</summary>
-    Control Duration(MacroStep s, StepKind down)
-    {
-        var row = Ui.Row(Ui.Hint("for"), Ui.Number(s.Ms ?? 500, 1, 600000, 50, v => Changed(() => s.Ms = v)), Ui.Hint("ms"));
-        row.IsVisible = s.Kind == down && s.Ms > 0;
-        return row;
-    }
-
-    Control MoveRow(MacroStep s, Control label)
-    {
-                var x = Ui.Number(s.X ?? 0, -100000, 100000, 1, v => Changed(() => s.X = v));
-        var y = Ui.Number(s.Y ?? 0, -100000, 100000, 1, v => Changed(() => s.Y = v));
-        var read = new Button { Content = "Check position in 3 s" };
-        ToolTip.SetTip(read, "Move the mouse to the right spot and leave it there until the countdown ends");
-        read.Click += async (_, _) =>
-        {
-            read.IsEnabled = false;
-            for (int i = 3; i > 0; i--)
-            {
-                read.Content = $"Reading in {i}";
-                await Task.Delay(1000);
-            }
-            // Pointing at another window has redrawn this row meanwhile, so it is drawn again with the result.
-            Rebuild(() => { if (WindowsInput.MousePosition() is { } at) (s.X, s.Y) = (at.X, at.Y); });
-        };
-        return Ui.Row(label, Ui.Hint("X"), x, Ui.Hint("Y"), y, read);
-    }
-
-    async Task Browse(TextBox into, string title, params FilePickerFileType[] types)
-    {
-        if (TopLevel.GetTopLevel(this) is not { } top) return;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, FileTypeFilter = types.Length > 0 ? types : null });
-        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) into.Text = path;
-    }
-
-    Control SoundRow(MacroStep s, Control label, Func<string?, string, double, Action<string>, TextBox> box)
-    {
-        var file = box(s.Target, "Sound file", 380, v => s.Target = v);
-        var sounds = new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] };
-        return Ui.Row(label, file, Ui.Button("Browse", () => _ = Browse(file, "Choose a sound", sounds)),
-            Ui.Hint("Volume"), Ui.Number(s.Volume ?? 100, 0, 100, 5, v => Changed(() => s.Volume = v)), Ui.Hint("%"));
-    }
-
-    /// <summary>The pad keeps the look until a macro changes it back.</summary>
-    Control PadColorRow(MacroStep s, Control label)
-    {
-        PadEffect? now = s.Color == null ? null : s.Effect ?? PadEffect.Steady;
-        var row = Ui.Row(label, Ui.Choice<PadEffect?>([("Back to its own look", null), .. MacroText.PadEffects.Select(e => (e.Name, (PadEffect?)e.Value))], now,
-            v => Rebuild(() => (s.Color, s.Effect) = v == null ? (null, null) : (s.Color ?? "#EF4444", v))));
-        if (now is PadEffect.Steady or PadEffect.Pulse or PadEffect.Blink) row.Children.Add(Ui.PickColor(s.Color!, v => Changed(() => s.Color = v)));
-        if (now != null) row.Children.Add(Ui.Row(Ui.Hint("If the pad looks like this already, it changes back.")));
-        return row;
-    }
-
-    Control LaunchRow(MacroStep s, Control label, Func<string?, string, double, Action<string>, TextBox> box)
-    {
-        var target = box(s.Target, "Program or file", 380, v => s.Target = v);
-        return Ui.Row(label, target, Ui.Button("Browse", () => _ = Browse(target, "Choose what to open")), box(s.Arguments, "Arguments (optional)", 180, v => s.Arguments = v));
-    }
-
-    Control FocusRow(MacroStep s, Control label, Func<string?, string, double, Action<string>, TextBox> box)
-    {
-        var pick = new Button { Content = "Choose an open window" };
-        pick.Click += (_, _) =>
-        {
-            var menu = new MenuFlyout();
-            foreach (var w in Windows.List())
-            {
-                string title = w.Title.Length > 70 ? w.Title[..70] + "…" : w.Title;
-                // A plain text block, because a menu header would swallow underscores.
-                var item = new MenuItem { Header = new TextBlock { Text = $"{w.Program}: {title}" } };
-                item.Click += (_, _) => Rebuild(() => { s.Target = w.Program; s.Title = ""; });
-                menu.Items.Add(item);
-            }
-            if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "No open windows found", IsEnabled = false });
-            menu.ShowAt(pick);
-        };
-        return Ui.Row(label, pick, box(s.Target, "Program, such as chrome", 200, v => s.Target = v),
-            box(s.Title, "Title contains (optional)", 220, v => s.Title = v));
-    }
-
-    public void StopCapture()
-    {
-        if (_recording && _held.Count > 0)
-            Changed(() => { foreach (var id in _held) Macro.Steps.Add(new() { Kind = StepKind.KeyUp, Key = id }); });
-        _recording = false;
-        _shortcut?.Stop();
-        _held.Clear();
-        _sinceLast.Reset();
-    }
+    public void StopCapture() => EndDrag();
 
     /// <summary>Letters are "A" in Avalonia and "KeyA" here; every other name is the same.</summary>
     public static string KeyId(PhysicalKey key)
@@ -497,39 +605,64 @@ public sealed class MacroEditor : UserControl
         return name.Length == 1 ? "Key" + name : name;
     }
 
-    /// <summary>Called by the window before any control sees the key.</summary>
+    /// <summary>Keys for the selected steps. Inside a text they keep their usual meaning.</summary>
     public void OnKey(KeyEventArgs e, bool down)
     {
-        _shortcut?.OnKey(e, down);
-        if (!_recording)
+        if (!down || e.Handled || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or SelectableTextBlock) return;
+        Action? act = (e.Key, e.KeyModifiers) switch
         {
-            if (down && !e.Handled) StepKey(e);
-            return;
-        }
+            (Key.Escape, KeyModifiers.None) when _pressed >= 0 => EndDrag,
+            (Key.Delete, KeyModifiers.None) => DeleteSelected,
+            (Key.Enter, KeyModifiers.None) when _list.IsKeyboardFocusWithin => EditSelected,
+            (Key.A, KeyModifiers.Control) => _list.SelectAll,
+            (Key.C, KeyModifiers.Control) => Copy,
+            (Key.X, KeyModifiers.Control) => Cut,
+            (Key.V, KeyModifiers.Control) => Paste,
+            (Key.Z, KeyModifiers.Control) => Undo,
+            _ => null
+        };
+        if (act == null) return;
+        act();
         e.Handled = true;
-        string id = KeyId(e.PhysicalKey);
-        if (InputKeys.Find(id) == null) return;
-        if (down ? !_held.Add(id) : !_held.Remove(id)) return;
-
-        Rebuild(() =>
-        {
-            int gap = (int)_sinceLast.ElapsedMilliseconds;
-            if (_recordPauses && _sinceLast.IsRunning && gap > 0) Macro.Steps.Add(new() { Kind = StepKind.Wait, Ms = gap });
-            _sinceLast.Restart();
-            Macro.Steps.Add(new() { Kind = down ? StepKind.KeyDown : StepKind.KeyUp, Key = id });
-        });
     }
+}
 
-    /// <summary>Keys for the selected step. Inside a text they keep their usual meaning.</summary>
-    void StepKey(KeyEventArgs e)
+/// <summary>A small bar on top of everything that tells what the recorder does and how to stop it.</summary>
+sealed class RecorderBar : Window
+{
+    public RecorderBar(Recorder recorder, string text, List<string> keys, Action stop)
     {
-        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or SelectableTextBlock) return;
-        bool chosen = _selected >= 0 && _selected < Macro.Steps.Count;
-        if (e is { Key: Key.Escape, KeyModifiers: KeyModifiers.None } && _pressed >= 0) EndDrag();
-        else if (e is { Key: Key.Delete, KeyModifiers: KeyModifiers.None } && chosen) Delete(_selected);
-        else if (e is { Key: Key.C, KeyModifiers: KeyModifiers.Control } && chosen) _copied = Macro.Copy(Macro.Steps[_selected]);
-        else if (e is { Key: Key.V, KeyModifiers: KeyModifiers.Control } && _copied != null) Paste();
-        else return;
-        e.Handled = true;
+        Title = $"DeviceMacro: {text}";
+        SystemDecorations = SystemDecorations.None;
+        (Topmost, ShowActivated, ShowInTaskbar, CanResize, SizeToContent, WindowStartupLocation) = (true, false, false, false, SizeToContent.WidthAndHeight, WindowStartupLocation.Manual);
+        Background = Ui.Panel;
+        bool recording = text == "Recording";
+        var dot = new Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.Parse(recording ? "#F05D5E" : "#F59E42")) };
+        var end = Ui.Button(keys.Count > 0 ? $"Stop ({MacroText.Keys(keys)})" : "Stop", stop);
+        end.Focusable = false;
+        var count = Ui.Hint("");
+        count.IsVisible = recording;
+        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = Ui.Row(dot, new TextBlock { Text = text, FontWeight = FontWeight.SemiBold }, count, end) };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        timer.Tick += (_, _) => count.Text = $"{recorder.Recorded} steps";
+        // Written here and read by the hook's thread, as one reference.
+        Area[] place = [default];
+        void Measure() => Volatile.Write(ref place, [new(Position.X, Position.Y, (int)Math.Ceiling(Bounds.Width * RenderScaling), (int)Math.Ceiling(Bounds.Height * RenderScaling))]);
+        Opened += (_, _) =>
+        {
+            if ((Screens.Primary ?? Screens.All.FirstOrDefault()) is { } screen)
+                Position = new PixelPoint(screen.WorkingArea.X + (int)(screen.WorkingArea.Width - Bounds.Width * screen.Scaling) / 2, screen.WorkingArea.Y + 8);
+            Measure();
+            recorder.OnOwnBar = (x, y) => Volatile.Read(ref place)[0] is var a && x >= a.X && x < a.X + a.Width && y >= a.Y && y < a.Y + a.Height;
+            if (recording) timer.Start();
+        };
+        PositionChanged += (_, _) => Measure();
+        SizeChanged += (_, _) => Measure();
+        Closed += (_, _) =>
+        {
+            timer.Stop();
+            recorder.OnOwnBar = (_, _) => false;
+        };
+        PointerPressed += (_, e) => BeginMoveDrag(e);
     }
 }

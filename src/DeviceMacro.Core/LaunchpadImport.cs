@@ -245,6 +245,7 @@ public sealed class LaunchpadImport
         {
             var copy = m.Copy();
             copy.Id = "";
+            copy.Folder = new Macro().Folder;
             return JsonSerializer.Serialize(copy, ConfigJson.Default.Macro);
         }
         // Copied pads hold the same macro again, and one in the list is enough.
@@ -284,5 +285,6 @@ public sealed class LaunchpadImport
             }
         }
         config.Active = open;
+        config.SettleMacros();
     }
 }

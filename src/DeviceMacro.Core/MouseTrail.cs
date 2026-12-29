@@ -1,0 +1,61 @@
+using System.Globalization;
+
+namespace DeviceMacro.Core;
+
+/// <summary>A point on the way of the mouse, and the pause before it.</summary>
+public readonly record struct TrailPoint(int X, int Y, int Ms);
+
+/// <summary>Recorded and made-up ways of the mouse.</summary>
+public static class MouseTrail
+{
+    /// <summary>"x,y,ms" for each point. After the first one x and y are steps from the point before, which keeps the text short.</summary>
+    public static string ToText(IEnumerable<TrailPoint> points)
+    {
+        var parts = new List<string>();
+        var (x, y) = (0, 0);
+        foreach (var p in points)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{p.X - x},{p.Y - y},{p.Ms}"));
+            (x, y) = (p.X, p.Y);
+        }
+        return string.Join(' ', parts);
+    }
+
+    public static List<TrailPoint> Parse(string? text)
+    {
+        var points = new List<TrailPoint>();
+        var (x, y) = (0, 0);
+        foreach (string part in (text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part.Split(',') is not [var a, var b, var c] || !int.TryParse(a, CultureInfo.InvariantCulture, out int dx) || !int.TryParse(b, CultureInfo.InvariantCulture, out int dy)
+                || !int.TryParse(c, CultureInfo.InvariantCulture, out int ms)) continue;
+            (x, y) = (x + dx, y + dy);
+            points.Add(new(x, y, Math.Clamp(ms, 0, 3_600_000)));
+        }
+        return points;
+    }
+
+    /// <summary>A way between two spots. It bends more the more it may wander, and never goes the same way twice.</summary>
+    public static List<TrailPoint> Between((int X, int Y) from, (int X, int Y) to, int wander, Random random)
+    {
+        double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 2) return [new(to.X, to.Y, 0)];
+        double bend = length * Math.Clamp(wander, 0, 100) / 100;
+        double Side() => (random.NextDouble() * 2 - 1) * bend * 0.6;
+        // Two points beside the straight line pull the curve.
+        double sx = -dy / length, sy = dx / length, first = Side(), second = Side();
+        double ax = from.X + dx * 0.3 + sx * first, ay = from.Y + dy * 0.3 + sy * first, bx = from.X + dx * 0.7 + sx * second, by = from.Y + dy * 0.7 + sy * second;
+        const int step = 8;
+        int steps = Math.Clamp((int)((120 + 90 * Math.Log2(1 + length / 40)) * (0.85 + random.NextDouble() * 0.3) / step), 4, 150);
+        var points = new List<TrailPoint>();
+        for (int i = 1; i <= steps; i++)
+        {
+            // Slow at both ends and fast in the middle.
+            double t = (double)i / steps, s = t * t * (3 - 2 * t), u = 1 - s;
+            double x = u * u * u * from.X + 3 * u * u * s * ax + 3 * u * s * s * bx + s * s * s * to.X;
+            double y = u * u * u * from.Y + 3 * u * u * s * ay + 3 * u * s * s * by + s * s * s * to.Y;
+            points.Add(new((int)Math.Round(x), (int)Math.Round(y), step));
+        }
+        return points;
+    }
+}

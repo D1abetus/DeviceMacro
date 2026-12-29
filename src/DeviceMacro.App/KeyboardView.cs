@@ -30,6 +30,10 @@ public sealed class KeyboardView : Control
     public Func<Lighting>? Lighting { get; set; }
     /// <summary>When true, only G-keys can be picked, one at a time.</summary>
     public bool GKeysOnly { get; set; }
+    /// <summary>Only a picture: nothing can be picked.</summary>
+    public bool Locked { get; set; }
+    /// <summary>The rings of the ripple effect, which the keyboard shows too.</summary>
+    public Ripples? Ripples { get; set; }
     public event Action? SelectionChanged;
     /// <summary>A G-key was clicked, also when it was chosen already. Carries the point beside it.</summary>
     public event Action<string, Point>? GKeyClicked;
@@ -42,7 +46,7 @@ public sealed class KeyboardView : Control
         ClipToBounds = true;
         SetLayout(true);
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-        _timer.Tick += (_, _) => { if (IsEffectivelyVisible && Lighting != null && LightRenderer.IsMoving(Lighting())) InvalidateVisual(); };
+        _timer.Tick += (_, _) => { if (IsEffectivelyVisible && Lighting != null && (LightRenderer.IsMoving(Lighting()) || Ripples is { Any: true })) InvalidateVisual(); };
         AttachedToVisualTree += (_, _) => _timer.Start();
         DetachedFromVisualTree += (_, _) => _timer.Stop();
     }
@@ -87,12 +91,15 @@ public sealed class KeyboardView : Control
         return new Rect(Left + k.X * u, Pad + k.Y * u, k.W * u, k.H * u).Deflate(k.IsLightBar ? new Thickness(0, 0) : new Thickness(gap));
     }
 
+    /// <summary>The middle of a key in this control.</summary>
+    public Point PointOf(string id) => KeyRect(_keys.First(k => k.Id == id)).Center;
+
     public override void Render(DrawingContext dc)
     {
         double u = Scale;
         dc.DrawRectangle(Case, null, new Rect(Left - Pad, 0, u * KeyMap.Width + 2 * Pad, u * KeyMap.Height + 2 * Pad), 10, 10);
         if (Lighting == null) return;
-        LightRenderer.Render(Lighting(), _clock.Elapsed.TotalSeconds, _leds);
+        LightRenderer.Render(Lighting(), _clock.Elapsed.TotalSeconds, _leds, Ripples);
 
         foreach (var k in _keys)
         {
@@ -125,6 +132,7 @@ public sealed class KeyboardView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        if (Locked) return;
         var p = e.GetPosition(this);
         if (GKeysOnly)
         {

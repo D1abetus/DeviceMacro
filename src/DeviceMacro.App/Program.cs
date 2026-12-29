@@ -53,6 +53,32 @@ static class Program
             foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
                 if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");
             Log.Write("Check: speech library works");
+            var desk = new WindowsDesktop();
+            var seen = desk.Look(new DeviceMacro.Core.Area(desk.Screens().X, desk.Screens().Y, 120, 80));
+            if (seen.Find(seen.Cut(new(20, 10, 60, 40))) == null) throw new InvalidOperationException("A part of the screen was not found on the screen");
+            string kept = desk.ClipboardText();
+            desk.SetClipboard("Åäö check");
+            if (desk.ClipboardText() != "Åäö check") throw new InvalidOperationException("The clipboard did not keep its text");
+            desk.SetClipboard(kept.Length > 0 ? kept : null);
+            string gone = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.txt");
+            File.WriteAllText(gone, "");
+            desk.Recycle(gone);
+            if (File.Exists(gone)) throw new InvalidOperationException("A file did not go to the Recycle Bin");
+            using (var hooks = new InputHooks())
+            {
+                int keys = 0, moves = 0;
+                using (hooks.Watch(true, true, e => { if (e.Ours && e.Key == "F24") keys++; if (e.Ours && e.Kind == DeviceMacro.Core.SeenKind.Move) moves++; return e.Key == "F24"; }))
+                {
+                    Thread.Sleep(200);
+                    var send = new WindowsInput();
+                    send.Key(DeviceMacro.Core.InputKeys.Find("F24")!, true);
+                    send.Key(DeviceMacro.Core.InputKeys.Find("F24")!, false);
+                    send.MoveMouse(50, 50);
+                    Thread.Sleep(300);
+                }
+                Log.Write($"Check: hooks saw {keys} key events and {moves} moves");
+            }
+            Log.Write("Check: screen, clipboard and files work");
             if (Windows.List() is [var w, ..])
                 try
                 {
@@ -93,7 +119,8 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
-                new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel));
+                new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
+                new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null);
             _window = new MainWindow(_model);
             _window.Closing += (_, e) =>
             {

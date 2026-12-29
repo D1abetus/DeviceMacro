@@ -51,6 +51,10 @@ public sealed class LaunchpadSession : IPadControl, IDisposable
     /// <summary>Pads whose running macro changed their look, which shows instead of white.</summary>
     readonly HashSet<string> _recolored = [];
 
+    /// <summary>Rings sent out by pads with the ripple light, each on its own page.</summary>
+    readonly Ripples _ripples = new();
+    const double RippleSeconds = 0.9, RippleReach = 12, RippleWidth = 1.3;
+
     /// <summary>The macro started by each pad that is down. The page may change before the pad comes up.</summary>
     readonly Dictionary<(int, int), string> _held = [];
 
@@ -146,6 +150,14 @@ public sealed class LaunchpadSession : IPadControl, IDisposable
 
     /// <summary>The color of a pad right now, also while no Launchpad is connected. Stealth is left to the caller.</summary>
     public Rgb ColorOf(PadPlace p)
+    {
+        var color = PlainColorOf(p);
+        if (!_ripples.Any) return color;
+        var rings = _ripples.Now(RippleSeconds).Where(r => r.Place == p.Page);
+        return Ripples.Over(color, rings, p.X, p.Y, RippleSeconds, RippleReach, RippleWidth, Environment.TickCount64);
+    }
+
+    Rgb PlainColorOf(PadPlace p)
     {
         string slot = MacroPlayer.Slot(DeviceIds.Launchpad, p.Id);
         lock (_lock)
@@ -263,6 +275,8 @@ public sealed class LaunchpadSession : IPadControl, IDisposable
         {
             place = new(_page, x, y);
             _setup.Buttons.TryGetValue(place.Id, out macro);
+            var look = LookNow(MacroPlayer.Slot(DeviceIds.Launchpad, place.Id), OwnLook(place));
+            if (look.Effect == PadEffect.Ripple && Rgb.TryParse(look.Color, out var color)) _ripples.Add(x, y, color, place.Page);
         }
         PadPressed?.Invoke(place);
         if (macro == null) return;

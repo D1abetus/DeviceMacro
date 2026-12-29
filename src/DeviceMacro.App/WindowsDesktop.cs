@@ -1,0 +1,181 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Avalonia.Threading;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+/// <summary>Reads the screen, windows, programs and clipboard for macro steps.</summary>
+public sealed unsafe partial class WindowsDesktop : IDesktop
+{
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetrics(int what);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetDC(nint window);
+    [LibraryImport("user32.dll")]
+    private static partial int ReleaseDC(nint window, nint dc);
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateCompatibleDC(nint dc);
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateDIBSection(nint dc, in BitmapInfo info, uint usage, out byte* bits, nint section, uint offset);
+    [LibraryImport("gdi32.dll")]
+    private static partial nint SelectObject(nint dc, nint what);
+    [LibraryImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool BitBlt(nint to, int x, int y, int width, int height, nint from, int fromX, int fromY, uint how);
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteObject(nint what);
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteDC(nint dc);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct BitmapInfo { public uint Size; public int Width, Height; public ushort Planes, Bits; public uint Compression, ImageSize; public int PerMeterX, PerMeterY; public uint Used, Important; public uint Colors; }
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool OpenClipboard(nint owner);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseClipboard();
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EmptyClipboard();
+    [LibraryImport("user32.dll")]
+    private static partial nint GetClipboardData(uint format);
+    [LibraryImport("user32.dll")]
+    private static partial nint SetClipboardData(uint format, nint data);
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GlobalAlloc(uint flags, nuint size);
+    [LibraryImport("kernel32.dll")]
+    private static partial char* GlobalLock(nint data);
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GlobalUnlock(nint data);
+    [LibraryImport("kernel32.dll")]
+    private static partial nuint GlobalSize(nint data);
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GlobalFree(nint data);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool LockWorkStation();
+    [LibraryImport("powrprof.dll")]
+    private static partial byte SetSuspendState(byte hibernate, byte force, byte wakeEventsDisabled);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FileOperation { public nint Window; public uint What; public char* From, To; public ushort Flags; public int Aborted; public nint Names; public char* Title; }
+    [LibraryImport("shell32.dll", EntryPoint = "SHFileOperationW")]
+    private static partial int FileOperationCall(ref FileOperation operation);
+
+    public (int X, int Y)? MousePosition() => WindowsInput.MousePosition();
+    public Area Screens() => OperatingSystem.IsWindows() ? new(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)) : default;
+    public Area? FrontWindow() => Windows.FrontArea();
+
+    public Picture Look(Area a)
+    {
+        const uint copy = 0x00CC0020, layered = 0x40000000;
+        nint screen = GetDC(0), dc = CreateCompatibleDC(screen), bitmap = 0, old = 0;
+        try
+        {
+            // A negative height puts the top row first.
+            var info = new BitmapInfo { Size = 40, Width = a.Width, Height = -a.Height, Planes = 1, Bits = 32 };
+            bitmap = CreateDIBSection(dc, in info, 0, out byte* bits, 0, 0);
+            if (bitmap == 0) throw new InvalidOperationException("The screen could not be read: not enough memory.");
+            old = SelectObject(dc, bitmap);
+            if (!BitBlt(dc, 0, 0, a.Width, a.Height, screen, a.X, a.Y, copy | layered)) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows did not let the screen be read.");
+            return new(a.Width, a.Height, new ReadOnlySpan<byte>(bits, a.Width * a.Height * 4).ToArray());
+        }
+        finally
+        {
+            if (old != 0) SelectObject(dc, old);
+            if (bitmap != 0) DeleteObject(bitmap);
+            DeleteDC(dc);
+            ReleaseDC(0, screen);
+        }
+    }
+
+    public bool IsWindowOpen(string program, string title) => Windows.Match(Windows.List(), program, title) != null;
+    public bool IsWindowInFront(string program, string title) => Windows.IsInFront(program, title);
+    public void CloseWindow(string program, string title) => Windows.Close(program, title);
+
+    public bool IsRunning(string program)
+    {
+        string name = Path.GetFileName(program.Trim().Trim('"').Replace('\\', '/'));
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        if (name.Length == 0) return false;
+        var found = Process.GetProcessesByName(name);
+        foreach (var p in found) p.Dispose();
+        return found.Length > 0;
+    }
+
+    public void Recycle(string path)
+    {
+        const uint delete = 3;
+        const ushort undo = 0x40, noQuestion = 0x10, silent = 0x4, noErrors = 0x400;
+        fixed (char* from = Path.GetFullPath(path) + "\0")
+        {
+            var o = new FileOperation { What = delete, From = from, Flags = undo | noQuestion | silent | noErrors };
+            int problem = FileOperationCall(ref o);
+            if (problem != 0 || o.Aborted != 0) throw new InvalidOperationException($"{path} could not be deleted. It may be open in another program.");
+        }
+    }
+
+    const uint UnicodeText = 13;
+
+    /// <summary>Another program may be using the clipboard for a moment.</summary>
+    static void WithClipboard(Action use)
+    {
+        for (int i = 0; !OpenClipboard(0); i++)
+        {
+            if (i == 20) throw new InvalidOperationException("Another program is holding the clipboard.");
+            Thread.Sleep(25);
+        }
+        try { use(); }
+        finally { CloseClipboard(); }
+    }
+
+    public string ClipboardText()
+    {
+        string text = "";
+        WithClipboard(() =>
+        {
+            nint data = GetClipboardData(UnicodeText);
+            if (data == 0 || GlobalLock(data) is var p && p == null) return;
+            var all = new ReadOnlySpan<char>(p, (int)(GlobalSize(data) / 2));
+            int end = all.IndexOf('\0');
+            text = new string(end < 0 ? all : all[..end]);
+            GlobalUnlock(data);
+        });
+        return text;
+    }
+
+    public void SetClipboard(string? text) => WithClipboard(() =>
+    {
+        EmptyClipboard();
+        if (text == null) return;
+        nint data = GlobalAlloc(0x42, (nuint)(text.Length + 1) * 2); // movable, and filled with zeros
+        var p = GlobalLock(data);
+        text.CopyTo(new Span<char>(p, text.Length));
+        GlobalUnlock(data);
+        // Windows owns the memory once it has taken it.
+        if (SetClipboardData(UnicodeText, data) == 0) GlobalFree(data);
+    });
+
+    public void Power(PowerAction action)
+    {
+        Log.Write($"A macro step: {action}");
+        switch (action)
+        {
+            case PowerAction.Lock: LockWorkStation(); break;
+            case PowerAction.Sleep: SetSuspendState(0, 0, 0); break;
+            default:
+                // Ten seconds leave time for "shutdown /a", and open programs can still ask about unsaved work.
+                Process.Start(new ProcessStartInfo("shutdown.exe", $"{(action == PowerAction.Restart ? "/r" : "/s")} /t 10") { CreateNoWindow = true, UseShellExecute = false })?.Dispose();
+                break;
+        }
+    }
+
+    public Task Message(string text, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => MessageWindow.Show(text, stop));
+}
