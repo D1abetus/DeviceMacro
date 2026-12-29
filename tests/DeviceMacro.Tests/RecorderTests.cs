@@ -225,13 +225,17 @@ public partial class UiTests
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return w.Keyboard.IsEffectivelyVisible; }, "keyboard");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && w.Keyboard.IsEffectivelyVisible; }, "keyboard");
         w.Keyboard.Show(KeyboardSection.Macro);
         w.Keyboard.Buttons.OpenMacros();
         ComboBox How()
         {
             Dispatcher.UIThread.RunJobs();
-            return w.Keyboard.Buttons.GetVisualDescendants().OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == "How it plays");
+            w.UpdateLayout(); // the page is new after each change, and its parts exist only after this
+            var found = w.Keyboard.Buttons.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => AutomationProperties.GetName(c) == "How it plays");
+            Assert.True(found != null, $"No choice on the page: open {w.Keyboard.Buttons.IsOpen}, visible {w.Keyboard.Buttons.IsEffectivelyVisible}, "
+                + string.Join(" | ", w.Keyboard.Buttons.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)));
+            return found;
         }
         ButtonAction G1() => model.Profile.Buttons[DeviceIds.K95]["G1"];
         Assert.False(How().IsEnabled); // no macro yet
@@ -240,6 +244,7 @@ public partial class UiTests
         How().SelectedIndex = 1;
         Assert.Equal(RepeatMode.WhileHeld, G1().Repeat);
         Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
         var pause = w.Keyboard.Buttons.GetVisualDescendants().OfType<NumericUpDown>().Single();
         pause.Value = 120;
         Assert.Equal((RepeatMode.WhileHeld, 120), (G1().Repeat, G1().RepeatDelayMs));
@@ -249,6 +254,7 @@ public partial class UiTests
         Assert.All(model.Config.Macros, m => Assert.Equal(RepeatMode.Once, m.Repeat));
         w.Keyboard.Buttons.EditMacro();
         Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
         Assert.DoesNotContain(w.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "On a button");
         Shot(w, "59-editor-without-it");
     }
