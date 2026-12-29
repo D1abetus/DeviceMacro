@@ -231,6 +231,9 @@ public static class MacroText
             ActionKind.Click => Click(a.Button),
             ActionKind.Shortcut => Shortcuts.FirstOrDefault(s => s.Keys.SequenceEqual(a.Shortcut ?? [])).Name ?? Keys(a.Shortcut),
             ActionKind.Page => DeckPageText(a.Page),
+            ActionKind.Counter => "Counter",
+            ActionKind.Stopwatch => "Stopwatch",
+            ActionKind.Timer => $"Timer: {DeckTool.Length(a.Seconds ?? DeckTool.FirstSeconds)}",
             ActionKind.Clock => $"Clock: {Lower(Clocks.First(c => c.Value == (a.Clock ?? ClockStyle.Time)).Name)}",
             ActionKind.Macro when config.FindMacro(a.MacroId) is { } m => m.Name,
             _ => standard

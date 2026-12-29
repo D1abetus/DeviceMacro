@@ -53,6 +53,6 @@ sealed class FakeDeck(int product = 0x0080) : IDeckFinder, IDeckLink
 
     public void Dial(int dial, bool down) => Send([1, 3, 5, 0, 0, .. Enumerable.Range(0, 4).Select(i => i == dial && down ? (byte)1 : (byte)0)]);
     public void Turn(int dial, sbyte notches) => Send([1, 3, 5, 0, 1, .. Enumerable.Range(0, 4).Select(i => i == dial ? (byte)notches : (byte)0)]);
-    public void Touch(int x) => Send(1, 2, 10, 0, 1, 0, (byte)x, (byte)(x >> 8), 50, 0);
+    public void Touch(int x, bool hold = false) => Send(1, 2, 10, 0, hold ? (byte)2 : (byte)1, 0, (byte)x, (byte)(x >> 8), 50, 0);
     public void Swipe(int from, int to) => Send(1, 2, 14, 0, 3, 0, (byte)from, (byte)(from >> 8), 50, 0, (byte)to, (byte)(to >> 8), 50, 0);
 }

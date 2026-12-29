@@ -153,6 +153,16 @@ public sealed class AppModel : IDisposable
         {
             _player.Deck = StreamDeck = new DeckSession(deck, DeckPainter, _player, DeckSetup());
             StreamDeck.Detail += Log.Write;
+            StreamDeck.Tallied += (id, tally) => Post(() =>
+            {
+                Config.DeckTallies[id] = tally;
+                SaveSoon();
+            });
+            StreamDeck.TimeIsUp += () =>
+            {
+                Alert.Play();
+                Post(() => Say("The timer on the Stream Deck has finished."));
+            };
             StreamDeck.StatusChanged += s => Found(DeviceIds.StreamDeck, s);
             StreamDeck.StatusChanged += s =>
             {
@@ -499,13 +509,18 @@ public sealed class AppModel : IDisposable
     }
 
     /// <summary>Call after changing any setting.</summary>
-    public void Touch()
+    void SaveSoon()
     {
         _dirty = true;
-        Config.SettleMacros();
-        LendMacros();
         _saveTimer.Stop();
         _saveTimer.Start();
+    }
+
+    public void Touch()
+    {
+        SaveSoon();
+        Config.SettleMacros();
+        LendMacros();
         Session.SetUp(Config.SetupFor(DeviceIds.K95));
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));

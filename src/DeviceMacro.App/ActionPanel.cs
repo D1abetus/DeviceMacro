@@ -168,8 +168,21 @@ public sealed class ActionPanel : UserControl
             menu.Items.Insert(3, Sub("Pages", open != null, pages));
         }
         if (ShowsText(_button.Id))
-            menu.Items.Insert(4, Sub("Clock", a?.Kind == ActionKind.Clock, MacroText.Clocks.Select(c =>
-                Item(c.Name, a?.Kind == ActionKind.Clock && (a.Clock ?? ClockStyle.Time) == c.Value, () => Set(new() { Kind = ActionKind.Clock, Clock = c.Value })))));
+        {
+            // What it has reached stays when the same thing is chosen again.
+            MenuItem Tool(string name, ActionKind kind, int? seconds = null) => Item(name, a?.Kind == kind && a.Seconds == seconds, () =>
+            {
+                if (a?.Kind != kind || a.Seconds != seconds) Set(new() { Kind = kind, Tool = Macro.NewId(), Seconds = seconds });
+            });
+            menu.Items.Insert(4, Sub("Clock, timer and counter", a != null && (a.Kind == ActionKind.Clock || DeckTool.Is(a.Kind)),
+            [
+                Sub("Clock", a?.Kind == ActionKind.Clock, MacroText.Clocks.Select(c =>
+                    Item(c.Name, a?.Kind == ActionKind.Clock && (a.Clock ?? ClockStyle.Time) == c.Value, () => Set(new() { Kind = ActionKind.Clock, Clock = c.Value })))),
+                Tool("Stopwatch", ActionKind.Stopwatch),
+                Sub("Timer", a?.Kind == ActionKind.Timer, new[] { 1, 3, 5, 10, 15, 25, 30, 45, 60 }.Select(m => Tool(m == 1 ? "1 minute" : $"{m} minutes", ActionKind.Timer, m * 60))),
+                Tool("Counter", ActionKind.Counter)
+            ]));
+        }
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
         return menu;
     }

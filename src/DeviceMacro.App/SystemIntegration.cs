@@ -4,6 +4,19 @@ using Microsoft.Win32;
 
 namespace DeviceMacro.App;
 
+/// <summary>The sound that Windows plays for notices.</summary>
+public static partial class Alert
+{
+    public static void Play()
+    {
+        if (OperatingSystem.IsWindows()) MessageBeep(0x40);
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool MessageBeep(uint type);
+}
+
 /// <summary>The clock follows the formats chosen in the Windows settings.</summary>
 public static class WindowsClock
 {
