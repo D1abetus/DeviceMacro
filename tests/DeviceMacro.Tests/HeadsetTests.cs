@@ -182,7 +182,7 @@ public partial class UiTests
         var w = new MainWindow(model);
         w.Show();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Headset!.Status.Connected && Showing(w); }, "devices");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Headset!.Status.Connected && model.Session.Status.Connected; }, "devices");
         Button? Tab() => w.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Arctis Nova Pro Wireless");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); return Tab() != null; }, "tab");
         Press(Tab()!);
