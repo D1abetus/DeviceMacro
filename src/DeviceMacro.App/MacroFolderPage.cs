@@ -137,6 +137,8 @@ public sealed class MacroFolderPage : UserControl
                 ShowTools();
             };
             var name = new TextBlock { Text = m.Name, FontWeight = FontWeight.SemiBold };
+            // Where a macro is chosen for a button, the shortcut is only told.
+            if (_used != null && m.HotKey != null) name.Text += $"  ({MacroText.Keys(m.HotKey.Keys)})";
             string where = _folder == null ? $"{Config.Folders.FirstOrDefault(f => f.Id == m.Folder)?.Name}: " : "";
             var row = new Button
             {
@@ -158,7 +160,20 @@ public sealed class MacroFolderPage : UserControl
                 OpenRequested?.Invoke(m, false);
             }, RoutingStrategies.Tunnel);
             DockPanel.SetDock(check, Dock.Left);
-            list.Children.Add(new DockPanel { Children = { check, row } });
+            var line = new DockPanel { Children = { check } };
+            string? keys = m.HotKey is { } hot ? MacroText.Keys(hot.Keys) : null;
+            if (_used == null)
+            {
+                var shortcut = new Button { Content = keys ?? "Add shortcut", MinWidth = 130, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
+                if (keys != null) shortcut.FontWeight = FontWeight.SemiBold;
+                ToolTip.SetTip(shortcut, keys == null ? "Choose keys that play this macro in any program" : "Plays this macro in any program. Press to change or remove it.");
+                Avalonia.Automation.AutomationProperties.SetName(shortcut, $"Shortcut for {m.Name}");
+                shortcut.Click += (_, _) => _ = new MacroShortcutWindow(_model, m).Open(shortcut);
+                DockPanel.SetDock(shortcut, Dock.Right);
+                line.Children.Add(shortcut);
+            }
+            line.Children.Add(row);
+            list.Children.Add(line);
         }
         if (shown.Count == 0) list.Children.Add(Ui.Hint(Config.Macros.Count == 0 ? "No macros yet. Press Create to make the first one." : "This folder is empty. Press Create to make a macro in it."));
         ShowTools();
@@ -282,7 +297,7 @@ public sealed class RecorderPart : AppPart
         Editor.Closed += () =>
         {
             // Opened by mistake: nothing was put in it, so nothing should remain.
-            if (made && m.Steps.Count == 0 && m.Name == name) _model.Config.DeleteMacro(m);
+            if (made && !Editor.Saved && m.Steps.Count == 0 && m.Name == name) _model.Config.DeleteMacro(m);
             Editor = null;
             _head.IsVisible = true;
             _place.Child = Ui.Card(_folders);

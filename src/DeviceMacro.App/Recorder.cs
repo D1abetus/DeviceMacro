@@ -59,7 +59,7 @@ public sealed class Recorder
     {
         if (State == state) return;
         State = state;
-        SetKeys();
+        _model.SetHotKeys();
         StateChanged?.Invoke();
     }
 

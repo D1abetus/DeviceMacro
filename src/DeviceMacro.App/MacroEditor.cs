@@ -28,7 +28,7 @@ public sealed class MacroEditor : UserControl
     readonly ListBox _list;
     readonly Stack<MacroStep[]> _undo = new();
     readonly Border _top = new();
-    readonly Button _record, _play, _undoButton, _edit, _delete, _delays;
+    readonly Button _record, _play, _save, _undoButton, _edit, _delete, _delays;
     readonly TextBlock _note = Ui.Hint(""), _empty = Ui.Hint("No steps yet. Press RECORD, or add steps from the pictures on the left.");
     /// <summary>Shows where dragged steps land.</summary>
     readonly Border _dropLine = new()
@@ -58,6 +58,10 @@ public sealed class MacroEditor : UserControl
         _record.Click += (_, _) => { if (model.Recorder.State == RecorderState.Recording) model.Recorder.StopRecording(); else Record(); };
         _play = Big("PLAY", "#F59E42", false);
         _play.Click += (_, _) => { if (model.Recorder.State == RecorderState.Playing) model.Recorder.StopPlaying(); else Play(true); };
+
+        _save = Ui.Button("Save", Save, "Saves the macro now (Ctrl+S). Changes are also saved by themselves.");
+        (_save.Height, _save.MinWidth, _save.HorizontalContentAlignment, _save.VerticalContentAlignment) = (46, 84, HorizontalAlignment.Center, VerticalAlignment.Center);
+        _savedShown.Tick += (_, _) => ShowUnsaved();
 
         _undoButton = Tool("Undo", "M4,9 h10 a5,5 0 0 1 0,10 h-6 M8,5 l-4,4 l4,4", Ui.Muted, "Undo (Ctrl+Z)");
         _undoButton.Click += (_, _) => Undo();
@@ -126,6 +130,7 @@ public sealed class MacroEditor : UserControl
             model.Changed -= OnChanged;
             _bar?.Close();
             _bar = null;
+            ShowUnsaved();
         };
         // Two macros can be open in two windows. The shortcuts belong to the one that was used last.
         AddHandler(PointerPressedEvent, (_, _) => model.Recorder.Open(this), RoutingStrategies.Tunnel, true);
@@ -261,7 +266,8 @@ public sealed class MacroEditor : UserControl
         var name = Ui.Input(m.Name, "Name", v => { m.Name = v; _model.Touch(); });
         name.Width = 220;
         // An empty name would leave a blank line in the macro list.
-        name.LostFocus += (_, _) => { if (string.IsNullOrWhiteSpace(m.Name)) { m.Name = _model.Config.FreeMacroName("Macro"); _model.Touch(); name.Text = m.Name; } };
+        name.LostFocus += (_, _) => NeedName();
+        _name = name;
         var settings = new Button { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = "Settings" };
         ToolTip.SetTip(settings, "Playback, recording and shortcuts");
         settings.Click += async (_, _) =>
@@ -271,10 +277,40 @@ public sealed class MacroEditor : UserControl
         };
         var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
         (_record.Parent as Panel)?.Children.Clear();
-        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, right);
+        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, right, _save);
         wrap.ItemSpacing = 10;
         foreach (var c in wrap.Children) c.VerticalAlignment = VerticalAlignment.Center;
         _top.Child = wrap;
+    }
+
+    TextBox? _name;
+
+    void NeedName()
+    {
+        if (!string.IsNullOrWhiteSpace(Macro.Name)) return;
+        Macro.Name = _model.Config.FreeMacroName("Macro");
+        _model.Touch();
+        _name!.Text = Macro.Name;
+    }
+
+    readonly DispatcherTimer _savedShown = new() { Interval = TimeSpan.FromSeconds(2) };
+    /// <summary>The person pressed Save, so the macro stays even when it is still empty.</summary>
+    public bool Saved { get; private set; }
+
+    void Save()
+    {
+        NeedName();
+        if (!_model.Save()) return;
+        Saved = true;
+        _save.Content = "Saved ✓";
+        _savedShown.Stop();
+        _savedShown.Start();
+    }
+
+    void ShowUnsaved()
+    {
+        _savedShown.Stop();
+        _save.Content = "Save";
     }
 
     /// <summary>Draws the macro again, for example after its keys got other names.</summary>
@@ -643,6 +679,12 @@ public sealed class MacroEditor : UserControl
     /// <summary>Keys for the selected steps. Inside a text they keep their usual meaning.</summary>
     public void OnKey(KeyEventArgs e, bool down)
     {
+        // Also while the name is being typed.
+        if (down && !e.Handled && (e.Key, e.KeyModifiers) == (Key.S, KeyModifiers.Control))
+        {
+            Save();
+            e.Handled = true;
+        }
         if (!down || e.Handled || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or SelectableTextBlock) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {

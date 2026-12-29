@@ -65,6 +65,8 @@ public sealed class AppModel : IDisposable
         Recorder = new(this, _player, _keys, watcher);
         _keys.Pressed += use => Post(() => OnHotKey(use));
         _keys.Taken += use => Post(() => Say($"The shortcut for {ShortcutName(use)} is already used by another program."));
+        _keys.MacroPressed += id => Post(() => OnMacroKey(id));
+        _keys.MacroTaken += id => Post(() => { if (Config.FindMacro(id) is { HotKey: { } k } m) Say($"The shortcut {MacroText.Keys(k.Keys)} of the macro \"{m.Name}\" is already used by another program."); });
         if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
@@ -215,8 +217,8 @@ public sealed class AppModel : IDisposable
             Sound = new SoundListener(audio, _player, Paths.Recordings, Config.SoundSetup());
             Voice.Noted += (_, text) => Log.Write($"Voice: {text}");
             Sound.Noted += (_, text) => Log.Write($"Sound: {text}");
-            SetHotKeys();
         }
+        SetHotKeys();
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
     }
@@ -252,6 +254,28 @@ public sealed class AppModel : IDisposable
         if (use == HotKeys.Use.Voice) Voice?.Toggle();
         else if (use == HotKeys.Use.Sound) Sound?.Toggle();
         else Recorder.OnHotKey(use);
+    }
+
+    const string ShortcutSlot = "shortcut";
+    readonly HashSet<string> _waiting = [];
+
+    /// <summary>The shortcut of a macro was pressed.</summary>
+    internal async void OnMacroKey(string id)
+    {
+        if (Recorder.Aside || Config.FindMacro(id) is not { HotKey: { } hot }) return;
+        string slot = MacroPlayer.Slot(ShortcutSlot, id);
+        if (hot.Keys.Any(InputKeys.IsModifier) && !_player.IsRunning(slot))
+        {
+            // Ctrl and the like are still down from the shortcut, and would change what the macro types.
+            if (!_waiting.Add(id)) return;
+            for (int i = 0; i < 500 && HotKeys.ModifiersDown(); i++) await Task.Delay(10);
+            _waiting.Remove(id);
+            if (HotKeys.ModifiersDown() || _disposed) return;
+        }
+        if (Config.FindMacro(id) is not { HotKey: { } now } macro) return;
+        var copy = macro.Copy();
+        (copy.Repeat, copy.RepeatDelayMs) = (now.Repeats ? RepeatMode.Toggle : RepeatMode.Once, now.RepeatDelayMs);
+        _player.Press(slot, copy);
     }
 
     /// <summary>Key presses are only watched while the ripple light needs them. They are not kept.</summary>
@@ -292,6 +316,7 @@ public sealed class AppModel : IDisposable
     {
         if (slot == Recorder.Slot) return "Macro stopped";
         var parts = slot.Split(':', 2);
+        if (parts is [ShortcutSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
         return parts.Length == 2 ? ButtonName(Profile, parts[0], parts[1]) : slot;
     }
 
@@ -317,6 +342,13 @@ public sealed class AppModel : IDisposable
 
     /// <summary>The keys are left to other programs until there is something to listen for.</summary>
     internal void SetHotKeys()
+    {
+        // While recording, a shortcut belongs to what is recorded.
+        var macros = Recorder.Aside || Recorder.State == RecorderState.Recording ? [] : Config.Macros.Where(m => m.HotKey != null).ToDictionary(m => m.Id, m => m.HotKey!.Keys);
+        _keys.SetMacros(macros, SetOwnKeys);
+    }
+
+    void SetOwnKeys()
     {
         _keys.Set(HotKeys.Use.Voice, !Recorder.Aside && Voice != null && Config.VoiceKey && Config.Profiles.Any(p => p.Voice.Words.Count > 0) ? Config.VoiceKeys : null);
         _keys.Set(HotKeys.Use.Sound, !Recorder.Aside && Sound != null && Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0) ? Config.SoundKeys : null);
@@ -710,18 +742,21 @@ public sealed class AppModel : IDisposable
         MemoryBusyChanged?.Invoke();
     }
 
-    void Save()
+    /// <summary>Writes the settings and macros now instead of in a moment. False when it did not work, which the person has then been told.</summary>
+    public bool Save()
     {
         _saveTimer.Stop();
-        if (!_dirty) return;
+        if (!_dirty) return true;
         try
         {
             Config.Save(Paths.Config);
             _dirty = false;
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Say($"Could not save settings: {e.Message}");
+            return false;
         }
     }
 

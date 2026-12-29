@@ -56,7 +56,8 @@ public sealed class ListenShortcut : UserControl
     {
         if (keys.Count == 0) return "";
         if (HotKeys.Parse(keys) is not { } wanted) return "A shortcut needs one key, and Ctrl, Shift, Alt or Win can be with it.";
-        (string Name, List<string> Keys)[] all = [("VoiceMacro", c.VoiceKeys), ("SoundMacro", c.SoundKeys), ("Record in the Macro Recorder", c.Recorder.RecordKeys), ("Play in the Macro Recorder", c.Recorder.PlayKeys), ("Stop all macros", c.Recorder.StopAllKeys)];
+        (string Name, List<string> Keys)[] all = [("VoiceMacro", c.VoiceKeys), ("SoundMacro", c.SoundKeys), ("Record in the Macro Recorder", c.Recorder.RecordKeys), ("Play in the Macro Recorder", c.Recorder.PlayKeys), ("Stop all macros", c.Recorder.StopAllKeys),
+            .. c.Macros.Where(m => m.HotKey != null).Select(m => ($"the macro \"{m.Name}\"", m.HotKey!.Keys))];
         return all.FirstOrDefault(a => !ReferenceEquals(a.Keys, mine) && HotKeys.Parse(a.Keys) == wanted).Name is { } other ? $"This shortcut is already used for: {other}." : "";
     }
 }

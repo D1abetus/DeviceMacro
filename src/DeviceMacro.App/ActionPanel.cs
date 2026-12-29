@@ -277,7 +277,7 @@ public sealed class ActionPanel : UserControl
         Edit(m, () =>
         {
             // Opened by mistake: nothing was put in it, so nothing should remain.
-            if (m.Steps.Count > 0 || m.Name != name) return;
+            if (m.Steps.Count > 0 || m.Name != name || Editor?.Saved == true) return;
             _model.Config.DeleteMacro(m);
             if (_model.Profile == profile) Set(before);
             else _model.Touch();
