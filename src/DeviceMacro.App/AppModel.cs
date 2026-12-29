@@ -22,6 +22,7 @@ public sealed class AppModel : IDisposable
     public DeckSession? StreamDeck { get; }
     public DeckPainter DeckPainter { get; } = new();
     public HeadsetSession? Headset { get; }
+    public BatteryWarnings Batteries { get; }
     /// <summary>The sessions of all devices.</summary>
     public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, LogiKeys, Mouse, Mx, Marathon, Powerplay, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
@@ -175,6 +176,7 @@ public sealed class AppModel : IDisposable
                 Post(() => Say("SteelSeries GG is running and will change the headset's settings too. Quit it from its icon by the clock, or disable the headset here."));
             };
         }
+        Batteries = new(this);
         foreach (var d in Devices) d.Off = Config.DevicesOff.Contains(d.Device);
         if (audio != null && speech != null)
         {

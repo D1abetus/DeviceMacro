@@ -89,6 +89,7 @@ public sealed class HomePage : Page
             (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
             tabs.Items.Add(Tab("Shortcuts", card));
         }
+        tabs.Items.Add(Tab("Battery", new BatterySettings(_model)));
         DockPanel.SetDock(back, Dock.Top);
         return new DockPanel { Children = { back, tabs } };
     }

@@ -51,7 +51,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the home page has two tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The same choices are on the parts' own pages.
+**Settings** on the home page has three tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The same choices are on the parts' own pages. **Battery** has the level of the [battery warning](#good-to-know).
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
@@ -69,6 +69,7 @@ waits for a key, pauses or blocks input is playing. Only a recording keeps the k
 
 ## Good to know
 
+- When the battery of a wireless mouse, keyboard or headset goes down to 20%, a small window tells it in the corner of the screen, and once more at half of that. It shows also while DeviceMacro is hidden, but not on top of a game that uses exclusive full screen. **Disable battery warning**, beside the battery on each device's page, stops it for that device.
 - A game or program running as administrator only accepts macros if DeviceMacro also runs as administrator.
 - Some online games ban macros. Check the rules of the game.
 - Settings and the log are in `%APPDATA%\DeviceMacro`. Macro text is stored there as plain text.

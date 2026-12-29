@@ -404,7 +404,7 @@ public partial class UiTests
         Assert.True(Shows("Choose an open window"));
         Shot(w, "37-sound-settings-window");
         var tabs = w.GetVisualDescendants().OfType<TabControl>().Single(c => c.Items.OfType<TabItem>().Any(i => i.Header as string == "Sounds"));
-        Assert.Equal(["Sounds", "Shortcuts"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
+        Assert.Equal(["Sounds", "Shortcuts", "Battery"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
         tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(2, w.GetVisualDescendants().OfType<ListenShortcut>().Count());
