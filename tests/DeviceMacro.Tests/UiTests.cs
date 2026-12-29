@@ -545,9 +545,12 @@ public partial class UiTests
         await Wait.Until(() => input.Log.Contains("text:hi"), "macro from the mouse");
 
         Click(w, "Devices");
-        await Task.Delay(1500);
+        TextBlock[] Headings() => [.. w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is "Everything Windows sees" or "Supported devices")];
+        // Windows takes its time to list the real devices.
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Headings().Length == 2; }, "the list of devices", 20);
+        w.UpdateLayout();
         Shot(w, "11-devices");
-        var headings = w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is "Everything Windows sees" or "Supported devices").OrderBy(t => t.TranslatePoint(default, w)!.Value.Y);
+        var headings = Headings().OrderBy(t => t.TranslatePoint(default, w)!.Value.Y);
         Assert.Equal(["Everything Windows sees", "Supported devices"], headings.Select(t => t.Text));
         Assert.True(DeviceScan.IsTested(0x0FD9, 0x006C)); // Stream Deck XL
         Assert.False(DeviceScan.IsTested(0x0FD9, 0x0063)); // Mini
