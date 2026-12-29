@@ -87,7 +87,7 @@ public sealed class MacroStep
     public bool? MoveThere { get; set; }
     /// <summary>Goes to any spot of the image instead of its middle.</summary>
     public bool? AnySpot { get; set; }
-    /// <summary>How many rounds. 0 is without an end.</summary>
+    /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
     public int? Count { get; set; }
     public string? MacroId { get; set; }
     /// <summary>A date format of .NET.</summary>
@@ -106,6 +106,7 @@ public sealed class Macro
     /// <summary>Id of the folder it is in. Null until one is chosen for it.</summary>
     public string? Folder { get; set; }
     public List<MacroStep> Steps { get; set; } = [];
+    /// <summary>Used by buttons that have no choice of their own.</summary>
     public RepeatMode Repeat { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
 

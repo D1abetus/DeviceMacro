@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -28,6 +29,14 @@ public class RecorderTests
 
     static MacroStep Say(string text) => new() { Kind = StepKind.Text, Text = text };
     static MacroStep Only(StepKind kind) => new() { Kind = kind };
+
+    [Fact]
+    public async Task Double_click_clicks_twice_in_one_spot()
+    {
+        var (input, _, failed) = await Play([new() { Kind = StepKind.Click, Button = MouseButton.Left, Count = 2, X = 5, Y = 6, Modifiers = ["ShiftLeft"] }]);
+        Assert.Empty(failed);
+        Assert.Equal(["move:5,6", "+ShiftLeft", "+Left", "-Left", "+Left", "-Left", "-ShiftLeft"], input.Log);
+    }
 
     [Fact]
     public async Task Conditions_loops_and_other_macros()
@@ -207,6 +216,50 @@ public partial class UiTests
     static Button WithText(Window w, string text) => w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text));
 
     [AvaloniaFact]
+    public async Task How_a_macro_plays_is_chosen_for_the_button()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        foreach (string n in new[] { "One", "Two" }) model.Config.Macros.Add(new() { Id = n, Name = n, Folder = model.Config.FolderFor(DeviceIds.K95), Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }] });
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && w.Keyboard.IsEffectivelyVisible; }, "keyboard");
+        w.Keyboard.Show(KeyboardSection.Macro);
+        w.Keyboard.Buttons.OpenMacros();
+        ComboBox How()
+        {
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout(); // the page is new after each change, and its parts exist only after this
+            var found = w.Keyboard.Buttons.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => AutomationProperties.GetName(c) == "How it plays");
+            Assert.True(found != null, $"No choice on the page: open {w.Keyboard.Buttons.IsOpen}, visible {w.Keyboard.Buttons.IsEffectivelyVisible}, "
+                + string.Join(" | ", w.Keyboard.Buttons.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)));
+            return found;
+        }
+        ButtonAction G1() => model.Profile.Buttons[DeviceIds.K95]["G1"];
+        Assert.False(How().IsEnabled); // no macro yet
+        Press(WithText(w, "One"));
+        Assert.Equal((true, 0), (How().IsEnabled, How().SelectedIndex));
+        How().SelectedIndex = 1;
+        Assert.Equal(RepeatMode.WhileHeld, G1().Repeat);
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        var pause = w.Keyboard.Buttons.GetVisualDescendants().OfType<NumericUpDown>().Single();
+        pause.Value = 120;
+        Assert.Equal((RepeatMode.WhileHeld, 120), (G1().Repeat, G1().RepeatDelayMs));
+        Shot(w, "58-how-it-plays");
+        Press(WithText(w, "Two")); // another macro is played the same way
+        Assert.Equal(("Two", RepeatMode.WhileHeld, 120), (G1().MacroId, G1().Repeat, G1().RepeatDelayMs));
+        Assert.All(model.Config.Macros, m => Assert.Equal(RepeatMode.Once, m.Repeat));
+        w.Keyboard.Buttons.EditMacro();
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "On a button");
+        Shot(w, "59-editor-without-it");
+    }
+
+    [AvaloniaFact]
     public async Task Macro_Recorder_has_folders_records_and_plays()
     {
         File.Delete(Paths.Config);
@@ -220,10 +273,23 @@ public partial class UiTests
         OpenPart(w, "Macro Recorder");
         Shot(w, "40-folders");
 
-        void Check(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == name).IsChecked = true;
-        Check("Check One");
-        Check("Check Two");
-        Dispatcher.UIThread.RunJobs();
+        bool On(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check " + name).IsChecked == true;
+        Point At(string name) => WithText(w, name).TranslatePoint(new Point(250, 20), w)!.Value;
+        void Paint(Point from, Point to, string? shot = null)
+        {
+            w.MouseDown(from, Avalonia.Input.MouseButton.Left);
+            w.MouseMove(from + new Point(9, 0), RawInputModifiers.LeftMouseButton);
+            w.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            Dispatcher.UIThread.RunJobs();
+            if (shot != null) Shot(w, shot);
+            w.MouseUp(to, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Paint(At("Three") + new Point(300, 90), At("Two"));
+        Assert.Equal((false, true, true), (On("One"), On("Two"), On("Three")));
+        Paint(At("One"), At("Two") + new Point(200, 0), "57-paint-macros");
+        Assert.Equal((true, true, false), (On("One"), On("Two"), On("Three")));
+        Assert.Null(Asked<StepDialog>(w));
         Shot(w, "41-checked");
         Click(w, "Delete");
         Click(w, "Delete macros");
@@ -252,8 +318,34 @@ public partial class UiTests
         AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
         AddStep(w, "Repeat", "REPEAT");
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
+        AddStep(w, "Mouse", "Mouse click", d =>
+        {
+            var twice = d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content is string t && t.StartsWith("Double click"));
+            twice.IsChecked = true;
+            Assert.Equal(2, d.Step.Count);
+            Assert.StartsWith("Double click the left", MacroText.Describe(d.Step));
+            Shot(d, "55-double-click");
+            Click(d, "Hold");
+            Click(d, "Right");
+            Assert.Null(d.Step.Count);
+            Assert.Equal((StepKind.MouseDown, 500, MouseButton.Right), (d.Step.Kind, d.Step.Ms, d.Step.Button));
+            Shot(d, "53-mouse-click");
+            Click(d, "Release up");
+            Assert.Equal((StepKind.MouseUp, null, MouseButton.Right), (d.Step.Kind, d.Step.Ms, d.Step.Button));
+        });
+        AddStep(w, "Files", "Copy, move or delete a file", d =>
+        {
+            Click(d, "Delete");
+            Assert.Equal((StepKind.DeleteFile, null), (d.Step.Kind, d.Step.To));
+            Click(d, "Move");
+            Assert.Equal((StepKind.MoveFile, "", true), (d.Step.Kind, d.Step.To, d.Step.Finish));
+        });
+        var mouseMenu = w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == "Mouse");
+        mouseMenu.Flyout!.ShowAt(mouseMenu);
+        Shot(w, "54-mouse-menu");
+        mouseMenu.Flyout.Hide();
         AddStep(w, "Pixel color", "Find a pixel color", d => Shot(d, "47-pixel"));
-        AddStep(w, "Keyboard", "Press a key", d => Shot(d, "48-key"));
+        AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
         Shot(w, "42-editor");
 
@@ -311,6 +403,13 @@ public partial class UiTests
         Assert.DoesNotContain(w.Keyboard, w.GetVisualDescendants());
 
         Press(own.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "G502 X PLUS"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("77%", w.Mouse!.Battery.Text);
+        mouse.Charge(15, 2, 0, 0);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("15%", w.Mouse.Battery.Text);
+        Shot(own, "66-battery-low");
+        mouse.Charge(80, 4, 1, 1);
         Click(own, "Sensitivity");
         Shot(own, "62-sensitivity");
         Click(own, "Add a speed");

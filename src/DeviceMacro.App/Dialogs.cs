@@ -148,7 +148,7 @@ public sealed class RecorderSettingsWindow : Dialog
             _keyboard, _mouse, _note,
             Check("Pause while you move the mouse", S.PauseOnMouse, v => S.PauseOnMouse = v),
             Check("Put the mouse back where it was afterwards", S.RestoreMouse, v => S.RestoreMouse = v),
-            Ui.Hint("These are for Play in the Macro Recorder. A device's button follows the choice in the macro itself."));
+            Ui.Hint("These are for Play in the Macro Recorder. A device's button follows the choice made for it where its macro is chosen."));
     }
 
     /// <summary>Blocking is only allowed after the shortcut that stops it has been seen to work.</summary>

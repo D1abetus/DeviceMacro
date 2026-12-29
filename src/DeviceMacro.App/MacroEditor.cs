@@ -19,9 +19,6 @@ namespace DeviceMacro.App;
 /// </summary>
 public sealed class MacroEditor : UserControl
 {
-    static readonly (string, RepeatMode)[] Repeats =
-        [("Once per press", RepeatMode.Once), ("Repeat while held", RepeatMode.WhileHeld), ("Press to start, press to stop", RepeatMode.Toggle),
-            ("Keep keys down while held", RepeatMode.Hold)];
     const int MostUndo = 200;
 
     /// <summary>One line of the table.</summary>
@@ -38,6 +35,7 @@ public sealed class MacroEditor : UserControl
     {
         Height = 3, CornerRadius = new CornerRadius(1.5), Background = Brushes.DodgerBlue, VerticalAlignment = VerticalAlignment.Top, IsVisible = false, IsHitTestVisible = false
     };
+    readonly PaintSelect _paint;
     readonly DispatcherTimer _dragScroll = new() { Interval = TimeSpan.FromMilliseconds(20) };
     /// <summary>The copied steps. They can also be pasted into another macro.</summary>
     static List<MacroStep> _copied = [];
@@ -76,6 +74,7 @@ public sealed class MacroEditor : UserControl
             ItemTemplate = new FuncDataTemplate<Line>((l, _) => l == null ? null : LineView(l)),
             ItemContainerTheme = RowTheme(), ContextFlyout = ContextMenuOf()
         };
+        _paint = new PaintSelect(_list, () => _list.Scroll as ScrollViewer, () => _list.GetRealizedContainers().Select(r => (_list.IndexFromContainer(r), r)), () => _lines.Count, Select);
         _list.AddHandler(PointerPressedEvent, ListPressed, RoutingStrategies.Tunnel);
         _list.AddHandler(PointerMovedEvent, ListMoved, RoutingStrategies.Tunnel, true);
         _list.AddHandler(PointerReleasedEvent, ListReleased, RoutingStrategies.Tunnel, true);
@@ -89,7 +88,7 @@ public sealed class MacroEditor : UserControl
         var table = new Border
         {
             Background = new SolidColorBrush(Color.Parse("#111316")), CornerRadius = new CornerRadius(6), ClipToBounds = true,
-            Child = new DockPanel { Children = { Dock_(new Border { Background = Ui.Line, Child = header }, Dock.Top), new Panel { Children = { _empty, _list, _dropLine } } } }
+            Child = new DockPanel { Children = { Dock_(new Border { Background = Ui.Line, Child = header }, Dock.Top), new Panel { Children = { _empty, _list, _dropLine, _paint.Box } } } }
         };
         _edit = Ui.Button("Edit step", EditSelected, "Opens the settings of the selected step. A double click or Enter does the same.");
         _delete = Ui.Button("Delete steps", DeleteSelected, "Deletes the selected steps. The Delete key does the same.");
@@ -270,12 +269,6 @@ public sealed class MacroEditor : UserControl
             OnRecorder();
         };
         var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
-        if (m.CanRepeat)
-        {
-            right.Children.Add(Ui.Row(new TextBlock { Text = "On a button", Foreground = Ui.Muted }, Ui.Choice(Repeats, m.Repeat, v => { m.Repeat = v; _model.Touch(); LoadTop(); })));
-            if (m.Repeat is RepeatMode.WhileHeld or RepeatMode.Toggle)
-                right.Children.Add(Ui.Row(Ui.Hint("Pause"), Ui.Number(m.RepeatDelayMs, 10, 60000, 10, v => { m.RepeatDelayMs = v; _model.Touch(); }), Ui.Hint("ms")));
-        }
         (_record.Parent as Panel)?.Children.Clear();
         var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, right);
         wrap.ItemSpacing = 10;
@@ -298,14 +291,19 @@ public sealed class MacroEditor : UserControl
         _lines = [.. Macro.Steps.Select((s, i) => new Line(i, s, depths[i]))];
         var place = (_list.Scroll as ScrollViewer)?.Offset;
         _list.ItemsSource = _lines;
-        _list.Selection.BeginBatchUpdate();
-        _list.Selection.Clear();
-        foreach (int i in selected) if (i < _lines.Count) _list.Selection.Select(i);
-        _list.Selection.EndBatchUpdate();
+        Select(selected);
         _empty.IsVisible = _lines.Count == 0;
         if (scroll && selected.Count > 0) _list.ScrollIntoView(selected.Last());
         else if (place is { } p && _list.Scroll is ScrollViewer v) v.Offset = p;
         ShowTools();
+    }
+
+    void Select(IReadOnlyCollection<int> steps)
+    {
+        _list.Selection.BeginBatchUpdate();
+        _list.Selection.Clear();
+        foreach (int i in steps) if (i < _lines.Count) _list.Selection.Select(i);
+        _list.Selection.EndBatchUpdate();
     }
 
     void ShowTools()
@@ -317,7 +315,7 @@ public sealed class MacroEditor : UserControl
         _undoButton.IsEnabled = _undo.Count > 0;
         string? wrong = MacroBlocks.Problem(Macro.Steps);
         _note.Foreground = wrong != null ? Brushes.Orange : Ui.Muted;
-        _note.Text = wrong ?? (selected.Count > 1 ? $"{selected.Count} of {Macro.Steps.Count} steps selected" : $"{Macro.Steps.Count} {(Macro.Steps.Count == 1 ? "step" : "steps")}. Ctrl or Shift selects many, Ctrl+A all. Drag to move.");
+        _note.Text = wrong ?? (selected.Count > 1 ? $"{selected.Count} of {Macro.Steps.Count} steps selected" : $"{Macro.Steps.Count} {(Macro.Steps.Count == 1 ? "step" : "steps")}. Drag over steps to select them, and drag the selected ones to move them.");
     }
 
     // --- changing the steps ------------------------------------------------------------
@@ -335,11 +333,9 @@ public sealed class MacroEditor : UserControl
                 foreach (var u in kept) _undo.Push(u);
             }
         }
-        bool could = Macro.CanRepeat;
         Macro.Steps = now;
         ShowLines(select, true);
         _model.Touch();
-        if (could != Macro.CanRepeat) LoadTop();
     }
 
     /// <summary>The same macro can be changed or deleted in another window.</summary>
@@ -430,9 +426,15 @@ public sealed class MacroEditor : UserControl
         EndDrag();
         // DoubleTapped does not come when the first click was taken here, as it is with many steps selected.
         _opening = e.ClickCount == 2 && e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed && e.KeyModifiers == KeyModifiers.None && IndexAt(e.Source) >= 0;
-        if (!e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed || e.KeyModifiers != KeyModifiers.None || e.ClickCount > 1) return;
+        if (!e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Control) || PaintSelect.IsScrollBar(e.Source)) return;
         int i = IndexAt(e.Source);
-        if (i < 0) return;
+        // Selected steps are moved. From anywhere else the mouse draws a box that selects, and with Ctrl it adds to the selection.
+        if (i < 0 || e.KeyModifiers != KeyModifiers.None || !_list.Selection.IsSelected(i))
+        {
+            _paint.Begin(e, e.KeyModifiers == KeyModifiers.Control ? Selected : []);
+            if (i < 0 && e.KeyModifiers == KeyModifiers.None) _list.Selection.Clear();
+            return;
+        }
         (_pressed, _pressedAt) = (i, e.GetPosition(_list));
         // Pressing one of many selected steps may start dragging them all, so the others are let go only on release.
         _keepOnPress = _list.Selection.Count > 1 && _list.Selection.IsSelected(i);
@@ -443,6 +445,11 @@ public sealed class MacroEditor : UserControl
 
     void ListMoved(object? sender, PointerEventArgs e)
     {
+        if (_paint.Move(e))
+        {
+            e.Handled = true;
+            return;
+        }
         if (_pressed < 0) return;
         _dragY = e.GetPosition(_list).Y;
         // A hand that shakes a little during a click is not dragging.
@@ -455,10 +462,17 @@ public sealed class MacroEditor : UserControl
     void ListReleased(object? sender, PointerReleasedEventArgs e)
     {
         var (from, to, kept) = (_pressed, _dropAt, _keepOnPress);
+        var (painted, opening) = (_paint.Active, _opening);
         EndDrag();
-        if (_opening)
+        if (painted)
         {
-            _opening = false;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            return;
+        }
+        if (opening && to < 0)
+        {
+            if (kept) e.Pointer.Capture(null);
             // After this click is over, so that the window does not open in the middle of it.
             Avalonia.Threading.Dispatcher.UIThread.Post(EditSelected);
             return;
@@ -482,7 +496,8 @@ public sealed class MacroEditor : UserControl
 
     void EndDrag()
     {
-        (_pressed, _dropAt, _keepOnPress) = (-1, -1, false);
+        (_pressed, _dropAt, _keepOnPress, _opening) = (-1, -1, false, false);
+        _paint.End();
         _dropLine.IsVisible = false;
         _dragScroll.Stop();
     }
@@ -611,7 +626,7 @@ public sealed class MacroEditor : UserControl
         if (!down || e.Handled || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or SelectableTextBlock) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {
-            (Key.Escape, KeyModifiers.None) when _pressed >= 0 => EndDrag,
+            (Key.Escape, KeyModifiers.None) when _pressed >= 0 || _paint.Active => EndDrag,
             (Key.Delete, KeyModifiers.None) => DeleteSelected,
             (Key.Enter, KeyModifiers.None) when _list.IsKeyboardFocusWithin => EditSelected,
             (Key.A, KeyModifiers.Control) => _list.SelectAll,

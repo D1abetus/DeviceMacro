@@ -16,7 +16,7 @@ public interface IMouseFinder
 /// </summary>
 public sealed class MouseSession : IDisposable
 {
-    const ushort Profiles = 0x8100, ButtonSpy = 0x8110, Dpi = 0x2201, Wheel = 0x2121, Rate = 0x8060, Lights = 0x8071, WirelessStatus = 0x1D4B;
+    const ushort Profiles = 0x8100, ButtonSpy = 0x8110, Dpi = 0x2201, Wheel = 0x2121, Rate = 0x8060, Lights = 0x8071, WirelessStatus = 0x1D4B, BatteryState = 0x1004;
     const byte OnBoard = 1, Host = 2;
     const string NotFound = "G502 X not found. Check its cable or receiver.";
 
@@ -32,7 +32,7 @@ public sealed class MouseSession : IDisposable
 
     // State of the connected mouse. Set up on the session's thread, read when reports arrive.
     HidppChannel _mouse = null!;
-    byte _profiles, _spy, _dpi, _wheel, _wireless, _rate, _lights;
+    byte _profiles, _spy, _dpi, _wheel, _wireless, _rate, _lights, _battery;
     int _sector, _sectorSize, _ownRate;
     int[] _ownSteps = [], _rates = [];
     int _ownShift;
@@ -58,6 +58,10 @@ public sealed class MouseSession : IDisposable
     public event Action? ProfileButtonPressed;
     /// <summary>Known while a mouse is connected.</summary>
     public MouseAbilities? Abilities { get; private set; }
+
+    /// <summary>Null while it is not known.</summary>
+    public BatteryLevel? Battery { get; private set; }
+    public event Action? BatteryChanged;
 
     /// <summary>Technical details for the log.</summary>
     public event Action<string>? Detail;
@@ -92,6 +96,21 @@ public sealed class MouseSession : IDisposable
         if (s == Status) return;
         Status = s;
         StatusChanged?.Invoke(s);
+    }
+
+    void SetBattery(BatteryLevel? now)
+    {
+        if (now == Battery) return;
+        Battery = now;
+        BatteryChanged?.Invoke();
+    }
+
+    /// <summary>Asked only at the start, because the mouse tells about every change and asking could keep it awake.</summary>
+    void ReadBattery()
+    {
+        if (_battery == 0) return;
+        try { SetBattery(BatteryLevel.Read(_mouse.Call(_battery, 1))); }
+        catch (HidppException e) when (!e.Unreachable) { Detail?.Invoke($"Battery not read: {e.Message}"); }
     }
 
     void Guard(Action a)
@@ -179,6 +198,7 @@ public sealed class MouseSession : IDisposable
         _wireless = mouse.FeatureIndex(WirelessStatus);
         _rate = mouse.FeatureIndex(Rate);
         _lights = mouse.FeatureIndex(Lights);
+        _battery = mouse.FeatureIndex(BatteryState);
         (_byCable, _lightsTaken, _given) = (!link.IsReceiver, false, null);
         if (_profiles == 0 || _spy == 0) throw new HidppException($"{name} does not let programs use its buttons.", false);
         ReadStored();
@@ -193,6 +213,7 @@ public sealed class MouseSession : IDisposable
             _reset = false;
             _changed = false;
             Apply();
+            ReadBattery();
             SetStatus(true, text, true);
             var seen = DateTime.UtcNow;
             while (!_quit && !_lost)
@@ -208,6 +229,7 @@ public sealed class MouseSession : IDisposable
                     LetGo();
                     (_host, _diverted, _map, _given, _lightsTaken) = (false, false, null, null, false);
                     _changed = true;
+                    ReadBattery();
                 }
                 if (_changed)
                 {
@@ -225,6 +247,7 @@ public sealed class MouseSession : IDisposable
             while (_saves.TryDequeue(out var s)) s.Done.TrySetException(new HidppException("The mouse was disconnected.", true));
             mouse.Event -= OnEvent;
             LetGo();
+            SetBattery(null);
         }
     }
 
@@ -487,6 +510,7 @@ public sealed class MouseSession : IDisposable
         if (Interlocked.Increment(ref _reports) <= 5) Detail?.Invoke($"Mouse event {feature}/{number}: {Convert.ToHexString(data)}");
         if (feature == _spy && number == 0) OnButtons(data[0] << 8 | data[1]);
         else if (feature == _wheel && _wheel != 0 && number == 0) OnWheel(data[0], (short)(data[1] << 8 | data[2]));
+        else if (feature == _battery && _battery != 0 && number == 0) SetBattery(BatteryLevel.Read(data));
         else if (feature == _wireless && _wireless != 0)
         {
             // The mouse was off and has forgotten its setup.

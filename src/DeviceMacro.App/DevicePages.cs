@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using DeviceMacro.Core;
 
@@ -24,6 +25,55 @@ public abstract class DevicePage : Page
     public abstract DeviceIcon Icon { get; }
     public abstract SessionStatus Status { get; }
     public abstract void Reconnect();
+}
+
+/// <summary>A small battery with its percentage. Hidden while the level is not known, so also for devices without a battery.</summary>
+public sealed class BatteryView : StackPanel
+{
+    readonly Picture _picture = new();
+    readonly TextBlock _text = new() { FontSize = 16, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+
+    public BatteryView()
+    {
+        (Orientation, Spacing, IsVisible) = (Avalonia.Layout.Orientation.Horizontal, 8, false);
+        (HorizontalAlignment, VerticalAlignment) = (Avalonia.Layout.HorizontalAlignment.Right, Avalonia.Layout.VerticalAlignment.Center);
+        Background = Brushes.Transparent; // the tip shows between the two as well
+        Children.AddRange([_picture, _text]);
+    }
+
+    public string? Text => IsVisible ? _text.Text : null;
+
+    public void Show(BatteryLevel? level)
+    {
+        IsVisible = level != null;
+        if (level == null) return;
+        _text.Text = $"{level.Percent}%";
+        _picture.Level = level;
+        _picture.InvalidateVisual();
+        ToolTip.SetTip(this, $"Battery {level.Percent}%{(level.Charging ? ", on the charger" : "")}");
+    }
+
+    sealed class Picture : Control
+    {
+        static readonly IPen Edge = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 2);
+        static readonly IBrush Good = new SolidColorBrush(Color.Parse("#3CCB7F")), Low = new SolidColorBrush(Color.Parse("#F59E42")), Empty = new SolidColorBrush(Color.Parse("#EF5350"));
+        static readonly Geometry Bolt = Geometry.Parse("M20,2 L12,11.5 L17,11.5 L14,20 L23,9.5 L18,9.5 Z");
+        static readonly IPen BoltEdge = new Pen(new SolidColorBrush(Color.Parse("#16181B")), 2.5, lineJoin: PenLineJoin.Round);
+        public BatteryLevel Level = new(0, false);
+
+        public Picture() => (Width, Height) = (38, 22);
+
+        public override void Render(DrawingContext dc)
+        {
+            dc.DrawRectangle(null, Edge, new Rect(1, 3, 32, 16), 4, 4);
+            dc.DrawRectangle(Edge.Brush, null, new Rect(34.5, 8, 3, 6), 1.5, 1.5);
+            var fill = Level.Charging || Level.Percent > 20 ? Good : Level.Percent > 10 ? Low : Empty;
+            if (Level.Percent > 0) dc.DrawRectangle(fill, null, new Rect(4, 6, Math.Max(2, 26 * Level.Percent / 100.0), 10), 2, 2);
+            if (!Level.Charging) return;
+            dc.DrawGeometry(null, BoltEdge, Bolt);
+            dc.DrawGeometry(Brushes.White, null, Bolt);
+        }
+    }
 }
 
 /// <summary>A row of buttons that open the sections of a device. The chosen one is lit.</summary>
@@ -171,6 +221,7 @@ public sealed class MousePage : DevicePage
     public MouseSection Section { get; private set; }
     public ActionPanel Buttons { get; }
     public MouseView View { get; } = new();
+    public BatteryView Battery { get; } = new();
 
     public override string Title { get; }
     public override DeviceIcon Icon { get; } = new MouseIcon();
@@ -187,9 +238,11 @@ public sealed class MousePage : DevicePage
         _speed = new MouseSpeedPanel(model, session);
         _lights = new MouseLightsPanel(model, session);
         _sections = new(Show, ("Macro", MouseSection.Macro), ("Sensitivity", MouseSection.Sensitivity), ("Lights", MouseSection.Lights));
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, _place } };
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, Battery, _place } };
         Grid.SetRow(_place, 1);
         Content = new Panel { Children = { grid, Buttons } };
+        Battery.Show(session.Battery);
+        session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);

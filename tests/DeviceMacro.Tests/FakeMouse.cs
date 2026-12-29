@@ -7,7 +7,7 @@ namespace DeviceMacro.Tests;
 sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
 {
     // The features and their places, as listed by a real G502 X PLUS.
-    static readonly Dictionary<int, byte> Features = new() { [0x0005] = 3, [0x1D4B] = 4, [0x2201] = 7, [0x2121] = 8, [0x8100] = 11, [0x8110] = 12, [0x8060] = 13, [0x8071] = 14 };
+    static readonly Dictionary<int, byte> Features = new() { [0x0005] = 3, [0x1004] = 6, [0x1D4B] = 4, [0x2201] = 7, [0x2121] = 8, [0x8100] = 11, [0x8110] = 12, [0x8060] = 13, [0x8071] = 14 };
     const string Name = "G502 X PLUS";
 
     public static readonly byte[] Factory = MakeProfile("8001000180010002800100048001000880010010900700009004000090030000900A00009001000090020000");
@@ -19,6 +19,7 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
     /// <summary>The report rate and light functions, which not every mouse has.</summary>
     public bool Full, Forgetful;
     public int RateNow = 1;
+    public byte[] Battery = [77, 4, 0, 0];
     readonly List<byte> _written = [];
     public bool Spying, Plugged = true, Asleep, Cable = !receiver;
     public int Dpi = 1600, Model = 0x4099;
@@ -73,6 +74,7 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
             (0, 0) => [Features.GetValueOrDefault(a[0] << 8 | a[1]) is var f && (Full || f < 13) ? f : (byte)0],
             (3, 0) => [(byte)Name.Length],
             (3, 1) => System.Text.Encoding.ASCII.GetBytes(Name)[a[0]..],
+            (6, 1) => Battery,
             (7, 2) => [0, (byte)(Dpi >> 8), (byte)Dpi],
             (7, 3) => Do($"dpi {Dpi = a[1] << 8 | a[2]}"),
             (8, 1) => [WheelMode],
@@ -145,6 +147,9 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
         int bits = buttons.Sum(b => 1 << b);
         Report?.Invoke(Long([0x11, _place, 12, 0, (byte)(bits >> 8), (byte)bits]));
     }
+
+    /// <summary>The report that the mouse sends by itself when its charge changes.</summary>
+    public void Charge(params byte[] now) => Report?.Invoke(Long([0x11, _place, 6, 0, .. Battery = now]));
 
     public void Turn(short notches) => Report?.Invoke(Long([0x11, _place, 8, 0, 1, (byte)(notches >> 8), (byte)notches]));
 

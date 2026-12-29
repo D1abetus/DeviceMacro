@@ -170,7 +170,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     }
 
     /// <summary>Games poll the keyboard, so a key must stay down for a moment to be seen.</summary>
-    internal const int Tap = 30;
+    internal const int Tap = 30, DoubleClickGap = 60;
     const int FirstPause = 350;
 
     /// <summary>People write "example.com", but Windows only opens it in the browser with "https://" in front.</summary>
