@@ -38,16 +38,21 @@ public sealed class HomePage : Page
             }
         };
         Avalonia.Automation.AutomationProperties.SetAutomationId(middle, "HomeLogo");
-        _front.Children.AddRange([middle, corner, new StatusRow(model, pages)]);
+        // Beside the logo, where it is found at once.
+        var stop = new EmergencyButton(model.StopMacros) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 80, 0) };
+        _front.Children.AddRange([middle, corner, new StatusRow(model, pages), stop]);
         Content = new Panel { Children = { _front, _settings } };
         model.SoundsChanged += from => { if (from != this) Reload(); };
         // The middle of the whole window, not of the space that the left edge and a notice leave.
         var move = new TranslateTransform();
         middle.RenderTransform = move;
+        var level = new TranslateTransform();
+        stop.RenderTransform = level;
         LayoutUpdated += (_, _) =>
         {
             if (TopLevel.GetTopLevel(this) is not { } window || this.TranslatePoint(new Point(Bounds.Width / 2, Bounds.Height / 2), window) is not { } now) return;
             (move.X, move.Y) = (window.Bounds.Width / 2 - now.X, window.Bounds.Height / 2 - now.Y);
+            level.Y = move.Y;
         };
     }
 
