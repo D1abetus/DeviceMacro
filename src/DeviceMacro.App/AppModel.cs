@@ -33,6 +33,10 @@ public sealed class AppModel : IDisposable
     public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
+    /// <summary>What OBS and Discord need for their connections.</summary>
+    public ConnectionStore Connections { get; } = Secrets.Store(Paths.Connections);
+    public ObsLink Obs { get; }
+    public DiscordLink Discord { get; }
     readonly HotKeys _keys = new();
     readonly IInputWatcher? _watcher;
     readonly IInputSender _input;
@@ -64,6 +68,9 @@ public sealed class AppModel : IDisposable
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher };
+        Connections.Problem += text => Post(() => Say(text));
+        _player.Obs = Obs = new ObsLink(Connections);
+        _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
         Recorder = new(this, _player, _keys, watcher);
         _keys.Pressed += use => Post(() => OnHotKey(use));
@@ -905,6 +912,8 @@ public sealed class AppModel : IDisposable
         Voice?.Dispose();
         Sound?.Dispose();
         _player.Dispose();
+        Obs.Dispose();
+        Discord.Dispose();
         (_watcher as IDisposable)?.Dispose();
         Mouse?.Dispose();
         Mx?.Dispose();

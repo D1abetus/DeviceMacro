@@ -56,7 +56,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the home page has four tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The same choices are on the parts' own pages. **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup).
+**Settings** on the home page has five tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The same choices are on the parts' own pages. **Connections** sets up [OBS and Discord](#obs-and-discord). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup).
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
@@ -213,6 +213,17 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - On the Neo, the two touch keys change the page until you choose something else for them, and the small display shows the page's name.
 - Pictures are copied to `%APPDATA%\DeviceMacro\key-images`. GIFs and animated WebP pictures move on the key. One of more than 2048 x 2048 pixels or 30 MB stands still.
 - Elgato's own app must not run at the same time. Its profiles and plugins are not brought in.
+
+## OBS and Discord
+
+The menu of every button has **OBS** and **Discord**, and macros have the same steps. In a macro you can also choose on or off instead of the other way than now.
+
+- **OBS:** switch the scene, mute a sound, show or hide a source, the stream, the recording and its pause, the replay buffer and the virtual camera.
+  In OBS 28 or newer, switch on **Enable WebSocket server** under **Tools > WebSocket Server Settings**. Then press **Get from OBS** in **Settings > Connections** on the home page. OBS must be on the same computer.
+- **Discord:** mute the microphone, deafen, push to talk, and leave the call. Discord lets programs do this only through an application of your own, which is free and made once. **Settings > Connections** shows the steps.
+- Discord takes the changes back when DeviceMacro quits. While DeviceMacro is connected, other programs may not be able to change the same settings.
+- The OBS password, the client secret and Discord's permission are in `%APPDATA%\DeviceMacro\connections.dat`, which only your Windows user on this computer can read. They are not in the settings file.
+- Without the connection, a **Shortcut** step can mute and start things too, if you choose that shortcut in the Keybinds settings of Discord or the Hotkeys of OBS.
 
 ## VoiceMacro
 

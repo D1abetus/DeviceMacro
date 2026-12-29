@@ -32,6 +32,7 @@
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.24" />
     <PackageReference Include="HidSharp" Version="2.6.4" />
     <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <ProjectReference Include="../DeviceMacro.Core/DeviceMacro.Core.csproj" />
   </ItemGroup>
   <!-- The speech library needs the Visual C++ runtime, which not every computer has. The build on GitHub gives its folder. -->

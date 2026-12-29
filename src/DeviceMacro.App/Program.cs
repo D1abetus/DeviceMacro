@@ -53,6 +53,15 @@ static class Program
             foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
                 if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");
             Log.Write("Check: speech library works");
+            string secrets = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.dat");
+            Secrets.Store(secrets).Change(s => s.ObsPassword = "check");
+            if (Secrets.Store(secrets).Get().ObsPassword != "check" || System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(secrets)).Contains("check")) throw new InvalidOperationException("The passwords were not kept safely");
+            File.Delete(secrets);
+            if (new System.Text.Json.Nodes.JsonObject { ["a"] = 1, ["b"] = true, ["c"] = new System.Text.Json.Nodes.JsonArray("d") }.ToJsonString() != """{"a":1,"b":true,"c":["d"]}""") throw new InvalidOperationException("Messages can't be written");
+            // Tries the connection too, because the finished program has only the parts of .NET that it needs.
+            using (var links = new DeviceMacro.Core.ObsLink(Secrets.Store(secrets)))
+                try { links.Try().Wait(); }
+                catch (AggregateException e) when (e.InnerException is InvalidOperationException) { Log.Write($"Check: OBS says {e.InnerException.Message}"); }
             var desk = new WindowsDesktop();
             var seen = desk.Look(new DeviceMacro.Core.Area(desk.Screens().X, desk.Screens().Y, 120, 80));
             if (seen.Find(seen.Cut(new(20, 10, 60, 40))) == null) throw new InvalidOperationException("A part of the screen was not found on the screen");

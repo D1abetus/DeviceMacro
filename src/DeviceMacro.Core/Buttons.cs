@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step }
 
 /// <summary>What one button of a device does.</summary>
 public sealed class ButtonAction
@@ -22,6 +22,8 @@ public sealed class ButtonAction
     public MouseButton? Button { get; set; }
     /// <summary>The Stream Deck page to open: an id, <see cref="DeckPage.Next"/> or <see cref="DeckPage.Previous"/>. <see cref="DeckPage.Indicator"/> only shows the open one.</summary>
     public string? Page { get; set; }
+    /// <summary>One step that is done without a macro, for OBS and Discord.</summary>
+    public MacroStep? Step { get; set; }
 }
 
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
@@ -72,6 +74,7 @@ public sealed partial class Config
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });
             else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
             else if (a.Kind == ActionKind.Page) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckPage, Page = a.Page ?? DeckPage.Next }] };
+            else if (a is { Kind: ActionKind.Step, Step: { } step }) buttons[id] = new() { Steps = [Macro.Copy(step)] };
             else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m)
             {
                 var copy = m.Copy();
