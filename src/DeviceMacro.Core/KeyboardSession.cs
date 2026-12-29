@@ -44,6 +44,7 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
     static readonly int[] BrightnessSteps = [100, 66, 33, 0];
 
     readonly IKeyboardFinder _finder;
+    readonly KeyboardModel _model;
     readonly MacroPlayer _player;
     readonly Thread _thread;
     readonly AutoResetEvent _wake = new(false);
@@ -56,7 +57,7 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
     readonly BlockingCollection<byte[]> _replies = [];
     volatile bool _working, _quit, _lost, _again, _keyModeChanged, _winLocked, _off;
 
-    public string Device => DeviceIds.K95;
+    public string Device => _model.Device;
     public bool Off
     {
         get => _off;
@@ -85,8 +86,9 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
 
     public SessionStatus Status { get; private set; } = new(false, "Looking for the keyboard", false);
 
-    public KeyboardSession(IKeyboardFinder finder, MacroPlayer player, DeviceSetup setup)
+    public KeyboardSession(IKeyboardFinder finder, MacroPlayer player, DeviceSetup setup, KeyboardModel? model = null)
     {
+        _model = model ?? KeyboardModel.Platinum;
         _finder = finder;
         _player = player;
         _setup = setup;
@@ -178,7 +180,7 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
             {
                 link.Dispose();
                 while (_jobs.TryDequeue(out var job)) job.Done.SetException(new KeyboardMemoryException("The keyboard was disconnected. Nothing was changed."));
-                _player.StopAll(DeviceIds.K95);
+                _player.StopAll(Device);
                 lock (_held) _held.Clear();
             }
             if (!_quit && !_again && !_off) _wake.WaitOne(1000);
@@ -230,11 +232,15 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
             LightRenderer.Render(light, _clock.Elapsed.TotalSeconds, leds, Ripples);
             if (first || !leds.AsSpan().SequenceEqual(last))
             {
-                foreach (var p in Protocol.Colors(leds)) link.Write(p);
+                foreach (var p in _model.Colors(leds))
+                {
+                    link.Write(p);
+                    if (_model.Pause > 0) Thread.Sleep(_model.Pause);
+                }
                 leds.CopyTo(last, 0);
                 first = false;
             }
-            _wake.WaitOne(LightRenderer.IsMoving(light) || light.Effect == LightEffect.Ripple && Ripples.Any ? 33 : 1000);
+            _wake.WaitOne(LightRenderer.IsMoving(light) || light.Effect == LightEffect.Ripple && Ripples.Any ? _model.Frame : 1000);
         }
 
         if (_lost)
@@ -254,7 +260,7 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
 
     void SendKeyMode(IKeyboardLink link)
     {
-        foreach (var p in Protocol.SoftwareKeyInput(_winLocked)) link.Write(p);
+        foreach (var p in Protocol.SoftwareKeyInput(_winLocked, _model.IsAppKey)) link.Write(p);
         link.Write(Protocol.LightingSoftware());
         Thread.Sleep(30);
     }
@@ -286,20 +292,17 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
             _held.UnionWith(now);
         }
         foreach (int k in released)
-            if (KeyMap.IsGKey(k)) _player.Release(MacroPlayer.Slot(DeviceIds.K95, GKey(k)));
+            if (_model.Button(k) is { } id) _player.Release(MacroPlayer.Slot(Device, id));
         foreach (int k in pressed) OnPressed(k);
     }
 
-    static string GKey(int key) => $"G{key - KeyMap.FirstGKey + 1}";
-
     void OnPressed(int key)
     {
-        if (KeyMap.IsGKey(key))
+        if (_model.Button(key) is { } id)
         {
-            string id = GKey(key);
             Ripple(id);
             GKeyPressed?.Invoke(id);
-            if (_setup.Buttons.GetValueOrDefault(id) is { } macro) _player.Press(MacroPlayer.Slot(DeviceIds.K95, id), macro);
+            if (_setup.Buttons.GetValueOrDefault(id) is { } macro) _player.Press(MacroPlayer.Slot(Device, id), macro);
         }
         else if (key == KeyMap.ProfileKey) ProfileKeyPressed?.Invoke();
         else if (key == KeyMap.BrightnessKey)

@@ -669,6 +669,34 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task Older_K95_and_Scimitar_have_their_own_tabs()
+    {
+        File.Delete(Paths.Config);
+        var old = new FakeKeyboard();
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), oldK95: old, scimitar: new FakeScimitar());
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.OldK95!.Status.Connected && model.Scimitar!.Status.Connected; }, "devices");
+        void Tab(string name)
+        {
+            Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == name && b.IsEffectivelyVisible));
+            Dispatcher.UIThread.RunJobs();
+        }
+        Tab("Scimitar");
+        ClickAll(w, w.Scimitar!.View, w.Scimitar.Buttons, Scimitar.Controls.Select(c => c.Id));
+        Shot(w, "99-scimitar");
+        Tab("K95 RGB");
+        ClickAll(w, w.OldK95!.View, w.OldK95.Buttons, OldK95.GKeys.Concat(OldK95.MKeys));
+        w.OldK95.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 }).SelectedIndex = 4;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(LightEffect.Off, model.Profile.Lighting.Effect);
+        Shot(w, "99-k95-rgb");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task MX_Master_has_its_own_tab_buttons_and_speed()
     {
         var mouse = new FakeMx();

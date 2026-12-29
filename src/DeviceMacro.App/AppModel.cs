@@ -16,6 +16,8 @@ public sealed class AppModel : IDisposable
     public MouseSession? Mouse { get; }
     public MxSession? Mx { get; }
     public MarathonSession? Marathon { get; }
+    public KeyboardSession? OldK95 { get; }
+    public ScimitarSession? Scimitar { get; }
     public G27Session? Wheel { get; }
     public SideWinderSession? SideWinder { get; }
     public LogiKeysSession? LogiKeys { get; }
@@ -25,7 +27,7 @@ public sealed class AppModel : IDisposable
     public DeckPainter DeckPainter { get; } = new();
     public HeadsetSession? Headset { get; }
     /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, LogiKeys, SideWinder, Mouse, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
+    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     readonly HotKeys _keys = new();
@@ -52,7 +54,7 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null)
     {
         Updater = updater;
         _input = input;
@@ -66,11 +68,15 @@ public sealed class AppModel : IDisposable
         if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
-        Session.ProfileKeyPressed += () => Post(NextProfile);
-        Session.BrightnessChanged += b => Post(() => { Profile.Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
-        Session.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
-        Session.StatusChanged += s => { Log.Write($"Status: {s.Text}"); Found(DeviceIds.K95, s); };
-        Session.ReportSeen += text => Log.Write($"Report, {text}");
+        Hear(Session);
+        void Hear(KeyboardSession k)
+        {
+            k.ProfileKeyPressed += () => Post(NextProfile);
+            k.BrightnessChanged += b => Post(() => { Profile.Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
+            k.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
+            k.StatusChanged += s => { Log.Write($"Status: {s.Text}"); Found(k.Device, s); };
+            k.ReportSeen += text => Log.Write($"Report, {text}");
+        }
         Session.MemoryDetail += text => Log.Write($"Memory: {text}");
         if (mouse != null)
         {
@@ -128,6 +134,16 @@ public sealed class AppModel : IDisposable
                 warned = true;
                 Post(() => Say("Logi Options is running and will fight over the buttons of the M705. Quit it."));
             };
+        }
+        if (oldK95 != null)
+        {
+            OldK95 = new KeyboardSession(oldK95, _player, Config.SetupFor(DeviceIds.OldK95), KeyboardModel.Old);
+            Hear(OldK95);
+        }
+        if (scimitar != null)
+        {
+            Scimitar = new ScimitarSession(scimitar, _player, Config.SetupFor(DeviceIds.Scimitar));
+            Listen(Scimitar);
         }
         if (wheel != null)
         {
@@ -283,6 +299,8 @@ public sealed class AppModel : IDisposable
     public static string ButtonName(Profile profile, string device, string button) => device switch
     {
         DeviceIds.G502X => $"mouse {G502X.Find(button).Name}",
+        DeviceIds.OldK95 => $"K95 RGB {button}",
+        DeviceIds.Scimitar => $"Scimitar {MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)}",
         DeviceIds.G27 => $"G27 {MacroText.Lower(G27.Find(button).Name)}",
         DeviceIds.SideWinder => $"SideWinder X4 {MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)}",
         DeviceIds.Marathon => $"M705 {MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, true).Name)}",
@@ -445,6 +463,8 @@ public sealed class AppModel : IDisposable
         Mouse?.Start();
         Mx?.Start();
         Marathon?.Start();
+        OldK95?.Start();
+        Scimitar?.Start();
         Wheel?.Start();
         SideWinder?.Start();
         LogiKeys?.Start();
@@ -531,6 +551,8 @@ public sealed class AppModel : IDisposable
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
         Marathon?.SetUp(Config.SetupFor(DeviceIds.Marathon));
+        OldK95?.SetUp(Config.SetupFor(DeviceIds.OldK95));
+        Scimitar?.SetUp(Config.SetupFor(DeviceIds.Scimitar));
         Wheel?.SetUp(Config.SetupFor(DeviceIds.G27));
         SideWinder?.SetUp(Config.SetupFor(DeviceIds.SideWinder));
         LogiKeys?.SetUp(Config.SetupFor(DeviceIds.LogiKeys));
@@ -716,6 +738,8 @@ public sealed class AppModel : IDisposable
         Mouse?.Dispose();
         Mx?.Dispose();
         Marathon?.Dispose();
+        OldK95?.Dispose();
+        Scimitar?.Dispose();
         Wheel?.Dispose();
         SideWinder?.Dispose();
         LogiKeys?.Dispose();

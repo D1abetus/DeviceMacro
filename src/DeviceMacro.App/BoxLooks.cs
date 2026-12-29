@@ -97,3 +97,62 @@ public static class SideWinderLook
         .. Enumerable.Range(0, 6).Select(i => new MouseSpot($"S{i + 1}", new(Left, Top + i * Step), LabelSide.Left, 110 + i * 52, 30))
     ], [.. Keys()], [], [], new Rect(286, 92, 800, 304));
 }
+
+/// <summary>How the left end of the older K95 RGB looks: three blocks of six G-keys, and M-keys above them.</summary>
+public static class OldK95Look
+{
+    static Point G(int i) => new(440 + i % 3 * 58, 146 + i / 3 * 42 + i / 6 * 12);
+    static Point M(int i) => new(440 + i * 58, 100);
+
+    static IEnumerable<MouseShape> Keys()
+    {
+        yield return new(R(404, 76, 500, 336, 14), Shell, Edge);
+        for (int i = 0; i < 18; i++) yield return new(R(G(i).X - 18, G(i).Y - 17, 36, 34, 5), Small, Edge);
+        for (int i = 0; i < 4; i++) yield return new(R(M(i).X - 18, M(i).Y - 9, 36, 18, 4), Small, Edge);
+        // The first ordinary keys, which are only for show.
+        for (int row = 0; row < 6; row++)
+            for (int i = 0; i < 6; i++) yield return new(R(622 + i * 45, 129 + row * 46, 39, 38, 4), Cap, null);
+    }
+
+    static IEnumerable<MouseSpot> Spots()
+    {
+        // Each row has two labels on one side and one on the other, in turns, so that nine fit on both sides.
+        int left = 0, right = 0;
+        for (int i = 0; i < 18; i++)
+            yield return i % 3 < (i / 3 % 2 == 0 ? 2 : 1) ? new($"G{i + 1}", G(i), LabelSide.Left, 44 + left++ * 44, 20) : new($"G{i + 1}", G(i), LabelSide.Right, 44 + right++ * 44, 940);
+        for (int i = 0; i < 4; i++) yield return new(OldK95.MKeys[i], M(i), LabelSide.Top, 40, 206 + i * 184);
+    }
+
+    public static readonly MouseLook Look = new([.. OldK95.GKeys.Concat(OldK95.MKeys).Select(id => new DeviceButton(id, $"{id} key", "Nothing"))], [.. Spots()], [.. Keys()], [], [], new Rect(404, 76, 500, 336));
+}
+
+/// <summary>How the Scimitar looks: from above, and its side with the twelve buttons.</summary>
+public static class ScimitarLook
+{
+    static Point Side(int i) => new(570 + i / 3 * 62, 250 - i % 3 * 46);
+
+    static IEnumerable<MouseShape> Shapes()
+    {
+        yield return new(G("M 300,70 C 330,52 400,52 430,70 C 452,110 456,190 450,270 C 446,350 420,392 365,392 C 306,392 284,350 280,270 C 274,190 278,110 300,70 Z"), Shell, Edge);
+        yield return new(G("M 365,58 V 200"), null!, new Avalonia.Media.Pen(Brush("#4A515A"), 2));
+        yield return new(R(354, 84, 22, 46, 10), Wheel, Edge);
+        yield return new(R(352, 142, 26, 22, 5), Small, Edge);
+        yield return new(R(352, 172, 26, 22, 5), Small, Edge);
+        // The side, with the front of the mouse on the left.
+        yield return new(G("M 490,300 C 496,190 550,110 670,104 C 790,98 890,170 920,300 Z"), Shell, Edge);
+        yield return new(R(536, 134, 254, 142, 14), Dark, Edge);
+        for (int i = 0; i < 12; i++) yield return new(R(Side(i).X - 25, Side(i).Y - 18, 50, 36, 6), Small, Edge);
+    }
+
+    static IEnumerable<MouseSpot> Spots()
+    {
+        yield return new(Scimitar.DpiUp, new(365, 153), LabelSide.Left, 120, 40);
+        yield return new(Scimitar.DpiDown, new(365, 183), LabelSide.Left, 200, 40);
+        // The top row has its labels above. The others are on the right, in an order that keeps their lines apart.
+        for (int i = 0; i < 4; i++) yield return new($"Side{i * 3 + 3}", Side(i * 3 + 2), LabelSide.Top, 40, 380 + i * 186);
+        int[] rest = [2, 5, 8, 11, 10, 7, 4, 1];
+        for (int i = 0; i < 8; i++) yield return new($"Side{rest[i]}", Side(rest[i] - 1), LabelSide.Right, 96 + i * 44, 946);
+    }
+
+    public static readonly MouseLook Look = new([.. Scimitar.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default))], [.. Spots()], [.. Shapes()], [], [], new Rect(280, 54, 640, 338));
+}

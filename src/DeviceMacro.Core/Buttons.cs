@@ -27,7 +27,7 @@ public sealed class ButtonAction
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
 public static class DeviceIds
 {
-    public const string K95 = "k95", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", G27 = "g27", SideWinder = "sidewinder", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
+    public const string K95 = "k95", OldK95 = "k95old", Scimitar = "scimitar", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", G27 = "g27", SideWinder = "sidewinder", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
 }
 
 /// <summary>

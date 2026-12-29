@@ -1,6 +1,6 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, a Corsair Scimitar mouse and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
@@ -10,6 +10,8 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 | --- | --- | --- |
 | Corsair | K95 RGB Platinum | ✅ Supported, tested |
 | Corsair | K95 RGB Platinum SE | Supported, not tested |
+| Corsair | K95 RGB (the older one with 18 G-keys) | Supported, not tested |
+| Corsair | Scimitar RGB, PRO RGB and RGB Elite (with a cable) | Supported, not tested |
 | Logitech | G502 X PLUS | ✅ Supported, tested |
 | Logitech | G502 X, G502 X LIGHTSPEED, G502 LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
 | Logitech | G900, G PRO Wireless | Supported, not tested |
@@ -117,6 +119,17 @@ Works with its USB receiver. There are two versions, and the app shows which but
 - The old one (M-R0009 on the label) gives the thumb button and the sides of the wheel. Its other buttons can't be changed.
 - The newer one (M-R0073) gives the middle, back and forward buttons and the sides of the wheel, but not the thumb button.
 - Quit Logi Options and SetPoint, because they take the same buttons.
+
+## Older K95 RGB
+
+- G1 to G18, M1 to M3 and MR can be set. The brightness and lock keys work as on the K95 Platinum.
+- The lights have an effect, a color and a brightness for each profile, but no colors for single keys. Nothing is saved in the keyboard.
+
+## Scimitar
+
+- The twelve side buttons and the two behind the wheel can be set. The mouse is left alone until one of them has something set.
+- While one is set, DeviceMacro changes the speed when the buttons behind the wheel are pressed, with the speeds that are stored in the mouse.
+- The lights are not changed. Quit iCUE, because it takes the same buttons.
 
 ## G27
 

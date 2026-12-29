@@ -10,6 +10,7 @@ public static class Protocol
     public const int PlatinumPid = 0x1B2D;
     public const int PlatinumSePid = 0x1B82;
     public const int PlatinumXtPid = 0x1B89;
+    public const int OldK95Pid = 0x1B11;
     public const int ControlUsagePage = 0xFFC2;
 
     public const int PacketSize = 64;
@@ -17,7 +18,7 @@ public static class Protocol
     public const int KeyCount = 152;
 
     const byte Set = 0x07, Get = 0x0E, Bulk = 0x7F;
-    const byte FieldIdent = 0x01, FieldSpecial = 0x04, FieldLighting = 0x05, FieldColor = 0x28, FieldKeyInput = 0x40;
+    const byte FieldIdent = 0x01, FieldSpecial = 0x04, FieldLighting = 0x05, FieldColor = 0x28, FieldOldColor = 0x27, FieldKeyInput = 0x40;
     const byte Hardware = 0x01, Software = 0x02;
 
     // How a key reports: as a normal keyboard key, or only to this app.
@@ -40,8 +41,8 @@ public static class Protocol
     /// Normal keys stay plain keyboard keys, so typing never passes through this app.
     /// Only G-keys and the profile, brightness and lock keys report here.
     /// </summary>
-    public static List<byte[]> SoftwareKeyInput(bool windowsKeyLocked) => KeyInput(k =>
-        KeyMap.IsAppKey(k) || (windowsKeyLocked && KeyMap.IsWindowsKey(k)) ? ReportToApp : ReportAsKeyboard);
+    public static List<byte[]> SoftwareKeyInput(bool windowsKeyLocked, Func<int, bool>? isAppKey = null) => KeyInput(k =>
+        (isAppKey ?? KeyMap.IsAppKey)(k) || (windowsKeyLocked && KeyMap.IsWindowsKey(k)) ? ReportToApp : ReportAsKeyboard);
 
     /// <summary>
     /// The key setup that iCUE leaves behind when it closes. Leaving the G-keys and the profile key as plain
@@ -88,6 +89,28 @@ public static class Protocol
             }
             packets.Add(Packet(Set, FieldColor, (byte)(channel + 1), 3, (byte)(channel == 2 ? 2 : 1)));
         }
+        return packets;
+    }
+
+    /// <summary>The older K95 RGB takes 512 colors: three bits for each channel, upside down, two lights in each byte.</summary>
+    public static List<byte[]> OldColors(ReadOnlySpan<Rgb> leds)
+    {
+        const int lights = 144;
+        var all = new byte[3 * lights / 2];
+        for (int i = 0; i < lights; i++)
+            for (int channel = 0; channel < 3; channel++)
+            {
+                var c = leds[i];
+                int level = 7 - (channel switch { 0 => c.R, 1 => c.G, _ => c.B } >> 5);
+                all[channel * lights / 2 + i / 2] |= (byte)(i % 2 == 0 ? level : level << 4);
+            }
+        var packets = new List<byte[]>(5);
+        for (int at = 0; at < all.Length; at += 60)
+        {
+            int size = Math.Min(60, all.Length - at);
+            packets.Add(Packet([Bulk, (byte)(at / 60 + 1), (byte)size, 0, .. all.AsSpan(at, size)]));
+        }
+        packets.Add(Packet(Set, FieldOldColor, 0, 0, 0xD8));
         return packets;
     }
 

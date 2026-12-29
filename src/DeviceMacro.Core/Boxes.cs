@@ -53,6 +53,11 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
     protected virtual bool CanRestDown(string id) => false;
     /// <summary>What is shown while this device is connected.</summary>
     protected virtual string Title(int product) => name;
+    protected DeviceSetup Setup => _setup;
+    /// <summary>The device was just connected.</summary>
+    protected virtual void Begin(IBoxLink link) { }
+    /// <summary>The device is let go while it is still there, so that it can get its own settings back.</summary>
+    protected virtual void End(IBoxLink link) { }
     /// <summary>Runs on the session's thread after connecting and after each <see cref="Wake"/>.</summary>
     protected virtual void Work(IBoxLink link) { }
 
@@ -71,8 +76,11 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
         _wake.Set();
     }
 
-    /// <summary>Nothing is sent to the device, so new buttons only have to be remembered.</summary>
-    public void SetUp(DeviceSetup now) => _setup = now;
+    public void SetUp(DeviceSetup now)
+    {
+        _setup = now;
+        _wake.Set();
+    }
 
     void SetStatus(SessionStatus s)
     {
@@ -113,6 +121,7 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
         try
         {
             link.Start();
+            Begin(link);
             SetStatus(new(true, Title(link.Product), true));
             while (!_quit && !_lost && !_off && !_again)
             {
@@ -120,6 +129,7 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
                 _wake.WaitOne(1000);
             }
             if (_lost) SetStatus(new(false, $"The {name} was disconnected", false));
+            else End(link);
         }
         finally { link.Report -= Hear; }
     }
@@ -166,7 +176,7 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
 }
 
 /// <summary>One button of a device in <see cref="BoxSession"/>.</summary>
-public sealed record BoxControl(string Id, string Name);
+public sealed record BoxControl(string Id, string Name, string Default = "Nothing");
 
 /// <summary>
 /// The Logitech G27 wheel with its pedals and shifter. Its commands are from the Linux kernel (hid-lg4ff). The numbers of its buttons are pieced

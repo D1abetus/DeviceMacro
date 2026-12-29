@@ -8,7 +8,7 @@ namespace DeviceMacro.App;
 /// <summary>The tab of a device that only has buttons, in one picture or in several that are chosen from the top.</summary>
 public abstract class BoxPage : DevicePage
 {
-    readonly BoxSession _session;
+    readonly IDeviceSession _session;
     readonly (string Name, MouseLook Look)[] _parts;
     readonly SectionBar<int>? _bar;
 
@@ -18,11 +18,11 @@ public abstract class BoxPage : DevicePage
     protected StackPanel Info { get; } = new() { Spacing = 8, Margin = new Avalonia.Thickness(0, 0, 0, 10) };
     public override IDeviceSession Session => _session;
 
-    protected BoxPage(AppModel model, BoxSession session, string device, params (string Name, MouseLook Look)[] parts)
+    protected BoxPage(AppModel model, IDeviceSession session, string device, params (string Name, MouseLook Look)[] parts)
     {
         (_session, _parts) = (session, parts);
         var all = parts.SelectMany(p => p.Look.Buttons).ToList();
-        View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, "Nothing") };
+        View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, all.First(b => b.Id == id).Default) };
         Buttons = new ActionPanel(model, device, all) { IsVisible = false };
         var top = new StackPanel { Spacing = 10 };
         if (parts.Length > 1)
@@ -40,7 +40,9 @@ public abstract class BoxPage : DevicePage
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
         Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         model.Changed += View.InvalidateVisual;
-        session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
+        if (session is BoxSession box) box.ButtonPressed += Jump;
+        if (session is KeyboardSession keys) keys.GKeyPressed += Jump;
+        void Jump(string id) => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real button jumps to it, also on another picture.
             if (!IsEffectivelyVisible || Buttons.IsOpen || TopLevel.GetTopLevel(this) is not Window { IsActive: true }) return;
@@ -99,4 +101,57 @@ public sealed class SideWinderPage : BoxPage
 
     public SideWinderPage(AppModel model, SideWinderSession session) : base(model, session, DeviceIds.SideWinder, ("Keys", SideWinderLook.Look)) =>
         Info.Children.Add(Ui.Hint("Click a key to choose what it does. The bank key can be set like the others. Profiles are switched in DeviceMacro."));
+}
+
+/// <summary>The tab of the older K95 RGB. Its lights follow the same settings as the ones of the K95 Platinum, without colors for single keys.</summary>
+public sealed class OldK95Page : BoxPage
+{
+    static readonly (string, LightEffect)[] Effects =
+        [("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave), ("Color cycle", LightEffect.Cycle), ("Lights off", LightEffect.Off)];
+    readonly AppModel _model;
+
+    public override string Title => "K95 RGB";
+    public override DeviceIcon Icon { get; } = new KeyboardIcon("#E9C23D");
+
+    public OldK95Page(AppModel model, KeyboardSession session) : base(model, session, DeviceIds.OldK95, ("Keys", OldK95Look.Look))
+    {
+        _model = model;
+        Load();
+    }
+
+    Lighting Light => _model.Profile.Lighting;
+
+    void Load()
+    {
+        void Change(Action change)
+        {
+            change();
+            _model.Touch();
+        }
+        var bright = new Slider { Minimum = 0, Maximum = 100, Width = 180, Value = Light.Brightness };
+        bright.ValueChanged += (_, _) => Change(() => Light.Brightness = (int)bright.Value);
+        var row = Ui.Row(
+            Ui.Field("Lights", Ui.Choice(Effects, Light.Effect == LightEffect.Ripple ? LightEffect.Static : Light.Effect, v => Change(() => Light.Effect = v))),
+            Ui.Field("Color", Ui.PickColor(Light.BaseColor, v => Change(() => Light.BaseColor = v))),
+            Ui.Field("Brightness", bright));
+        row.Spacing = 20;
+        Info.Children.Clear();
+        Info.Children.AddRange([Ui.Hint("Click a key to choose what it does. This keyboard shows 512 colors, so some shades change a little."), row]);
+    }
+
+    public override void Reload()
+    {
+        base.Reload();
+        Load();
+    }
+}
+
+/// <summary>The tab of a Scimitar.</summary>
+public sealed class ScimitarPage : BoxPage
+{
+    public override string Title => "Scimitar";
+    public override DeviceIcon Icon { get; } = new MouseIcon(ScimitarLook.Look);
+
+    public ScimitarPage(AppModel model, ScimitarSession session) : base(model, session, DeviceIds.Scimitar, ("Mouse", ScimitarLook.Look)) =>
+        Info.Children.Add(Ui.Hint("Click a button to choose what it does. A button with nothing set works as before. The lights stay as they are stored in the mouse."));
 }

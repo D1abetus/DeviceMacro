@@ -5,23 +5,61 @@ using HidSharp.Reports;
 namespace DeviceMacro.App;
 
 /// <summary>Finds and opens the keyboard with the HID support built into Windows. No driver is installed.</summary>
-public sealed class HidKeyboardFinder : IKeyboardFinder
+public sealed class HidKeyboardFinder() : CorsairFinder("K95 RGB Platinum", Protocol.PlatinumPid, Protocol.PlatinumSePid);
+
+public sealed class HidOldK95Finder() : CorsairFinder("K95 RGB", Protocol.OldK95Pid);
+
+/// <summary>Finds the Scimitar mice, which have the same control channel as the keyboards.</summary>
+public sealed class HidScimitarFinder : IBoxFinder
+{
+    readonly CorsairFinder _finder = new("Scimitar", Scimitar.Products);
+
+    public IBoxLink? Open(out string problem)
+    {
+        var link = _finder.Open(out problem);
+        if (!_finder.Present) problem = "";
+        return link == null ? null : new Link(link, _finder.Product);
+    }
+
+    sealed class Link : IBoxLink
+    {
+        readonly IKeyboardLink _link;
+        public int Product { get; }
+        public event Action<IReadOnlyList<BoxValue>>? Report;
+        public event Action? Lost;
+
+        public Link(IKeyboardLink link, int product)
+        {
+            (_link, Product) = (link, product);
+            link.Report += r => { if (Scimitar.Values(r) is { Count: > 0 } values) Report?.Invoke(values); };
+            link.Lost += () => Lost?.Invoke();
+        }
+
+        public void Start() => _link.Start();
+        public void Write(byte[] report) => _link.Write(report[1..]);
+        public void Dispose() => _link.Dispose();
+    }
+}
+
+public class CorsairFinder(string name, params int[] products) : IKeyboardFinder
 {
     bool _described;
     public bool Present { get; private set; }
+    public int Product { get; private set; }
 
     public IKeyboardLink? Open(out string reason)
     {
         var all = DeviceList.Local.GetHidDevices(Protocol.VendorId).ToArray();
-        var mine = all.Where(d => d.ProductID is Protocol.PlatinumPid or Protocol.PlatinumSePid).ToArray();
+        var mine = all.Where(d => products.Contains(d.ProductID)).ToArray();
         Present = mine.Length > 0;
         if (!Present)
         {
-            reason = all.Any(d => d.ProductID == Protocol.PlatinumXtPid)
+            reason = products.Contains(Protocol.PlatinumPid) && all.Any(d => d.ProductID == Protocol.PlatinumXtPid)
                 ? "Found a K95 Platinum XT. It speaks a different protocol that this version does not support yet."
-                : "K95 Platinum not found. Check that its USB plugs are in.";
+                : $"{name} not found. Check that its USB plugs are in.";
             return null;
         }
+        Product = mine[0].ProductID;
         if (!_described)
         {
             // Helps to sort out a keyboard that behaves differently from the ones this was written for.
@@ -33,19 +71,19 @@ public sealed class HidKeyboardFinder : IKeyboardFinder
         var control = vendor.FirstOrDefault(x => IsControl(x.Page, x.Device.GetMaxOutputReportLength())).Device;
         if (control == null)
         {
-            reason = "The keyboard is there, but its control channel is missing. Unplug it and plug it back in. If that does not help, it may be in BIOS mode.";
+            reason = "The device is there, but its control channel is missing. Unplug it and plug it back in. If that does not help, it may be in BIOS mode.";
             return null;
         }
         if (!control.TryOpen(out HidStream stream))
         {
-            reason = "Another program is holding the keyboard. Close other RGB or keyboard software.";
+            reason = "Another program is holding it. Close iCUE and other RGB software.";
             return null;
         }
         var streams = new List<HidStream> { stream };
         foreach (var (device, _) in vendor)
             if (device != control && device.GetMaxInputReportLength() > 0 && device.TryOpen(out HidStream extra)) streams.Add(extra);
         reason = "";
-        return new HidKeyboardLink(streams, control.GetMaxOutputReportLength());
+        return new HidKeyboardLink(streams, control.GetMaxOutputReportLength(), name);
     }
 
     /// <summary>
@@ -66,11 +104,11 @@ public sealed class HidKeyboardFinder : IKeyboardFinder
     }
 }
 
-public sealed class HidKeyboardLink(List<HidStream> streams, int reportLength) : IKeyboardLink
+public sealed class HidKeyboardLink(List<HidStream> streams, int reportLength, string name) : IKeyboardLink
 {
     volatile bool _closed;
 
-    public string Name => "K95 RGB Platinum";
+    public string Name => name;
     public event Action<byte[]>? Report;
     public event Action? Lost;
 

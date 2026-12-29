@@ -42,6 +42,8 @@ public sealed class MainWindow : Window
     public MousePage? Mouse { get; }
     public MxPage? Mx { get; }
     public MarathonPage? Marathon { get; }
+    public OldK95Page? OldK95 { get; }
+    public ScimitarPage? Scimitar { get; }
     public G27Page? Wheel { get; }
     public SideWinderPage? SideWinder { get; }
     public LogiKeysPage? LogiKeys { get; }
@@ -65,6 +67,8 @@ public sealed class MainWindow : Window
         Mouse = model.Mouse is { } mouse ? new MousePage(model, mouse) : null;
         Mx = model.Mx is { } mx ? new MxPage(model, mx) : null;
         Marathon = model.Marathon is { } m705 ? new MarathonPage(model, m705) : null;
+        OldK95 = model.OldK95 is { } old ? new OldK95Page(model, old) : null;
+        Scimitar = model.Scimitar is { } scimitar ? new ScimitarPage(model, scimitar) : null;
         Wheel = model.Wheel is { } wheel ? new G27Page(model, wheel) : null;
         SideWinder = model.SideWinder is { } x4 ? new SideWinderPage(model, x4) : null;
         LogiKeys = model.LogiKeys is { } keys ? new LogiKeysPage(model, keys) : null;
@@ -87,7 +91,7 @@ public sealed class MainWindow : Window
         var list = new StackPanel { Spacing = 6, Margin = new Thickness(8, 10) };
         list.Children.Add(_shrink);
         _open = Add(list, "Home", new AppLogo(36), null, null);
-        Add(list, new DevicesPart(model, [.. new DevicePage?[] { Keyboard, LogiKeys, SideWinder, Mouse, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()]), null);
+        Add(list, new DevicesPart(model, [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()]), null);
         Add(list, Recorder, null);
         if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
         if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);
