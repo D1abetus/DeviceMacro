@@ -15,12 +15,15 @@ public sealed class AppModel : IDisposable
     public KeyboardSession Session { get; }
     public MouseSession? Mouse { get; }
     public MxSession? Mx { get; }
+    public MarathonSession? Marathon { get; }
+    public LogiKeysSession? LogiKeys { get; }
+    public PowerplaySession? Powerplay { get; }
     public LaunchpadSession? Launchpad { get; }
     public DeckSession? StreamDeck { get; }
     public DeckPainter DeckPainter { get; } = new();
     public HeadsetSession? Headset { get; }
     /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, Mouse, Mx, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
+    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, LogiKeys, Mouse, Mx, Marathon, Powerplay, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     readonly HotKeys _keys = new();
@@ -47,7 +50,7 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null)
     {
         Updater = updater;
         _input = input;
@@ -95,8 +98,44 @@ public sealed class AppModel : IDisposable
                 Log.Write($"MX Master: {s.Text}");
                 if (!s.Connected || warned || !OtherSoftware.OptionsRunning()) return;
                 warned = true;
-                Post(() => Say("Logi Options+ is running and will fight over the buttons of the MX Master 4. Quit it."));
+                Post(() => Say("Logi Options+ is running and will fight over the buttons of the MX Master. Quit it."));
             };
+        }
+        if (logiKeys != null)
+        {
+            LogiKeys = new LogiKeysSession(logiKeys, _player, Config.SetupFor(DeviceIds.LogiKeys));
+            LogiKeys.Detail += Log.Write;
+            LogiKeys.StatusChanged += s => Found(DeviceIds.LogiKeys, s);
+            bool warned = false;
+            LogiKeys.StatusChanged += s =>
+            {
+                Log.Write($"G-keys: {s.Text}");
+                if (!s.Connected || warned || !OtherSoftware.GHubRunning()) return;
+                warned = true;
+                Post(() => Say("Logitech G HUB is running and will fight over the G-keys. Quit it from the tray."));
+            };
+        }
+        if (marathon != null)
+        {
+            Marathon = new MarathonSession(marathon, _player, input, Config.SetupFor(DeviceIds.Marathon));
+            Marathon.Detail += Log.Write;
+            Marathon.StatusChanged += s => Found(DeviceIds.Marathon, s);
+            bool warned = false;
+            Marathon.StatusChanged += s =>
+            {
+                Log.Write($"M705: {s.Text}");
+                if (!s.Connected || warned || !OtherSoftware.OptionsRunning()) return;
+                warned = true;
+                Post(() => Say("Logi Options is running and will fight over the buttons of the M705. Quit it."));
+            };
+        }
+        if (powerplay != null)
+        {
+            Powerplay = new PowerplaySession(powerplay, Profile.MatLight);
+            Powerplay.Detail += Log.Write;
+            Powerplay.StatusChanged += s => Log.Write($"Powerplay: {s.Text}");
+            // The mouse is there at once instead of at the next look.
+            Powerplay.Paired += () => Mouse?.Reconnect();
         }
         if (Mouse != null || Mx != null) _player.ChangeDpi = ChangeDpi;
         if (launchpad != null)
@@ -252,7 +291,9 @@ public sealed class AppModel : IDisposable
     public static string ButtonName(Profile profile, string device, string button) => device switch
     {
         DeviceIds.G502X => $"mouse {G502X.Find(button).Name}",
-        DeviceIds.MxMaster4 => $"MX Master 4 {MacroText.Lower(MxMaster4.Find(button).Name)}",
+        DeviceIds.Marathon => $"M705 {MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, true).Name)}",
+        DeviceIds.LogiKeys => $"G915 {button}",
+        DeviceIds.MxMaster4 => $"MX Master {MacroText.Lower(MxMaster4.Find(button).Name)}",
         DeviceIds.Launchpad when PadPlace.Parse(button) is { } p =>
             $"Launchpad {(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}",
         DeviceIds.StreamDeck when DeckPlace.Parse(button) is { } p =>
@@ -416,6 +457,9 @@ public sealed class AppModel : IDisposable
         Session.Start();
         Mouse?.Start();
         Mx?.Start();
+        Marathon?.Start();
+        LogiKeys?.Start();
+        Powerplay?.Start();
         Launchpad?.Start();
         StreamDeck?.Start();
         Headset?.Start();
@@ -497,6 +541,9 @@ public sealed class AppModel : IDisposable
         Session.SetUp(Config.SetupFor(DeviceIds.K95));
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
+        Marathon?.SetUp(Config.SetupFor(DeviceIds.Marathon));
+        LogiKeys?.SetUp(Config.SetupFor(DeviceIds.LogiKeys));
+        Powerplay?.SetLight(Profile.MatLight);
         Launchpad?.SetUp(Config.LaunchpadSetup());
         StreamDeck?.SetUp(DeckSetup());
         Headset?.SetUp(Profile.Headset);
@@ -677,6 +724,9 @@ public sealed class AppModel : IDisposable
         (_watcher as IDisposable)?.Dispose();
         Mouse?.Dispose();
         Mx?.Dispose();
+        Marathon?.Dispose();
+        LogiKeys?.Dispose();
+        Powerplay?.Dispose();
         Launchpad?.Dispose();
         StreamDeck?.Dispose();
         Headset?.Dispose();

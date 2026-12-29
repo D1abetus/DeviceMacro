@@ -234,6 +234,7 @@ public sealed partial class Profile
         Lighting.RippleSeconds = Math.Clamp(Lighting.RippleSeconds, 0.3, 5);
         Lighting.RippleColor ??= "#FFFFFF";
         Mouse?.Repair();
+        MatLight?.Repair();
         Headset?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
         RepairPads();

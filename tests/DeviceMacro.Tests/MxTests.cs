@@ -176,10 +176,10 @@ public class MxTests
         Assert.Equal("MX Master 4, receiver", s.Status.Text);
     }
 
-    [Theory, InlineData(1, "MX Keys S", 0), InlineData(2, "MX Master 3S", 1)]
+    [Theory, InlineData(1, "MX Keys S", 0), InlineData(2, "MX Anywhere 3", 1)]
     public async Task Other_devices_behind_the_receiver_are_left_alone(int kind, string name, int namesRead)
     {
-        var mouse = new FakeMx(true) { Model = 0xB034, Kind = kind, Name = name };
+        var mouse = new FakeMx(true) { Model = 0xB025, Kind = kind, Name = name };
         var input = new FakeInput();
         using var player = new MacroPlayer(input);
         using var s = new MxSession(mouse, player, input, Setup(("Back", null)));
