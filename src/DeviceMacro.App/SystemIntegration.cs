@@ -1,9 +1,38 @@
+using DeviceMacro.Core;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using DeviceMacro.Core;
 using Microsoft.Win32;
 
 namespace DeviceMacro.App;
+
+/// <summary>The sound that Windows plays for notices.</summary>
+public static partial class Alert
+{
+    public static void Play()
+    {
+        if (OperatingSystem.IsWindows()) MessageBeep(0x40);
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool MessageBeep(uint type);
+}
+
+/// <summary>The clock follows the formats chosen in the Windows settings.</summary>
+public static class WindowsClock
+{
+    public static void Use()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Control Panel\International");
+            DeckClock.UseFormats(k?.GetValue("sShortTime") as string, k?.GetValue("sTimeFormat") as string, k?.GetValue("sShortDate") as string);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Log.Write($"Clock format not read: {e.Message}"); }
+    }
+}
 
 public static class Paths
 {

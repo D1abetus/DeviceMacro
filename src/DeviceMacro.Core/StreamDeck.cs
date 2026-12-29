@@ -10,8 +10,9 @@ public enum DeckTurn { None, Half, Left, Mirrored }
 /// <param name="Dials">Which dials are pressed.</param>
 /// <param name="Turns">How many notches each dial turned, right being positive.</param>
 /// <param name="Touch">Where the touch strip was tapped, in pixels from the left.</param>
+/// <param name="Long">The finger stayed on the strip.</param>
 /// <param name="Swipe">1 for a swipe to the next page, -1 to the previous one.</param>
-public sealed record DeckReport(bool[]? Keys = null, bool[]? Dials = null, int[]? Turns = null, int? Touch = null, int Swipe = 0);
+public sealed record DeckReport(bool[]? Keys = null, bool[]? Dials = null, int[]? Turns = null, int? Touch = null, int Swipe = 0, bool Long = false);
 
 /// <summary>
 /// The sizes and messages of each Stream Deck, from https://docs.elgato.com/streamdeck/hid and the python-elgato-streamdeck project. No input or output here.
@@ -74,7 +75,7 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
         int Word(int at) => r[at] | r[at + 1] << 8;
         return (r[1], r[4]) switch
         {
-            (2, 1 or 2) => new(Touch: Word(6)),
+            (2, 1 or 2) => new(Touch: Word(6), Long: r[4] == 2),
             (2, 3) when Math.Abs(Word(10) - Word(6)) > 40 => new(Swipe: Word(10) < Word(6) ? 1 : -1),
             (3, 0) => new(Dials: Down(5, Dials)),
             (3, 1) => new(Turns: [.. Enumerable.Range(0, Dials).Select(i => (int)(sbyte)r[5 + i])]),
@@ -186,8 +187,10 @@ public sealed class DeckPage
 /// <summary>Everything that is drawn on a key.</summary>
 /// <param name="Text">Each line of it starts a new line on the key.</param>
 /// <param name="Active">Its macro is running.</param>
+/// <param name="Clock">The first line is the time, which is big. The session fills it in.</param>
+/// <param name="Tool">A counter, stopwatch or timer, whose first line is big too.</param>
 /// <param name="Frame">Which image of an animation is shown. Null for a picture that stands still.</param>
-public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false, int? Frame = null)
+public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false, int? Frame = null, ClockStyle? Clock = null, DeckTool? Tool = null)
 {
     public static readonly DeckFace Empty = new("", "#000000");
 }
@@ -195,7 +198,7 @@ public sealed record DeckFace(string Text, string Color, string? Image = null, b
 public sealed record DeckPageSetup(string Id, string Name, IReadOnlyDictionary<string, DeckFace> Faces);
 
 /// <summary>What the Stream Deck plays and shows, handed to its session. Nobody changes it afterwards.</summary>
-public sealed record DeckSetup(IReadOnlyList<DeckPageSetup> Pages, IReadOnlyDictionary<string, Macro?> Buttons, int Brightness);
+public sealed record DeckSetup(IReadOnlyList<DeckPageSetup> Pages, IReadOnlyDictionary<string, Macro?> Buttons, int Brightness, IReadOnlyDictionary<string, DeckTally>? Tallies = null);
 
 /// <summary>Everything a profile holds for the Stream Deck, for undoing changes.</summary>
 public sealed class DeckState
@@ -226,12 +229,22 @@ public sealed partial class Config
                     faces[place.Key] = face with { Text = $"{Current.DeckPages.IndexOf(p) + 1}/{Current.DeckPages.Count}\n{(face.Text.Length > 0 ? face.Text : p.Name)}" };
                     continue;
                 }
+                if (a.Kind == ActionKind.Clock)
+                {
+                    faces[place.Key] = face with { Clock = a.Clock ?? ClockStyle.Time };
+                    continue;
+                }
+                if (DeckTool.Of(a) is { } tool)
+                {
+                    faces[place.Key] = face with { Tool = tool };
+                    continue;
+                }
                 // A picture says enough by itself.
                 faces[place.Key] = face.Text.Length > 0 || face.Image != null ? face : face with { Text = describe(id) };
             }
             return new(p.Id, p.Name, faces);
         }
-        return new([.. Current.DeckPages.Select(Page)], SetupFor(DeviceIds.StreamDeck).Buttons, DeckBrightness);
+        return new([.. Current.DeckPages.Select(Page)], SetupFor(DeviceIds.StreamDeck).Buttons, DeckBrightness, DeckTallies.ToDictionary());
     }
 }
 
