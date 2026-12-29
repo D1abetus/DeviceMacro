@@ -252,8 +252,28 @@ public partial class UiTests
         AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
         AddStep(w, "Repeat", "REPEAT");
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
+        AddStep(w, "Mouse", "Mouse click", d =>
+        {
+            Click(d, "Hold");
+            Click(d, "Right");
+            Assert.Equal((StepKind.MouseDown, 500, MouseButton.Right), (d.Step.Kind, d.Step.Ms, d.Step.Button));
+            Shot(d, "53-mouse-click");
+            Click(d, "Release up");
+            Assert.Equal((StepKind.MouseUp, null, MouseButton.Right), (d.Step.Kind, d.Step.Ms, d.Step.Button));
+        });
+        AddStep(w, "Files", "Copy, move or delete a file", d =>
+        {
+            Click(d, "Delete");
+            Assert.Equal((StepKind.DeleteFile, null), (d.Step.Kind, d.Step.To));
+            Click(d, "Move");
+            Assert.Equal((StepKind.MoveFile, "", true), (d.Step.Kind, d.Step.To, d.Step.Finish));
+        });
+        var mouseMenu = w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == "Mouse");
+        mouseMenu.Flyout!.ShowAt(mouseMenu);
+        Shot(w, "54-mouse-menu");
+        mouseMenu.Flyout.Hide();
         AddStep(w, "Pixel color", "Find a pixel color", d => Shot(d, "47-pixel"));
-        AddStep(w, "Keyboard", "Press a key", d => Shot(d, "48-key"));
+        AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
         Shot(w, "42-editor");
 
@@ -311,6 +331,13 @@ public partial class UiTests
         Assert.DoesNotContain(w.Keyboard, w.GetVisualDescendants());
 
         Press(own.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "G502 X PLUS"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("77%", w.Mouse!.Battery.Text);
+        mouse.Charge(15, 2, 0, 0);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("15%", w.Mouse.Battery.Text);
+        Shot(own, "66-battery-low");
+        mouse.Charge(80, 4, 1, 1);
         Click(own, "Sensitivity");
         Shot(own, "62-sensitivity");
         Click(own, "Add a speed");

@@ -260,8 +260,8 @@ public partial class UiTests
         });
         Assert.Equal(["ControlLeft", "KeyA"], g3.Steps.Single().Shortcut!);
         AddStep(w, "Text", "Type text", d => (d.Step.Text, d.Step.Ms) = ("Hello", 40));
-        AddStep(w, "Windows", "Activate a window", d => d.Step.Target = "notepad");
-        AddStep(w, "Mouse", "Left click");
+        AddStep(w, "Windows", "Activate or close a window", d => d.Step.Target = "notepad");
+        AddStep(w, "Mouse", "Mouse click");
         AddStep(w, "Wait", "Wait");
         AddStep(w, "Web", "Open a web address", d => d.Step.Target = "youtube.com");
         AddStep(w, "Sounds and media", "Stop sounds"); // nothing to ask
@@ -358,7 +358,7 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Choose(w.Keyboard.Buttons, "Macro");
         Click(w, "Create");
-        AddStep(w, "Keyboard", "Press a key");
+        AddStep(w, "Keyboard", "Press key");
         Click(w, "← Back");
         Click(w, "← Back");
         Assert.Equal(2, model.Config.Macros.Count);
@@ -424,6 +424,7 @@ public partial class UiTests
         model.Mouse!.Reconnect();
         await Wait.Until(() => model.Mouse.Status.Connected && Tabs().Length == 1, "mouse");
         Assert.Equal(["G502 X PLUS"], Tabs());
+        Assert.Equal("77%", w.Mouse!.Battery.Text);
         kb.Present = true;
         await Wait.Until(() => model.Session.Status.Connected && Tabs().Length == 2, "keyboard");
         Assert.Equal(["K95 RGB Platinum", "G502 X PLUS"], Tabs());

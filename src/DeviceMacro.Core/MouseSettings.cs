@@ -62,6 +62,14 @@ public sealed partial class Profile
     public MouseSettings? Mouse { get; set; }
 }
 
+/// <summary>How full the battery of a wireless device is.</summary>
+public sealed record BatteryLevel(int Percent, bool Charging)
+{
+    /// <summary>Reads the answer and the report of HID++ feature 0x1004: percent, rough level, charging state. Null when the device gives no percent.</summary>
+    public static BatteryLevel? Read(ReadOnlySpan<byte> d) =>
+        d[0] > 100 || d[0] == 0 && d[1] > 1 ? null : new(d[0], d[2] is >= 1 and <= 4);
+}
+
 /// <summary>What the connected mouse can do and has stored.</summary>
 public sealed record MouseAbilities(IReadOnlyList<int> Dpi, int DpiShift, int DpiNow, IReadOnlyList<int> Rates, bool Lights, bool Wireless);
 

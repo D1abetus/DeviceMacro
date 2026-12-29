@@ -56,6 +56,7 @@ waits for a key, pauses or blocks input is playing. Only a recording keeps the k
 Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G502 X LIGHTSPEED use the same commands and are accepted too.
 
 - **Sensitivity** has the speeds, DPI shift and the report rate, on the cable and wireless. **Lights** has the effect, color and brightness.
+- The battery's charge shows on the right, beside **Macro**, **Sensitivity** and **Lights**.
 - Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
 - G9 on its default switches to the next DeviceMacro profile while any button is set.
