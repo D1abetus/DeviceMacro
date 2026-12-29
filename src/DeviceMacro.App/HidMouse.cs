@@ -148,7 +148,7 @@ public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver
     }
 }
 
-public sealed record ConnectedDevice(string Name, string Code, bool Supported);
+public sealed record ConnectedDevice(string Name, string Code, bool Supported, bool Tested = false);
 
 /// <summary>Lists the keyboards, mice and similar devices that Windows has connected.</summary>
 public static class DeviceScan
@@ -158,10 +158,17 @@ public static class DeviceScan
         || vendor == DeckModel.Vendor && DeckModel.Find(product) != null
         || vendor == NovaPro.VendorId && NovaPro.Is(product);
 
+    /// <summary>Tried on a real device. The others are made from their protocol and tested only against imitations.</summary>
+    public static bool IsTested(int vendor, int product) =>
+        vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == HidMouseFinder.Logitech && product == G502X.PlusCable
+        || vendor == DeckModel.Vendor && DeckModel.Find(product) == DeckModel.Xl;
+
+    public static string Support(bool tested) => tested ? "Supported, tested" : "Supported, not tested";
+
     /// <summary>A receiver is not a device of its own: what matters is the mouse behind it.</summary>
     public static IReadOnlyList<ConnectedDevice> List() =>
         // A Launchpad is a MIDI device, so it is not among the others.
-        [.. MidiLaunchpadFinder.Names().Select(n => new ConnectedDevice($"Novation {n}", "MIDI", true)), .. HidDevices()];
+        [.. MidiLaunchpadFinder.Names().Select(n => new ConnectedDevice($"Novation {n}", "MIDI", true, true)), .. HidDevices()];
 
     static IEnumerable<ConnectedDevice> HidDevices() =>
         DeviceList.Local.GetHidDevices().GroupBy(d => (d.VendorID, d.ProductID)).Select(g =>
@@ -169,7 +176,7 @@ public static class DeviceScan
             string name = g.Select(d => Read(d.GetProductName)).FirstOrDefault(n => n.Length > 0) ?? "Unnamed device";
             string maker = g.Select(d => Read(d.GetManufacturer)).FirstOrDefault(n => n.Length > 0) ?? "";
             if (maker.Length > 0 && !name.Contains(maker, StringComparison.OrdinalIgnoreCase)) name = $"{maker} {name}";
-            return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID));
+            return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID), IsTested(g.Key.VendorID, g.Key.ProductID));
         }).OrderByDescending(d => d.Supported).ThenBy(d => d.Name);
 
     static string Read(Func<string> what)

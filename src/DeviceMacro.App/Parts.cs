@@ -187,17 +187,24 @@ public sealed class DevicesPart : AppPart
         }
         list.Children.Clear();
         list.Children.Add(Ui.Heading("Supported devices"));
-        foreach (var p in _pages) list.Children.Add(DeviceRow(p.Title, p.Session.Off ? "Disabled" : p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present && !p.Session.Off));
+        foreach (var p in _pages) list.Children.Add(DeviceRow(p.Title, p.Session.Off ? "Disabled" : p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present && !p.Session.Off, p.Support));
         list.Children.Add(Ui.Heading("Everything Windows sees"));
-        foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? "Supported" : "", d.Supported));
+        foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? DeviceScan.Support(d.Tested) : "", d.Supported));
         if (found.Count == 0) list.Children.Add(Ui.Hint("No keyboards, mice or similar devices found."));
     }
 
-    static Control DeviceRow(string name, string state, bool good)
+    static Control DeviceRow(string name, string state, bool good, string? support = null)
     {
         var right = new TextBlock { Text = state, Foreground = good ? Brushes.LightGreen : Ui.Muted, MaxWidth = 200, TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(right, Dock.Right);
-        return new DockPanel { Children = { right, new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis } } };
+        var left = new StackPanel { Children = { new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis } } };
+        if (support != null)
+        {
+            var hint = Ui.Hint(support);
+            hint.FontSize = 12;
+            left.Children.Add(hint);
+        }
+        return new DockPanel { Children = { right, left } };
     }
 
     public override void Reload()

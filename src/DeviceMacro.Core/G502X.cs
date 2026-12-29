@@ -33,8 +33,9 @@ public static class G502X
 
     public static MouseControl Find(string id) => Controls.First(c => c.Id == id);
 
+    public const int PlusCable = 0xC095;
     /// <summary>The wired G502 X, and the cable connections of the PLUS and LIGHTSPEED.</summary>
-    public static bool IsCable(int productId) => productId is 0xC095 or 0xC098 or 0xC099;
+    public static bool IsCable(int productId) => productId is PlusCable or 0xC098 or 0xC099;
     /// <summary>The radio ids of the PLUS and LIGHTSPEED.</summary>
     public static bool IsPaired(int model) => model is 0x4099 or 0x409F;
     public static bool IsReceiver(int productId) => productId is 0xC539 or 0xC53A or 0xC53D or 0xC53F or 0xC541 or 0xC545 or 0xC547 or 0xC54D;

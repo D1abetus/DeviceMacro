@@ -11,7 +11,7 @@ public sealed class HomePage : Page
 {
     readonly AppModel _model;
     readonly Panel _front = new();
-    readonly ContentControl _settings = new() { IsVisible = false };
+    readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
     (List<string>? Inputs, List<string>? Outputs) _found;
 
     public HomePage(AppModel model)
@@ -74,13 +74,30 @@ public sealed class HomePage : Page
         }
     }
 
+    /// <summary>The frame stays, so that the same tab is open after a change.</summary>
+    Control SettingsFrame()
+    {
+        TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 18, Content = new ScrollViewer { Content = body, FontSize = 14 } };
+        var back = Ui.Row(Ui.Button("← Back", () => (_front.IsVisible, _settings.IsVisible) = (true, false)), Ui.Heading("Settings"));
+        var tabs = new TabControl { Padding = new Thickness(0, 12, 0, 0), Items = { Tab("Sounds", _sounds) } };
+        var shortcuts = Ui.Column(Ui.Heading("Start and stop listening"));
+        if (_model.Voice != null) shortcuts.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
+        if (_model.Sound != null) shortcuts.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
+        if (shortcuts.Children.Count > 1)
+        {
+            var card = Ui.Card(shortcuts);
+            (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
+            tabs.Items.Add(Tab("Shortcuts", card));
+        }
+        DockPanel.SetDock(back, Dock.Top);
+        return new DockPanel { Children = { back, tabs } };
+    }
+
     void ShowSettings()
     {
+        _settings.Content ??= SettingsFrame();
         var (inputs, outputs) = _found;
-        var cards = Ui.Column(
-            Ui.Row(Ui.Button("← Back", () => (_front.IsVisible, _settings.IsVisible) = (true, false)), Ui.Heading("Settings"),
-                Ui.Button("Refresh", () => _ = FindDevices(), "Reads the sound devices again")),
-            Ui.Card(Ui.Column([Ui.Heading("Macros and Launchpad"), .. AudioSettings.Playing(_model, inputs, outputs, this)])));
+        var cards = Ui.Column(Ui.Card(Ui.Column([Ui.Heading("Macros and Launchpad"), .. AudioSettings.Playing(_model, inputs, outputs, this)])));
         if (_model.Voice != null)
             cards.Children.Add(Ui.Card(Ui.Column(Ui.Heading("VoiceMacro"), AudioSettings.Form(("Microphone", AudioSettings.Microphone(_model, inputs ?? [], this), null)))));
         if (_model.Sound != null)
@@ -88,12 +105,9 @@ public sealed class HomePage : Page
             var (lines, hint) = AudioSettings.Source(_model, inputs ?? [], outputs ?? [], this, ShowSettings, null);
             cards.Children.Add(Ui.Card(Ui.Column(Ui.Heading($"SoundMacro in the profile \"{_model.Profile.Name}\""), AudioSettings.Form(lines), Ui.Hint(hint))));
         }
-        var shortcuts = Ui.Column(Ui.Heading("Shortcuts that start and stop listening"));
-        if (_model.Voice != null) shortcuts.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
-        if (_model.Sound != null) shortcuts.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
-        if (shortcuts.Children.Count > 1) cards.Children.Add(Ui.Card(shortcuts));
-        (cards.Spacing, cards.MaxWidth, cards.HorizontalAlignment) = (14, 760, HorizontalAlignment.Left);
-        _settings.Content = new ScrollViewer { Content = cards };
+        cards.Children.Add(Ui.Row(Ui.Button("Refresh", () => _ = FindDevices(), "Reads the sound devices again")));
+        (cards.Spacing, cards.Width, cards.HorizontalAlignment) = (14, 760, HorizontalAlignment.Left);
+        _sounds.Content = cards;
     }
 
     public override void Reload()

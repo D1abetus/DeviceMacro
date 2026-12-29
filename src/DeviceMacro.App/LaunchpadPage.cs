@@ -45,6 +45,7 @@ public sealed class LaunchpadPage : DevicePage
     public LaunchpadView View { get; } = new();
 
     public override string Title => "Launchpad";
+    public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new LaunchpadIcon();
     public override IDeviceSession Session => _session;
     /// <summary>The macro section covers the pads.</summary>

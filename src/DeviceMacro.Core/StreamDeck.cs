@@ -25,12 +25,13 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
     public const int Vendor = 0x0FD9;
 
     public static readonly DeckModel Standard = new("Stream Deck", [0x006D, 0x0080, 0x00A5, 0x00B9], 5, 3, KeyWidth: 72, KeyHeight: 72);
+    public static readonly DeckModel Xl = new("Stream Deck XL", [0x006C, 0x008F, 0x00BA], 8, 4, KeyWidth: 96, KeyHeight: 96);
     public static readonly DeckModel[] All =
     [
         Standard,
         new("Stream Deck (first model)", [0x0060], 5, 3, Family.Original, 72, 72),
         new("Stream Deck Mini", [0x0063, 0x0090, 0x00B3, 0x00B8], 3, 2, Family.Mini, 80, 80, DeckTurn.Mirrored),
-        new("Stream Deck XL", [0x006C, 0x008F, 0x00BA], 8, 4, KeyWidth: 96, KeyHeight: 96),
+        Xl,
         new("Stream Deck Neo", [0x009A], 4, 2, KeyWidth: 96, KeyHeight: 96, TouchKeys: 2, WindowWidth: 248, WindowHeight: 58),
         new("Stream Deck +", [0x0084], 4, 2, KeyWidth: 120, KeyHeight: 120, Turn: DeckTurn.None, Dials: 4, WindowWidth: 800, WindowHeight: 100),
         new("Stream Deck + XL", [0x00C6], 9, 4, KeyWidth: 112, KeyHeight: 112, Turn: DeckTurn.Left, Dials: 6, WindowWidth: 1200, WindowHeight: 100),
