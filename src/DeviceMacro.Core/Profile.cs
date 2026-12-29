@@ -106,6 +106,7 @@ public sealed class Macro
     /// <summary>Id of the folder it is in. Null until one is chosen for it.</summary>
     public string? Folder { get; set; }
     public List<MacroStep> Steps { get; set; } = [];
+    /// <summary>Used by buttons that have no choice of their own.</summary>
     public RepeatMode Repeat { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
 

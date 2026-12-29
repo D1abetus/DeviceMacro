@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using DeviceMacro.Core;
@@ -20,6 +22,7 @@ public sealed class MacroFolderPage : UserControl
     string? _folder;
     string? _current;
     Vector _offset;
+    ScrollViewer? _scroll;
 
     /// <summary>The person wants to see or change this macro. True for one that was just made.</summary>
     public event Action<Macro, bool>? OpenRequested;
@@ -120,10 +123,12 @@ public sealed class MacroFolderPage : UserControl
 
         // --- the macros
         var list = new StackPanel { Spacing = 4 };
+        var checks = new List<CheckBox>();
         foreach (var m in shown)
         {
             var check = new CheckBox { MinWidth = 0, IsChecked = _checked.Contains(m.Id), Margin = new Thickness(12, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
             Avalonia.Automation.AutomationProperties.SetName(check, $"Check {m.Name}");
+            checks.Add(check);
             check.IsCheckedChanged += (_, _) =>
             {
                 if (check.IsChecked == true) _checked.Add(m.Id);
@@ -151,7 +156,7 @@ public sealed class MacroFolderPage : UserControl
                 if (e.ClickCount != 2 || !e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
                 OpenRequested?.Invoke(m, false);
-            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            }, RoutingStrategies.Tunnel);
             DockPanel.SetDock(check, Dock.Left);
             list.Children.Add(new DockPanel { Children = { check, row } });
         }
@@ -159,7 +164,28 @@ public sealed class MacroFolderPage : UserControl
         ShowTools();
 
         var scroll = new ScrollViewer { Content = list };
-        if ((_place.Child as Grid)?.Children[^1] is ScrollViewer old) _offset = old.Offset;
+        if (_scroll != null) _offset = _scroll.Offset;
+        _scroll = scroll;
+        // Drawing a box over the macros checks them. With Ctrl the earlier ones stay checked.
+        var area = new Panel { Background = Brushes.Transparent, Children = { scroll } };
+        var paint = new PaintSelect(area, () => scroll, () => checks.Select((c, i) => (i, (Control)c.Parent!)), () => checks.Count,
+            on => { for (int i = 0; i < checks.Count; i++) checks[i].IsChecked = on.Contains(i); });
+        area.Children.Add(paint.Box);
+        area.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            paint.End();
+            if (e.Pointer.Type == PointerType.Touch || !e.GetCurrentPoint(area).Properties.IsLeftButtonPressed || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Control) || PaintSelect.IsScrollBar(e.Source)) return;
+            paint.Begin(e, e.KeyModifiers == KeyModifiers.Control ? [.. Enumerable.Range(0, checks.Count).Where(i => checks[i].IsChecked == true)] : []);
+        }, RoutingStrategies.Tunnel, true);
+        area.AddHandler(PointerMovedEvent, (_, e) => { if (paint.Move(e)) e.Handled = true; }, RoutingStrategies.Tunnel, true);
+        area.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (!paint.End()) return;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel, true);
+        area.PointerCaptureLost += (_, _) => paint.End();
+        area.DetachedFromVisualTree += (_, _) => paint.End();
         var grid = new Grid { RowDefinitions = new("Auto,Auto,Auto,*"), RowSpacing = 12 };
         List<Control> rows = [top, tools];
         if (_used != null)
@@ -170,7 +196,7 @@ public sealed class MacroFolderPage : UserControl
             rows.Add(Ui.Row(new TextBlock { Text = now == null ? "No macro is in use. Click one to use it." : $"In use: {now.Name}", FontWeight = FontWeight.SemiBold }, none));
         }
         else rows.Add(new Panel { IsVisible = false });
-        rows.Add(scroll);
+        rows.Add(area);
         for (int i = 0; i < rows.Count; i++)
         {
             Grid.SetRow(rows[i], i);
