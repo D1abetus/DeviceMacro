@@ -1,6 +1,6 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS and MX Master 4, and turns a Novation Launchpad into a macro keyboard, without iCUE, G HUB or Logi Options+.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS and MX Master 4, turns a Novation Launchpad into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+ or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
@@ -12,6 +12,7 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds and **VoiceMacro** for spoken words. The arrow on top shrinks it to pictures.
    The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
 4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees.
+5. **Disable**, beside the state of the device, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
 
 To remove it, open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`; delete that folder to remove them too.
 `DeviceMacro.exe` in the [releases](https://github.com/D1abetus/DeviceMacro/releases/latest) is the same program without an installer. Both use the same settings.
@@ -73,6 +74,17 @@ Works over Bluetooth and with a Logi Bolt receiver. The cable only charges the m
 - Nothing is written to the mouse's memory. Quitting the app, or switching the mouse off and on, gives it back its own settings.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 - Quit Logi Options+, because it takes the same buttons.
+
+## Arctis Nova Pro Wireless
+
+Works through the base station on its USB cable. Quit SteelSeries GG first, or disable the headset here while you use GG.
+
+- The charge of the battery in the headset and of the spare one in the base station shows on the right, in steps of an eighth.
+- **Noise control** has noise cancelling, transparency and off. It follows the button on the headset.
+- The equalizer, the microphone's volume, your own voice in the headset, turning off by itself and the brightness of the microphone's light belong to the profile. **Leave as it is** sends nothing.
+- The **Headset** steps of a macro change the noise control, equalizer, your own voice or the microphone's volume, to one value or to the next one each time.
+- The app does not tell the headset to store anything. Quitting or disabling does not bring back the earlier settings.
+- The wheel and the screen of the base station are not used yet. Sonar's sound effects are part of SteelSeries GG.
 
 ## Launchpad
 
@@ -152,10 +164,11 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 
 `DeviceMacro.Core` holds macros, lighting, profiles and the keyboard protocol, and has no Windows code.
 `DeviceMacro.App` holds the window, USB access and Windows input.
-A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink` or `ILaunchpadFinder`, `ILaunchpadLink`), a session that plays its `DeviceSetup`, and a `DevicePage` for its tab.
+A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink` or `ILaunchpadFinder`, `ILaunchpadLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
 Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi).
+Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 Sounds are played with [NAudio](https://github.com/naudio/NAudio).
 Keyboard protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.

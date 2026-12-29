@@ -67,6 +67,8 @@ public static class StepCatalog
             new("Change pad color", () => new() { Kind = StepKind.PadColor, Color = "#EF4444", Effect = PadEffect.Steady }),
             new("Go to page", () => new() { Kind = StepKind.PadPage }),
             Plain("Stealth on or off", StepKind.PadStealth)),
+        Headset = new("Headset", "#2DD4BF", "M4,14 v-2 a8,8 0 0 1 16,0 v2 M4,14 h3 v6 h-3 Z M17,14 h3 v6 h-3 Z",
+            new StepChoice("Change a headset setting", () => new() { Kind = StepKind.Headset, Headset = HeadsetChange.Noise, Count = HeadsetSession.Next })),
         If = new("IF and ELSE", "#F08A4B", "M12,3 v5 M12,8 l-6,5 v7 M12,8 l6,5 v7 M3.5,17.5 l2.5,2.5 l2.5,-2.5 M15.5,17.5 l2.5,2.5 l2.5,-2.5",
             (StepChoice[])[.. new[] { Window, Files, Clipboard, Color, Image }.SelectMany(g => g.Choices).Where(c => c.Name.StartsWith("IF ")), Plain("ELSE", StepKind.Else), Plain("END IF", StepKind.EndIf)]),
         Repeat = new("Repeat", "#F05D5E", "M5,12 a7,7 0 0 1 12,-5 l2,2 M19,4.5 v4.5 h-4.5 M19,12 a7,7 0 0 1 -12,5 l-2,-2 M5,19.5 v-4.5 h4.5",
@@ -80,7 +82,7 @@ public static class StepCatalog
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }),
             new("Shut down, restart, sleep or lock", () => new() { Kind = StepKind.Power, Power = PowerAction.Lock }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Pads, If, Repeat, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Pads, Headset, If, Repeat, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -90,7 +92,7 @@ public static class StepCatalog
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.FindImage] = Image, [StepKind.Url] = Web,
-        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Media] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads,
+        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Media] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.Headset] = Headset,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat
     };
 

@@ -46,11 +46,10 @@ public sealed class LaunchpadPage : DevicePage
 
     public override string Title => "Launchpad";
     public override DeviceIcon Icon { get; } = new LaunchpadIcon();
-    public override SessionStatus Status => _session.Status;
+    public override IDeviceSession Session => _session;
     /// <summary>The macro section covers the pads.</summary>
     bool IsOpen => Buttons.IsOpen;
     bool SettingsOpen => _settings.IsVisible;
-    public override void Reconnect() => _session.Reconnect();
 
     PadPlace Pad => new(_session.Page, View.Selected.X, View.Selected.Y);
     Profile Profile => _model.Profile;

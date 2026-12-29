@@ -368,6 +368,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 }
                 break;
             case StepKind.MouseDpi: (player.ChangeDpi ?? throw new InvalidOperationException("No supported mouse is connected."))(s.Count ?? 800); break;
+            case StepKind.Headset: (player.Headset ?? throw new InvalidOperationException("The headset is not connected.")).Change(s.Headset ?? HeadsetChange.Noise, s.Count ?? HeadsetSession.Next); break;
             case StepKind.Scroll:
                 await GoToSpot(s.X == null ? new() : s);
                 int by = 120 * Math.Clamp(s.Y ?? 1, -100, 100);

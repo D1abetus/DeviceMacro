@@ -14,7 +14,7 @@ public interface IMouseFinder
 /// Keeps a G502 X connected and turns its buttons into macros.
 /// It changes only the mouse's working state, so turning the mouse off undoes everything. Its memory is written only by <see cref="Save"/>.
 /// </summary>
-public sealed class MouseSession : IDisposable
+public sealed class MouseSession : IDeviceSession, IDisposable
 {
     const ushort Profiles = 0x8100, ButtonSpy = 0x8110, Dpi = 0x2201, Wheel = 0x2121, Rate = 0x8060, Lights = 0x8071, WirelessStatus = 0x1D4B, BatteryState = 0x1004;
     const byte OnBoard = 1, Host = 2;
@@ -28,7 +28,14 @@ public sealed class MouseSession : IDisposable
     readonly ConcurrentQueue<Action> _jobs = new();
     readonly Timer _tilt;
     volatile DeviceSetup _setup;
-    volatile bool _quit, _again, _lost, _changed, _reset;
+    volatile bool _quit, _again, _lost, _changed, _reset, _off;
+
+    public string Device => DeviceIds.G502X;
+    public bool Off
+    {
+        get => _off;
+        set { _off = value; _wake.Set(); }
+    }
 
     // State of the connected mouse. Set up on the session's thread, read when reports arrive.
     HidppChannel _mouse = null!;
@@ -123,6 +130,12 @@ public sealed class MouseSession : IDisposable
     {
         while (!_quit)
         {
+            if (_off)
+            {
+                SetStatus(false, SessionStatus.OffText, true);
+                _wake.WaitOne();
+                continue;
+            }
             _again = false;
             IReadOnlyList<IHidppLink> links = [];
             try
@@ -142,7 +155,7 @@ public sealed class MouseSession : IDisposable
             {
                 foreach (var l in links) l.Dispose();
             }
-            if (!_quit && !_again) _wake.WaitOne(3000);
+            if (!_quit && !_again && !_off) _wake.WaitOne(3000);
         }
     }
 
@@ -216,7 +229,7 @@ public sealed class MouseSession : IDisposable
             ReadBattery();
             SetStatus(true, text, true);
             var seen = DateTime.UtcNow;
-            while (!_quit && !_lost)
+            while (!_quit && !_lost && !_off)
             {
                 // A long gap means the PC slept, and the mouse may have forgotten its setup.
                 if (DateTime.UtcNow - seen > TimeSpan.FromSeconds(10)) _reset = true;
@@ -240,7 +253,7 @@ public sealed class MouseSession : IDisposable
                 while (_saves.TryDequeue(out var save)) RunSave(save);
                 _wake.WaitOne(1000);
             }
-            if (_quit && !_lost) HandBack();
+            if ((_quit || _off) && !_lost) HandBack();
         }
         finally
         {

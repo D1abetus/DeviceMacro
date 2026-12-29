@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -93,6 +93,8 @@ public sealed class MacroStep
     /// <summary>A date format of .NET.</summary>
     public string? Format { get; set; }
     public PowerAction? Power { get; set; }
+    /// <summary>What changes on the headset. Count is the new value, or <see cref="HeadsetSession.Next"/>.</summary>
+    public HeadsetChange? Headset { get; set; }
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage;
@@ -214,6 +216,7 @@ public sealed partial class Profile
         Lighting.RippleSeconds = Math.Clamp(Lighting.RippleSeconds, 0.3, 5);
         Lighting.RippleColor ??= "#FFFFFF";
         Mouse?.Repair();
+        Headset?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
         RepairPads();
         RepairTriggers();
@@ -241,6 +244,9 @@ public sealed partial class Config
     [JsonIgnore] public bool IsIso => KeyboardNow != Keyboards.UnitedStates;
     /// <summary>The left edge shows only the logos.</summary>
     public bool SmallEdge { get; set; }
+
+    /// <summary>Devices that the person has disabled, so that other programs can use them.</summary>
+    public List<string> DevicesOff { get; set; } = [];
 
     [JsonIgnore] public Profile Current => Profiles[Active];
 
@@ -283,6 +289,7 @@ public sealed partial class Config
         }
         foreach (var p in c.Profiles) p.Repair();
         c.SoundOutput ??= "";
+        c.DevicesOff ??= [];
         c.VoiceInput ??= "";
         c.RecordSeconds = Math.Clamp(c.RecordSeconds, 1, 20);
         converted = c.Folders is not { Count: > 0 };

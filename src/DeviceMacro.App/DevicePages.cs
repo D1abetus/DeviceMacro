@@ -23,8 +23,8 @@ public abstract class DevicePage : Page
     public abstract string Title { get; }
     /// <summary>The picture on this device's tab.</summary>
     public abstract DeviceIcon Icon { get; }
-    public abstract SessionStatus Status { get; }
-    public abstract void Reconnect();
+    public abstract IDeviceSession Session { get; }
+    public SessionStatus Status => Session.Status;
 }
 
 /// <summary>A small battery with its percentage. Hidden while the level is not known, so also for devices without a battery.</summary>
@@ -119,8 +119,7 @@ public sealed class KeyboardPage : DevicePage
 
     public override string Title => "K95 RGB Platinum";
     public override DeviceIcon Icon { get; } = new KeyboardIcon();
-    public override SessionStatus Status => _model.Session.Status;
-    public override void Reconnect() => _model.Session.Reconnect();
+    public override IDeviceSession Session => _model.Session;
 
     public KeyboardPage(AppModel model)
     {
@@ -225,8 +224,7 @@ public sealed class MousePage : DevicePage
 
     public override string Title { get; }
     public override DeviceIcon Icon { get; } = new MouseIcon(G502XLook.Look);
-    public override SessionStatus Status => _session.Status;
-    public override void Reconnect() => _session.Reconnect();
+    public override IDeviceSession Session => _session;
 
     public MousePage(AppModel model, MouseSession session)
     {

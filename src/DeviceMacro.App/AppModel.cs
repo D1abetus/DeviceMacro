@@ -16,6 +16,9 @@ public sealed class AppModel : IDisposable
     public MouseSession? Mouse { get; }
     public MxSession? Mx { get; }
     public LaunchpadSession? Launchpad { get; }
+    public HeadsetSession? Headset { get; }
+    /// <summary>The sessions of all devices.</summary>
+    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, Mouse, Mx, Launchpad, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     readonly HotKeys _keys = new();
@@ -42,7 +45,7 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IHeadsetFinder? headset = null)
     {
         Updater = updater;
         _input = input;
@@ -105,6 +108,21 @@ public sealed class AppModel : IDisposable
                     Post(() => Say("Launchpad Macro is running too, so pads would do things twice. Quit it from its icon by the clock."));
             };
         }
+        if (headset != null)
+        {
+            Headset = new HeadsetSession(headset, Profile.Headset);
+            _player.Headset = Headset;
+            Headset.Detail += Log.Write;
+            bool warned = false;
+            Headset.StatusChanged += s =>
+            {
+                Log.Write($"Headset: {s.Text}");
+                if (!s.Connected || warned || !OtherSoftware.SteelSeriesRunning()) return;
+                warned = true;
+                Post(() => Say("SteelSeries GG is running and will change the headset's settings too. Quit it from its icon by the clock, or disable the headset here."));
+            };
+        }
+        foreach (var d in Devices) d.Off = Config.DevicesOff.Contains(d.Device);
         if (audio != null && speech != null)
         {
             Voice = new VoiceListener(audio, speech, _player, Config.VoiceSetup());
@@ -339,10 +357,11 @@ public sealed class AppModel : IDisposable
         Mouse?.Start();
         Mx?.Start();
         Launchpad?.Start();
+        Headset?.Start();
         SetSounds();
         LendMacros();
         OldStartup.Remove();
-        if (Notice == null && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
+        if (Notice == null && !Session.Off && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);
     }
 
@@ -418,11 +437,21 @@ public sealed class AppModel : IDisposable
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
         Launchpad?.SetUp(Config.LaunchpadSetup());
+        Headset?.SetUp(Profile.Headset);
         Voice?.SetUp(Config.VoiceSetup());
         Sound?.SetUp(Config.SoundSetup());
         SetHotKeys();
         SetRipple();
         Changed?.Invoke();
+    }
+
+    /// <summary>A disabled device is left alone, also after a restart, until it is enabled again.</summary>
+    public void SetOff(IDeviceSession device, bool off)
+    {
+        Config.DevicesOff.Remove(device.Device);
+        if (off) Config.DevicesOff.Add(device.Device);
+        Touch();
+        device.Off = off;
     }
 
     public void Select(int index)
@@ -585,6 +614,7 @@ public sealed class AppModel : IDisposable
         Mouse?.Dispose();
         Mx?.Dispose();
         Launchpad?.Dispose();
+        Headset?.Dispose();
         (_sounds as IDisposable)?.Dispose();
         Session.Dispose();
     }

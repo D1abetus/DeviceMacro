@@ -92,6 +92,8 @@ public static class OtherSoftware
     public static bool GHubRunning() => Running("lghub_agent") || Running("lghub");
     public static bool OptionsRunning() => Running("logioptionsplus_agent") || Running("LogiOptionsMgr");
 
+    public static bool SteelSeriesRunning() => Running("SteelSeriesGG") || Running("SteelSeriesGGClient") || Running("SteelSeriesEngine");
+
     static bool Running(string name)
     {
         var found = Process.GetProcessesByName(name);

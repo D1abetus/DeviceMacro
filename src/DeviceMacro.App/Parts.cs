@@ -73,7 +73,7 @@ public sealed class DevicesPart : AppPart
     readonly StackPanel _deviceTabs = new() { Orientation = Orientation.Horizontal, Spacing = 6, Height = 80 };
     readonly Border _main = new();
     readonly Control _nothing;
-    readonly Button _reconnect;
+    readonly Button _reconnect, _off;
     readonly ProfileBar _bar;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
     // Selectable, so that the text of an error can be copied.
@@ -90,12 +90,18 @@ public sealed class DevicesPart : AppPart
         _pages = pages;
         _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
-            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502 X or MX Master 4, or a Novation Launchpad, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502 X or MX Master 4, a Novation Launchpad, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
         var devices = new Button { Content = "Devices" };
         ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
         devices.Click += (_, _) => ShowDevices(devices);
-        _reconnect = Ui.Button("Reconnect", () => _page?.Reconnect(), "Sets the device up again");
-        var status = Ui.Row(_dot, _status, _reconnect, devices);
+        _reconnect = Ui.Button("Reconnect", () => _page?.Session.Reconnect(), "Sets the device up again");
+        _off = Ui.Button("", () =>
+        {
+            if (_page is not { } p) return;
+            model.SetOff(p.Session, !p.Session.Off);
+            ShowDeviceTabs();
+        });
+        var status = Ui.Row(_dot, _status, _off, _reconnect, devices);
         status.VerticalAlignment = VerticalAlignment.Top;
         var settings = new Button { Content = "Settings" };
         ToolTip.SetTip(settings, "The layout of your keyboard");
@@ -104,10 +110,7 @@ public sealed class DevicesPart : AppPart
         Content = Frame(_deviceTabs, status, _bar, _main);
 
         void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
-        model.Session.StatusChanged += Show;
-        if (model.Mouse != null) model.Mouse.StatusChanged += Show;
-        if (model.Mx != null) model.Mx.StatusChanged += Show;
-        if (model.Launchpad != null) model.Launchpad.StatusChanged += Show;
+        foreach (var p in pages) p.Session.StatusChanged += Show;
         ShowDeviceTabs();
         ShowPage();
     }
@@ -124,13 +127,14 @@ public sealed class DevicesPart : AppPart
     /// <summary>One tab for each connected device that is supported. They come and go with the devices.</summary>
     void ShowDeviceTabs()
     {
-        var here = _pages.Where(p => p.Status.Present).ToList();
+        var here = _pages.Where(p => p.Status.Present || p.Session.Off).ToList();
         if (_page == null || !here.Contains(_page)) OpenPage(here.FirstOrDefault());
         _deviceTabs.Children.Clear();
         foreach (var (p, tab) in _tabs)
         {
             if (!here.Contains(p)) continue;
             tab.BorderBrush = p == _page ? Ui.Accent : Brushes.Transparent;
+            p.Icon.Opacity = p.Session.Off ? 0.4 : 1;
             _deviceTabs.Children.Add(tab);
         }
         ShowStatus();
@@ -149,13 +153,19 @@ public sealed class DevicesPart : AppPart
     void ShowPage()
     {
         _main.Child = _page ?? _nothing;
-        _reconnect.IsVisible = _page != null;
     }
 
     void ShowStatus()
     {
         var s = _page?.Status ?? new(false, "Waiting for a device", false);
-        _dot.Fill = new SolidColorBrush(Color.Parse(s.Connected ? "#3CCB7F" : "#E0A030"));
+        bool off = _page?.Session.Off == true;
+        // A device takes a moment to be let go of, and it says so only then.
+        if (off) s = new(false, SessionStatus.OffText, true);
+        _off.IsVisible = _page != null;
+        _reconnect.IsVisible = _page != null && !off;
+        _off.Content = off ? "Enable" : "Disable";
+        ToolTip.SetTip(_off, off ? "DeviceMacro takes the device into use again" : "DeviceMacro lets go of this device, so that another program can use it");
+        _dot.Fill = new SolidColorBrush(Color.Parse(off ? "#7A828C" : s.Connected ? "#3CCB7F" : "#E0A030"));
         ToolTip.SetTip(_status, s.Text);
         _status.Text = s.Connected ? $"Connected: {s.Text}" : s.Text;
     }
@@ -166,7 +176,7 @@ public sealed class DevicesPart : AppPart
         var list = new StackPanel { Spacing = 6, Children = { Ui.Hint("Checking") } };
         var fly = new Flyout { Content = new ScrollViewer { Content = list, MaxHeight = 460, Width = 420 } };
         fly.ShowAt(from);
-        foreach (var p in _pages) if (!p.Status.Connected) p.Reconnect();
+        foreach (var p in _pages) if (!p.Status.Connected && !p.Session.Off) p.Session.Reconnect();
         IReadOnlyList<ConnectedDevice> found;
         try { found = await Task.Run(DeviceScan.List); }
         catch (Exception e)
@@ -177,7 +187,7 @@ public sealed class DevicesPart : AppPart
         }
         list.Children.Clear();
         list.Children.Add(Ui.Heading("Supported devices"));
-        foreach (var p in _pages) list.Children.Add(DeviceRow(p.Title, p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present));
+        foreach (var p in _pages) list.Children.Add(DeviceRow(p.Title, p.Session.Off ? "Disabled" : p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present && !p.Session.Off));
         list.Children.Add(Ui.Heading("Everything Windows sees"));
         foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? "Supported" : "", d.Supported));
         if (found.Count == 0) list.Children.Add(Ui.Hint("No keyboards, mice or similar devices found."));
