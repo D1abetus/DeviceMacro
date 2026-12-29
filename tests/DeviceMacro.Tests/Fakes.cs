@@ -94,6 +94,8 @@ sealed class FakeDesktop : IDesktop
     public (int X, int Y)? MousePosition() => Mouse;
     public Area Screens() => new(0, 0, 400, 300);
     public Area? FrontWindow() => Front;
+    public FrontProgram? Program;
+    public FrontProgram? ProgramInFront() => Program;
     public Picture Look(Area area) => Screen.Cut(area);
     public bool IsWindowOpen(string program, string title) => Open.Contains(program);
     public bool IsWindowInFront(string program, string title) => InFront == program;

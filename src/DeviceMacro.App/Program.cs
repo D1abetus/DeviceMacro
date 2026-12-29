@@ -78,6 +78,7 @@ static class Program
                 }
                 Log.Write($"Check: hooks saw {keys} key events and {moves} moves");
             }
+            Log.Write($"Check: program in front {desk.ProgramInFront()?.Program ?? "none"}");
             Log.Write("Check: screen, clipboard and files work");
             if (Windows.List() is [var w, ..])
                 try

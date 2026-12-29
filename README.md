@@ -53,6 +53,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Macros:** shared by all devices and kept in folders. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
 - **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
+- **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
 **Settings** on the home page has three tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. **Backup** is [below](#backup). The same choices are on the parts' own pages.
@@ -60,6 +61,17 @@ The keyboard then goes back to the lights stored in its own memory.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
 waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
+
+## Automatic profiles
+
+Press **Automatic** on the profile row, add a program and choose its profile. When its window comes to the front, the profile changes in about half a second.
+
+- **Choose an open window** lists what is running. **Choose a file** takes a program that is closed, and **Write the name** works for both.
+- With **Title contains**, only windows with that text in their title count. If two lines fit, the one with the longer text is used.
+- **In all other programs** keeps the open profile until you choose one for them.
+- A profile that you change by hand stays until another program comes to the front. The window of DeviceMacro itself changes nothing, so you can edit any profile.
+- The profile does not change while you record, or while a settings window of DeviceMacro is open.
+- Only the name and title of the window in front are looked at, and only while a program is on the list. They are not saved or sent anywhere.
 
 ## Macro Recorder
 

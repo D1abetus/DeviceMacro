@@ -13,6 +13,9 @@ public abstract class Dialog : Window
 {
     readonly ContentControl _body = new();
     protected Button OkButton { get; }
+    static int _open;
+    /// <summary>True while a window asks the person something.</summary>
+    public static bool AnyOpen => _open > 0;
 
     protected Dialog(string title, bool cancel = true, string ok = "OK")
     {
@@ -47,7 +50,9 @@ public abstract class Dialog : Window
     {
         if (TopLevel.GetTopLevel(from) is not Window owner) return false;
         Icon = owner.Icon;
-        return await ShowDialog<bool?>(owner) == true;
+        _open++;
+        try { return await ShowDialog<bool?>(owner) == true; }
+        finally { _open--; }
     }
 }
 
