@@ -6,7 +6,7 @@ using Avalonia.Media;
 
 namespace DeviceMacro.App;
 
-/// <summary>The first page: the logo, the profile, the version with its update check, and the settings of all parts.</summary>
+/// <summary>The first page: the logo, the profile, the version with its update check, what is going on now, and the settings of all parts.</summary>
 public sealed class HomePage : Page
 {
     readonly AppModel _model;
@@ -15,7 +15,7 @@ public sealed class HomePage : Page
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
     (List<string>? Inputs, List<string>? Outputs) _found;
 
-    public HomePage(AppModel model)
+    public HomePage(AppModel model, params DevicePage[] pages)
     {
         _model = model;
         var check = Ui.Button("Check for updates", () => _ = model.CheckForUpdate());
@@ -42,7 +42,7 @@ public sealed class HomePage : Page
             }
         };
         Avalonia.Automation.AutomationProperties.SetAutomationId(middle, "HomeLogo");
-        _front.Children.AddRange([middle, top]);
+        _front.Children.AddRange([middle, top, new StatusRow(model, pages)]);
         Content = new Panel { Children = { _front, _settings } };
         model.SoundsChanged += from => { if (from != this) Reload(); };
         // The middle of the whole window, not of the space that the left edge and a notice leave.

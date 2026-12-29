@@ -32,7 +32,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         public readonly CancellationTokenSource LetGo = new();
         public bool Pad, HoldsKeys;
         public required RepeatMode Mode;
-        public required string Macro;
+        public required string Macro, Name;
         public PlayOptions? Options;
         public Task Task = Task.CompletedTask;
     }
@@ -79,7 +79,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             }
             if (macro.Steps.Count == 0) return;
             // Holding plays the steps only once, so opening a program is fine there.
-            var run = new Run { Macro = macro.Id, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
+            var run = new Run { Macro = macro.Id, Name = macro.Name, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
             _runs[slot] = run;
             run.Task = Task.Run(() => Play(slot, macro, run));
         }
@@ -108,6 +108,12 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public bool IsMacroRunning(string id)
     {
         lock (_lock) return _runs.Values.Any(r => r.Macro == id && !r.Task.IsCompleted);
+    }
+
+    /// <summary>The names of the macros that run now, each once.</summary>
+    public IReadOnlyList<string> RunningNames
+    {
+        get { lock (_lock) return [.. _runs.Values.Where(r => !r.Task.IsCompleted).Select(r => r.Name.Length > 0 ? r.Name : "a macro without a name").Distinct()]; }
     }
 
     /// <summary>Stops the macro, whatever started it, and does not wait for it.</summary>

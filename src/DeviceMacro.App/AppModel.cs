@@ -59,6 +59,10 @@ public sealed class AppModel : IDisposable
     /// <summary>Any setting changed.</summary>
     public event Action? Changed;
     public event Action<string>? NoticeChanged;
+    /// <summary>A macro started or ended. Raised on any thread.</summary>
+    public event Action? MacrosRunningChanged;
+    /// <summary>The names of the macros that run now, whatever started them.</summary>
+    public IReadOnlyList<string> RunningMacros => _player.RunningNames;
     public event Action<Update>? UpdateFound;
     public event Action? UpdateStateChanged;
     public bool UpdateBusy { get; private set; }
@@ -83,6 +87,8 @@ public sealed class AppModel : IDisposable
         _keys.MacroPressed += id => Post(() => OnMacroKey(id));
         _keys.MacroTaken += id => Post(() => { if (Config.FindMacro(id) is { HotKey: { } k } m) Say($"The shortcut {MacroText.Keys(k.Keys)} of the macro \"{m.Name}\" is already used by another program."); });
         if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
+        _player.Started += _ => MacrosRunningChanged?.Invoke();
+        _player.Ended += _ => MacrosRunningChanged?.Invoke();
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
         Hear(Session);
