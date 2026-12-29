@@ -40,6 +40,7 @@ public sealed class StreamDeckPage : DevicePage
     public DeckView View { get; }
 
     public override string Title => "Stream Deck";
+    public override string Support => $"XL: {DeviceScan.Support(true)}. Other sizes: {DeviceScan.Support(false)}";
     public override DeviceIcon Icon { get; } = new StreamDeckIcon();
     public override IDeviceSession Session => _session;
 

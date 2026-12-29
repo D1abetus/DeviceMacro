@@ -77,10 +77,11 @@ public sealed record LaunchpadModel(string Name, string[] PortNames, LaunchpadMo
 {
     public enum Family { Classic, Mk2, Pro, Mk3 }
 
+    public static readonly LaunchpadModel MiniMk3 = new("Launchpad Mini MK3", ["lpminimk3", "launchpad mini mk3"], Family.Mk3, 0x0D, true);
     // The first match wins, so the general "launchpad" must stay last.
     public static readonly LaunchpadModel[] All =
     [
-        new("Launchpad Mini MK3", ["lpminimk3", "launchpad mini mk3"], Family.Mk3, 0x0D, true),
+        MiniMk3,
         new("Launchpad X", ["lpx", "launchpad x"], Family.Mk3, 0x0C, true),
         new("Launchpad Pro MK3", ["lppromk3", "launchpad pro mk3"], Family.Mk3, 0x0E),
         new("Launchpad MK2", ["launchpad mk2"], Family.Mk2, 0x18),

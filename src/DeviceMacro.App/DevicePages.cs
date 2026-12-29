@@ -21,6 +21,8 @@ public abstract class Page : UserControl
 public abstract class DevicePage : Page
 {
     public abstract string Title { get; }
+    /// <summary>Shown in the list of devices: whether it has been tried on a real one.</summary>
+    public virtual string Support => DeviceScan.Support(false);
     /// <summary>The picture on this device's tab.</summary>
     public abstract DeviceIcon Icon { get; }
     public abstract IDeviceSession Session { get; }
@@ -118,6 +120,7 @@ public sealed class KeyboardPage : DevicePage
     public KeyboardView View { get; } = new();
 
     public override string Title => "K95 RGB Platinum";
+    public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new KeyboardIcon();
     public override IDeviceSession Session => _model.Session;
 
@@ -223,6 +226,7 @@ public sealed class MousePage : DevicePage
     public BatteryView Battery { get; } = new();
 
     public override string Title { get; }
+    public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new MouseIcon(G502XLook.Look);
     public override IDeviceSession Session => _session;
 
