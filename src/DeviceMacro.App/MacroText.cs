@@ -126,6 +126,13 @@ public static class MacroText
         StepKind.MoveFile => $"Move {FileName(s.Target)} to {(string.IsNullOrWhiteSpace(s.To) ? "(nowhere yet)" : s.To)}",
         StepKind.DeleteFile => $"Delete {FileName(s.Target)} to the Recycle Bin",
         StepKind.Focus => $"Activate the window {Window(s)}",
+        StepKind.PlaceWindow => (s.X != null, s.Width != null) switch
+        {
+            (true, true) => $"Move the window {Front(s)} to {s.X}, {s.Y} and resize it to {s.Width} x {s.Height}",
+            (true, false) => $"Move the window {Front(s)} to {s.X}, {s.Y}",
+            (false, true) => $"Resize the window {Front(s)} to {s.Width} x {s.Height}",
+            _ => $"Leave the window {Front(s)} where it is"
+        },
         StepKind.CloseWindow => $"Close the window {Window(s)}",
         StepKind.ClearClipboard => "Clear the clipboard",
         StepKind.SetClipboard => $"Put \"{Short(s.Text)}\" on the clipboard",
@@ -151,9 +158,11 @@ public static class MacroText
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Y < 0 ? "left" : "right")}{Notches(s)}" : $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{Notches(s)}",
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.StopSounds => "Stop sounds",
+        StepKind.Record => LinkText(s),
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
         StepKind.PadPage when s.Page is PadPage.Next or PadPage.Previous => $"Launchpad: {(s.Page == PadPage.Next ? "next" : "previous")} page",
         StepKind.PadPage => $"Go to Launchpad page {PageName(s.Page) ?? "(not in this profile)"}",
+        StepKind.DeckStealth => "Stream Deck stealth on or off",
         StepKind.DeckPage => $"Stream Deck: {Lower(DeckPageText(s.Page))}",
         StepKind.Headset => HeadsetStep(s),
         StepKind.Obs => $"OBS: {Lower(LinkText(s))}",
@@ -198,11 +207,12 @@ public static class MacroText
         ("Push to talk", DiscordAction.PushToTalk, "Push to talk", "Voice activity"), ("Leave the call", DiscordAction.Leave, null, null)
     ];
 
-    /// <summary>What an OBS or Discord step does, short enough for a key of the Stream Deck.</summary>
+    /// <summary>What an OBS, Discord or recording step does, short enough for a key of the Stream Deck.</summary>
     public static string LinkText(MacroStep s)
     {
         string name = string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target;
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
+        if (s.Kind == StepKind.Record) return By("Start recording sound", "Stop recording sound", "Record sound");
         if (s.Kind == StepKind.Discord)
             return s.Discord switch
             {
@@ -225,6 +235,7 @@ public static class MacroText
         };
     }
 
+    static string Front(MacroStep s) => string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) ? "in front" : Window(s);
     static string Notches(MacroStep s) => Math.Abs(s.Y ?? 1) > 1 ? $" {Math.Abs(s.Y!.Value)} notches" : "";
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
     static string Image(MacroStep s) => s.Image?.Split(':')[0] is { Length: > 0 } size ? $"the image ({size})" : "an image (none chosen)";
@@ -239,7 +250,7 @@ public static class MacroText
         Add(s.RandomPixels > 0, $"± {s.RandomPixels} px");
         Add(s.Wander != null, $"wandering {s.Wander}%");
         Add(s.Kind == StepKind.Text && s.Ms > 0, $"{s.Ms} ms per letter");
-        Add(s.Kind is StepKind.Focus or StepKind.CloseWindow or StepKind.WaitWindow or StepKind.IfWindow or StepKind.IfWindowActive && !string.IsNullOrEmpty(s.Target) && !string.IsNullOrEmpty(s.Title), $"title contains \"{s.Title}\"");
+        Add(s.Kind is StepKind.Focus or StepKind.CloseWindow or StepKind.PlaceWindow or StepKind.WaitWindow or StepKind.IfWindow or StepKind.IfWindowActive && !string.IsNullOrEmpty(s.Target) && !string.IsNullOrEmpty(s.Title), $"title contains \"{s.Title}\"");
         Add(!string.IsNullOrWhiteSpace(s.Arguments), s.Arguments ?? "");
         Add(s.AsAdmin == true, "as administrator");
         Add(s.Finish == true && s.Kind != StepKind.Text, s.Kind == StepKind.Launch ? "waits until open" : "waits until done");
@@ -276,6 +287,7 @@ public static class MacroText
             ActionKind.Shortcut => Shortcuts.FirstOrDefault(s => s.Keys.SequenceEqual(a.Shortcut ?? [])).Name ?? Keys(a.Shortcut),
             ActionKind.Page => DeckPageText(a.Page),
             ActionKind.Step when a.Step is { } step => LinkText(step),
+            ActionKind.Stealth => "Stealth",
             ActionKind.Counter => "Counter",
             ActionKind.Stopwatch => "Stopwatch",
             ActionKind.Timer => $"Timer: {DeckTool.Length(a.Seconds ?? DeckTool.FirstSeconds)}",

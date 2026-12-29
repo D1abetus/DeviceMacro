@@ -95,6 +95,15 @@ static class Program
                     using var one = new AudioFinder().Open(new("", true, w.Program, w.Title), 48000);
                     one.Read(new float[4800], default);
                     Log.Write($"Check: sound of one window works, {w.Program}");
+                    string clips = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}");
+                    using (var recorder = new DeviceMacro.Core.ClipRecorder(new AudioFinder(), () => new(new("", true, w.Program, w.Title), clips)))
+                    {
+                        recorder.Do(DeviceMacro.Core.Turn.On).Wait();
+                        Thread.Sleep(500);
+                        recorder.Do(DeviceMacro.Core.Turn.Off).Wait();
+                    }
+                    Log.Write($"Check: recorded a clip with {Sounds.Measure(Directory.GetFiles(clips).Single())} samples");
+                    Directory.Delete(clips, true);
                 }
                 catch (Exception e) { Log.Write($"Check: sound of one window: {e}"); }
             return 0;

@@ -42,6 +42,7 @@ public static class StepCatalog
             new("IF file exists", () => new() { Kind = StepKind.IfFile, Target = "" })),
         Window = new("Windows", "#5BC0BE", "M3,5 h18 v14 h-18 Z M3,9 h18 M6,7 h.5",
             new("Activate or close a window", () => new() { Kind = StepKind.Focus, Target = "", Title = "" }),
+            new("Move or resize a window", () => new() { Kind = StepKind.PlaceWindow, Target = "", Title = "", X = 0, Y = 0, Width = 1280, Height = 720 }),
             new("IF window is open or active", () => new() { Kind = StepKind.IfWindow, Target = "", Title = "" })),
         Clipboard = new("Clipboard", "#C08457", "M6,5 h12 v16 h-12 Z M9,3 h6 v4 h-6 Z M9,12 h6 M9,16 h6",
             new("Set the clipboard text", () => new() { Kind = StepKind.SetClipboard, Text = "" }),
@@ -62,6 +63,7 @@ public static class StepCatalog
         Sound = new("Sounds and media", "#8B7CF6", "M4,9.5 h3.5 l5,-4.5 v14 l-5,-4.5 h-3.5 Z M16,9 q2.5,3 0,6 M18.5,6.5 q5,5.5 0,11",
             new("Play a sound", () => new() { Kind = StepKind.Sound, Target = "", Volume = 100 }),
             Plain("Stop sounds", StepKind.StopSounds),
+            new("Record sound", () => new() { Kind = StepKind.Record }),
             new("Media button", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause })),
         Pads = new("Launchpad", "#EC4899", "M4,4 h6 v6 h-6 Z M14,4 h6 v6 h-6 Z M4,14 h6 v6 h-6 Z M14,14 h6 v6 h-6 Z",
             new("Change pad color", () => new() { Kind = StepKind.PadColor, Color = "#EF4444", Effect = PadEffect.Steady }),
@@ -72,7 +74,8 @@ public static class StepCatalog
         Deck = new("Stream Deck", "#3CCB7F", "M3,5 h18 v14 h-18 Z M6.5,9 h2 v1.5 h-2 Z M11,9 h2 v1.5 h-2 Z M15.5,9 h2 v1.5 h-2 Z M6.5,13.5 h2 v1.5 h-2 Z M11,13.5 h2 v1.5 h-2 Z M15.5,13.5 h2 v1.5 h-2 Z",
             new("Next page", () => new() { Kind = StepKind.DeckPage, Page = DeckPage.Next }),
             new("Previous page", () => new() { Kind = StepKind.DeckPage, Page = DeckPage.Previous }),
-            new("Go to page", () => new() { Kind = StepKind.DeckPage })),
+            new("Go to page", () => new() { Kind = StepKind.DeckPage }),
+            Plain("Stealth on or off", StepKind.DeckStealth)),
         Headset = new("Headset", "#2DD4BF", "M4,14 v-2 a8,8 0 0 1 16,0 v2 M4,14 h3 v6 h-3 Z M17,14 h3 v6 h-3 Z",
             new StepChoice("Change a headset setting", () => new() { Kind = StepKind.Headset, Headset = HeadsetChange.Noise, Count = HeadsetSession.Next })),
         Obs = new("OBS", "#9AA7F0", "M12,3 a9,9 0 1 0 .01,0 Z M12,8 a4,4 0 1 0 .01,0 Z",
@@ -100,15 +103,15 @@ public static class StepCatalog
         [StepKind.KeyPress] = Keyboard, [StepKind.KeyDown] = Keyboard, [StepKind.KeyUp] = Keyboard, [StepKind.Shortcut] = Keyboard,
         [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Wait, [StepKind.WaitProcess] = Wait,
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
-        [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
+        [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.FindImage] = Image, [StepKind.Url] = Web,
-        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Media] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
+        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Sound, [StepKind.Media] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat
     };
 
     public static StepGroup GroupOf(MacroStep s) => ByKind.GetValueOrDefault(s.Kind) ?? (s.IsCondition || s.Kind is StepKind.Else or StepKind.EndIf ? If : Other);
 
     /// <summary>False for a step that has nothing to choose.</summary>
-    public static bool HasSettings(MacroStep s) => s.Kind is not (StepKind.PasteClipboard or StepKind.ClearClipboard or StepKind.StopSounds or StepKind.PadStealth or StepKind.Else or StepKind.EndIf
+    public static bool HasSettings(MacroStep s) => s.Kind is not (StepKind.PasteClipboard or StepKind.ClearClipboard or StepKind.StopSounds or StepKind.PadStealth or StepKind.DeckStealth or StepKind.Else or StepKind.EndIf
         or StepKind.EndRepeat or StepKind.LeaveRepeat or StepKind.StopMacro or StepKind.MousePath) && s is not ({ Kind: StepKind.Obs, Obs: ObsAction.SaveReplay } or { Kind: StepKind.Discord, Discord: DiscordAction.Leave });
 }

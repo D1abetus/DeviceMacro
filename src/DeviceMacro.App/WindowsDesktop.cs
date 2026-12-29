@@ -99,6 +99,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     public bool IsWindowOpen(string program, string title) => Windows.Match(Windows.List(), program, title) != null;
     public bool IsWindowInFront(string program, string title) => Windows.IsInFront(program, title);
+    public Area? WindowArea(string program, string title) => Windows.AreaOf(program, title);
+    public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Windows.Place(program, title, x, y, width, height);
     public void CloseWindow(string program, string title) => Windows.Close(program, title);
 
     public bool IsRunning(string program)

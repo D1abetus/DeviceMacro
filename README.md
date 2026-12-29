@@ -81,6 +81,7 @@ Press **Automatic** on the profile row, add a program and choose its profile. Wh
 - The pictures on the left add steps: keys, text, mouse, waiting, windows, programs, files, clipboard, finding a color or an image on the screen, IF and REPEAT blocks, sounds and more.
 - Double-click a step to change it and drag over many to select them. Drag the selected ones to move them. Ctrl+A chooses all, and Ctrl+C, Ctrl+V and Delete work too, also between macros.
 - **Settings** has the playback (repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse), what is recorded, and the shortcuts. The playback settings are for **Play** here; how a device's button plays the macro is chosen for that button, above its macro folders: once, repeat while held, start and stop, or keep the keys down.
+- **Windows > Move or resize a window** puts a program's window in its place. Set the window where you want it once, press **Capture** or F2, and the macro takes it there every time.
 - Changes are saved by themselves. **Save**, beside the macro's name, or Ctrl+S saves at once and tells that it is done.
 - **Add shortcut**, on the right of each macro in the list, gives the macro keys that play it in any program: once per press, or until you press them again. No macro has a shortcut until you add one.
 - A recording holds everything you type, passwords too, as plain text on this computer.
@@ -209,6 +210,7 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
 - **Page indicator**, also in **Pages**, makes the key show the number and name of the open page. Pressing it does nothing.
+- **Stealth** turns all displays and lights off while the keys keep working. It is a button in the window, a choice in the menu of a key and a step of a macro.
 - **Clock, timer and counter** in the menu of a key makes it one of these. A text of your own goes below the time or the number.
   - **Stopwatch** starts and stops with a press, and **Counter** goes up by one. Hold the key down for a moment to go back to 0.
   - **Timer** starts and stops with a press, and its time is set on the right. When it is up, the key blinks and Windows plays a sound. Hold the key down to start over.
@@ -231,6 +233,13 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 - Discord takes the changes back when DeviceMacro quits. While DeviceMacro is connected, other programs may not be able to change the same settings.
 - The OBS password, the client secret and Discord's permission are in `%APPDATA%\DeviceMacro\connections.dat`, which only your Windows user on this computer can read. They are not in the settings file.
 - Without the connection, a **Shortcut** step can mute and start things too, if you choose that shortcut in the Keybinds settings of Discord or the Hotkeys of OBS.
+
+## Recording clips
+
+**Record sound** is in the menu of every button and among the steps of macros. The first press starts recording, and the next one stops and saves the clip as a WAV file. In a macro you can also choose only to start or only to stop.
+
+- **Settings > Sounds** on the home page chooses what is recorded: the same device as the audio input, another microphone, or what an output plays. The folder of the clips is there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long, and it has one channel.
 
 ## VoiceMacro
 
@@ -264,6 +273,7 @@ Good to know about both:
 
 - The file has the macros, profiles, buttons, lights, pads, words, recorded sounds, key pictures and settings, and the sound files that macros play. What is stored in a device's own memory and the speech model are not in it. The OBS password and the permission from Discord are not either, so connect them again on another computer.
 - Restoring replaces everything and restarts the app. What you had before is first kept in `%APPDATA%\DeviceMacro\backups`, and can be restored the same way.
+- Recorded clips are your own files and are not in the file. If the folder chosen for them is not on the computer where you restore, clips go to **DeviceMacro clips** in your music.
 - Programs that macros open are not in the file, so on another computer they must be installed in the same place.
 - To share only some macros, check them in the Macro Recorder and press **Export**. The macros that they run go with them. **Import** adds macros from such a file, or from a backup, and replaces nothing.
 - The file is plain text inside, also for passwords that macros type. Only open files you trust, because macros can open programs and type.

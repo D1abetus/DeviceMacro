@@ -56,15 +56,54 @@ sealed class Fft
     public static double[] Hann(int n) => [.. Enumerable.Range(0, n).Select(i => 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (n - 1)))];
 }
 
+/// <summary>Writes a WAV file while the sound comes in. The sizes in it are right once this is disposed.</summary>
+sealed class WavWriter : IDisposable
+{
+    readonly BinaryWriter _file;
+    readonly int _rate;
+    public int Samples { get; private set; }
+
+    public WavWriter(string path, int rate)
+    {
+        (_file, _rate) = (new(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read)), rate);
+        Wav.Header(_file, 0, rate);
+    }
+
+    public void Add(ReadOnlySpan<float> samples)
+    {
+        Wav.Samples(_file, samples);
+        Samples += samples.Length;
+    }
+
+    public void Dispose()
+    {
+        using (_file)
+        {
+            _file.Seek(0, SeekOrigin.Begin);
+            Wav.Header(_file, Samples, _rate);
+        }
+    }
+}
+
 /// <summary>WAV files with one channel of 16-bit samples, the only kind the app writes.</summary>
 public static class Wav
 {
     public static void Write(string path, ReadOnlySpan<float> samples, int rate)
     {
         using var w = new BinaryWriter(File.Create(path));
-        w.Write("RIFF"u8); w.Write(36 + samples.Length * 2); w.Write("WAVEfmt "u8);
+        Header(w, samples.Length, rate);
+        Samples(w, samples);
+    }
+
+    internal static void Header(BinaryWriter w, int samples, int rate)
+    {
+        w.Write("RIFF"u8); w.Write(36 + samples * 2); w.Write("WAVEfmt "u8);
         w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
-        w.Write("data"u8); w.Write(samples.Length * 2);
+        w.Write("data"u8); w.Write(samples * 2);
+    }
+
+    internal static void Samples(BinaryWriter w, ReadOnlySpan<float> samples)
+    {
         foreach (float s in samples) w.Write((short)(Math.Clamp(s, -1f, 1f) * 32767));
     }
 

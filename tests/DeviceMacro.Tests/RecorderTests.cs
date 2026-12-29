@@ -93,11 +93,12 @@ public class RecorderTests
             new() { Kind = StepKind.DeleteFile, Target = a }, new() { Kind = StepKind.SetClipboard, Text = "Hello there" },
             new() { Kind = StepKind.IfClipboard, Test = TextTest.Contains, Text = "hello" }, Say("has"), Only(StepKind.EndIf),
             Only(StepKind.ClearClipboard), new() { Kind = StepKind.IfClipboard, Test = TextTest.Empty }, Say("empty"), Only(StepKind.EndIf),
+            new() { Kind = StepKind.PlaceWindow, Target = "notepad", X = -5, Y = 7 }, new() { Kind = StepKind.PlaceWindow, Width = 800, Height = 600 },
             new() { Kind = StepKind.CloseWindow, Target = "notepad" }, new() { Kind = StepKind.WaitProcess, Target = "gone", Not = true }, new() { Kind = StepKind.Message, Text = "hi" },
             new() { Kind = StepKind.KeyPress, Key = "KeyA", Modifiers = ["ControlLeft"] }, new() { Kind = StepKind.MouseMove, X = 5, Y = 6, InWindow = true }]);
         Assert.Empty(failed);
         Assert.Equal(["text:copied", "text:has", "text:empty", "+ControlLeft", "+KeyA", "-KeyA", "-ControlLeft", "move:105,56"], input.Log);
-        Assert.Equal(["recycle " + a, "close notepad", "message hi"], desk.Done);
+        Assert.Equal(["recycle " + a, "place notepad -5,7 x", "place  , 800x600", "close notepad", "message hi"], desk.Done);
         Assert.True(File.Exists(b));
     }
 
@@ -344,6 +345,23 @@ public partial class UiTests
         mouseMenu.Flyout!.ShowAt(mouseMenu);
         Shot(w, "54-mouse-menu");
         mouseMenu.Flyout.Hide();
+        AddStep(w, "Windows", "Move or resize a window", d =>
+        {
+            Assert.Equal("Move the window in front to 0, 0 and resize it to 1280 x 720", MacroText.Describe(d.Step));
+            d.Step.Target = "notepad";
+            Click(d, "Capture");
+            Assert.Equal((0, 1280), (d.Step.X, d.Step.Width));
+            desk.Open.Add("notepad");
+            model.OnHotKey(HotKeys.Use.Capture);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((100, 50, 200, 200), (d.Step.X, d.Step.Y, d.Step.Width, d.Step.Height));
+            Shot(d, "64-place-window");
+            d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Change its size").IsChecked = false;
+            Dispatcher.UIThread.RunJobs();
+            Click(d, "Test");
+            Assert.Equal("place notepad 100,50 x", desk.Done[^1]);
+            Assert.StartsWith("Move the window", MacroText.Describe(d.Step));
+        });
         AddStep(w, "Pixel color", "Find a pixel color", d => Shot(d, "47-pixel"));
         AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));

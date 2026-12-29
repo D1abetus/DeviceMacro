@@ -34,6 +34,7 @@ public interface IDeckPainter
 public interface IDeckControl
 {
     void GoToPage(string page);
+    void ToggleStealth();
 }
 
 /// <summary>Keeps a Stream Deck connected, turns its keys and dials into macros and draws its keys.</summary>
@@ -55,7 +56,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     readonly AutoResetEvent _wake = new(false);
     readonly ConcurrentQueue<byte[]> _reports = new();
     readonly Lock _lock = new();
-    volatile bool _quit, _again, _off;
+    volatile bool _quit, _again, _off, _stealth;
 
     public string Device => DeviceIds.StreamDeck;
     public bool Off
@@ -89,7 +90,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     public event Action<string, DeckTally>? Tallied;
     /// <summary>A timer has just finished.</summary>
     public event Action? TimeIsUp;
-    /// <summary>Another page is open, or another model is connected.</summary>
+    /// <summary>Another page is open, stealth went on or off, or another model is connected.</summary>
     public event Action? ViewChanged;
     /// <summary>Technical details for the log.</summary>
     public event Action<string>? Detail;
@@ -189,7 +190,17 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         ViewChanged?.Invoke();
     }
 
-    /// <summary>What the place shows right now, also while no Stream Deck is connected.</summary>
+    /// <summary>All displays and lights are dark, while the keys keep working.</summary>
+    public bool Stealth => _stealth;
+
+    public void ToggleStealth()
+    {
+        _stealth = !_stealth;
+        _wake.Set();
+        ViewChanged?.Invoke();
+    }
+
+    /// <summary>What the place shows right now, also while no Stream Deck is connected. Stealth is left to the caller.</summary>
     public DeckFace FaceOf(DeckPlace p)
     {
         DeckFace? face;
@@ -333,6 +344,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         var model = link.Model;
         if (!model.HasImages) return;
         string page = Page;
+        bool dark = _stealth;
         int brightness;
         lock (_lock) brightness = _setup.Brightness;
         bool New(string what, object now)
@@ -342,23 +354,24 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             return true;
         }
         _moving = false;
+        if (dark) brightness = 0;
         if (New("brightness", brightness)) link.SetFeature(model.Brightness(brightness));
         for (int i = 0; i < model.KeyCount; i++)
         {
-            var face = FaceOf(new(page, $"{i % model.Columns},{i / model.Columns}"));
+            var face = dark ? DeckFace.Empty : FaceOf(new(page, $"{i % model.Columns},{i / model.Columns}"));
             _moving |= face.Frame != null;
             if (!New($"key {i}", face)) continue;
             foreach (var message in model.KeyImage(i, Image(face, () => _painter.Key(model, face)))) link.Write(message);
             Listen(model);
-            if (_quit || page != Page) return; // the next round draws the new page
+            if (_quit || page != Page || dark != _stealth) return; // the next round draws the new page
         }
         for (int i = 0; i < model.TouchKeys; i++)
         {
-            var color = TouchKeyColor(new(page, $"n{i + 1}"));
+            var color = dark ? Rgb.Black : TouchKeyColor(new(page, $"n{i + 1}"));
             if (New($"touch {i}", color)) link.SetFeature(model.TouchKeyLight(i, color));
         }
         if (model.WindowWidth == 0) return;
-        var parts = Window(model, page);
+        IReadOnlyList<DeckFace> parts = dark ? [DeckFace.Empty] : Window(model, page);
         _moving |= parts.Any(p => p.Frame != null);
         if (New("window", string.Join('\n', parts)))
             foreach (var message in model.WindowImage(_painter.Window(model, parts))) link.Write(message);

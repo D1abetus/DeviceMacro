@@ -134,6 +134,8 @@ public static class Backup
     /// </summary>
     public static void Unpack(BackupContent backup, string home)
     {
+        // A folder for clips that is not on this computer, such as one of another user, would only make recording fail.
+        if (backup.Config.ClipFolder is { } clips && !Directory.Exists(clips)) backup.Config.ClipFolder = null;
         using var zip = ZipFile.OpenRead(backup.File);
         foreach (var (folder, name) in OwnFiles(backup.Config)) Extract(zip, folder, name, home);
         foreach (var s in SoundSteps(backup.Config))

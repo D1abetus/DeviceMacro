@@ -59,6 +59,9 @@ public static class Paths
     public static readonly string DeckImages = Path.Combine(Folder, Core.Backup.Images);
     /// <summary>Copies of the settings from before a backup was restored.</summary>
     public static readonly string Backups = Path.Combine(Folder, "backups");
+    /// <summary>Where recorded clips go when no other folder is chosen. They are the person's own files, so not among the settings.</summary>
+    public static readonly string Clips = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
+        ?? Environment.GetFolderPath(Environment.SpecialFolder.MyMusic, Environment.SpecialFolderOption.DoNotVerify), "DeviceMacro clips");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
 }
 

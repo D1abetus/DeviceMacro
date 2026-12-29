@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step, Clock, Counter, Stopwatch, Timer }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step, Clock, Counter, Stopwatch, Timer, Stealth }
 
 /// <summary>What one button of a device does.</summary>
 public sealed class ButtonAction
@@ -22,7 +22,7 @@ public sealed class ButtonAction
     public MouseButton? Button { get; set; }
     /// <summary>The Stream Deck page to open: an id, <see cref="DeckPage.Next"/> or <see cref="DeckPage.Previous"/>. <see cref="DeckPage.Indicator"/> only shows the open one.</summary>
     public string? Page { get; set; }
-    /// <summary>One step that is done without a macro, for OBS and Discord.</summary>
+    /// <summary>One step that is done without a macro, for OBS, Discord and recording sound.</summary>
     public MacroStep? Step { get; set; }
     /// <summary>What a clock on a key shows.</summary>
     public ClockStyle? Clock { get; set; }
@@ -79,6 +79,7 @@ public sealed partial class Config
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });
             else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
+            else if (a.Kind == ActionKind.Stealth) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckStealth }] };
             else if (a.Kind == ActionKind.Page) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckPage, Page = a.Page ?? DeckPage.Next }] };
             else if (a is { Kind: ActionKind.Step, Step: { } step }) buttons[id] = new() { Steps = [Macro.Copy(step)] };
             else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m)
