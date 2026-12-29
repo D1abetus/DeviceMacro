@@ -379,6 +379,68 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task Stop_comes_to_the_place_of_Play()
+    {
+        File.Delete(Paths.Config);
+        var settle = ScreenPick.Settle;
+        ScreenPick.Settle = TimeSpan.FromMilliseconds(400);
+        try
+        {
+            var input = new FakeInput();
+            using var model = Model(input, new FakeDesktop(), new FakeWatcher());
+            var macro = new Macro { Id = "long", Name = "Long", Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            var w = new Window { Width = 1100, Height = 700 };
+            var editor = new MacroEditor(model, macro);
+            w.Content = editor;
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            Button Big(string text) => WithText(w, text);
+            PixelPoint Middle(Control c) => c.PointToScreen(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2));
+            Button Stop() => editor.Bar!.GetVisualDescendants().OfType<Button>().Single();
+            async Task Idle() => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle && editor.Bar == null && w.WindowState == WindowState.Normal; }, "the window to come back");
+
+            // Stop is there at once, exactly where the mouse is, while the window goes out of the way.
+            var play = Middle(Big("PLAY"));
+            RecorderBar.DoubleClick = 600_000;
+            Press(Big("PLAY"));
+            Assert.NotNull(editor.Bar);
+            Assert.Equal(RecorderState.Idle, model.Recorder.State);
+            // The windows of the tests all measure from their own corner.
+            var (stop, corner) = (Stop().TranslatePoint(new Point(Stop().Bounds.Width / 2, Stop().Bounds.Height / 2), editor.Bar!)!.Value, editor.Bar!.Position);
+            Assert.InRange(corner.X + stop.X, play.X - 2, play.X + 2);
+            Assert.InRange(corner.Y + stop.Y, play.Y - 2, play.Y + 2);
+            Shot(editor.Bar!, "60-stop");
+            // The second half of a double click does nothing.
+            Press(Stop());
+            RecorderBar.DoubleClick = 0;
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing && input.Log.Contains("-KeyQ"); }, "playing");
+            Assert.Equal(WindowState.Minimized, w.WindowState);
+            Press(Stop());
+            await Idle();
+
+            // Pressed before the macro has begun: it never does.
+            ScreenPick.Settle = TimeSpan.FromMilliseconds(900);
+            input.Log.Clear();
+            Press(Big("PLAY"));
+            Press(Stop());
+            await Idle();
+            Assert.Empty(input.Log);
+
+            // A macro that clicks wherever the mouse is must not press Stop itself.
+            ScreenPick.Settle = TimeSpan.FromMilliseconds(1);
+            macro.Steps.Insert(0, new() { Kind = StepKind.Click });
+            Press(Big("PLAY"));
+            Assert.True(editor.Bar!.Position.Y > play.Y);
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing; }, "playing");
+            model.Recorder.StopPlaying();
+            await Idle();
+            w.Close();
+        }
+        finally { (ScreenPick.Settle, RecorderBar.DoubleClick) = (settle, 300); File.Delete(Paths.Config); }
+    }
+
+    [AvaloniaFact]
     public async Task Apps_open_in_their_own_windows_and_come_back()
     {
         File.Delete(Paths.Config);

@@ -39,7 +39,7 @@ waits for a key, pauses or blocks input is playing. Only a recording keeps the k
 ## Macro Recorder
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
-- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it.
+- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it. After a click on Play, a Stop button stays in its place while the macro runs.
   The keys work while a macro is open, also inside another program.
 - The pictures on the left add steps: keys, text, mouse, waiting, windows, programs, files, clipboard, finding a color or an image on the screen, IF and REPEAT blocks, sounds and more.
 - Double-click a step to change it and drag over many to select them. Drag the selected ones to move them. Ctrl+A chooses all, and Ctrl+C, Ctrl+V and Delete work too, also between macros.
