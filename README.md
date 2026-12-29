@@ -13,7 +13,8 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 | Logitech | G502 X PLUS | ✅ Supported, tested |
 | Logitech | G502 X, G502 X LIGHTSPEED | Supported, not tested |
 | Logitech | MX Master 4 | Supported, not tested |
-| Novation | Launchpad: Mini MK3, X, Pro MK3, MK2, Pro, and the original, Mini and S | ✅ Supported, tested |
+| Novation | Launchpad Mini MK3 | ✅ Supported, tested |
+| Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
 | Elgato | Stream Deck XL | ✅ Supported, tested |
 | Elgato | Stream Deck (15 keys), Mini, Neo, +, + XL, Studio, Pedal | Supported, not tested |
 | SteelSeries | Arctis Nova Pro Wireless | Supported, not tested |

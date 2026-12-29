@@ -168,7 +168,7 @@ public static class DeviceScan
     /// <summary>A receiver is not a device of its own: what matters is the mouse behind it.</summary>
     public static IReadOnlyList<ConnectedDevice> List() =>
         // A Launchpad is a MIDI device, so it is not among the others.
-        [.. MidiLaunchpadFinder.Names().Select(n => new ConnectedDevice($"Novation {n}", "MIDI", true, true)), .. HidDevices()];
+        [.. MidiLaunchpadFinder.Names().Select(n => new ConnectedDevice($"Novation {n}", "MIDI", true, n == LaunchpadModel.MiniMk3.Name)), .. HidDevices()];
 
     static IEnumerable<ConnectedDevice> HidDevices() =>
         DeviceList.Local.GetHidDevices().GroupBy(d => (d.VendorID, d.ProductID)).Select(g =>
