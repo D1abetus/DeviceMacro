@@ -233,6 +233,7 @@ public static class MacroText
             ActionKind.Shortcut => Shortcuts.FirstOrDefault(s => s.Keys.SequenceEqual(a.Shortcut ?? [])).Name ?? Keys(a.Shortcut),
             ActionKind.Page => DeckPageText(a.Page),
             ActionKind.Stealth => "Stealth",
+            ActionKind.Load => $"{(a.Load ?? Load.Cpu).Name()} {(a.Load == Load.GpuTemperature ? "temperature" : "load")}",
             ActionKind.Counter => "Counter",
             ActionKind.Stopwatch => "Stopwatch",
             ActionKind.Timer => $"Timer: {DeckTool.Length(a.Seconds ?? DeckTool.FirstSeconds)}",

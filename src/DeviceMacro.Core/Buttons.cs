@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Clock, Counter, Stopwatch, Timer, Stealth }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Clock, Counter, Stopwatch, Timer, Stealth, Load }
 
 /// <summary>What one button of a device does.</summary>
 public sealed class ButtonAction
@@ -24,6 +24,8 @@ public sealed class ButtonAction
     public string? Page { get; set; }
     /// <summary>What a clock on a key shows.</summary>
     public ClockStyle? Clock { get; set; }
+    /// <summary>Which part of the computer a key watches.</summary>
+    public Load? Load { get; set; }
     /// <summary>Under which name a counter, stopwatch or timer keeps what it has reached.</summary>
     public string? Tool { get; set; }
     /// <summary>How long a timer runs.</summary>
@@ -72,7 +74,7 @@ public sealed partial class Config
         var buttons = new Dictionary<string, Macro?>();
         foreach (var (id, a) in Current.Buttons.GetValueOrDefault(device) ?? [])
         {
-            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock } || DeckTool.Is(a.Kind)) buttons[id] = null;
+            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock or ActionKind.Load } || DeckTool.Is(a.Kind)) buttons[id] = null;
             else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });

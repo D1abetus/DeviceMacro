@@ -183,6 +183,8 @@ public sealed class ActionPanel : UserControl
                 Sub("Timer", a?.Kind == ActionKind.Timer, new[] { 1, 3, 5, 10, 15, 25, 30, 45, 60 }.Select(m => Tool(m == 1 ? "1 minute" : $"{m} minutes", ActionKind.Timer, m * 60))),
                 Tool("Counter", ActionKind.Counter)
             ]));
+            menu.Items.Insert(5, Sub("CPU, GPU and RAM", a?.Kind == ActionKind.Load, Enum.GetValues<Core.Load>().Select(l =>
+                Item(l == Core.Load.GpuTemperature ? "GPU temperature" : $"{l.Name()} %", a?.Kind == ActionKind.Load && (a.Load ?? Core.Load.Cpu) == l, () => Set(new() { Kind = ActionKind.Load, Load = l })))));
         }
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
         return menu;

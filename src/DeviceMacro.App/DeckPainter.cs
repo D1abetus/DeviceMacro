@@ -104,7 +104,7 @@ public sealed class DeckPainter : IDeckPainter
             canvas.DrawBitmap(picture, SKRect.Create((width - w) / 2, (height - h) / 2, w, h), smooth);
         }
         string text = face.Text.Trim();
-        if ((face.Clock != null || face.Tool != null) && picture == null) Time(canvas, text.Split('\n', 2), back, width, height);
+        if (face.IsBig && picture == null) Time(canvas, text.Split('\n', 2), back, width, height);
         else if (text.Length > 0)
         {
             using var paint = new SKPaint { IsAntialias = true, Color = picture == null ? On(back) : SKColors.White };
@@ -130,7 +130,7 @@ public sealed class DeckPainter : IDeckPainter
 
     static SKColor On(SKColor back) => 0.3 * back.Red + 0.59 * back.Green + 0.11 * back.Blue > 150 ? SKColors.Black : SKColors.White;
 
-    /// <summary>The time or the count as big as the key is wide, and the rest small below it.</summary>
+    /// <summary>The time or the number as big as the key is wide, and the rest small below it.</summary>
     static void Time(SKCanvas canvas, string[] lines, SKColor back, int width, int height)
     {
         int side = Math.Min(width, height);
