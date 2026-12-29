@@ -72,7 +72,7 @@ public sealed class LaunchpadPage : DevicePage
         _addPage = Ui.Button("+ Page", AddPage, "Adds a page of pads");
         ToolTip.SetTip(_stealth, "Turns all lights of the Launchpad off. The pads keep working.");
         _stealth.Click += (_, _) => _session.ToggleStealth();
-        var settings = Ui.Button("Settings", OpenSettings, "Audio input and outputs, export and import");
+        var settings = Ui.Button("Launchpad settings", OpenSettings, "Audio input and outputs, export and import");
         var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, settings);
         tools.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(tools, Dock.Right);
@@ -373,7 +373,7 @@ public sealed class LaunchpadPage : DevicePage
             string name = Path.GetFileNameWithoutExtension(file);
             // The same sound on many pads is one macro.
             var macro = config.Macros.FirstOrDefault(m => m.Repeat == RepeatMode.Once && m.Steps is [{ Kind: StepKind.Sound, Volume: null or 100 } s] && s.Target == file);
-            if (macro == null) config.Macros.Add(macro = new() { Id = Macro.NewId(), Name = config.FreeMacroName(name), Steps = [SoundStep(file)] });
+            if (macro == null) config.Macros.Add(macro = new() { Id = Macro.NewId(), Name = config.FreeMacroName(name), Folder = config.FolderFor(DeviceIds.Launchpad), Steps = [SoundStep(file)] });
             bool replaced = ActionOf(pad) != null;
             Profile.ButtonsOf(DeviceIds.Launchpad)[pad.Id] = new() { Kind = ActionKind.Macro, MacroId = macro.Id };
             var look = Profile.LookOf(pad) ?? new PadLook();

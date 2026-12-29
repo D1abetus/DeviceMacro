@@ -7,7 +7,7 @@ namespace DeviceMacro.Tests;
 sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
 {
     // The features and their places, as listed by a real G502 X PLUS.
-    static readonly Dictionary<int, byte> Features = new() { [0x0005] = 3, [0x1D4B] = 4, [0x2201] = 7, [0x2121] = 8, [0x8100] = 11, [0x8110] = 12 };
+    static readonly Dictionary<int, byte> Features = new() { [0x0005] = 3, [0x1D4B] = 4, [0x2201] = 7, [0x2121] = 8, [0x8100] = 11, [0x8110] = 12, [0x8060] = 13, [0x8071] = 14 };
     const string Name = "G502 X PLUS";
 
     public static readonly byte[] Factory = MakeProfile("8001000180010002800100048001000880010010900700009004000090030000900A00009001000090020000");
@@ -16,6 +16,10 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
     public byte[] Stored = Factory;
     public byte Mode = 1, WheelMode;
     public byte[] Map = [];
+    /// <summary>The report rate and light functions, which not every mouse has.</summary>
+    public bool Full, Forgetful;
+    public int RateNow = 1;
+    readonly List<byte> _written = [];
     public bool Spying, Plugged = true, Asleep, Cable = !receiver;
     public int Dpi = 1600, Model = 0x4099;
     public readonly ConcurrentQueue<string> Calls = new();
@@ -33,6 +37,9 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
         int[] dpi = [400, 1600, 3200, 0, 0];
         for (int i = 0; i < 5; i++) (p[3 + i * 2], p[4 + i * 2]) = ((byte)dpi[i], (byte)(dpi[i] >> 8));
         Convert.FromHexString(buttons).CopyTo(p, 32);
+        p[0] = 1;
+        ushort crc = MouseProfile.Checksum(p.AsSpan(..^2));
+        (p[^2], p[^1]) = ((byte)(crc >> 8), (byte)crc);
         return p;
     }
 
@@ -63,7 +70,7 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
         var a = q[4..];
         byte[]? r = (q[2], q[3] >> 4) switch
         {
-            (0, 0) => [Features.GetValueOrDefault(a[0] << 8 | a[1])],
+            (0, 0) => [Features.GetValueOrDefault(a[0] << 8 | a[1]) is var f && (Full || f < 13) ? f : (byte)0],
             (3, 0) => [(byte)Name.Length],
             (3, 1) => System.Text.Encoding.ASCII.GetBytes(Name)[a[0]..],
             (7, 2) => [0, (byte)(Dpi >> 8), (byte)Dpi],
@@ -74,6 +81,18 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
             (11, 1) => Do($"mode {Mode = a[0]}"),
             (11, 4) => [0, 1],
             (11, 5) => Read(a),
+            (11, 6) when Full => Begin(a),
+            (11, 7) when Full => Take(a),
+            (11, 8) when Full => End(),
+            (13, 0) => [0b10001011],
+            (13, 1) => [(byte)RateNow],
+            (13, 2) => Do($"rate {RateNow = a[0]}"),
+            // One group of lights with four effects.
+            (14, 0) when a[0] == 0xFF => [0xFF, 0xFF, 1],
+            (14, 0) when a[1] == 0xFF => [0, 0xFF, 0, 0, 4],
+            (14, 0) => [a[0], a[1], 0, new byte[] { 0, 1, 3, 10 }[a[1]]],
+            (14, 1) => Do("light " + string.Join(",", a[..13])),
+            (14, 5) => Do($"control {a[1]},{a[2]}"),
             (12, 1) => Do($"spy {Spying = true}"),
             (12, 2) => Do($"spy {Spying = false}"),
             (12, 4) => Do("map " + string.Join(",", (Map = a[..11]).Select(b => b))),
@@ -88,6 +107,28 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
     {
         Calls.Enqueue(call);
         return [];
+    }
+
+    byte[] Begin(byte[] a)
+    {
+        _written.Clear();
+        return Do($"write {a[0] << 8 | a[1]} {a[4] << 8 | a[5]}");
+    }
+
+    byte[] Take(byte[] a)
+    {
+        _written.AddRange(a[..16]);
+        return [];
+    }
+
+    byte[] End()
+    {
+        // A mouse that loses a byte once.
+        var p = _written.Take(255).ToArray();
+        if (Forgetful) p[40] ^= 1;
+        Forgetful = false;
+        Stored = p;
+        return Do("written");
     }
 
     byte[]? Read(byte[] a)

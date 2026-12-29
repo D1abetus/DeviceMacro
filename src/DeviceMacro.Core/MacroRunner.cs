@@ -54,10 +54,17 @@ public static class MacroBlocks
     public static string? Problem(IReadOnlyList<MacroStep> steps)
     {
         var partner = Partners(steps);
+        // The innermost open one is what keeps the others open too.
+        if (Array.LastIndexOf(partner, steps.Count) is >= 0 and var open)
+            return steps[open].Kind switch
+            {
+                StepKind.Repeat => $"The REPEAT on line {open + 1} has no END REPEAT, so it reaches to the end.",
+                StepKind.Else => $"The ELSE on line {open + 1} has no END IF, so it reaches to the end.",
+                _ => $"The IF on line {open + 1} has no END IF, so it reaches to the end."
+            };
         for (int i = 0; i < steps.Count; i++)
         {
             var kind = steps[i].Kind;
-            if (partner[i] == steps.Count) return kind == StepKind.Repeat ? $"The REPEAT on line {i + 1} has no END REPEAT, so it reaches to the end." : $"The IF on line {i + 1} has no END IF, so it reaches to the end.";
             if (kind is StepKind.Else or StepKind.EndRepeat && partner[i] < 0 || kind == StepKind.EndIf && !partner.Contains(i)) return $"Line {i + 1} ends something that never began, so it does nothing.";
         }
         return null;

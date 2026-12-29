@@ -80,7 +80,6 @@ public sealed class MacroEditor : UserControl
         _list.AddHandler(PointerMovedEvent, ListMoved, RoutingStrategies.Tunnel, true);
         _list.AddHandler(PointerReleasedEvent, ListReleased, RoutingStrategies.Tunnel, true);
         _list.PointerCaptureLost += (_, _) => EndDrag();
-        _list.DoubleTapped += (_, e) => { if (IndexAt(e.Source) >= 0) EditSelected(); };
         _list.SelectionChanged += (_, _) => ShowTools();
         _dragScroll.Tick += (_, _) => ScrollWhileDragging();
 
@@ -108,9 +107,12 @@ public sealed class MacroEditor : UserControl
         Grid.SetColumnSpan(bottom, 2);
         Content = Ui.Card(grid);
 
+        // In the tray the shortcuts are left to other programs.
+        IDisposable? host = null;
         AttachedToVisualTree += (_, _) =>
         {
             model.Recorder.Open(this);
+            host = (TopLevel.GetTopLevel(this) as Window)?.GetObservable(IsVisibleProperty).Subscribe(new Seen(on => { if (model.Recorder.IsOpen(this)) model.Recorder.WindowShown(on); }));
             model.Recorder.StateChanged += OnRecorder;
             model.Changed += OnChanged;
             OnRecorder();
@@ -118,6 +120,7 @@ public sealed class MacroEditor : UserControl
         };
         DetachedFromVisualTree += (_, _) =>
         {
+            host?.Dispose();
             model.Recorder.Close(this);
             model.Recorder.StateChanged -= OnRecorder;
             model.Changed -= OnChanged;
@@ -127,6 +130,13 @@ public sealed class MacroEditor : UserControl
         // Two macros can be open in two windows. The shortcuts belong to the one that was used last.
         AddHandler(PointerPressedEvent, (_, _) => model.Recorder.Open(this), RoutingStrategies.Tunnel, true);
         Load();
+    }
+
+    sealed class Seen(Action<bool> next) : IObserver<bool>
+    {
+        public void OnNext(bool value) => next(value);
+        public void OnCompleted() { }
+        public void OnError(Exception error) { }
     }
 
     // --- how it looks ------------------------------------------------------------------
@@ -413,9 +423,13 @@ public sealed class MacroEditor : UserControl
 
     int IndexAt(object? source) => (source as Visual)?.FindAncestorOfType<ListBoxItem>(true) is { } row ? _list.IndexFromContainer(row) : -1;
 
+    bool _opening;
+
     void ListPressed(object? sender, PointerPressedEventArgs e)
     {
         EndDrag();
+        // DoubleTapped does not come when the first click was taken here, as it is with many steps selected.
+        _opening = e.ClickCount == 2 && e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed && e.KeyModifiers == KeyModifiers.None && IndexAt(e.Source) >= 0;
         if (!e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed || e.KeyModifiers != KeyModifiers.None || e.ClickCount > 1) return;
         int i = IndexAt(e.Source);
         if (i < 0) return;
@@ -442,6 +456,13 @@ public sealed class MacroEditor : UserControl
     {
         var (from, to, kept) = (_pressed, _dropAt, _keepOnPress);
         EndDrag();
+        if (_opening)
+        {
+            _opening = false;
+            // After this click is over, so that the window does not open in the middle of it.
+            Avalonia.Threading.Dispatcher.UIThread.Post(EditSelected);
+            return;
+        }
         if (from < 0) return;
         if (kept) e.Pointer.Capture(null);
         if (to < 0)
@@ -564,8 +585,13 @@ public sealed class MacroEditor : UserControl
 
     public void AddRecorded(List<MacroStep> steps) => Insert(steps);
 
+    bool _closed;
+
+    /// <summary>Once only: what follows can change the settings, and that would lead back here.</summary>
     void CloseEditor()
     {
+        if (_closed) return;
+        _closed = true;
         StopCapture();
         Closed?.Invoke();
     }

@@ -73,9 +73,12 @@ public sealed class Recorder
         _keys.Set(HotKeys.Use.Capture, _captures > 0 ? ["F2"] : null);
     }
 
+    public bool IsOpen(MacroEditor editor) => _editor == editor;
+
     public void Open(MacroEditor editor)
     {
         _editor = editor;
+        _shown = true;
         SetKeys();
     }
 

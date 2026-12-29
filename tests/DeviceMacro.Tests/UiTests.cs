@@ -80,19 +80,31 @@ public partial class UiTests
         return w.Keyboard.IsEffectivelyVisible && w.Keyboard.View.Bounds.Width > 0;
     }
 
-    static void AddStep(Window w, string text)
+    static T? Asked<T>(Window w) where T : Window => w.OwnedWindows.OfType<T>().SingleOrDefault();
+
+    static void OpenPart(MainWindow w, string name)
     {
-        var add = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Add" && x.IsEffectivelyVisible);
-        var item = ((MenuFlyout)add.Flyout!).Items.OfType<MenuItem>().First(i => i.Header as string == text);
-        item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        w.Open(name);
         Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>Picks a step from the left edge of the recorder, and says OK in its settings window.</summary>
+    static void AddStep(Window w, string group, string text, Action<StepDialog>? set = null)
+    {
+        var tool = w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.Flyout is MenuFlyout && Avalonia.Automation.AutomationProperties.GetName(b) == group);
+        ((MenuFlyout)tool.Flyout!).Items.OfType<MenuItem>().First(i => i.Header as string == text).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        if (Asked<StepDialog>(w) is not { } d) return;
+        set?.Invoke(d);
+        Dispatcher.UIThread.RunJobs();
+        Click(d, "OK");
+        Assert.Null(Asked<StepDialog>(w));
     }
 
     static Point Center(MainWindow w, string id)
     {
-        double u = (w.Keyboard.View.Bounds.Width - 24) / KeyMap.Width;
-        var k = KeyMap.All.First(x => x.Id == id);
-        return w.Keyboard.View.TranslatePoint(new Point(12 + (k.X + k.W / 2) * u, 12 + (k.Y + k.H / 2) * u), w)!.Value;
+        w.UpdateLayout();
+        return w.Keyboard.View.TranslatePoint(w.Keyboard.View.PointOf(id), w)!.Value;
     }
 
     [Fact]
@@ -143,7 +155,10 @@ public partial class UiTests
         var w = new MainWindow(model);
         w.Show();
         model.Start();
+        OpenPart(w, "DeviceMacro");
         await Wait.Until(() => model.Session.Status.Connected && Showing(w), "connection");
+        w.Keyboard.Show(KeyboardSection.Lights);
+        Dispatcher.UIThread.RunJobs();
         var save = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Save to keyboard" && x.Flyout != null);
         save.Flyout!.ShowAt(save);
         Shot(w, "14-save-to-keyboard");
@@ -166,7 +181,15 @@ public partial class UiTests
         var w = new MainWindow(model);
         w.Show();
         model.Start();
+        Shot(w, "0-home");
+        OpenPart(w, "DeviceMacro");
         await Wait.Until(() => model.Session.Status.Connected && Showing(w), "connect");
+        Shot(w, "1-keyboard");
+        // Without an open section the keyboard is only a picture.
+        w.MouseDown(Center(w, "KeyA"), Avalonia.Input.MouseButton.Left);
+        w.MouseUp(Center(w, "KeyA"), Avalonia.Input.MouseButton.Left);
+        Assert.Empty(w.Keyboard.View.Selected);
+        Click(w, "Lights");
         Shot(w, "1-lights");
 
         var a = Center(w, "KeyA");
@@ -203,8 +226,7 @@ public partial class UiTests
         Assert.Equal(KeyMap.ForLayout(true).Count, w.Keyboard.View.Selected.Count);
         Shot(w, "4-select-all");
 
-        w.Keyboard.Tabs.SelectedIndex = 1;
-        Dispatcher.UIThread.RunJobs();
+        Click(w, "Macro");
         w.MouseDown(Center(w, "G3"), Avalonia.Input.MouseButton.Left);
         w.MouseUp(Center(w, "G3"), Avalonia.Input.MouseButton.Left);
         Assert.Equal("G3", w.Keyboard.Buttons.Button);
@@ -226,61 +248,38 @@ public partial class UiTests
         Choose(w.Keyboard.Buttons, "Macro");
         Click(w, "Create");
         var g3 = model.Config.FindMacro(Action("G3").MacroId)!;
+        Assert.Equal(DeviceIds.K95, g3.Folder); // the device's own folder
         // A shortcut set by pressing it, in either order.
-        AddStep(w, "Shortcut");
-        Click(w, "Set by pressing keys");
-        w.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
-        w.KeyPress(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
-        w.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
-        w.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
-        Assert.Equal(["ControlLeft", "KeyA"], g3.Steps.Single().Shortcut!);
-
-        AddStep(w, "Type text");
-        g3.Steps[1].Text = "Hello";
-        g3.Steps[1].Ms = 40;
-        AddStep(w, "Activate window");
-        g3.Steps[2].Target = "notepad";
-        Click(w, "↑");
-        Click(w, "↑");
-        Assert.Equal([StepKind.Focus, StepKind.Shortcut, StepKind.Text], g3.Steps.Select(s => s.Kind));
-        AddStep(w, "Wait"); // lands below the selected step
-        Assert.Equal(StepKind.Wait, g3.Steps[1].Kind);
-        Click(w, "↓");
-        Click(w, "Delete", last: true);
-        Assert.Equal([StepKind.Focus, StepKind.Shortcut, StepKind.Text], g3.Steps.Select(s => s.Kind));
-        AddStep(w, "Mouse move");
-        AddStep(w, "Open file");
-        AddStep(w, "Open URL");
-        g3.Steps[^1].Target = "youtube.com";
-        AddStep(w, "Media button");
-        foreach (var (step, down) in new[] { ("Key", StepKind.KeyDown), ("Mouse click", StepKind.MouseDown) })
+        AddStep(w, "Keyboard", "Shortcut", d =>
         {
-            AddStep(w, step);
-            void How(int index)
-            {
-                w.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 4 } o && o[1] == "Press down").SelectedIndex = index;
-                Dispatcher.UIThread.RunJobs();
-            }
-            How(1);
-            Assert.Equal((down, null), (g3.Steps[^1].Kind, g3.Steps[^1].Ms));
-            How(3);
-            Assert.Equal((down, 500), (g3.Steps[^1].Kind, g3.Steps[^1].Ms));
-        }
+            Click(d, "Set by pressing keys");
+            d.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+            d.KeyPress(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
+            d.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+            d.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
+        });
+        Assert.Equal(["ControlLeft", "KeyA"], g3.Steps.Single().Shortcut!);
+        AddStep(w, "Text", "Type text", d => (d.Step.Text, d.Step.Ms) = ("Hello", 40));
+        AddStep(w, "Windows", "Activate a window", d => d.Step.Target = "notepad");
+        AddStep(w, "Mouse", "Left click");
+        AddStep(w, "Wait", "Wait");
+        AddStep(w, "Web", "Open a web address", d => d.Step.Target = "youtube.com");
+        AddStep(w, "Sounds and media", "Stop sounds"); // nothing to ask
+        Assert.Equal([StepKind.Shortcut, StepKind.Text, StepKind.Focus, StepKind.Click, StepKind.Wait, StepKind.Url, StepKind.StopSounds], g3.Steps.Select(s => s.Kind));
         Shot(w, "6-macro-tool");
-        Click(w, "Close step");
 
         // Steps are handled with the mouse and the usual keys.
+        var table = w.GetVisualDescendants().OfType<ListBox>().Single(l => l.IsEffectivelyVisible);
         Point Row(int i)
         {
             Dispatcher.UIThread.RunJobs();
-            var name = $"Delete step {i + 1}";
-            var cross = w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == name && b.IsEffectivelyVisible);
-            return cross.TranslatePoint(new Point(-60, cross.Bounds.Height / 2), w)!.Value;
+            var row = table.ContainerFromIndex(i)!;
+            return row.TranslatePoint(new Point(300, row.Bounds.Height / 2), w)!.Value;
         }
-        void ClickAt(Point at)
+        void ClickAt(Point at, RawInputModifiers with = RawInputModifiers.None)
         {
-            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
-            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left, with);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left, with);
             Dispatcher.UIThread.RunJobs();
         }
         void Press(Key key, PhysicalKey physical, RawInputModifiers with = RawInputModifiers.None)
@@ -301,37 +300,53 @@ public partial class UiTests
         }
         MacroStep[] before = [.. g3.Steps];
         int last = before.Length - 1;
-        Drag(last, Row(0) - new Point(0, 15), drop: false);
+        Drag(last, Row(0) - new Point(0, 10), drop: false);
         Shot(w, "6-drag");
-        w.MouseUp(Row(0) - new Point(0, 15), Avalonia.Input.MouseButton.Left);
+        w.MouseUp(Row(0) - new Point(0, 10), Avalonia.Input.MouseButton.Left);
         Assert.Equal([before[last], .. before[..last]], g3.Steps); // lowest to the top
-        Drag(0, Row(last) + new Point(0, 15));
+        Drag(0, Row(last) + new Point(0, 10));
         Assert.Equal(before, g3.Steps);
-        Drag(1, Row(0) - new Point(0, 15), drop: false);
+        Drag(1, Row(0) - new Point(0, 10), drop: false);
         Press(Key.Escape, PhysicalKey.Escape); // changes nothing
         w.MouseUp(Row(0), Avalonia.Input.MouseButton.Left);
         Assert.Equal(before, g3.Steps);
+        // Two at a time.
+        ClickAt(Row(0));
+        ClickAt(Row(1), RawInputModifiers.Shift);
+        Assert.Equal(2, table.Selection.Count);
+        Drag(0, Row(last) + new Point(0, 10));
+        Assert.Equal([.. before[2..], before[0], before[1]], g3.Steps);
+        Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(before, g3.Steps);
 
-        ClickAt(Row(2)); // "Type text" opens for editing
-        var text = w.GetVisualDescendants().OfType<TextBox>().Single(t => t.Text == "Hello" && t.IsEffectivelyVisible);
-        Shot(w, "6-step-open");
+        ClickAt(Row(1));
         Press(Key.C, PhysicalKey.C, RawInputModifiers.Control);
         ClickAt(Row(0));
         Press(Key.V, PhysicalKey.V, RawInputModifiers.Control); // lands below the selected step
         Assert.Equal((before.Length + 1, "Hello", 40), (g3.Steps.Count, g3.Steps[1].Text, g3.Steps[1].Ms));
-        Assert.NotSame(before[2], g3.Steps[1]);
+        Assert.NotSame(before[1], g3.Steps[1]);
         Press(Key.Delete, PhysicalKey.Delete);
         Assert.Equal(before, g3.Steps);
-        ClickAt(Row(2));
-        text = w.GetVisualDescendants().OfType<TextBox>().Single(t => t.Text == "Hello" && t.IsEffectivelyVisible);
-        text.Focus();
-        text.CaretIndex = 0;
+        Press(Key.A, PhysicalKey.A, RawInputModifiers.Control);
+        Assert.Equal(before.Length, table.Selection.Count);
+        Click(w, "Edit selected waits");
+        Asked<StepDialog>(w)!.Step.Ms = 250;
+        Shot(Asked<StepDialog>(w)!, "6-wait");
+        Click(Asked<StepDialog>(w)!, "OK");
+        Assert.Equal(250, g3.Steps[4].Ms);
+
+        // A double click opens the settings, and Cancel leaves the step alone.
+        ClickAt(Row(1));
+        ClickAt(Row(1));
+        var dialog = Asked<StepDialog>(w)!;
+        Shot(dialog, "6-step-open");
+        dialog.Step.Text = "no";
+        Click(dialog, "Cancel");
+        Assert.Equal("Hello", g3.Steps[1].Text);
+        var name = w.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible && t.Text == g3.Name);
+        name.Focus();
         Press(Key.Delete, PhysicalKey.Delete); // in a text box the key means the letter
-        Assert.Equal((before.Length, "ello"), (g3.Steps.Count, g3.Steps[2].Text));
-        text.Text = "Hello";
-        AddStep(w, "Wait");
-        ClickAt(Row(3) + new Point(60 + 10, 0)); // the cross
-        Assert.Equal(before, g3.Steps);
+        Assert.Equal(before.Length, g3.Steps.Count);
 
         Click(w, "← Back");
         Shot(w, "7-macro-list");
@@ -343,13 +358,7 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Choose(w.Keyboard.Buttons, "Macro");
         Click(w, "Create");
-        Click(w, "Record keys");
-        w.KeyPress(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
-        w.KeyPress(Key.B, RawInputModifiers.None, PhysicalKey.B, "b"); // auto-repeat
-        await Task.Delay(30);
-        w.KeyRelease(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
-        Click(w, "Stop recording");
-        Assert.Equal([StepKind.KeyDown, StepKind.Wait, StepKind.KeyUp], model.Config.FindMacro(Action("G4").MacroId)!.Steps.Select(s => s.Kind));
+        AddStep(w, "Keyboard", "Press a key");
         Click(w, "← Back");
         Click(w, "← Back");
         Assert.Equal(2, model.Config.Macros.Count);
@@ -402,6 +411,7 @@ public partial class UiTests
         var w = new MainWindow(model);
         w.Show();
         model.Start();
+        OpenPart(w, "DeviceMacro");
         string[] Tabs()
         {
             Dispatcher.UIThread.RunJobs();
@@ -437,17 +447,17 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("DpiUp", w.Mouse.View.Selected);
         Choose(w.Mouse.Buttons, "Macro");
-        Assert.False(w.Mouse.View.IsVisible);
+        Assert.False(w.Mouse.View.IsEffectivelyVisible);
         Assert.Equal(2, Tabs().Length); // the device tabs and profile row stay above the macro section
         Click(w, "Create");
-        AddStep(w, "Type text");
+        AddStep(w, "Text", "Type text", d => d.Step.Text = "hi");
         var macro = model.Config.Macros[^1]; // other tests may have saved some
-        (macro.Name, macro.Steps[0].Text) = ("Greeting", "hi");
+        macro.Name = "Greeting";
         model.Touch();
         Click(w, "← Back");
         Shot(w, "10-mouse-macros");
         Click(w, "← Back");
-        Assert.True(w.Mouse.View.IsVisible);
+        Assert.True(w.Mouse.View.IsEffectivelyVisible);
         w.Mouse.Buttons.Pick("Back");
         Dispatcher.UIThread.RunJobs();
         Choose(w.Mouse.Buttons, "Shortcuts", "Copy (Ctrl + C)");
@@ -513,6 +523,7 @@ public partial class UiTests
         var w = new MainWindow(model);
         w.Show();
         model.Start();
+        OpenPart(w, "DeviceMacro");
         Button? Tab()
         {
             Dispatcher.UIThread.RunJobs();
@@ -594,7 +605,7 @@ public partial class UiTests
         Click(w, "Undo");
         Assert.Equal("", model.Profile.LookOf(new("1", 6, 6))!.Label);
 
-        Click(w, "Settings");
+        Click(w, "Launchpad settings");
         await Task.Delay(200);
         Shot(w, "24-launchpad-settings");
         Assert.False(page.View.IsEffectivelyVisible);
@@ -657,15 +668,10 @@ public partial class UiTests
         Choose(page.Buttons, "Macro");
         Click(w, "Create");
         var macro = model.Config.Macros[^1];
-        foreach (string step in new[] { "Play sound", "Stop sounds", "Mouse wheel" }) AddStep(w, step);
-        var add = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Add" && x.IsEffectivelyVisible);
-        foreach (int i in new[] { 1, 2, 0 })
-        {
-            add = w.GetVisualDescendants().OfType<Button>().First(x => x.Content as string == "Add" && x.IsEffectivelyVisible);
-            var sub = ((MenuFlyout)add.Flyout!).Items.OfType<MenuItem>().First(m => m.Header as string == "Launchpad");
-            sub.Items.OfType<MenuItem>().ElementAt(i).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
-            Dispatcher.UIThread.RunJobs();
-        }
+        AddStep(w, "Sounds and media", "Play a sound");
+        AddStep(w, "Sounds and media", "Stop sounds");
+        AddStep(w, "Mouse", "Mouse wheel");
+        foreach (string step in new[] { "Go to page", "Stealth on or off", "Change pad color" }) AddStep(w, "Launchpad", step);
         Assert.Equal([StepKind.Sound, StepKind.StopSounds, StepKind.Scroll, StepKind.PadPage, StepKind.PadStealth, StepKind.PadColor], macro.Steps.Select(s => s.Kind));
         Shot(w, "23-launchpad-macro");
         // A macro may open another page while this one is being edited.

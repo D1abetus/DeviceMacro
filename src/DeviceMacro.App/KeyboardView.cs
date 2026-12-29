@@ -91,6 +91,9 @@ public sealed class KeyboardView : Control
         return new Rect(Left + k.X * u, Pad + k.Y * u, k.W * u, k.H * u).Deflate(k.IsLightBar ? new Thickness(0, 0) : new Thickness(gap));
     }
 
+    /// <summary>The middle of a key in this control.</summary>
+    public Point PointOf(string id) => KeyRect(_keys.First(k => k.Id == id)).Center;
+
     public override void Render(DrawingContext dc)
     {
         double u = Scale;

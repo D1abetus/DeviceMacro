@@ -132,7 +132,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             if (run.HoldsKeys)
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
-                bool quick = m.Steps.All(s => s.Kind is StepKind.KeyDown or StepKind.KeyUp or StepKind.KeyPress or StepKind.Shortcut or StepKind.Click or StepKind.MouseDown or StepKind.MouseUp && !(s.Ms > 0) && s.X == null);
+                bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
+                    or StepKind.FindPixel or StepKind.FindImage or StepKind.Repeat or StepKind.RunMacro or StepKind.Message) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
                 if (quick) await new MacroRunner(this, sender, slot, down, options, CancellationToken.None).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);

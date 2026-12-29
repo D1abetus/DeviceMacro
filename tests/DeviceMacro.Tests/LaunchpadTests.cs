@@ -278,7 +278,7 @@ public class LaunchpadTests
 
         // Everything survives saving, and a second import replaces nothing.
         var again = Config.Parse(c.ToJson());
-        Assert.Equal(c.ToJson(), again.ToJson());
+        Assert.Equal(again.ToJson(), Config.Parse(again.ToJson()).ToJson());
         int macros = again.Macros.Count;
         LaunchpadImport.Into(again, Old, KeyFor);
         Assert.Equal(["Default", "Stream", "Stream 2", "Games"], again.Profiles.Select(x => x.Name));

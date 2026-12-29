@@ -9,7 +9,8 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 1. Quit iCUE, G HUB, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
-3. The left edge has three parts: **DeviceMacro** for the devices, **VoiceMacro** for spoken words and **SoundMacro** for recorded sounds.
+3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds and **VoiceMacro** for spoken words. The arrow on top shrinks it to pictures.
+   The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
 4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees.
 
 To remove it, open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`; delete that folder to remove them too.
@@ -20,19 +21,28 @@ The keyboard then goes back to the lights stored in its own memory.
 
 ## What it does
 
-- **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle or Off.
+- **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle, Ripple from pressed keys, or Off.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
 - **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
-- **Macros:** one list shared by all devices. A macro is a list of steps: keys, mouse clicks and moves, activating a window, opening a file or web address,
-  text at a chosen speed, media buttons, the mouse wheel, sounds, shortcuts and waits. Record keys or add steps, then click a step to edit it or drag it to another place.
-  Ctrl+C and Ctrl+V copy a step, also to another macro, and Delete removes it.
+- **Macros:** shared by all devices and kept in folders. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
 - **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-The keyboard picture shows the Nordic layout. Clear **Nordic layout** for the American one.
+**Settings** on the profile row chooses the keyboard layout of the picture.
 
-Normal typing never passes through the app; only the G-keys and the profile, brightness and lock keys report to it.
+Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
+waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
+
+## Macro Recorder
+
+- Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
+- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it.
+  The keys work while a macro is open, also inside another program.
+- The pictures on the left add steps: keys, text, mouse, waiting, windows, programs, files, clipboard, finding a color or an image on the screen, IF and REPEAT blocks, sounds and more.
+- Double-click a step to change it and drag it to move it. Ctrl+A chooses all, and Ctrl+C, Ctrl+V and Delete work too, also between macros.
+- **Settings** has the playback (repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse), what is recorded, and the shortcuts. The playback settings are for **Play** here; a device's button follows the macro's own choice.
+- A recording holds everything you type, passwords too, as plain text on this computer.
 
 ## Good to know
 
@@ -45,27 +55,27 @@ Normal typing never passes through the app; only the G-keys and the profile, bri
 
 Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G502 X LIGHTSPEED use the same commands and are accepted too.
 
-- Nothing is written to the mouse's memory. Quitting the app, or switching the mouse off and on, gives it back its own settings.
+- **Sensitivity** has the speeds, DPI shift and the report rate, on the cable and wireless. **Lights** has the effect, color and brightness.
+- Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
 - G9 on its default switches to the next DeviceMacro profile while any button is set.
 - The left button always stays a left click, so that the mouse can always be used.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
-- The mouse's lights can't be changed here yet.
 
 ## Launchpad
 
 Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S (these show only red, green and mixes of the two).
 
-- Click a pad to choose what it does. On the right, give it a label, a color and a light: steady, pulse, blink, rainbow or off.
+- Click a pad to choose what it does. On the right, give it a label, a color and a light: static, pulse, blink, rainbow, ripple or off.
 - Each profile has up to 16 pages. The "Go to page" step of a macro opens one.
 - Drop a sound file on a pad, and the pad plays it. If the pad does something already, you are asked first. More files at once go to the next free pads.
 - Drag a pad onto another to swap them. Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work on the chosen pad.
 - A pad turns white while its macro runs, and pressing it again stops the macro.
 - "Change pad color" in a macro gives its pad another look, or its own look back when it has that one already.
 - **Stealth** turns all lights off while the pads keep working. 
-- **Settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone,
+- **Launchpad settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone,
   is heard on the second output together with the sounds. With a virtual audio cable there, others in a call hear both.
-- **Export** in **Settings** saves the pads of all profiles and their macros to a file, and **Import** brings them in again.
+- **Export** in **Launchpad settings** saves the pads of all profiles and their macros to a file, and **Import** brings them in again.
 - **Import from Launchpad Macro** shows when that app has pads on this computer. It brings in the profiles, pages and pads of [Launchpad Macro](https://github.com/D1abetus/LaunchpadMacro), and changes nothing there. If the current profile has no pads,
   the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
 - Don't run both apps at once.
@@ -97,7 +107,7 @@ Good to know about both:
 
 ## Lights in the keyboard's memory
 
-On the **Lights** tab, press **Save to keyboard** and choose a keyboard profile. The app writes there only when you do this.
+Under **Lights**, press **Save to keyboard** and choose a keyboard profile. The app writes there only when you do this.
 
 - Only lights are saved. Macros need the app running.
 - The memory holds 5 colors besides black. Rainbow wave uses the keyboard's own version at full brightness.
@@ -114,7 +124,7 @@ Press **Reconnect** at the top. **Stop all macros** ends every running macro and
 
 ## Updates
 
-The app checks this repository's releases each time you open it, and when you press **Check for updates**.
+The app checks this repository's releases each time you open it, and when you press **Check for updates** on the home page.
 It downloads nothing until you press **Update now**. It then checks the file's SHA-256 checksum, puts it in place and restarts.
 
 To publish a version, raise `<Version>` in `src/DeviceMacro.App/DeviceMacro.App.csproj` on `main`.
@@ -131,7 +141,7 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 `DeviceMacro.Core` holds macros, lighting, profiles and the keyboard protocol, and has no Windows code.
 `DeviceMacro.App` holds the window, USB access and Windows input.
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink` or `ILaunchpadFinder`, `ILaunchpadLink`), a session that plays its `DeviceSetup`, and a `DevicePage` for its tab.
-Settings of version 0.6 and older are converted when they are first read, and the old file is kept as `settings.json.before-0.7`.
+Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
 Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects.
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).

@@ -1,0 +1,341 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeviceMacro.App;
+using DeviceMacro.Core;
+using MouseButton = DeviceMacro.Core.MouseButton;
+
+namespace DeviceMacro.Tests;
+
+public class RecorderTests
+{
+    static async Task<(FakeInput Input, FakeDesktop Desk, List<string> Failed)> Play(IEnumerable<MacroStep> steps, Action<FakeDesktop>? before = null, PlayOptions? options = null, params Macro[] library)
+    {
+        var (input, desk, failed) = (new FakeInput(), new FakeDesktop(), new List<string>());
+        before?.Invoke(desk);
+        using var player = new MacroPlayer(input) { Desktop = desk, Watcher = new FakeWatcher(), Library = library.ToDictionary(m => m.Id) };
+        player.Failed += (_, why) => failed.Add(why);
+        var ended = new TaskCompletionSource();
+        player.Ended += _ => ended.TrySetResult();
+        player.Press("x", new Macro { Steps = [.. steps] }, options: options);
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        return (input, desk, failed);
+    }
+
+    static MacroStep Say(string text) => new() { Kind = StepKind.Text, Text = text };
+    static MacroStep Only(StepKind kind) => new() { Kind = kind };
+
+    [Fact]
+    public async Task Conditions_loops_and_other_macros()
+    {
+        MacroStep If(string program, bool not = false) => new() { Kind = StepKind.IfWindow, Target = program, Not = not ? true : null };
+        var (input, _, failed) = await Play([
+            If("here"), Say("a"), Only(StepKind.Else), Say("b"), Only(StepKind.EndIf),
+            If("gone"), Say("c"), If("here"), Say("d"), Only(StepKind.EndIf), Only(StepKind.Else), Say("e"), Only(StepKind.EndIf),
+            If("gone", true), Say("f"), Only(StepKind.EndIf),
+            new() { Kind = StepKind.Repeat, Count = 3 }, Say("r"), Only(StepKind.EndRepeat),
+            new() { Kind = StepKind.Repeat, Count = 0 }, Say("once"), If("here"), Only(StepKind.LeaveRepeat), Only(StepKind.EndIf), Only(StepKind.EndRepeat),
+            new() { Kind = StepKind.RunMacro, MacroId = "m" }, Only(StepKind.StopMacro), Say("never")], d => d.Open.Add("here"), null, new Macro { Id = "m", Steps = [Say("other")] });
+        Assert.Empty(failed);
+        Assert.Equal(["a", "e", "f", "r", "r", "r", "once", "other"], input.Log.Select(l => l[5..]));
+    }
+
+    [Fact]
+    public void Blocks_are_found_and_indented()
+    {
+        MacroStep[] steps = [new() { Kind = StepKind.Repeat }, new() { Kind = StepKind.IfFile }, Say("x"), Only(StepKind.Else), Say("y"), Only(StepKind.EndIf), Only(StepKind.EndRepeat), Say("z")];
+        Assert.Equal([0, 1, 2, 1, 2, 1, 0, 0], MacroBlocks.Depths(steps));
+        Assert.Null(MacroBlocks.Problem(steps));
+        Assert.Contains("ELSE on line 4", MacroBlocks.Problem(steps.Where(s => s.Kind != StepKind.EndIf).ToList()));
+        Assert.Contains("Line 1", MacroBlocks.Problem([Only(StepKind.EndIf)]));
+    }
+
+    [Fact]
+    public async Task Colors_and_images_are_found_on_the_screen()
+    {
+        void Draw(FakeDesktop d) { d.Fill(new(150, 80, 20, 10), new(200, 30, 30)); d.Fill(new(155, 82, 4, 4), new(0, 0, 250)); }
+        var sample = new FakeDesktop();
+        Draw(sample);
+        string image = sample.Look(new(150, 80, 20, 10)).ToText();
+        var (input, _, failed) = await Play([
+            new() { Kind = StepKind.FindPixel, Color = "#C81E1E", MoveThere = true },
+            new() { Kind = StepKind.FindImage, Image = image, MoveThere = true, Area = SearchArea.Window },
+            new() { Kind = StepKind.IfPixel, Color = "#0000FF", X = 156, Y = 83, Tolerance = 10 }, Say("near"), Only(StepKind.EndIf),
+            new() { Kind = StepKind.IfPixel, Color = "#0000FF", X = 156, Y = 83 }, Say("exact"), Only(StepKind.EndIf),
+            new() { Kind = StepKind.IfImage, Image = image, Area = SearchArea.Place, X = 150, Y = 80 }, Say("there"), Only(StepKind.EndIf),
+            new() { Kind = StepKind.IfImage, Image = image, Area = SearchArea.Place, X = 151, Y = 80 }, Say("moved"), Only(StepKind.EndIf),
+            new() { Kind = StepKind.FindImage, Image = image, Area = SearchArea.Region, Region = [0, 0, 100, 100], TimeoutMs = 10, GoOn = true },
+            new() { Kind = StepKind.FindPixel, Color = "#123456", TimeoutMs = 10 }, Say("never")], Draw);
+        Assert.Equal(["move:150,80", "move:160,85", "text:near", "text:there"], input.Log);
+        Assert.Contains("#123456", Assert.Single(failed));
+    }
+
+    [Fact]
+    public async Task Files_clipboard_and_windows()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName, a = Path.Combine(folder, "a.txt"), b = Path.Combine(folder, "sub", "b.txt");
+        File.WriteAllText(a, "x");
+        var (input, desk, failed) = await Play([
+            new() { Kind = StepKind.CopyFile, Target = a, To = b, Finish = true }, new() { Kind = StepKind.IfFile, Target = b }, Say("copied"), Only(StepKind.EndIf),
+            new() { Kind = StepKind.DeleteFile, Target = a }, new() { Kind = StepKind.SetClipboard, Text = "Hello there" },
+            new() { Kind = StepKind.IfClipboard, Test = TextTest.Contains, Text = "hello" }, Say("has"), Only(StepKind.EndIf),
+            Only(StepKind.ClearClipboard), new() { Kind = StepKind.IfClipboard, Test = TextTest.Empty }, Say("empty"), Only(StepKind.EndIf),
+            new() { Kind = StepKind.CloseWindow, Target = "notepad" }, new() { Kind = StepKind.WaitProcess, Target = "gone", Not = true }, new() { Kind = StepKind.Message, Text = "hi" },
+            new() { Kind = StepKind.KeyPress, Key = "KeyA", Modifiers = ["ControlLeft"] }, new() { Kind = StepKind.MouseMove, X = 5, Y = 6, InWindow = true }]);
+        Assert.Empty(failed);
+        Assert.Equal(["text:copied", "text:has", "text:empty", "+ControlLeft", "+KeyA", "-KeyA", "-ControlLeft", "move:105,56"], input.Log);
+        Assert.Equal(["recycle " + a, "close notepad", "message hi"], desk.Done);
+        Assert.True(File.Exists(b));
+    }
+
+    [Fact]
+    public async Task Playing_blocks_input_repeats_and_puts_the_mouse_back()
+    {
+        var (input, watcher) = (new FakeInput(), new FakeWatcher());
+        using var player = new MacroPlayer(input) { Desktop = new FakeDesktop(), Watcher = watcher };
+        var ended = new TaskCompletionSource();
+        player.Ended += _ => ended.TrySetResult();
+        player.Press("x", new Macro { Steps = [new() { Kind = StepKind.MouseMove, X = 1, Y = 1 }, new() { Kind = StepKind.Wait, Ms = 400 }] }, options: new(2, 0.5, true, true, false, true, ["F10"]));
+        await Wait.Until(() => watcher.Count == 1, "blocking");
+        Assert.True(watcher.Key("KeyA", true));
+        Assert.False(watcher.Key("F10", true));
+        Assert.True(watcher.Button(MouseButton.Left, true, 0, 0));
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, watcher.Count);
+        Assert.Equal(["move:1,1", "move:1,1", "move:10,20"], input.Log);
+    }
+
+    [Fact]
+    public void Recording_makes_steps()
+    {
+        SeenInput Key(string k, bool down, long t) => new(SeenKind.Key, k, default, down, 0, 0, 0, false, false, false, t);
+        SeenInput Click(bool down, int x, long t) => new(SeenKind.Button, null, MouseButton.Left, down, x, 5, 0, false, false, false, t);
+        SeenInput Wheel(int n, long t) => new(SeenKind.Wheel, null, default, false, 0, 0, n * 120, false, false, false, t);
+        SeenInput Move(int x, long t) => new(SeenKind.Move, null, default, false, x, 5, 0, false, false, false, t);
+        var r = new MacroRecorder(new(), ["F9"]);
+        foreach (var e in new[] { Key("KeyA", true, 0), Key("KeyA", true, 30), Key("KeyA", false, 100), Move(3, 150), Click(true, 7, 300), Click(false, 7, 350), Wheel(-1, 500), Wheel(-1, 550), Key("ControlLeft", true, 700), Key("F9", true, 710) }) r.Add(e);
+        var steps = r.Finish();
+        Assert.Equal([StepKind.KeyDown, StepKind.Wait, StepKind.KeyUp, StepKind.Wait, StepKind.Click, StepKind.Wait, StepKind.Scroll], steps.Select(s => s.Kind));
+        Assert.Equal((100, 200, 7, -2), (steps[1].Ms, steps[3].Ms, steps[4].X, steps[6].Y));
+
+        r = new MacroRecorder(new() { Mouse = MouseRecording.Movement, RecordKeyboard = false }, []);
+        foreach (var e in new[] { Key("KeyA", true, 0), Move(1, 0), Move(5, 20), Move(9, 40), Click(true, 9, 60), Click(false, 40, 90) }) r.Add(e);
+        steps = r.Finish();
+        Assert.Equal(StepKind.MousePath, steps[0].Kind);
+        Assert.Equal([5, 9], MouseTrail.Parse(steps[0].Trail).Select(p => p.X).TakeLast(2));
+        Assert.Equal([StepKind.MouseDown, StepKind.MouseUp], steps.Where(s => s.Kind is StepKind.MouseDown or StepKind.MouseUp).Select(s => s.Kind));
+    }
+
+    [Fact]
+    public void A_wandering_way_ends_at_its_goal()
+    {
+        var way = MouseTrail.Between((0, 0), (500, 300), 60, new Random(1)).ToList();
+        Assert.True(way.Count > 5);
+        Assert.Equal((500, 300), (way[^1].X, way[^1].Y));
+    }
+
+    [Fact]
+    public void Macros_live_in_folders()
+    {
+        var c = Config.Parse("""
+            {"Macros":[{"Id":"a","Name":"a","Steps":[]},{"Id":"b","Name":"b","Steps":[]}],
+             "Profiles":[{"Name":"p","Buttons":{"g502x":{}}}]}
+            """);
+        Assert.All(c.Macros, m => Assert.Equal(Config.General, m.Folder));
+        Assert.Equal(["General", "VoiceMacro", "SoundMacro"], c.Folders.Select(f => f.Name));
+        Assert.Equal(DeviceIds.K95, c.FolderFor(DeviceIds.K95));
+        var mine = c.AddFolder("general");
+        Assert.Equal("general 2", mine.Name);
+        c.Macros[0].Folder = mine.Id;
+        c.DeleteFolder(mine);
+        Assert.Equal(Config.General, c.Macros[0].Folder);
+        // A deleted device folder stays away.
+        c.DeleteFolder(c.Folders.Single(f => f.Id == DeviceIds.K95));
+        Assert.Equal(Config.General, Config.Parse(c.ToJson()).FolderFor(DeviceIds.K95));
+    }
+
+    [Fact]
+    public void A_pressed_key_sends_out_a_ring()
+    {
+        var light = new Lighting { Effect = LightEffect.Ripple, BaseColor = "#000000", RippleColor = "#FFFFFF", RippleSeconds = 1 };
+        var (leds, rings) = (new Rgb[Protocol.LedCount], new Ripples());
+        LightRenderer.Render(light, 0, leds, rings);
+        Assert.All(leds, l => Assert.Equal(Rgb.Black, l));
+        var a = KeyMap.All.First(k => k.Id == "KeyA");
+        rings.Add(a.X + a.W / 2, a.Y + a.H / 2, new(255, 255, 255));
+        LightRenderer.Render(light, 0, leds, rings);
+        Assert.True(leds[a.Led].R > 100);
+        Assert.Equal(Rgb.Black, leds[KeyMap.All.First(k => k.Id == "NumPad9").Led]);
+    }
+
+    [Fact]
+    public async Task Mouse_gets_speeds_rate_and_lights_and_keeps_them_when_asked()
+    {
+        var mouse = new FakeMouse { Full = true, Forgetful = true };
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        MouseSettings settings = new() { Dpi = [500, 1000], DpiStart = 1000, DpiShift = 500, WirelessRate = 2, Light = new() { Effect = MouseLightEffect.Static, Color = "#FF0000" } };
+        using var s = new MouseSession(mouse, player, input, new DeviceSetup(new Lighting(), new Dictionary<string, Macro?>(), Mouse: settings));
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "connect");
+        await Wait.Until(() => mouse.Dpi == 1000 && mouse.RateNow == 2 && mouse.Calls.Any(c => c.StartsWith("light 0,1,255,0,0")), "settings");
+        Assert.True(s.Abilities!.Lights);
+        Assert.Equal([1, 2, 4, 8], s.Abilities.Rates);
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        // The first try goes wrong, and the old profile comes back.
+        var wrong = await Assert.ThrowsAsync<HidppException>(() => s.Save(settings, folder));
+        Assert.Contains("put back", wrong.Message);
+        Assert.Equal(FakeMouse.Factory, mouse.Stored);
+        await s.Save(settings, folder);
+        Assert.True(MouseProfile.IsWhole(mouse.Stored));
+        Assert.Equal((2, 500, 1000), (mouse.Stored[0], mouse.Stored[3] | mouse.Stored[4] << 8, mouse.Stored[5] | mouse.Stored[6] << 8));
+        Assert.Equal(FakeMouse.Factory[32..208], mouse.Stored[32..208]); // the buttons are untouched
+        Assert.Equal(FakeMouse.Factory, File.ReadAllBytes(Directory.GetFiles(folder)[0]));
+    }
+}
+
+public partial class UiTests
+{
+    static AppModel Model(FakeInput input, FakeDesktop desk, FakeWatcher watcher, FakeMouse? mouse = null) =>
+        new(new FakeKeyboard(), input, null, mouse, null, new FakeSounds(), new FakeAudio(), new FakeSpeech(), desk, watcher);
+
+    static Button Named(Window w, string name) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
+    static Button WithText(Window w, string text) => w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text));
+
+    [AvaloniaFact]
+    public async Task Macro_Recorder_has_folders_records_and_plays()
+    {
+        File.Delete(Paths.Config);
+        ScreenPick.Settle = TimeSpan.FromMilliseconds(1);
+        var (input, desk, watcher) = (new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        using var model = Model(input, desk, watcher);
+        foreach (string n in new[] { "One", "Two", "Three" }) model.Config.Macros.Add(new() { Id = n, Name = n, Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }] });
+        model.Touch();
+        var w = new MainWindow(model);
+        w.Show();
+        OpenPart(w, "Macro Recorder");
+        Shot(w, "40-folders");
+
+        void Check(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == name).IsChecked = true;
+        Check("Check One");
+        Check("Check Two");
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "41-checked");
+        Click(w, "Delete");
+        Click(w, "Delete macros");
+        Assert.Equal(["Three"], model.Config.Macros.Select(m => m.Name));
+
+        Click(w, "Create");
+        var macro = model.Config.Macros[^1];
+        Assert.Equal(Config.General, macro.Folder);
+        Press(WithText(w, "RECORD"));
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Recording; }, "recording");
+        Assert.Equal(WindowState.Minimized, w.WindowState);
+        watcher.Key("KeyH", true, 100);
+        watcher.Key("KeyH", false, 160);
+        watcher.Button(MouseButton.Right, true, 50, 60, 400);
+        watcher.Button(MouseButton.Right, false, 50, 60, 450);
+        model.OnHotKey(HotKeys.Use.Record);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(WindowState.Normal, w.WindowState);
+        Assert.Equal([StepKind.KeyDown, StepKind.Wait, StepKind.KeyUp, StepKind.Wait, StepKind.Click], macro.Steps.Select(s => s.Kind));
+        Assert.Equal(0, watcher.Count);
+
+        w.GetVisualDescendants().OfType<ListBox>().Single().SelectAll();
+        AddStep(w, "IF and ELSE", "IF pixel has a color", d => Shot(d, "43-if-pixel"));
+        AddStep(w, "Text", "Type date or time", d => Shot(d, "44-date"));
+        Assert.Equal([StepKind.IfPixel, StepKind.TypeDate, StepKind.EndIf], macro.Steps.TakeLast(3).Select(s => s.Kind)); // inside the IF
+        AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
+        AddStep(w, "Repeat", "REPEAT");
+        AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
+        AddStep(w, "Pixel color", "Find a pixel color", d => Shot(d, "47-pixel"));
+        AddStep(w, "Keyboard", "Press a key", d => Shot(d, "48-key"));
+        AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
+        Shot(w, "42-editor");
+
+        // Every kind of step has a settings window that opens.
+        foreach (var c in StepCatalog.Groups.SelectMany(g => g.Choices)) if (c.HasSettings) { var d = new StepDialog(model, c.Make(), c.Name); d.Show(); Dispatcher.UIThread.RunJobs(); d.Close(); }
+
+        macro.Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyZ" }];
+        model.Touch();
+        model.OnHotKey(HotKeys.Use.Play);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return input.Log.Contains("-KeyZ") && model.Recorder.State == RecorderState.Idle; }, "playing");
+
+        Click(w, "Settings");
+        var settings = Asked<RecorderSettingsWindow>(w)!;
+        Shot(settings, "50-playback");
+        var block = settings.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content as string == "Block the keyboard while playing");
+        Press(block);
+        Assert.False(model.Config.Recorder.BlockKeyboard);
+        block.IsChecked = true;
+        block.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        model.OnHotKey(HotKeys.Use.Play);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Recorder.BlockKeyboard; }, "tested shortcut");
+        var tabs = settings.GetVisualDescendants().OfType<TabControl>().Single();
+        tabs.SelectedIndex = 1;
+        Shot(settings, "51-record");
+        tabs.SelectedIndex = 2;
+        Shot(settings, "52-shortcuts");
+        Click(settings, "Close");
+        Click(w, "← Back");
+        w.Close();
+        File.Delete(Paths.Config);
+    }
+
+    [AvaloniaFact]
+    public async Task Apps_open_in_their_own_windows_and_come_back()
+    {
+        File.Delete(Paths.Config);
+        var mouse = new FakeMouse { Full = true };
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher(), mouse);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => model.Session.Status.Connected && model.Mouse!.Status.Connected && Showing(w), "connect");
+        Assert.Equal(["General", "VoiceMacro", "SoundMacro", "Keyboard", "Mouse"], model.Config.Folders.Select(f => f.Name).Order().OrderBy(n => Array.IndexOf(["General", "VoiceMacro", "SoundMacro", "Keyboard", "Mouse"], n)));
+
+        Press(Named(w, "DeviceMacro in its own window"));
+        var own = w.PopOut("DeviceMacro");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(w.Keyboard, own.GetVisualDescendants());
+        Assert.DoesNotContain(w.Keyboard, w.GetVisualDescendants());
+        Assert.Contains("own window", ToolTip.GetTip(Named(w, "DeviceMacro")) as string);
+        Shot(w, "60-away");
+        Shot(own, "61-own-window");
+        Press(Named(w, "DeviceMacro")); // brings it to the front
+        Assert.DoesNotContain(w.Keyboard, w.GetVisualDescendants());
+
+        Press(own.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "G502 X PLUS"));
+        Click(own, "Sensitivity");
+        Shot(own, "62-sensitivity");
+        Click(own, "Add a speed");
+        Assert.Equal(4, model.Profile.Mouse!.Dpi!.Count);
+        Click(own, "Lights");
+        own.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 }).SelectedIndex = 2;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(MouseLightEffect.Breathing, model.Profile.Mouse.Light!.Effect);
+        Shot(own, "63-mouse-lights");
+        own.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(ToolTip.GetTip(Named(w, "DeviceMacro")));
+        Press(Named(w, "DeviceMacro"));
+        Assert.Contains(w.Mouse!, w.GetVisualDescendants());
+
+        Press(Named(w, "Show only the logos"));
+        Assert.True(model.Config.SmallEdge);
+        Shot(w, "64-small-edge");
+        Click(w, "Settings");
+        Shot(Asked<LayoutWindow>(w)!, "65-layout");
+        Click(Asked<LayoutWindow>(w)!, "Close");
+        model.SetLayout(Keyboards.German);
+        Assert.Equal("Z", KeyLabels.InMacro("KeyY"));
+        model.SetLayout(Keyboards.Nordic);
+        w.Close();
+        File.Delete(Paths.Config);
+    }
+}
