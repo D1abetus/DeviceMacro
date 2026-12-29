@@ -75,7 +75,16 @@ public static class Secrets
 
 public static class Log
 {
+    internal const int Full = 1_000_000;
     static readonly Lock Gate = new();
+    static readonly HashSet<string> Told = [];
+
+    /// <summary>For what comes up again on every search for devices: written only the first time.</summary>
+    public static void Once(string line)
+    {
+        lock (Gate) if (!Told.Add(line)) return;
+        Write(line);
+    }
 
     public static void Write(string line)
     {
@@ -85,7 +94,8 @@ public static class Log
             {
                 Directory.CreateDirectory(Paths.Folder);
                 var f = new FileInfo(Paths.LogFile);
-                if (f.Exists && f.Length > 1_000_000) f.Delete();
+                // The last full log stays beside the new one.
+                if (f.Exists && f.Length > Full) f.MoveTo(Paths.LogFile + ".old", true);
                 File.AppendAllText(Paths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}");
             }
         }

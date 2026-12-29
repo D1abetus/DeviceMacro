@@ -34,7 +34,7 @@ public abstract class HidBoxFinder(int vendor, Func<HidDevice, bool> isOurs, Fun
                 if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, usage {usage:X8}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}");
                 if (isWanted(usage) && d.GetMaxInputReportLength() > 0 && d.TryOpen(out HidStream s)) parts.Add((s, about));
             }
-            catch (Exception e) { Log.Write($"Skipped {d.DevicePath}: {e.Message}"); }
+            catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
         }
         if (parts.Count > 0) return new HidBoxLink(mine[0].ProductID, parts);
         problem = $"{what} is there, but it can't be opened. Unplug it and plug it back in.";
