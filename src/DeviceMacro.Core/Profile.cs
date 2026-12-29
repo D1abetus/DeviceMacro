@@ -326,6 +326,7 @@ public sealed partial class Config
         c.BatteryWarningsOff ??= [];
         c.VoiceInput ??= "";
         c.DeckBrightness = Math.Clamp(c.DeckBrightness, 0, 100);
+        c.PadBrightness = Math.Clamp(c.PadBrightness, LeastPadBrightness, 100);
         c.RecordSeconds = Math.Clamp(c.RecordSeconds, 1, 20);
         converted = c.Folders is not { Count: > 0 };
         c.MoveOldMacros();

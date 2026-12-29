@@ -258,12 +258,14 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
                 while (_messages.TryDequeue(out var m))
                     if (model.Decode(m.Status, m.Number, m.Value) is var (x, y, down)) OnPad(x, y, down);
 
-                string page = Page;
+                string page;
+                int brightness;
+                lock (_lock) (page, brightness) = (_page, _setup.Brightness);
                 bool dark = _stealth;
                 var changed = new List<(int, int, Rgb)>();
                 foreach (var (x, y) in PadPlace.All)
                 {
-                    var color = dark ? Rgb.Black : ColorOf(new(page, x, y));
+                    var color = dark ? Rgb.Black : model.Dim(ColorOf(new(page, x, y)), brightness);
                     // The first round sets every light, because the device may still show something else.
                     if (shown.TryGetValue((x, y), out var old) && old == color) continue;
                     shown[(x, y)] = color;

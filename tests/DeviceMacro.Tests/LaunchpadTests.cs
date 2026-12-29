@@ -114,6 +114,10 @@ public class LaunchpadTests
         await Wait.Until(() => r.Pad.Light(0, 1) == (0, 0, 0), "stealth");
         r.Session.ToggleStealth();
         await Wait.Until(() => r.Pad.Light(0, 1) == (127, 0, 0), "light");
+        r.Config.PadBrightness = 40;
+        r.Session.SetUp(r.Config.LaunchpadSetup());
+        await Wait.Until(() => r.Pad.Light(0, 1) == (51, 0, 0), "dimmed");
+        Assert.Equal(new Rgb(255, 0, 0), r.Session.ColorOf(new("1", 0, 1))); // the picture keeps its color
         r.Dispose();
         Assert.Equal((0, 0, 0), r.Pad.Light(0, 1));
         Assert.Equal("F0002029020C0E00F7", Convert.ToHexString(r.Pad.Sent.Last()));
@@ -337,6 +341,20 @@ public class LaunchpadTests
         string before = c.ToJson();
         Assert.Throws<InvalidDataException>(() => LaunchpadImport.Into(c, json, KeyFor));
         Assert.Equal(before, c.ToJson());
+    }
+
+    [Fact]
+    public void Brightness_is_kept_and_never_puts_the_lights_out()
+    {
+        Assert.Equal(100, Config.Parse("{}").PadBrightness);
+        Assert.Equal(Config.LeastPadBrightness, Config.Parse("""{"PadBrightness":0}""").PadBrightness);
+        Assert.Equal(35, Config.Parse(new Config { PadBrightness = 35 }.ToJson()).PadBrightness);
+        foreach (var model in LaunchpadModel.All)
+        {
+            Assert.Equal(new Rgb(255, 128, 0), model.Dim(new(255, 128, 0), 100));
+            byte[] Sent(Rgb c) => model.Lights([(3, 3, c)]).Single();
+            Assert.NotEqual(Sent(Rgb.Black), Sent(model.Dim(new(255, 0, 0), Config.LeastPadBrightness)));
+        }
     }
 
     [Fact]
