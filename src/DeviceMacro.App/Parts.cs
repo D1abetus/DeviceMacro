@@ -148,6 +148,8 @@ public sealed class DevicesPart : AppPart
     readonly (DevicePage Page, Button Tab)[] _tabs;
     // Goes on to a new row when there are more devices than fit in one.
     readonly WrapPanel _deviceTabs = new() { ItemSpacing = 6, LineSpacing = 6, MinHeight = 80 };
+    readonly TabDrag _drag;
+    readonly AppModel _model;
     readonly Border _main = new();
     readonly Control _nothing;
     readonly Button _reconnect, _off, _keyboard = new() { Content = "Settings" };
@@ -164,7 +166,7 @@ public sealed class DevicesPart : AppPart
 
     public DevicesPart(AppModel model, params DevicePage[] pages)
     {
-        _pages = pages;
+        (_model, _pages) = (model, pages);
         _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
             Ui.Hint("Connect a Corsair K95 RGB or Scimitar, a Logitech G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
@@ -188,7 +190,15 @@ public sealed class DevicesPart : AppPart
         ToolTip.SetTip(_keyboard, "The layout of your keyboard");
         _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
         _bar = new ProfileBar(model, () => _page?.Session.Device, _keyboard);
-        Content = Frame(_deviceTabs, right, _bar, _main);
+        _drag = new TabDrag(_deviceTabs);
+        _drag.Dropped += (tab, before) =>
+        {
+            string Id(Control c) => _tabs.First(t => t.Tab == c).Page.Session.Device;
+            model.Config.MoveDevice(_pages.Select(p => p.Session.Device), [.. _deviceTabs.Children.Select(Id)], Id(tab), before == null ? null : Id(before));
+            model.Touch();
+            ShowDeviceTabs();
+        };
+        Content = Frame(_drag, right, _bar, _main);
 
         void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
         foreach (var p in pages) p.Session.StatusChanged += Show;
@@ -208,18 +218,23 @@ public sealed class DevicesPart : AppPart
     /// <summary>One tab for each connected device that is supported. They come and go with the devices.</summary>
     void ShowDeviceTabs()
     {
-        var here = _pages.Where(p => p.Status.Present || p.Session.Off).ToList();
+        var here = _model.Config.InOrder(_pages, p => p.Session.Device).Where(p => p.Status.Present || p.Session.Off).ToList();
         if (_page == null || !here.Contains(_page)) OpenPage(here.FirstOrDefault());
-        _deviceTabs.Children.Clear();
         foreach (var (p, tab) in _tabs)
         {
-            if (!here.Contains(p)) continue;
             tab.BorderBrush = p == _page ? Ui.Accent : Brushes.Transparent;
             // Another model of the same family can come in its place.
             ToolTip.SetTip(tab, p.Title);
             Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
             p.Icon.Opacity = p.Session.Off ? 0.4 : 1;
-            _deviceTabs.Children.Add(tab);
+        }
+        var tabs = here.Select(p => _tabs.First(t => t.Page == p).Tab).ToList();
+        // Taking a tab away and putting it back would end a click or a drag that is going on.
+        if (!_deviceTabs.Children.SequenceEqual(tabs))
+        {
+            _drag.Cancel();
+            _deviceTabs.Children.Clear();
+            _deviceTabs.Children.AddRange(tabs);
         }
         ShowStatus();
     }

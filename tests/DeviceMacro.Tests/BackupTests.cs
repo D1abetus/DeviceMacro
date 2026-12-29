@@ -63,6 +63,7 @@ public class BackupTests
         var c = Config.Fresh();
         (c.WheelFull, c.BatteryWarnAt) = (true, 35);
         c.BatteryWarningsOff.Add(DeviceIds.MxMaster4);
+        c.DeviceOrder = [DeviceIds.G502X, DeviceIds.K95];
         c.Macros.Add(new() { Id = "m1", Name = "Boom", Folder = Config.General, HotKey = new() { Keys = ["ControlLeft", "F7"], Repeats = true, RepeatDelayMs = 70 } });
         c.Current.Programs.Add(new() { Program = "game.exe" });
         c.Current.OtherPrograms = true;
@@ -76,6 +77,7 @@ public class BackupTests
         Assert.True(b.WheelFull);
         Assert.Equal((35, "F7", "game.exe", true), (b.BatteryWarnAt, b.FindMacro("m1")!.HotKey!.Keys[1], b.Current.Programs[0].Program, b.Current.OtherPrograms));
         Assert.Equal([DeviceIds.MxMaster4], b.BatteryWarningsOff);
+        Assert.Equal([DeviceIds.G502X, DeviceIds.K95], b.DeviceOrder);
         Assert.Equal("Game", b.Current.ButtonsOf(DeviceIds.G27)["Gear1"].Step!.Target);
         Assert.Equal(4, b.DeckTallies["t1"].Value);
     }
