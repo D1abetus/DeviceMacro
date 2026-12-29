@@ -10,6 +10,15 @@ public sealed class MouseLight
     public int Brightness { get; set; } = 100;
     /// <summary>Seconds for one round of a moving effect.</summary>
     public double Seconds { get; set; } = 5;
+
+    internal void Repair()
+    {
+        if (!Rgb.TryParse(Color, out _)) Color = "#00A3FF";
+        Brightness = Math.Clamp(Brightness, 1, 100);
+        Seconds = Math.Clamp(Seconds, 1, 20);
+    }
+
+    public MouseLight Copy() => (MouseLight)MemberwiseClone();
 }
 
 /// <summary>The mouse's speeds and lights in one profile. Anything that is null stays as the mouse itself has it.</summary>
@@ -41,17 +50,14 @@ public sealed class MouseSettings
         DpiShift = Math.Clamp(DpiShift, LeastDpi, MostDpi);
         if (WirelessRate is < 1 or > 8) WirelessRate = null;
         if (CableRate is < 1 or > 8) CableRate = null;
-        if (Light == null) return;
-        if (!Rgb.TryParse(Light.Color, out _)) Light.Color = "#00A3FF";
-        Light.Brightness = Math.Clamp(Light.Brightness, 1, 100);
-        Light.Seconds = Math.Clamp(Light.Seconds, 1, 20);
+        Light?.Repair();
     }
 
     public MouseSettings Copy()
     {
         var c = (MouseSettings)MemberwiseClone();
         c.Dpi = Dpi == null ? null : [.. Dpi];
-        c.Light = Light == null ? null : new() { Effect = Light.Effect, Color = Light.Color, Brightness = Light.Brightness, Seconds = Light.Seconds };
+        c.Light = Light?.Copy();
         return c;
     }
 }
@@ -60,20 +66,33 @@ public sealed partial class Profile
 {
     /// <summary>Null leaves the speeds and lights of the mouse alone.</summary>
     public MouseSettings? Mouse { get; set; }
-    /// <summary>The speed of the MX Master 4. Null leaves it as the mouse has it.</summary>
+    /// <summary>The speed of the MX Master. Null leaves it as the mouse has it.</summary>
     public int? MxDpi { get; set; }
+    /// <summary>The light of the Powerplay mat. Null leaves it as the mat has it.</summary>
+    public MouseLight? MatLight { get; set; }
 }
 
 /// <summary>How full the battery of a wireless device is.</summary>
 public sealed record BatteryLevel(int Percent, bool Charging)
 {
+    // From Solaar's measurements of Logitech's batteries.
+    static readonly (int Above, int Percent)[] Volts =
+        [(4186, 100), (4067, 90), (3989, 80), (3922, 70), (3859, 60), (3811, 50), (3778, 40), (3751, 30), (3717, 20), (3671, 10), (3646, 5), (3579, 2)];
+
+    /// <summary>Reads the answer and the report of HID++ feature 0x1001: millivolts and flags. The percent is an estimate.</summary>
+    public static BatteryLevel? ReadVolts(ReadOnlySpan<byte> d) =>
+        (d[0] << 8 | d[1]) is > 2500 and < 5000 and var v ? new(Volts.FirstOrDefault(x => x.Above < v).Percent, (d[2] & 0x80) != 0) : null;
+
+    /// <summary>Reads the answer and the report of HID++ feature 0x1000: percent, the next percent it will tell, charging state.</summary>
+    public static BatteryLevel? ReadOld(ReadOnlySpan<byte> d) => d[0] is 0 or > 100 ? null : new(d[0], d[2] is >= 1 and <= 4);
+
     /// <summary>Reads the answer and the report of HID++ feature 0x1004: percent, rough level, charging state. Null when the device gives no percent.</summary>
     public static BatteryLevel? Read(ReadOnlySpan<byte> d) =>
         d[0] > 100 || d[0] == 0 && d[1] > 1 ? null : new(d[0], d[2] is >= 1 and <= 4);
 }
 
 /// <summary>What the connected mouse can do and has stored.</summary>
-public sealed record MouseAbilities(IReadOnlyList<int> Dpi, int DpiShift, int DpiNow, IReadOnlyList<int> Rates, bool Lights, bool Wireless);
+public sealed record MouseAbilities(IReadOnlyList<int> Dpi, int DpiShift, int DpiNow, IReadOnlyList<int> Rates, bool Lights, bool Wireless, int MostDpi = MouseSettings.MostDpi);
 
 /// <summary>Writes speeds and lights into a profile stored on the mouse. The layout is the one that libratbag documents for the G502 X PLUS.</summary>
 public static class MouseProfile

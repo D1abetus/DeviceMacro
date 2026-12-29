@@ -38,9 +38,18 @@ public sealed record MouseLook(IReadOnlyList<DeviceButton> Buttons, IReadOnlyLis
     }
 }
 
-/// <summary>How the G502 X looks.</summary>
+/// <summary>How the mice of the G502 family look.</summary>
 public static class G502XLook
 {
+    static MouseLook? _noWheel;
+    /// <summary>The picture of any gaming mouse this app knows.</summary>
+    public static MouseLook Of(G502Model model) => model.Name switch
+    {
+        "G900" => SymmetricLook.G900,
+        "G PRO Wireless" => SymmetricLook.GPro,
+        _ => model.Wheel ? Look : _noWheel ??= Look with { Spots = [.. Spots.Where(s => s.Id is not (G502X.WheelUp or G502X.WheelDown))] }
+    };
+
     // The view from above starts at x 0 and the one from the side at x 690.
     static readonly MouseSpot[] Spots =
     [
@@ -108,6 +117,15 @@ public sealed class MouseView(MouseLook look) : Control
     /// <summary>What a button does now.</summary>
     public Func<string, string>? Describe { get; set; }
 
+    /// <summary>Shows another model.</summary>
+    public void Show(MouseLook other)
+    {
+        if (other == look) return;
+        look = other;
+        if (look.Spots.All(s => s.Id != Selected)) Select(look.Spots[0].Id);
+        InvalidateVisual();
+    }
+
     public void Select(string id)
     {
         if (id == Selected) return;
@@ -150,7 +168,7 @@ public sealed class MouseView(MouseLook look) : Control
         if (s.Side == LabelSide.Top)
         {
             dc.DrawLine(pen, new(s.LabelX, s.LineY), new(right, s.LineY));
-            dc.DrawLine(pen, new(s.At.X, s.LineY), s.At);
+            dc.DrawLine(pen, new(Math.Clamp(s.At.X, s.LabelX, right), s.LineY), s.At);
         }
         else
         {

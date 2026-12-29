@@ -38,6 +38,7 @@ public abstract class MousePanel(AppModel model, MouseSession session) : UserCon
     /// <summary>Writing replaces something stored in the mouse, so it asks first.</summary>
     protected Control SaveButton()
     {
+        if (!Session.Model.IsX) return Ui.Hint($"DeviceMacro uses these settings while it is running. Saving them in the memory of the {Session.Model.Name} is not supported.");
         var b = new Button { Content = "Save to mouse" };
         b.Classes.Add("accent");
         void Show()
@@ -64,6 +65,7 @@ public sealed class MouseSpeedPanel : MousePanel
     {
         var own = Session.Abilities;
         var s = Now;
+        int most = own?.MostDpi ?? MouseSettings.MostDpi;
         // Before anything is changed, the page shows what the mouse itself has.
         List<int> speeds = [.. s.Dpi ?? (own is { Dpi.Count: > 0 } ? own.Dpi : [400, 800, 1600, 3200])];
         int start = s.Dpi != null ? s.DpiStart : speeds.Contains(own?.DpiNow ?? 0) ? own!.DpiNow : speeds[0];
@@ -77,7 +79,7 @@ public sealed class MouseSpeedPanel : MousePanel
             var first = new RadioButton { Content = "Used at the start", GroupName = "start", IsChecked = speeds[at] == start };
             first.IsCheckedChanged += (_, _) => { if (first.IsChecked == true) { start = speeds[at]; Set(); } };
             var bar = new Slider { Minimum = MouseSettings.LeastDpi, Maximum = 6400, Value = speeds[at], Width = 260, TickFrequency = 50, IsSnapToTickEnabled = true };
-            var number = Ui.Number(speeds[at], MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v =>
+            var number = Ui.Number(speeds[at], MouseSettings.LeastDpi, Math.Max(most, speeds[at]), 50, v =>
             {
                 if (v == speeds[at]) return;
                 if (start == speeds[at]) start = v;
@@ -90,8 +92,8 @@ public sealed class MouseSpeedPanel : MousePanel
             remove.IsEnabled = speeds.Count > 1;
             rows.Children.Add(Ui.Row(new TextBlock { Text = $"{i + 1}", Width = 20, Foreground = Ui.Muted }, number, Ui.Hint("DPI"), bar, first, remove));
         }
-        var add = Ui.Button("Add a speed", () => { speeds.Add(Math.Min(speeds.Max() * 2, MouseSettings.MostDpi)); Set(true); });
-        add.IsEnabled = speeds.Count < MouseSettings.MostSteps && !speeds.Contains(MouseSettings.MostDpi);
+        var add = Ui.Button("Add a speed", () => { speeds.Add(Math.Min(speeds.Max() * 2, most)); Set(true); });
+        add.IsEnabled = speeds.Count < MouseSettings.MostSteps && speeds.Max() < most;
         var reset = Ui.Button("Use the mouse's own speeds", () => Change(x => x.Dpi = null, true));
         reset.IsEnabled = s.Dpi != null;
 
@@ -106,7 +108,7 @@ public sealed class MouseSpeedPanel : MousePanel
         }
         var all = Ui.Column(
             Section("Speeds", Ui.Hint("The DPI up and DPI down buttons step through these, from the slowest to the fastest."), rows, Ui.Row(add, reset)),
-            Section("DPI shift", Ui.Row(Ui.Number(shift, MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v => { if (v != shift) { shift = v; Set(); } }), Ui.Hint("DPI, for as long as the DPI shift button is held"))),
+            Section("DPI shift", Ui.Row(Ui.Number(shift, MouseSettings.LeastDpi, Math.Max(most, shift), 50, v => { if (v != shift) { shift = v; Set(); } }), Ui.Hint("DPI, for as long as the DPI shift button is held"))),
             Section("Report rate", Ui.Row(Rate("Wireless", s.WirelessRate, (x, v) => x.WirelessRate = v), Rate("With the cable", s.CableRate, (x, v) => x.CableRate = v)),
                 Ui.Hint("How often the mouse tells the computer where it is. More often is more exact and uses more battery.")),
             SaveButton());
@@ -115,24 +117,29 @@ public sealed class MouseSpeedPanel : MousePanel
     }
 }
 
-public sealed class MouseLightsPanel : MousePanel
+/// <summary>The settings of a light: its effect, color, brightness and speed.</summary>
+public static class LightEditor
 {
     static readonly (string, MouseLightEffect?)[] Effects =
-        [("As the mouse has it", null), ("Static", MouseLightEffect.Static), ("Breathing", MouseLightEffect.Breathing), ("Color cycle", MouseLightEffect.Cycle), ("Lights off", MouseLightEffect.Off)];
+        [("Static", MouseLightEffect.Static), ("Breathing", MouseLightEffect.Breathing), ("Color cycle", MouseLightEffect.Cycle), ("Lights off", MouseLightEffect.Off)];
     static readonly string[] Swatches = ["#FF0000", "#FF6A00", "#FFD000", "#3DFF00", "#00E5FF", "#00A3FF", "#1A2BFF", "#8A00FF", "#FF00C8", "#FFFFFF"];
 
-    public MouseLightsPanel(AppModel model, MouseSession session) : base(model, session) => Load();
-
-    protected override Control Draw()
+    /// <param name="own">What the choice that changes nothing is called.</param>
+    /// <param name="change">Gets the new settings, or null for that choice, and whether other controls come or go.</param>
+    public static StackPanel Draw(MouseLight? light, string own, Action<MouseLight?, bool> change)
     {
-        if (Session.Abilities is { Lights: false }) return Ui.Column(Ui.Heading("Lights"), Ui.Hint("This mouse has no lights that DeviceMacro can change."));
-        var light = Now.Light;
         // Changes one thing and keeps the rest.
-        void Set(Action<MouseLight> set, bool redraw = false) => Change(x => set(x.Light ??= new()), redraw);
-
-        var effect = Ui.Choice(Effects, light?.Effect, v =>
+        void Set(Action<MouseLight> set, bool redraw = false)
         {
-            if (v == null) Change(x => x.Light = null, true);
+            var next = light?.Copy() ?? new();
+            set(next);
+            light = next;
+            change(next, redraw);
+        }
+
+        var effect = Ui.Choice([(own, null), .. Effects], light?.Effect, v =>
+        {
+            if (v == null) change(null, true);
             else Set(l => l.Effect = v.Value, true);
         });
         var all = Ui.Column(Ui.Field("Effect", effect));
@@ -161,9 +168,21 @@ public sealed class MouseLightsPanel : MousePanel
         }
         if (light != null && light.Effect != MouseLightEffect.Off) all.Children.Add(Bar("Brightness", light.Brightness, 1, 100, v => $"{v:0}%", (l, v) => l.Brightness = (int)Math.Round(v)));
         if (light is { Effect: MouseLightEffect.Breathing or MouseLightEffect.Cycle }) all.Children.Add(Bar("Time for one round", light.Seconds, 1, 20, v => $"{v:0.0} s", (l, v) => l.Seconds = Math.Round(v, 1)));
-        all.Children.Add(SaveButton());
         all.Spacing = 18;
         all.HorizontalAlignment = HorizontalAlignment.Left;
+        return all;
+    }
+}
+
+public sealed class MouseLightsPanel : MousePanel
+{
+    public MouseLightsPanel(AppModel model, MouseSession session) : base(model, session) => Load();
+
+    protected override Control Draw()
+    {
+        if (Session.Abilities is { Lights: false }) return Ui.Column(Ui.Heading("Lights"), Ui.Hint("This mouse has no lights that DeviceMacro can change."));
+        var all = LightEditor.Draw(Now.Light, "As the mouse has it", (light, redraw) => Change(x => x.Light = light, redraw));
+        all.Children.Add(SaveButton());
         return all;
     }
 }

@@ -104,7 +104,11 @@ public sealed class KeyboardIcon : DeviceIcon
     static readonly IBrush Shell = new SolidColorBrush(Color.Parse("#2A2E34")), Key = new SolidColorBrush(Color.Parse("#A9B2BD"));
     static readonly IPen Outline = new Pen(Key, 2);
 
-    public KeyboardIcon() => (Width, Height) = (104, IconHeight);
+    static readonly IBrush Blue = new SolidColorBrush(Color.Parse("#3D9BE9"));
+    readonly bool _logitech;
+
+    /// <summary>Logitech's keyboard has its column of G-keys lit, to tell the two apart.</summary>
+    public KeyboardIcon(bool logitech = false) => (_logitech, Width, Height) = (logitech, 104, IconHeight);
 
     public override void Render(DrawingContext dc)
     {
@@ -114,6 +118,24 @@ public sealed class KeyboardIcon : DeviceIcon
         dc.DrawRectangle(Key, null, new Rect(11, 39, 8, 7), 1.5, 1.5);
         dc.DrawRectangle(Key, null, new Rect(23, 39, 56, 7), 1.5, 1.5);
         dc.DrawRectangle(Key, null, new Rect(83, 39, 8, 7), 1.5, 1.5);
+        for (int row = 0; _logitech && row < 3; row++) dc.DrawRectangle(Blue, null, new Rect(11, 15 + row * 12, 8, 7), 1.5, 1.5);
+    }
+}
+
+/// <summary>The Powerplay mat with its module in the corner and a flash for charging.</summary>
+public sealed class PowerplayIcon : DeviceIcon
+{
+    static readonly IBrush Plate = new SolidColorBrush(Color.Parse("#17181C")), Module = new SolidColorBrush(Color.Parse("#3A4049")), Flash = new SolidColorBrush(Color.Parse("#3D9BE9"));
+    static readonly IPen Outline = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 2);
+    static readonly Geometry Bolt = Geometry.Parse("M46,15 L31,34 L41,34 L37,49 L53,29 L43,29 Z");
+
+    public PowerplayIcon() => (Width, Height) = (84, IconHeight);
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.DrawRectangle(Plate, Outline, new Rect(2, 8, 80, 48), 7, 7);
+        dc.DrawRectangle(Module, Outline, new Rect(6, 3, 24, 12), 3, 3);
+        dc.DrawGeometry(Flash, null, Bolt);
     }
 }
 

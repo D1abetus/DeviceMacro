@@ -3,14 +3,14 @@ using System.Collections.Concurrent;
 namespace DeviceMacro.Core;
 
 /// <summary>
-/// Keeps an MX Master 4 connected, over Bluetooth or a Bolt receiver, and turns its buttons into macros.
+/// Keeps an MX Master connected, over Bluetooth or a receiver, and turns its buttons into macros.
 /// It changes only the mouse's working state, so switching the mouse off undoes everything.
 /// </summary>
 public sealed class MxSession : IDeviceSession, IDisposable
 {
-    const ushort ButtonControl = 0x1B04, Dpi = 0x2201, Wheel = 0x2121, ThumbWheel = 0x2150, WirelessStatus = 0x1D4B, BatteryState = 0x1004;
+    const ushort ButtonControl = 0x1B04, Dpi = 0x2201, Wheel = 0x2121, ThumbWheel = 0x2150, WirelessStatus = 0x1D4B, BatteryState = 0x1004, OldBattery = 0x1000;
     const int Divertable = 0x20;
-    const string NotFound = "MX Master 4 not found. Check its Bluetooth connection or receiver.", Asleep = "The mouse is asleep, off or used by another computer. Move it to wake it up.";
+    const string NotFound = "MX Master not found. Check its Bluetooth connection or receiver.", Asleep = "The mouse is asleep, off or used by another computer. Move it to wake it up.";
 
     /// <summary>One of the two wheels, which can turn for Windows or for this app.</summary>
     sealed class Turning(string plus, string minus, Action<int> scroll)
@@ -49,7 +49,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
 
     // State of the connected mouse. Set up on the session's thread, read when reports arrive.
     HidppChannel _mouse = null!;
-    byte _buttons, _dpi, _wireless, _battery, _wheelMode, _thumbInvert;
+    byte _buttons, _dpi, _wireless, _battery, _oldBattery, _wheelMode, _thumbInvert;
     /// <summary>The buttons that this mouse lets programs take.</summary>
     HashSet<ushort> _codes = [];
     /// <summary>Which buttons report to this app instead of Windows. A button that is missing has not been looked at.</summary>
@@ -74,6 +74,11 @@ public sealed class MxSession : IDeviceSession, IDisposable
     public BatteryLevel? Battery { get; private set; }
     /// <summary>The mouse's own speed, or null while it is not known.</summary>
     public int? OwnDpi => _ownDpi;
+
+    /// <summary>The mouse that was seen last.</summary>
+    public MxModel Model { get; private set; } = MxMaster4.Four;
+    /// <summary>The highest speed of the mouse.</summary>
+    public int MostDpi { get; private set; } = MxMaster4.MostDpi;
 
     public MxSession(IMouseFinder finder, MacroPlayer player, IInputSender sender, DeviceSetup setup)
     {
@@ -180,6 +185,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
             var channel = new HidppChannel(link, place);
             link.Report += channel.OnReport;
             bool ours = !link.IsReceiver;
+            if (ours && MxMaster4.ByProduct(link.Product) is { } known) Model = known;
             try
             {
                 if (!started) link.Start();
@@ -189,18 +195,20 @@ public sealed class MxSession : IDeviceSession, IDisposable
                 {
                     var paired = channel.BoltModel();
                     if (paired is { Kind: not 2 }) continue;
-                    model = paired?.Model;
-                    if (model is { } other && _others.Contains(other)) continue;
-                    ours = model is { } m && MxMaster4.IsBluetooth(m);
+                    // A Unifying receiver answers only to its own question.
+                    model = paired?.Model ?? channel.PairedModel();
+                    if (model is { } other && (_others.Contains(other) || other is Marathon.Old or Marathon.New)) continue;
+                    if (model is { } m && MxMaster4.ByProduct(m) is { } seen) (ours, Model) = (true, seen);
                 }
                 string name = channel.ReadName();
-                if (!MxMaster4.IsName(name))
+                if (MxMaster4.ByName(name) is not { } mx)
                 {
-                    if (model is { } m) _others.Add(m);
+                    if (model is { } id) _others.Add(id);
                     continue;
                 }
                 ours = true;
-                Drive(link, channel, name, ref worked);
+                Model = mx;
+                Drive(link, channel, mx.Name, ref worked);
                 return new(false, _lost ? "Mouse disconnected" : "Reconnecting", true);
             }
             catch (Exception e) when (e is HidppException or IOException or TimeoutException)
@@ -228,6 +236,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
         _thumb.Feature = mouse.FeatureIndex(ThumbWheel);
         _wireless = mouse.FeatureIndex(WirelessStatus);
         _battery = mouse.FeatureIndex(BatteryState);
+        _oldBattery = _battery == 0 ? mouse.FeatureIndex(OldBattery) : (byte)0;
         if (_buttons == 0) throw new HidppException($"{name} does not let programs use its buttons.", false);
         ReadAbilities();
 
@@ -321,15 +330,17 @@ public sealed class MxSession : IDeviceSession, IDisposable
             int now = d[1] << 8 | d[2];
             // Only the first time: later it can be the speed that this app gave.
             _ownDpi ??= now > 0 ? now : d[3] << 8 | d[4];
+            MostDpi = Math.Min(_mouse.MostDpi(_dpi) ?? MxMaster4.MostDpi, MxMaster4.MostDpi);
         });
-        Detail?.Invoke($"MX Master buttons {string.Join(",", codes.Select(c => $"{c:X4}"))}; wheel {_main.PerNotch}, mode {_wheelMode}; "
-            + $"thumb wheel {_thumb.PerNotch}, reversed {_thumb.Reversed}, inverted {_thumbInvert}; DPI {_ownDpi}");
+        Detail?.Invoke($"{Model.Name} buttons {string.Join(",", codes.Select(c => $"{c:X4}"))}; wheel {_main.PerNotch}, mode {_wheelMode}; "
+            + $"thumb wheel {_thumb.PerNotch}, reversed {_thumb.Reversed}, inverted {_thumbInvert}; DPI {_ownDpi}, up to {MostDpi}");
     }
 
     /// <summary>Asked only at the start, because the mouse tells about every change and asking could keep it awake.</summary>
     void ReadBattery()
     {
         if (_battery != 0) Try("reading the battery", () => SetBattery(BatteryLevel.Read(_mouse.Call(_battery, 1))));
+        else if (_oldBattery != 0) Try("reading the battery", () => SetBattery(BatteryLevel.ReadOld(_mouse.Call(_oldBattery, 0))));
     }
 
     /// <summary>Takes the buttons and wheels that have something set, and leaves the others to the mouse. With nothing set, nothing is changed.</summary>
@@ -370,6 +381,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
 
     void SetDpi(int dpi)
     {
+        dpi = Math.Min(dpi, MostDpi);
         if (_dpi != 0) _mouse.Call(_dpi, 3, 0, (byte)(dpi >> 8), (byte)dpi);
     }
 
@@ -396,6 +408,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
         }
         else if (feature == _thumb.Feature) OnTurn(_thumb, (short)(data[0] << 8 | data[1]), _thumb.PerNotch);
         else if (feature == _battery) SetBattery(BatteryLevel.Read(data));
+        else if (feature == _oldBattery) SetBattery(BatteryLevel.ReadOld(data));
         else if (feature == _wireless)
         {
             // The mouse was off or with another computer, and has forgotten its setup.

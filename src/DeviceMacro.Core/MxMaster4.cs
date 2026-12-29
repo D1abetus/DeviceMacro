@@ -3,7 +3,16 @@ namespace DeviceMacro.Core;
 /// <summary>One button of the MX Master 4. Code is the number the mouse knows it by, or 0 for the wheels and the two main buttons.</summary>
 public sealed record MxControl(string Id, string Name, string Default, ushort Code = 0, bool Locked = false);
 
-/// <summary>What is known of the MX Master 4, from the Solaar and OpenLogi projects.</summary>
+/// <summary>One mouse of the MX Master family.</summary>
+/// <param name="Bluetooth">Its ids over Bluetooth. A Bolt receiver tells the same ones.</param>
+/// <param name="Paired">Its ids behind a Unifying receiver.</param>
+/// <param name="ThumbWheel">In the two oldest ones, programs can't take the thumb wheel the way this app does it.</param>
+public sealed record MxModel(string Name, int[] Bluetooth, int[] Paired, bool ThumbWheel = true, bool Haptic = false)
+{
+    public bool Has(MxControl c) => (Haptic || c.Id != "Haptic") && (ThumbWheel || c.Id is not (MxMaster4.ThumbForward or MxMaster4.ThumbBack));
+}
+
+/// <summary>What is known of the MX Master 4 and the older MX Masters, from the Solaar and OpenLogi projects. All use the same numbers for their buttons.</summary>
 public static class MxMaster4
 {
     public const string WheelUp = "WheelUp", WheelDown = "WheelDown", ThumbForward = "ThumbForward", ThumbBack = "ThumbBack";
@@ -29,10 +38,24 @@ public static class MxMaster4
 
     public static MxControl Find(string id) => Controls.First(c => c.Id == id);
 
+    public static readonly MxModel Four = new("MX Master 4", [0xB042], [], Haptic: true);
+    /// <summary>The first one whose name fits is the right one, so the shortest name is last.</summary>
+    public static readonly MxModel[] Models =
+    [
+        Four,
+        new("MX Master 3S", [0xB034], []),
+        new("MX Master 3", [0xB023, 0xB028], [0x4082]),
+        new("MX Master 2S", [0xB019], [0x4069], ThumbWheel: false),
+        new("MX Master", [0xB012], [0x4041, 0x4071], ThumbWheel: false)
+    ];
+
+    const int Bolt = 0xC548, Unifying = 0xC52B;
     /// <summary>Over Bluetooth the mouse is a device of its own. Its cable only charges it.</summary>
-    public static bool IsBluetooth(int productId) => productId == 0xB042;
-    public static bool IsReceiver(int productId) => productId == 0xC548;
-    public static bool IsName(string name) => name.Contains("MX Master 4", StringComparison.OrdinalIgnoreCase);
+    public static bool IsBluetooth(int productId) => Models.Any(m => m.Bluetooth.Contains(productId));
+    public static bool IsReceiver(int productId) => productId is Bolt or Unifying;
+    public static bool IsUnifying(int productId) => productId == Unifying;
+    public static MxModel? ByProduct(int id) => Models.FirstOrDefault(m => m.Bluetooth.Contains(id) || m.Paired.Contains(id));
+    public static MxModel? ByName(string name) => Models.FirstOrDefault(m => name.Contains(m.Name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The nearest speed that the mouse has.</summary>
     public static int Speed(int dpi) => Math.Clamp((dpi + DpiStep / 2) / DpiStep * DpiStep, LeastDpi, MostDpi);
