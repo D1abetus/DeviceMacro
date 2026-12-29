@@ -80,6 +80,9 @@ public partial class UiTests
         return w.Keyboard.IsEffectivelyVisible && w.Keyboard.View.Bounds.Width > 0;
     }
 
+    /// <summary>A device's tab comes a moment after the device connects, when the window hears of it.</summary>
+    static bool Tabs(Window w, params string[] names) => names.All(n => w.GetVisualDescendants().OfType<Button>().Any(b => ToolTip.GetTip(b) as string == n && b.IsEffectivelyVisible));
+
     static T? Asked<T>(Window w) where T : Window => w.OwnedWindows.OfType<T>().SingleOrDefault();
 
     static void OpenPart(MainWindow w, string name)
@@ -603,7 +606,7 @@ public partial class UiTests
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.LogiKeys!.Status.Connected && model.Marathon!.Status.Connected && model.Powerplay!.HasLight == true; }, "devices");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w, "G915", "M705", "Powerplay") && model.LogiKeys!.Status.Connected && model.Marathon!.Status.Connected && model.Powerplay!.HasLight == true; }, "devices");
         void Tab(string name)
         {
             Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == name && b.IsEffectivelyVisible));
@@ -670,7 +673,7 @@ public partial class UiTests
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Wheel!.Status.Connected && model.SideWinder!.Status.Connected; }, "devices");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w, "G27", "SideWinder X4") && model.Wheel!.Status.Connected && model.SideWinder!.Status.Connected; }, "devices");
         void Click(Func<Button, bool> which)
         {
             Press(w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && which(b)));
@@ -709,7 +712,7 @@ public partial class UiTests
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.OldK95!.Status.Connected && model.Scimitar!.Status.Connected; }, "devices");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w, "K95 RGB", "Scimitar") && model.OldK95!.Status.Connected && model.Scimitar!.Status.Connected; }, "devices");
         void Tab(string name)
         {
             Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == name && b.IsEffectivelyVisible));
