@@ -239,6 +239,13 @@ public partial class UiTests
             return found;
         }
         ButtonAction G1() => model.Profile.Buttons[DeviceIds.K95]["G1"];
+        // The keyboard has just connected, and what the window hears of it can still draw the page again.
+        await Wait.Until(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            return w.Keyboard.Buttons.GetVisualDescendants().OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "How it plays");
+        }, "the choice of how it plays");
         Assert.False(How().IsEnabled); // no macro yet
         Press(WithText(w, "One"));
         Assert.Equal((true, 0), (How().IsEnabled, How().SelectedIndex));
