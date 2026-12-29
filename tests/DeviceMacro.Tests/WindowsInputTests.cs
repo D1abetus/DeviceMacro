@@ -57,6 +57,7 @@ public class WindowsInputTests
             {
                 new WindowsInput().Focus(p, "");
                 Assert.Equal(Find(p)!.Handle, GetForegroundWindow());
+                Assert.Equal(p, App.Windows.FrontProgram()?.Program, true);
             }
             Assert.Throws<InvalidOperationException>(() => new WindowsInput().Focus("not-a-program", ""));
         }

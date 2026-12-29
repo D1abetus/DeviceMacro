@@ -72,6 +72,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public (int X, int Y)? MousePosition() => WindowsInput.MousePosition();
     public Area Screens() => OperatingSystem.IsWindows() ? new(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)) : default;
     public Area? FrontWindow() => Windows.FrontArea();
+    public FrontProgram? ProgramInFront() => Windows.FrontProgram();
 
     public Picture Look(Area a)
     {

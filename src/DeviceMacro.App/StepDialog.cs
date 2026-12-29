@@ -404,7 +404,7 @@ public sealed class StepDialog : Dialog
 
     // --- windows and programs ----------------------------------------------------------
 
-    static Button PickWindow(Action<OpenWindow> pick)
+    internal static Button PickWindow(Action<OpenWindow> pick)
     {
         var b = new Button { Content = "Choose an open window" };
         b.Click += (_, _) =>

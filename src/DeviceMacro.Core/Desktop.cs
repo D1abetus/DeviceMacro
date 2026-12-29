@@ -8,6 +8,8 @@ public interface IDesktop
     Area Screens();
     /// <summary>The window in front, or null when there is none.</summary>
     Area? FrontWindow();
+    /// <summary>The program in front, or null when there is none or it is this app.</summary>
+    FrontProgram? ProgramInFront();
     /// <summary>A copy of what shows in an area of the screen.</summary>
     Picture Look(Area area);
     bool IsWindowOpen(string program, string title);

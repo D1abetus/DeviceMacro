@@ -200,6 +200,8 @@ public sealed partial class Profile
     {
         var p = JsonSerializer.Deserialize(JsonSerializer.Serialize(this, ConfigJson.Default.Profile), ConfigJson.Default.Profile)!;
         p.Name = name;
+        // A program belongs to one profile, and that is the first one.
+        (p.Programs, p.OtherPrograms) = ([], false);
         return p;
     }
 
@@ -218,6 +220,7 @@ public sealed partial class Profile
         Mouse?.Repair();
         Headset?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
+        RepairPrograms();
         RepairPads();
         RepairDeck();
         RepairTriggers();

@@ -86,9 +86,7 @@ public static unsafe partial class Windows
     /// <summary>A program name matches with or without ".exe" or a folder in front.</summary>
     public static OpenWindow? Match(IEnumerable<OpenWindow> windows, string program, string title)
     {
-        string name = program.Trim().Trim('"');
-        name = name[(name.LastIndexOfAny(['\\', '/']) + 1)..];
-        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        string name = DeviceMacro.Core.ProgramRule.NameOf(program);
         title = title.Trim();
         if (name.Length == 0 && title.Length == 0) return null;
         return windows.FirstOrDefault(w =>
@@ -99,6 +97,28 @@ public static unsafe partial class Windows
     /// <summary>The window in front, also when it is one of ours or has no title.</summary>
     public static DeviceMacro.Core.Area? FrontArea() =>
         OperatingSystem.IsWindows() && GetForegroundWindow() is var w && w != 0 && GetWindowRect(w, out var e) ? new(e.Left, e.Top, e.Right - e.Left, e.Bottom - e.Top) : null;
+
+    static (nint Window, uint Id, string Program) _front;
+
+    /// <summary>The program in front, also when its window has no title. Null when there is none, or it is this app. Used from the UI thread.</summary>
+    public static DeviceMacro.Core.FrontProgram? FrontProgram()
+    {
+        if (!OperatingSystem.IsWindows() || GetForegroundWindow() is var w && w == 0) return null;
+        GetWindowThreadProcessId(w, out uint id);
+        if (id == 0 || id == Environment.ProcessId) return null;
+        // This is asked all the time, and the name of a program does not change.
+        if ((_front.Window, _front.Id) != (w, id))
+        {
+            try
+            {
+                using var p = Process.GetProcessById((int)id);
+                _front = (w, id, p.ProcessName);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return null; } // It closed just now.
+        }
+        char* text = stackalloc char[512];
+        return new(_front.Program, new string(text, 0, GetWindowText(w, text, 512)));
+    }
 
     [LibraryImport("user32.dll")]
     private static partial nint WindowFromPoint(long point);

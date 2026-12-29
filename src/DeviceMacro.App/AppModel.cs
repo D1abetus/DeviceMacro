@@ -7,7 +7,9 @@ namespace DeviceMacro.App;
 public sealed class AppModel : IDisposable
 {
     readonly MacroPlayer _player;
-    readonly DispatcherTimer _saveTimer;
+    readonly DispatcherTimer _saveTimer, _frontTimer;
+    readonly ProfileSwitch _switch = new();
+    int _keepProfile;
     bool _dirty;
 
     public Config Config { get; }
@@ -147,6 +149,8 @@ public sealed class AppModel : IDisposable
         }
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
+        _frontTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _frontTimer.Tick += (_, _) => FollowProgram();
     }
 
     DeckSetup DeckSetup() => Config.DeckSetup(id => MacroText.Describe(Config, DeviceIds.StreamDeck, id, ""));
@@ -375,6 +379,33 @@ public sealed class AppModel : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { }
     }
 
+    /// <summary>Call after changing which programs bring a profile into use.</summary>
+    public void ProgramsChanged()
+    {
+        _switch.StartOver();
+        Touch();
+    }
+
+    /// <summary>The program in front is only looked at while some profile has a program.</summary>
+    void WatchPrograms() => _frontTimer.IsEnabled = Desktop != null && !_disposed && Config.SwitchProfiles && Config.HasPrograms;
+
+    /// <summary>Changes the profile when the program in front has one.</summary>
+    internal void FollowProgram()
+    {
+        // A window that is open, or a recording, belongs to the profile it was started in.
+        if (_keepProfile > 0 || Dialog.AnyOpen || Recorder.State == RecorderState.Recording) return;
+        if (_switch.Look(Config, Desktop!.ProgramInFront()) is not { } profile) return;
+        Log.Write($"Profile \"{profile.Name}\", because of the program in front");
+        Select(Config.Profiles.IndexOf(profile));
+    }
+
+    /// <summary>Programs don't change the profile until the result is disposed.</summary>
+    public IDisposable KeepProfile()
+    {
+        _keepProfile++;
+        return new Recorder.Ending(() => _keepProfile--);
+    }
+
     void NextProfile() => Select((Config.Active + 1) % Config.Profiles.Count);
 
     static void Post(Action a) => Dispatcher.UIThread.Post(a);
@@ -390,6 +421,7 @@ public sealed class AppModel : IDisposable
         SetSounds();
         LendMacros();
         OldStartup.Remove();
+        WatchPrograms();
         if (Notice == null && !Session.Off && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);
     }
@@ -472,6 +504,7 @@ public sealed class AppModel : IDisposable
         Sound?.SetUp(Config.SoundSetup());
         SetHotKeys();
         SetRipple();
+        WatchPrograms();
         Changed?.Invoke();
     }
 
@@ -637,6 +670,7 @@ public sealed class AppModel : IDisposable
     {
         Save();
         _disposed = true;
+        _frontTimer.Stop();
         _ripple?.Dispose();
         _keys.Dispose();
         Voice?.Dispose();
