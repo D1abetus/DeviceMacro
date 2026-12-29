@@ -42,6 +42,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     public ISoundPlayer? Sounds { get; set; }
     public IPadControl? Pads { get; set; }
+    public IDeckControl? Deck { get; set; }
     public IDesktop? Desktop { get; set; }
     public IInputWatcher? Watcher { get; set; }
     /// <summary>Sets the speed of the connected mouse.</summary>

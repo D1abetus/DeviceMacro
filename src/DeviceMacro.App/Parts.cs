@@ -90,7 +90,7 @@ public sealed class DevicesPart : AppPart
         _pages = pages;
         _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
-            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502 X or MX Master 4, or a Novation Launchpad, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+            Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502 X or MX Master 4, a Novation Launchpad or an Elgato Stream Deck, and its tab appears here by itself. The Devices button shows what Windows sees.")));
         var devices = new Button { Content = "Devices" };
         ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
         devices.Click += (_, _) => ShowDevices(devices);
@@ -108,6 +108,7 @@ public sealed class DevicesPart : AppPart
         if (model.Mouse != null) model.Mouse.StatusChanged += Show;
         if (model.Mx != null) model.Mx.StatusChanged += Show;
         if (model.Launchpad != null) model.Launchpad.StatusChanged += Show;
+        if (model.StreamDeck != null) model.StreamDeck.StatusChanged += Show;
         ShowDeviceTabs();
         ShowPage();
     }

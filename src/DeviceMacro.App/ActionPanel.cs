@@ -33,6 +33,12 @@ public sealed class ActionPanel : UserControl
     MenuFlyout? _menu;
     readonly HashSet<Control> _closesMenu = [];
 
+    /// <summary>For a device with pages: those that a button can open, by name and id.</summary>
+    public Func<IEnumerable<(string Name, string Page)>>? Pages { get; init; }
+
+    /// <summary>False for a button that is over at once, such as a notch of a dial.</summary>
+    public Func<string, bool> CanHold { get; init; } = _ => true;
+
     public string Button => _button.Id;
     /// <summary>The macro tool, while it is open.</summary>
     public MacroEditor? Editor { get; private set; }
@@ -150,6 +156,9 @@ public sealed class ActionPanel : UserControl
                 Item(b.ToString(), a?.Kind == ActionKind.Click && (a.Button ?? MouseButton.Left) == b, () => Set(new() { Kind = ActionKind.Click, Button = b }))))
         ];
         foreach (var i in items) menu.Items.Add(i);
+        if (Pages != null)
+            menu.Items.Insert(3, Sub("Go to page", a?.Kind == ActionKind.Page, Pages().Select(p =>
+                Item(p.Name, a?.Kind == ActionKind.Page && a.Page == p.Page, () => Set(new() { Kind = ActionKind.Page, Page = p.Page })))));
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
         return menu;
     }
@@ -224,13 +233,13 @@ public sealed class ActionPanel : UserControl
                 return;
             }
             void Change(RepeatMode mode, int? delay) => Set(new() { Kind = ActionKind.Macro, MacroId = m!.Id, Repeat = mode, RepeatDelayMs = delay });
-            var modes = _device is DeviceIds.Voice or DeviceIds.Sound ? Heard : Held;
+            var modes = _device is DeviceIds.Voice or DeviceIds.Sound || !CanHold(_button.Id) ? Heard : Held;
             if (modes == Heard && now != RepeatMode.Toggle) now = RepeatMode.Once;
             var choice = Ui.Choice(modes, now, v => Change(v, Action?.RepeatDelayMs));
             choice.IsEnabled = m != null;
             ToolTip.SetTip(choice, m == null ? "Choose a macro first" : "How this button plays the macro");
             Avalonia.Automation.AutomationProperties.SetName(choice, "How it plays");
-            var row = Ui.Row(new TextBlock { Text = modes == Heard ? "When heard" : "When pressed", Foreground = Ui.Muted }, choice);
+            var row = Ui.Row(new TextBlock { Text = _device is DeviceIds.Voice or DeviceIds.Sound ? "When heard" : "When pressed", Foreground = Ui.Muted }, choice);
             if (m != null && now is RepeatMode.WhileHeld or RepeatMode.Toggle)
                 row.Children.AddRange([Ui.Hint("Pause"), Ui.Number(a?.RepeatDelayMs ?? m!.RepeatDelayMs, 10, 60000, 10, v => Change(now, v)), Ui.Hint("ms")]);
             foreach (var c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;

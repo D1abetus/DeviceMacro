@@ -113,6 +113,8 @@ public sealed class StepDialog : Dialog
             Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
         StepKind.PadColor => PadColor(s),
         StepKind.PadPage => [Field("Page of the Launchpad in this profile", Ui.Choice(_model.Profile.PadPages.Select(p => (p.Name, (string?)p.Id)), s.Page ??= _model.Profile.PadPages[0].Id, v => s.Page = v))],
+        StepKind.DeckPage => [Field("Page of the Stream Deck in this profile", Ui.Choice([("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous),
+            .. _model.Profile.DeckPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= DeckPage.Next, v => s.Page = v))],
         _ => [Ui.Choice(MacroText.MediaActions, s.Media ?? MediaAction.PlayPause, v => s.Media = v)]
     };
 

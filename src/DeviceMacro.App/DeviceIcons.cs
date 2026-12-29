@@ -149,3 +149,20 @@ public sealed class LaunchpadIcon : DeviceIcon
         for (int i = 0; i < Pads.Length; i++) dc.DrawRectangle(Pads[i], null, new Rect(9 + i % 3 * 14.5, 9 + i / 3 * 14.5, 13, 13), 3, 3);
     }
 }
+
+/// <summary>A Stream Deck: rows of dark keys, some of them lit.</summary>
+public sealed class StreamDeckIcon : DeviceIcon
+{
+    static readonly IBrush Plate = new SolidColorBrush(Color.Parse("#17181C")), Dark = new SolidColorBrush(Color.Parse("#3A4049"));
+    static readonly IPen Outline = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 2);
+    static readonly Dictionary<int, IBrush> Lit = new() { [0] = Brush("#3D9BE9"), [3] = Brush("#8B7CF6"), [6] = Brush("#3CCB7F"), [9] = Brush("#F59E42"), [12] = Brush("#EF5350") };
+    static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
+
+    public StreamDeckIcon() => (Width, Height) = (84, IconHeight);
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.DrawRectangle(Plate, Outline, new Rect(2, 4, 80, 52), 9, 9);
+        for (int i = 0; i < 15; i++) dc.DrawRectangle(Lit.GetValueOrDefault(i, Dark), null, new Rect(9.5 + i % 5 * 13.5, 11 + i / 5 * 13.5, 11, 11), 2.5, 2.5);
+    }
+}
