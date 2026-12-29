@@ -22,14 +22,14 @@ public sealed class ButtonAction
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
 public static class DeviceIds
 {
-    public const string K95 = "k95", G502X = "g502x", Launchpad = "launchpad", Voice = "voice", Sound = "sound";
+    public const string K95 = "k95", G502X = "g502x", MxMaster4 = "mxmaster4", Launchpad = "launchpad", Voice = "voice", Sound = "sound";
 }
 
 /// <summary>
 /// What a device plays, handed to its session. Nobody changes it afterwards.
 /// A button that is missing keeps its default, and one without a macro does nothing.
 /// </summary>
-public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null)
+public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null, int? Dpi = null)
 {
     public static readonly DeviceSetup Empty = new(new(), new Dictionary<string, Macro?>());
 }
@@ -68,7 +68,8 @@ public sealed partial class Config
             else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
             else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m) buttons[id] = m.Copy();
         }
-        return new(Current.Copy(Current.Name).Lighting, buttons, device == DeviceIds.G502X && Current.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null);
+        return new(Current.Copy(Current.Name).Lighting, buttons, device == DeviceIds.G502X && Current.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
+            device == DeviceIds.MxMaster4 ? Current.MxDpi : null);
     }
 
     /// <summary>Up to version 0.6 each G-key held its own macro. They move to the shared list, and the G-keys point to them.</summary>

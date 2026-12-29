@@ -96,14 +96,17 @@ public sealed class HidppChannel(IHidppLink link, byte device, int timeoutMs = 1
     }
 
     /// <summary>Asks the receiver which model is paired in this place. Works while the mouse sleeps. Null when it won't say.</summary>
-    public int? PairedModel()
+    public int? PairedModel() => Pairing((byte)(0x20 + device - 1)) is { } r ? r[7] << 8 | r[8] : null;
+
+    /// <summary>The same from a Bolt receiver, which also tells what kind of device it is: 1 is a keyboard, 2 a mouse.</summary>
+    public (int Model, int Kind)? BoltModel() => Pairing((byte)(0x50 + device)) is { } r ? (r[7] << 8 | r[6], r[5] & 0x0F) : null;
+
+    byte[]? Pairing(byte place)
     {
         _asksReceiver = true;
         try
         {
-            byte place = (byte)(0x20 + device - 1);
-            var r = Ask([Short, Cable, 0x83, 0xB5, place, 0, 0], a => a[2] == 0x83 && a[3] == 0xB5 && a[4] == place && a.Length >= 9, 0x83, 0xB5);
-            return r[7] << 8 | r[8];
+            return Ask([Short, Cable, 0x83, 0xB5, place, 0, 0], a => a[2] == 0x83 && a[3] == 0xB5 && a[4] == place && a.Length >= 9, 0x83, 0xB5);
         }
         catch (HidppException) { return null; }
         finally { _asksReceiver = false; }

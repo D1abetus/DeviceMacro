@@ -120,7 +120,7 @@ public sealed class App : Application
         {
             _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
                 new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
-                new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null);
+                new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder());
             _window = new MainWindow(_model);
             _window.Closing += (_, e) =>
             {

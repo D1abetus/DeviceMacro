@@ -125,6 +125,17 @@ public sealed class Macro
 
     public static Macro Holding(MacroStep down) => new() { HoldsUntilRelease = true, Repeat = RepeatMode.WhileHeld, Steps = [down] };
 
+    /// <summary>For a notch of a wheel, which is over at once, so there is nothing to hold.</summary>
+    public Macro ForNotch()
+    {
+        if (Repeat is not (RepeatMode.WhileHeld or RepeatMode.Hold)) return this;
+        bool tap = HoldsUntilRelease;
+        var m = Copy();
+        m.Repeat = RepeatMode.Once;
+        if (tap) m.Steps[0].Ms = 30;
+        return m;
+    }
+
     public static string NewId() => Guid.NewGuid().ToString("N");
 
     public static MacroStep Copy(MacroStep s) => new Macro { Steps = [s] }.Copy().Steps[0];
@@ -202,6 +213,7 @@ public sealed partial class Profile
         Lighting.RippleSeconds = Math.Clamp(Lighting.RippleSeconds, 0.3, 5);
         Lighting.RippleColor ??= "#FFFFFF";
         Mouse?.Repair();
+        if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
         RepairPads();
         RepairTriggers();
     }

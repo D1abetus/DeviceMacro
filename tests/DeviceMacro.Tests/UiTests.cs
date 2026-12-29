@@ -498,6 +498,58 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task MX_Master_has_its_own_tab_buttons_and_speed()
+    {
+        var mouse = new FakeMx();
+        var input = new FakeInput();
+        using var model = new AppModel(new FakeKeyboard { Present = false }, input, mx: mouse);
+        model.Profile.ButtonsOf(DeviceIds.MxMaster4).Clear(); // other tests may have saved some
+        model.Profile.MxDpi = null;
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        var page = w.Mx!;
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mx!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
+        Assert.Equal("45%", page.Battery.Text);
+        Assert.Contains(model.Config.Folders, f => f.Name == "MX Master 4");
+        Shot(w, "70-mx-master");
+        foreach (var c in MxMaster4.Controls)
+        {
+            var at = page.View.TranslatePoint(page.View.PointOf(c.Id), w)!.Value;
+            page.Buttons.CloseMenu();
+            Dispatcher.UIThread.RunJobs();
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((c.Id, c.Id), (page.View.Selected, page.Buttons.Button));
+            Assert.Equal(!c.Locked, page.Buttons.BuildMenu().Items.OfType<MenuItem>().ElementAt(1).IsEnabled);
+        }
+        page.Buttons.Pick("Haptic");
+        Choose(page.Buttons, "Media buttons", "Play or pause");
+        page.Buttons.Pick("Gesture");
+        Choose(page.Buttons, "Shortcuts", "Copy (Ctrl + C)");
+        await Wait.Until(() => mouse.Taken.Count(t => t.Value) == 2, "buttons taken");
+        mouse.Hold(0x1A0);
+        mouse.Hold();
+        await Wait.Until(() => input.Log.Contains("media:PlayPause"), "haptic panel");
+        page.Buttons.CloseMenu();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Haptic", page.View.Selected); // the real button was pressed
+        page.Buttons.ShowMenu(page.View, page.View.PointOf("Haptic"));
+        Shot(w, "71-mx-menu");
+        page.Buttons.CloseMenu();
+        page.Show(MxSection.Sensitivity);
+        Dispatcher.UIThread.RunJobs();
+        page.GetVisualDescendants().OfType<NumericUpDown>().First(n => n.IsEffectivelyVisible).Value = 1600;
+        await Wait.Until(() => mouse.Dpi == 1600, "speed");
+        Shot(w, "72-mx-speed");
+        Click(w, "Use the mouse's own speed");
+        await Wait.Until(() => mouse.Dpi == 1000, "own speed");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Launchpad_has_its_own_tab_and_brings_in_old_pads()
     {
         string old = Path.Combine(Paths.OldLaunchpad, "layout.json");
