@@ -20,9 +20,11 @@ public static class Paths
     public static readonly string OldSpeechModel = Path.Combine(Local, "VoiceMacro", "model");
     /// <summary>650 MB, so not in the folder that Windows may copy between computers. The uninstaller removes it.</summary>
     public static readonly string SpeechModel = Path.Combine(Local, "DeviceMacro", "model");
-    public static readonly string Recordings = Path.Combine(Folder, "sounds");
+    public static readonly string Recordings = Path.Combine(Folder, Core.Backup.Recordings);
     /// <summary>The pictures on the keys of the Stream Deck.</summary>
-    public static readonly string DeckImages = Path.Combine(Folder, "key-images");
+    public static readonly string DeckImages = Path.Combine(Folder, Core.Backup.Images);
+    /// <summary>Copies of the settings from before a backup was restored.</summary>
+    public static readonly string Backups = Path.Combine(Folder, "backups");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
 }
 

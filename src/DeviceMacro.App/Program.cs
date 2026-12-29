@@ -134,6 +134,15 @@ public sealed class App : Application
                 _model.Updater!.StartNewVersion();
                 desktop.Shutdown();
             };
+            _model.RestartNeeded += () =>
+            {
+                try
+                {
+                    Updater.Start(Environment.ProcessPath!, AppModel.RestoredArgument);
+                    desktop.Shutdown();
+                }
+                catch (System.ComponentModel.Win32Exception e) { _model.Say($"The backup is in place, but DeviceMacro could not start again: {e.Message}. Quit it from its icon by the clock, and open it again."); }
+            };
             desktop.Exit += (_, _) => _model.Dispose();
 
             var icon = new WindowIcon(AssetLoader.Open(new Uri("avares://DeviceMacro/icon.ico")));
@@ -153,6 +162,7 @@ public sealed class App : Application
             InstalledApp.ShowVersion(Updater.CurrentVersion);
 
             if (!(desktop.Args ?? []).Contains("--hidden")) ShowWindow();
+            if ((desktop.Args ?? []).Contains(AppModel.RestoredArgument)) _model.SayRestored();
             _model.Start();
             if (!_window.IsVisible) _ = _model.CheckForUpdate();
         }

@@ -100,6 +100,10 @@ public sealed class MacroFolderPage : UserControl
             }
             menu.ShowAt(move);
         };
+        var export = Ui.Button("Export", () => _ = Export(), "Saves the checked macros to a file, for another computer or a friend");
+        var import = Ui.Button("Import", () => _ = Import(), "Adds the macros of an exported file or a backup. Only import files you trust, because macros can open programs and type.");
+        // Where a macro is chosen for a button there is only what that needs.
+        export.IsVisible = import.IsVisible = _used == null;
         var all = new CheckBox { MinWidth = 0, IsEnabled = shown.Count > 0, IsChecked = shown.Count > 0 && _checked.Count == shown.Count, Margin = new Thickness(12, 0, 4, 0) };
         ToolTip.SetTip(all, "Checks every macro in the folder");
         Avalonia.Automation.AutomationProperties.SetName(all, "Check all macros");
@@ -108,7 +112,7 @@ public sealed class MacroFolderPage : UserControl
         {
             int n = Chosen.Count;
             edit.IsEnabled = rename.IsEnabled = n == 1;
-            delete.IsEnabled = n > 0;
+            delete.IsEnabled = export.IsEnabled = n > 0;
             move.IsEnabled = n > 0 && Config.Folders.Count > (_folder == null ? 0 : 1);
             count.Text = _checked.Count > 0 ? $"{_checked.Count} checked" : "";
         }
@@ -119,7 +123,7 @@ public sealed class MacroFolderPage : UserControl
             if (on) _checked.UnionWith(shown.Select(m => m.Id));
             Load();
         };
-        var tools = Ui.Row(all, create, edit, rename, delete, move, count);
+        var tools = Ui.Row(all, create, edit, rename, delete, move, export, import, count);
 
         // --- the macros
         var list = new StackPanel { Spacing = 4 };
@@ -217,6 +221,18 @@ public sealed class MacroFolderPage : UserControl
         Config.Macros.Add(m);
         _current = m.Id;
         OpenRequested?.Invoke(m, true);
+    }
+
+    async Task Export()
+    {
+        var macros = Chosen;
+        string name = macros is [var one] ? string.Concat(one.Name.Split(Path.GetInvalidFileNameChars())).Trim() : "";
+        if (await BackupFiles.Save(this, "Export macros", name.Length > 0 ? name : "DeviceMacro-macros") is { } file) await _model.ExportMacros(file, macros);
+    }
+
+    async Task Import()
+    {
+        if (await BackupFiles.Open(this, "Import macros") is { } file) await _model.ImportMacros(file);
     }
 
     /// <summary>Which buttons play a macro, over all profiles and devices.</summary>

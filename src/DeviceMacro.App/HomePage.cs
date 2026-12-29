@@ -26,7 +26,7 @@ public sealed class HomePage : Page
         }
         Show();
         model.UpdateStateChanged += Show;
-        var corner = Ui.Row(text, Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "The sound settings and shortcuts of every part"));
+        var corner = Ui.Row(text, Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "The sound settings and shortcuts of every part, and backups"));
         (corner.Spacing, corner.HorizontalAlignment, corner.VerticalAlignment) = (16, HorizontalAlignment.Right, VerticalAlignment.Top);
         var middle = new StackPanel
         {
@@ -89,8 +89,42 @@ public sealed class HomePage : Page
             (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
             tabs.Items.Add(Tab("Shortcuts", card));
         }
+        tabs.Items.Add(Tab("Backup", BackupCards()));
         DockPanel.SetDock(back, Dock.Top);
         return new DockPanel { Children = { back, tabs } };
+    }
+
+    Control BackupCards()
+    {
+        var save = new Button { Content = "Save a backup" };
+        save.Classes.Add("accent");
+        save.Click += async (_, _) =>
+        {
+            if (await BackupFiles.Save(this, "Save a backup", $"DeviceMacro-backup-{DateTime.Now:yyyy-MM-dd}") is not { } file) return;
+            save.IsEnabled = false;
+            await _model.SaveBackup(file);
+            save.IsEnabled = true;
+        };
+        var restore = new Button { Content = "Restore a backup" };
+        restore.Click += async (_, _) => { if (await BackupFiles.Open(this, "Restore a backup") is { } file) await AskToRestore(file); };
+        var cards = Ui.Column(
+            Ui.Card(Ui.Column(Ui.Heading("Save"),
+                Ui.Hint("Puts everything in one file: macros, profiles, buttons, lights, pads, words, sounds, pictures and settings. The sound files that macros play go with it. Lights and settings stored in a device's own memory, and the speech model of VoiceMacro, do not."),
+                Ui.Hint("The file also has every text that your macros type, passwords too, as plain text. To give a friend only some macros, use Export in the Macro Recorder."),
+                Ui.Row(save))),
+            Ui.Card(Ui.Column(Ui.Heading("Restore"),
+                Ui.Hint("Replaces everything here with what is in the file, on this or another computer. What you have now is kept in a backup of its own first. DeviceMacro then starts again."),
+                Ui.Hint("Only restore files you trust, because macros can open programs and type."),
+                Ui.Row(restore))));
+        (cards.Spacing, cards.Width, cards.HorizontalAlignment, cards.VerticalAlignment) = (14, 760, HorizontalAlignment.Left, VerticalAlignment.Top);
+        return cards;
+    }
+
+    internal async Task AskToRestore(string file)
+    {
+        if (await _model.OpenBackup(file) is not { } backup) return;
+        if (backup.Note.MacrosOnly) _model.Say("This file has only macros. Bring them in with Import in the Macro Recorder.");
+        else if (await new RestoreWindow(backup).Open(this)) await _model.Restore(backup);
     }
 
     void ShowSettings()

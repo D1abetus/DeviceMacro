@@ -325,4 +325,5 @@ public sealed partial class Config
 [JsonSerializable(typeof(PadState))]
 [JsonSerializable(typeof(DeckState))]
 [JsonSerializable(typeof(PadFile))]
+[JsonSerializable(typeof(BackupNote))]
 internal partial class ConfigJson : JsonSerializerContext;

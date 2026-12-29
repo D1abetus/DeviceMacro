@@ -51,7 +51,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the home page has two tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The same choices are on the parts' own pages.
+**Settings** on the home page has three tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. **Backup** is [below](#backup). The same choices are on the parts' own pages.
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
@@ -196,6 +196,17 @@ Good to know about both:
 - One macro runs at a time for the words, and one for the sounds. **Test mode** shows hits without running anything.
 - While a profile has words or sounds, its shortcut does not reach other programs. Clear **F7 starts and stops** or **F8 starts and stops** to free the key, or press **Change** next to it to use other keys.
 - Close the separate VoiceMacro and SoundMacro apps, so that macros don't run twice.
+
+## Backup
+
+**Settings > Backup** on the home page saves everything to one zip file, and restores it on this or another computer.
+
+- The file has the macros, profiles, buttons, lights, pads, words, recorded sounds, key pictures and settings, and the sound files that macros play. What is stored in a device's own memory and the speech model are not in it.
+- Restoring replaces everything and restarts the app. What you had before is first kept in `%APPDATA%\DeviceMacro\backups`, and can be restored the same way.
+- Programs that macros open are not in the file, so on another computer they must be installed in the same place.
+- To share only some macros, check them in the Macro Recorder and press **Export**. The macros that they run go with them. **Import** adds macros from such a file, or from a backup, and replaces nothing.
+- The file is plain text inside, also for passwords that macros type. Only open files you trust, because macros can open programs and type.
+- A file from a newer version is refused until you update the app.
 
 ## Lights in the keyboard's memory
 
