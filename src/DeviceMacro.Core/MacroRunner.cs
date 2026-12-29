@@ -408,6 +408,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 Desk.Recycle(FilePath(s.Target));
                 break;
             case StepKind.Focus: sender.Focus(s.Target ?? "", s.Title ?? ""); break;
+            case StepKind.PlaceWindow: Desk.PlaceWindow(s.Target ?? "", s.Title ?? "", s.X, s.Y, s.Width, s.Height); break;
             case StepKind.CloseWindow: Desk.CloseWindow(s.Target ?? "", s.Title ?? ""); break;
             case StepKind.ClearClipboard: Desk.SetClipboard(null); break;
             case StepKind.SetClipboard: Desk.SetClipboard(s.Text ?? ""); break;

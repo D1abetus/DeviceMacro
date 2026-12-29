@@ -85,6 +85,7 @@ public sealed class StepDialog : Dialog
         StepKind.DeleteFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
         StepKind.IfFile => [Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")), Opposite(s, "when it does not exist"), Test("Test", () => Say(MacroFiles.Exists(s.Target), "It exists.", "It does not exist."))],
         StepKind.Focus or StepKind.CloseWindow => [Kinds(s, ("Activate", StepKind.Focus), ("Close", StepKind.CloseWindow)), .. Window(s)],
+        StepKind.PlaceWindow => [.. Window(s), .. PlaceAndSize(s), Test("Test", () => PlaceNow(s))],
         StepKind.IfWindow => [WindowIs(s), .. Window(s), Opposite(s, "when the window is not open"), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
         StepKind.IfWindowActive => [WindowIs(s), .. Window(s), Opposite(s, "when the window is not in front")],
         StepKind.SetClipboard => [Field("Text", Lines(s.Text, v => s.Text = v))],
@@ -481,6 +482,57 @@ public sealed class StepDialog : Dialog
         var program = Box(s.Target, "Such as chrome", v => s.Target = v);
         var title = Box(s.Title, "", v => s.Title = v);
         return [PickWindow(w => (program.Text, title.Text) = (w.Program, "")), Field("Program", program), Field("Title contains (optional)", title)];
+    }
+
+    Control[] PlaceAndSize(MacroStep s)
+    {
+        static Control Pair(string first, NumericUpDown a, string second, NumericUpDown b)
+        {
+            (a.Width, b.Width) = (130, 130);
+            var row = Ui.Row(Field(first, a), Field(second, b));
+            row.Margin = new Thickness(28, 0, 0, 0);
+            return row;
+        }
+        CheckBox Part(string text, bool on, Action<bool> set)
+        {
+            var c = new CheckBox { Content = text, IsChecked = on };
+            c.IsCheckedChanged += (_, _) => Redraw(() => set(c.IsChecked == true));
+            return c;
+        }
+        var parts = new List<Control> { Part("Move it", s.X != null, on => s.X = s.Y = on ? 0 : null) };
+        if (s.X != null) parts.Add(Pair("Left", Ui.Number(s.X.Value, -100_000, 100_000, 10, v => s.X = v), "Top", Ui.Number(s.Y ??= 0, -100_000, 100_000, 10, v => s.Y = v)));
+        parts.Add(Part("Change its size", s.Width != null, on => (s.Width, s.Height) = (on ? 1280 : null, on ? 720 : null)));
+        if (s.Width != null) parts.Add(Pair("Width", Ui.Number(s.Width.Value, 50, 100_000, 10, v => s.Width = v), "Height", Ui.Number(s.Height ??= 720, 50, 100_000, 10, v => s.Height = v)));
+        void Take(Area a) => Redraw(() =>
+        {
+            // Only what is in use, or both when nothing is yet.
+            bool all = s.X == null && s.Width == null;
+            if (all || s.X != null) (s.X, s.Y) = (a.X, a.Y);
+            if (all || s.Width != null) (s.Width, s.Height) = (a.Width, a.Height);
+        });
+        void Capture()
+        {
+            // With no window chosen yet, it is the one that was put in its place just now.
+            if (string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) && Windows.Chosen("", "") is { } front) s.Target = front.Program;
+            if (_model.Desktop?.WindowArea(s.Target ?? "", s.Title ?? "") is { } a)
+            {
+                Take(a);
+                _result.Text = $"Captured: {a.X}, {a.Y}, {a.Width} x {a.Height}.";
+            }
+            else _result.Text = "No such window is open, or it is minimized.";
+        }
+        _onCapture.Add(Capture);
+        var capture = Ui.Button("Capture", Capture, "Remembers where the window is now and how big it is");
+        capture.Classes.Add("accent");
+        parts.Insert(0, Ui.Column(Hint("Put the window where you want it and press Capture, or F2. The macro then takes it there every time. With no program and title, the macro moves the window that is in front."), Ui.Row(capture,
+            Ui.Button("Draw the area", async () => { if (await ScreenPick.Area(this, _model) is var (a, _)) Take(a); }, "Drag over the place on the screen where the window should be"))));
+        return [.. parts];
+    }
+
+    void PlaceNow(MacroStep s)
+    {
+        _model.Desktop?.PlaceWindow(s.Target ?? "", s.Title ?? "", s.X, s.Y, s.Width, s.Height);
+        _result.Text = "Done.";
     }
 
     static Control Program(MacroStep s)

@@ -99,6 +99,8 @@ sealed class FakeDesktop : IDesktop
     public Picture Look(Area area) => Screen.Cut(area);
     public bool IsWindowOpen(string program, string title) => Open.Contains(program);
     public bool IsWindowInFront(string program, string title) => InFront == program;
+    public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
+    public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Done.Add($"place {program} {x},{y} {width}x{height}");
     public void CloseWindow(string program, string title) => Done.Add("close " + program);
     public bool IsRunning(string program) => Running.Contains(program);
     public void Recycle(string path) => Done.Add("recycle " + path);

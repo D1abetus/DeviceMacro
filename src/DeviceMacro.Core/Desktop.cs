@@ -15,6 +15,10 @@ public interface IDesktop
     bool IsWindowOpen(string program, string title);
     bool IsWindowInFront(string program, string title);
     void CloseWindow(string program, string title);
+    /// <summary>The place and size of a window as the person sees them. Without a program and a title it is the window in front. Null when there is none.</summary>
+    Area? WindowArea(string program, string title);
+    /// <summary>Moves a window, changes its size, or both. What is null stays as it is.</summary>
+    void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height);
     bool IsRunning(string program);
     /// <summary>Moves a file or folder to the Recycle Bin.</summary>
     void Recycle(string path);
