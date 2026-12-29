@@ -1,0 +1,36 @@
+DeviceMacro uses the work of others:
+
+SoundClicker      Copyright (c) 2026 remon2208. The way recorded sounds are recognized. MIT License.
+Silero VAD        Copyright (c) 2020-present Silero Team. Finds speech. MIT License.
+                  https://github.com/snakers4/silero-vad, ONNX export by k2-fsa
+ONNX Runtime      Copyright (c) Microsoft Corporation. Runs the speech models. MIT License.
+                  https://github.com/microsoft/onnxruntime, notices of its own parts are in ThirdPartyNotices.txt there
+SharpZipLib       Copyright (c) 2000-2018 SharpZipLib Contributors. Unpacks the speech model. MIT License.
+                  https://github.com/icsharpcode/SharpZipLib
+NAudio            Copyright 2020 Mark Heath. Records and plays sound. MIT License.
+                  https://github.com/naudio/NAudio
+Speech model      NVIDIA parakeet-tdt-0.6b-v3, ONNX export by the sherpa-onnx project. CC BY 4.0,
+                  https://creativecommons.org/licenses/by/4.0/. Not a part of the program:
+                  it is downloaded from https://github.com/k2-fsa/sherpa-onnx when it is first needed.
+prompt_fi.wav     Made with the Piper voice fi_FI-harri-medium, whose recordings are CC0.
+Visual C++ runtime  Copyright (c) Microsoft Corporation. Distributed under the terms of Microsoft Visual Studio.
+
+The MIT License, for the parts above that name it:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

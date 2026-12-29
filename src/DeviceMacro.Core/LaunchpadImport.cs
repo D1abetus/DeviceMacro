@@ -9,7 +9,7 @@ public sealed record ImportResult(int Profiles, int Pads, IReadOnlyList<string> 
 /// </summary>
 public sealed class LaunchpadImport
 {
-    static readonly Dictionary<string, string> Keys = BuildKeys();
+    internal static readonly Dictionary<string, string> Keys = BuildKeys();
     static readonly Dictionary<string, MediaAction> Media = new()
     {
         ["play_pause"] = MediaAction.PlayPause, ["next_track"] = MediaAction.Next, ["previous_track"] = MediaAction.Previous,

@@ -24,6 +24,12 @@ public sealed class MainWindow : Window
     readonly Border _main = new();
     readonly Button _reconnect;
     readonly CheckBox _iso;
+    readonly List<(Part Part, Button Button, Ellipse On)> _parts = [];
+    readonly Panel _left = new(), _corner = new();
+    readonly StackPanel _deviceStatus;
+    /// <summary>The parts of the app, from the left edge. Each has the whole window below the profile row.</summary>
+    enum Part { Devices, Voice, Sound }
+    Part _part;
     /// <summary>The device whose tab is open, or null when none is connected.</summary>
     DevicePage? _page;
     readonly ComboBox _profiles = new() { MinWidth = 180 };
@@ -42,14 +48,19 @@ public sealed class MainWindow : Window
     public KeyboardPage Keyboard => _keyboard;
     public MousePage? Mouse => _mouse;
     public LaunchpadPage? Launchpad => _launchpad;
+    public VoicePage? Voice { get; }
+    public SoundPage? Sound { get; }
+    ListenPage? Listening => _part switch { Part.Voice => Voice, Part.Sound => Sound, _ => null };
+    /// <summary>What is open now, a device or one of the other parts.</summary>
+    Page? Shown => (Page?)Listening ?? _page;
 
     public MainWindow(AppModel model)
     {
         _model = model;
         Title = "DeviceMacro";
-        Width = 1180;
+        Width = 1370;
         Height = 900;
-        MinWidth = 980;
+        MinWidth = 1170;
         MinHeight = 640;
 
         _keyboard = new KeyboardPage(model);
@@ -57,6 +68,8 @@ public sealed class MainWindow : Window
         _launchpad = model.Launchpad is { } launchpad ? new LaunchpadPage(model, launchpad) : null;
         _pages = [.. new DevicePage?[] { _keyboard, _mouse, _launchpad }.OfType<DevicePage>()];
         _tabs = [.. _pages.Select(p => (p, DeviceTab(p)))];
+        Voice = model.Voice is { } voice ? new VoicePage(model, voice) : null;
+        Sound = model.Sound is { } sound ? new SoundPage(model, sound) : null;
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
             Ui.Hint("Connect a Corsair K95 RGB Platinum, a Logitech G502 X or a Novation Launchpad, and its tab appears here by itself. The Devices button shows what Windows sees.")));
 
@@ -110,11 +123,11 @@ public sealed class MainWindow : Window
         var about = Ui.Row(checkText, Ui.Hint($"Version {Updater.CurrentVersion}"), check, devices);
         about.Spacing = 16;
         _reconnect = Ui.Button("Reconnect", () => _page?.Reconnect(), "Sets the device up again");
-        var status = Ui.Row(_dot, _status, _reconnect);
+        var status = _deviceStatus = Ui.Row(_dot, _status, _reconnect);
         // Both rows fit beside the device tabs, so they take no height of their own.
         about.HorizontalAlignment = status.HorizontalAlignment = HorizontalAlignment.Right;
-        var corner = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, Children = { about, status } };
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { _deviceTabs, corner } };
+        var corner = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, Children = { about, _corner } };
+        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { _left, corner } };
         header.Margin = _noticeBar.Margin = new Thickness(0, 0, 0, 10); // not row spacing: a hidden notice leaves no gap
         var root = new Grid { RowDefinitions = new("Auto,Auto,Auto,*"), Margin = new Thickness(16, 10, 16, 16) };
         Control[] rows = [top, header, _noticeBar, _main];
@@ -123,7 +136,15 @@ public sealed class MainWindow : Window
             Grid.SetRow(rows[i], i);
             root.Children.Add(rows[i]);
         }
-        Content = root;
+        DockPanel.SetDock(corner, Dock.Right);
+        top.Children.Move(1, 0);
+        var parts = new StackPanel { Spacing = 6, Margin = new Thickness(10, 10, 10, 0) };
+        AddPart(parts, Part.Devices, "DeviceMacro", new DevicesIcon(), null);
+        if (model.Voice != null) AddPart(parts, Part.Voice, "VoiceMacro", new VoiceIcon(), model.Voice);
+        if (model.Sound != null) AddPart(parts, Part.Sound, "SoundMacro", new SoundIcon(), model.Sound);
+        var edge = new Border { Background = new SolidColorBrush(Color.Parse("#0C0D0F")), Width = 194, Child = parts };
+        DockPanel.SetDock(edge, Dock.Left);
+        Content = new DockPanel { Children = { edge, root } };
 
         _model.Reloaded += Reload;
         _model.NoticeChanged += text => { install.IsVisible = false; ShowNotice(text); };
@@ -138,9 +159,10 @@ public sealed class MainWindow : Window
 
         if (_model.Launchpad != null) _model.Launchpad.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
 
-        AddHandler(KeyDownEvent, (_, e) => _page?.OnKey(e, true), RoutingStrategies.Tunnel, true);
-        AddHandler(KeyUpEvent, (_, e) => _page?.OnKey(e, false), RoutingStrategies.Tunnel, true);
-        Deactivated += (_, _) => { _page?.StopCapture(); _page?.Refresh(); };
+        AddHandler(KeyDownEvent, (_, e) => Shown?.OnKey(e, true), RoutingStrategies.Tunnel, true);
+        AddHandler(KeyUpEvent, (_, e) => Shown?.OnKey(e, false), RoutingStrategies.Tunnel, true);
+        Deactivated += (_, _) => { Shown?.StopCapture(); Shown?.Refresh(); };
+        OpenPart(Part.Devices);
 
         ShowDeviceTabs();
         ApplyLayout();
@@ -151,7 +173,54 @@ public sealed class MainWindow : Window
     void ApplyLayout()
     {
         KeyLabels.IsNordic = _model.Config.IsNordic;
-        foreach (var p in _pages) p.Refresh();
+        foreach (var p in AllPages) p.Refresh();
+    }
+
+    IEnumerable<Page> AllPages => _pages.Concat(new Page?[] { Voice, Sound }.OfType<Page>());
+
+    void AddPart(StackPanel edge, Part part, string name, PartIcon icon, Listener? listener)
+    {
+        var on = new Ellipse { Width = 9, Height = 9, Fill = new SolidColorBrush(Color.Parse("#3CCB7F")), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(on, "Listening");
+        DockPanel.SetDock(icon, Dock.Left);
+        DockPanel.SetDock(on, Dock.Right);
+        var button = new Button
+        {
+            Height = 66, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
+            Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 6),
+            Content = new DockPanel { Children = { icon, on, new TextBlock { Text = name, FontSize = 15, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center } } }
+        };
+        Avalonia.Automation.AutomationProperties.SetName(button, name);
+        button.Click += (_, _) => OpenPart(part);
+        if (listener != null) listener.StateChanged += () => Dispatcher.UIThread.Post(() => on.IsVisible = listener.State is ListenState.On or ListenState.Starting);
+        _parts.Add((part, button, on));
+        edge.Children.Add(button);
+    }
+
+    void OpenPart(Part part)
+    {
+        Shown?.StopCapture();
+        _part = part;
+        foreach (var (p, button, _) in _parts) button.BorderBrush = p == part ? ChosenTab : new SolidColorBrush(Color.Parse("#4A5058"));
+        Fill(_left, Listening?.Head ?? _deviceTabs);
+        Fill(_corner, Listening?.Options ?? _deviceStatus);
+        // Macros are shared, so another part may have changed them.
+        Shown?.Refresh();
+        ShowPage();
+    }
+
+    static void Fill(Panel place, Control with)
+    {
+        if (place.Children is [var now] && now == with) return;
+        place.Children.Clear();
+        place.Children.Add(with);
+    }
+
+    void ShowPage()
+    {
+        _main.Child = Shown ?? _nothing;
+        _reconnect.IsVisible = _page != null;
+        _iso.IsVisible = _part == Part.Devices && _page == _keyboard;
     }
 
     Button DeviceTab(DevicePage p)
@@ -180,14 +249,12 @@ public sealed class MainWindow : Window
 
     void Open(DevicePage? page)
     {
-        if (page == _page && _main.Child != null) return;
+        if (page == _page) return;
         _page?.StopCapture();
         _page = page;
         // Macros are shared, so another device may have changed them.
-        if (page is { } p && p != _main.Child) p.Refresh();
-        _main.Child = page ?? _nothing;
-        _reconnect.IsVisible = page != null;
-        _iso.IsVisible = page == _keyboard;
+        page?.Refresh();
+        ShowPage();
     }
 
     void ShowStatus()
@@ -248,6 +315,6 @@ public sealed class MainWindow : Window
         _profiles.SelectedIndex = _model.Config.Active;
         _delete.IsEnabled = _model.Config.Profiles.Count > 1;
         _loading = false;
-        foreach (var p in _pages) p.Reload();
+        foreach (var p in AllPages) p.Reload();
     }
 }

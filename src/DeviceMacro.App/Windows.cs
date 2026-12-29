@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace DeviceMacro.App;
 
-public sealed record OpenWindow(nint Handle, string Program, string Title);
+public sealed record OpenWindow(nint Handle, string Program, string Title, int ProcessId = 0);
 
 /// <summary>Lists the open windows and brings one to the front.</summary>
 public static unsafe partial class Windows
@@ -67,7 +67,7 @@ public static unsafe partial class Windows
             try
             {
                 using var p = Process.GetProcessById((int)id);
-                found.Add(new(w, p.ProcessName, new string(text, 0, n)));
+                found.Add(new(w, p.ProcessName, new string(text, 0, n), (int)id));
             }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException) { } // It closed just now.
         }

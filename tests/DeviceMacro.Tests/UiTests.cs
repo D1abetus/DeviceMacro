@@ -21,6 +21,7 @@ public static class TestAppBuilder
 {
     public static AppBuilder BuildAvaloniaApp()
     {
+        Environment.SetEnvironmentVariable("VOICEMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
         Environment.SetEnvironmentVariable("LAUNCHPADMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
         Environment.SetEnvironmentVariable("DEVICEMACRO_HOME", Directory.CreateTempSubdirectory().FullName);
         return AppBuilder.Configure<DeviceMacro.App.App>().UseSkia().WithInterFont()
@@ -28,7 +29,7 @@ public static class TestAppBuilder
     }
 }
 
-public class UiTests
+public partial class UiTests
 {
     static readonly string? Shots = Environment.GetEnvironmentVariable("SHOTS");
 

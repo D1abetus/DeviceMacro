@@ -15,6 +15,9 @@ public sealed class AppModel : IDisposable
     public KeyboardSession Session { get; }
     public MouseSession? Mouse { get; }
     public LaunchpadSession? Launchpad { get; }
+    public VoiceListener? Voice { get; }
+    public SoundListener? Sound { get; }
+    readonly HotKeys _keys = new();
     readonly ISoundPlayer? _sounds;
     public Updater? Updater { get; }
     public string? Notice { get; private set; }
@@ -30,7 +33,7 @@ public sealed class AppModel : IDisposable
     public string UpdateText { get; private set; } = "";
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
-        ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null)
+        ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null)
     {
         Updater = updater;
         Config = Config.Load(Paths.Config, out var problem);
@@ -71,6 +74,16 @@ public sealed class AppModel : IDisposable
                     Post(() => Say("Launchpad Macro is running too, so pads would do things twice. Quit it from its icon by the clock."));
             };
         }
+        if (audio != null && speech != null)
+        {
+            Voice = new VoiceListener(audio, speech, _player, Config.VoiceSetup());
+            Sound = new SoundListener(audio, _player, Paths.Recordings, Config.SoundSetup());
+            Voice.Noted += (_, text) => Log.Write($"Voice: {text}");
+            Sound.Noted += (_, text) => Log.Write($"Sound: {text}");
+            _keys.Pressed += key => (key == HotKeys.F7 ? (Listener)Voice : Sound).Toggle();
+            _keys.Taken += key => Post(() => Say($"F{key - HotKeys.F7 + 7} is already used by another program, so it can't start and stop listening."));
+            SetHotKeys();
+        }
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
     }
@@ -87,8 +100,17 @@ public sealed class AppModel : IDisposable
         DeviceIds.G502X => $"mouse {G502X.Find(button).Name}",
         DeviceIds.Launchpad when PadPlace.Parse(button) is { } p =>
             $"Launchpad {(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}",
+        DeviceIds.Voice => $"the word \"{profile.Voice.Words.FirstOrDefault(w => w.Id == button)?.Text}\"",
+        DeviceIds.Sound => $"the sound \"{profile.Sound.Clips.FirstOrDefault(c => c.Id == button)?.Name}\"",
         _ => button
     };
+
+    /// <summary>The keys are left to other programs until there is something to listen for.</summary>
+    void SetHotKeys()
+    {
+        _keys.Set(HotKeys.F7, Config.VoiceKey && Config.Profiles.Any(p => p.Voice.Words.Count > 0));
+        _keys.Set(HotKeys.F8, Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0));
+    }
 
     /// <summary>Uses the sound devices in the settings.</summary>
     void SetSounds()
@@ -119,11 +141,8 @@ public sealed class AppModel : IDisposable
     /// <summary>Brings in pads from an exported file, or from Launchpad Macro's own folder.</summary>
     public void ImportPads(string file)
     {
-        var signs = new Dictionary<string, string>();
-        foreach (var k in InputKeys.All.Where(k => !k.Extended && !k.Id.StartsWith("NumPad")))
-            if (KeyLabels.InMacro(k.Id) is { Length: 1 } sign) signs.TryAdd(sign.ToLowerInvariant(), k.Id);
         ImportResult result;
-        try { result = LaunchpadImport.Into(Config, File.ReadAllText(file), signs.GetValueOrDefault); }
+        try { result = LaunchpadImport.Into(Config, File.ReadAllText(file), KeysBySign().GetValueOrDefault); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Say($"The pads could not be brought in, and nothing was changed. {e.Message}");
@@ -134,8 +153,69 @@ public sealed class AppModel : IDisposable
         Touch();
         Launchpad?.StartOver();
         Reloaded?.Invoke();
-        string skipped = result.Skipped.Count == 0 ? "" : $" {result.Skipped.Count} steps could not be brought in, the first being: {result.Skipped[0]}. All are in the log.";
-        Say($"{result.Pads} pads in {result.Profiles} {(result.Profiles == 1 ? "profile" : "profiles")} were brought in.{skipped}");
+        Say(Summary(result, "pads", "steps"));
+    }
+
+    /// <summary>The key that each sign is printed on.</summary>
+    static Dictionary<string, string> KeysBySign()
+    {
+        var signs = new Dictionary<string, string>();
+        foreach (var k in InputKeys.All.Where(k => !k.Extended && !k.Id.StartsWith("NumPad")))
+            if (KeyLabels.InMacro(k.Id) is { Length: 1 } sign) signs.TryAdd(sign.ToLowerInvariant(), k.Id);
+        return signs;
+    }
+
+    static string Summary(ImportResult r, string what, string parts) =>
+        $"{r.Pads} {what} in {r.Profiles} {(r.Profiles == 1 ? "profile" : "profiles")} were brought in."
+        + (r.Skipped.Count == 0 ? "" : $" {r.Skipped.Count} {parts} could not be brought in, the first being: {r.Skipped[0]}. All are in the log.");
+
+    /// <summary>Brings in the words of the separate VoiceMacro app.</summary>
+    public void ImportVoice(string file) => Import(() => TriggerImport.Voice(Config, File.ReadAllText(file), WindowsInput.KeyByCode), "words");
+
+    /// <summary>Brings in the sounds of the separate SoundMacro app, from its settings file or its program file.</summary>
+    public void ImportSounds(string file)
+    {
+        string folder = Path.GetDirectoryName(file)!;
+        if (!file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) folder = Path.Combine(folder, "data");
+        Import(() => TriggerImport.Sound(Config, File.ReadAllText(Path.Combine(folder, "settings.json")), KeysBySign().GetValueOrDefault, name =>
+        {
+            string from = Path.Combine(folder, "sounds", name);
+            if (name.Length == 0 || !File.Exists(from)) return null;
+            Directory.CreateDirectory(Paths.Recordings);
+            string to = $"{Macro.NewId()}.wav";
+            File.Copy(from, Path.Combine(Paths.Recordings, to));
+            return to;
+        }), "sounds");
+    }
+
+    void Import(Func<ImportResult> import, string what)
+    {
+        ImportResult result;
+        try { result = import(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Say($"The {what} could not be brought in, and nothing was changed. {e.Message}");
+            return;
+        }
+        foreach (string s in result.Skipped) Log.Write($"Not brought in: {s}");
+        Touch();
+        Reloaded?.Invoke();
+        Say(Summary(result, what, "things"));
+    }
+
+    /// <summary>Removes recordings that no sound uses any more. Copied profiles share them.</summary>
+    public void DropRecordings(IEnumerable<string> files)
+    {
+        var used = Config.Profiles.SelectMany(p => p.Sound.Clips).Select(c => c.File).ToHashSet();
+        foreach (string f in files.Where(f => f.Length > 0 && !used.Contains(f)))
+            try { File.Delete(Path.Combine(Paths.Recordings, f)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Recording not removed: {e.Message}"); }
+    }
+
+    public void PlayRecording(SoundClip clip)
+    {
+        try { _sounds?.Play(Path.Combine(Paths.Recordings, clip.File), 100); }
+        catch (Exception e) { Say($"The recording can't be played: {e.Message}"); }
     }
 
     void ImportSoundOutputs()
@@ -236,6 +316,9 @@ public sealed class AppModel : IDisposable
         Session.SetUp(Config.SetupFor(DeviceIds.K95));
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Launchpad?.SetUp(Config.LaunchpadSetup());
+        Voice?.SetUp(Config.VoiceSetup());
+        Sound?.SetUp(Config.SoundSetup());
+        SetHotKeys();
         Changed?.Invoke();
     }
 
@@ -265,7 +348,9 @@ public sealed class AppModel : IDisposable
     public void DeleteProfile()
     {
         if (Config.Profiles.Count < 2) return;
+        var recordings = Profile.Sound.Clips.Select(c => c.File).ToList();
         Config.Profiles.RemoveAt(Config.Active);
+        DropRecordings(recordings);
         Config.Active = Math.Min(Config.Active, Config.Profiles.Count - 1);
         Touch();
         Launchpad?.StartOver();
@@ -351,6 +436,9 @@ public sealed class AppModel : IDisposable
     public void Dispose()
     {
         Save();
+        _keys.Dispose();
+        Voice?.Dispose();
+        Sound?.Dispose();
         _player.Dispose();
         Mouse?.Dispose();
         Launchpad?.Dispose();

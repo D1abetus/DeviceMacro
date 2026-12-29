@@ -233,7 +233,7 @@ public sealed class MacroEditor : UserControl
             if (m.Repeat is RepeatMode.WhileHeld or RepeatMode.Toggle)
                 top.Children.Add(Ui.Row(Ui.Hint("Pause between"), Ui.Number(m.RepeatDelayMs, 10, 60000, 10, v => Changed(() => m.RepeatDelayMs = v)), Ui.Hint("ms")));
         }
-        top.Children.Add(TestButton());
+        top.Children.Add(Ui.TryButton(() => _model.Test(Macro), Macro.Steps.Count > 0));
 
         bool recording = _recording;
         _shortcut = null;
@@ -342,7 +342,8 @@ public sealed class MacroEditor : UserControl
             StepKind.Shortcut => Ui.Row(Label("Shortcut"), _shortcut = new ShortcutPicker(s.Shortcut, v => Changed(() => s.Shortcut = v))),
             StepKind.Text => Ui.Row(Label("Type text"), Multiline(Box(s.Text, "Text to type. Saved as plain text, so no passwords.", 460, v => s.Text = v)),
                 Ui.Hint("Speed"), Ui.Number(s.Ms ?? 0, 0, 5000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms per letter (0 = fastest)")),
-            StepKind.Wait => Ui.Row(Label("Wait"), Ui.Number(s.Ms ?? 0, 0, 3600000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms")),
+            StepKind.Wait => Ui.Row(Label("Wait"), Ui.Number(s.Ms ?? 0, 0, 3600000, 10, v => Changed(() => s.Ms = v)), Ui.Hint("ms"),
+                Ui.Hint("and at random up to"), Ui.Number(s.RandomMs ?? 0, 0, 3600000, 10, v => Changed(() => s.RandomMs = v > 0 ? v : null)), Ui.Hint("ms more")),
             StepKind.Click or StepKind.MouseDown or StepKind.MouseUp => Ui.Row(
                 Label("Mouse click"),
                 PressChoice(s, StepKind.Click, StepKind.MouseDown, StepKind.MouseUp),
@@ -477,25 +478,6 @@ public sealed class MacroEditor : UserControl
         };
         return Ui.Row(label, pick, box(s.Target, "Program, such as chrome", 200, v => s.Target = v),
             box(s.Title, "Title contains (optional)", 220, v => s.Title = v));
-    }
-
-    Button TestButton()
-    {
-        var b = new Button { Content = "Try it in 3 seconds", IsEnabled = Macro.Steps.Count > 0 };
-        ToolTip.SetTip(b, "Click into another window first, and the macro will play there");
-        b.Click += async (_, _) =>
-        {
-            b.IsEnabled = false;
-            for (int i = 3; i > 0; i--)
-            {
-                b.Content = $"Playing in {i}";
-                await Task.Delay(1000);
-            }
-            _model.Test(Macro);
-            b.Content = "Try it in 3 seconds";
-            b.IsEnabled = true;
-        };
-        return b;
     }
 
     public void StopCapture()

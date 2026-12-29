@@ -95,6 +95,22 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return found ?? throw new InvalidOperationException($"The sound device {name} is not connected.");
     }
 
+    /// <summary>Reads a sound file of any kind as one channel at the rate that sounds are compared in.</summary>
+    public static float[] Decode(string file)
+    {
+        const int longest = 60;
+        using var sound = Read(file);
+        if (sound.TotalTime.TotalSeconds > longest) throw new InvalidDataException("The file is longer than one minute.");
+        var samples = sound.ToSampleProvider();
+        if (samples.WaveFormat.SampleRate != SoundFeatures.Rate) samples = new WdlResamplingSampleProvider(samples, SoundFeatures.Rate);
+        int channels = samples.WaveFormat.Channels;
+        var part = new float[4800 * channels];
+        var all = new List<float>();
+        for (int n; (n = samples.Read(part)) > 0;)
+            for (int i = 0; i + channels <= n; i += channels) all.Add(part.AsSpan(i, channels).ToArray().Average());
+        return [.. all];
+    }
+
     void Start(string file, int volume, string output)
     {
         if (!OperatingSystem.IsWindows()) return;

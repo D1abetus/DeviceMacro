@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>DeviceMacro</AssemblyName>
-    <Version>0.10.0</Version>
+    <Version>0.11.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -23,6 +23,7 @@
   <ItemGroup>
     <TrimmerRootAssembly Include="Avalonia.Controls.ColorPicker" />
     <AvaloniaResource Include="icon.ico" />
+    <EmbeddedResource Include="../../THIRD-PARTY.txt" LogicalName="THIRD-PARTY.txt" />
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
@@ -31,5 +32,10 @@
     <PackageReference Include="HidSharp" Version="2.6.4" />
     <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
     <ProjectReference Include="../DeviceMacro.Core/DeviceMacro.Core.csproj" />
+  </ItemGroup>
+  <!-- The speech library needs the Visual C++ runtime, which not every computer has. The build on GitHub gives its folder. -->
+  <ItemGroup Condition="'$(VcRuntime)' != ''">
+    <None Include="$(VcRuntime)/msvcp140.dll;$(VcRuntime)/msvcp140_1.dll;$(VcRuntime)/vcruntime140.dll;$(VcRuntime)/vcruntime140_1.dll"
+          Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

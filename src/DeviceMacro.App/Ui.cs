@@ -74,6 +74,37 @@ static class Ui
         return pick;
     }
 
+    /// <summary>Plays a macro after a countdown, so that there is time to go to the right window.</summary>
+    public static Button TryButton(Action play, bool enabled)
+    {
+        const string text = "Try it in 3 seconds";
+        var b = new Button { Content = text, IsEnabled = enabled };
+        ToolTip.SetTip(b, "Click into another window first, and the macro will play there");
+        b.Click += async (_, _) =>
+        {
+            b.IsEnabled = false;
+            for (int i = 3; i > 0; i--)
+            {
+                b.Content = $"Playing in {i}";
+                await Task.Delay(1000);
+            }
+            play();
+            b.Content = text;
+            b.IsEnabled = true;
+        };
+        return b;
+    }
+
+    /// <summary>Asks before something is lost.</summary>
+    public static void Confirm(Control from, string question, string yes, Action act)
+    {
+        var fly = new Flyout();
+        var text = Hint(question);
+        text.MaxWidth = 360;
+        fly.Content = Column(text, Button(yes, () => { fly.Hide(); act(); }));
+        fly.ShowAt(from);
+    }
+
     /// <summary>Asks for a name in a small box next to the button.</summary>
     public static void AskName(Control from, string current, Action<string> save)
     {

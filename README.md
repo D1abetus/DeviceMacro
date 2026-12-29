@@ -1,6 +1,7 @@
 # DeviceMacro
 
 Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS, and turns a Novation Launchpad into a macro keyboard, without iCUE or G HUB.
+It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
 ## Install it
@@ -8,7 +9,8 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 1. Quit iCUE, G HUB, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
-3. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees.
+3. The left edge has three parts: **DeviceMacro** for the devices, **VoiceMacro** for spoken words and **SoundMacro** for recorded sounds.
+4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees.
 
 To remove it, open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`; delete that folder to remove them too.
 `DeviceMacro.exe` in the [releases](https://github.com/D1abetus/DeviceMacro/releases/latest) is the same program without an installer. Both use the same settings.
@@ -68,6 +70,31 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
   the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
 - Don't run both apps at once.
 
+## VoiceMacro
+
+Say a word, and its macro runs. Speech is recognized on your computer and is not sent anywhere.
+
+- Press **Add word**, write the word and choose what it does. Forms that mean the same go together with a comma, such as `jump, jumping`.
+- Press **Listen**, or F7 also inside a game. The first start downloads the speech model (490 MB, 650 MB on disk) from GitHub. If the separate VoiceMacro app has it already, that one is used.
+- English and Finnish have been tried most. **Accuracy** sets how exact the match must be, and **Cooldown** how soon the word can run its macro again.
+- The words of the separate VoiceMacro app can be brought in with one button, which shows when they are on this computer.
+
+## SoundMacro
+
+Record a sound, and its macro runs when the sound plays again.
+
+- Listen to everything a device plays, to a microphone, or to one window only (Windows 10 version 2004 or newer).
+- Press **Record** and play the sound when the countdown ends, or add a sound file. Silence is cut off.
+- Press **Listen**, or F8 also inside a game. The monitor shows how well each sound matches, and the dashed line is the **Accuracy** it must reach.
+- To bring in the sounds of the separate SoundMacro app, press **Bring them in** and choose its `SoundMacro.exe`.
+
+Good to know about both:
+
+- Words and sounds belong to the profile. Their macros are in the same list as those of the devices.
+- One macro runs at a time for the words, and one for the sounds. **Test mode** shows hits without running anything.
+- While a profile has words or sounds, F7 or F8 does not reach other programs. Clear **F7 starts and stops** or **F8 starts and stops** to free the key.
+- Close the separate VoiceMacro and SoundMacro apps, so that macros don't run twice.
+
 ## Lights in the keyboard's memory
 
 On the **Lights** tab, press **Save to keyboard** and choose a keyboard profile. The app writes there only when you do this.
@@ -107,5 +134,6 @@ A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`
 Settings of version 0.6 and older are converted when they are first read, and the old file is kept as `settings.json.before-0.7`.
 
 Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects.
+Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 Sounds are played with [NAudio](https://github.com/naudio/NAudio).
 Keyboard protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.

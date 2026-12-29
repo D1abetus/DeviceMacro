@@ -41,7 +41,7 @@ static class Program
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
     }
 
-    /// <summary>Used when a version is built: tries the MIDI and sound functions of Windows from the finished program.</summary>
+    /// <summary>Used when a version is built: tries the MIDI and sound functions of Windows and the speech library from the finished program.</summary>
     static int Check(string sound)
     {
         try
@@ -49,6 +49,18 @@ static class Program
             Log.Write($"Check: MIDI in {WinMidi.Inputs().Count}, out {WinMidi.Outputs().Count}");
             Log.Write($"Check: sound outputs {Sounds.Outputs().Count}, inputs {Sounds.Inputs().Count}");
             Log.Write($"Check: samples {Sounds.Measure(sound)}");
+            using (var cutter = new DeviceMacro.Core.SpeechCutter()) cutter.Push(new float[DeviceMacro.Core.SpeechCutter.Block]);
+            foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
+                if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");
+            Log.Write("Check: speech library works");
+            if (Windows.List() is [var w, ..])
+                try
+                {
+                    using var one = new AudioFinder().Open(new("", true, w.Program, w.Title), 48000);
+                    one.Read(new float[4800], default);
+                    Log.Write($"Check: sound of one window works, {w.Program}");
+                }
+                catch (Exception e) { Log.Write($"Check: sound of one window: {e}"); }
             return 0;
         }
         catch (Exception e)
@@ -80,7 +92,8 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds());
+            _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
+                new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel));
             _window = new MainWindow(_model);
             _window.Closing += (_, e) =>
             {

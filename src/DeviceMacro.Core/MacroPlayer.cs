@@ -79,6 +79,12 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         lock (_lock) return _runs.TryGetValue(slot, out var run) && !run.Task.IsCompleted;
     }
 
+    /// <summary>True while a macro started from the device is running.</summary>
+    public bool AnyRunning(string device)
+    {
+        lock (_lock) return _runs.Any(r => r.Key.StartsWith(Slot(device, "")) && !r.Value.Task.IsCompleted);
+    }
+
     /// <summary>The name a button's macro runs under.</summary>
     public static string Slot(string device, string button) => $"{device}:{button}";
 
@@ -202,7 +208,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                     }
                     break;
                 case StepKind.Text: sender.Text(s.Text ?? ""); break;
-                case StepKind.Wait: await Task.Delay(ms, stop); break;
+                case StepKind.Wait: await Task.Delay(ms + Random.Shared.Next(Math.Clamp(s.RandomMs ?? 0, 0, 3_600_000) + 1), stop); break;
                 case StepKind.Launch: sender.Launch(s.Target ?? "", s.Arguments ?? ""); break;
                 case StepKind.Url: sender.Launch(WebAddress(s.Target ?? ""), ""); break;
                 case StepKind.Focus: sender.Focus(s.Target ?? "", s.Title ?? ""); break;

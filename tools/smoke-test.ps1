@@ -30,7 +30,13 @@ foreach ($sound in $wav, $other) {
     $check = Start-Process $app -ArgumentList '--check', "`"$sound`"" -PassThru -Wait
     if ($check.ExitCode -ne 0) { throw "MIDI or sound check failed for ${sound}: $(Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw -ErrorAction Ignore)" }
 }
-if ((Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw) -notmatch 'samples 48000') { throw 'The sound was not read in full' }
+$checked = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
+if ($checked -notmatch 'samples 48000') { throw 'The sound was not read in full' }
+if ($checked -notmatch 'speech library works') { throw 'The speech library was not tried' }
+# This machine has a Visual C++ runtime of its own. The program must bring one too, for computers that have none.
+foreach ($dll in 'msvcp140', 'msvcp140_1', 'vcruntime140', 'vcruntime140_1') {
+    if ($checked -notmatch "loaded .*\\\.net\\DeviceMacro\\.*\\$dll\.dll") { throw "$dll.dll did not come from the program itself: $checked" }
+}
 
 function Wait-Window($process) {
     for ($i = 0; $i -lt 60; $i++) {
@@ -51,6 +57,10 @@ try {
     Write-Host $log
     if ($log -match 'Crash') { throw 'The log shows a crash' }
     if ($log -notmatch 'not found') { throw 'Expected the program to report that no device is connected' }
+
+    # The open window gives something to listen to.
+    $listen = Start-Process $app -ArgumentList '--check', "`"$wav`"" -PassThru -Wait
+    Write-Host (Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw)
 
     if ((Get-Item $run).Property -contains 'DeviceMacro') { throw 'The old startup entry is still there' }
 
