@@ -182,6 +182,13 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 - The OBS password, the client secret and Discord's permission are in `%APPDATA%\DeviceMacro\connections.dat`, which only your Windows user on this computer can read. They are not in the settings file.
 - Without the connection, a **Shortcut** step can mute and start things too, if you choose that shortcut in the Keybinds settings of Discord or the Hotkeys of OBS.
 
+## Recording clips
+
+**Record sound** is in the menu of every button and among the steps of macros. The first press starts recording, and the next one stops and saves the clip as a WAV file. In a macro you can also choose only to start or only to stop.
+
+- **Settings > Sounds** on the home page chooses what is recorded: the same device as the audio input, another microphone, or what an output plays. The folder of the clips is there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long, and it has one channel.
+
 ## VoiceMacro
 
 Say a word, and its macro runs. Speech is recognized on your computer and is not sent anywhere.

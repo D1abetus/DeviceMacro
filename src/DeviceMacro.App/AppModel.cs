@@ -30,6 +30,8 @@ public sealed class AppModel : IDisposable
     public ConnectionStore Connections { get; } = Secrets.Store(Paths.Connections);
     public ObsLink Obs { get; }
     public DiscordLink Discord { get; }
+    /// <summary>Records clips for the "Record sound" step.</summary>
+    public ClipRecorder? Clips { get; }
     readonly HotKeys _keys = new();
     readonly IInputWatcher? _watcher;
     readonly IInputSender _input;
@@ -183,6 +185,14 @@ public sealed class AppModel : IDisposable
             };
         }
         foreach (var d in Devices) d.Off = Config.DevicesOff.Contains(d.Device);
+        if (audio != null)
+        {
+            _player.Clips = Clips = new ClipRecorder(audio, () => _clipSetup);
+            SetClips();
+            Clips.Started += name => Post(() => Say($"Recording {name}"));
+            Clips.Saved += (file, why) => Post(() => Say($"{(why == null ? "" : $"The recording ended. {why} ")}The clip was saved: {file}"));
+            Clips.Failed += why => Post(() => Say($"No clip was saved. {why}"));
+        }
         if (audio != null && speech != null)
         {
             Voice = new VoiceListener(audio, speech, _player, Config.VoiceSetup());
@@ -194,6 +204,13 @@ public sealed class AppModel : IDisposable
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
     }
+
+    /// <summary>Read by the recorder on its own thread, so replaced as a whole.</summary>
+    volatile RecordingSetup _clipSetup = new(new(""), Paths.Clips);
+
+    public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
+
+    void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder);
 
     DeckSetup DeckSetup() => Config.DeckSetup(id => MacroText.Describe(Config, DeviceIds.StreamDeck, id, ""));
 
@@ -524,6 +541,7 @@ public sealed class AppModel : IDisposable
         Headset?.SetUp(Profile.Headset);
         Voice?.SetUp(Config.VoiceSetup());
         Sound?.SetUp(Config.SoundSetup());
+        SetClips();
         SetHotKeys();
         SetRipple();
         Changed?.Invoke();
@@ -601,11 +619,12 @@ public sealed class AppModel : IDisposable
         _player.Press("Try it", copy);
     }
 
-    /// <summary>Stops every running macro and sound, lets go of keys and gives pads their own colors back.</summary>
+    /// <summary>Stops every running macro, sound and recording, lets go of keys and gives pads their own colors back.</summary>
     public void StopMacros() => Task.Run(() =>
     {
         _player.StopAll();
         _sounds?.Stop();
+        _ = Clips?.Do(Turn.Off);
         Launchpad?.ResetLooks();
     });
 
@@ -696,6 +715,7 @@ public sealed class AppModel : IDisposable
         Voice?.Dispose();
         Sound?.Dispose();
         _player.Dispose();
+        Clips?.Dispose();
         Obs.Dispose();
         Discord.Dispose();
         (_watcher as IDisposable)?.Dispose();

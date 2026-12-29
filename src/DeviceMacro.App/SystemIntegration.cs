@@ -29,6 +29,9 @@ public static class Paths
     public static readonly string Recordings = Path.Combine(Folder, "sounds");
     /// <summary>The pictures on the keys of the Stream Deck.</summary>
     public static readonly string DeckImages = Path.Combine(Folder, "key-images");
+    /// <summary>Where recorded clips go when no other folder is chosen. They are the person's own files, so not among the settings.</summary>
+    public static readonly string Clips = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
+        ?? Environment.GetFolderPath(Environment.SpecialFolder.MyMusic, Environment.SpecialFolderOption.DoNotVerify), "DeviceMacro clips");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
 }
 
