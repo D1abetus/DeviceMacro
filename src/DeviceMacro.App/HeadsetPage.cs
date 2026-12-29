@@ -35,7 +35,7 @@ public sealed class HeadsetPage : DevicePage
     readonly Slider _transparency = new() { Minimum = 1, Maximum = 10, TickFrequency = 1, IsSnapToTickEnabled = true, Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
     readonly StackPanel _live;
     readonly ContentControl _settings = new();
-    readonly StackPanel _spare;
+    readonly StackPanel _spare, _batteries;
     bool _loading;
 
     public BatteryView Battery { get; } = new();
@@ -52,7 +52,7 @@ public sealed class HeadsetPage : DevicePage
         _live = Ui.Column(Ui.Heading("Noise control"), _noise, Ui.Field("How much you hear around you with Transparency", _transparency),
             Ui.Hint("Changes at once, and also shows what you choose on the headset. It is not part of the profile."));
         _spare = Ui.Row(Ui.Hint("In the base station"), Spare);
-        var batteries = Ui.Row(Ui.Hint("In the headset"), Battery, _spare);
+        var batteries = _batteries = Ui.Row(new BatteryCorner(model, DeviceIds.Headset, Battery, Ui.Hint("In the headset")), _spare);
         (batteries.Spacing, batteries.HorizontalAlignment, batteries.MinHeight) = (16, HorizontalAlignment.Right, 24);
         var rows = Ui.Column(batteries, Ui.Card(_live), _settings);
         Content = new ScrollViewer { Content = rows };
@@ -68,7 +68,7 @@ public sealed class HeadsetPage : DevicePage
         var s = _session.State;
         Battery.Show(s?.Battery);
         Spare.Show(s?.Spare);
-        ((Control)Battery.Parent!).IsVisible = s?.Battery != null || s?.Spare != null;
+        _batteries.IsVisible = s?.Battery != null || s?.Spare != null;
         _spare.IsVisible = s?.Spare != null;
         _live.IsEnabled = _session.Status.Connected;
         _noise.Mark(s?.Noise ?? (NoiseControl)(-1));

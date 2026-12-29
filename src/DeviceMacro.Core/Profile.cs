@@ -315,6 +315,7 @@ public sealed partial class Config
         foreach (var p in c.Profiles) p.Repair();
         c.SoundOutput ??= "";
         c.DevicesOff ??= [];
+        c.BatteryWarningsOff ??= [];
         c.VoiceInput ??= "";
         c.DeckBrightness = Math.Clamp(c.DeckBrightness, 0, 100);
         c.RecordSeconds = Math.Clamp(c.RecordSeconds, 1, 20);

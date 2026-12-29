@@ -239,7 +239,7 @@ public sealed class MousePage : DevicePage
         _speed = new MouseSpeedPanel(model, session);
         _lights = new MouseLightsPanel(model, session);
         _sections = new(Show, ("Macro", MouseSection.Macro), ("Sensitivity", MouseSection.Sensitivity), ("Lights", MouseSection.Lights));
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, Battery, _place } };
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, DeviceIds.G502X, Battery), _place } };
         Grid.SetRow(_place, 1);
         Content = new Panel { Children = { grid, Buttons } };
         Battery.Show(session.Battery);

@@ -27,8 +27,11 @@ public sealed class MarathonPage : DevicePage
         _hint.MaxWidth = 980;
         _hint.MinHeight = 24;
         _hint.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _hint, Battery, View } };
+        var battery = new BatteryCorner(model, DeviceIds.Marathon, Battery);
+        var grid = new Grid { RowDefinitions = new("Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { _hint, battery, View } };
+        Grid.SetColumn(battery, 1);
         Grid.SetRow(View, 1);
+        Grid.SetColumnSpan(View, 2);
         Content = new Panel { Children = { grid, Buttons } };
         Battery.Show(session.Battery);
         session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
