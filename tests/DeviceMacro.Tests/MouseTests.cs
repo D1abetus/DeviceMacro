@@ -85,7 +85,7 @@ public class MouseTests
         mouse.Hold(5);
         await Wait.Until(() => input.Log.Count >= 4, "repeats");
         mouse.Hold();
-        await Task.Delay(100);
+        await Wait.Until(() => !player.IsRunning(MacroPlayer.Slot(DeviceIds.G502X, "DpiShift")), "end");
         int n = input.Log.Count;
         await Task.Delay(100);
         Assert.Equal(n, input.Log.Count);
