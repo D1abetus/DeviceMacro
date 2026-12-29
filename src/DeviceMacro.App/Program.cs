@@ -149,6 +149,7 @@ public sealed class App : Application
                 new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder());
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
+            PlayingBar.Watch(_model);
             _window.Closing += (_, e) =>
             {
                 if (e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown) return;

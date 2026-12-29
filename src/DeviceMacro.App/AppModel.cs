@@ -76,6 +76,9 @@ public sealed class AppModel : IDisposable
     public event Action? MacrosRunningChanged;
     /// <summary>The names of the macros that run now, whatever started them.</summary>
     public IReadOnlyList<string> RunningMacros => _player.RunningNames;
+    public IReadOnlyList<RunningMacro> Running => _player.Running;
+    /// <summary>Stops one macro and its sounds.</summary>
+    public void StopMacro(RunningMacro macro) => _player.Stop(macro);
     public event Action<Update>? UpdateFound;
     public event Action? UpdateStateChanged;
     public bool UpdateBusy { get; private set; }
@@ -102,6 +105,7 @@ public sealed class AppModel : IDisposable
         if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
         _player.Started += _ => MacrosRunningChanged?.Invoke();
         _player.Ended += _ => MacrosRunningChanged?.Invoke();
+        _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
         Hear(Session);

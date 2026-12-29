@@ -59,13 +59,17 @@ public sealed class MacroEditor : UserControl
         _play = Big("PLAY", "#F59E42", false);
         _play.Click += (_, _) =>
         {
-            if (model.Recorder.State == RecorderState.Playing)
+            bool plays = model.Recorder.State == RecorderState.Playing;
+            if (!plays && !model.Recorder.IsRunning(Macro))
             {
-                // The second half of a double click on Play lands here.
-                if (!_stays || Environment.TickCount64 - _started >= RecorderBar.DoubleClick) model.Recorder.StopPlaying();
+                _playPressed = Environment.TickCount64;
+                Play(true);
+                return;
             }
-            else if (model.Recorder.IsRunning(Macro)) model.Recorder.Stop(Macro);
-            else Play(true);
+            // The second half of a double click on Play lands here.
+            if (Environment.TickCount64 - _playPressed < RecorderBar.DoubleClick) return;
+            if (plays) model.Recorder.StopPlaying();
+            else model.Recorder.Stop(Macro);
         };
 
         _save = Ui.Button("Save", Save, "Saves the macro now (Ctrl+S). Changes are also saved by themselves.");
@@ -594,10 +598,11 @@ public sealed class MacroEditor : UserControl
         _record.IsEnabled = r.CanRecord && r.State != RecorderState.Playing;
         string Key(List<string> keys) => keys.Count > 0 ? $" ({MacroText.Keys(keys)})" : "";
         ToolTip.SetTip(_record, $"Records your keys and mouse until you stop it{Key(r.Settings.RecordKeys)}");
-        if (r.State == RecorderState.Idle && (_bar != null || _stays && _started > 0))
+        if (r.State == RecorderState.Idle && (_bar != null || _plays || _stays && _started > 0))
         {
             _bar?.Close();
             _bar = null;
+            _plays = false;
             ComeBack();
         }
     }
@@ -617,7 +622,11 @@ public sealed class MacroEditor : UserControl
     (Window Window, WindowState State, bool Active, bool Topmost)? _away;
     /// <summary>The window stays in sight while the macro plays, and since when it plays. 0 is not yet.</summary>
     bool _stays;
+    /// <summary>The window is out of the way while the macro plays.</summary>
+    bool _plays;
     long _started;
+    /// <summary>When Play was pressed last.</summary>
+    long _playPressed = long.MinValue / 2;
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
     static bool CanStay(Macro m) => m.Steps.All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
@@ -702,7 +711,8 @@ public sealed class MacroEditor : UserControl
         if (!stopped) r.StartPlaying(Macro);
         if (r.State == RecorderState.Playing)
         {
-            if (_bar == null) ShowBar("Playing", keys, r.StopPlaying);
+            // The bar at the top of the screen, PlayingBar, has a Stop too.
+            _plays = true;
             return;
         }
         _bar?.Close();

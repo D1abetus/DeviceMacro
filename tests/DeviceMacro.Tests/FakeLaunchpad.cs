@@ -42,6 +42,21 @@ sealed class FakeLaunchpad : ILaunchpadFinder, ILaunchpadLink
 sealed class FakeSounds : ISoundPlayer
 {
     public readonly ConcurrentQueue<string> Log = new();
-    public void Play(string file, int volume) => Log.Enqueue($"{file} {volume}");
-    public void Stop() => Log.Enqueue("stop");
+    /// <summary>Sounds play until they are stopped or this is set to false.</summary>
+    public bool Long;
+    TaskCompletionSource _over = new();
+    public Task Play(string file, int volume, CancellationToken stop = default)
+    {
+        Log.Enqueue($"{file} {volume}");
+        if (!Long) return Task.CompletedTask;
+        var over = _over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        stop.Register(() => { Log.Enqueue("one stopped"); over.TrySetResult(); });
+        return over.Task;
+    }
+    public void End() => _over.TrySetResult();
+    public void Stop()
+    {
+        Log.Enqueue("stop");
+        End();
+    }
 }

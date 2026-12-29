@@ -1,0 +1,134 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+/// <summary>A small bar at the top of the screen while macros run or their sounds play, with their rounds and a Stop for each. It never takes the keyboard from the program in front.</summary>
+public sealed class PlayingBar : Window
+{
+    /// <summary>For how many milliseconds a macro runs before it is shown, so that short ones do not flash.</summary>
+    internal static int Wait { get; set; } = 500;
+
+    sealed record Line(Control View, TextBlock Count, Button Stop);
+
+    readonly AppModel _model;
+    readonly StackPanel _list = new() { Spacing = 6 };
+    readonly Dictionary<(string, string), Line> _lines = [];
+    IReadOnlyList<RunningMacro> _shown = [];
+    bool _open, _dragged;
+
+    /// <summary>Opens and closes the bar as macros start and end.</summary>
+    public static void Watch(AppModel model, Action<PlayingBar>? shown = null)
+    {
+        PlayingBar? open = null;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        void Look()
+        {
+            var all = model.Running;
+            timer.IsEnabled = all.Count > 0;
+            long now = Environment.TickCount64;
+            List<RunningMacro> lasting = [.. all.Where(r => now - r.Since >= Wait)];
+            if (lasting.Count == 0)
+            {
+                open?.Close();
+                return;
+            }
+            bool isNew = open == null;
+            if (open == null)
+            {
+                open = new PlayingBar(model);
+                open.Closed += (_, _) => open = null;
+            }
+            open.Show(lasting);
+            if (!isNew) return;
+            open.Show();
+            shown?.Invoke(open);
+        }
+        timer.Tick += (_, _) => Look();
+        model.MacrosRunningChanged += () => Dispatcher.UIThread.Post(Look);
+    }
+
+    PlayingBar(AppModel model)
+    {
+        _model = model;
+        Title = "DeviceMacro: running macros";
+        SystemDecorations = SystemDecorations.None;
+        (Topmost, ShowActivated, ShowInTaskbar, CanResize, SizeToContent, WindowStartupLocation) = (true, false, false, false, SizeToContent.WidthAndHeight, WindowStartupLocation.Manual);
+        Background = Ui.Panel;
+        // A click on Stop must not take the keyboard from a game either.
+        const uint noActivate = 0x08000000, toolWindow = 0x80;
+        if (OperatingSystem.IsWindows()) Win32Properties.AddWindowStylesCallback(this, (style, extended) => (style, extended | noActivate | toolWindow));
+        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = _list };
+        Opened += (_, _) => { _open = true; Place(); };
+        SizeChanged += (_, _) => Place();
+        PointerPressed += (_, e) => { _dragged = true; BeginMoveDrag(e); };
+    }
+
+    void Show(IReadOnlyList<RunningMacro> running)
+    {
+        foreach (var key in _lines.Keys.Except(running.Select(r => (r.Id, r.Name))).ToList())
+        {
+            _list.Children.Remove(_lines[key].View);
+            _lines.Remove(key);
+        }
+        foreach (var r in running)
+        {
+            if (!_lines.TryGetValue((r.Id, r.Name), out var line)) _list.Children.Add((_lines[(r.Id, r.Name)] = line = NewLine(r)).View);
+            // A macro that plays once has no rounds to count.
+            line.Count.Text = r.OnlySound ? "Sound" : r.Round == 0 || r.Rounds == 1 ? "" : r.Rounds > 0 ? $"Round {r.Round} / {r.Rounds}" : $"Round {r.Round}";
+            line.Count.IsVisible = line.Count.Text.Length > 0;
+            string stop = _model.Recorder.Plays(r.Id) && _model.Recorder.Settings.PlayKeys is { Count: > 0 } keys ? $"Stop ({MacroText.Keys(keys)})" : "Stop";
+            if (line.Stop.Content as string != stop) line.Stop.Content = stop;
+        }
+        bool moved = !_shown.SelectMany(r => r.Spots).SequenceEqual(running.SelectMany(r => r.Spots));
+        _shown = running;
+        if (moved) Place();
+    }
+
+    Line NewLine(RunningMacro r)
+    {
+        string name = r.Name.Length > 0 ? r.Name : "Macro without a name";
+        var dot = new Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.Parse("#F59E42")), VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var count = Ui.Hint("");
+        (count.MinWidth, count.VerticalAlignment) = (84, VerticalAlignment.Center);
+        var stop = new Button { Content = "Stop", Focusable = false };
+        AutomationProperties.SetName(stop, $"Stop {name}");
+        stop.Click += (_, _) => _model.StopMacro(r);
+        var line = new DockPanel { HorizontalSpacing = 10 };
+        DockPanel.SetDock(stop, Dock.Right);
+        DockPanel.SetDock(dot, Dock.Left);
+        DockPanel.SetDock(count, Dock.Right);
+        line.Children.AddRange([stop, dot, count, title]);
+        return new(line, count, stop);
+    }
+
+    /// <summary>In the middle, or in a corner when a macro clicks or looks there.</summary>
+    void Place()
+    {
+        if (!_open || _dragged || (Screens.Primary ?? Screens.All.FirstOrDefault()) is not { } screen) return;
+        var area = screen.WorkingArea;
+        Position = Spot(area, new((int)Math.Ceiling(Bounds.Width * screen.Scaling), (int)Math.Ceiling(Bounds.Height * screen.Scaling)), _shown.SelectMany(r => r.Spots));
+    }
+
+    internal static PixelPoint Spot(PixelRect area, PixelSize size, IEnumerable<(int X, int Y)> used)
+    {
+        const int gap = 8;
+        var spots = used.ToList();
+        PixelPoint[] places = [new(area.X + (area.Width - size.Width) / 2, area.Y + gap), new(area.Right - size.Width - gap, area.Y + gap), new(area.X + gap, area.Y + gap)];
+        foreach (var p in places)
+            if (!spots.Any(s => new PixelRect(p, size).Inflate(gap).Contains(new PixelPoint(s.X, s.Y)))) return p;
+        return places[0];
+    }
+}
+
+static class PixelRects
+{
+    public static PixelRect Inflate(this PixelRect r, int by) => new(r.X - by, r.Y - by, r.Width + 2 * by, r.Height + 2 * by);
+}

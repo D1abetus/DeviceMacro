@@ -21,6 +21,7 @@ public sealed class Recorder
     TaskCompletionSource<bool>? _test;
     bool _shown = true;
     int _captures, _asides;
+    string _played = "";
 
     public RecorderState State { get; private set; }
     /// <summary>Recording needs Windows.</summary>
@@ -41,6 +42,7 @@ public sealed class Recorder
         (_model, _player, _keys, _watcher) = (model, player, keys, watcher);
         player.Started += _ => Dispatcher.UIThread.Post(() => RunningChanged?.Invoke());
         player.Ended += _ => Dispatcher.UIThread.Post(() => RunningChanged?.Invoke());
+        player.SoundEnded += () => Dispatcher.UIThread.Post(() => RunningChanged?.Invoke());
         player.Ended += slot => { if (slot == Slot) Dispatcher.UIThread.Post(() => { if (State == RecorderState.Playing && !_player.IsRunning(Slot)) Set(RecorderState.Idle); }); };
     }
 
@@ -53,6 +55,7 @@ public sealed class Recorder
             case HotKeys.Use.Play when _test != null: _test.TrySetResult(true); break;
             case HotKeys.Use.Play when State == RecorderState.Recording: StopRecording(); break;
             case HotKeys.Use.Play when State == RecorderState.Playing: StopPlaying(); break;
+            case HotKeys.Use.Play when _editor is { } open && IsRunning(open.Macro): Stop(open.Macro); break;
             case HotKeys.Use.Play: _editor?.Play(); break;
             case HotKeys.Use.Record when State == RecorderState.Recording: StopRecording(); break;
             case HotKeys.Use.Record when State == RecorderState.Idle: _editor?.Record(); break;
@@ -170,16 +173,23 @@ public sealed class Recorder
         if (State != RecorderState.Idle || macro.Steps.Count == 0) return;
         var s = Settings;
         _model.LendMacros(macro);
+        _played = macro.Id;
         Set(RecorderState.Playing);
         _player.Press(Slot, macro.Copy(), options: new(s.Repeat, RecorderSettings.PauseFactor(s.Speed), s.BlockKeyboard, s.BlockMouse, s.PauseOnMouse, s.RestoreMouse, [.. s.PlayKeys]));
     }
 
     public void StopPlaying()
     {
-        if (State == RecorderState.Playing) _player.Stop(Slot);
+        if (State != RecorderState.Playing) return;
+        _player.Stop(Slot);
+        // Its sounds too.
+        _player.StopMacro(_played);
     }
 
-    /// <summary>True while the macro runs: from Play here, a shortcut, a device's button, a word or a sound.</summary>
+    /// <summary>True while Play here plays the macro, so that the Play shortcut stops it.</summary>
+    public bool Plays(string macro) => State == RecorderState.Playing && _played == macro;
+
+    /// <summary>True while the macro runs or its sound plays: from Play here, a shortcut, a device's button, a word or a sound.</summary>
     public bool IsRunning(Macro macro) => _player.IsMacroRunning(macro.Id);
 
     /// <summary>Stops the macro, whatever started it.</summary>
