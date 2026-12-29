@@ -40,6 +40,7 @@ public sealed class AppModel : IDisposable
     /// <summary>Records clips for the "Record sound" step.</summary>
     public ClipRecorder? Clips { get; }
     readonly HotKeys _keys = new();
+    readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? new() : null;
     readonly IInputWatcher? _watcher;
     readonly IInputSender _input;
     IDisposable? _ripple;
@@ -198,7 +199,7 @@ public sealed class AppModel : IDisposable
         }
         if (deck != null)
         {
-            _player.Deck = StreamDeck = new DeckSession(deck, DeckPainter, _player, DeckSetup());
+            _player.Deck = StreamDeck = new DeckSession(deck, DeckPainter, _player, DeckSetup()) { Meter = _load };
             StreamDeck.Detail += Log.Write;
             StreamDeck.Tallied += (id, tally) => Post(() =>
             {
@@ -961,6 +962,7 @@ public sealed class AppModel : IDisposable
         Powerplay?.Dispose();
         Launchpad?.Dispose();
         StreamDeck?.Dispose();
+        _load?.Dispose();
         Headset?.Dispose();
         (_sounds as IDisposable)?.Dispose();
         Session.Dispose();

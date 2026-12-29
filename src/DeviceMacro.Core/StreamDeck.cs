@@ -189,9 +189,13 @@ public sealed class DeckPage
 /// <param name="Active">Its macro is running.</param>
 /// <param name="Clock">The first line is the time, which is big. The session fills it in.</param>
 /// <param name="Tool">A counter, stopwatch or timer, whose first line is big too.</param>
+/// <param name="Load">How busy a part of the computer is, whose first line is big too.</param>
 /// <param name="Frame">Which image of an animation is shown. Null for a picture that stands still.</param>
-public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false, int? Frame = null, ClockStyle? Clock = null, DeckTool? Tool = null)
+public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false, int? Frame = null, ClockStyle? Clock = null, DeckTool? Tool = null, Load? Load = null)
 {
+    /// <summary>The first line is big, because it is what the key is for.</summary>
+    public bool IsBig => Clock != null || Tool != null || Load != null;
+
     public static readonly DeckFace Empty = new("", "#000000");
 }
 
@@ -232,6 +236,11 @@ public sealed partial class Config
                 if (a.Kind == ActionKind.Clock)
                 {
                     faces[place.Key] = face with { Clock = a.Clock ?? ClockStyle.Time };
+                    continue;
+                }
+                if (a.Kind == ActionKind.Load)
+                {
+                    faces[place.Key] = face with { Load = a.Load ?? Core.Load.Cpu };
                     continue;
                 }
                 if (DeckTool.Of(a) is { } tool)

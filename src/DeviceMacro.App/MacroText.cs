@@ -288,6 +288,7 @@ public static class MacroText
             ActionKind.Page => DeckPageText(a.Page),
             ActionKind.Step when a.Step is { } step => LinkText(step),
             ActionKind.Stealth => "Stealth",
+            ActionKind.Load => $"{(a.Load ?? Load.Cpu).Name()} {(a.Load == Load.GpuTemperature ? "temperature" : "load")}",
             ActionKind.Counter => "Counter",
             ActionKind.Stopwatch => "Stopwatch",
             ActionKind.Timer => $"Timer: {DeckTool.Length(a.Seconds ?? DeckTool.FirstSeconds)}",

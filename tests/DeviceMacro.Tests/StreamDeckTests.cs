@@ -329,6 +329,54 @@ public class StreamDeckTests
         deck.Key(0, false);
     }
 
+    sealed class FakeLoad : ILoadMeter
+    {
+        public int? Cpu = 37;
+        public int? Value(Load what) => what switch { Load.Cpu => Cpu, Load.Gpu => null, Load.GpuTemperature => 58, _ => 64 };
+    }
+
+    [AvaloniaFact]
+    public async Task Load_of_the_computer_is_shown()
+    {
+        ButtonAction Watch(Load l) => new() { Kind = ActionKind.Load, Load = l };
+        var (c, _) = With(("1/0,0", Watch(Load.Cpu)), ("1/1,0", Watch(Load.Gpu)), ("1/2,0", Watch(Load.Ram)), ("1/3,0", Watch(Load.GpuTemperature)));
+        c = Config.Parse(c.ToJson());
+        c.Current.SetDeckLook(new("1", "2,0"), new() { Label = "Muisti" });
+        var deck = new FakeDeck(0x006C);
+        var load = new FakeLoad();
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id)) { Meter = load };
+        string Text(string key) => s.FaceOf(new("1", key)).Text;
+        Assert.Equal(("37%\nCPU", "–\nGPU", "64%\nMuisti", "58°\nGPU"), (Text("0,0"), Text("1,0"), Text("2,0"), Text("3,0")));
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 32, "images");
+        await Task.Delay(150);
+        int count = deck.ImageCount;
+        load.Cpu = 100;
+        await Wait.Until(() => deck.ImageCount == count + 1, "the new number");
+        await Task.Delay(150);
+        Assert.Equal(count + 1, deck.ImageCount);
+    }
+
+    [Fact]
+    public void Graphics_card_is_as_busy_as_its_busiest_part()
+    {
+        Assert.Null(WindowsLoad.BusiestEngine([]));
+        Assert.Equal(45, WindowsLoad.BusiestEngine([("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 30), ("pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 15), ("pid_1_luid_0x0_0x1_phys_0_eng_1_engtype_Copy", 40)]));
+    }
+
+    /// <summary>Only runs on Windows. The graphics card may stay unknown, because GitHub's computer may not have one.</summary>
+    [Fact]
+    public async Task Windows_tells_how_busy_it_is()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var load = new WindowsLoad();
+        await Wait.Until(() => load.Value(Load.Cpu) != null && load.Value(Load.Ram) != null, "the counters of Windows");
+        Assert.InRange(load.Value(Load.Cpu)!.Value, 0, 100);
+        Assert.InRange(load.Value(Load.Ram)!.Value, 1, 100);
+        if (load.Value(Load.GpuTemperature) is { } degrees) Assert.InRange(degrees, 1, 150);
+    }
+
     [AvaloniaTheory]
     [InlineData(0x006C), InlineData(0x009A), InlineData(0x0084)]
     public async Task Stealth_darkens_everything_and_keys_still_work(int product)
@@ -639,6 +687,10 @@ public partial class UiTests
         page.Buttons.CloseMenu();
         Click(w, "Reset");
         Assert.Equal("0", page.View.FaceOf("3,0").Text.Trim());
+        ClickKey("1,0");
+        Choose(page.Buttons, "CPU, GPU and RAM", "GPU %");
+        Assert.Equal("GPU load", MacroText.Describe(model.Config, DeviceIds.StreamDeck, "1/1,0", ""));
+        page.Buttons.CloseMenu();
         ClickKey("3,1");
         var pages = w.GetVisualDescendants().OfType<MenuItem>().First(i => i.Header as string == "Pages");
         pages.Open();

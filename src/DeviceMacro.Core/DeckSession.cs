@@ -98,6 +98,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     public SessionStatus Status { get; private set; } = new(false, "Looking for the Stream Deck", false);
     /// <summary>The connected model, or the last one.</summary>
     public DeckModel Model { get; private set; } = DeckModel.Standard;
+    public ILoadMeter? Meter { get; init; }
     public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
     public string Page { get { lock (_lock) return _page; } }
 
@@ -220,7 +221,8 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         }
         return face == null ? DeckFace.Empty : face with
         {
-            Text = face.Clock is { } clock ? DeckClock.Text(clock, face.Text, Now().LocalDateTime) : face.Text,
+            Text = face.Load is { } load ? $"{(Meter?.Value(load) is { } value ? $"{value}{load.Unit()}" : "–")}\n{(face.Text.Length > 0 ? face.Text : load.Name())}"
+                : face.Clock is { } clock ? DeckClock.Text(clock, face.Text, Now().LocalDateTime) : face.Text,
             Active = _player.IsRunning(MacroPlayer.Slot(DeviceIds.StreamDeck, p.Id)),
             Frame = FrameOf(face)
         };
