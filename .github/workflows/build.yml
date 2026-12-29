@@ -25,11 +25,21 @@ jobs:
       - name: Start the finished program
         shell: pwsh
         run: ./tools/smoke-test.ps1 -Exe publish/DeviceMacro.exe
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version 6.7.1 -y --no-progress }
+          $version = ([xml](Get-Content src/DeviceMacro.App/DeviceMacro.App.csproj)).Project.PropertyGroup[0].Version
+          & $iscc "/DAppVersion=$version" installer/DeviceMacro.iss
+          if ($LASTEXITCODE -ne 0) { throw 'The installer was not built' }
+          ./tools/installer-test.ps1 -Setup publish/DeviceMacro-Setup.exe -Version $version
       - uses: actions/upload-artifact@v7
         with:
           name: DeviceMacro
           path: |
             publish/DeviceMacro.exe
+            publish/DeviceMacro-Setup.exe
             screenshot.png
 
   release:
@@ -54,4 +64,4 @@ jobs:
             echo "v$version is already released"
             exit 0
           fi
-          gh release create "v$version" "$(find out -name DeviceMacro.exe)" --target "$GITHUB_SHA" --title "DeviceMacro $version" --generate-notes
+          gh release create "v$version" "$(find out -name DeviceMacro.exe)" "$(find out -name DeviceMacro-Setup.exe)" --target "$GITHUB_SHA" --title "DeviceMacro $version" --generate-notes
