@@ -4,6 +4,22 @@ Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum,
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
+## Supported devices
+
+| Maker | Device | Support |
+| --- | --- | --- |
+| Corsair | K95 RGB Platinum | ✅ Supported, tested |
+| Corsair | K95 RGB Platinum SE | Supported, not tested |
+| Logitech | G502 X PLUS | ✅ Supported, tested |
+| Logitech | G502 X, G502 X LIGHTSPEED | Supported, not tested |
+| Logitech | MX Master 4 | Supported, not tested |
+| Novation | Launchpad: Mini MK3, X, Pro MK3, MK2, Pro, and the original, Mini and S | ✅ Supported, tested |
+| Elgato | Stream Deck XL | ✅ Supported, tested |
+| Elgato | Stream Deck (15 keys), Mini, Neo, +, + XL, Studio, Pedal | Supported, not tested |
+| SteelSeries | Arctis Nova Pro Wireless | Supported, not tested |
+
+**Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
+
 ## Install it
 
 1. Quit iCUE, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
@@ -11,7 +27,7 @@ It uses the USB and MIDI support built into Windows and installs no driver.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds and **VoiceMacro** for spoken words. The arrow on top shrinks it to pictures.
    The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
-4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees. Devices tried on a real one say **Supported, tested** there: the K95 RGB Platinum, G502 X PLUS, Launchpad and Stream Deck XL. The others say **Supported, not tested**.
+4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees. It has the same marks as the [table above](#supported-devices).
 5. **Disable**, beside the state of the device, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
 
 To remove it, open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`; delete that folder to remove them too.
