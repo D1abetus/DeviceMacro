@@ -29,12 +29,13 @@ public sealed class RecorderSettings
     /// <summary>What pauses are multiplied by: 10 is sixteen times as fast, -10 sixteen times as slow.</summary>
     public static double PauseFactor(int speed) => Math.Pow(2, -Math.Clamp(speed, -10, 10) / 2.5);
 
+    internal static List<string> Known(List<string>? keys) => [.. (keys ?? []).Where(k => InputKeys.Find(k) != null)];
+
     internal void Repair()
     {
         Repeat = Math.Clamp(Repeat, 0, 1_000_000);
         Speed = Math.Clamp(Speed, -10, 10);
         Wander = Math.Clamp(Wander, 0, 100);
-        List<string> Known(List<string>? keys) => [.. (keys ?? []).Where(k => InputKeys.Find(k) != null)];
         (RecordKeys, PlayKeys, StopAllKeys) = (Known(RecordKeys), Known(PlayKeys), Known(StopAllKeys));
         // Nobody may be locked out of their own keyboard.
         if (PlayKeys.Count == 0) BlockKeyboard = BlockMouse = false;

@@ -73,7 +73,7 @@ public sealed class DevicesPart : AppPart
     readonly StackPanel _deviceTabs = new() { Orientation = Orientation.Horizontal, Spacing = 6, Height = 80 };
     readonly Border _main = new();
     readonly Control _nothing;
-    readonly Button _reconnect, _off;
+    readonly Button _reconnect, _off, _keyboard = new() { Content = "Settings" };
     readonly ProfileBar _bar;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
     // Selectable, so that the text of an error can be copied.
@@ -103,10 +103,9 @@ public sealed class DevicesPart : AppPart
         });
         var status = Ui.Row(_dot, _status, _off, _reconnect, devices);
         status.VerticalAlignment = VerticalAlignment.Top;
-        var settings = new Button { Content = "Settings" };
-        ToolTip.SetTip(settings, "The layout of your keyboard");
-        settings.Click += (_, _) => _ = new LayoutWindow(model).Open(settings);
-        _bar = new ProfileBar(model, settings);
+        ToolTip.SetTip(_keyboard, "The layout of your keyboard");
+        _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
+        _bar = new ProfileBar(model, _keyboard);
         Content = Frame(_deviceTabs, status, _bar, _main);
 
         void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
@@ -153,6 +152,7 @@ public sealed class DevicesPart : AppPart
     void ShowPage()
     {
         _main.Child = _page ?? _nothing;
+        _keyboard.IsVisible = _page is KeyboardPage;
     }
 
     void ShowStatus()

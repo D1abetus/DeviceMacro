@@ -73,6 +73,9 @@ public sealed class Recorder
         _keys.Set(HotKeys.Use.Capture, _captures > 0 ? ["F2"] : null);
     }
 
+    /// <summary>A window asks for keys itself.</summary>
+    public bool Aside => _asides > 0;
+
     public bool IsOpen(MacroEditor editor) => _editor == editor;
 
     public void Open(MacroEditor editor)
@@ -109,8 +112,8 @@ public sealed class Recorder
     public IDisposable StepAside()
     {
         _asides++;
-        SetKeys();
-        return new Ending(() => { _asides--; SetKeys(); });
+        _model.SetHotKeys();
+        return new Ending(() => { _asides--; _model.SetHotKeys(); });
     }
 
     sealed class Ending(Action end) : IDisposable

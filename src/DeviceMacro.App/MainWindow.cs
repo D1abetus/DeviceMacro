@@ -229,6 +229,7 @@ public sealed class MainWindow : Window
 
     void Reload()
     {
+        _home.Reload();
         foreach (var p in Parts) p.Reload();
     }
 }

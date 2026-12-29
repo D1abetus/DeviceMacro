@@ -219,10 +219,7 @@ public sealed class RecorderSettingsWindow : Dialog
         {
             var p = new ShortcutPicker(now, keys =>
             {
-                List<string>[] others = [.. new[] { S.RecordKeys, S.PlayKeys, S.StopAllKeys }.Where(k => k != now)];
-                problem.Text = keys.Count == 0 ? "" : HotKeys.Parse(keys) == null ? "A shortcut needs one key, and Ctrl, Shift, Alt or Win can be with it."
-                    : others.Any(o => o.SequenceEqual(keys)) ? "Another action has this shortcut already."
-                    : keys.All(k => k is "F7" or "F8") ? "VoiceMacro uses F7 and SoundMacro F8." : "";
+                problem.Text = ListenShortcut.Problem(_model.Config, keys, now);
                 Change(() => set(now = keys));
             });
             _pickers.Add(p);

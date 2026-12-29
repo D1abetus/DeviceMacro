@@ -30,7 +30,8 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the profile row chooses the keyboard layout of the picture.
+**Settings** on the home page has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. The shortcuts of VoiceMacro and SoundMacro are there too. The same choices are on the parts' own pages.
+**Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
 waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
@@ -123,6 +124,7 @@ Say a word, and its macro runs. Speech is recognized on your computer and is not
 
 - Press **Add word**, write the word and choose what it does. Forms that mean the same go together with a comma, such as `jump, jumping`.
 - Press **Listen**, or F7 also inside a game. The first start downloads the speech model (490 MB, 650 MB on disk) from GitHub. If the separate VoiceMacro app has it already, that one is used.
+- **Play sounds on** is where the sounds of macros are heard. SoundMacro and the Launchpad's settings have the same setting.
 - English and Finnish have been tried most. **Accuracy** sets how exact the match must be, and **Cooldown** how soon the word can run its macro again.
 - The words of the separate VoiceMacro app can be brought in with one button, which shows when they are on this computer.
 
@@ -139,7 +141,7 @@ Good to know about both:
 
 - Words and sounds belong to the profile. Their macros are in the same list as those of the devices.
 - One macro runs at a time for the words, and one for the sounds. **Test mode** shows hits without running anything.
-- While a profile has words or sounds, F7 or F8 does not reach other programs. Clear **F7 starts and stops** or **F8 starts and stops** to free the key.
+- While a profile has words or sounds, its shortcut does not reach other programs. Clear **F7 starts and stops** or **F8 starts and stops** to free the key, or press **Change** next to it to use other keys.
 - Close the separate VoiceMacro and SoundMacro apps, so that macros don't run twice.
 
 ## Lights in the keyboard's memory

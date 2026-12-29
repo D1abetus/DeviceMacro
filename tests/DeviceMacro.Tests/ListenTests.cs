@@ -306,7 +306,14 @@ public partial class UiTests
 
         Part("VoiceMacro");
         Assert.DoesNotContain(w.Keyboard, w.GetVisualDescendants());
+        model.ChooseSounds(null, "Headset", "Cable");
+        w.Voice!.Reload();
+        Dispatcher.UIThread.RunJobs();
         Shot(w, "31-voice-empty");
+        var output = w.GetVisualDescendants().OfType<ComboBox>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Play sounds on");
+        Assert.Equal(1, output.SelectedIndex);
+        output.SelectedIndex = 0;
+        Assert.Equal(("", "Cable"), (model.Config.SoundOutput, model.Config.SecondSoundOutput));
         Click(w, "Bring them in");
         Assert.Equal(3, model.Profile.Voice.Words.Count);
         Assert.True(Shows("Macro: kartta"));
@@ -374,6 +381,53 @@ public partial class UiTests
         model.DeleteProfile();
         Assert.Empty(Directory.GetFiles(Paths.Recordings));
         Dispatcher.UIThread.RunJobs();
+
+        // The home page has the sound settings of every part, and the parts show what is chosen there.
+        Part("Home");
+        Click(w, "Settings");
+        ComboBox Box(Visual inside, string name) => inside.GetVisualDescendants().OfType<ComboBox>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+        model.Config.VoiceInput = "USB mic";
+        var voiceWindow = w.PopOut("VoiceMacro");
+        Dispatcher.UIThread.RunJobs();
+        model.SoundsChosen(null);
+        Dispatcher.UIThread.RunJobs();
+        await Task.Delay(100);
+        Shot(w, "36-sound-settings");
+        Assert.Equal(1, Box(w, "Microphone").SelectedIndex);
+        Box(w, "Microphone").SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("", model.Config.VoiceInput);
+        Assert.Equal(0, Box(voiceWindow, "Microphone").SelectedIndex);
+        Box(w, "Listen to").SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(model.Profile.Sound.OneWindow);
+        Assert.True(Shows("Choose an open window"));
+        Shot(w, "37-sound-settings-window");
+        Assert.Equal(2, w.GetVisualDescendants().OfType<ListenShortcut>().Count());
+
+        // The shortcut can be changed there and on the part's own page.
+        var picker = new ListenShortcutWindow(model, true);
+        picker.Show();
+        Assert.True(model.Recorder.Aside);
+        Click(picker, "Set by pressing keys");
+        picker.KeyPressQwerty(Avalonia.Input.PhysicalKey.F8, Avalonia.Input.RawInputModifiers.None);
+        picker.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.F8, Avalonia.Input.RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(picker.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "This shortcut is already used for: SoundMacro.");
+        Shot(picker, "38-shortcut");
+        Click(picker, "Set by pressing keys");
+        picker.KeyPressQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
+        picker.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        picker.Close();
+        Assert.False(model.Recorder.Aside);
+        Assert.Equal(["F6"], Config.Parse(model.Config.ToJson()).VoiceKeys);
+        foreach (var window in new Window[] { w, voiceWindow })
+            Assert.Contains(window.GetVisualDescendants().OfType<CheckBox>(), c => c.Content as string == "F6 starts and stops");
+        Shot(w, "39-shortcuts-home");
+        Shot(voiceWindow, "39-shortcuts-voice");
+        voiceWindow.Close();
+        Click(w, "← Back");
 
         Part("DeviceMacro");
         Assert.Contains(w.Keyboard, w.GetVisualDescendants());
