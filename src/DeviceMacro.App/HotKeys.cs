@@ -27,7 +27,7 @@ public sealed partial class HotKeys : IDisposable
 
     public enum Use { Voice = 1, Sound, Record, Play, StopAll, Capture }
 
-    const uint HotKey = 0x0312, Quit = 0x0012, Change = 0x8000, NoRepeat = 0x4000;
+    const uint HotKey = 0x0312, Quit = 0x0012, Change = 0x8000, Settled = 0x8001, NoRepeat = 0x4000;
 
     readonly ManualResetEventSlim _ready = new();
     readonly Dictionary<int, long> _wanted = [];
@@ -111,6 +111,15 @@ public sealed partial class HotKeys : IDisposable
     [LibraryImport("user32.dll")]
     private static partial short GetAsyncKeyState(int key);
 
+    readonly ManualResetEventSlim _settled = new();
+
+    /// <summary>Only for tests: waits until Windows has been told of every change so far.</summary>
+    internal bool WaitForChanges()
+    {
+        _settled.Reset();
+        return PostThreadMessage(_thread, Settled, 0, 0) && _settled.Wait(5000);
+    }
+
     /// <summary>Only for tests, where there is no Windows to press it.</summary>
     internal void Press(Use use) => Pressed?.Invoke(use);
 
@@ -125,6 +134,7 @@ public sealed partial class HotKeys : IDisposable
         {
             int id = (int)m.W;
             if (m.Kind == HotKey) Tell(id, Pressed, MacroPressed);
+            if (m.Kind == Settled) _settled.Set();
             if (m.Kind != Change) continue;
             UnregisterHotKey(0, id);
             if (m.L != 0 && !RegisterHotKey(0, id, (uint)(m.L >> 16) | NoRepeat, (uint)(m.L & 0xFFFF))) Tell(id, Taken, MacroTaken);

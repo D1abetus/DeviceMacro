@@ -54,6 +54,7 @@ public class WindowsInputTests
         var input = new WindowsInput();
         async Task Expect(string key, string what)
         {
+            Assert.True(keys.WaitForChanges());
             string[] all = ["ControlLeft", "AltLeft", key];
             foreach (string k in all) input.Key(InputKeys.Find(k)!, true);
             foreach (string k in all.Reverse()) input.Key(InputKeys.Find(k)!, false);
