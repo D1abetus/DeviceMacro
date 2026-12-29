@@ -80,15 +80,15 @@ public sealed class HomePage : Page
         TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 18, Content = new ScrollViewer { Content = body, FontSize = 14 } };
         var back = Ui.Row(Ui.Button("← Back", () => (_front.IsVisible, _settings.IsVisible) = (true, false)), Ui.Heading("Settings"));
         var tabs = new TabControl { Padding = new Thickness(0, 12, 0, 0), Items = { Tab("Sounds", _sounds) } };
-        var shortcuts = Ui.Column(Ui.Heading("Start and stop listening"));
+        var shortcuts = Ui.Column();
+        if (_model.Voice != null || _model.Sound != null) shortcuts.Children.Add(Ui.Heading("Start and stop listening"));
         if (_model.Voice != null) shortcuts.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
         if (_model.Sound != null) shortcuts.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
-        if (shortcuts.Children.Count > 1)
-        {
-            var card = Ui.Card(shortcuts);
-            (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
-            tabs.Items.Add(Tab("Shortcuts", card));
-        }
+        shortcuts.Children.Add(Ui.Heading("Macro Recorder"));
+        foreach (var use in new[] { HotKeys.Use.Record, HotKeys.Use.Play, HotKeys.Use.StopAll }) shortcuts.Children.Add(Ui.Field(ShortcutRow.NameOf(use), new ShortcutRow(_model, use)));
+        var card = Ui.Card(shortcuts);
+        (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
+        tabs.Items.Add(Tab("Shortcuts", card));
         tabs.Items.Add(Tab("Connections", new ConnectionPanel(_model)));
         tabs.Items.Add(Tab("Battery", new BatterySettings(_model)));
         tabs.Items.Add(Tab("Backup", BackupCards()));

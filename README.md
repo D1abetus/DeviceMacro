@@ -56,7 +56,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the home page has five tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup).
+**Settings** on the home page has five tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup).
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
@@ -296,7 +296,7 @@ Under **Lights**, press **Save to keyboard** and choose a keyboard profile. The 
 
 ## If the lights or G-keys stop
 
-Press **Reconnect** at the top. **Stop all macros**, on the profile row of the devices, SoundMacro and VoiceMacro, ends every running macro and lets go of its keys. A shortcut for it can be chosen in the Macro Recorder: open a macro, then **Settings > Shortcuts**.
+Press **Reconnect** at the top. **Stop all macros**, on the profile row of the devices, SoundMacro and VoiceMacro, ends every running macro and lets go of its keys. A shortcut for it can be chosen in the Macro Recorder: open a macro, then **Settings > Shortcuts**, or on the home page in **Settings > Shortcuts**.
 
 ## Updates
 
