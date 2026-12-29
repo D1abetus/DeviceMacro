@@ -57,7 +57,16 @@ public sealed class MacroEditor : UserControl
         _record = Big("RECORD", "#F05D5E", true);
         _record.Click += (_, _) => { if (model.Recorder.State == RecorderState.Recording) model.Recorder.StopRecording(); else Record(); };
         _play = Big("PLAY", "#F59E42", false);
-        _play.Click += (_, _) => { if (model.Recorder.State == RecorderState.Playing) model.Recorder.StopPlaying(); else Play(true); };
+        _play.Click += (_, _) =>
+        {
+            if (model.Recorder.State == RecorderState.Playing)
+            {
+                // The second half of a double click on Play lands here.
+                if (!_stays || Environment.TickCount64 - _started >= RecorderBar.DoubleClick) model.Recorder.StopPlaying();
+            }
+            else if (model.Recorder.IsRunning(Macro)) model.Recorder.Stop(Macro);
+            else Play(true);
+        };
 
         _save = Ui.Button("Save", Save, "Saves the macro now (Ctrl+S). Changes are also saved by themselves.");
         (_save.Height, _save.MinWidth, _save.HorizontalContentAlignment, _save.VerticalContentAlignment) = (46, 84, HorizontalAlignment.Center, VerticalAlignment.Center);
@@ -118,6 +127,7 @@ public sealed class MacroEditor : UserControl
             model.Recorder.Open(this);
             host = (TopLevel.GetTopLevel(this) as Window)?.GetObservable(IsVisibleProperty).Subscribe(new Seen(on => { if (model.Recorder.IsOpen(this)) model.Recorder.WindowShown(on); }));
             model.Recorder.StateChanged += OnRecorder;
+            model.Recorder.RunningChanged += ShowPlay;
             model.Changed += OnChanged;
             OnRecorder();
             OnChanged();
@@ -127,6 +137,8 @@ public sealed class MacroEditor : UserControl
             host?.Dispose();
             model.Recorder.Close(this);
             model.Recorder.StateChanged -= OnRecorder;
+            model.Recorder.RunningChanged -= ShowPlay;
+            if (_stays) ComeBack();
             model.Changed -= OnChanged;
             _bar?.Close();
             _bar = null;
@@ -154,10 +166,13 @@ public sealed class MacroEditor : UserControl
 
     static TextBlock Head(string text) => new() { Text = text, Foreground = Ui.Muted, FontSize = 12 };
 
-    static Button Big(string text, string color, bool round)
+    static readonly Geometry PlaySign = Geometry.Parse("M0,0 L16,10 L0,20 Z");
+    internal static readonly Geometry StopSign = Geometry.Parse("M0,2 L16,2 L16,18 L0,18 Z");
+
+    internal static Button Big(string text, string color, bool round)
     {
         var brush = new SolidColorBrush(Color.Parse(color));
-        Control sign = round ? new Ellipse { Width = 20, Height = 20, Fill = brush } : new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M0,0 L16,10 L0,20 Z"), Fill = brush };
+        Control sign = round ? new Ellipse { Width = 20, Height = 20, Fill = brush } : new Avalonia.Controls.Shapes.Path { Data = PlaySign, Fill = brush };
         sign.VerticalAlignment = VerticalAlignment.Center;
         return new Button { Height = 46, Padding = new Thickness(14, 0), Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { sign, new TextBlock { Text = text, FontSize = 16, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center } } }, VerticalContentAlignment = VerticalAlignment.Center };
     }
@@ -575,27 +590,65 @@ public sealed class MacroEditor : UserControl
     {
         var r = _model.Recorder;
         SetText(_record, r.State == RecorderState.Recording ? "STOP" : "RECORD");
-        SetText(_play, r.State == RecorderState.Playing ? "STOP" : "PLAY");
+        ShowPlay();
         _record.IsEnabled = r.CanRecord && r.State != RecorderState.Playing;
-        _play.IsEnabled = r.State != RecorderState.Recording;
         string Key(List<string> keys) => keys.Count > 0 ? $" ({MacroText.Keys(keys)})" : "";
         ToolTip.SetTip(_record, $"Records your keys and mouse until you stop it{Key(r.Settings.RecordKeys)}");
-        ToolTip.SetTip(_play, $"Plays this macro as the recorder's settings say{Key(r.Settings.PlayKeys)}");
-        if (r.State == RecorderState.Idle && _bar != null)
+        if (r.State == RecorderState.Idle && (_bar != null || _stays && _started > 0))
         {
-            _bar.Close();
+            _bar?.Close();
             _bar = null;
             ComeBack();
         }
     }
 
-    (Window Window, WindowState State, bool Active)? _away;
+    /// <summary>Play is Stop while the macro runs, also when a shortcut or a device's button started it.</summary>
+    void ShowPlay()
+    {
+        var r = _model.Recorder;
+        bool runs = r.State == RecorderState.Playing || r.State == RecorderState.Idle && r.IsRunning(Macro);
+        SetText(_play, runs ? "STOP" : "PLAY");
+        ((Avalonia.Controls.Shapes.Path)((StackPanel)_play.Content!).Children[0]).Data = runs ? StopSign : PlaySign;
+        _play.IsEnabled = r.State != RecorderState.Recording;
+        string keys = r.Settings.PlayKeys is { Count: > 0 } k ? $" ({MacroText.Keys(k)})" : "";
+        ToolTip.SetTip(_play, runs ? r.State == RecorderState.Playing ? $"Stops the macro{keys}" : "Stops the macro" : $"Plays this macro as the recorder's settings say{keys}");
+    }
+
+    (Window Window, WindowState State, bool Active, bool Topmost)? _away;
+    /// <summary>The window stays in sight while the macro plays, and since when it plays. 0 is not yet.</summary>
+    bool _stays;
+    long _started;
+
+    /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
+    static bool CanStay(Macro m) => m.Steps.All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
+        or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.RunMacro or StepKind.Message));
+
+    /// <summary>Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.</summary>
+    async Task<bool> PlayHere()
+    {
+        var r = _model.Recorder;
+        if (_model.Desktop is not { } desk || !CanStay(Macro) || TopLevel.GetTopLevel(this) is not Window w) return false;
+        _away = (w, w.WindowState, w.IsActive, w.Topmost);
+        (_stays, _started) = (true, 0);
+        w.Topmost = true;
+        bool left = await Task.Run(desk.LeaveFront);
+        // Closed meanwhile.
+        if (!_stays) return true;
+        if (left) r.StartPlaying(Macro);
+        if (r.State == RecorderState.Playing)
+        {
+            _started = Environment.TickCount64;
+            return true;
+        }
+        ComeBack();
+        return left;
+    }
 
     /// <summary>The window goes out of the way, but only when a shortcut can bring it back.</summary>
     async Task GoAway(List<string> stopKeys)
     {
         if (TopLevel.GetTopLevel(this) is not Window w) return;
-        _away = (w, w.WindowState, w.IsActive);
+        _away = (w, w.WindowState, w.IsActive, w.Topmost);
         if (stopKeys.Count == 0 || w.WindowState == WindowState.Minimized) return;
         w.WindowState = WindowState.Minimized;
         await Task.Delay(ScreenPick.Settle);
@@ -603,8 +656,10 @@ public sealed class MacroEditor : UserControl
 
     void ComeBack()
     {
-        if (_away is not var (w, state, active)) return;
+        if (_away is not var (w, state, active, topmost)) return;
         _away = null;
+        _stays = false;
+        if (w.Topmost != topmost) w.Topmost = topmost;
         if (w.WindowState != state) w.WindowState = state;
         if (active) w.Activate();
     }
@@ -638,6 +693,7 @@ public sealed class MacroEditor : UserControl
     {
         var r = _model.Recorder;
         if (r.State != RecorderState.Idle || Macro.Steps.Count == 0 || _away != null) return;
+        if (pressed && await PlayHere()) return;
         var keys = r.Settings.PlayKeys;
         bool stopped = false;
         // Without a shortcut the window stays, and the button itself says STOP. Shown before the window goes, so that there is always something to press.
@@ -720,15 +776,18 @@ sealed class RecorderBar : Window
         bool recording = text == "Recording";
         long opened = Environment.TickCount64;
         var dot = new Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.Parse(recording ? "#F05D5E" : "#F59E42")) };
-        var end = Ui.Button(keys.Count > 0 ? $"Stop ({MacroText.Keys(keys)})" : "Stop", () =>
+        // In Play's place it looks like Play that has turned into Stop.
+        var end = at == null ? new Button { Content = keys.Count > 0 ? $"Stop ({MacroText.Keys(keys)})" : "Stop" } : MacroEditor.Big("STOP", "#F59E42", false);
+        if (at != null) ((Avalonia.Controls.Shapes.Path)((StackPanel)end.Content!).Children[0]).Data = MacroEditor.StopSign;
+        end.Click += (_, _) =>
         {
             // The second half of a double click on Play lands here.
             if (at == null || Environment.TickCount64 - opened >= DoubleClick) stop();
-        });
+        };
         end.Focusable = false;
         var count = Ui.Hint("");
         count.IsVisible = recording;
-        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = Ui.Row(dot, new TextBlock { Text = text, FontWeight = FontWeight.SemiBold }, count, end) };
+        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = at == null ? Ui.Row(dot, new TextBlock { Text = text, FontWeight = FontWeight.SemiBold }, count, end) : Ui.Row(end, Ui.Hint(MacroText.Keys(keys))) };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => count.Text = $"{recorder.Recorded} steps";
         // Written here and read by the hook's thread, as one reference.

@@ -26,6 +26,8 @@ public sealed class Recorder
     /// <summary>Recording needs Windows.</summary>
     public bool CanRecord => _watcher != null;
     public event Action? StateChanged;
+    /// <summary>Some macro has started or ended, whatever started it.</summary>
+    public event Action? RunningChanged;
     /// <summary>F2 was pressed while a window asked for it.</summary>
     public event Action? CapturePressed;
     /// <summary>True for spots on the app's own bar, whose clicks are not part of a recording. Asked from the hook's thread.</summary>
@@ -37,6 +39,8 @@ public sealed class Recorder
     public Recorder(AppModel model, MacroPlayer player, HotKeys keys, IInputWatcher? watcher)
     {
         (_model, _player, _keys, _watcher) = (model, player, keys, watcher);
+        player.Started += _ => Dispatcher.UIThread.Post(() => RunningChanged?.Invoke());
+        player.Ended += _ => Dispatcher.UIThread.Post(() => RunningChanged?.Invoke());
         player.Ended += slot => { if (slot == Slot) Dispatcher.UIThread.Post(() => { if (State == RecorderState.Playing && !_player.IsRunning(Slot)) Set(RecorderState.Idle); }); };
     }
 
@@ -174,6 +178,12 @@ public sealed class Recorder
     {
         if (State == RecorderState.Playing) _player.Stop(Slot);
     }
+
+    /// <summary>True while the macro runs: from Play here, a shortcut, a device's button, a word or a sound.</summary>
+    public bool IsRunning(Macro macro) => _player.IsMacroRunning(macro.Id);
+
+    /// <summary>Stops the macro, whatever started it.</summary>
+    public void Stop(Macro macro) => _player.StopMacro(macro.Id);
 
     /// <summary>True when the person presses the shortcut that stops playing within the time.</summary>
     public async Task<bool> TestStopKey(TimeSpan time)

@@ -429,8 +429,19 @@ public partial class UiTests
         picker.Close();
         Assert.False(model.Recorder.Aside);
         Assert.Equal(["F6"], Config.Parse(model.Config.ToJson()).VoiceKeys);
-        foreach (var window in new Window[] { w, voiceWindow })
-            Assert.Contains(window.GetVisualDescendants().OfType<CheckBox>(), c => c.Content as string == "F6 starts and stops");
+        Assert.Contains(w.GetVisualDescendants().OfType<CheckBox>(), c => c.Content as string == "F6 starts and stops");
+        // The part's own page has only the button. A key that is chosen comes into use.
+        Assert.DoesNotContain(voiceWindow.GetVisualDescendants().OfType<CheckBox>(), c => c.Content is string t && t.EndsWith("starts and stops"));
+        model.Config.VoiceKey = false;
+        Click(voiceWindow, "Shortcut");
+        var own = voiceWindow.OwnedWindows.OfType<ListenShortcutWindow>().Single();
+        Assert.False(model.Config.VoiceKey);
+        Click(own, "Set by pressing keys");
+        own.KeyPressQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
+        own.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(model.Config.VoiceKey);
+        own.Close();
         Shot(w, "39-shortcuts-home");
         Shot(voiceWindow, "39-shortcuts-voice");
         voiceWindow.Close();

@@ -19,6 +19,8 @@ public interface IDesktop
     Area? WindowArea(string program, string title);
     /// <summary>Moves a window, changes its size, or both. What is null stays as it is.</summary>
     void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height);
+    /// <summary>Gives the keyboard from this app to the window behind it, without hiding anything. False when it did not go.</summary>
+    bool LeaveFront();
     bool IsRunning(string program);
     /// <summary>Moves a file or folder to the Recycle Bin.</summary>
     void Recycle(string path);

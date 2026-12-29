@@ -26,13 +26,19 @@ public sealed class ListenShortcut : UserControl
             else model.Config.SoundKey = on;
             model.Touch();
         };
-        var change = new Button { Content = "Change" };
-        Avalonia.Automation.AutomationProperties.SetName(change, $"Change the {PartName(voice)} shortcut");
-        change.Click += (_, _) => _ = new ListenShortcutWindow(model, voice).Open(change);
-        Content = Ui.Row(_on, change);
+        Content = Ui.Row(_on, ChangeButton(model, voice, "Change"));
         Show();
         AttachedToVisualTree += (_, _) => { model.Changed += Show; Show(); };
         DetachedFromVisualTree += (_, _) => model.Changed -= Show;
+    }
+
+    /// <summary>Opens the window where the shortcut is changed.</summary>
+    public static Button ChangeButton(AppModel model, bool voice, string text)
+    {
+        var change = new Button { Content = text };
+        Avalonia.Automation.AutomationProperties.SetName(change, $"Change the {PartName(voice)} shortcut");
+        change.Click += (_, _) => _ = new ListenShortcutWindow(model, voice).Open(change);
+        return change;
     }
 
     public static string PartName(bool voice) => voice ? "VoiceMacro" : "SoundMacro";
@@ -75,6 +81,9 @@ public sealed class ListenShortcutWindow : Dialog
             problem.Text = ListenShortcut.Problem(model.Config, keys, ListenShortcut.Keys(model.Config, voice));
             if (voice) model.Config.VoiceKeys = keys;
             else model.Config.SoundKeys = keys;
+            // Someone who chooses a key wants to use it, also when the shortcut had been turned off.
+            if (keys.Count > 0 && voice) model.Config.VoiceKey = true;
+            else if (keys.Count > 0) model.Config.SoundKey = true;
             model.Touch();
         });
         var hint = Ui.Hint("Starts and stops listening, also inside a game. The key does not reach other programs while there is something to listen for.");

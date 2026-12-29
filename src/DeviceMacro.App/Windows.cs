@@ -197,6 +197,30 @@ public static unsafe partial class Windows
         }
     }
 
+    [LibraryImport("user32.dll")]
+    private static partial nint GetShellWindow();
+
+    /// <summary>Gives the keyboard to the window that is next behind ours, or to the desktop. True when we do not have it any more.</summary>
+    public static bool LeaveFront()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        nint next = List().FirstOrDefault(w => !IsIconic(w.Handle))?.Handle ?? GetShellWindow();
+        for (int i = 0; i < 25; i++)
+        {
+            nint front = GetForegroundWindow();
+            uint id = 0;
+            if (front != 0) GetWindowThreadProcessId(front, out id);
+            if (front != 0 && id != Environment.ProcessId) return true;
+            if (i % 5 == 0)
+            {
+                WindowsInput.EmptyInput();
+                SetForegroundWindow(next);
+            }
+            Thread.Sleep(20);
+        }
+        return false;
+    }
+
     public static void BringToFront(string program, string title)
     {
         if (program.Trim().Length == 0 && title.Trim().Length == 0) throw new InvalidOperationException("No window is chosen.");

@@ -96,6 +96,7 @@ public class WindowsInputTests
                 Assert.Equal(p, App.Windows.FrontProgram()?.Program, true);
             }
             Assert.Throws<InvalidOperationException>(() => new WindowsInput().Focus("not-a-program", ""));
+            Assert.True(App.Windows.LeaveFront());
 
             // What is asked for is what shows, without the invisible edges, also from a full or minimized window.
             foreach (int how in new[] { 1, 3, 6 })

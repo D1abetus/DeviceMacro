@@ -37,7 +37,7 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds and **VoiceMacro** for spoken words. The arrow on top shrinks it to pictures.
    The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
 4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees. It has the same marks as the [table above](#supported-devices).
-5. **Disable**, beside the state of the device, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
+5. **Disable**, at the top right, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
 
 To remove it, open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`; delete that folder to remove them too.
 `DeviceMacro.exe` in the [releases](https://github.com/D1abetus/DeviceMacro/releases/latest) is the same program without an installer. Both use the same settings.
@@ -56,7 +56,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the home page has five tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The same choices are on the parts' own pages. **Connections** sets up [OBS and Discord](#obs-and-discord). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup).
+**Settings** on the home page has five tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup).
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
@@ -76,11 +76,11 @@ Press **Automatic** on the profile row, add a program and choose its profile. Wh
 ## Macro Recorder
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
-- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it. After a click on Play, a Stop button stays in its place while the macro runs.
+- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it. While the macro runs, Play is **Stop**, also when a shortcut or a device's button started it. After a click on Play the window stays in sight and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, and then only the Stop button stays.
   The keys work while a macro is open, also inside another program.
 - The pictures on the left add steps: keys, text, mouse, waiting, windows, programs, files, clipboard, finding a color or an image on the screen, IF and REPEAT blocks, sounds and more.
 - Double-click a step to change it and drag over many to select them. Drag the selected ones to move them. Ctrl+A chooses all, and Ctrl+C, Ctrl+V and Delete work too, also between macros.
-- **Settings** has the playback (repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse), what is recorded, and the shortcuts. The playback settings are for **Play** here; how a device's button plays the macro is chosen for that button, above its macro folders: once, repeat while held, start and stop, or keep the keys down.
+- **Settings**, when a macro is open, has the playback (repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse), what is recorded, and the shortcuts. The playback settings are for **Play** here; how a device's button plays the macro is chosen for that button, above its macro folders: once, repeat while held, start and stop, or keep the keys down.
 - **Windows > Move or resize a window** puts a program's window in its place. Set the window where you want it once, press **Capture** or F2, and the macro takes it there every time.
 - Changes are saved by themselves. **Save**, beside the macro's name, or Ctrl+S saves at once and tells that it is done.
 - **Add shortcut**, on the right of each macro in the list, gives the macro keys that play it in any program: once per press, or until you press them again. No macro has a shortcut until you add one.
@@ -266,7 +266,7 @@ Good to know about both:
 
 - Words and sounds belong to the profile. Their macros are in the same list as those of the devices.
 - One macro runs at a time for the words, and one for the sounds. **Test mode** shows hits without running anything.
-- While a profile has words or sounds, its shortcut does not reach other programs. Clear **F7 starts and stops** or **F8 starts and stops** to free the key, or press **Change** next to it to use other keys.
+- While a profile has words or sounds, its shortcut does not reach other programs. Press **Shortcut** on the page to use other keys. To free the key, clear **F7 starts and stops** or **F8 starts and stops** in **Settings > Shortcuts** on the home page.
 - Close the separate VoiceMacro and SoundMacro apps, so that macros don't run twice.
 
 ## Backup
@@ -296,7 +296,7 @@ Under **Lights**, press **Save to keyboard** and choose a keyboard profile. The 
 
 ## If the lights or G-keys stop
 
-Press **Reconnect** at the top. **Stop all macros** ends every running macro and lets go of its keys.
+Press **Reconnect** at the top. **Stop all macros**, on the profile row of the devices, SoundMacro and VoiceMacro, ends every running macro and lets go of its keys. A shortcut for it can be chosen in the Macro Recorder: open a macro, then **Settings > Shortcuts**.
 
 ## Updates
 

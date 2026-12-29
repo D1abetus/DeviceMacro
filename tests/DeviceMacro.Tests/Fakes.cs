@@ -102,6 +102,12 @@ sealed class FakeDesktop : IDesktop
     public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
     public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Done.Add($"place {program} {x},{y} {width}x{height}");
     public void CloseWindow(string program, string title) => Done.Add("close " + program);
+    public bool Leaves = true;
+    public bool LeaveFront()
+    {
+        lock (Done) Done.Add("leave front");
+        return Leaves;
+    }
     public bool IsRunning(string program) => Running.Contains(program);
     public void Recycle(string path) => Done.Add("recycle " + path);
     public string ClipboardText() => Clipboard;
