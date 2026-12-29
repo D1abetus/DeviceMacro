@@ -33,59 +33,18 @@ public abstract class AppPart : Page
     }
 }
 
-/// <summary>
-/// A row with its first child on the left and its second on the right. The third goes to the space between them,
-/// or below them when it does not fit there.
-/// </summary>
-class EndsPanel : Panel
-{
-    const double Gap = 16, LineGap = 8;
-    bool _below;
-
-    protected override Size MeasureOverride(Size space)
-    {
-        foreach (var c in Children) c.Measure(Size.Infinity);
-        double ends = Children[0].DesiredSize.Width + Gap + Children[1].DesiredSize.Width;
-        double height = Math.Max(Children[0].DesiredSize.Height, Children[1].DesiredSize.Height);
-        _below = false;
-        if (Children.Count < 3) return new(Math.Min(ends, space.Width), height);
-        var middle = Children[2];
-        _below = ends + Gap + middle.DesiredSize.Width > space.Width;
-        if (!_below) return new(ends + Gap + middle.DesiredSize.Width, Math.Max(height, middle.DesiredSize.Height));
-        middle.Measure(new(space.Width, double.PositiveInfinity));
-        return new(Math.Min(Math.Max(ends, middle.DesiredSize.Width), space.Width), height + LineGap + middle.DesiredSize.Height);
-    }
-
-    protected override Size ArrangeOverride(Size size)
-    {
-        var (left, right) = (Children[0].DesiredSize, Children[1].DesiredSize);
-        double line = Math.Max(left.Height, right.Height);
-        if (Children.Count > 2)
-        {
-            var middle = Children[2].DesiredSize;
-            if (!_below) line = size.Height;
-            Children[2].Arrange(_below
-                ? new(Math.Max(0, size.Width - middle.Width), line + LineGap, Math.Min(middle.Width, size.Width), middle.Height)
-                : new(size.Width - right.Width - Gap - middle.Width, 0, middle.Width, line));
-        }
-        Children[0].Arrange(new(0, 0, left.Width, line));
-        Children[1].Arrange(new(size.Width - right.Width, 0, right.Width, line));
-        return size;
-    }
-}
-
 /// <summary>Chooses the profile, which all devices and parts share.</summary>
-sealed class ProfileBar : EndsPanel
+sealed class ProfileBar : DockPanel
 {
     readonly AppModel _model;
     readonly ComboBox _profiles = new() { MinWidth = 180 };
     readonly Button _delete;
     bool _loading;
 
-    /// <param name="middle">Shown in the free space of the row, or null.</param>
-    public ProfileBar(AppModel model, Control? middle = null, params Control[] right)
+    public ProfileBar(AppModel model, params Control[] right)
     {
         _model = model;
+        LastChildFill = false;
         _delete = Ui.Button("Delete", model.DeleteProfile);
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) => Ui.AskName(rename, model.Profile.Name, name => model.RenameProfile(name));
@@ -93,9 +52,10 @@ sealed class ProfileBar : EndsPanel
         ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
         auto.Click += (_, _) => _ = new ProgramsWindow(model).Open(auto);
         _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex); };
+        var end = Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]);
+        SetDock(end, Dock.Right);
+        Children.Add(end);
         Children.Add(Ui.Row(new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", () => model.AddProfile(false)), Ui.Button("Copy", () => model.AddProfile(true)), rename, _delete, auto));
-        Children.Add(Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]));
-        if (middle != null) Children.Add(middle);
     }
 
     public void Reload()
@@ -121,7 +81,7 @@ public sealed class DevicesPart : AppPart
     readonly ProfileBar _bar;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
     // Selectable, so that the text of an error can be copied.
-    readonly SelectableTextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly SelectableTextBlock _status = new() { MaxWidth = 300, MaxLines = 2, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
     /// <summary>The device whose tab is open, or null when none is connected.</summary>
     DevicePage? _page;
 
@@ -146,16 +106,16 @@ public sealed class DevicesPart : AppPart
             ShowDeviceTabs();
         });
         var buttons = Ui.Row(_off, _reconnect, devices);
-        buttons.VerticalAlignment = VerticalAlignment.Top;
-        buttons.Margin = new Thickness(16, 0, 0, 0);
-        _dot.Margin = new Thickness(0, 0, 8, 0);
-        // Under the device tabs, because in their row it was left behind them.
-        var status = new Grid { ColumnDefinitions = new("Auto,*"), Children = { _dot, _status } };
+        buttons.HorizontalAlignment = HorizontalAlignment.Right;
+        // Room for two lines, for what is wrong when a device does not connect.
+        (_dot.Margin, _dot.VerticalAlignment) = (new(0, 4, 8, 0), VerticalAlignment.Top);
+        var status = new Grid { ColumnDefinitions = new("Auto,Auto"), HorizontalAlignment = HorizontalAlignment.Right, Children = { _dot, _status } };
         Grid.SetColumn(_status, 1);
+        var right = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Children = { buttons, status } };
         ToolTip.SetTip(_keyboard, "The layout of your keyboard");
         _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
-        _bar = new ProfileBar(model, status, _keyboard);
-        Content = Frame(_deviceTabs, buttons, _bar, _main);
+        _bar = new ProfileBar(model, _keyboard);
+        Content = Frame(_deviceTabs, right, _bar, _main);
 
         void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
         foreach (var p in pages) p.Session.StatusChanged += Show;
@@ -238,11 +198,12 @@ public sealed class DevicesPart : AppPart
             return;
         }
         list.Children.Clear();
-        list.Children.Add(Ui.Heading("Supported devices"));
-        foreach (var p in _pages) list.Children.Add(DeviceRow(p.Title, p.Session.Off ? "Disabled" : p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present && !p.Session.Off, p.Support));
+        // First what is connected, the supported ones on top.
         list.Children.Add(Ui.Heading("Everything Windows sees"));
         foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? DeviceScan.Support(d.Tested) : "", d.Supported));
         if (found.Count == 0) list.Children.Add(Ui.Hint("No keyboards, mice or similar devices found."));
+        list.Children.Add(Ui.Heading("Supported devices"));
+        foreach (var p in _pages.OrderByDescending(p => p.Status.Present)) list.Children.Add(DeviceRow(p.Title, p.Session.Off ? "Disabled" : p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present && !p.Session.Off, p.Support));
     }
 
     static Control DeviceRow(string name, string state, bool good, string? support = null)
