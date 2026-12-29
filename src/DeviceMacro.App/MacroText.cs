@@ -154,6 +154,8 @@ public static class MacroText
         StepKind.PadPage => $"Go to Launchpad page {PageName(s.Page) ?? "(not in this profile)"}",
         StepKind.DeckPage => $"Stream Deck: {Lower(DeckPageText(s.Page))}",
         StepKind.Headset => HeadsetStep(s),
+        StepKind.Obs => $"OBS: {Lower(LinkText(s))}",
+        StepKind.Discord => $"Discord: {Lower(LinkText(s))}",
         StepKind.PadStealth => "Launchpad stealth on or off",
         _ => Media(s.Media)
     };
@@ -180,6 +182,47 @@ public static class MacroText
         return HeadsetValues(what).FirstOrDefault(v => v.Value == s.Count).Name is { } value ? $"{name} to {Lower(value)}" : $"{name} to the next one";
     }
 
+    /// <summary>What a step does in OBS, and what turning it on and off is called. Null when there is nothing to turn.</summary>
+    public static readonly (string Name, ObsAction Value, string? On, string? Off)[] ObsActions =
+    [
+        ("Switch the scene", ObsAction.Scene, null, null), ("Mute a sound", ObsAction.Sound, "Sound on", "Muted"), ("Show or hide a source", ObsAction.Source, "Show", "Hide"),
+        ("Stream", ObsAction.Stream, "Start", "Stop"), ("Recording", ObsAction.Record, "Start", "Stop"), ("Pause the recording", ObsAction.Pause, "Pause", "Go on"),
+        ("Replay buffer", ObsAction.Replay, "Start", "Stop"), ("Save the replay", ObsAction.SaveReplay, null, null), ("Virtual camera", ObsAction.Camera, "Start", "Stop")
+    ];
+
+    public static readonly (string Name, DiscordAction Value, string? On, string? Off)[] DiscordActions =
+    [
+        ("Microphone", DiscordAction.Microphone, "Microphone on", "Muted"), ("Deafen", DiscordAction.Deafen, "Deafened", "Hear others"),
+        ("Push to talk", DiscordAction.PushToTalk, "Push to talk", "Voice activity"), ("Leave the call", DiscordAction.Leave, null, null)
+    ];
+
+    /// <summary>What an OBS or Discord step does, short enough for a key of the Stream Deck.</summary>
+    public static string LinkText(MacroStep s)
+    {
+        string name = string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target;
+        string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
+        if (s.Kind == StepKind.Discord)
+            return s.Discord switch
+            {
+                DiscordAction.Leave => "Leave the call",
+                DiscordAction.Deafen => By("Deafen", "Undeafen", "Deafen on or off"),
+                DiscordAction.PushToTalk => By("Push to talk", "Voice activity", "Push to talk on or off"),
+                _ => By("Unmute the microphone", "Mute the microphone", "Mute or unmute")
+            };
+        return s.Obs switch
+        {
+            ObsAction.Sound => By($"Unmute {name}", $"Mute {name}", $"Mute or unmute {name}"),
+            ObsAction.Source => By($"Show {name}", $"Hide {name}", $"Show or hide {name}"),
+            ObsAction.Stream => By("Start the stream", "Stop the stream", "Stream on or off"),
+            ObsAction.Record => By("Start recording", "Stop recording", "Recording on or off"),
+            ObsAction.Pause => By("Pause the recording", "Go on recording", "Pause or go on recording"),
+            ObsAction.Replay => By("Start the replay buffer", "Stop the replay buffer", "Replay buffer on or off"),
+            ObsAction.SaveReplay => "Save the replay",
+            ObsAction.Camera => By("Start the virtual camera", "Stop the virtual camera", "Virtual camera on or off"),
+            _ => $"Scene {name}"
+        };
+    }
+
     static string Notches(MacroStep s) => Math.Abs(s.Y ?? 1) > 1 ? $" {Math.Abs(s.Y!.Value)} notches" : "";
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
     static string Image(MacroStep s) => s.Image?.Split(':')[0] is { Length: > 0 } size ? $"the image ({size})" : "an image (none chosen)";
@@ -189,6 +232,7 @@ public static class MacroText
     {
         var all = new List<string>();
         void Add(bool when, string text) { if (when) all.Add(text); }
+        Add(s is { Kind: StepKind.Obs, Obs: ObsAction.Source } && !string.IsNullOrWhiteSpace(s.Title), $"in the scene {s.Title}");
         Add(s.InWindow == true, "in the window in front");
         Add(s.RandomPixels > 0, $"± {s.RandomPixels} px");
         Add(s.Wander != null, $"wandering {s.Wander}%");
@@ -229,6 +273,7 @@ public static class MacroText
             ActionKind.Click => Click(a.Button),
             ActionKind.Shortcut => Shortcuts.FirstOrDefault(s => s.Keys.SequenceEqual(a.Shortcut ?? [])).Name ?? Keys(a.Shortcut),
             ActionKind.Page => DeckPageText(a.Page),
+            ActionKind.Step when a.Step is { } step => LinkText(step),
             ActionKind.Macro when config.FindMacro(a.MacroId) is { } m => m.Name,
             _ => standard
         };

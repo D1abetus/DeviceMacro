@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -95,6 +95,11 @@ public sealed class MacroStep
     public PowerAction? Power { get; set; }
     /// <summary>What changes on the headset. Count is the new value, or <see cref="HeadsetSession.Next"/>.</summary>
     public HeadsetChange? Headset { get; set; }
+    /// <summary>What happens in OBS. Target is the scene, sound or source, and Title the scene that the source is in, or empty for the open one.</summary>
+    public ObsAction? Obs { get; set; }
+    public DiscordAction? Discord { get; set; }
+    /// <summary>For OBS and Discord. Null is the other way than now.</summary>
+    public Turn? Turn { get; set; }
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage;
@@ -325,4 +330,5 @@ public sealed partial class Config
 [JsonSerializable(typeof(PadState))]
 [JsonSerializable(typeof(DeckState))]
 [JsonSerializable(typeof(PadFile))]
+[JsonSerializable(typeof(ConnectionSettings))]
 internal partial class ConfigJson : JsonSerializerContext;

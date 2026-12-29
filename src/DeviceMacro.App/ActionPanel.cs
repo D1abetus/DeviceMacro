@@ -158,6 +158,14 @@ public sealed class ActionPanel : UserControl
                 Item(b.ToString(), a?.Kind == ActionKind.Click && (a.Button ?? MouseButton.Left) == b, () => Set(new() { Kind = ActionKind.Click, Button = b }))))
         ];
         foreach (var i in items) menu.Items.Add(i);
+        // Without a macro. What has a name, or is not a plain on and off, is chosen in the settings window of the step.
+        MenuItem Do(string name, MacroStep step, bool asks)
+        {
+            bool now = a is { Kind: ActionKind.Step, Step: { } s } && (s.Kind, s.Obs, s.Discord) == (step.Kind, step.Obs, step.Discord);
+            return Item(asks ? $"{name}…" : MacroText.LinkText(now ? a!.Step! : step), now, () => _ = SetStep(now ? a!.Step! : step, name, asks));
+        }
+        menu.Items.Add(Sub("OBS", a?.Step?.Kind == StepKind.Obs, MacroText.ObsActions.Select(o => Do(o.Name, new() { Kind = StepKind.Obs, Obs = o.Value }, o.Value is ObsAction.Scene or ObsAction.Sound or ObsAction.Source))));
+        menu.Items.Add(Sub("Discord", a?.Step?.Kind == StepKind.Discord, MacroText.DiscordActions.Select(d => Do(d.Name, new() { Kind = StepKind.Discord, Discord = d.Value }, false))));
         if (Pages != null)
         {
             string? open = a?.Kind == ActionKind.Page ? a.Page ?? DeckPage.Next : null;
@@ -169,6 +177,20 @@ public sealed class ActionPanel : UserControl
         }
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
         return menu;
+    }
+
+    async Task SetStep(MacroStep step, string name, bool asks)
+    {
+        string button = _button.Id;
+        var profile = _model.Profile;
+        if (asks)
+        {
+            var dialog = new StepDialog(_model, step, $"{_button.Name}: {name}");
+            if (!await dialog.Open(this)) return;
+            step = dialog.Step;
+        }
+        // A key of the keyboard can change the profile while the window is open.
+        if (button == _button.Id && profile == _model.Profile) Set(new() { Kind = ActionKind.Step, Step = step });
     }
 
     /// <summary>Opens the menu at a point of the picture.</summary>

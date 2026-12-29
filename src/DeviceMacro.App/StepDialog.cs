@@ -115,6 +115,8 @@ public sealed class StepDialog : Dialog
         StepKind.Headset => [Field("Setting", Ui.Choice(MacroText.HeadsetChanges, s.Headset ??= HeadsetChange.Noise, v => Redraw(() => (s.Headset, s.Count) = (v, HeadsetSession.Next)))),
             Field("Change it to", Ui.Choice([("The next one", HeadsetSession.Next), .. MacroText.HeadsetValues(s.Headset.Value)], s.Count ??= HeadsetSession.Next, v => s.Count = v)),
             Hint("The next one goes through all of them in turn, one for each press. The macro stops at this step when the headset is not connected.")],
+        StepKind.Obs => ObsParts(s),
+        StepKind.Discord => [TurnTo(s, MacroText.DiscordActions.First(a => a.Value == (s.Discord ?? DiscordAction.Microphone)) is var (_, _, on, off) ? (on, off) : default), Hint("Discord must be connected in Settings > Connections on the home page.")],
         StepKind.PadPage => [Field("Page of the Launchpad in this profile", Ui.Choice([("Next page", PadPage.Next), ("Previous page", PadPage.Previous),
             .. _model.Profile.PadPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.Profile.PadPages[0].Id, v => s.Page = v))],
         StepKind.DeckPage => [Field("Page of the Stream Deck in this profile", Ui.Choice([("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous),
@@ -400,6 +402,56 @@ public sealed class StepDialog : Dialog
         if (now == 1) all.Children.Add(KeyChoice(s));
         if (now == 2) all.Children.Add(Ui.Choice<MouseButton>([.. Enum.GetValues<MouseButton>().Select(b => (b.ToString(), b))], s.Button!.Value, v => s.Button = v));
         return all;
+    }
+
+    // --- OBS and Discord ---------------------------------------------------------------
+
+    static Control TurnTo(MacroStep s, (string? On, string? Off) names) =>
+        Field("Change it to", Pick<Turn>([("The other way", Turn.Toggle), (names.On!, Turn.On), (names.Off!, Turn.Off)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v));
+
+    /// <summary>A name in OBS. It can be written, or chosen from a list when OBS is open.</summary>
+    Control ObsName(string label, string? now, Action<string> set, Func<Task<List<string>>> find)
+    {
+        var box = Box(now, "", set, 300);
+        Avalonia.Automation.AutomationProperties.SetName(box, label);
+        var choose = new Button { Content = "Choose" };
+        choose.Click += async (_, _) =>
+        {
+            choose.IsEnabled = false;
+            _result.Text = "";
+            try
+            {
+                var names = await Task.Run(find);
+                var menu = new MenuFlyout();
+                foreach (string n in names)
+                {
+                    var item = new MenuItem { Header = new TextBlock { Text = n } };
+                    item.Click += (_, _) => box.Text = n;
+                    menu.Items.Add(item);
+                }
+                if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "OBS has none", IsEnabled = false });
+                choose.IsEnabled = true;
+                menu.ShowAt(choose);
+            }
+            catch (Exception e) { _result.Text = e.Message; }
+            choose.IsEnabled = true;
+        };
+        return Field(label, Ui.Row(box, choose));
+    }
+
+    Control[] ObsParts(MacroStep s)
+    {
+        var (_, action, on, off) = MacroText.ObsActions.First(a => a.Value == (s.Obs ?? ObsAction.Scene));
+        (_result.Text, _result.MaxWidth) = ("OBS must be connected in Settings > Connections on the home page.", 460);
+        Control[] what = action switch
+        {
+            ObsAction.Scene => [ObsName("Scene", s.Target, v => s.Target = v, () => _model.Obs.Scenes())],
+            ObsAction.Sound => [ObsName("Sound", s.Target, v => s.Target = v, () => _model.Obs.SoundInputs())],
+            ObsAction.Source => [ObsName("Scene (empty is the one that is open)", s.Title, v => s.Title = v, () => _model.Obs.Scenes()),
+                ObsName("Source", s.Target, v => s.Target = v, () => _model.Obs.Sources(s.Title ?? ""))],
+            _ => []
+        };
+        return [.. what, .. on == null ? Array.Empty<Control>() : [TurnTo(s, (on, off))], _result];
     }
 
     // --- windows and programs ----------------------------------------------------------

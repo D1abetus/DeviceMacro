@@ -26,7 +26,7 @@ public sealed class HomePage : Page
         }
         Show();
         model.UpdateStateChanged += Show;
-        var corner = Ui.Row(text, Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "The sound settings and shortcuts of every part"));
+        var corner = Ui.Row(text, Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "The sound settings and shortcuts of every part, and the connections to OBS and Discord"));
         (corner.Spacing, corner.HorizontalAlignment, corner.VerticalAlignment) = (16, HorizontalAlignment.Right, VerticalAlignment.Top);
         var middle = new StackPanel
         {
@@ -89,6 +89,7 @@ public sealed class HomePage : Page
             (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
             tabs.Items.Add(Tab("Shortcuts", card));
         }
+        tabs.Items.Add(Tab("Connections", new ConnectionPanel(_model)));
         DockPanel.SetDock(back, Dock.Top);
         return new DockPanel { Children = { back, tabs } };
     }

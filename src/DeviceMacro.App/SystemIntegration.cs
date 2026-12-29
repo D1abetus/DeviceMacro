@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using DeviceMacro.Core;
 using Microsoft.Win32;
 
 namespace DeviceMacro.App;
@@ -16,6 +18,10 @@ public static class Paths
     /// <summary>Where the separate VoiceMacro app keeps its words and its speech model. Only read, never changed.</summary>
     public static readonly string OldVoice = Path.Combine(Environment.GetEnvironmentVariable("VOICEMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoiceMacro"), "settings.json");
+    /// <summary>The OBS password and Discord's permission, apart from the settings.</summary>
+    public static readonly string Connections = Path.Combine(Folder, "connections.dat");
+    /// <summary>Where OBS keeps the port and password of its WebSocket server. Read only when the person asks for it.</summary>
+    public static readonly string ObsSettings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "obs-studio", "plugin_config", "obs-websocket", "config.json");
     static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     public static readonly string OldSpeechModel = Path.Combine(Local, "VoiceMacro", "model");
     /// <summary>650 MB, so not in the folder that Windows may copy between computers. The uninstaller removes it.</summary>
@@ -24,6 +30,14 @@ public static class Paths
     /// <summary>The pictures on the keys of the Stream Deck.</summary>
     public static readonly string DeckImages = Path.Combine(Folder, "key-images");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
+}
+
+/// <summary>Only the same Windows user on the same computer can read what is protected.</summary>
+public static class Secrets
+{
+    public static byte[] Protect(byte[] data) => OperatingSystem.IsWindows() ? ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser) : data;
+    public static byte[] Unprotect(byte[] data) => OperatingSystem.IsWindows() ? ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser) : data;
+    public static ConnectionStore Store(string file) => new(file, Protect, Unprotect);
 }
 
 public static class Log
