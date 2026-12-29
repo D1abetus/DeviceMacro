@@ -121,11 +121,20 @@ public sealed class LaunchpadPage : DevicePage
             // The boxes that the person is typing in must stay.
             if (!_merge) ShowPad();
         };
-        session.ViewChanged += () => Dispatcher.UIThread.Post(() => { Buttons.CloseMenu(); ShowPages(); Follow(); });
+        string shown = session.Page;
+        session.ViewChanged += () => Dispatcher.UIThread.Post(() =>
+        {
+            Buttons.CloseMenu();
+            // Pads chosen on one page say nothing about another.
+            if (shown != session.Page) View.Select(View.Selected.X, View.Selected.Y);
+            shown = session.Page;
+            ShowPages();
+            Follow();
+        });
         session.PadPressed += p => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real pad jumps to it.
-            if (IsEffectivelyVisible && !IsOpen && p.Page == _session.Page && TopLevel.GetTopLevel(this) is Window { IsActive: true }) View.Select(p.X, p.Y);
+            if (IsEffectivelyVisible && !IsOpen && p.Page == _session.Page && View.Group.Count == 1 && TopLevel.GetTopLevel(this) is Window { IsActive: true }) View.Select(p.X, p.Y);
         });
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000 / PadLights.FramesPerSecond) };
         _timer.Tick += (_, _) => { if (View.IsEffectivelyVisible) View.Update(); };
@@ -204,10 +213,13 @@ public sealed class LaunchpadPage : DevicePage
 
     // --- the chosen pad ----------------------------------------------------------------
 
-    void SetLook(PadLook look, bool typing = false)
+    List<PadPlace> Chosen => [.. View.Group.Select(p => new PadPlace(_session.Page, p.X, p.Y))];
+
+    /// <summary>Changes the look of all chosen pads as one change. What they do stays.</summary>
+    void SetLook(Func<PadLook, PadLook> change, bool typing = false)
     {
         _merge = typing;
-        Profile.SetLook(Pad, look);
+        foreach (var p in Chosen) Profile.SetLook(p, change(Profile.LookOf(p) ?? new PadLook()));
         _model.Touch();
         _merge = false;
         View.Update();
@@ -218,16 +230,17 @@ public sealed class LaunchpadPage : DevicePage
         if (IsOpen) return;
         var pad = Pad;
         var look = Profile.LookOf(pad) ?? new PadLook();
-        PadLook Now() => Profile.LookOf(pad) ?? new PadLook();
+        var pads = Chosen;
+        var looks = pads.Select(p => Profile.LookOf(p) ?? new PadLook()).ToList();
         // Choosing a color also turns the light on.
-        PadLook Lit(string hex) => Now() is var l && l.Effect == PadEffect.Off ? l with { Color = hex, Effect = PadEffect.Steady } : l with { Color = hex };
+        Func<PadLook, PadLook> Lit(string hex) => l => l with { Color = hex, Effect = l.Effect == PadEffect.Off ? PadEffect.Steady : l.Effect };
 
-        var label = Ui.Input(look.Label, "Text on the pad (optional)", v => { if (pad == Pad) SetLook(Now() with { Label = v }, typing: true); });
+        var label = Ui.Input(look.Label, "Text on the pad (optional)", v => { if (Chosen is [var p] && p == pad) SetLook(l => l with { Label = v }, typing: true); });
         label.MaxLength = 40;
 
         var swatches = Ui.Wrap([.. Swatches.Select(s =>
         {
-            bool chosen = look.Effect != PadEffect.Off && look.Color.Equals(s.Hex, StringComparison.OrdinalIgnoreCase);
+            bool chosen = looks.All(l => l.Effect != PadEffect.Off && l.Color.Equals(s.Hex, StringComparison.OrdinalIgnoreCase));
             var b = new Button
             {
                 Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = new SolidColorBrush(Color.Parse(s.Hex)),
@@ -237,8 +250,38 @@ public sealed class LaunchpadPage : DevicePage
             b.Click += (_, _) => SetLook(Lit(s.Hex));
             return (Control)b;
         })]);
-        var effect = Ui.Choice(MacroText.PadEffects, look.Effect, v => SetLook(Now() with { Effect = v }));
-        var own = Ui.PickColor(look.Color, v => { if (pad == Pad) SetLook(Lit(v), typing: true); });
+        // Nothing is shown as chosen while the pads differ.
+        var effect = Ui.Choice(MacroText.PadEffects.Select(e => (e.Name, (PadEffect?)e.Value)), looks.All(l => l.Effect == look.Effect) ? look.Effect : null, v => SetLook(l => l with { Effect = v!.Value }));
+        effect.PlaceholderText = "Different";
+        var own = Ui.PickColor(look.Color, v => { if (Chosen.SequenceEqual(pads)) SetLook(Lit(v), typing: true); });
+
+        var bright = new Slider { Minimum = Config.LeastPadBrightness, Maximum = 100, Width = 240, Value = _model.Config.PadBrightness };
+        var percent = new TextBlock { Text = $"{_model.Config.PadBrightness}%", VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(bright, "How bright the lights of the real Launchpad are, on every pad and page. The picture stays as it is.");
+        bright.ValueChanged += (_, e) =>
+        {
+            _model.Config.PadBrightness = (int)Math.Round(e.NewValue);
+            percent.Text = $"{_model.Config.PadBrightness}%";
+            // The slider must stay while it is dragged.
+            _merge = true;
+            _model.Touch();
+            _merge = false;
+        };
+
+        Control[] light =
+        [
+            Ui.Field("Color", swatches),
+            Ui.Row(Ui.Field("Light", effect), Ui.Field("Other color", own)),
+            Ui.Field("Brightness of all lights", Ui.Row(bright, percent))
+        ];
+        var undo = Ui.Button("Undo", Undo, "Ctrl+Z");
+        undo.IsEnabled = _undo.Count > 0;
+        if (pads.Count > 1)
+        {
+            _pad.Content = Ui.Column([Ui.Heading($"{pads.Count} pads"), .. light, undo,
+                Ui.Hint("The color and light change on all chosen pads. Their macros, sounds and labels stay. Click one pad to choose only it.")]);
+            return;
+        }
 
         var action = ActionOf(pad);
         var macro = _model.Config.FindMacro(action is { Kind: ActionKind.Macro } a ? a.MacroId : null);
@@ -252,18 +295,15 @@ public sealed class LaunchpadPage : DevicePage
 
         var paste = Ui.Button("Paste", Paste, "Ctrl+V");
         paste.IsEnabled = _copied != null;
-        var undo = Ui.Button("Undo", Undo, "Ctrl+Z");
-        undo.IsEnabled = _undo.Count > 0;
-        _pad.Content = Ui.Column(
+        _pad.Content = Ui.Column([
             Ui.Heading(pad.Name),
             Ui.Field("Label", label),
-            Ui.Field("Color", swatches),
-            Ui.Row(Ui.Field("Light", effect), Ui.Field("Other color", own)),
+            .. light,
             Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo),
             Ui.Field("When pressed", new TextBlock { Text = MacroText.Describe(_model.Config, DeviceIds.Launchpad, pad.Id, "Nothing"), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
             new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = does },
             Ui.Button("Macro", Buttons.OpenMacros, "Opens the macro folder, where a macro is chosen or made for this pad"),
-            Ui.Hint("Click a pad to choose what it does. Drag a pad onto another to swap them, or drop a sound file on a pad. Pads turn white while their macro runs. Grey pads do nothing."));
+            Ui.Hint("Click a pad to choose what it does. Drag a pad onto another to swap them, or drop a sound file on a pad. To color many pads at once, draw a box over them from beside the pads or from a grey pad, or hold Ctrl or Shift. Pads turn white while their macro runs. Grey pads do nothing.")]);
     }
 
     void Copy()
@@ -484,6 +524,8 @@ public sealed class LaunchpadPage : DevicePage
         if (!down || e.Handled || IsOpen || SettingsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {
+            // With several pads chosen, only their looks can change.
+            (Key.C or Key.X or Key.V, KeyModifiers.Control) or (Key.Delete, _) when View.Group.Count > 1 => null,
             (Key.C, KeyModifiers.Control) => Copy,
             (Key.X, KeyModifiers.Control) => Cut,
             (Key.V, KeyModifiers.Control) => Paste,

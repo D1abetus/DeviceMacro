@@ -11,12 +11,14 @@ namespace DeviceMacro.App;
 /// <summary>What the picture shows of one pad.</summary>
 public readonly record struct PadFace(string Text, Rgb Light, bool HasAction, bool Used);
 
-/// <summary>Draws the pads of one Launchpad page. A pad can be clicked, or dragged onto another one.</summary>
+/// <summary>Draws the pads of one Launchpad page. A pad can be clicked, or dragged onto another one, and a box drawn over several chooses them all.</summary>
 public sealed class LaunchpadView : Control
 {
     static readonly IBrush Back = Brush("#0E1012"), Empty = Brush("#30343B");
     static readonly IPen DarkEdge = new Pen(Brush("#3A4049"), 1), Chosen = new Pen(Brushes.White, 2.5), Target = new Pen(Brush("#F0A63A"), 2.5);
     static readonly Typeface Face = new("Inter");
+    static readonly IPen BoxEdge = new Pen(Brush("#AAFFFFFF"), 1, DashStyle.Dash);
+    static readonly IBrush BoxFill = Brush("#22FFFFFF");
     const double DragStart = 8;
 
     static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color)).ToImmutable();
@@ -25,9 +27,16 @@ public sealed class LaunchpadView : Control
     (int X, int Y)? _pressed, _over;
     Point _from;
     bool _dragging;
+    /// <summary>The box may start here: beside the pads, on a pad with nothing to drag, or anywhere with Ctrl or Shift.</summary>
+    bool _mayBox, _adding;
+    /// <summary>The other corner of the box, while one is drawn.</summary>
+    Point? _boxTo;
+    HashSet<(int X, int Y)> _group = [];
 
     public Func<int, int, PadFace> FaceOf { get; set; } = (_, _) => default;
     public (int X, int Y) Selected { get; private set; } = (0, 1);
+    /// <summary>All chosen pads. The selected one is always among them.</summary>
+    public IReadOnlyList<(int X, int Y)> Group => _group.Count > 1 ? [.. PadPlace.All.Where(_group.Contains)] : [Selected];
     public event Action? SelectionChanged;
     /// <summary>A pad was clicked, also when it was chosen already. Carries the point below it.</summary>
     public event Action<Point>? Clicked;
@@ -88,10 +97,30 @@ public sealed class LaunchpadView : Control
 
     public void Select(int x, int y)
     {
-        if ((x, y) == Selected) return;
+        if ((x, y) == Selected && _group.Count == 0) return;
         Selected = (x, y);
+        _group.Clear();
         SelectionChanged?.Invoke();
         InvalidateVisual();
+    }
+
+    /// <summary>Chooses these pads, or keeps the choice when there are none.</summary>
+    public void SelectMany(IEnumerable<(int X, int Y)> pads)
+    {
+        var all = pads.ToHashSet();
+        if (all.Count == 0) return;
+        if (!all.Contains(Selected)) Selected = PadPlace.All.First(all.Contains);
+        _group = all.Count > 1 ? all : [];
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    /// <summary>The pads that the box touches, with the ones chosen before when Ctrl or Shift is down.</summary>
+    IEnumerable<(int X, int Y)> Boxed(Point to)
+    {
+        var box = new Rect(_from, to).Normalize();
+        var touched = PadPlace.All.Where(p => Area(p.X, p.Y).Intersects(box));
+        return _adding ? Group.Union(touched) : touched;
     }
 
     /// <summary>Draws again if any pad looks different now.</summary>
@@ -111,6 +140,7 @@ public sealed class LaunchpadView : Control
     public override void Render(DrawingContext dc)
     {
         dc.DrawRectangle(Back, null, new Rect(Bounds.Size), 10, 10);
+        var chosen = (_boxTo is { } to ? Boxed(to) : Group).ToHashSet();
         foreach (var (x, y) in PadPlace.All)
         {
             var face = _shown.GetValueOrDefault((x, y));
@@ -122,7 +152,7 @@ public sealed class LaunchpadView : Control
             var fill = face.HasAction ? new SolidColorBrush(light) : Empty;
             dc.DrawRectangle(fill, face.HasAction && Math.Max(light.R, Math.Max(light.G, light.B)) < 40 ? DarkEdge : null, area, radius, radius);
             if (!face.HasAction && lit) dc.DrawRectangle(null, new Pen(new SolidColorBrush(light), 3), area.Deflate(1.5), radius - 1.5, radius - 1.5);
-            if ((x, y) == Selected) dc.DrawRectangle(null, Chosen, area.Inflate(2), radius + 2, radius + 2);
+            if (chosen.Contains((x, y))) dc.DrawRectangle(null, Chosen, area.Inflate(2), radius + 2, radius + 2);
             if (_dragging && _over == (x, y) && _over != _pressed || _soundOver == (x, y)) dc.DrawRectangle(null, Target, area.Inflate(2), radius + 2, radius + 2);
             if (string.IsNullOrEmpty(face.Text)) continue;
             bool bright = face.HasAction && 0.3 * light.R + 0.59 * light.G + 0.11 * light.B > 120;
@@ -132,6 +162,7 @@ public sealed class LaunchpadView : Control
             };
             dc.DrawText(text, new(area.X + 3, area.Center.Y - text.Height / 2));
         }
+        if (_boxTo is { } corner) dc.DrawRectangle(BoxFill, BoxEdge, new Rect(_from, corner).Normalize());
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -139,14 +170,23 @@ public sealed class LaunchpadView : Control
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         _from = e.GetPosition(this);
         _pressed = Hit(_from);
-        _dragging = false;
-        if (_pressed is var (x, y)) Select(x, y);
+        (_dragging, _boxTo) = (false, null);
+        _adding = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Shift)) != 0;
+        _mayBox = _adding || _pressed is not { } p || !_shown.GetValueOrDefault(p).Used;
+        if (_pressed is var (x, y) && !_adding) Select(x, y);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         var at = e.GetPosition(this);
         var over = Hit(at);
+        if (_mayBox)
+        {
+            if (_boxTo == null && Point.Distance(at, _from) <= DragStart) return;
+            _boxTo = at;
+            InvalidateVisual();
+            return;
+        }
         if (_pressed is { } p && !_dragging && Point.Distance(at, _from) > DragStart && _shown.GetValueOrDefault(p).Used) _dragging = true;
         if (over == _over) return;
         _over = over;
@@ -156,7 +196,21 @@ public sealed class LaunchpadView : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (_boxTo is { } corner)
+        {
+            var boxed = Boxed(corner).ToList();
+            Forget();
+            SelectMany(boxed);
+            return;
+        }
+        _mayBox = false;
         if (_pressed is not { } from) return;
+        if (_adding)
+        {
+            Forget();
+            if (Hit(e.GetPosition(this)) == from) SelectMany(Group.Contains(from) ? Group.Where(p => p != from) : Group.Append(from));
+            return;
+        }
         bool dragged = _dragging;
         (_pressed, _dragging) = (null, false);
         InvalidateVisual();
@@ -170,9 +224,11 @@ public sealed class LaunchpadView : Control
         else if (!dragged) Clicked?.Invoke(Below(to.X, to.Y));
     }
 
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) => Forget();
+
+    void Forget()
     {
-        (_pressed, _dragging) = (null, false);
+        (_pressed, _dragging, _mayBox, _adding, _boxTo) = (null, false, false, false, null);
         InvalidateVisual();
     }
 }

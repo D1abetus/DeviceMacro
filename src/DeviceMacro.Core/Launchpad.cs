@@ -142,6 +142,11 @@ public sealed record LaunchpadModel(string Name, string[] PortNames, LaunchpadMo
         return PadPlace.Exists(x, y) ? (x, y, value > 0) : null;
     }
 
+    /// <summary>A color as it is sent at this brightness, 0 to 100. Every model gets it this way, so nothing in the device has to be set or put back.</summary>
+    public Rgb Dim(Rgb color, int brightness) =>
+        // The oldest models have only three levels of each light, and below this the lowest one would go out.
+        color.Scale((Kind == Family.Classic ? Math.Max(brightness, 20) : brightness) / 100.0);
+
     /// <summary>The messages that set these lights.</summary>
     public IEnumerable<byte[]> Lights(IReadOnlyList<(int X, int Y, Rgb Color)> pads)
     {
@@ -172,12 +177,16 @@ public sealed record LaunchpadModel(string Name, string[] PortNames, LaunchpadMo
 }
 
 /// <summary>What the Launchpad plays and shows, handed to its session. Nobody changes it afterwards.</summary>
-public sealed record LaunchpadSetup(IReadOnlyList<PadPage> Pages, IReadOnlyDictionary<string, Macro?> Buttons);
+public sealed record LaunchpadSetup(IReadOnlyList<PadPage> Pages, IReadOnlyDictionary<string, Macro?> Buttons, int Brightness = 100);
 
 public sealed partial class Config
 {
+    public const int LeastPadBrightness = 5;
+    /// <summary>How bright all lights of the Launchpad are, 5 to 100.</summary>
+    public int PadBrightness { get; set; } = 100;
+
     public LaunchpadSetup LaunchpadSetup() =>
-        new([.. Current.PadPages.Select(p => new PadPage { Id = p.Id, Name = p.Name, Pads = new(p.Pads) })], SetupFor(DeviceIds.Launchpad).Buttons);
+        new([.. Current.PadPages.Select(p => new PadPage { Id = p.Id, Name = p.Name, Pads = new(p.Pads) })], SetupFor(DeviceIds.Launchpad).Buttons, PadBrightness);
 }
 
 /// <summary>The file that the Launchpad's pads are exported to: every profile with pads, and the macros they use.</summary>

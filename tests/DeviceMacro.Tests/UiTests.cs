@@ -848,6 +848,50 @@ public partial class UiTests
         w.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
         Assert.Equal("#EC4899", model.Profile.LookOf(new("1", 6, 6))!.Color);
 
+        // A box over many pads: only their colors change, in one step.
+        void Box(Point from, Point to, RawInputModifiers keys = RawInputModifiers.None)
+        {
+            w.MouseDown(from, Avalonia.Input.MouseButton.Left, keys);
+            w.MouseMove(to, keys);
+            w.MouseUp(to, Avalonia.Input.MouseButton.Left, keys);
+            Dispatcher.UIThread.RunJobs();
+        }
+        string Actions() => string.Join(";", buttons().OrderBy(b => b.Key).Select(b => $"{b.Key} {b.Value.Kind} {b.Value.MacroId}"));
+        var (actions, pads) = (Actions(), model.Profile.SavePads());
+        string? LabelAt(int x, int y) => model.Profile.LookOf(new("1", x, y))?.Label;
+        string? text = LabelAt(0, 1);
+        Box(At(0, 1) - new Point(50, 0), At(3, 2));
+        Assert.Equal(8, page.View.Group.Count);
+        Assert.Equal(0, Menus());
+        Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "Green" && b.IsEffectivelyVisible));
+        Assert.All(page.View.Group, p => Assert.Equal("#22C55E", model.Profile.LookOf(new("1", p.X, p.Y))!.Color));
+        Assert.Equal((actions, text), (Actions(), LabelAt(0, 1)));
+        Shot(w, "26-launchpad-many");
+        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null); // clears nothing by accident
+        Assert.Equal(actions, Actions());
+        w.MouseDown(At(7, 7), Avalonia.Input.MouseButton.Left, RawInputModifiers.Control);
+        w.MouseUp(At(7, 7), Avalonia.Input.MouseButton.Left, RawInputModifiers.Control);
+        Assert.Contains((7, 7), page.View.Group);
+        Assert.Equal(9, page.View.Group.Count);
+        Click(w, "Undo");
+        Assert.Equal(pads, model.Profile.SavePads());
+        // From a pad in use, only with Shift; without it the pad would be dragged.
+        page.View.Select(8, 8);
+        Box(At(0, 1), At(1, 1), RawInputModifiers.Shift);
+        Assert.Equal([(0, 1), (1, 1), (8, 8)], page.View.Group);
+        Assert.Equal(pads, model.Profile.SavePads());
+
+        // The slider dims every light and stays while it is dragged.
+        page.View.Select(6, 6);
+        Dispatcher.UIThread.RunJobs();
+        var slider = w.GetVisualDescendants().OfType<Slider>().First(s => s.IsEffectivelyVisible);
+        slider.Value = 50;
+        Assert.Same(slider, w.GetVisualDescendants().OfType<Slider>().First(s => s.IsEffectivelyVisible));
+        Assert.Equal(50, model.Config.PadBrightness);
+        await Wait.Until(() => pad.Light(1, 1) == (0x11 / 2, 0x62 / 2, 0x2F / 2), "dimmed");
+        Shot(w, "27-launchpad-brightness");
+        slider.Value = 100;
+
         var label = w.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.StartsWith("Text on the pad") == true);
         label.Focus();
         foreach (char c in "Hi there") w.KeyTextInput(c.ToString());
