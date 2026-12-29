@@ -54,6 +54,28 @@ public static class OldStartup
     }
 }
 
+/// <summary>The entry in the installed apps of Windows, made by installer/DeviceMacro.iss.</summary>
+public static class InstalledApp
+{
+    /// <summary>The program updates itself without the installer, so it also keeps the version in the list right.</summary>
+    public static void ShowVersion(Version version)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DeviceMacro_is1", true);
+            // Another copy, such as one in Downloads, is not the installed one.
+            if (k?.GetValue("InstallLocation") is not string folder
+                || !Path.TrimEndingDirectorySeparator(folder).Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase)) return;
+            if (k.GetValue("DisplayVersion") as string != version.ToString()) k.SetValue("DisplayVersion", version.ToString());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Log.Write($"Version in installed apps not changed: {e.Message}");
+        }
+    }
+}
+
 public static class OtherSoftware
 {
     public static bool LaunchpadMacroRunning() => Running("LaunchpadMacro");

@@ -18,7 +18,7 @@ static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Crash: {e.ExceptionObject}");
         if (args is ["--check", var sound]) return Check(sound);
         using var single = new Mutex(true, @"Local\DeviceMacro.Running", out bool first);
-        EventWaitHandle? show = null;
+        EventWaitHandle? show = null, quit = null;
         if (OperatingSystem.IsWindows())
         {
             show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DeviceMacro.Show");
@@ -34,7 +34,10 @@ static class Program
                 return 0;
             }
         }
+        // The installer and the uninstaller set this one.
+        if (OperatingSystem.IsWindows()) quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DeviceMacro.Quit");
         App.ShowRequested = show;
+        App.QuitRequested = quit;
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
     }
 
@@ -60,7 +63,7 @@ static class Program
 
 public sealed class App : Application
 {
-    public static EventWaitHandle? ShowRequested;
+    public static EventWaitHandle? ShowRequested, QuitRequested;
     AppModel? _model;
     MainWindow? _window;
 
@@ -105,6 +108,9 @@ public sealed class App : Application
 
             if (ShowRequested is { } request)
                 new Thread(() => { while (true) { request.WaitOne(); Dispatcher.UIThread.Post(ShowWindow); } }) { IsBackground = true }.Start();
+            if (QuitRequested is { } quitRequest)
+                new Thread(() => { quitRequest.WaitOne(); Dispatcher.UIThread.Post(() => desktop.Shutdown()); }) { IsBackground = true }.Start();
+            InstalledApp.ShowVersion(Updater.CurrentVersion);
 
             if (!(desktop.Args ?? []).Contains("--hidden")) ShowWindow();
             _model.Start();

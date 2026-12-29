@@ -3,11 +3,15 @@
 Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS, and turns a Novation Launchpad into a macro keyboard, without iCUE or G HUB.
 It uses the USB and MIDI support built into Windows and installs no driver.
 
-## Run it
+## Install it
 
 1. Quit iCUE, G HUB, Launchpad Macro, Ableton Live and other software that uses the devices.
-2. Download `DeviceMacro.exe` from the [latest release](https://github.com/D1abetus/DeviceMacro/releases/latest), put it in a folder of yours and start it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
+2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
+   DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
 3. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees.
+
+To remove it, open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`; delete that folder to remove them too.
+`DeviceMacro.exe` in the [releases](https://github.com/D1abetus/DeviceMacro/releases/latest) is the same program without an installer. Both use the same settings.
 
 The X button hides the window and keeps macros and lights running. To stop, right-click the tray icon and choose **Quit**.
 The keyboard then goes back to the lights stored in its own memory.
@@ -91,10 +95,11 @@ GitHub then tests, builds and releases it.
 
 ## Build
 
-Needs the .NET 10 SDK.
+Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for the installer.
 
     dotnet test tests/DeviceMacro.Tests
     dotnet publish src/DeviceMacro.App -c Release -r win-x64 -o publish
+    ISCC /DAppVersion=1.2.3 installer\DeviceMacro.iss
 
 `DeviceMacro.Core` holds macros, lighting, profiles and the keyboard protocol, and has no Windows code.
 `DeviceMacro.App` holds the window, USB access and Windows input.
