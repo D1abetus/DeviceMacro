@@ -47,7 +47,7 @@ public sealed class StreamDeckPage : DevicePage
     public override IDeviceSession Session => _session;
 
     DeckPlace Place => new(_session.Page, View.Selected);
-    Profile Profile => _model.Profile;
+    Profile Profile => _model.ProfileOf(DeviceIds.StreamDeck);
     DeckPage Page => Profile.DeckPages.FirstOrDefault(p => p.Id == _session.Page) ?? Profile.DeckPages[0];
     ButtonAction? ActionOf(DeckPlace p) => Profile.ButtonsOf(DeviceIds.StreamDeck).GetValueOrDefault(p.Id);
 

@@ -186,7 +186,7 @@ public sealed partial class Config
     public int PadBrightness { get; set; } = 100;
 
     public LaunchpadSetup LaunchpadSetup() =>
-        new([.. Current.PadPages.Select(p => new PadPage { Id = p.Id, Name = p.Name, Pads = new(p.Pads) })], SetupFor(DeviceIds.Launchpad).Buttons, PadBrightness);
+        new([.. CurrentOf(DeviceIds.Launchpad).PadPages.Select(p => new PadPage { Id = p.Id, Name = p.Name, Pads = new(p.Pads) })], SetupFor(DeviceIds.Launchpad).Buttons, PadBrightness);
 }
 
 /// <summary>The file that the Launchpad's pads are exported to: every profile with pads, and the macros they use.</summary>

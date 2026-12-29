@@ -3,18 +3,22 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>The first page: the logo, the version with its update check, and the settings of all parts.</summary>
+/// <summary>The first page: the logo, the profile, the version with its update check, what is going on now, and the settings of all parts.</summary>
 public sealed class HomePage : Page
 {
     readonly AppModel _model;
     readonly Panel _front = new();
+    readonly ProfileChooser _profiles;
+    /// <summary>Which device has which profile, when they differ.</summary>
+    readonly TextBlock _different = Ui.Hint("");
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
     (List<string>? Inputs, List<string>? Outputs) _found;
 
-    public HomePage(AppModel model)
+    public HomePage(AppModel model, params DevicePage[] pages)
     {
         _model = model;
         var check = Ui.Button("Check for updates", () => _ = model.CheckForUpdate());
@@ -26,8 +30,12 @@ public sealed class HomePage : Page
         }
         Show();
         model.UpdateStateChanged += Show;
-        var corner = Ui.Row(text, Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Sounds, shortcuts, the connections to OBS and Discord, the battery warning and backups"));
-        (corner.Spacing, corner.HorizontalAlignment, corner.VerticalAlignment) = (16, HorizontalAlignment.Right, VerticalAlignment.Top);
+        var corner = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Sounds, shortcuts, the connections to OBS and Discord, the battery warning and backups"));
+        corner.Spacing = 16;
+        _profiles = new ProfileChooser(model, () => null, small: true);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        (_different.Margin, _different.MaxWidth, _different.HorizontalAlignment, _different.VerticalAlignment) = (new(0, 44, 0, 0), 420, HorizontalAlignment.Left, VerticalAlignment.Top);
+        var top = new EndsPanel { VerticalAlignment = VerticalAlignment.Top, Children = { _profiles, corner, text } };
         var middle = new StackPanel
         {
             Spacing = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -38,16 +46,21 @@ public sealed class HomePage : Page
             }
         };
         Avalonia.Automation.AutomationProperties.SetAutomationId(middle, "HomeLogo");
-        _front.Children.AddRange([middle, corner]);
+        // Beside the logo, where it is found at once.
+        var stop = new EmergencyButton(model.StopMacros) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 80, 0) };
+        _front.Children.AddRange([middle, top, _different, new StatusRow(model, pages), stop]);
         Content = new Panel { Children = { _front, _settings } };
         model.SoundsChanged += from => { if (from != this) Reload(); };
         // The middle of the whole window, not of the space that the left edge and a notice leave.
         var move = new TranslateTransform();
         middle.RenderTransform = move;
+        var level = new TranslateTransform();
+        stop.RenderTransform = level;
         LayoutUpdated += (_, _) =>
         {
             if (TopLevel.GetTopLevel(this) is not { } window || this.TranslatePoint(new Point(Bounds.Width / 2, Bounds.Height / 2), window) is not { } now) return;
             (move.X, move.Y) = (window.Bounds.Width / 2 - now.X, window.Bounds.Height / 2 - now.Y);
+            level.Y = move.Y;
         };
     }
 
@@ -168,7 +181,7 @@ public sealed class HomePage : Page
         if (_model.Sound != null)
         {
             var (lines, hint) = AudioSettings.Source(_model, inputs ?? [], outputs ?? [], this, ShowSettings, null);
-            cards.Children.Add(Ui.Card(Ui.Column(Ui.Heading($"SoundMacro in the profile \"{_model.Profile.Name}\""), AudioSettings.Form(lines), Ui.Hint(hint))));
+            cards.Children.Add(Ui.Card(Ui.Column(Ui.Heading($"SoundMacro in the profile \"{_model.ProfileOf(DeviceIds.Sound).Name}\""), AudioSettings.Form(lines), Ui.Hint(hint))));
         }
         cards.Children.Add(Ui.Row(Ui.Button("Refresh", () => _ = FindDevices(), "Reads the sound devices again")));
         (cards.Spacing, cards.Width, cards.HorizontalAlignment) = (14, 760, HorizontalAlignment.Left);
@@ -177,6 +190,10 @@ public sealed class HomePage : Page
 
     public override void Reload()
     {
+        _profiles.Reload();
+        var own = _model.Config.ActiveIn;
+        _different.IsVisible = own.Count > 0;
+        _different.Text = string.Join("\n", _model.ProfileParts.Where(p => own.ContainsKey(p.Part)).Select(p => $"{p.Name}: {_model.ProfileOf(p.Part).Name}").Append($"Everything else: {_model.Profile.Name}"));
         if (_settings.IsVisible) ShowSettings();
     }
 

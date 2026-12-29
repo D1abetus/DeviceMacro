@@ -35,6 +35,7 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds and **VoiceMacro** for spoken words. The arrow on top shrinks it to pictures.
+   The row at the bottom of **Home** shows which macros are running and which devices are connected, with the battery of the wireless ones. The big red emergency button beside the logo stops every running macro and sound at once, and lets go of their keys and mouse buttons. The macros can be started again right after.
    The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
 4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [table above](#supported-devices).
 5. **Disable**, at the top right, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
@@ -52,7 +53,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
 - **Macros:** shared by all devices and kept in folders. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
-- **Profiles:** each has its own buttons and lights. The keyboard's profile key switches to the next one.
+- **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. A profile made anywhere is there for all of them, and choosing it on the home page or on any profile row changes all at once. The keyboard's profile key switches to the next one.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
@@ -68,7 +69,9 @@ Press **Automatic** on the profile row, add a program and choose its profile. Wh
 
 - **Choose an open window** lists what is running. **Choose a file** takes a program that is closed, and **Write the name** works for both.
 - With **Title contains**, only windows with that text in their title count. If two lines fit, the one with the longer text is used.
-- **In all other programs** keeps the open profile until you choose one for them.
+- **Changes it on** is **Everything** at first. Untick that to choose the devices, SoundMacro or VoiceMacro that the line changes. The others keep their profile. One program can have several lines, such as one profile for the keyboard and another for the mouse.
+- **In all other programs** keeps the open profile until you choose one for them. It has the same choice of devices.
+- While the devices have different profiles, the home page says which has which. Choosing a profile by hand, there or on a profile row, gives it to all again.
 - A profile that you change by hand stays until another program comes to the front. The window of DeviceMacro itself changes nothing, so you can edit any profile.
 - The profile does not change while you record, or while a settings window of DeviceMacro is open.
 - Only the name and title of the window in front are looked at, and only while a program is on the list. They are not saved or sent anywhere.

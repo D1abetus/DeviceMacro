@@ -70,11 +70,12 @@ public sealed partial class Config
                     buttons.Remove(id);
     }
 
-    /// <summary>A private copy of everything the device needs from the active profile.</summary>
+    /// <summary>A private copy of everything the device needs from the profile it uses.</summary>
     public DeviceSetup SetupFor(string device)
     {
+        var profile = CurrentOf(device);
         var buttons = new Dictionary<string, Macro?>();
-        foreach (var (id, a) in Current.Buttons.GetValueOrDefault(device) ?? [])
+        foreach (var (id, a) in profile.Buttons.GetValueOrDefault(device) ?? [])
         {
             if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock or ActionKind.Load } || DeckTool.Is(a.Kind)) buttons[id] = null;
             else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
@@ -91,8 +92,8 @@ public sealed partial class Config
                 buttons[id] = copy;
             }
         }
-        return new(Current.Copy(Current.Name).Lighting, buttons, device == DeviceIds.G502X && Current.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
-            device == DeviceIds.MxMaster4 ? Current.MxDpi : null);
+        return new(profile.Copy(profile.Name).Lighting, buttons, device == DeviceIds.G502X && profile.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
+            device == DeviceIds.MxMaster4 ? profile.MxDpi : null);
     }
 
     /// <summary>Up to version 0.6 each G-key held its own macro. They move to the shared list, and the G-keys point to them.</summary>

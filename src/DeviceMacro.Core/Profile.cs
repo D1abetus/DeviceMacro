@@ -281,6 +281,7 @@ public sealed partial class Config
     /// <summary>Devices that the person has disabled, so that other programs can use them.</summary>
     public List<string> DevicesOff { get; set; } = [];
 
+    /// <summary>The profile of everything that has none of its own in <see cref="ActiveIn"/>.</summary>
     [JsonIgnore] public Profile Current => Profiles[Active];
 
     /// <summary>
@@ -339,6 +340,7 @@ public sealed partial class Config
         c.RepairFolders();
         c.RepairTallies();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);
+        c.RepairActive();
         return c;
     }
 

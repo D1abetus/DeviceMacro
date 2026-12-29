@@ -47,7 +47,7 @@ static class AudioSettings
     /// <param name="reload">Shows these again after a choice that changes them.</param>
     public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload, Control? refresh)
     {
-        var s = model.Profile.Sound;
+        var s = model.ProfileOf(DeviceIds.Sound).Sound;
         var what = Named(Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { s.OneWindow = v; model.SoundsChosen(from); reload(); }), "Listen to");
         string hint = !s.OneWindow ? "Everything that plays on the device, or that the microphone hears, is listened to."
             : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? "Only this program is heard, so music and Discord can't run a macro."

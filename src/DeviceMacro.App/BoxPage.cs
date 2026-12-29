@@ -119,7 +119,7 @@ public sealed class OldK95Page : BoxPage
         Load();
     }
 
-    Lighting Light => _model.Profile.Lighting;
+    Lighting Light => _model.ProfileOf(DeviceIds.OldK95).Lighting;
 
     void Load()
     {

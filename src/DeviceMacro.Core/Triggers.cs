@@ -105,13 +105,13 @@ public sealed partial class Config
 
     public VoiceSetup VoiceSetup()
     {
-        var v = Current.Voice;
+        var v = CurrentOf(DeviceIds.Voice).Voice;
         return new(VoiceInput, v.Language, v.Sentences, VoiceTest, ToTriggers(DeviceIds.Voice, v.Words, w => w.Text));
     }
 
     public SoundSetup SoundSetup()
     {
-        var s = Current.Sound;
+        var s = CurrentOf(DeviceIds.Sound).Sound;
         var clips = ToTriggers(DeviceIds.Sound, s.Clips, c => c.Name);
         return new(s.ToSource(), SoundTest, [.. s.Clips.Zip(clips, (c, t) => new ClipSetup(t, c.File, c.MatchSeconds))]);
     }

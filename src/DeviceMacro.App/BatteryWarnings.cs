@@ -21,6 +21,8 @@ public sealed class BatteryWarnings
     readonly List<(string Device, Func<string> Name, Func<BatteryLevel?> Level)> _all = [];
 
     public event Action<LowBattery>? Low;
+    /// <summary>The charge of some device may have changed.</summary>
+    public event Action? Changed;
 
     public BatteryWarnings(AppModel model)
     {
@@ -36,8 +38,15 @@ public sealed class BatteryWarnings
     Action Follow(string device, Func<string> name, Func<BatteryLevel?> level)
     {
         _all.Add((device, name, level));
-        return () => Dispatcher.UIThread.Post(() => Look(device, name, level));
+        return () => Dispatcher.UIThread.Post(() =>
+        {
+            Look(device, name, level);
+            Changed?.Invoke();
+        });
     }
+
+    /// <summary>The device's charge, or null when it is not known or the device has no battery.</summary>
+    public BatteryLevel? LevelOf(string device) => _all.FirstOrDefault(a => a.Device == device).Level?.Invoke();
 
     void Look(string device, Func<string> name, Func<BatteryLevel?> level)
     {

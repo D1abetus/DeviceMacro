@@ -29,7 +29,7 @@ public sealed class LightsPanel : UserControl
     readonly TextBlock _colorNote = Ui.Hint("This effect picks its own colors. Choose Static, Breathing or Ripple to set colors yourself.");
     bool _loading;
 
-    Lighting Light => _model.Profile.Lighting;
+    Lighting Light => _model.ProfileOf(DeviceIds.K95).Lighting;
 
     static readonly (string, LightEffect)[] Effects =
     [
