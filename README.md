@@ -1,12 +1,12 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS, and turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, without iCUE, G HUB or the Stream Deck app.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of a Logitech G502 X PLUS and MX Master 4, and turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, without iCUE, G HUB, Logi Options+ or the Stream Deck app.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
 ## Install it
 
-1. Quit iCUE, G HUB, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
+1. Quit iCUE, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds and **VoiceMacro** for spoken words. The arrow on top shrinks it to pictures.
@@ -62,6 +62,17 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - G9 on its default switches to the next DeviceMacro profile while any button is set.
 - The left button always stays a left click, so that the mouse can always be used.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
+
+## MX Master 4
+
+Works over Bluetooth and with a Logi Bolt receiver. The cable only charges the mouse.
+
+- Every button can be set except left and right click, which the mouse does not let programs change. The haptic panel, the gesture button, the wheel mode button and both directions of both wheels can be set too.
+- A button that has nothing set stays with the mouse and works as before. The haptic panel does nothing by itself without Logi Options+.
+- **Sensitivity** has the speed, from 200 to 8000 DPI, for each profile.
+- Nothing is written to the mouse's memory. Quitting the app, or switching the mouse off and on, gives it back its own settings.
+- If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
+- Quit Logi Options+, because it takes the same buttons.
 
 ## Launchpad
 
@@ -154,10 +165,10 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 
 `DeviceMacro.Core` holds macros, lighting, profiles and the keyboard protocol, and has no Windows code.
 `DeviceMacro.App` holds the window, USB access and Windows input.
-A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink` `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session that plays its `DeviceSetup`, and a `DevicePage` for its tab.
+A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi).
 Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 Sounds are played with [NAudio](https://github.com/naudio/NAudio).

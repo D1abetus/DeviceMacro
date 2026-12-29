@@ -60,6 +60,8 @@ public sealed partial class Profile
 {
     /// <summary>Null leaves the speeds and lights of the mouse alone.</summary>
     public MouseSettings? Mouse { get; set; }
+    /// <summary>The speed of the MX Master 4. Null leaves it as the mouse has it.</summary>
+    public int? MxDpi { get; set; }
 }
 
 /// <summary>How full the battery of a wireless device is.</summary>

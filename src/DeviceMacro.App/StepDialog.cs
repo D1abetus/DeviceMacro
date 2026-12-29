@@ -69,7 +69,7 @@ public sealed class StepDialog : Dialog
         ],
         StepKind.MouseMove => [Spot(s), Wander(s)],
         StepKind.MouseDpi => [Ui.Row(Ui.Number(s.Count ?? 800, MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v => s.Count = v), Ui.Hint("DPI")),
-            Hint(_model.Mouse?.Status.Connected == true ? "The speed lasts until something else changes it." : "No supported mouse is connected now. The macro stops at this step when there is none.")],
+            Hint(_model.MouseConnected ? "The speed lasts until something else changes it." : "No supported mouse is connected now. The macro stops at this step when there is none.")],
         StepKind.Scroll => [Field("Direction", Pick<(bool Sideways, bool Positive)>([("Up", (false, true)), ("Down", (false, false)), ("Left", (true, false)), ("Right", (true, true))], (s.Sideways == true, !(s.Y < 0)),
                 v => (s.Sideways, s.Y) = (v.Sideways ? true : null, Math.Abs(s.Y ?? 1) * (v.Positive ? 1 : -1)))),
             Ui.Row(Ui.Number(Math.Abs(s.Y ?? 1), 1, 100, 1, v => s.Y = s.Y < 0 ? -v : v), Ui.Hint("notches")), MoveFirst(s)],

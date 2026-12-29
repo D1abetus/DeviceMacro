@@ -92,6 +92,7 @@ public static class OtherSoftware
     public static bool LaunchpadMacroRunning() => Running("LaunchpadMacro");
     public static bool ICueRunning() => Running("iCUE");
     public static bool GHubRunning() => Running("lghub_agent") || Running("lghub");
+    public static bool OptionsRunning() => Running("logioptionsplus_agent") || Running("LogiOptionsMgr");
 
     public static bool StreamDeckRunning() => Running("StreamDeck");
 

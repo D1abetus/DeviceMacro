@@ -572,18 +572,7 @@ public sealed class MouseSession : IDisposable
             bool up = _notches > 0;
             string id = up ? G502X.WheelUp : G502X.WheelDown, slot = MacroPlayer.Slot(DeviceIds.G502X, id);
             if (!_setup.Buttons.TryGetValue(id, out var macro)) Guard(() => _sender.Scroll(up ? 120 : -120, 0));
-            else if (macro != null)
-            {
-                // A notch is over at once, so there is nothing to hold.
-                if (macro.Repeat is RepeatMode.WhileHeld or RepeatMode.Hold)
-                {
-                    bool tap = macro.HoldsUntilRelease;
-                    macro = macro.Copy();
-                    macro.Repeat = RepeatMode.Once;
-                    if (tap) macro.Steps[0].Ms = 30;
-                }
-                _player.Press(slot, macro);
-            }
+            else if (macro != null) _player.Press(slot, macro.ForNotch());
         }
     }
 

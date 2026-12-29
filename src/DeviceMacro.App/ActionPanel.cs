@@ -159,7 +159,7 @@ public sealed class ActionPanel : UserControl
         if (Pages != null)
             menu.Items.Insert(3, Sub("Go to page", a?.Kind == ActionKind.Page, Pages().Select(p =>
                 Item(p.Name, a?.Kind == ActionKind.Page && a.Page == p.Page, () => Set(new() { Kind = ActionKind.Page, Page = p.Page })))));
-        if (_button.Locked) menu.Items.Add(new MenuItem { Header = "Left click can't be changed, so the mouse always works", IsEnabled = false });
+        if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
         return menu;
     }
 
