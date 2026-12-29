@@ -19,9 +19,6 @@ namespace DeviceMacro.App;
 /// </summary>
 public sealed class MacroEditor : UserControl
 {
-    static readonly (string, RepeatMode)[] Repeats =
-        [("Once per press", RepeatMode.Once), ("Repeat while held", RepeatMode.WhileHeld), ("Press to start, press to stop", RepeatMode.Toggle),
-            ("Keep keys down while held", RepeatMode.Hold)];
     const int MostUndo = 200;
 
     /// <summary>One line of the table.</summary>
@@ -272,12 +269,6 @@ public sealed class MacroEditor : UserControl
             OnRecorder();
         };
         var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
-        if (m.CanRepeat)
-        {
-            right.Children.Add(Ui.Row(new TextBlock { Text = "On a button", Foreground = Ui.Muted }, Ui.Choice(Repeats, m.Repeat, v => { m.Repeat = v; _model.Touch(); LoadTop(); })));
-            if (m.Repeat is RepeatMode.WhileHeld or RepeatMode.Toggle)
-                right.Children.Add(Ui.Row(Ui.Hint("Pause"), Ui.Number(m.RepeatDelayMs, 10, 60000, 10, v => { m.RepeatDelayMs = v; _model.Touch(); }), Ui.Hint("ms")));
-        }
         (_record.Parent as Panel)?.Children.Clear();
         var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, right);
         wrap.ItemSpacing = 10;
@@ -342,11 +333,9 @@ public sealed class MacroEditor : UserControl
                 foreach (var u in kept) _undo.Push(u);
             }
         }
-        bool could = Macro.CanRepeat;
         Macro.Steps = now;
         ShowLines(select, true);
         _model.Touch();
-        if (could != Macro.CanRepeat) LoadTop();
     }
 
     /// <summary>The same macro can be changed or deleted in another window.</summary>

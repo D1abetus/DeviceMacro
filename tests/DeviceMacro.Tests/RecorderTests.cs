@@ -216,6 +216,44 @@ public partial class UiTests
     static Button WithText(Window w, string text) => w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text));
 
     [AvaloniaFact]
+    public async Task How_a_macro_plays_is_chosen_for_the_button()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        foreach (string n in new[] { "One", "Two" }) model.Config.Macros.Add(new() { Id = n, Name = n, Folder = model.Config.FolderFor(DeviceIds.K95), Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }] });
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return w.Keyboard.IsEffectivelyVisible; }, "keyboard");
+        w.Keyboard.Show(KeyboardSection.Macro);
+        w.Keyboard.Buttons.OpenMacros();
+        ComboBox How()
+        {
+            Dispatcher.UIThread.RunJobs();
+            return w.Keyboard.Buttons.GetVisualDescendants().OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == "How it plays");
+        }
+        ButtonAction G1() => model.Profile.Buttons[DeviceIds.K95]["G1"];
+        Assert.False(How().IsEnabled); // no macro yet
+        Press(WithText(w, "One"));
+        Assert.Equal((true, 0), (How().IsEnabled, How().SelectedIndex));
+        How().SelectedIndex = 1;
+        Assert.Equal(RepeatMode.WhileHeld, G1().Repeat);
+        Dispatcher.UIThread.RunJobs();
+        var pause = w.Keyboard.Buttons.GetVisualDescendants().OfType<NumericUpDown>().Single();
+        pause.Value = 120;
+        Assert.Equal((RepeatMode.WhileHeld, 120), (G1().Repeat, G1().RepeatDelayMs));
+        Shot(w, "58-how-it-plays");
+        Press(WithText(w, "Two")); // another macro is played the same way
+        Assert.Equal(("Two", RepeatMode.WhileHeld, 120), (G1().MacroId, G1().Repeat, G1().RepeatDelayMs));
+        Assert.All(model.Config.Macros, m => Assert.Equal(RepeatMode.Once, m.Repeat));
+        w.Keyboard.Buttons.EditMacro();
+        Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "On a button");
+        Shot(w, "59-editor-without-it");
+    }
+
+    [AvaloniaFact]
     public async Task Macro_Recorder_has_folders_records_and_plays()
     {
         File.Delete(Paths.Config);

@@ -124,7 +124,7 @@ public sealed class LaunchpadImport
                     var look = clean.LookOf(place);
                     var action = buttons.GetValueOrDefault(place.Id);
                     var macro = action is { Kind: ActionKind.Macro, MacroId: { } id } ? macros.GetValueOrDefault(id)?.Copy() : null;
-                    if (action?.Kind == ActionKind.Macro) action = null;
+                    if (action?.Kind == ActionKind.Macro && macro == null) action = null;
                     if (look != null || action != null || macro != null) p.Pads.Add(new(place, look ?? new(), macro, action));
                 }
             _profiles.Add(p);
@@ -281,7 +281,7 @@ public sealed class LaunchpadImport
                     macro.Name = config.FreeMacroName(macro.Name);
                     config.Macros.Add(macro);
                 }
-                buttons[pad.Place.Id] = new() { Kind = ActionKind.Macro, MacroId = id };
+                buttons[pad.Place.Id] = new() { Kind = ActionKind.Macro, MacroId = id, Repeat = pad.Action?.Repeat, RepeatDelayMs = pad.Action?.RepeatDelayMs };
             }
         }
         config.Active = open;

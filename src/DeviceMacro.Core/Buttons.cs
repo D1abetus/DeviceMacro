@@ -10,6 +10,9 @@ public sealed class ButtonAction
     public ActionKind Kind { get; set; }
     /// <summary>The macro from the shared list.</summary>
     public string? MacroId { get; set; }
+    /// <summary>How this button plays the macro. Null follows the macro itself, where this was chosen up to version 0.12.0.</summary>
+    public RepeatMode? Repeat { get; set; }
+    public int? RepeatDelayMs { get; set; }
     public MediaAction? Media { get; set; }
     /// <summary>Key ids pressed together, modifiers first.</summary>
     public List<string>? Shortcut { get; set; }
@@ -66,7 +69,12 @@ public sealed partial class Config
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });
             else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
-            else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m) buttons[id] = m.Copy();
+            else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m)
+            {
+                var copy = m.Copy();
+                (copy.Repeat, copy.RepeatDelayMs) = (a.Repeat ?? m.Repeat, a.RepeatDelayMs ?? m.RepeatDelayMs);
+                buttons[id] = copy;
+            }
         }
         return new(Current.Copy(Current.Name).Lighting, buttons, device == DeviceIds.G502X && Current.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null);
     }

@@ -293,6 +293,7 @@ public class LaunchpadTests
         LaunchpadImport.Into(c, Old, KeyFor);
         c.Macros.Add(new() { Id = "other", Name = "Not on a pad" });
         c.Profiles.Add(new() { Name = "No pads" });
+        c.Profiles[0].Buttons[DeviceIds.Launchpad]["1/0,1"].Repeat = RepeatMode.Toggle; // chosen for the pad, not for its macro
         string file = LaunchpadImport.Export(c);
         Assert.DoesNotContain("Not on a pad", file);
 
@@ -308,7 +309,7 @@ public class LaunchpadTests
             Assert.Equal(a.Keys.Order(), b.Keys.Order());
             foreach (string id in a.Keys)
             {
-                Assert.Equal(a[id].Kind, b[id].Kind);
+                Assert.Equal((a[id].Kind, a[id].Repeat), (b[id].Kind, b[id].Repeat));
                 Assert.Equal(c.FindMacro(a[id].MacroId)?.Steps.Select(s => s.Kind), other.FindMacro(b[id].MacroId)?.Steps.Select(s => s.Kind));
                 Assert.Equal(c.Profiles[i].LookOf(PadPlace.Parse(id)!.Value), other.Profiles[i].LookOf(PadPlace.Parse(id)!.Value));
             }
