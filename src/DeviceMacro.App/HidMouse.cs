@@ -3,27 +3,42 @@ using HidSharp;
 
 namespace DeviceMacro.App;
 
-/// <summary>Finds a G502 X on its cable or behind a LIGHTSPEED receiver, with the HID support built into Windows.</summary>
-public sealed class HidMouseFinder : IMouseFinder
+/// <summary>Finds a G502, G900 or G PRO Wireless on its cable or behind a LIGHTSPEED receiver, with the HID support built into Windows.</summary>
+public sealed class HidMouseFinder() : LightspeedFinder(G502X.IsCable, "mouse");
+
+/// <summary>Finds a G915, G913 or G815 on its cable or behind a LIGHTSPEED receiver.</summary>
+public sealed class HidLogiKeysFinder() : LightspeedFinder(LogiKeys.IsCable, "keyboard");
+
+/// <summary>Finds the receivers that an M705 can be behind.</summary>
+public sealed class HidMarathonFinder() : LightspeedFinder(_ => false, "mouse", id => MxMaster4.IsUnifying(id) || id == NanoReceiver)
+{
+    const int NanoReceiver = 0xC52F;
+}
+
+/// <summary>Finds the receiver that is built into the Powerplay mat.</summary>
+public sealed class HidPowerplayFinder() : LightspeedFinder(_ => false, "mat", id => id == Powerplay.Product);
+
+public abstract class LightspeedFinder(Func<int, bool> isCable, string what, Func<int, bool>? isReceiver = null) : IMouseFinder
 {
     internal const int Logitech = 0x046D;
+    readonly Func<int, bool> IsReceiver = isReceiver ?? G502X.IsReceiver;
     readonly HashSet<string> _described = [];
 
     static IEnumerable<HidDevice> Devices() => DeviceList.Local.GetHidDevices(Logitech);
 
-    public bool CablePresent => Devices().Any(d => G502X.IsCable(d.ProductID));
+    public bool CablePresent => Devices().Any(d => isCable(d.ProductID));
 
     public IReadOnlyList<IHidppLink> Open(out string problem)
     {
         problem = "";
         var links = new List<IHidppLink>();
         // Two connected receivers can be the same model, so the USB plug tells them apart.
-        var groups = Devices().Where(d => G502X.IsCable(d.ProductID) || G502X.IsReceiver(d.ProductID))
+        var groups = Devices().Where(d => isCable(d.ProductID) || IsReceiver(d.ProductID))
             .GroupBy(d => (d.ProductID, Plug: Plug(d.DevicePath)))
-            .OrderBy(g => G502X.IsReceiver(g.Key.ProductID));
+            .OrderBy(g => IsReceiver(g.Key.ProductID));
         foreach (var g in groups)
         {
-            bool receiver = G502X.IsReceiver(g.Key.ProductID);
+            bool receiver = IsReceiver(g.Key.ProductID);
             HidStream? brief = null, full = null;
             foreach (var d in g)
             {
@@ -33,11 +48,11 @@ public sealed class HidMouseFinder : IMouseFinder
                 if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
                 else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
             }
-            if (full != null) links.Add(new HidMouseLink(brief, full, receiver));
+            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID));
             else
             {
                 brief?.Dispose();
-                if (!receiver) problem = "The mouse is there, but its control channel can't be opened. Unplug it and plug it back in.";
+                if (!receiver) problem = $"The {what} is there, but its control channel can't be opened. Unplug it and plug it back in.";
             }
         }
         return links;
@@ -57,7 +72,7 @@ public sealed class HidMouseFinder : IMouseFinder
     }
 }
 
-/// <summary>Finds an MX Master 4 on Bluetooth or behind a Bolt receiver.</summary>
+/// <summary>Finds an MX Master on Bluetooth or behind a receiver.</summary>
 public sealed class HidMxFinder : IMouseFinder
 {
     // Over Bluetooth the same messages are on a page of their own, and only the long kind.
@@ -71,8 +86,8 @@ public sealed class HidMxFinder : IMouseFinder
     {
         problem = "";
         var links = new List<IHidppLink>();
-        var groups = DeviceList.Local.GetHidDevices(HidMouseFinder.Logitech).Where(d => MxMaster4.IsBluetooth(d.ProductID) || MxMaster4.IsReceiver(d.ProductID))
-            .GroupBy(d => (d.ProductID, Plug: HidMouseFinder.Plug(d.DevicePath))).OrderBy(g => MxMaster4.IsReceiver(g.Key.ProductID));
+        var groups = DeviceList.Local.GetHidDevices(LightspeedFinder.Logitech).Where(d => MxMaster4.IsBluetooth(d.ProductID) || MxMaster4.IsReceiver(d.ProductID))
+            .GroupBy(d => (d.ProductID, Plug: LightspeedFinder.Plug(d.DevicePath))).OrderBy(g => MxMaster4.IsReceiver(g.Key.ProductID));
         foreach (var g in groups)
         {
             bool receiver = MxMaster4.IsReceiver(g.Key.ProductID), seen = false;
@@ -86,19 +101,20 @@ public sealed class HidMxFinder : IMouseFinder
                 if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
                 else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
             }
-            if (full != null) links.Add(new HidMouseLink(brief, full, receiver));
+            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID));
             else
             {
                 brief?.Dispose();
-                if (!receiver && seen) problem = "The MX Master 4 is there, but its control channel can't be opened. Switch the mouse off and on.";
+                if (!receiver && seen) problem = "The MX Master is there, but its control channel can't be opened. Switch the mouse off and on.";
             }
         }
         return links;
     }
 }
 
-public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver) : IHidppLink
+public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver, int product) : IHidppLink
 {
+    public int Product => product;
     volatile bool _closed;
 
     public bool IsReceiver => receiver;
@@ -154,13 +170,13 @@ public sealed record ConnectedDevice(string Name, string Code, bool Supported, b
 public static class DeviceScan
 {
     public static bool IsSupported(int vendor, int product) =>
-        vendor == Protocol.VendorId && product is Protocol.PlatinumPid or Protocol.PlatinumSePid || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product))
+        vendor == Protocol.VendorId && product is Protocol.PlatinumPid or Protocol.PlatinumSePid || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product) || LogiKeys.IsCable(product) || product == Powerplay.Product)
         || vendor == DeckModel.Vendor && DeckModel.Find(product) != null
         || vendor == NovaPro.VendorId && NovaPro.Is(product);
 
     /// <summary>Tried on a real device. The others are made from their protocol and tested only against imitations.</summary>
     public static bool IsTested(int vendor, int product) =>
-        vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == HidMouseFinder.Logitech && product == G502X.PlusCable
+        vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == LightspeedFinder.Logitech && product == G502X.PlusCable
         || vendor == DeckModel.Vendor && DeckModel.Find(product) == DeckModel.Xl;
 
     public static string Support(bool tested) => tested ? "Supported, tested" : "Supported, not tested";

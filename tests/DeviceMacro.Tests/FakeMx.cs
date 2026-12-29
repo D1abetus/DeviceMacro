@@ -70,6 +70,7 @@ sealed class FakeMx(bool receiver = false) : IHidppLink, IMouseFinder
             (19, 0) => [0, 20, 0, 120, 1],
             (19, 1) => [ThumbTaken ? (byte)1 : (byte)0, ThumbInvert],
             (19, 2) => Do($"thumb {ThumbTaken = a[0] == 1},{ThumbInvert = a[1]}"),
+            (20, 1) => [0, 0, 200, 0xE0, 50, 0x1F, 0x40],
             (20, 2) => [0, (byte)(Dpi >> 8), (byte)Dpi, 3, 0xE8],
             (20, 3) => Do($"dpi {Dpi = a[1] << 8 | a[2]}"),
             _ => null

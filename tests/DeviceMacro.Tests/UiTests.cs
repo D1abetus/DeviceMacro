@@ -555,6 +555,79 @@ public partial class UiTests
         w.Close();
     }
 
+    /// <summary>Clicks every button of the picture, and checks that each opens itself.</summary>
+    static void ClickAll(Window w, MouseView view, ActionPanel buttons, IEnumerable<string> ids)
+    {
+        foreach (string id in ids)
+        {
+            var at = view.TranslatePoint(view.PointOf(id), w)!.Value;
+            buttons.CloseMenu();
+            Dispatcher.UIThread.RunJobs();
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((id, id), (view.Selected, buttons.Button));
+        }
+        buttons.CloseMenu();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaTheory, InlineData("G900 Chaos Spectrum", 0x4053, 11, "90-g900"), InlineData("G Pro Wireless Gaming Mouse", 0x4079, 8, "91-g-pro-wireless"), InlineData("G502 HERO", 0x407F, 11, "92-g502-hero")]
+    public async Task Other_gaming_mice_show_their_own_picture(string name, int id, int count, string shot)
+    {
+        File.Delete(Paths.Config);
+        var mouse = FakeLogi.Mouse(name, id, string.Concat(Enumerable.Repeat("80010001", count))).WithLights();
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), null, mouse);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        var page = w.Mouse!;
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mouse!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
+        Assert.Equal(G502X.ByName(name).Name, page.Title);
+        ClickAll(w, page.View, page.Buttons, model.Mouse!.Model.Controls.Select(c => c.Id));
+        Shot(w, shot);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task G915_M705_and_the_mat_have_their_own_tabs()
+    {
+        File.Delete(Paths.Config);
+        FakeLogi keys = new("G915 KEYBOARD", 0x407E);
+        keys.With(0x0005, (_, _) => null).With(0x8010, (_, a) => keys.Do($"take {a[0]}"));
+        var m705 = new FakeLogi("", Marathon.Old, place: 4).Register(0x00, 0x10, 0, 0).Register(0x01, 0x02, 0, 0).Register(0x0D, 0x41, 0, 0);
+        var mat = new FakeLogi("Candy companion chip", 0, place: 7).WithLights(false);
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), logiKeys: keys, powerplay: mat, marathon: m705);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.LogiKeys!.Status.Connected && model.Marathon!.Status.Connected && model.Powerplay!.HasLight == true; }, "devices");
+        void Tab(string name)
+        {
+            Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == name && b.IsEffectivelyVisible));
+            Dispatcher.UIThread.RunJobs();
+        }
+        Tab("G915");
+        ClickAll(w, w.LogiKeys!.View, w.LogiKeys.Buttons, LogiKeys.All);
+        w.LogiKeys.Buttons.Pick("G3");
+        Choose(w.LogiKeys.Buttons, "Media buttons", "Play or pause");
+        await Wait.Until(() => keys.Calls.Contains("take 1"), "keys taken");
+        Shot(w, "93-g915");
+        Tab("M705");
+        ClickAll(w, w.Marathon!.View, w.Marathon.Buttons, Marathon.OfOld.Select(c => c.Id));
+        Shot(w, "94-m705");
+        Tab("Powerplay");
+        Shot(w, "95-powerplay");
+        w.Powerplay!.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 }).SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        await Wait.Until(() => mat.Calls.Any(c => c.StartsWith("light")), "light");
+        Assert.Equal(MouseLightEffect.Static, model.Profile.MatLight!.Effect);
+        Shot(w, "96-powerplay-light");
+        w.Close();
+    }
+
     [AvaloniaFact]
     public async Task MX_Master_has_its_own_tab_buttons_and_speed()
     {
@@ -570,7 +643,7 @@ public partial class UiTests
         var page = w.Mx!;
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mx!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
         Assert.Equal("45%", page.Battery.Text);
-        Assert.Contains(model.Config.Folders, f => f.Name == "MX Master 4");
+        Assert.Contains(model.Config.Folders, f => f.Name == "MX Master");
         Shot(w, "70-mx-master");
         foreach (var c in MxMaster4.Controls)
         {

@@ -7,7 +7,7 @@ namespace DeviceMacro.App;
 
 public enum MxSection { Macro, Sensitivity }
 
-/// <summary>The tab of the MX Master 4.</summary>
+/// <summary>The tab of an MX Master.</summary>
 public sealed class MxPage : DevicePage
 {
     readonly MxSession _session;
@@ -20,7 +20,7 @@ public sealed class MxPage : DevicePage
     public MouseView View { get; } = new(MxLook.Look);
     public BatteryView Battery { get; } = new();
 
-    public override string Title => "MX Master 4";
+    public override string Title => _session.Model.Name;
     public override DeviceIcon Icon { get; } = new MouseIcon(MxLook.Look);
     public override IDeviceSession Session => _session;
 
@@ -41,7 +41,12 @@ public sealed class MxPage : DevicePage
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
         Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         model.Changed += View.InvalidateVisual;
-        session.StatusChanged += _ => Dispatcher.UIThread.Post(_speed.Load);
+        View.Show(MxLook.Of(session.Model));
+        session.StatusChanged += _ => Dispatcher.UIThread.Post(() =>
+        {
+            View.Show(MxLook.Of(session.Model));
+            _speed.Load();
+        });
         session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real button jumps to it.
@@ -73,7 +78,7 @@ public sealed class MxPage : DevicePage
     public override void StopCapture() => Buttons.StopCapture();
 }
 
-/// <summary>The speed of the MX Master 4. It has one, and no buttons that step through several.</summary>
+/// <summary>The speed of an MX Master. It has one, and no buttons that step through several.</summary>
 public sealed class MxSpeedPanel : UserControl
 {
     readonly AppModel _model;
@@ -87,7 +92,7 @@ public sealed class MxSpeedPanel : UserControl
 
     public void Load()
     {
-        int now = _model.Profile.MxDpi ?? _session.OwnDpi ?? MxMaster4.StandardDpi;
+        int most = _session.MostDpi, now = Math.Min(_model.Profile.MxDpi ?? _session.OwnDpi ?? MxMaster4.StandardDpi, most);
         var reset = Ui.Button("Use the mouse's own speed", () =>
         {
             _model.Profile.MxDpi = null;
@@ -95,8 +100,8 @@ public sealed class MxSpeedPanel : UserControl
             Load();
         });
         reset.IsEnabled = _model.Profile.MxDpi != null;
-        var bar = new Slider { Minimum = MxMaster4.LeastDpi, Maximum = MxMaster4.MostDpi, Value = now, Width = 360, TickFrequency = MxMaster4.DpiStep, IsSnapToTickEnabled = true };
-        var number = Ui.Number(now, MxMaster4.LeastDpi, MxMaster4.MostDpi, MxMaster4.DpiStep, v =>
+        var bar = new Slider { Minimum = MxMaster4.LeastDpi, Maximum = most, Value = now, Width = 360, TickFrequency = MxMaster4.DpiStep, IsSnapToTickEnabled = true };
+        var number = Ui.Number(now, MxMaster4.LeastDpi, most, MxMaster4.DpiStep, v =>
         {
             int dpi = MxMaster4.Speed(v);
             if (dpi == now) return;
