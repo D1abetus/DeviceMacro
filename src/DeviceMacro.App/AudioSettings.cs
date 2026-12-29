@@ -81,6 +81,10 @@ static class AudioSettings
                 (c.ClipDevice, c.ClipPlaying) = v == same ? (null, false) : (v.TrimStart(Mic[0]), !v.StartsWith(Mic[0]));
                 model.SoundsChosen(from);
             });
+        var length = Named(Ui.Choice<bool>([("Until the button is pressed again", false), ("A set time", true)], c.ClipTimed, v => { c.ClipTimed = v; model.SoundsChosen(from); reload(); }), "Length");
+        var seconds = Ui.Number(c.ClipSeconds, 1, 3600, 1, v => { c.ClipSeconds = v; model.Touch(); });
+        Avalonia.Automation.AutomationProperties.SetName(seconds, "Seconds");
+        var format = Named(Ui.Choice<bool>([("WAV (exact, larger file)", false), ("MP3 (small file)", true)], c.ClipMp3, v => { c.ClipMp3 = v; model.SoundsChosen(from); }), "File format");
         var folder = new TextBlock { Text = model.ClipFolder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(folder, model.ClipFolder);
         async Task Choose()
@@ -100,8 +104,9 @@ static class AudioSettings
             }
             catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
         }
-        return [Form(("Record from", device, null), ("Folder", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open)))),
-            Ui.Hint("Choose \"Record sound\" in the menu of a button, or as a step of a macro. The first press starts recording, and the next one stops and saves the clip as a WAV file. "
+        return [Form(("Record from", device, null), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open)))),
+            Ui.Hint("Choose \"Record sound\" in the menu of a button, or as a step of a macro. The first press starts recording. "
+                + (c.ClipTimed ? "The clip is saved when the time is up, or at once with another press. " : "The next one stops and saves the clip. ") + "\"Play the latest clip\" plays it from another button. "
                 + "When the audio input is None, the microphone that Windows uses is recorded.")];
     }
 

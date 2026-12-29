@@ -240,7 +240,7 @@ public sealed class AppModel : IDisposable
             _player.Clips = Clips = new ClipRecorder(audio, () => _clipSetup);
             SetClips();
             Clips.Started += name => Post(() => Say($"Recording {name}"));
-            Clips.Saved += (file, why) => Post(() => Say($"{(why == null ? "" : $"The recording ended. {why} ")}The clip was saved: {file}"));
+            Clips.Saved += (file, why) => Post(() => Say($"The clip was saved: {file}{(why == null ? "" : $" {why}")}"));
             Clips.Failed += why => Post(() => Say($"No clip was saved. {why}"));
         }
         if (audio != null && speech != null)
@@ -262,7 +262,7 @@ public sealed class AppModel : IDisposable
 
     public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
 
-    void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder);
+    void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? Sounds.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null);
 
     DeckSetup DeckSetup() => Config.DeckSetup(id => MacroText.Describe(Config, DeviceIds.StreamDeck, id, ""));
 
