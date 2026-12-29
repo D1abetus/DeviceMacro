@@ -174,6 +174,7 @@ public sealed class ActionPanel : UserControl
                 Sub("Go to page", Pages().Any(p => p.Page == open), Pages().Select(p => To(p.Name, p.Page)))];
             if (ShowsText(_button.Id)) pages.Add(To("Page indicator", DeckPage.Indicator));
             menu.Items.Insert(3, Sub("Pages", open != null, pages));
+            menu.Items.Insert(4, Item("Stealth on or off", a?.Kind == ActionKind.Stealth, () => Set(new() { Kind = ActionKind.Stealth })));
         }
         if (ShowsText(_button.Id))
         {

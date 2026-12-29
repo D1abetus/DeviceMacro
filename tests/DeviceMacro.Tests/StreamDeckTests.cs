@@ -329,6 +329,37 @@ public class StreamDeckTests
         deck.Key(0, false);
     }
 
+    [AvaloniaTheory]
+    [InlineData(0x006C), InlineData(0x009A), InlineData(0x0084)]
+    public async Task Stealth_darkens_everything_and_keys_still_work(int product)
+    {
+        var (c, _) = With(("1/0,0", new() { Kind = ActionKind.Stealth }), ("1/1,0", Run()), ("1/t1", new() { Kind = ActionKind.Clock }));
+        c.Current.AddDeckPage("Second");
+        var deck = new FakeDeck(product);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        player.Deck = s;
+        s.Start();
+        int keys = deck.Model.KeyCount;
+        await Wait.Until(() => deck.Images.Count == keys && (deck.Model.WindowWidth == 0 || deck.Window != null), "images");
+        var (first, window) = (deck.Images[0], deck.Window);
+        int Brightness() => deck.Features.Last(f => f[0] == 3 && f[1] == 8)[2];
+        void Tap(int key)
+        {
+            deck.Key(key, true);
+            deck.Key(key, false);
+        }
+        Tap(0);
+        await Wait.Until(() => s.Stealth && Brightness() == 0 && deck.Images.Values.All(i => i.SequenceEqual(deck.Images[keys - 1])), "darkness");
+        if (window != null) await Wait.Until(() => !deck.Window!.SequenceEqual(window), "a dark window");
+        if (deck.Model.TouchKeys > 0) await Wait.Until(() => deck.Features.Last(f => f[1] == 6)[3..6].All(b => b == 0), "dark touch keys");
+        Tap(1);
+        await Wait.Until(() => Presses(input) == 1, "a macro in the dark");
+        Tap(0);
+        await Wait.Until(() => !s.Stealth && Brightness() == 70 && deck.Images[0].SequenceEqual(first), "light again");
+    }
+
     [AvaloniaFact]
     public async Task Counter_stopwatch_and_timer_run_on_their_keys()
     {
@@ -508,6 +539,9 @@ public partial class UiTests
         }
         void Look(string key, DeckLook look) { model.Profile.SetDeckLook(new(model.StreamDeck!.Page, key), look); model.Touch(); }
 
+        Press(page.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().First(b => b.Content as string == "Stealth"));
+        Assert.True(model.StreamDeck!.Stealth);
+        model.StreamDeck.ToggleStealth();
         ClickKey("1,0");
         Assert.Equal("1/1,0", page.Buttons.Button);
         Shot(w, $"70-streamdeck-{shot}-menu");

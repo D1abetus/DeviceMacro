@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -13,6 +14,7 @@ namespace DeviceMacro.App;
 /// <summary>The Stream Deck's tab: its pages, a picture of the keys, and the look of the chosen one.</summary>
 public sealed class StreamDeckPage : DevicePage
 {
+    readonly ToggleButton _stealth = new() { Content = "Stealth" };
     static readonly (string Name, string Hex)[] Swatches =
     [
         ("Navy", DeckLook.FirstColor), ("Black", "#000000"), ("Grey", "#4B5563"), ("Red", "#B91C1C"), ("Orange", "#EA580C"), ("Yellow", "#EAB308"),
@@ -88,7 +90,9 @@ public sealed class StreamDeckPage : DevicePage
             _model.Touch();
         };
         _brightnessField = Ui.Row(new TextBlock { Text = "Brightness", Foreground = Ui.Muted }, _brightness);
-        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _brightnessField);
+        ToolTip.SetTip(_stealth, "Turns all displays and lights of the Stream Deck off. The keys keep working.");
+        _stealth.Click += (_, _) => _session.ToggleStealth();
+        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, _brightnessField);
         tools.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(tools, Dock.Right);
         var top = new DockPanel { Children = { tools, _pages } };
@@ -169,9 +173,10 @@ public sealed class StreamDeckPage : DevicePage
         }
         _deletePage.IsEnabled = Profile.DeckPages.Count > 1;
         _addPage.IsEnabled = Profile.DeckPages.Count < Profile.MaxDeckPages;
-        _brightnessField.IsVisible = View.Model.HasImages;
+        _stealth.IsVisible = _brightnessField.IsVisible = View.Model.HasImages;
         _loading = true;
         _brightness.Value = _model.Config.DeckBrightness;
+        _stealth.IsChecked = _session.Stealth;
         _loading = false;
     }
 

@@ -208,6 +208,7 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
 - **Page indicator**, also in **Pages**, makes the key show the number and name of the open page. Pressing it does nothing.
+- **Stealth** turns all displays and lights off while the keys keep working. It is a button in the window, a choice in the menu of a key and a step of a macro.
 - **Clock, timer and counter** in the menu of a key makes it one of these. A text of your own goes below the time or the number.
   - **Stopwatch** starts and stops with a press, and **Counter** goes up by one. Hold the key down for a moment to go back to 0.
   - **Timer** starts and stops with a press, and its time is set on the right. When it is up, the key blinks and Windows plays a sound. Hold the key down to start over.
