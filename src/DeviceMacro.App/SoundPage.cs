@@ -77,9 +77,7 @@ public sealed class SoundPage : ListenPage
         window.Click += (_, _) => PickWindow(window);
         var what = Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { Changed(() => s.OneWindow = v); LoadSource(); });
         what.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var output = Devices([("Windows default", ""), .. _outputs.Distinct().Select(n => (n, n))], Model.Config.SoundOutput, v => Model.ChooseSounds(Model.Config.SoundInput, v, Model.Config.SecondSoundOutput));
-        ToolTip.SetTip(output, "Where recordings and the \"Play sound\" steps of macros are heard");
-        _source.Content = Ui.Column(Form(("Listen to", what, null), s.OneWindow ? ("Window", window, null) : ("Device", devices, Ui.Button("Refresh", () => _ = FindDevices())), ("Play sounds on", output, null)),
+        _source.Content = Ui.Column(Form(("Listen to", what, null), s.OneWindow ? ("Window", window, null) : ("Device", devices, Ui.Button("Refresh", () => _ = FindDevices())), ("Play sounds on", Output(_outputs), null)),
             Ui.Hint(!s.OneWindow ? "Everything that plays on the device, or that the microphone hears, is listened to."
                 : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? "Only this program is heard, so music and Discord can't run a macro."
                 : "Listening to one window needs Windows 10 version 2004 or newer."));

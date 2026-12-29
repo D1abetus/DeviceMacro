@@ -306,7 +306,14 @@ public partial class UiTests
 
         Part("VoiceMacro");
         Assert.DoesNotContain(w.Keyboard, w.GetVisualDescendants());
+        model.ChooseSounds(null, "Headset", "Cable");
+        w.Voice!.Reload();
+        Dispatcher.UIThread.RunJobs();
         Shot(w, "31-voice-empty");
+        var output = w.GetVisualDescendants().OfType<ComboBox>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Play sounds on");
+        Assert.Equal(1, output.SelectedIndex);
+        output.SelectedIndex = 0;
+        Assert.Equal(("", "Cable"), (model.Config.SoundOutput, model.Config.SecondSoundOutput));
         Click(w, "Bring them in");
         Assert.Equal(3, model.Profile.Voice.Words.Count);
         Assert.True(Shows("Macro: kartta"));

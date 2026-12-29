@@ -123,6 +123,7 @@ Say a word, and its macro runs. Speech is recognized on your computer and is not
 
 - Press **Add word**, write the word and choose what it does. Forms that mean the same go together with a comma, such as `jump, jumping`.
 - Press **Listen**, or F7 also inside a game. The first start downloads the speech model (490 MB, 650 MB on disk) from GitHub. If the separate VoiceMacro app has it already, that one is used.
+- **Play sounds on** is where the sounds of macros are heard. SoundMacro and the Launchpad's settings have the same setting.
 - English and Finnish have been tried most. **Accuracy** sets how exact the match must be, and **Cooldown** how soon the word can run its macro again.
 - The words of the separate VoiceMacro app can be brought in with one button, which shows when they are on this computer.
 

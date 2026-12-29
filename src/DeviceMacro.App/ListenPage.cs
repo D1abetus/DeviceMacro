@@ -392,6 +392,15 @@ public abstract class ListenPage : Page
 
     // --- the window --------------------------------------------------------------------
 
+    /// <summary>The output is one setting for the whole app, so it is the same here, on the other page and in the Launchpad's settings.</summary>
+    protected Control Output(IReadOnlyList<string> outputs)
+    {
+        var output = Devices([("Windows default", ""), .. outputs.Distinct().Select(n => (n, n))], Model.Config.SoundOutput, v => Model.ChooseSounds(Model.Config.SoundInput, v, Model.Config.SecondSoundOutput));
+        ToolTip.SetTip(output, "Where the sounds of macros are heard. The same setting is used by every part of DeviceMacro.");
+        Avalonia.Automation.AutomationProperties.SetName(output, "Play sounds on");
+        return output;
+    }
+
     protected virtual void LoadSource() { }
 
     public override void Reload()
