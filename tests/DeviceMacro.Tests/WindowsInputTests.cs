@@ -95,6 +95,19 @@ public class WindowsInputTests
                 Assert.Equal(Find(p)!.Handle, GetForegroundWindow());
             }
             Assert.Throws<InvalidOperationException>(() => new WindowsInput().Focus("not-a-program", ""));
+
+            // What is asked for is what shows, without the invisible edges, also from a full or minimized window.
+            foreach (int how in new[] { 1, 3, 6 })
+            {
+                ShowWindow(Find("notepad")!.Handle, how);
+                App.Windows.Place("notepad", "", 40, 60, 500, 400);
+                Assert.Equal(new Area(40, 60, 500, 400), App.Windows.AreaOf("notepad", ""));
+            }
+            App.Windows.Place("notepad", "", 90, 70, null, null);
+            Assert.Equal(new Area(90, 70, 500, 400), App.Windows.AreaOf("notepad", ""));
+            App.Windows.Place("notepad", "", null, null, 600, 450);
+            Assert.Equal(new Area(90, 70, 600, 450), App.Windows.AreaOf("notepad", ""));
+            Assert.Throws<InvalidOperationException>(() => App.Windows.Place("not-a-program", "", 0, 0, null, null));
         }
         finally { foreach (var p in started) { if (!p.HasExited) p.Kill(); p.Dispose(); } }
     }

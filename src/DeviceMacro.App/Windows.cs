@@ -125,6 +125,58 @@ public static unsafe partial class Windows
         PostMessage(w.Handle, close, 0, 0);
     }
 
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint how);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsZoomed(nint window);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsHungAppWindow(nint window);
+    [LibraryImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static partial int GetFrame(nint window, int what, out Edges edges, int size);
+
+    /// <summary>The chosen window. Without a program and a title it is the one in front, or the next one when that is ours.</summary>
+    public static OpenWindow? Chosen(string program, string title)
+    {
+        var all = List();
+        if (program.Trim().Length > 0 || title.Trim().Length > 0) return Match(all, program, title);
+        nint front = OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;
+        return all.FirstOrDefault(w => w.Handle == front) ?? all.FirstOrDefault(w => !IsIconic(w.Handle));
+    }
+
+    /// <summary>What shows of a window, and how much the real one is bigger: Windows leaves invisible edges around it for the mouse.</summary>
+    static (DeviceMacro.Core.Area Seen, Edges Extra)? Measure(nint window)
+    {
+        const int frame = 9;
+        if (!GetWindowRect(window, out var all)) return null;
+        if (GetFrame(window, frame, out var e, sizeof(Edges)) != 0) e = all;
+        return (new(e.Left, e.Top, e.Right - e.Left, e.Bottom - e.Top), new() { Left = e.Left - all.Left, Top = e.Top - all.Top, Right = all.Right - e.Right, Bottom = all.Bottom - e.Bottom });
+    }
+
+    public static DeviceMacro.Core.Area? AreaOf(string program, string title) => Chosen(program, title) is { } w && !IsIconic(w.Handle) ? Measure(w.Handle)?.Seen : null;
+
+    public static void Place(string program, string title, int? x, int? y, int? width, int? height)
+    {
+        const uint noSize = 0x1, noMove = 0x2, noOrder = 0x4, noActivate = 0x10;
+        string wanted = program.Trim().Length > 0 ? program : title.Trim().Length > 0 ? $"\"{title}\"" : "the window in front";
+        var w = Chosen(program, title)?.Handle ?? throw new InvalidOperationException($"No open window found for {wanted}.");
+        if (IsHungAppWindow(w)) throw new InvalidOperationException($"The window of {wanted} does not answer now, so it was not moved.");
+        // A minimized or full window has no place of its own.
+        if (IsIconic(w) || IsZoomed(w)) ShowWindow(w, Restore);
+        bool moves = x != null || y != null, sizes = width != null || height != null;
+        // On a screen with another scale the window can change its size when it arrives there, so it is looked at again.
+        for (int i = 0; i < 3 && Measure(w) is var (seen, extra); i++)
+        {
+            DeviceMacro.Core.Area goal = new(x ?? seen.X, y ?? seen.Y, width ?? seen.Width, height ?? seen.Height);
+            if (goal == seen) return;
+            if (!SetWindowPos(w, 0, goal.X - extra.Left, goal.Y - extra.Top, goal.Width + extra.Left + extra.Right, goal.Height + extra.Top + extra.Bottom,
+                noOrder | noActivate | (moves ? 0 : noMove) | (sizes ? 0 : noSize)))
+                throw new InvalidOperationException($"Windows did not let the window of {wanted} be moved. A program that runs as administrator can only be moved when DeviceMacro does too.");
+        }
+    }
+
     public static void BringToFront(string program, string title)
     {
         if (program.Trim().Length == 0 && title.Trim().Length == 0) throw new InvalidOperationException("No window is chosen.");
