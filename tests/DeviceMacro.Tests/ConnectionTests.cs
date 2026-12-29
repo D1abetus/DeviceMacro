@@ -121,21 +121,28 @@ sealed class FakeDiscord : HttpMessageHandler
     NamedPipeServerStream? _served;
     int _tokens;
 
-    public FakeDiscord() => _ = Task.Run(async () =>
+    public FakeDiscord()
     {
-        while (true)
+        NamedPipeServerStream Open() => new(Pipe + "0", PipeDirection.InOut, 5, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        // Open before anyone looks for it. On a busy machine the task below can start later than the link gives up.
+        var next = Open();
+        _ = Task.Run(async () =>
         {
-            var p = new NamedPipeServerStream(Pipe + "0", PipeDirection.InOut, 5, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-            await p.WaitForConnectionAsync();
-            _served = p;
-            _ = Task.Run(async () =>
+            while (true)
             {
-                try { await Serve(p); }
-                catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException) { }
-                p.Dispose();
-            });
-        }
-    });
+                var p = next;
+                await p.WaitForConnectionAsync();
+                next = Open();
+                _served = p;
+                _ = Task.Run(async () =>
+                {
+                    try { await Serve(p); }
+                    catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException) { }
+                    p.Dispose();
+                });
+            }
+        });
+    }
 
     static async Task Send(Stream p, int kind, JsonObject m)
     {
