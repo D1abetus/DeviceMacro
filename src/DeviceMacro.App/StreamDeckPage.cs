@@ -64,6 +64,8 @@ public sealed class StreamDeckPage : DevicePage
         Buttons = new ActionPanel(model, DeviceIds.StreamDeck, id => DeckPlace.Parse(id) is { } p ? new(id, p.Name, p.Default) : new(id, id, "Nothing"), Place.Id)
         {
             IsVisible = false,
+            // Turning and tapping are over at once.
+            CanHold = id => DeckPlace.Parse(id) is not { } p || p.Key[0] != 't' && p.Key[^1] is not ('-' or '+'),
             Pages = () => [("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous), .. Profile.DeckPages.Select(p => (p.Name, p.Id))]
         };
 

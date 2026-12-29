@@ -187,6 +187,33 @@ public class StreamDeckTests
     }
 
     [AvaloniaFact]
+    public async Task Each_key_plays_the_macro_its_own_way()
+    {
+        ButtonAction As(RepeatMode mode) => new() { Kind = ActionKind.Macro, MacroId = "m", Repeat = mode, RepeatDelayMs = 10 };
+        var (c, _) = With(("1/0,0", As(RepeatMode.Once)), ("1/1,0", As(RepeatMode.WhileHeld)), ("1/d1+", As(RepeatMode.WhileHeld)));
+        var deck = new FakeDeck(0x0084);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        s.Start();
+        await Wait.Until(() => deck.Window != null, "images");
+        deck.Key(0, true);
+        await Wait.Until(() => Presses(input) == 1, "once");
+        await Task.Delay(500);
+        Assert.Equal(1, Presses(input));
+        deck.Key(0, false);
+        deck.Key(1, true);
+        await Wait.Until(() => Presses(input) >= 4, "repeating");
+        deck.Key(1, false);
+        await Wait.Until(() => !player.AnyRunning(DeviceIds.StreamDeck), "the end");
+        int before = Presses(input);
+        deck.Turn(0, 1);
+        await Wait.Until(() => Presses(input) == before + 1, "one notch");
+        await Task.Delay(500);
+        Assert.Equal(before + 1, Presses(input));
+    }
+
+    [AvaloniaFact]
     public async Task Touch_keys_of_the_Neo_change_pages()
     {
         var (c, _) = With();
@@ -307,6 +334,23 @@ public partial class UiTests
             Choose(page.Buttons, "Media buttons", "Mute");
             Look("t2", new() { Label = "Kirkkaus", Color = "#7C3AED" });
             Assert.Equal("Dial 1 right", new DeckPlace("1", "d1+").Name);
+        }
+        // The way of pressing is chosen with the macro, and a dial can't be held.
+        model.Config.Macros.Add(new() { Id = "x", Name = "X", Folder = DeviceIds.StreamDeck, Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyX" }] });
+        foreach (string key in deck.Model.Dials > 0 ? ["3,1", "d2+"] : new[] { "3,1" })
+        {
+            model.Profile.ButtonsOf(DeviceIds.StreamDeck)[$"1/{key}"] = new() { Kind = ActionKind.Macro, MacroId = "x" };
+            model.Touch();
+            ClickKey(key);
+            page.Buttons.CloseMenu();
+            page.Buttons.OpenMacros();
+            Dispatcher.UIThread.RunJobs();
+            var ways = page.GetVisualDescendants().OfType<ComboBox>().Where(b => b.IsEffectivelyVisible).Select(b => b.ItemCount);
+            Assert.Contains(key == "3,1" ? 4 : 2, ways);
+            Shot(w, $"72-streamdeck-{shot}-way-{(key == "3,1" ? "key" : "dial")}");
+            Click(w, "← Back");
+            model.Profile.ButtonsOf(DeviceIds.StreamDeck).Remove($"1/{key}");
+            model.Touch();
         }
         page.SetPicture(new("1", "2,1"), Paths.Config + "none.png");
         Assert.Contains("can't be read", model.Notice);

@@ -196,4 +196,19 @@ public class MouseTests
         Assert.Equal(HidMouseFinder.Plug(Path("mi_02&col01", "8&2f8a1c3a&0&0000")), HidMouseFinder.Plug(Path("mi_02&col02", "8&2f8a1c3a&0&0001")));
         Assert.NotEqual(HidMouseFinder.Plug(Path("mi_02&col01", "8&2f8a1c3a&0&0000")), HidMouseFinder.Plug(Path("mi_02&col01", "8&99999999&0&0000")));
     }
+
+    [Fact]
+    public async Task Battery_follows_the_mouse()
+    {
+        Assert.Null(BatteryLevel.Read([0, 4, 0])); // only a rough level
+        Assert.Equal(new BatteryLevel(0, false), BatteryLevel.Read([0, 1, 0]));
+        var (mouse, input) = (new FakeMouse(), new FakeInput());
+        using var player = new MacroPlayer(input);
+        using var s = await Connect(mouse, player, input, DeviceSetup.Empty);
+        Assert.Equal(new BatteryLevel(77, false), s.Battery);
+        mouse.Charge(78, 4, 1, 1);
+        Assert.Equal(new BatteryLevel(78, true), s.Battery);
+        mouse.Unplug();
+        await Wait.Until(() => s.Battery == null, "battery gone");
+    }
 }

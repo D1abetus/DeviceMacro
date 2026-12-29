@@ -112,7 +112,7 @@ public static class MacroText
         StepKind.WaitWindow => $"Wait until the window {Window(s)} {(s.Not == true ? "is gone" : "appears")}",
         StepKind.WaitProcess => $"Wait until the program {FileName(s.Target)} {(s.Not == true ? "has closed" : "is running")}",
         StepKind.WaitInput => s.Key != null ? $"Wait until you press {KeyLabels.InMacro(s.Key)}" : s.Button != null ? $"Wait until you press the {Name(s.Button)} mouse button" : "Wait until you press any key or mouse button",
-        StepKind.Click => $"Click the {Name(s.Button)} mouse button{At(s)}",
+        StepKind.Click => $"{(s.Count == 2 ? "Double click" : "Click")} the {Name(s.Button)} mouse button{At(s)}",
         StepKind.MouseDown => (s.Ms > 0 ? $"Hold the {Name(s.Button)} mouse button for {Time(s.Ms.Value)}" : $"Press the {Name(s.Button)} mouse button down") + At(s),
         StepKind.MouseUp => $"Let the {Name(s.Button)} mouse button up{At(s)}",
         StepKind.MouseMove => $"Move the mouse to {s.X ?? 0}, {s.Y ?? 0}",

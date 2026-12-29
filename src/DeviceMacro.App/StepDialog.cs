@@ -58,18 +58,21 @@ public sealed class StepDialog : Dialog
 
     Control[] Parts(MacroStep s) => s.Kind switch
     {
-        StepKind.KeyPress or StepKind.KeyDown or StepKind.KeyUp => [KeyChoice(s), Modifiers(s), How(s, StepKind.KeyPress, StepKind.KeyDown, StepKind.KeyUp)],
+        StepKind.KeyPress or StepKind.KeyDown or StepKind.KeyUp => [KeyChoice(s), How(s, "Press", StepKind.KeyPress, StepKind.KeyDown, StepKind.KeyUp), Modifiers(s)],
         StepKind.Shortcut => [Ui.Hint("Press the keys of the shortcut together, or add them one by one."), _shortcut = new ShortcutPicker(s.Shortcut, v => s.Shortcut = v)],
         StepKind.Click or StepKind.MouseDown or StepKind.MouseUp =>
         [
-            Ui.Field("Button", Ui.Choice<MouseButton>([.. Enum.GetValues<MouseButton>().Select(b => (b.ToString(), b))], s.Button ?? MouseButton.Left, v => s.Button = v)),
-            Modifiers(s), How(s, StepKind.Click, StepKind.MouseDown, StepKind.MouseUp), MoveFirst(s)
+            Field("Button", Pick<MouseButton>([.. Enum.GetValues<MouseButton>().Select(b => (b.ToString(), b))], s.Button ?? MouseButton.Left, v => s.Button = v)),
+            How(s, "Click", StepKind.Click, StepKind.MouseDown, StepKind.MouseUp),
+            .. s.Kind == StepKind.Click ? [Check("Double click, for example to open a program", s.Count == 2, v => s.Count = v == true ? 2 : null)] : Array.Empty<Control>(),
+            Modifiers(s), MoveFirst(s)
         ],
         StepKind.MouseMove => [Spot(s), Wander(s)],
         StepKind.MouseDpi => [Ui.Row(Ui.Number(s.Count ?? 800, MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v => s.Count = v), Ui.Hint("DPI")),
             Hint(_model.Mouse?.Status.Connected == true ? "The speed lasts until something else changes it." : "No supported mouse is connected now. The macro stops at this step when there is none.")],
-        StepKind.Scroll => [Ui.Row(Ui.Choice<bool>(s.Sideways == true ? [("Right", true), ("Left", false)] : [("Up", true), ("Down", false)], !(s.Y < 0), v => s.Y = Math.Abs(s.Y ?? 1) * (v ? 1 : -1)),
-            Ui.Number(Math.Abs(s.Y ?? 1), 1, 100, 1, v => s.Y = s.Y < 0 ? -v : v), Ui.Hint("notches")), MoveFirst(s)],
+        StepKind.Scroll => [Field("Direction", Pick<(bool Sideways, bool Positive)>([("Up", (false, true)), ("Down", (false, false)), ("Left", (true, false)), ("Right", (true, true))], (s.Sideways == true, !(s.Y < 0)),
+                v => (s.Sideways, s.Y) = (v.Sideways ? true : null, Math.Abs(s.Y ?? 1) * (v.Positive ? 1 : -1)))),
+            Ui.Row(Ui.Number(Math.Abs(s.Y ?? 1), 1, 100, 1, v => s.Y = s.Y < 0 ? -v : v), Ui.Hint("notches")), MoveFirst(s)],
         StepKind.Wait => [Time(s.Ms ?? 0, v => s.Ms = v), RandomWait(s)],
         StepKind.WaitWindow => [Appears(s, "The window appears", "The window is gone"), .. Window(s), Limit(s)],
         StepKind.WaitProcess => [Appears(s, "The program is running", "The program has closed"), Program(s), Limit(s)],
@@ -77,13 +80,13 @@ public sealed class StepDialog : Dialog
         StepKind.Launch => [Field("Program or file", Path(s.Target, v => s.Target = v, "Choose what to open")), Field("Parameters (optional)", Box(s.Arguments, "", v => s.Arguments = v)),
             Check("Run as administrator", s.AsAdmin, v => s.AsAdmin = v), Check("Wait until it is open", s.Finish, v => s.Finish = v), Test("Test", OpenNow)],
         StepKind.Url => [Field("Web address", Box(s.Target, "Such as youtube.com", v => s.Target = v))],
-        StepKind.CopyFile or StepKind.MoveFile => [Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
+        StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
-        StepKind.DeleteFile => [Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
+        StepKind.DeleteFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
         StepKind.IfFile => [Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")), Opposite(s, "when it does not exist"), Test("Test", () => Say(MacroFiles.Exists(s.Target), "It exists.", "It does not exist."))],
-        StepKind.Focus or StepKind.CloseWindow => Window(s),
-        StepKind.IfWindow => [.. Window(s), Opposite(s, "when the window is not open"), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
-        StepKind.IfWindowActive => [.. Window(s), Opposite(s, "when the window is not in front")],
+        StepKind.Focus or StepKind.CloseWindow => [Kinds(s, ("Activate", StepKind.Focus), ("Close", StepKind.CloseWindow)), .. Window(s)],
+        StepKind.IfWindow => [WindowIs(s), .. Window(s), Opposite(s, "when the window is not open"), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
+        StepKind.IfWindowActive => [WindowIs(s), .. Window(s), Opposite(s, "when the window is not in front")],
         StepKind.SetClipboard => [Field("Text", Lines(s.Text, v => s.Text = v))],
         StepKind.IfClipboard =>
         [
@@ -287,13 +290,41 @@ public sealed class StepDialog : Dialog
 
     enum Way { Press, Down, Up, Hold }
 
-    Control How(MacroStep s, StepKind press, StepKind down, StepKind up)
+    /// <summary>All choices side by side, with the chosen one lit.</summary>
+    static Control Pick<T>((string Name, T Value)[] all, T now, Action<T> set)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        foreach (var (name, value) in all)
+        {
+            var b = new Button { Content = name, MinWidth = 76, HorizontalContentAlignment = HorizontalAlignment.Center };
+            b.Classes.Set("accent", Equals(value, now));
+            b.Click += (_, _) =>
+            {
+                foreach (var c in row.Children) c.Classes.Set("accent", c == b);
+                set(value);
+            };
+            row.Children.Add(b);
+        }
+        return row;
+    }
+
+    Control Kinds(MacroStep s, params (string, StepKind)[] all) => Pick(all, s.Kind, k => { if (k != s.Kind) Redraw(() => s.Kind = k); });
+
+    Control WindowIs(MacroStep s) => Field("The window is", Kinds(s, ("Open", StepKind.IfWindow), ("Active, in front", StepKind.IfWindowActive)));
+
+    Control FileWork(MacroStep s) => Pick([("Copy", StepKind.CopyFile), ("Move", StepKind.MoveFile), ("Delete", StepKind.DeleteFile)], s.Kind, k =>
+    {
+        if (k != s.Kind) Redraw(() => (s.Kind, s.To, s.Finish) = k == StepKind.DeleteFile ? (k, null, null) : (k, s.To ?? "", s.Kind == StepKind.DeleteFile ? true : s.Finish));
+    });
+
+    Control How(MacroStep s, string once, StepKind press, StepKind down, StepKind up)
     {
         var now = s.Kind == press ? Way.Press : s.Kind == up ? Way.Up : s.Ms > 0 ? Way.Hold : Way.Down;
-        var row = Ui.Row(Ui.Choice<Way>([("Press", Way.Press), ("Press down", Way.Down), ("Release up", Way.Up), ("Hold for a time", Way.Hold)], now, v => Redraw(() =>
+        var row = Ui.Row(Pick<Way>([(once, Way.Press), ("Press down", Way.Down), ("Release up", Way.Up), ("Hold", Way.Hold)], now, v => Redraw(() =>
         {
             s.Kind = v == Way.Press ? press : v == Way.Up ? up : down;
             s.Ms = v == Way.Hold ? 500 : null;
+            s.Count = null;
         })));
         if (now == Way.Hold) row.Children.AddRange([Ui.Number(s.Ms ?? 500, 1, 86_400_000, 50, v => s.Ms = v), Ui.Hint("ms")]);
         foreach (var c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;

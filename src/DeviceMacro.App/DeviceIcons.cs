@@ -57,17 +57,23 @@ public sealed class DevicesIcon : PartIcon
     }
 }
 
-/// <summary>An orange record button with a play sign beside it.</summary>
+/// <summary>An orange robot. One eye is the record button and the other the play sign, because it repeats what it was shown.</summary>
 public sealed class RecorderIcon : PartIcon
 {
-    static readonly IBrush Orange = new SolidColorBrush(Color.Parse("#F59E42"));
-    static readonly IPen Ring = Line("#F59E42", 2.8);
+    static readonly IBrush Orange = new SolidColorBrush(Color.Parse("#F59E42")), Face = new SolidColorBrush(Color.Parse("#4A3017")), Red = new SolidColorBrush(Color.Parse("#EF5350"));
+    static readonly IPen Edge = Line("#F59E42", 2.6), Mouth = Line("#F59E42", 2.2), Play = new Pen(Brushes.White, 1.6, lineJoin: PenLineJoin.Round);
+    static readonly Geometry Triangle = Geometry.Parse("M25.4,15.6 L31,19 L25.4,22.4 Z");
 
     public override void Render(DrawingContext dc)
     {
-        dc.DrawEllipse(null, Ring, new Point(15, 18), 12, 12);
-        dc.DrawEllipse(Orange, null, new Point(15, 18), 6, 6);
-        dc.DrawGeometry(Orange, Ring, Geometry.Parse("M33,12 L41,18 L33,24 Z"));
+        dc.DrawLine(Edge, new(22, 6), new(22, 10));
+        dc.DrawEllipse(Orange, null, new Point(22, 4), 3, 3);
+        dc.DrawRectangle(Orange, null, new Rect(3.5, 17, 4, 9), 2, 2);
+        dc.DrawRectangle(Orange, null, new Rect(36.5, 17, 4, 9), 2, 2);
+        dc.DrawRectangle(Face, Edge, new Rect(9, 10, 26, 23), 6.5, 6.5);
+        dc.DrawEllipse(Red, null, new Point(16.2, 19), 3.7, 3.7);
+        dc.DrawGeometry(Brushes.White, Play, Triangle);
+        dc.DrawLine(Mouth, new(17, 27.5), new(27, 27.5));
     }
 }
 

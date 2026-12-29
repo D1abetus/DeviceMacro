@@ -233,6 +233,12 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (s.Kind == press || s.Kind == down)
         {
             foreach (var k in modifiers) held.Down(k);
+            if (s.Kind == StepKind.Click && s.Count == 2)
+            {
+                // Well inside the double click time of Windows, whatever the playing speed is.
+                await Hold(what, MacroPlayer.Tap);
+                await Task.Delay(MacroPlayer.DoubleClickGap, stop);
+            }
             if (keep && (s.Kind == press || !(s.Ms > 0)) || s.Kind == down && !(s.Ms > 0))
             {
                 held.Down(what);
