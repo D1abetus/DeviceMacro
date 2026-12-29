@@ -30,6 +30,14 @@ public class RecorderTests
     static MacroStep Only(StepKind kind) => new() { Kind = kind };
 
     [Fact]
+    public async Task Double_click_clicks_twice_in_one_spot()
+    {
+        var (input, _, failed) = await Play([new() { Kind = StepKind.Click, Button = MouseButton.Left, Count = 2, X = 5, Y = 6, Modifiers = ["ShiftLeft"] }]);
+        Assert.Empty(failed);
+        Assert.Equal(["move:5,6", "+ShiftLeft", "+Left", "-Left", "+Left", "-Left", "-ShiftLeft"], input.Log);
+    }
+
+    [Fact]
     public async Task Conditions_loops_and_other_macros()
     {
         MacroStep If(string program, bool not = false) => new() { Kind = StepKind.IfWindow, Target = program, Not = not ? true : null };
@@ -254,8 +262,14 @@ public partial class UiTests
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
         AddStep(w, "Mouse", "Mouse click", d =>
         {
+            var twice = d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content is string t && t.StartsWith("Double click"));
+            twice.IsChecked = true;
+            Assert.Equal(2, d.Step.Count);
+            Assert.StartsWith("Double click the left", MacroText.Describe(d.Step));
+            Shot(d, "55-double-click");
             Click(d, "Hold");
             Click(d, "Right");
+            Assert.Null(d.Step.Count);
             Assert.Equal((StepKind.MouseDown, 500, MouseButton.Right), (d.Step.Kind, d.Step.Ms, d.Step.Button));
             Shot(d, "53-mouse-click");
             Click(d, "Release up");

@@ -87,7 +87,7 @@ public sealed class MacroStep
     public bool? MoveThere { get; set; }
     /// <summary>Goes to any spot of the image instead of its middle.</summary>
     public bool? AnySpot { get; set; }
-    /// <summary>How many rounds. 0 is without an end.</summary>
+    /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
     public int? Count { get; set; }
     public string? MacroId { get; set; }
     /// <summary>A date format of .NET.</summary>

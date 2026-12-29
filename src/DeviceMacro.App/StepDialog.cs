@@ -64,6 +64,7 @@ public sealed class StepDialog : Dialog
         [
             Field("Button", Pick<MouseButton>([.. Enum.GetValues<MouseButton>().Select(b => (b.ToString(), b))], s.Button ?? MouseButton.Left, v => s.Button = v)),
             How(s, "Click", StepKind.Click, StepKind.MouseDown, StepKind.MouseUp),
+            .. s.Kind == StepKind.Click ? [Check("Double click, for example to open a program", s.Count == 2, v => s.Count = v == true ? 2 : null)] : Array.Empty<Control>(),
             Modifiers(s), MoveFirst(s)
         ],
         StepKind.MouseMove => [Spot(s), Wander(s)],
@@ -321,6 +322,7 @@ public sealed class StepDialog : Dialog
         {
             s.Kind = v == Way.Press ? press : v == Way.Up ? up : down;
             s.Ms = v == Way.Hold ? 500 : null;
+            s.Count = null;
         })));
         if (now == Way.Hold) row.Children.AddRange([Ui.Number(s.Ms ?? 500, 1, 86_400_000, 50, v => s.Ms = v), Ui.Hint("ms")]);
         foreach (var c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
