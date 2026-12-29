@@ -80,8 +80,8 @@ public partial class UiTests
     public async Task Home_shows_running_macros_devices_and_batteries()
     {
         File.Delete(Paths.Config);
-        var (kb, mouse, headset) = (new FakeKeyboard(), new FakeMouse(), new FakeHeadset { Battery = 6 });
-        using var model = new AppModel(kb, new FakeInput(), mouse: mouse, headset: headset);
+        var (kb, mouse, headset, input) = (new FakeKeyboard(), new FakeMouse(), new FakeHeadset { Battery = 6 }, new FakeInput());
+        using var model = new AppModel(kb, input, mouse: mouse, headset: headset);
         var w = new MainWindow(model);
         w.Show();
         var row = w.GetVisualDescendants().OfType<StatusRow>().Single();
@@ -101,13 +101,16 @@ public partial class UiTests
         mouse.Charge(41, 4, 0, 0);
         await Wait.Until(() => Texts().Contains("41%"), "new charge");
 
-        model.Test(new Macro { Id = "a", Name = "Collect ore", Steps = [new() { Kind = StepKind.Wait, Ms = 60_000 }] });
+        model.Test(new Macro { Id = "a", Name = "Collect ore", Steps = [new() { Kind = StepKind.KeyDown, Key = "KeyA" }, new() { Kind = StepKind.MouseDown, Button = MouseButton.Left }, new() { Kind = StepKind.Wait, Ms = 60_000 }] });
         await Wait.Until(() => Texts().Contains("Running: Collect ore"), "running macro");
         Shot(w, "110-home-status");
         (w.Width, w.Height) = (1090, 640);
         Shot(w, "111-home-status-small");
-        model.StopMacros();
+        await Wait.Until(() => input.Log.Contains("+Left"), "held key and button");
+        Assert.DoesNotContain("-KeyA", input.Log);
+        Press(w.GetVisualDescendants().OfType<EmergencyButton>().Single());
         await Wait.Until(() => Texts().Contains("No macro is running"), "macro ended");
+        Assert.Equal(["+KeyA", "+Left", "-Left", "-KeyA"], input.Log);
 
         kb.Unplug();
         await Wait.Until(() => !Texts().Contains("K95 RGB Platinum"), "keyboard gone");
