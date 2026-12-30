@@ -318,6 +318,36 @@ public class ControllerTests
     }
 
     [Fact]
+    public async Task Pedals_and_a_Steam_Controller_share_the_controller_of_the_games()
+    {
+        var box = new FakeController(ControllerKind.Steam2015);
+        var fake = new FakeGamepad();
+        using var pad = new Gamepad(fake.Open) { SettleMs = 0 };
+        using var player = new MacroPlayer(new FakeInput()) { Gamepad = pad };
+        using var s = new ControllerSession(box, player, DeviceSetup.Empty);
+        s.Start();
+        await Wait.Until(() => pad.Connected, "the game's controller");
+        await Task.Delay(50);
+        box.Hold();
+        // What the G27 does when a pedal moves something.
+        pad.Plug();
+        pad.Hold(new Dictionary<GamepadAxis, double> { [GamepadAxis.R2] = 0.5 });
+        box.Move(new(0, 0, 0, 0, 0, 0.25));
+        Assert.Equal("[ R2=0.5]", fake.Log.Last());
+        box.Move(new(0, 0, 0, 0, 0, 0.75));
+        Assert.Equal("[ R2=0.75]", fake.Log.Last());
+        box.Hold(GamepadButton.Circle);
+        pad.Hold(new Dictionary<GamepadAxis, double>());
+        Assert.Equal("[Circle R2=0.75]", fake.Log.Last());
+        // The pedals keep it when the Steam Controller does not need it.
+        s.PassOn = false;
+        await Wait.Until(() => fake.Log.Last() == "[]", "let go");
+        await Task.Delay(100);
+        Assert.True(pad.Connected);
+        Assert.Single(fake.Log, l => l.StartsWith("plug"));
+    }
+
+    [Fact]
     public async Task Only_a_Steam_Controller_is_shown_to_games_and_a_missing_driver_does_not_stop_macros()
     {
         var fake = new FakeGamepad();
