@@ -9,7 +9,7 @@ namespace DeviceMacro.App;
 public abstract class BoxPage : DevicePage
 {
     readonly IDeviceSession _session;
-    readonly (string Name, MouseLook Look)[] _parts;
+    (string Name, MouseLook Look)[] _parts;
     readonly SectionBar<int>? _bar;
     readonly Control? _extra;
     readonly Border _place = new();
@@ -29,9 +29,8 @@ public abstract class BoxPage : DevicePage
     {
         _extra = extra?.Content;
         (_session, _parts) = (session, parts);
-        var all = parts.SelectMany(p => p.Look.Buttons).ToList();
-        View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, all.First(b => b.Id == id).Default) };
-        Buttons = new ActionPanel(model, device, all) { IsVisible = false };
+        View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, Find(id).Default) };
+        Buttons = new ActionPanel(model, device, Find, parts[0].Look.Buttons[0].Id) { IsVisible = false };
         var top = new StackPanel { Spacing = 10 };
         if (parts.Length > 1)
         {
@@ -61,6 +60,22 @@ public abstract class BoxPage : DevicePage
             Show(part);
             Buttons.Pick(id);
         });
+    }
+
+    DeviceButton Find(string id) => _parts.SelectMany(p => p.Look.Buttons).First(b => b.Id == id);
+
+    /// <summary>For a device whose models look different. With one picture there is nothing to choose at the top.</summary>
+    protected void Change(params (string Name, MouseLook Look)[] parts)
+    {
+        if (parts.SequenceEqual(_parts)) return;
+        // Both old and new are there while the open button changes.
+        var old = _parts;
+        _parts = [.. parts, .. old];
+        Show(0);
+        Buttons.Pick(View.Selected, true);
+        _parts = parts;
+        if (_bar != null) _bar.IsVisible = parts.Length > 1;
+        Buttons.Reload();
     }
 
     public void Show(int part)
@@ -113,6 +128,7 @@ public sealed class G27Page : BoxPage
 public sealed class SideWinderPage : BoxPage
 {
     public override string Title => "SideWinder X4";
+    public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E5484D");
 
     public SideWinderPage(AppModel model, SideWinderSession session) : base(model, session, DeviceIds.SideWinder, ("Keys", SideWinderLook.Look)) =>

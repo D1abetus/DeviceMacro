@@ -561,7 +561,10 @@ public partial class UiTests
         Assert.True(DeviceScan.IsTested(0x0FD9, 0x006C)); // Stream Deck XL
         Assert.False(DeviceScan.IsTested(0x0FD9, 0x0063)); // Mini
         Assert.True(DeviceScan.IsTested(0x046D, 0xC095));
+        Assert.True(DeviceScan.IsTested(0x28DE, 0x1142)); // The first Steam Controller
+        Assert.False(DeviceScan.IsTested(0x28DE, 0x1304));
         Assert.False(DeviceScan.IsTested(0x046D, 0xC099));
+        Assert.True(DeviceScan.IsTested(0x045E, 0x0768)); // SideWinder X4
         mouse.Unplug();
         await Wait.Until(() => !model.Mouse.Status.Present && Tabs().Length == 1, "mouse gone");
         Assert.Equal(["K95 RGB Platinum"], Tabs());
@@ -610,7 +613,7 @@ public partial class UiTests
         File.Delete(Paths.Config);
         FakeLogi keys = new("G915 KEYBOARD", 0x407E);
         keys.With(0x0005, (_, _) => null).With(0x8010, (_, a) => keys.Do($"take {a[0]}"));
-        var m705 = new FakeLogi("", Marathon.Old, place: 4).Register(0x00, 0x10, 0, 0).Register(0x01, 0x02, 0, 0).Register(0x0D, 0x41, 0, 0);
+        var m705 = new FakeLogi("", Marathon.Old, place: 4) { NoExtraButtons = true }.Register(0x00, 0x10, 0, 0).Register(0x01, 0x02, 0, 0).Register(0x0D, 0x41, 0, 0);
         var mat = new FakeLogi("Candy companion chip", 0, place: 7).WithLights(false);
         using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), logiKeys: keys, powerplay: mat, marathon: m705);
         var w = new MainWindow(model);
@@ -906,7 +909,8 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         var page = w.Naga!;
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Naga!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Naga!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible; }, "mouse");
+        w.UpdateLayout();
         ClickAll(w, page.View, page.Buttons, Naga.Controls.Select(c => c.Id));
         Button Take() => page.GetVisualDescendants().OfType<Button>().Single(b => b.Content is string t && (t.Contains("side buttons") || t.StartsWith("Writing")));
         Shot(w, "120-naga");

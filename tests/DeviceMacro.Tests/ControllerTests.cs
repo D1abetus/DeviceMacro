@@ -271,6 +271,60 @@ public class ControllerTests
 public partial class UiTests
 {
     [AvaloniaFact]
+    public async Task The_first_Steam_Controller_has_its_own_picture_also_while_it_is_off()
+    {
+        File.Delete(Paths.Config);
+        var box = new FakeController(ControllerKind.Steam2015);
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), controller: box);
+        var w = new MainWindow(model) { Width = 1280, Height = 860 };
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w, "Game controller") && model.Controller!.Status.Connected && model.Config.LastController != null; }, "controller");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(ControllerKind.Steam2015, model.Config.LastController);
+        ClickAll(w, w.Controller!.View, w.Controller.Buttons, ControllerLook.Steam2015.Buttons.Select(b => b.Id));
+        box.Hold();
+        box.Hold(GamepadButton.Cross);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return w.Controller.View.Selected == "Cross"; }, "A");
+        Shot(w, "115-steam-controller-2015");
+        w.Close();
+
+        // A new start, before the controller is switched on.
+        using var later = new AppModel(new FakeKeyboard { Present = false }, new FakeInput());
+        later.Config.LastController = ControllerKind.Steam2015;
+        using var player = new MacroPlayer(new FakeInput());
+        using var session = new ControllerSession(box, player, DeviceSetup.Empty);
+        var page = new ControllerPage(later, session);
+        page.View.Select("PadRight");
+        Assert.Equal("PadRight", page.Buttons.Button);
+        later.Config.LastController = null;
+        Assert.Equal("Cross", new ControllerPage(later, session).View.Selected);
+    }
+
+    /// <summary>What the person's own controller sent (2026-12-30), after the zero, the header and the counter.</summary>
+    [Theory]
+    [InlineData("000000 0000", "")]
+    [InlineData("000010 0000", "")] // A finger on the right pad.
+    [InlineData("000014 0000", "PadRight")]
+    [InlineData("200000 0000", "Circle")]
+    [InlineData("100000 0000", "Triangle")]
+    [InlineData("400000 0000", "Square")]
+    [InlineData("800000 0000", "Cross")]
+    [InlineData("000042 0000", "L3")]
+    [InlineData("001000 0000", "Share")]
+    [InlineData("00020A 0000", "Right")]
+    [InlineData("00010A 0000", "Up")]
+    [InlineData("00080A 0000", "Down")]
+    [InlineData("00040A 0000", "Left")]
+    [InlineData("080000 0000", "L1")]
+    [InlineData("040000 0000", "R1")]
+    [InlineData("010000 00FF", "R2")]
+    [InlineData("020000 FF00", "L2")]
+    public void Reads_what_a_real_first_Steam_Controller_sent(string sent, string buttons) =>
+        Assert.Equal(buttons, string.Join("+", Controllers.Read(ControllerKind.Steam2015, [.. Convert.FromHexString("000100013C2A050000" + sent.Replace(" ", "")), .. new byte[51]], false)!));
+
+    [AvaloniaFact]
     public async Task Controller_steps_the_driver_and_the_persons_own_controller()
     {
         File.Delete(Paths.Config);

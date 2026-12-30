@@ -16,14 +16,14 @@ public sealed class MarathonPage : DevicePage
     public BatteryView Battery { get; } = new();
 
     public override string Title => Marathon.Name;
-    public override DeviceIcon Icon { get; } = new MouseIcon(MarathonLook.Of(true));
+    public override DeviceIcon Icon { get; } = new MouseIcon(MarathonLook.Of(Marathon.OfOld));
     public override IDeviceSession Session => _session;
 
     public MarathonPage(AppModel model, MarathonSession session)
     {
         _session = session;
-        View = new(MarathonLook.Of(session.IsOld)) { Describe = id => MacroText.Describe(model.Config, DeviceIds.Marathon, id, Marathon.Find(id, session.IsOld).Default) };
-        Buttons = new ActionPanel(model, DeviceIds.Marathon, id => Marathon.Find(id, session.IsOld) is var c ? new(c.Id, c.Name, c.Default, c.Locked) : null!, "Left") { IsVisible = false };
+        View = new(MarathonLook.Of(session.Controls)) { Describe = id => MacroText.Describe(model.Config, DeviceIds.Marathon, id, Marathon.Find(id, session.Controls).Default) };
+        Buttons = new ActionPanel(model, DeviceIds.Marathon, id => Marathon.Find(id, session.Controls) is var c ? new(c.Id, c.Name, c.Default, c.Locked) : null!, "Left") { IsVisible = false };
         _hint.MaxWidth = 980;
         _hint.MinHeight = 24;
         _hint.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
@@ -51,9 +51,10 @@ public sealed class MarathonPage : DevicePage
 
     void ShowVersion()
     {
-        View.Show(MarathonLook.Of(_session.IsOld));
-        _hint.Text = _session.IsOld ? "This version of the M705 gives programs only the thumb button and the sides of the wheel. The other buttons stay as they are."
-            : "The left and right buttons can't be changed. The thumb button of this version does not report to programs.";
+        View.Show(MarathonLook.Of(_session.Controls));
+        _hint.Text = _session.IsSilent ? "This version of the M705 gives programs only the thumb button. Windows tells little about it: hold the mouse still while you press it, and it counts as let go after a second."
+            : _session.IsOld ? "This version of the M705 gives programs only the thumb button and the sides of the wheel. The other buttons stay as they are."
+            : "The left and right buttons can't be changed. This version has no thumb button.";
         Buttons.Reload();
     }
 

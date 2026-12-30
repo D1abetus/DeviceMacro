@@ -183,7 +183,9 @@ public static class DeviceScan
     /// <summary>Tried on a real device. The others are made from their protocol and tested only against imitations.</summary>
     public static bool IsTested(int vendor, int product) =>
         vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == LightspeedFinder.Logitech && product == G502X.PlusCable
-        || vendor == DeckModel.Vendor && DeckModel.Find(product) == DeckModel.Xl;
+        || vendor == DeckModel.Vendor && DeckModel.Find(product) == DeckModel.Xl || vendor == SideWinder.Vendor && product == SideWinder.X4
+        // The first Steam Controller, through its receiver.
+        || vendor == Controllers.Valve && product == 0x1142;
 
     public static string Support(bool tested) => tested ? "Supported, tested" : "Supported, not tested";
 

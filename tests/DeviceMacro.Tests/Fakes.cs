@@ -145,6 +145,20 @@ sealed class FakeWatcher : IInputWatcher
     public bool Move(int x, int y, long time = 0) => Send(new(SeenKind.Move, null, default, false, x, y, 0, false, false, false, time));
 }
 
+sealed class FakeNameless : INamelessButtons
+{
+    sealed class End(Action end) : IDisposable { public void Dispose() => end(); }
+    volatile Action? _happened;
+    public bool Watched => _happened != null;
+    public int Product;
+    public void Send() => _happened?.Invoke();
+    public IDisposable Watch(int product, Action happened)
+    {
+        (Product, _happened) = (product, happened);
+        return new End(() => _happened = null);
+    }
+}
+
 sealed class FakeStartup : DeviceMacro.App.IStartup
 {
     public bool On { get; private set; }

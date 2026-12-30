@@ -290,6 +290,8 @@ public sealed partial class Config
     public GamepadLook GamepadLook { get; set; }
     /// <summary>A Steam Controller stops working as a mouse and keyboard while the app uses it.</summary>
     public bool SteamQuiet { get; set; }
+    /// <summary>The page shows this controller also while it is off.</summary>
+    public ControllerKind? LastController { get; set; }
 
     /// <summary>Id of the macro that plays when Windows has opened the app, or null for none.</summary>
     public string? StartMacro { get; set; }
