@@ -266,7 +266,7 @@ public sealed class MacroFolderPage : UserControl
         from d in p.Buttons
         from b in d.Value
         where b.Value.Kind == ActionKind.Macro && b.Value.MacroId == m.Id
-        select $"{AppModel.ButtonName(p, d.Key, b.Key)} ({p.Name})";
+        select $"{_model.ButtonTitle(p, d.Key, b.Key)} ({p.Name})";
 
     void ConfirmDelete(Button from)
     {

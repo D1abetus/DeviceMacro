@@ -261,6 +261,7 @@ public sealed partial class Profile
         RepairPads();
         RepairDeck();
         RepairTriggers();
+        RepairOwn();
     }
 }
 
@@ -346,6 +347,7 @@ public sealed partial class Config
         c.BlackenDeckKeys();
         c.SoundOutput ??= "";
         c.DevicesOff ??= [];
+        c.RepairDevices();
         c.DeviceOrder = [.. (c.DeviceOrder ?? []).Where(d => d != null).Distinct()];
         c.BatteryWarningsOff ??= [];
         c.VoiceInput ??= "";

@@ -40,6 +40,7 @@ public sealed class MainWindow : Window
 
     public KeyboardPage Keyboard { get; }
     public MousePage? Mouse { get; }
+    public List<MousePage> Mice { get; } = [];
     public MxPage? Mx { get; }
     public MarathonPage? Marathon { get; }
     public NagaPage? Naga { get; }
@@ -85,9 +86,9 @@ public sealed class MainWindow : Window
         Sound = model.Sound is { } sound ? new SoundPage(model, sound) : null;
         Recorder = new RecorderPart(model);
         ClipMacro = new ClipPart(model);
-        DevicePage[] pages = [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Naga, Scimitar, Mx, Marathon, Powerplay, Wheel, Controller, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()];
+        List<DevicePage> pages = [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Naga, Scimitar, Mx, Marathon, Powerplay, Wheel, Controller, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()];
         model.TitleOf = id => pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
-        _home = new HomePage(model, pages);
+        _home = new HomePage(model, [.. pages]);
 
         _shrink = new Button { Width = 32, Height = 32, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         _shrink.Click += (_, _) =>
@@ -99,7 +100,19 @@ public sealed class MainWindow : Window
         var list = new StackPanel { Spacing = 6, Margin = new Thickness(8, 10) };
         list.Children.Add(_shrink);
         _open = Add(list, "Home", new AppLogo(36), null, null);
-        Add(list, new DevicesPart(model, pages), null);
+        var devices = new DevicesPart(model, [.. pages]);
+        Add(list, devices, null);
+        void AddMouse(MouseSession session)
+        {
+            var (page, last) = (new MousePage(model, session), pages.Last(p => p is MousePage));
+            pages.Insert(pages.IndexOf(last) + 1, page);
+            Mice.Add(page);
+            devices.Add(page, last);
+            _home.Add(page, last);
+        }
+        if (Mouse != null) Mice.Add(Mouse);
+        foreach (var more in model.Mice.Skip(1)) AddMouse(more);
+        model.DeviceAdded += d => { if (d is MouseSession m) AddMouse(m); };
         Add(list, Recorder, null);
         if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
         if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);

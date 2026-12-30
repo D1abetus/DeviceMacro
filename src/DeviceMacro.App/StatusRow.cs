@@ -14,7 +14,7 @@ sealed class StatusRow : Grid
 {
     static readonly IBrush On = new SolidColorBrush(Color.Parse("#3CCB7F"));
     readonly AppModel _model;
-    readonly DevicePage[] _pages;
+    readonly List<DevicePage> _pages;
     readonly Ellipse _dot = Dot(Ui.Muted);
     readonly TextBlock _macro = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     readonly WrapPanel _devices = new() { ItemSpacing = 8, LineSpacing = 8 };
@@ -22,7 +22,7 @@ sealed class StatusRow : Grid
 
     public StatusRow(AppModel model, DevicePage[] pages)
     {
-        (_model, _pages) = (model, pages);
+        (_model, _pages) = (model, [.. pages]);
         ColumnDefinitions = new("Auto,*");
         ColumnSpacing = 8;
         VerticalAlignment = VerticalAlignment.Bottom;
@@ -37,8 +37,18 @@ sealed class StatusRow : Grid
         Children.AddRange([macro, devices]);
         model.MacrosRunningChanged += () => Dispatcher.UIThread.Post(ShowMacros);
         model.Batteries.Changed += ShowDevices;
-        foreach (var p in pages) p.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDevices);
+        foreach (var p in pages) Follow(p);
         ShowMacros();
+        ShowDevices();
+    }
+
+    void Follow(DevicePage p) => p.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDevices);
+
+    /// <summary>One more device, after the one that is before it in the tabs.</summary>
+    public void Add(DevicePage page, DevicePage after)
+    {
+        _pages.Insert(_pages.IndexOf(after) + 1, page);
+        Follow(page);
         ShowDevices();
     }
 

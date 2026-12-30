@@ -82,6 +82,9 @@ public static class G502X
         new("G PRO Wireless", 0xC088, 0x4079, Own: OfGPro)
     ];
 
+    /// <summary>How the mice are told apart.</summary>
+    public static readonly HidppFamily Family = new(DeviceIds.G502X, id => ByProduct(id)?.Name, name => IsName(name) ? ByName(name).Name : null, 2);
+
     public static bool IsCable(int productId) => Models.Any(m => m.Cable == productId);
     public static bool IsPaired(int model) => model != 0 && Models.Any(m => m.Paired == model);
     /// <summary>The model with this id on USB or on the radio.</summary>

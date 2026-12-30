@@ -12,11 +12,14 @@ public sealed class HomePage : Page
 {
     readonly AppModel _model;
     readonly Panel _front = new();
+    readonly StatusRow _status;
     readonly ProfileChooser _profiles;
     /// <summary>Which device has which profile, when they differ.</summary>
     readonly TextBlock _different = Ui.Hint("");
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
     (List<string>? Inputs, List<string>? Outputs) _found;
+
+    public void Add(DevicePage page, DevicePage after) => _status.Add(page, after);
 
     public HomePage(AppModel model, params DevicePage[] pages)
     {
@@ -48,7 +51,7 @@ public sealed class HomePage : Page
         Avalonia.Automation.AutomationProperties.SetAutomationId(middle, "HomeLogo");
         // Beside the logo, where it is found at once.
         var stop = new EmergencyButton(model.StopMacros) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 80, 0) };
-        _front.Children.AddRange([middle, top, _different, new StatusRow(model, pages), stop]);
+        _front.Children.AddRange([middle, top, _different, _status = new StatusRow(model, pages), stop]);
         Content = new Panel { Children = { _front, _settings } };
         model.SoundsChanged += from => { if (from != this) Reload(); };
         // The middle of the whole window, not of the space that the left edge and a notice leave.

@@ -8,6 +8,8 @@ public interface IMouseFinder
     IReadOnlyList<IHidppLink> Open(out string problem);
     /// <summary>True when the mouse is plugged in with its cable.</summary>
     bool CablePresent { get; }
+    /// <summary>The products and plugs that are there now, without opening them. Null when it can't tell.</summary>
+    IReadOnlyCollection<(int Product, string Plug)>? Look() => null;
 }
 
 /// <summary>
@@ -30,7 +32,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     volatile DeviceSetup _setup;
     volatile bool _quit, _again, _lost, _changed, _reset, _off;
 
-    public string Device => DeviceIds.G502X;
+    public string Device { get; }
     public bool Off
     {
         get => _off;
@@ -69,7 +71,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     /// <summary>G9 was pressed without anything set on it.</summary>
     public event Action? ProfileButtonPressed;
     /// <summary>The mouse that was seen last.</summary>
-    public G502Model Model { get; private set; } = G502X.Plus;
+    public G502Model Model { get; private set; }
     /// <summary>Known while a mouse is connected.</summary>
     public MouseAbilities? Abilities { get; private set; }
 
@@ -82,8 +84,9 @@ public sealed class MouseSession : IDeviceSession, IDisposable
 
     public SessionStatus Status { get; private set; } = new(false, "Looking for the mouse", false);
 
-    public MouseSession(IMouseFinder finder, MacroPlayer player, IInputSender sender, DeviceSetup setup)
+    public MouseSession(IMouseFinder finder, MacroPlayer player, IInputSender sender, DeviceSetup setup, string device = DeviceIds.G502X, G502Model? model = null)
     {
+        (Device, Model) = (device, model ?? G502X.Plus);
         (_finder, _player, _sender, _setup) = (finder, player, sender, setup);
         _tilt = new Timer(_ => Guard(() => _sender.Scroll(0, _tiltBy)));
         _thread = new Thread(Loop) { IsBackground = true, Name = "Mouse" };
@@ -96,6 +99,9 @@ public sealed class MouseSession : IDeviceSession, IDisposable
         _again = true;
         _wake.Set();
     }
+
+    /// <summary>The mouse may have come. One that is in use is not disturbed.</summary>
+    public void LookNow() => _wake.Set();
 
     public void SetUp(DeviceSetup setup)
     {
@@ -174,7 +180,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
         worked = _lost = false;
         link.Lost += () => { _lost = true; _wake.Set(); };
         bool started = false;
-        foreach (byte place in link.IsReceiver ? new byte[] { 1, 2 } : [HidppChannel.Cable])
+        foreach (byte place in link.Place is { } only ? [only] : link.IsReceiver ? new byte[] { 1, 2 } : [HidppChannel.Cable])
         {
             var channel = new HidppChannel(link, place);
             link.Report += channel.OnReport;
@@ -288,7 +294,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     {
         _tilt.Change(Timeout.Infinite, Timeout.Infinite);
         _pressed = 0;
-        _player.StopAll(DeviceIds.G502X);
+        _player.StopAll(Device);
     }
 
     /// <summary>Learns from the mouse's own memory what its buttons and speeds are. Reads only.</summary>
@@ -576,7 +582,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
         {
             bool down = (now >> i & 1) != 0;
             if (down == ((before >> i & 1) != 0) || order[i].Length == 0) continue;
-            string id = order[i], slot = MacroPlayer.Slot(DeviceIds.G502X, id);
+            string id = order[i], slot = MacroPlayer.Slot(Device, id);
             if (down) ButtonPressed?.Invoke(id);
             else _player.Release(slot);
             if (_setup.Buttons.TryGetValue(id, out var macro))
@@ -620,7 +626,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
         for (; Math.Abs(_notches) >= 8; _notches -= 8 * Math.Sign(_notches))
         {
             bool up = _notches > 0;
-            string id = up ? G502X.WheelUp : G502X.WheelDown, slot = MacroPlayer.Slot(DeviceIds.G502X, id);
+            string id = up ? G502X.WheelUp : G502X.WheelDown, slot = MacroPlayer.Slot(Device, id);
             if (!_setup.Buttons.TryGetValue(id, out var macro)) Guard(() => _sender.Scroll(up ? 120 : -120, 0));
             else if (macro != null) _player.Press(slot, macro.ForNotch());
         }

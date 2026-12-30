@@ -124,7 +124,7 @@ They work like the G502 X PLUS above, with these differences:
 - Their settings can't be saved in the mouse. DeviceMacro uses them while it runs.
 - The turning of the wheel can be set only on the G502 X models and the G502 LIGHTSPEED.
 - The two buttons on the right side of the G900 and the G PRO Wireless do what is stored in the mouse until you set them. The button under the G PRO Wireless goes to the next speed.
-- One of these gaming mice is used at a time. When one sleeps and another is awake, the awake one is used.
+- Several of these gaming mice work at the same time, also two of the same model. Each has its own tab, buttons, speeds and lights, and is known again by a number of its own, whichever receiver or cable it is on. A new one starts with a copy of the first one's settings. Two of the same model that don't tell their number are told apart by the USB port, so keep those in their ports. The macro list is shared by all devices.
 
 ## Powerplay
 

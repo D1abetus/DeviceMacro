@@ -176,9 +176,16 @@ public sealed class WheelIcon : DeviceIcon
 public sealed class MouseIcon : DeviceIcon
 {
     static readonly IPen Outline = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 6);
-    readonly MouseLook _look;
+    MouseLook _look = null!;
 
-    public MouseIcon(MouseLook look) => (_look, Width, Height) = (look, IconHeight * look.IconArea.Width / look.IconArea.Height, IconHeight);
+    public MouseIcon(MouseLook look) => Show(look);
+
+    public void Show(MouseLook look)
+    {
+        if (look == _look) return;
+        (_look, Width, Height) = (look, IconHeight * look.IconArea.Width / look.IconArea.Height, IconHeight);
+        InvalidateVisual();
+    }
 
     public override void Render(DrawingContext dc)
     {

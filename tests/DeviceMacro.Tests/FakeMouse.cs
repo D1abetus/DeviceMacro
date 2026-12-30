@@ -150,7 +150,11 @@ sealed class FakeMouse(bool receiver = true) : IHidppLink, IMouseFinder
     }
 
     /// <summary>The report that the mouse sends by itself when its charge changes.</summary>
-    public void Charge(params byte[] now) => Report?.Invoke(Long([0x11, _place, 6, 0, .. Battery = now]));
+    public void Charge(params byte[] now)
+    {
+        Battery = now;
+        Report?.Invoke(Long([0x11, _place, 6, 0, .. now]));
+    }
 
     public void Turn(short notches) => Report?.Invoke(Long([0x11, _place, 8, 0, 1, (byte)(notches >> 8), (byte)notches]));
 

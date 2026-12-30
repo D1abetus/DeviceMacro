@@ -9,6 +9,10 @@ public interface IHidppLink : IDisposable
     bool IsReceiver { get; }
     /// <summary>The USB or Bluetooth id of what is connected, or 0 when it is not known.</summary>
     int Product => 0;
+    /// <summary>The USB plug, which tells two of the same product apart.</summary>
+    string Plug => "";
+    /// <summary>The only place of the receiver that may be used, or null when all may.</summary>
+    byte? Place => null;
     event Action<byte[]>? Report;
     event Action? Lost;
     void Start();
@@ -130,6 +134,14 @@ public sealed class HidppChannel(IHidppLink link, byte device, int timeoutMs = 1
 
     /// <summary>The same from a Bolt receiver, which also tells what kind of device it is: 1 is a keyboard, 2 a mouse.</summary>
     public (int Model, int Kind)? BoltModel() => Pairing((byte)(0x50 + device)) is { } r ? (r[7] << 8 | r[6], r[5] & 0x0F) : null;
+
+    /// <summary>The number that no other device has, from the receiver. Works while the device sleeps. Null when it won't say.</summary>
+    public string? ReadSerial() => Pairing((byte)(0x30 + device - 1)) is { } r ? Unique(r.AsSpan(5, 4)) : null;
+
+    /// <summary>The same number from the device itself, or null when it has none.</summary>
+    public string? ReadUnit() => FeatureIndex(0x0003) is > 0 and var f ? Unique(Call(f, 0).AsSpan(1, 4)) : null;
+
+    static string? Unique(ReadOnlySpan<byte> number) => number.ContainsAnyExcept((byte)0) && number.ContainsAnyExcept((byte)0xFF) ? Convert.ToHexString(number) : null;
 
     byte[]? Pairing(byte place)
     {

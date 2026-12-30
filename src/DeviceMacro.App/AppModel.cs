@@ -28,7 +28,14 @@ public sealed class AppModel : IDisposable
 
     bool InRules(string part) => Config.OtherProgramsParts?.Contains(part) == true || Config.Profiles.Any(p => p.Programs.Any(r => r.Parts?.Contains(part) == true));
     public KeyboardSession Session { get; }
+    /// <summary>The first gaming mouse. Its session is there also while no mouse is.</summary>
     public MouseSession? Mouse { get; }
+    /// <summary>All gaming mice, each with settings of its own. The list is replaced when one comes, because macros read it on threads of their own.</summary>
+    public IReadOnlyList<MouseSession> Mice { get; private set; } = [];
+    readonly HidppHub? _mouseHub;
+    readonly Action<MouseSession>? _listenToMouse;
+    /// <summary>One more device of a kind that is here already.</summary>
+    public event Action<IDeviceSession>? DeviceAdded;
     public MxSession? Mx { get; }
     public MarathonSession? Marathon { get; }
     public NagaSession? Naga { get; }
@@ -46,7 +53,7 @@ public sealed class AppModel : IDisposable
     public HeadsetSession? Headset { get; }
     public BatteryWarnings Batteries { get; }
     /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Naga, Scimitar, Mx, Marathon, Powerplay, Wheel, Controller, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
+    public IEnumerable<IDeviceSession> Devices => ((IDeviceSession?[])[Session, OldK95, LogiKeys, SideWinder, .. Mice, Naga, Scimitar, Mx, Marathon, Powerplay, Wheel, Controller, Launchpad, StreamDeck, Headset]).OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     /// <summary>What OBS and Discord need for their connections.</summary>
@@ -139,18 +146,32 @@ public sealed class AppModel : IDisposable
         Session.MemoryDetail += text => Log.Write($"Memory: {text}");
         if (mouse != null)
         {
-            Mouse = new MouseSession(mouse, _player, input, Config.SetupFor(DeviceIds.G502X));
-            Mouse.ProfileButtonPressed += () => Post(NextProfile);
-            Mouse.Detail += Log.Write;
-            Mouse.StatusChanged += s => Found(DeviceIds.G502X, s);
+            _mouseHub = new HidppHub(mouse, G502X.Family);
+            _mouseHub.Detail += Log.Write;
+            _mouseHub.Found += (key, model) => Post(() => OnMouse(key, model));
+            _mouseHub.Ready += id => Post(() => OnMouse(id));
             bool warned = false;
-            Mouse.StatusChanged += s =>
+            _listenToMouse = ListenTo;
+            Mouse = AddMouse(DeviceIds.G502X);
+            // A disabled one shows its tab also before it is found.
+            foreach (var d in Config.Devices.Where(d => DeviceIds.KindOf(d.Id) == DeviceIds.G502X))
             {
-                Log.Write($"Mouse: {s.Text}");
-                if (!s.Connected || warned || !OtherSoftware.GHubRunning()) return;
-                warned = true;
-                Post(() => Say("Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray."));
-            };
+                if (d.Id != DeviceIds.G502X && Config.DevicesOff.Contains(d.Id)) AddMouse(d.Id);
+                _mouseHub.Bind(d.Key, d.Id, d.Model);
+            }
+            void ListenTo(MouseSession m)
+            {
+                m.ProfileButtonPressed += () => Post(NextProfile);
+                m.Detail += Log.Write;
+                m.StatusChanged += s => Found(m.Device, s);
+                m.StatusChanged += s =>
+                {
+                    Log.Write($"Mouse {m.Device}: {s.Text}");
+                    if (!s.Connected || warned || !OtherSoftware.GHubRunning()) return;
+                    warned = true;
+                    Post(() => Say("Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray."));
+                };
+            }
         }
         if (mx != null)
         {
@@ -251,7 +272,7 @@ public sealed class AppModel : IDisposable
             Powerplay.Detail += Log.Write;
             Powerplay.StatusChanged += s => Log.Write($"Powerplay: {s.Text}");
             // The mouse is there at once instead of at the next look.
-            Powerplay.Paired += () => Mouse?.Reconnect();
+            Powerplay.Paired += () => _mouseHub?.LookNow();
         }
         if (Mouse != null || Mx != null) _player.ChangeDpi = ChangeDpi;
         if (launchpad != null)
@@ -340,14 +361,65 @@ public sealed class AppModel : IDisposable
 
     DeckSetup DeckSetup() => Config.DeckSetup(id => MacroText.Describe(Config, DeviceIds.StreamDeck, id, ""));
 
-    public bool MouseConnected => Mouse?.Status.Connected == true || Mx?.Status.Connected == true;
+    public bool MouseConnected => Mice.Any(m => m.Status.Connected) || Mx?.Status.Connected == true;
 
-    /// <summary>For macros: changes the speed of every supported mouse that is connected.</summary>
-    void ChangeDpi(int dpi)
+    /// <summary>For macros: changes the speed of the mouse whose button started the macro. From elsewhere, that of every supported mouse that is connected.</summary>
+    void ChangeDpi(string from, int dpi)
     {
+        if (Mice.FirstOrDefault(m => m.Device == from) is { } own)
+        {
+            own.ChangeDpi(dpi);
+            return;
+        }
+        if (from == DeviceIds.MxMaster4 && Mx != null)
+        {
+            Mx.ChangeDpi(dpi);
+            return;
+        }
         if (!MouseConnected) throw new InvalidOperationException("The mouse is not connected.");
-        if (Mouse?.Status.Connected == true) Mouse.ChangeDpi(dpi);
+        foreach (var m in Mice) if (m.Status.Connected) m.ChangeDpi(dpi);
         if (Mx?.Status.Connected == true) Mx.ChangeDpi(dpi);
+    }
+
+    /// <summary>What a device of a kind that can have many is called, or null while it is not known.</summary>
+    public string? NameOf(string device) => Config.KnownAs(device)?.Name;
+
+    MouseSession AddMouse(string id)
+    {
+        var known = Config.KnownAs(id);
+        var s = new MouseSession(_mouseHub!.For(id), _player, _input, Config.SetupFor(id), id, G502X.Models.FirstOrDefault(m => m.Name == known?.Model)) { Off = Config.DevicesOff.Contains(id) };
+        _listenToMouse!(s);
+        Mice = [.. Mice, s];
+        return s;
+    }
+
+    /// <summary>A mouse with this id is here. It gets a session when it is seen for the first time since the start.</summary>
+    void OnMouse(string id)
+    {
+        if (_disposed) return;
+        if (Mice.FirstOrDefault(m => m.Device == id) is { } found)
+        {
+            found.LookNow();
+            return;
+        }
+        var s = AddMouse(id);
+        DeviceAdded?.Invoke(s);
+        s.Start();
+    }
+
+    /// <summary>A mouse was identified that has not been here before.</summary>
+    void OnMouse(string key, string model)
+    {
+        if (_disposed) return;
+        int before = Config.Devices.Count;
+        var known = Config.Know(DeviceIds.G502X, key, model);
+        if (Config.Devices.Count > before)
+        {
+            Log.Write($"{known.Name} is new: {known.Id}");
+            Touch();
+            Reloaded?.Invoke();
+        }
+        _mouseHub!.Bind(key, known.Id, model);
     }
 
     /// <summary>A device that is seen for the first time gets a folder for its macros.</summary>
@@ -463,7 +535,7 @@ public sealed class AppModel : IDisposable
         if (slot == Recorder.Slot) return "Macro stopped";
         var parts = slot.Split(':', 2);
         if (parts is [ShortcutSlot or StartSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
-        return parts.Length == 2 ? ButtonName(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
+        return parts.Length == 2 ? ButtonTitle(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
     }
 
     /// <summary>What started a macro and what runs: the part of the app, the device, its button, sound or word, and the macro. Such as "DeviceMacro M705 thumb button: A" or "SoundMacro Sound fish1: fish".</summary>
@@ -481,13 +553,19 @@ public sealed class AppModel : IDisposable
             DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
             DeviceIds.Sound => $"SoundMacro Sound {Config.Profiles.SelectMany(p => p.Sound.Clips).FirstOrDefault(c => c.Id == id)?.Name}".TrimEnd(),
             DeviceIds.K95 => $"DeviceMacro K95 {id}",
-            DeviceIds.G502X => $"DeviceMacro {Mouse?.Model.Name ?? "Mouse"} {MacroText.Lower(G502X.Find(id).Name)}",
+            _ when DeviceIds.KindOf(from) == DeviceIds.G502X => $"DeviceMacro {NameOf(from) ?? Mouse?.Model.Name ?? "Mouse"} {MacroText.Lower(G502X.Find(id).Name)}",
             _ => $"DeviceMacro {ButtonName(ProfileOf(from), from, id)}"
         };
     }
 
-    /// <summary>What a button is called in messages.</summary>
-    public static string ButtonName(Profile profile, string device, string button) => device switch
+    /// <summary>What a button is called in messages, with the name of the device when there are many of its kind.</summary>
+    public string ButtonTitle(Profile profile, string device, string button)
+    {
+        string kind = DeviceIds.KindOf(device);
+        return kind == DeviceIds.G502X && Config.Devices.Count(d => DeviceIds.KindOf(d.Id) == kind) > 1 ? $"{NameOf(device)} {G502X.Find(button).Name}" : ButtonName(profile, kind, button);
+    }
+
+    static string ButtonName(Profile profile, string device, string button) => device switch
     {
         DeviceIds.G502X => $"mouse {G502X.Find(button).Name}",
         DeviceIds.OldK95 => $"K95 RGB {button}",
@@ -687,7 +765,8 @@ public sealed class AppModel : IDisposable
     public void Start()
     {
         Session.Start();
-        Mouse?.Start();
+        foreach (var m in Mice) m.Start();
+        _mouseHub?.Start();
         Mx?.Start();
         Marathon?.Start();
         Naga?.Start();
@@ -783,7 +862,7 @@ public sealed class AppModel : IDisposable
         Config.SettleMacros();
         LendMacros();
         Session.SetUp(Config.SetupFor(DeviceIds.K95));
-        Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
+        foreach (var m in Mice) m.SetUp(Config.SetupFor(m.Device));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
         Marathon?.SetUp(Config.SetupFor(DeviceIds.Marathon));
         Naga?.SetUp(Config.SetupFor(DeviceIds.Naga));
@@ -918,14 +997,14 @@ public sealed class AppModel : IDisposable
     public bool MouseBusy { get; private set; }
 
     /// <summary>Stores the speeds and lights of this profile in the mouse itself. Only call this when the person asks for it.</summary>
-    public async Task SaveToMouse()
+    public async Task SaveToMouse(MouseSession mouse)
     {
-        if (Mouse == null || MouseBusy || ProfileOf(DeviceIds.G502X).Mouse is not { IsEmpty: false } settings) return;
+        if (MouseBusy || ProfileOf(mouse.Device).SettingsOf(mouse.Device).Mouse is not { IsEmpty: false } settings) return;
         MouseBusy = true;
         MemoryBusyChanged?.Invoke();
         try
         {
-            await Mouse.Save(settings, Paths.MouseBackups);
+            await mouse.Save(settings, Paths.MouseBackups);
             Say("The settings are saved in the mouse. It uses them also without DeviceMacro.");
         }
         catch (Exception e) { Say($"Saving to the mouse failed. {e.Message}"); }
@@ -1094,7 +1173,8 @@ public sealed class AppModel : IDisposable
         Discord.Dispose();
         Gamepad.Dispose();
         (_watcher as IDisposable)?.Dispose();
-        Mouse?.Dispose();
+        _mouseHub?.Dispose();
+        foreach (var m in Mice) m.Dispose();
         Mx?.Dispose();
         Marathon?.Dispose();
         Naga?.Dispose();

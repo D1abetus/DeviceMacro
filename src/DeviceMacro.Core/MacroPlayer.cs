@@ -75,7 +75,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IDesktop? Desktop { get; set; }
     public IInputWatcher? Watcher { get; set; }
     /// <summary>Sets the speed of the connected mouse.</summary>
-    public Action<int>? ChangeDpi { get; set; }
+    /// <summary>Changes the speed. The id tells which device started the macro.</summary>
+    public Action<string, int>? ChangeDpi { get; set; }
     /// <summary>Turns the mouse and keyboard of the connected Steam Controller on or off.</summary>
     public Action<Turn>? SteamMouse { get; set; }
     public IHeadsetControl? Headset { get; set; }

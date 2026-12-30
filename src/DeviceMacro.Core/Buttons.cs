@@ -37,7 +37,7 @@ public sealed class ButtonAction
 }
 
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
-public static class DeviceIds
+public static partial class DeviceIds
 {
     public const string K95 = "k95", OldK95 = "k95old", Scimitar = "scimitar", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", Naga = "naga", G27 = "g27", SideWinder = "sidewinder", Controller = "controller", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
 }
@@ -77,6 +77,7 @@ public sealed partial class Config
     public DeviceSetup SetupFor(string device)
     {
         var profile = CurrentOf(device);
+        var own = profile.SettingsOf(device);
         var buttons = new Dictionary<string, Macro?>();
         foreach (var (id, a) in profile.Buttons.GetValueOrDefault(device) ?? [])
         {
@@ -95,7 +96,7 @@ public sealed partial class Config
                 buttons[id] = copy;
             }
         }
-        return new(profile.Copy(profile.Name).Lighting, buttons, device == DeviceIds.G502X && profile.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
+        return new(profile.Copy(profile.Name).Lighting, buttons, DeviceIds.KindOf(device) == DeviceIds.G502X && own.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
             device switch { DeviceIds.MxMaster4 => profile.MxDpi, DeviceIds.Naga => profile.NagaDpi, _ => null }, device == DeviceIds.MxMaster4 && profile.MxTuning is { } mx ? mx with { } : null, device == DeviceIds.Naga ? profile.NagaLight?.Copy() : null,
             device == DeviceIds.G27 && profile.WheelTuning is { } wheel ? wheel with { } : null, device == DeviceIds.G27 && profile.PedalPoints is { } points ? points with { } : null,
             device == DeviceIds.G27 ? (profile.Buttons.GetValueOrDefault(device) ?? []).Where(b => b.Value is { Kind: ActionKind.Axis, Axis: not null } && G27.IsPedal(b.Key)).ToDictionary(b => b.Key, b => b.Value.Axis!.Value) : null);

@@ -26,6 +26,8 @@ public abstract class LightspeedFinder(Func<int, bool> isCable, string what, Fun
 
     static IEnumerable<HidDevice> Devices() => DeviceList.Local.GetHidDevices(Logitech);
 
+    public IReadOnlyCollection<(int Product, string Plug)>? Look() => Devices().Where(d => isCable(d.ProductID) || IsReceiver(d.ProductID)).Select(d => (d.ProductID, Plug(d.DevicePath))).Distinct().ToList();
+
     public bool CablePresent => Devices().Any(d => isCable(d.ProductID));
 
     public IReadOnlyList<IHidppLink> Open(out string problem)
@@ -48,7 +50,7 @@ public abstract class LightspeedFinder(Func<int, bool> isCable, string what, Fun
                 if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
                 else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
             }
-            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID));
+            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID, g.Key.Plug));
             else
             {
                 brief?.Dispose();
@@ -101,7 +103,7 @@ public sealed class HidMxFinder : IMouseFinder
                 if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
                 else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
             }
-            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID));
+            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID, g.Key.Plug));
             else
             {
                 brief?.Dispose();
@@ -112,8 +114,9 @@ public sealed class HidMxFinder : IMouseFinder
     }
 }
 
-public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver, int product) : IHidppLink
+public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver, int product, string plug) : IHidppLink
 {
+    public string Plug => plug;
     public int Product => product;
     volatile bool _closed;
 

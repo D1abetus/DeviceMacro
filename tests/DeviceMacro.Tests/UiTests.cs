@@ -39,7 +39,7 @@ public partial class UiTests
 {
     static readonly string? Shots = Environment.GetEnvironmentVariable("SHOTS");
 
-    static void Shot(Window w, string name)
+    internal static void Shot(Window w, string name)
     {
         Dispatcher.UIThread.RunJobs();
         w.CaptureRenderedFrame(); // the first one can still show the frame before
@@ -91,7 +91,7 @@ public partial class UiTests
 
     static T? Asked<T>(Window w) where T : Window => w.OwnedWindows.OfType<T>().SingleOrDefault();
 
-    static void OpenPart(MainWindow w, string name)
+    internal static void OpenPart(MainWindow w, string name)
     {
         w.Open(name);
         Dispatcher.UIThread.RunJobs();

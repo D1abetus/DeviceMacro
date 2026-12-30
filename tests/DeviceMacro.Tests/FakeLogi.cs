@@ -19,6 +19,10 @@ sealed class FakeLogi(string name, int model, byte place = 1, bool receiver = tr
     /// <summary>Another receiver or cable that is listed before this one.</summary>
     public FakeLogi? Before;
 
+    /// <summary>The number that no other device has, and whether its receiver knows it too.</summary>
+    public string? Unit, Serial;
+    public string Plug { get; init; } = "";
+
     byte Place => receiver ? place : (byte)0xFF;
     public bool IsReceiver => receiver;
     public int Product => product;
@@ -71,7 +75,8 @@ sealed class FakeLogi(string name, int model, byte place = 1, bool receiver = tr
         if (!Plugged) throw new IOException("gone");
         if (q[0] == 0x10 && q[1] == 0xFF)
         {
-            if (q[2] == 0x83) Send(q[4] == 0x20 + place - 1 && Model != 0 ? [0x11, 0xFF, 0x83, 0xB5, q[4], 0, 0, (byte)(Model >> 8), (byte)Model] : [0x10, 0xFF, 0x8F, 0x83, 0xB5, 3, 0]);
+            if (q[2] == 0x83 && q[4] == 0x30 + place - 1 && Serial != null) Send([0x11, 0xFF, 0x83, 0xB5, q[4], .. Convert.FromHexString(Serial)]);
+            else if (q[2] == 0x83) Send(q[4] == 0x20 + place - 1 && Model != 0 ? [0x11, 0xFF, 0x83, 0xB5, q[4], 0, 0, (byte)(Model >> 8), (byte)Model] : [0x10, 0xFF, 0x8F, 0x83, 0xB5, 3, 0]);
             else OnReceiver?.Invoke(q);
             return;
         }
@@ -116,14 +121,15 @@ sealed class FakeLogi(string name, int model, byte place = 1, bool receiver = tr
     });
 
     /// <summary>A gaming mouse with a stored profile that has these buttons, eight digits for each.</summary>
-    public static FakeLogi Mouse(string name, int model, string buttons, byte place = 1)
+    public static FakeLogi Mouse(string name, int model, string buttons, byte place = 1, bool receiver = true, int product = 0, string plug = "")
     {
         var profile = new byte[256];
         (profile[3], profile[4], profile[5], profile[6]) = (0x90, 1, 0x20, 3); // 400 and 800
         Convert.FromHexString(buttons).CopyTo(profile, 32);
-        FakeLogi m = new(name, model, place);
+        FakeLogi m = new(name, model, place, receiver, product) { Plug = plug };
         int dpi = 400;
-        return m.With(0x0005, (_, _) => null)
+        m.With(0x0005, (_, _) => null).With(0x0003, (_, _) => m.Unit == null ? [1] : [1, .. Convert.FromHexString(m.Unit)]);
+        return m
             .With(0x8100, (f, a) => f switch { 0 => [1, 1, 1, 5, 1, (byte)(buttons.Length / 8), 16, 1, 0], 1 => m.Do($"mode {a[0]}"), 4 => [0, 1], 5 => profile[(a[2] << 8 | a[3])..][..16], _ => null })
             .With(0x8110, (f, a) => f switch { 1 => m.Do("spy"), 2 => m.Do("spy off"), 4 => m.Do("map " + string.Join(",", a[..(buttons.Length / 8)])), _ => null })
             .With(0x2201, (f, a) => f switch { 1 => [0, 0, 100, 0xE0, 50, 0x2E, 0xE0], 2 => [0, (byte)(dpi >> 8), (byte)dpi], 3 => m.Do($"dpi {dpi = a[1] << 8 | a[2]}"), _ => null });

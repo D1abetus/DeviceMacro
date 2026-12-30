@@ -144,8 +144,10 @@ sealed class ProfileBar : DockPanel
 /// <summary>DeviceMacro: a tab for each connected device.</summary>
 public sealed class DevicesPart : AppPart
 {
-    readonly DevicePage[] _pages;
-    readonly (DevicePage Page, Button Tab)[] _tabs;
+    readonly List<DevicePage> _pages;
+    readonly List<(DevicePage Page, Button Tab)> _tabs;
+    /// <summary>The names on the tabs, shown while two devices would look the same.</summary>
+    readonly Dictionary<DevicePage, TextBlock> _names = [];
     // Goes on to a new row when there are more devices than fit in one.
     readonly WrapPanel _deviceTabs = new() { ItemSpacing = 6, LineSpacing = 6, MinHeight = 80 };
     readonly TabDrag _drag;
@@ -168,7 +170,7 @@ public sealed class DevicesPart : AppPart
 
     public DevicesPart(AppModel model, params DevicePage[] pages)
     {
-        (_model, _pages) = (model, pages);
+        (_model, _pages) = (model, [.. pages]);
         _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
             Ui.Hint("Connect a Corsair K95 RGB or Scimitar, a Logitech G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Razer Naga Epic Chroma, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, a game controller, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
@@ -202,15 +204,29 @@ public sealed class DevicesPart : AppPart
         };
         Content = Frame(_drag, right, _bar, _main);
 
-        void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
-        foreach (var p in pages) p.Session.StatusChanged += Show;
+        foreach (var p in pages) Follow(p);
         ShowDeviceTabs();
         ShowPage();
     }
 
+    void Follow(DevicePage p) => p.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
+
+    /// <summary>One more device, after the one that is before it in the tabs.</summary>
+    public void Add(DevicePage page, DevicePage after)
+    {
+        _pages.Insert(_pages.IndexOf(after) + 1, page);
+        _tabs.Add((page, DeviceTab(page)));
+        Follow(page);
+        ShowDeviceTabs();
+    }
+
     Button DeviceTab(DevicePage p)
     {
-        var tab = new Button { Height = 80, Content = p.Icon, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
+        var name = _names[p] = new TextBlock { FontSize = 11, MaxWidth = 100, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
+        DockPanel.SetDock(name, Dock.Bottom);
+        // The picture makes room for the name.
+        var content = new DockPanel { Children = { name, new Viewbox { Child = p.Icon, StretchDirection = StretchDirection.DownOnly } } };
+        var tab = new Button { Height = 80, VerticalContentAlignment = VerticalAlignment.Stretch, Content = content, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
         tab.Click += (_, _) => { _gone = null; OpenPage(p); ShowDeviceTabs(); };
         ToolTip.SetTip(tab, p.Title);
         Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
@@ -239,6 +255,8 @@ public sealed class DevicesPart : AppPart
             ToolTip.SetTip(tab, p.Title);
             Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
             p.Icon.Opacity = p.Session.Off ? 0.4 : 1;
+            _names[p].Text = p.Title;
+            _names[p].IsVisible = here.Count(o => DeviceIds.KindOf(o.Session.Device) == DeviceIds.KindOf(p.Session.Device)) > 1;
         }
         var tabs = here.Select(p => _tabs.First(t => t.Page == p).Tab).ToList();
         // Taking a tab away and putting it back would end a click or a drag that is going on.
