@@ -62,10 +62,16 @@ public sealed class ActionPanel : UserControl
     Dictionary<string, ButtonAction> Actions => _model.ProfileOf(_device).ButtonsOf(_device);
     ButtonAction? Action => Actions.GetValueOrDefault(_button.Id);
 
+    /// <summary>Several buttons that get the same macro, while the macro folder is open for them. They belong to one profile.</summary>
+    (Profile Profile, IReadOnlyList<string> Ids, string Name)? _many;
+    bool ForMany => _many is { } m && m.Profile == _model.ProfileOf(_device);
+    IReadOnlyList<string> Targets => ForMany ? _many!.Value.Ids : [_button.Id];
+
     public void Pick(string id, bool whileOpen = false)
     {
         if (id == _button.Id || IsOpen && !whileOpen) return;
         _button = _find(id);
+        _many = null;
         Reload();
         ButtonChanged?.Invoke(id);
     }
@@ -83,20 +89,41 @@ public sealed class ActionPanel : UserControl
     {
         // The word or sound was deleted, or the open profile has none.
         if (_button.Id.Length == 0) return;
-        if (action == null) Actions.Remove(_button.Id);
-        else Actions[_button.Id] = action;
+        SetEach(_ => action);
+    }
+
+    void SetEach(Func<string, ButtonAction?> action)
+    {
+        foreach (string id in Targets)
+        {
+            if (action(id) is { } a) Actions[id] = a;
+            else Actions.Remove(id);
+        }
         _model.Touch();
     }
 
-    Macro? InUse => _model.Config.FindMacro(Action is { Kind: ActionKind.Macro } a ? a.MacroId : null);
+    /// <summary>The macro of the button, or the one that several buttons share.</summary>
+    Macro? InUse
+    {
+        get
+        {
+            var used = Targets.Select(id => Actions.GetValueOrDefault(id) is { Kind: ActionKind.Macro } a ? a.MacroId : null).Distinct().ToList();
+            return _model.Config.FindMacro(used.Count == 1 ? used[0] : null);
+        }
+    }
 
     /// <summary>Another macro is played the way that was chosen for this button.</summary>
-    void Use(Macro m) => Set(new() { Kind = ActionKind.Macro, MacroId = m.Id, Repeat = Action?.Repeat, RepeatDelayMs = Action?.RepeatDelayMs });
+    void Use(Macro m)
+    {
+        if (_button.Id.Length > 0)
+            SetEach(id => Actions.GetValueOrDefault(id) is var old ? new() { Kind = ActionKind.Macro, MacroId = m.Id, Repeat = old?.Repeat, RepeatDelayMs = old?.RepeatDelayMs } : null);
+    }
 
     void Go(Place place)
     {
         _shortcut?.Stop();
         _place = place;
+        if (place == Place.Picture) _many = null;
         Reload();
         OpenChanged?.Invoke();
     }
@@ -255,7 +282,7 @@ public sealed class ActionPanel : UserControl
 
     Control Page(string title, Control content, Control? more = null)
     {
-        var top = Ui.Wrap(Ui.Button("← Back", () => Go(Place.Picture)), Ui.Heading($"{title}: {_button.Name}"));
+        var top = Ui.Wrap(Ui.Button("← Back", () => Go(Place.Picture)), Ui.Heading($"{title}: {(ForMany ? _many!.Value.Name : _button.Name)}"));
         if (more != null) top.Children.Add(more);
         top.ItemSpacing = 10;
         foreach (var c in top.Children) c.VerticalAlignment = VerticalAlignment.Center;
@@ -316,7 +343,7 @@ public sealed class ActionPanel : UserControl
     /// <summary>A new macro is for the button that is being set up.</summary>
     void Made(Macro m)
     {
-        var before = Action;
+        var before = Targets.ToDictionary(id => id, id => Actions.GetValueOrDefault(id));
         var profile = _model.ProfileOf(_device);
         string name = m.Name;
         Use(m);
@@ -325,13 +352,20 @@ public sealed class ActionPanel : UserControl
             // Opened by mistake: nothing was put in it, so nothing should remain.
             if (m.Steps.Count > 0 || m.Name != name || Editor?.Saved == true) return;
             _model.Config.DeleteMacro(m);
-            if (_model.ProfileOf(_device) == profile) Set(before);
+            if (_model.ProfileOf(_device) == profile && Targets.All(before.ContainsKey)) SetEach(id => before[id]);
             else _model.Touch();
         });
     }
 
     /// <summary>Opens the macro folder of this device, to pick or make a macro for the chosen button.</summary>
     public void OpenMacros() => Go(Place.Macros);
+
+    /// <summary>Opens the macro folder to pick or make one macro for all these buttons.</summary>
+    public void OpenMacros(IReadOnlyList<string> buttons, string name)
+    {
+        _many = (_model.ProfileOf(_device), buttons, name);
+        Go(Place.Macros);
+    }
 
     /// <summary>Opens the macro of the chosen button, or the folder when it has none.</summary>
     public void EditMacro()

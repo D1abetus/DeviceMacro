@@ -1047,13 +1047,47 @@ public partial class UiTests
         Assert.All(page.View.Group, p => Assert.Equal("#22C55E", model.Profile.LookOf(new("1", p.X, p.Y))!.Color));
         Assert.Equal((actions, text), (Actions(), LabelAt(0, 1)));
         Shot(w, "26-launchpad-many");
-        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null); // clears nothing by accident
-        Assert.Equal(actions, Actions());
+        // Delete empties them all, and one undo brings everything back.
+        var (painted, macros, group) = (model.Profile.SavePads(), model.Config.Macros.Count, page.View.Group);
+        Assert.Contains(group, p => buttons().ContainsKey($"1/{p.X},{p.Y}"));
+        int others = buttons().Count(b => !group.Any(p => b.Key == $"1/{p.X},{p.Y}"));
+        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.All(group, p => Assert.Null(model.Profile.LookOf(new("1", p.X, p.Y))));
+        Assert.DoesNotContain(group, p => buttons().ContainsKey($"1/{p.X},{p.Y}"));
+        Assert.Equal((others, macros, 8), (buttons().Count, model.Config.Macros.Count, page.View.Group.Count));
+        Shot(w, "28-launchpad-cleared");
+        w.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(painted, model.Profile.SavePads());
+        // The order in the file may change when something is taken away and put back.
+        string Looks() => string.Join(";", model.Profile.PadPages.SelectMany(p => p.Pads.Select(x => $"{p.Id} {x.Key} {x.Value}")).Order());
+        string looks = Looks();
+        // One macro for all of them. A macro opened by mistake gives every pad its own action back.
+        void Macros() => Press(w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && (ToolTip.GetTip(b) as string)?.Contains("for all chosen pads") == true));
+        Macros();
+        Shot(w, "29-launchpad-macro-many");
+        Click(w, "Create");
+        Click(w, "← Back");
+        Assert.Equal((actions, looks), (Actions(), Looks()));
+        Click(w, "Create");
+        AddStep(w, "Sounds and media", "Stop sounds");
+        var shared = model.Config.Macros[^1];
+        Click(w, "← Back");
+        Click(w, "← Back");
+        Assert.All(group, p => Assert.Equal(shared.Id, buttons()[$"1/{p.X},{p.Y}"].MacroId));
+        Assert.All(group, p => Assert.Equal("#22C55E", model.Profile.LookOf(new("1", p.X, p.Y))!.Color));
+        Assert.Equal((others + 8, 8), (buttons().Count, page.View.Group.Count));
+        Shot(w, "30-launchpad-same-macro");
+        Click(w, "Undo");
+        while (buttons().Values.Any(b => b.MacroId == shared.Id)) Click(w, "Undo");
+        Assert.Equal((actions, looks), (Actions(), Looks()));
         w.MouseDown(At(7, 7), Avalonia.Input.MouseButton.Left, RawInputModifiers.Control);
         w.MouseUp(At(7, 7), Avalonia.Input.MouseButton.Left, RawInputModifiers.Control);
         Assert.Contains((7, 7), page.View.Group);
         Assert.Equal(9, page.View.Group.Count);
-        Click(w, "Undo");
+        // Back past the macro opened by mistake, to before the painting.
+        for (int i = 0; i < 6 && model.Profile.SavePads() != pads; i++) Click(w, "Undo");
         Assert.Equal(pads, model.Profile.SavePads());
         // From a pad in use, only with Shift; without it the pad would be dragged.
         page.View.Select(8, 8);
