@@ -871,7 +871,7 @@ public partial class UiTests
         var input = new FakeInput();
         using var model = new AppModel(new FakeKeyboard { Present = false }, input, mx: mouse);
         model.Profile.ButtonsOf(DeviceIds.MxMaster4).Clear(); // other tests may have saved some
-        model.Profile.MxDpi = null;
+        (model.Profile.MxDpi, model.Profile.MxTuning) = (null, null);
         var w = new MainWindow(model);
         w.Show();
         model.Start();
@@ -908,11 +908,23 @@ public partial class UiTests
         page.Buttons.CloseMenu();
         page.Show(MxSection.Sensitivity);
         Dispatcher.UIThread.RunJobs();
-        page.GetVisualDescendants().OfType<NumericUpDown>().First(n => n.IsEffectivelyVisible).Value = 1600;
+        var numbers = page.GetVisualDescendants().OfType<NumericUpDown>().Where(n => n.IsEffectivelyVisible).ToList();
+        Assert.Equal([75, 50, 49, 1000], numbers.Select(n => (int)n.Value!)); // force, thumb wheel, press and speed of the mouse itself
+        (numbers[0].Value, numbers[1].Value, numbers[2].Value) = (100, 30, 100);
+        numbers[3].Value = 1600;
+        foreach (var d in page.GetVisualDescendants().OfType<ComboBox>().Where(b => b.IsEffectivelyVisible)) d.SelectedIndex = 1;
+        page.GetVisualDescendants().OfType<CheckBox>().First(b => b.Content as string == "SmartShift").IsChecked = false;
+        await Wait.Until(() => (mouse.Force, mouse.ThumbTaken, mouse.Press, mouse.WheelMode, mouse.Threshold) == (100, true, 512, 4, 255), "wheel settings");
+        Assert.True(model.Profile.MxTuning is { ThumbInverted: true, ThumbSpeed: 30, Smooth: null });
         await Wait.Until(() => mouse.Dpi == 1600, "speed");
         Shot(w, "72-mx-speed");
         Click(w, "Use the mouse's own speed");
         await Wait.Until(() => mouse.Dpi == 1000, "own speed");
+        Click(w, "Use the mouse's own wheel");
+        Click(w, "Use the mouse's own thumb wheel");
+        Click(w, "Use the mouse's own press");
+        await Wait.Until(() => (mouse.Force, mouse.ThumbTaken, mouse.Press, mouse.WheelMode, mouse.Threshold) == (75, false, 300, 0, 10), "own settings");
+        Assert.Null(model.Profile.MxTuning);
         w.Close();
     }
 
