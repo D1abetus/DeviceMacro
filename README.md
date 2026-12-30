@@ -144,7 +144,7 @@ The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only c
 Works with its USB receiver. There are two versions, and the app shows which buttons yours lets programs use.
 
 - The old one (M-R0009 on the label) gives the thumb button and the sides of the wheel. Its other buttons can't be changed.
-- Some of the old ones, such as those with firmware 17.01, give only the thumb button. Windows does not tell programs whether it went down or up, and says nothing if the mouse moves at that moment. So hold the mouse still while you press it. A press counts as let go after a second at the latest.
+- Some of the old ones, such as those with firmware 17.01, give only the thumb button. Windows does not tell programs whether it went down or up, and says nothing if the mouse moves at that moment. So hold the mouse still while you press it. Each press is made a short one, so that nothing stays down when the release is missed. Because of that, this button can't be held down.
 - The newer one (M-R0073) gives the middle, back and forward buttons and the sides of the wheel. It has no thumb button.
 - Quit Logi Options and SetPoint, because they take the same buttons.
 
