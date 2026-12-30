@@ -20,7 +20,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | M705 (M-R0073) | Supported, not tested |
 | Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
-| Logitech | G27 wheel with its pedals and shifter | Supported, not tested |
+| Logitech | G27 wheel with its pedals and shifter | ✅ Supported, tested |
 | Razer | Naga Epic Chroma | Supported, not tested |
 | Microsoft | SideWinder X4 | ✅ Supported, tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
@@ -31,10 +31,22 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Microsoft | Xbox 360, One, Elite and Series controllers, and others that work like them | Supported, not tested |
 | Sony | DualShock 4, DualSense and DualSense Edge | Supported, not tested |
 | Nintendo | Switch Pro Controller | Supported, not tested |
-| Valve | Steam Controller (2015) with its receiver | Supported, tested |
+| Valve | Steam Controller (2015) with its receiver | ✅ Supported, tested |
 | Valve | Steam Controller (2015) with a cable, and Steam Controller (2026) with its puck, a cable or Bluetooth | Supported, not tested |
 
 **Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
+
+## Many devices at once
+
+You can use many devices at the same time, also of the same make and the same model. Each has its own tab, buttons and settings, and the macros are shared. When there are many of one kind, the tab shows the name of the model, and the second one of the same model is called "2".
+A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
+
+Some devices don't tell a number of their own, or can't be used many at once:
+
+- Some devices without a serial number are known by their USB port, such as a G27, a SideWinder X4 and a Switch Pro controller on its cable. Two of the same model can swap settings if you swap their ports.
+- Two Xbox controllers are known by the order in which Windows lists them, which can change when they are switched off and on. An Xbox controller is not used while a PlayStation, Switch Pro or Steam controller is, because other programs show those as Xbox controllers too.
+- Of two old M705 (M-R0009) mice behind the same receiver, Windows does not tell whose thumb button was pressed. Give each its own receiver.
+- One Naga, Powerplay mat, Arctis base station and one Steam Controller for each receiver is used at a time.
 
 ## Install it
 
@@ -60,7 +72,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
 - **Macros:** shared by all devices and kept in folders, which can be sorted by date or name. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
-- **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. A profile made anywhere is there for all of them, and choosing it on the home page or on any profile row changes all at once. The keyboard's profile key switches to the next one.
+- **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. A profile made anywhere is in the list of all of them, but DeviceMacro, SoundMacro and VoiceMacro each choose their own: the profile row of one changes only that one. Choosing on the home page changes all at once. The keyboard's profile key switches all devices to the next one.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
@@ -78,7 +90,7 @@ Press **Automatic** on the profile row, add a program and choose its profile. Wh
 - With **Title contains**, only windows with that text in their title count. If two lines fit, the one with the longer text is used.
 - **Changes it on** is **Everything** at first. Untick that to choose the devices, SoundMacro or VoiceMacro that the line changes. The others keep their profile. One program can have several lines, such as one profile for the keyboard and another for the mouse.
 - **In all other programs** keeps the open profile until you choose one for them. It has the same choice of devices.
-- While the devices have different profiles, the home page says which has which. Choosing a profile by hand, there or on a profile row, gives it to all again.
+- While the parts or devices have different profiles, the home page says which has which. Choosing a profile there gives it to all again, and choosing on the profile row of DeviceMacro gives it to all devices.
 - A profile that you change by hand stays until another program comes to the front. The window of DeviceMacro itself changes nothing, so you can edit any profile.
 - The profile does not change while you record, or while a settings window of DeviceMacro is open.
 - Only the name and title of the window in front are looked at, and only while a program is on the list. They are not saved or sent anywhere.
@@ -113,7 +125,7 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - The battery's charge shows on the right, beside **Macro**, **Sensitivity** and **Lights**.
 - Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
-- G9 on its default switches to the next DeviceMacro profile while any button is set.
+- G9 on its default switches all devices to the next profile while any button is set.
 - The left button always stays a left click, so that the mouse can always be used.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 
@@ -124,7 +136,7 @@ They work like the G502 X PLUS above, with these differences:
 - Their settings can't be saved in the mouse. DeviceMacro uses them while it runs.
 - The turning of the wheel can be set only on the G502 X models and the G502 LIGHTSPEED.
 - The two buttons on the right side of the G900 and the G PRO Wireless do what is stored in the mouse until you set them. The button under the G PRO Wireless goes to the next speed.
-- One of these gaming mice is used at a time. When one sleeps and another is awake, the awake one is used.
+- Several of these gaming mice work at the same time, also two of the same model. Each has its own tab, buttons, speeds and lights, and is known again by a number of its own, whichever receiver or cable it is on. A new one starts with a copy of the first one's settings. Two of the same model that don't tell their number are told apart by the USB port, so keep those in their ports. The macro list is shared by all devices.
 
 ## Powerplay
 
@@ -242,7 +254,7 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 
 ## Stream Deck
 
-Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, Studio and Pedal. One of them is used at a time.
+Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, Studio and Pedal. Many can be used at once, each with [settings of its own](#many-devices-at-once).
 
 - Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does. A key is black until you choose a color.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
@@ -265,7 +277,7 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 
 **Your own controller starts macros.** Its tab has a picture of it, and every button, arrow and trigger can have a macro.
 
-- Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. One is used at a time.
+- Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. Many can be used at once, each with [macros of its own](#many-devices-at-once).
 - The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.
 - A button that you have not changed works as itself: B is B and Y is Y. **Default** in its menu brings that back.
 - Games go on seeing the buttons of these controllers also when they have a macro, because hiding them would need a driver. The sticks can't start macros.

@@ -43,6 +43,18 @@ public static class Controllers
         _ => null
     };
 
+    /// <summary>The report with the controller's own Bluetooth address, or null when it has none. Known from the Linux kernel (hid-playstation).</summary>
+    public static byte? AddressReport(ControllerKind? kind) => kind switch { ControllerKind.PlayStation4 => 0x12, ControllerKind.PlayStation5 => 0x09, _ => null };
+
+    /// <summary>The address in that report, or null when it is not there.</summary>
+    public static string? ReadAddress(byte[] report)
+    {
+        if (report.Length < 7) return null;
+        var address = report[1..7];
+        Array.Reverse(address);
+        return address.All(b => b == address[0]) ? null : Convert.ToHexString(address);
+    }
+
     public static string TitleOf(ControllerKind kind) => kind switch
     {
         ControllerKind.PlayStation4 => "PlayStation 4 controller", ControllerKind.PlayStation5 => "PlayStation 5 controller", ControllerKind.SwitchPro => "Switch Pro controller", ControllerKind.Steam2015 => "Steam Controller (2015)", ControllerKind.Steam => "Steam Controller", _ => "Xbox controller"
@@ -214,8 +226,8 @@ public interface IMotionLink : IBoxLink
 }
 
 /// <summary>Keeps one game controller connected and turns its buttons into macros. Games go on seeing the buttons too.</summary>
-public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool quiet = false, bool passOn = true)
-    : BoxSession(finder, player, setup, DeviceIds.Controller, "game controller", "Game controller not found. Connect it with a cable or over Bluetooth.")
+public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool quiet = false, bool passOn = true, string device = DeviceIds.Controller)
+    : BoxSession(finder, player, setup, device, "game controller", "Game controller not found. Connect it with a cable or over Bluetooth.")
 {
     /// <summary>The Steam Controller turns its mouse and keyboard on again by itself, so it is told in turns.</summary>
     const int Again = 2500;

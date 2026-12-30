@@ -6,7 +6,7 @@ namespace DeviceMacro.App;
 /// <summary>Finds the base station of an Arctis Nova Pro Wireless with the HID support built into Windows.</summary>
 public sealed class HidHeadsetFinder : IHeadsetFinder
 {
-    readonly HashSet<string> _described = [];
+    readonly Seen _described = new();
 
     public IHeadsetLink? Open(out string problem)
     {

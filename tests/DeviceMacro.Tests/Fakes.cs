@@ -152,7 +152,7 @@ sealed class FakeNameless : INamelessButtons
     public bool Watched => _happened != null;
     public int Product;
     public void Send() => _happened?.Invoke();
-    public IDisposable Watch(int product, Action happened)
+    public IDisposable Watch(int product, string plug, Action happened)
     {
         (Product, _happened) = (product, happened);
         return new End(() => _happened = null);

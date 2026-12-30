@@ -39,7 +39,7 @@ public partial class UiTests
 {
     static readonly string? Shots = Environment.GetEnvironmentVariable("SHOTS");
 
-    static void Shot(Window w, string name)
+    internal static void Shot(Window w, string name)
     {
         Dispatcher.UIThread.RunJobs();
         w.CaptureRenderedFrame(); // the first one can still show the frame before
@@ -91,7 +91,7 @@ public partial class UiTests
 
     static T? Asked<T>(Window w) where T : Window => w.OwnedWindows.OfType<T>().SingleOrDefault();
 
-    static void OpenPart(MainWindow w, string name)
+    internal static void OpenPart(MainWindow w, string name)
     {
         w.Open(name);
         Dispatcher.UIThread.RunJobs();
@@ -563,6 +563,8 @@ public partial class UiTests
         Assert.True(DeviceScan.IsTested(0x046D, 0xC095));
         Assert.True(DeviceScan.IsTested(0x28DE, 0x1142)); // The first Steam Controller
         Assert.False(DeviceScan.IsTested(0x28DE, 0x1304));
+        Assert.True(DeviceScan.IsTested(0x046D, 0xC29B)); // G27
+        Assert.False(DeviceScan.IsTested(0x046D, 0xC294)); // Any old wheel in its simple mode
         Assert.False(DeviceScan.IsTested(0x046D, 0xC099));
         Assert.True(DeviceScan.IsTested(0x045E, 0x0768)); // SideWinder X4
         mouse.Unplug();
@@ -1004,7 +1006,7 @@ public partial class UiTests
         var page = w.Mx!;
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mx!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
         Assert.Equal("45%", page.Battery.Text);
-        Assert.Contains(model.Config.Folders, f => f.Name == "MX Master");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Folders.Any(f => f.Name == "MX Master"); }, "folder");
         Shot(w, "70-mx-master");
         foreach (var c in MxMaster4.Controls)
         {

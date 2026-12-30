@@ -57,6 +57,9 @@ public static class MxMaster4
     public static MxModel? ByProduct(int id) => Models.FirstOrDefault(m => m.Bluetooth.Contains(id) || m.Paired.Contains(id));
     public static MxModel? ByName(string name) => Models.FirstOrDefault(m => name.Contains(m.Name, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>How the mice are told apart.</summary>
+    public static readonly HidppFamily Family = new(DeviceIds.MxMaster4, id => id == 0 ? null : ByProduct(id)?.Name, name => ByName(name)?.Name, 6, MxSession.Asleep) { Bolt = true, IsOther = id => id is Marathon.Old or Marathon.New };
+
     /// <summary>The nearest speed that the mouse has.</summary>
     public static int Speed(int dpi) => Math.Clamp((dpi + DpiStep / 2) / DpiStep * DpiStep, LeastDpi, MostDpi);
 }

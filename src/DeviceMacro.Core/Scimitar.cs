@@ -67,8 +67,8 @@ public static class Scimitar
 }
 
 /// <summary>Keeps a Scimitar connected. It is left alone until one of its buttons has something set.</summary>
-public sealed class ScimitarSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup)
-    : BoxSession(finder, player, setup, DeviceIds.Scimitar, "Scimitar", "Scimitar not found. Check its cable.")
+public sealed class ScimitarSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, string device = DeviceIds.Scimitar)
+    : BoxSession(finder, player, setup, device, "Scimitar", "Scimitar not found. Check its cable.")
 {
     string _taken = "";
     int _stage, _inUse, _steps;

@@ -43,26 +43,27 @@ public static class LogiKeysLook
 /// <summary>The tab of a G915, G913 or G815.</summary>
 public sealed class LogiKeysPage : DevicePage
 {
+    readonly AppModel _model;
     readonly LogiKeysSession _session;
 
     public ActionPanel Buttons { get; }
     public MouseView View { get; } = new(LogiKeysLook.Look);
     public BatteryView Battery { get; } = new();
 
-    public override string Title => _session.Model.Name;
+    public override string Title => _model.TitleFor(_session.Device, _session.Model.Name);
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#3D9BE9");
     public override IDeviceSession Session => _session;
 
     public LogiKeysPage(AppModel model, LogiKeysSession session)
     {
-        _session = session;
-        View.Describe = id => (id[0] == 'M' ? $"{id}: " : "") + MacroText.Describe(model.Config, DeviceIds.LogiKeys, id, "Nothing");
-        Buttons = new ActionPanel(model, DeviceIds.LogiKeys, LogiKeysLook.Look.Buttons) { IsVisible = false };
+        (_model, _session) = (model, session);
+        View.Describe = id => (id[0] == 'M' ? $"{id}: " : "") + MacroText.Describe(model.Config, session.Device, id, "Nothing");
+        Buttons = new ActionPanel(model, session.Device, LogiKeysLook.Look.Buttons) { IsVisible = false };
         var hint = Ui.Hint("Click a G-key or M-key to choose what it does. When one of them is set here, the others stop doing what is stored in the keyboard.");
         hint.MaxWidth = 900;
         hint.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         hint.MinHeight = 24;
-        var battery = new BatteryCorner(model, DeviceIds.LogiKeys, Battery);
+        var battery = new BatteryCorner(model, session.Device, Battery);
         var grid = new Grid { RowDefinitions = new("Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { hint, battery, View } };
         Grid.SetColumn(battery, 1);
         Grid.SetRow(View, 1);

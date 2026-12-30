@@ -64,7 +64,7 @@ public class LaunchpadTests
             Player = new(Input) { Sounds = Sounds };
             Player.Failed += (_, why) => { lock (Failures) Failures.Add(why); };
             Session = new(Pad, Player, Config.LaunchpadSetup());
-            Player.Pads = Session;
+            Player.Pads = [Session];
         }
 
         public void Set(string id, PadLook? look, RepeatMode mode, params MacroStep[] steps)

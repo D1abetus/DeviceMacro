@@ -41,20 +41,19 @@ public sealed class StreamDeckPage : DevicePage
     public ActionPanel Buttons { get; }
     public DeckView View { get; }
 
-    public override string Title => "Stream Deck";
+    public override string Title => _model.TitleFor(_session.Device, "Stream Deck");
     public override string Support => $"XL: {DeviceScan.Support(true)}. Other sizes: {DeviceScan.Support(false)}";
     public override DeviceIcon Icon { get; } = new StreamDeckIcon();
     public override IDeviceSession Session => _session;
 
     DeckPlace Place => new(_session.Page, View.Selected);
-    Profile Profile => _model.ProfileOf(DeviceIds.StreamDeck);
+    Profile Profile => _model.SettingsOf(_session.Device);
     DeckPage Page => Profile.DeckPages.FirstOrDefault(p => p.Id == _session.Page) ?? Profile.DeckPages[0];
     ButtonAction? ActionOf(DeckPlace p) => Profile.ButtonsOf(DeviceIds.StreamDeck).GetValueOrDefault(p.Id);
 
     public StreamDeckPage(AppModel model, DeckSession session)
     {
         (_model, _session) = (model, session);
-        MacroText.DeckPageName = id => Profile.DeckPages.FirstOrDefault(p => p.Id == id)?.Name;
         View = new(model.DeckPainter)
         {
             MinHeight = 340,
@@ -63,7 +62,7 @@ public sealed class StreamDeckPage : DevicePage
             IsUsed = key => new DeckPlace(session.Page, key) is var p && (ActionOf(p) != null || Profile.DeckLookOf(p) != null)
         };
         View.Show(session.Model);
-        Buttons = new ActionPanel(model, DeviceIds.StreamDeck, id => DeckPlace.Parse(id) is { } p ? new(id, p.Name, p.Default) : new(id, id, "Nothing"), Place.Id)
+        Buttons = new ActionPanel(model, session.Device, id => DeckPlace.Parse(id) is { } p ? new(id, p.Name, p.Default) : new(id, id, "Nothing"), Place.Id)
         {
             IsVisible = false,
             // Turning and tapping are over at once.
@@ -86,7 +85,7 @@ public sealed class StreamDeckPage : DevicePage
         _brightness.ValueChanged += (_, e) =>
         {
             if (_loading) return;
-            _model.Config.DeckBrightness = (int)e.NewValue;
+            _model.Config.SetBrightness(session.Device, (int)e.NewValue);
             _model.Touch();
         };
         _brightnessField = Ui.Row(new TextBlock { Text = "Brightness", Foreground = Ui.Muted }, _brightness);
@@ -175,7 +174,7 @@ public sealed class StreamDeckPage : DevicePage
         _addPage.IsEnabled = Profile.DeckPages.Count < Profile.MaxDeckPages;
         _stealth.IsVisible = _brightnessField.IsVisible = View.Model.HasImages;
         _loading = true;
-        _brightness.Value = _model.Config.DeckBrightness;
+        _brightness.Value = _model.Config.BrightnessOf(_session.Device);
         _stealth.IsChecked = _session.Stealth;
         _loading = false;
     }
@@ -243,7 +242,7 @@ public sealed class StreamDeckPage : DevicePage
 
         all.Children.Add(Ui.Field("When used", new TextBlock
         {
-            Text = MacroText.Describe(_model.Config, DeviceIds.StreamDeck, place.Id, place.Default), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold
+            Text = MacroText.Describe(_model.Config, _session.Device, place.Id, place.Default), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold
         }));
         if (ActionOf(place) is { Tool: { } id } tool)
         {

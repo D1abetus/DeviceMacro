@@ -389,7 +389,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     sender.MoveMouse(p.X, p.Y);
                 }
                 break;
-            case StepKind.MouseDpi: (player.ChangeDpi ?? throw new InvalidOperationException("No supported mouse is connected."))(s.Count ?? 800); break;
+            case StepKind.MouseDpi: (player.ChangeDpi ?? throw new InvalidOperationException("No supported mouse is connected."))(slot.Split(':')[0], s.Count ?? 800); break;
             case StepKind.SteamMouse: (player.SteamMouse ?? throw new InvalidOperationException("No Steam Controller is connected."))(s.Turn ?? Turn.Toggle); break;
             case StepKind.Headset: (player.Headset ?? throw new InvalidOperationException("The headset is not connected.")).Change(s.Headset ?? HeadsetChange.Noise, s.Count ?? HeadsetSession.Next); break;
             case StepKind.Obs: await (player.Obs ?? throw new InvalidOperationException("OBS can't be used here.")).Do(s, stop); break;
@@ -458,11 +458,14 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
             case StepKind.StopSounds: player.Sounds?.Stop(); break;
-            case StepKind.PadColor: player.Pads?.Recolor(slot, s.Color, s.Effect ?? PadEffect.Steady); break;
-            case StepKind.PadPage when s.Page != null: player.Pads?.GoToPage(s.Page); break;
-            case StepKind.DeckStealth: player.Deck?.ToggleStealth(); break;
-            case StepKind.DeckPage: player.Deck?.GoToPage(s.Page ?? DeckPage.Next); break;
-            case StepKind.PadStealth: player.Pads?.ToggleStealth(); break;
+            case StepKind.PadColor: foreach (var p in player.Pads.For(slot).Take(1)) p.Recolor(slot, s.Color, s.Effect ?? PadEffect.Steady); break;
+            case StepKind.PadPage when s.Page != null: foreach (var p in player.Pads.For(slot, p => p.HasPage(s.Page))) p.GoToPage(s.Page); break;
+            case StepKind.DeckStealth: foreach (var d in player.Decks.For(slot)) d.ToggleStealth(); break;
+            case StepKind.DeckPage:
+                string to = s.Page ?? DeckPage.Next;
+                foreach (var d in player.Decks.For(slot, d => d.HasPage(to))) d.GoToPage(to);
+                break;
+            case StepKind.PadStealth: foreach (var p in player.Pads.For(slot)) p.ToggleStealth(); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }

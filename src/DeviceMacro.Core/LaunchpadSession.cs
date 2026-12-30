@@ -2,11 +2,7 @@ using System.Collections.Concurrent;
 
 namespace DeviceMacro.Core;
 
-public interface ILaunchpadFinder
-{
-    /// <summary>Opens the first Launchpad, or returns null. The problem is empty when none is connected.</summary>
-    ILaunchpadLink? Open(out string problem);
-}
+public interface ILaunchpadFinder : IUnitFinder<ILaunchpadLink>;
 
 public interface ILaunchpadLink : IDisposable
 {
@@ -20,10 +16,8 @@ public interface ILaunchpadLink : IDisposable
 }
 
 /// <summary>What macro steps can do to the Launchpad.</summary>
-public interface IPadControl
+public interface IPadControl : IPageControl
 {
-    void GoToPage(string page);
-    void ToggleStealth();
     /// <summary>Gives the pad that started this macro another look, or its own one back when it has that look already or the color is null.</summary>
     void Recolor(string slot, string? color, PadEffect effect);
 }
@@ -43,7 +37,7 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
     readonly long _start = Environment.TickCount64;
     volatile bool _quit, _again, _stealth, _off;
 
-    public string Device => DeviceIds.Launchpad;
+    public string Device { get; }
     public bool Off
     {
         get => _off;
@@ -76,8 +70,9 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
     public bool Stealth => _stealth;
     public string Page { get { lock (_lock) return _page; } }
 
-    public LaunchpadSession(ILaunchpadFinder finder, MacroPlayer player, LaunchpadSetup setup)
+    public LaunchpadSession(ILaunchpadFinder finder, MacroPlayer player, LaunchpadSetup setup, string device = DeviceIds.Launchpad)
     {
+        Device = device;
         (_finder, _player, _setup, _page) = (finder, player, setup, setup.Pages[0].Id);
         _thread = new Thread(Loop) { IsBackground = true, Name = "Launchpad" };
     }
@@ -117,6 +112,11 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
         lock (_lock) _looks.Clear();
     }
 
+    public bool HasPage(string page)
+    {
+        lock (_lock) return page is PadPage.Next or PadPage.Previous || _setup.Pages.Any(p => p.Id == page);
+    }
+
     public void GoToPage(string page)
     {
         lock (_lock)
@@ -141,7 +141,7 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
 
     public void Recolor(string slot, string? color, PadEffect effect)
     {
-        if (!slot.StartsWith(MacroPlayer.Slot(DeviceIds.Launchpad, "")) || PadPlace.Parse(slot[(DeviceIds.Launchpad.Length + 1)..]) is not { } place)
+        if (!slot.StartsWith(MacroPlayer.Slot(Device, "")) || PadPlace.Parse(slot[(Device.Length + 1)..]) is not { } place)
             throw new InvalidOperationException("Only a macro on a Launchpad pad can change the pad's color.");
         lock (_lock)
         {
@@ -169,7 +169,7 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
 
     Rgb PlainColorOf(PadPlace p)
     {
-        string slot = MacroPlayer.Slot(DeviceIds.Launchpad, p.Id);
+        string slot = MacroPlayer.Slot(Device, p.Id);
         lock (_lock)
         {
             var look = LookNow(slot, OwnLook(p));
@@ -218,7 +218,7 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
             finally
             {
                 _held.Clear();
-                _player.StopAll(DeviceIds.Launchpad);
+                _player.StopAll(Device);
                 try { link?.Dispose(); }
                 catch (Exception e) { Detail?.Invoke($"Closing the Launchpad failed: {e.Message}"); }
             }
@@ -293,12 +293,12 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
         {
             place = new(_page, x, y);
             _setup.Buttons.TryGetValue(place.Id, out macro);
-            var look = LookNow(MacroPlayer.Slot(DeviceIds.Launchpad, place.Id), OwnLook(place));
+            var look = LookNow(MacroPlayer.Slot(Device, place.Id), OwnLook(place));
             if (look.Effect == PadEffect.Ripple && Rgb.TryParse(look.Color, out var color)) _ripples.Add(x, y, color, place.Page);
         }
         PadPressed?.Invoke(place);
         if (macro == null) return;
-        string slot = MacroPlayer.Slot(DeviceIds.Launchpad, place.Id);
+        string slot = MacroPlayer.Slot(Device, place.Id);
         if (!_player.IsRunning(slot)) lock (_lock) _recolored.Remove(slot);
         _held[(x, y)] = slot;
         _player.Press(slot, macro, pad: true);

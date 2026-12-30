@@ -15,10 +15,7 @@ public interface IBoxLink : IDisposable
     void Write(byte[] report);
 }
 
-public interface IBoxFinder
-{
-    IBoxLink? Open(out string problem);
-}
+public interface IBoxFinder : IUnitFinder<IBoxLink>;
 
 /// <summary>
 /// Shared by devices that tell their buttons in ordinary reports, without any command: keeps the device connected and turns its buttons into macros.
@@ -295,8 +292,8 @@ public sealed record WheelPosition(double Turn = 0, double Clutch = 0, double Br
 }
 
 /// <summary>Keeps a G27 connected. Without Logitech's software it starts as a simple wheel without a shifter and clutch, and is switched when the person asks for it.</summary>
-public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool full = false)
-    : BoxSession(finder, player, setup, DeviceIds.G27, "G27", "G27 not found. Check its USB cable and power supply.")
+public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool full = false, string device = DeviceIds.G27)
+    : BoxSession(finder, player, setup, device, "G27", "G27 not found. Check its USB cable and power supply.")
 {
     volatile bool _full = full, _switched, _inPlay;
     /// <summary>The forces that the wheel has now, or none while it has its own.</summary>
@@ -384,7 +381,7 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
         {
             _plugged = now;
             try { if (axes.Count > 0) pad.Plug(); }
-            catch (Exception e) when (e is InvalidOperationException) { Player.Fail(MacroPlayer.Slot(DeviceIds.G27, axes.Keys.First()), e.Message); }
+            catch (Exception e) when (e is InvalidOperationException) { Player.Fail(MacroPlayer.Slot(Device, axes.Keys.First()), e.Message); }
         }
         Hold();
     }
@@ -518,8 +515,8 @@ public static class SideWinder
 }
 
 /// <summary>Keeps a SideWinder X4 connected and turns its macro keys into macros. Nothing is sent to the keyboard.</summary>
-public sealed class SideWinderSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup)
-    : BoxSession(finder, player, setup, DeviceIds.SideWinder, "SideWinder X4", "SideWinder X4 not found. Check its cable.")
+public sealed class SideWinderSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, string device = DeviceIds.SideWinder)
+    : BoxSession(finder, player, setup, device, "SideWinder X4", "SideWinder X4 not found. Check its cable.")
 {
     protected override IEnumerable<(string Id, bool Down)> Read(BoxValue value, Func<string, bool> wasDown) => SideWinder.Read(value);
 }

@@ -43,24 +43,52 @@ public sealed unsafe partial class NamelessButtons : INamelessButtons
     /// <summary>All mouse events so far, for the check of the app.</summary>
     internal int Heard => Volatile.Read(ref _heard);
 
-    public IDisposable Watch(int product, Action happened)
+    sealed record Listener(int Product, string Plug, Action Happened);
+    readonly Lock _lock = new();
+    /// <summary>Read on the listening thread, so replaced as a whole.</summary>
+    volatile Listener[] _all = [];
+    Thread? _loop;
+    uint _thread;
+
+    public IDisposable Watch(int product, string plug, Action happened)
     {
-        uint thread = 0;
+        var mine = new Listener(product, plug, happened);
+        lock (_lock)
+        {
+            _all = [.. _all, mine];
+            // Windows keeps only one listener for a program, so all of them share it.
+            if (_all.Length == 1) Begin();
+        }
+        return new Ending(() =>
+        {
+            lock (_lock)
+            {
+                _all = [.. _all.Where(l => l != mine)];
+                if (_all.Length > 0) return;
+                PostThreadMessage(_thread, Quit, 0, 0);
+                // Listening again must not begin before this has ended.
+                if (Thread.CurrentThread != _loop) _loop!.Join(1000);
+            }
+        });
+    }
+
+    void Begin()
+    {
         using var ready = new ManualResetEventSlim();
         // A thread of its own, so that a busy window never holds up a macro.
-        var loop = new Thread(() =>
+        _loop = new Thread(() =>
         {
             const int messagesOnly = -3;
             const uint evenInBackground = 0x100, remove = 0x1;
             nint window = CreateWindow(0, "STATIC", null, 0, 0, 0, 0, 0, messagesOnly, 0, 0, 0);
             var mouse = new Listening { Page = 1, Usage = 2, Flags = evenInBackground, Window = window };
             if (window == 0 || !RegisterRawInputDevices(&mouse, 1, (uint)sizeof(Listening))) Log.Write($"Raw input failed: {Marshal.GetLastPInvokeError()}");
-            thread = GetCurrentThreadId();
+            _thread = GetCurrentThreadId();
             ready.Set();
             while (GetMessage(out var m, 0, 0, 0) > 0)
             {
                 if (m.Kind == Input)
-                    try { Hear(m.L, product, happened); }
+                    try { Hear(m.L); }
                     catch (Exception e) { Log.Write($"Raw input: {e}"); }
                 // Windows frees the event here.
                 DispatchMessage(m);
@@ -69,17 +97,11 @@ public sealed unsafe partial class NamelessButtons : INamelessButtons
             RegisterRawInputDevices(&mouse, 1, (uint)sizeof(Listening));
             DestroyWindow(window);
         }) { IsBackground = true, Name = "Raw input" };
-        loop.Start();
+        _loop.Start();
         ready.Wait();
-        return new Ending(() =>
-        {
-            PostThreadMessage(thread, Quit, 0, 0);
-            // Listening again must not begin before this has ended, because Windows keeps only one listener for a program.
-            if (Thread.CurrentThread != loop) loop.Join(1000);
-        });
     }
 
-    void Hear(nint input, int product, Action happened)
+    void Hear(nint input)
     {
         const uint read = 0x10000003;
         MouseEvent e;
@@ -88,7 +110,9 @@ public sealed unsafe partial class NamelessButtons : INamelessButtons
         Interlocked.Increment(ref _heard);
         // Names are asked only for the empty ones, because there are up to a thousand others in a second.
         if (e.Flags != 0 || e.Buttons != 0 || e.X != 0 || e.Y != 0 || e.Header.Device == 0) return;
-        if (IsFrom(NameOf(e.Header.Device), product)) happened();
+        string name = NameOf(e.Header.Device);
+        foreach (var l in _all)
+            if (IsFrom(name, l.Product) && (Containers.Of(name) is not { } from || !Guid.TryParse(l.Plug, out var plug) || from == plug)) l.Happened();
     }
 
     static string NameOf(nint device)

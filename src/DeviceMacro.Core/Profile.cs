@@ -223,6 +223,7 @@ public sealed partial class Profile
 
     public Dictionary<string, ButtonAction> ButtonsOf(string device)
     {
+        if (DeviceIds.KindOf(device) is var kind && kind != device) return SettingsOf(device).ButtonsOf(kind);
         if (!Buttons.TryGetValue(device, out var b)) Buttons[device] = b = [];
         return b;
     }
@@ -261,6 +262,7 @@ public sealed partial class Profile
         RepairPads();
         RepairDeck();
         RepairTriggers();
+        RepairOwn();
     }
 }
 
@@ -302,7 +304,7 @@ public sealed partial class Config
     /// <summary>Devices that the person has disabled, so that other programs can use them.</summary>
     public List<string> DevicesOff { get; set; } = [];
 
-    /// <summary>The profile of everything that has none of its own in <see cref="ActiveIn"/>.</summary>
+    /// <summary>The profile of the devices, and of everything else that has none of its own in <see cref="ActiveIn"/>.</summary>
     [JsonIgnore] public Profile Current => Profiles[Active];
 
     /// <summary>
@@ -346,6 +348,7 @@ public sealed partial class Config
         c.BlackenDeckKeys();
         c.SoundOutput ??= "";
         c.DevicesOff ??= [];
+        c.RepairDevices();
         c.DeviceOrder = [.. (c.DeviceOrder ?? []).Where(d => d != null).Distinct()];
         c.BatteryWarningsOff ??= [];
         c.VoiceInput ??= "";

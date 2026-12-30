@@ -16,7 +16,7 @@ public sealed partial class Config
     /// <summary>Devices and parts of the app that have had their folder made, so that a deleted one stays away.</summary>
     public List<string> FoldersMade { get; set; } = [];
 
-    static string? FolderName(string device) => device switch
+    string? FolderName(string device) => DeviceIds.KindOf(device) != device ? KnownAs(device)?.Name : device switch
     {
         DeviceIds.K95 => "Keyboard", DeviceIds.OldK95 => "K95 RGB", DeviceIds.Scimitar => "Scimitar", DeviceIds.G502X => "Mouse", DeviceIds.MxMaster4 => "MX Master", DeviceIds.Marathon => "M705", DeviceIds.Naga => "Naga", DeviceIds.G27 => "G27", DeviceIds.SideWinder => "SideWinder X4", DeviceIds.Controller => "Game controller", DeviceIds.LogiKeys => "G915", DeviceIds.Launchpad => "Launchpad", DeviceIds.StreamDeck => "Stream Deck", DeviceIds.Voice => "VoiceMacro", DeviceIds.Sound => "SoundMacro", _ => null
     };
@@ -74,7 +74,7 @@ public sealed partial class Config
         foreach (var m in Macros)
         {
             if (m.Folder != null) continue;
-            string? user = Profiles.SelectMany(p => p.Buttons).FirstOrDefault(d => FolderName(d.Key) != null && d.Value.Values.Any(a => a.Kind == ActionKind.Macro && a.MacroId == m.Id)).Key;
+            string? user = Profiles.SelectMany(p => p.AllButtons).FirstOrDefault(d => FolderName(d.Key) != null && d.Value.Values.Any(a => a.Kind == ActionKind.Macro && a.MacroId == m.Id)).Key;
             m.Folder = user == null ? General : FolderFor(user);
         }
     }

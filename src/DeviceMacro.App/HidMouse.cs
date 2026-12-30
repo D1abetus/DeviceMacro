@@ -22,9 +22,11 @@ public abstract class LightspeedFinder(Func<int, bool> isCable, string what, Fun
 {
     internal const int Logitech = 0x046D;
     readonly Func<int, bool> IsReceiver = isReceiver ?? G502X.IsReceiver;
-    readonly HashSet<string> _described = [];
+    readonly Seen _described = new();
 
     static IEnumerable<HidDevice> Devices() => DeviceList.Local.GetHidDevices(Logitech);
+
+    public IReadOnlyCollection<(int Product, string Plug)>? Look() => Devices().Where(d => isCable(d.ProductID) || IsReceiver(d.ProductID)).Select(d => (d.ProductID, Containers.PlugOf(d.DevicePath))).Distinct().ToList();
 
     public bool CablePresent => Devices().Any(d => isCable(d.ProductID));
 
@@ -34,7 +36,7 @@ public abstract class LightspeedFinder(Func<int, bool> isCable, string what, Fun
         var links = new List<IHidppLink>();
         // Two connected receivers can be the same model, so the USB plug tells them apart.
         var groups = Devices().Where(d => isCable(d.ProductID) || IsReceiver(d.ProductID))
-            .GroupBy(d => (d.ProductID, Plug: Plug(d.DevicePath)))
+            .GroupBy(d => (d.ProductID, Plug: Containers.PlugOf(d.DevicePath)))
             .OrderBy(g => IsReceiver(g.Key.ProductID));
         foreach (var g in groups)
         {
@@ -48,7 +50,7 @@ public abstract class LightspeedFinder(Func<int, bool> isCable, string what, Fun
                 if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
                 else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
             }
-            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID));
+            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID, g.Key.Plug));
             else
             {
                 brief?.Dispose();
@@ -77,7 +79,11 @@ public sealed class HidMxFinder : IMouseFinder
 {
     // Over Bluetooth the same messages are on a page of their own, and only the long kind.
     const int ReceiverPage = 0xFF00, BluetoothPage = 0xFF43;
-    readonly HashSet<string> _described = [];
+    readonly Seen _described = new();
+
+    static IEnumerable<HidDevice> Devices() => DeviceList.Local.GetHidDevices(LightspeedFinder.Logitech).Where(d => MxMaster4.IsBluetooth(d.ProductID) || MxMaster4.IsReceiver(d.ProductID));
+
+    public IReadOnlyCollection<(int Product, string Plug)>? Look() => Devices().Select(d => (d.ProductID, Containers.PlugOf(d.DevicePath))).Distinct().ToList();
 
     /// <summary>Its cable carries no data.</summary>
     public bool CablePresent => false;
@@ -86,8 +92,8 @@ public sealed class HidMxFinder : IMouseFinder
     {
         problem = "";
         var links = new List<IHidppLink>();
-        var groups = DeviceList.Local.GetHidDevices(LightspeedFinder.Logitech).Where(d => MxMaster4.IsBluetooth(d.ProductID) || MxMaster4.IsReceiver(d.ProductID))
-            .GroupBy(d => (d.ProductID, Plug: LightspeedFinder.Plug(d.DevicePath))).OrderBy(g => MxMaster4.IsReceiver(g.Key.ProductID));
+        var groups = Devices()
+            .GroupBy(d => (d.ProductID, Plug: Containers.PlugOf(d.DevicePath))).OrderBy(g => MxMaster4.IsReceiver(g.Key.ProductID));
         foreach (var g in groups)
         {
             bool receiver = MxMaster4.IsReceiver(g.Key.ProductID), seen = false;
@@ -101,7 +107,7 @@ public sealed class HidMxFinder : IMouseFinder
                 if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
                 else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
             }
-            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID));
+            if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID, g.Key.Plug));
             else
             {
                 brief?.Dispose();
@@ -112,8 +118,9 @@ public sealed class HidMxFinder : IMouseFinder
     }
 }
 
-public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver, int product) : IHidppLink
+public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver, int product, string plug) : IHidppLink
 {
+    public string Plug => plug;
     public int Product => product;
     volatile bool _closed;
 
@@ -187,6 +194,8 @@ public static class DeviceScan
     public static bool IsTested(int vendor, int product) =>
         vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == LightspeedFinder.Logitech && product == G502X.PlusCable
         || vendor == DeckModel.Vendor && DeckModel.Find(product) == DeckModel.Xl || vendor == SideWinder.Vendor && product == SideWinder.X4
+        // Not the number of the simple mode, because other old wheels have it too.
+        || vendor == G27.Vendor && product == G27.Full
         // The first Steam Controller, through its receiver.
         || vendor == Controllers.Valve && product == 0x1142;
 

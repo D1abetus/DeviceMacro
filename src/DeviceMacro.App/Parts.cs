@@ -74,7 +74,7 @@ class EndsPanel : Panel
     }
 }
 
-/// <summary>Chooses the profile, which all devices and parts share.</summary>
+/// <summary>Chooses the profile of one part of the app, or of everything on the home page. All of them have the same list of profiles.</summary>
 sealed class ProfileChooser : StackPanel
 {
     readonly AppModel _model;
@@ -83,16 +83,21 @@ sealed class ProfileChooser : StackPanel
     bool _loading;
 
     readonly Func<string?> _part;
-    /// <summary>The profile that shows. The devices can have different ones after a program changed only some of them.</summary>
+    /// <summary>The profile that shows. A program can give a device another one than the other devices have.</summary>
     Profile Shown => _part() is { } p ? _model.ProfileOf(p) : _model.Profile;
 
-    /// <param name="part">Whose profile shows. Null is that of everything.</param>
+    /// <param name="part">Whose profile shows and changes, where a device changes all devices. Null is everything.</param>
     /// <param name="small">Leaves out what changes the profile itself.</param>
     public ProfileChooser(AppModel model, Func<string?> part, bool small = false)
     {
         (_model, _part) = (model, part);
         (Orientation, Spacing) = (Orientation.Horizontal, 8);
-        _delete = Ui.Button("Delete", () => model.DeleteProfile(Shown));
+        _delete = new Button { Content = "Delete" };
+        _delete.Click += (_, _) =>
+        {
+            var profile = Shown;
+            Ui.Confirm(_delete, $"Delete \"{profile.Name}\"? Its buttons, lights, words and sounds go from DeviceMacro, SoundMacro and VoiceMacro. Macros stay in the macro list.", "Delete", () => model.DeleteProfile(profile));
+        };
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) =>
         {
@@ -102,11 +107,17 @@ sealed class ProfileChooser : StackPanel
         var auto = new Button { Content = "Automatic" };
         ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
         auto.Click += (_, _) => _ = new ProgramsWindow(model).Open(auto);
-        ToolTip.SetTip(_profiles, "Choosing a profile here changes it on every device, in SoundMacro and in VoiceMacro");
-        _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex); };
-        var add = Ui.Button("New", () => model.AddProfile());
+        ToolTip.SetTip(_profiles, part() switch
+        {
+            null => "Changes the profile in DeviceMacro, SoundMacro and VoiceMacro at once",
+            DeviceIds.Sound => "Changes the profile in SoundMacro only. The home page changes it everywhere.",
+            DeviceIds.Voice => "Changes the profile in VoiceMacro only. The home page changes it everywhere.",
+            _ => "Changes the profile on all devices. SoundMacro and VoiceMacro keep theirs. The home page changes it everywhere."
+        });
+        _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex, part()); };
+        var add = Ui.Button("New", () => model.AddProfile(null, part()));
         Children.AddRange([new TextBlock { Text = "Profile" }, _profiles, add]);
-        if (!small) Children.AddRange([Ui.Button("Copy", () => model.AddProfile(Shown)), rename, _delete]);
+        if (!small) Children.AddRange([Ui.Button("Copy", () => model.AddProfile(Shown, part())), rename, _delete]);
         Children.Add(auto);
         foreach (var c in Children) c.VerticalAlignment = VerticalAlignment.Center;
     }
@@ -144,8 +155,10 @@ sealed class ProfileBar : DockPanel
 /// <summary>DeviceMacro: a tab for each connected device.</summary>
 public sealed class DevicesPart : AppPart
 {
-    readonly DevicePage[] _pages;
-    readonly (DevicePage Page, Button Tab)[] _tabs;
+    readonly List<DevicePage> _pages;
+    readonly List<(DevicePage Page, Button Tab)> _tabs;
+    /// <summary>The names on the tabs, shown while two devices would look the same.</summary>
+    readonly Dictionary<DevicePage, TextBlock> _names = [];
     // Goes on to a new row when there are more devices than fit in one.
     readonly WrapPanel _deviceTabs = new() { ItemSpacing = 6, LineSpacing = 6, MinHeight = 80 };
     readonly TabDrag _drag;
@@ -168,7 +181,7 @@ public sealed class DevicesPart : AppPart
 
     public DevicesPart(AppModel model, params DevicePage[] pages)
     {
-        (_model, _pages) = (model, pages);
+        (_model, _pages) = (model, [.. pages]);
         _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
             Ui.Hint("Connect a Corsair K95 RGB or Scimitar, a Logitech G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Razer Naga Epic Chroma, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, a game controller, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
@@ -191,7 +204,7 @@ public sealed class DevicesPart : AppPart
         var right = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Children = { buttons, status } };
         ToolTip.SetTip(_keyboard, "The layout of your keyboard");
         _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
-        _bar = new ProfileBar(model, () => _page?.Session.Device, _keyboard);
+        _bar = new ProfileBar(model, () => _page?.Session.Device ?? DeviceIds.Devices, _keyboard);
         _drag = new TabDrag(_deviceTabs);
         _drag.Dropped += (tab, before) =>
         {
@@ -202,15 +215,29 @@ public sealed class DevicesPart : AppPart
         };
         Content = Frame(_drag, right, _bar, _main);
 
-        void Show(SessionStatus _) => Dispatcher.UIThread.Post(ShowDeviceTabs);
-        foreach (var p in pages) p.Session.StatusChanged += Show;
+        foreach (var p in pages) Follow(p);
         ShowDeviceTabs();
         ShowPage();
     }
 
+    void Follow(DevicePage p) => p.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
+
+    /// <summary>One more device, after the one that is before it in the tabs.</summary>
+    public void Add(DevicePage page, DevicePage after)
+    {
+        _pages.Insert(_pages.IndexOf(after) + 1, page);
+        _tabs.Add((page, DeviceTab(page)));
+        Follow(page);
+        ShowDeviceTabs();
+    }
+
     Button DeviceTab(DevicePage p)
     {
-        var tab = new Button { Height = 80, Content = p.Icon, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
+        var name = _names[p] = new TextBlock { FontSize = 11, MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
+        DockPanel.SetDock(name, Dock.Bottom);
+        // The picture makes room for the name.
+        var content = new DockPanel { Children = { name, new Viewbox { Child = p.Icon, StretchDirection = StretchDirection.DownOnly } } };
+        var tab = new Button { Height = 80, VerticalContentAlignment = VerticalAlignment.Stretch, Content = content, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
         tab.Click += (_, _) => { _gone = null; OpenPage(p); ShowDeviceTabs(); };
         ToolTip.SetTip(tab, p.Title);
         Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
@@ -239,6 +266,8 @@ public sealed class DevicesPart : AppPart
             ToolTip.SetTip(tab, p.Title);
             Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
             p.Icon.Opacity = p.Session.Off ? 0.4 : 1;
+            _names[p].Text = p.Title;
+            _names[p].IsVisible = here.Count(o => DeviceIds.KindOf(o.Session.Device) == DeviceIds.KindOf(p.Session.Device)) > 1;
         }
         var tabs = here.Select(p => _tabs.First(t => t.Page == p).Tab).ToList();
         // Taking a tab away and putting it back would end a click or a drag that is going on.

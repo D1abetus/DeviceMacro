@@ -18,6 +18,9 @@ public static class LogiKeys
     public static bool IsCable(int product) => product != 0 && Models.Any(m => m.Cable == product);
     public static LogiKeysModel? ByProduct(int id) => id == 0 ? null : Models.FirstOrDefault(m => m.Cable == id || m.Paired.Contains(id));
 
+    /// <summary>How the keyboards are told apart.</summary>
+    public static readonly HidppFamily Family = new(DeviceIds.LogiKeys, id => ByProduct(id)?.Name, name => ByName(name)?.Name, 2, "The keyboard is asleep or off. Press a key to wake it up.") { IsOther = G502X.IsPaired };
+
     /// <summary>The small TKL models have no G-keys of their own, and the G915 X has not been seen by any of the sources.</summary>
     public static LogiKeysModel? ByName(string name)
     {
@@ -30,8 +33,8 @@ public static class LogiKeys
 /// Keeps a G915, G913 or G815 connected and turns its G-keys and M-keys into macros.
 /// It changes only the keyboard's working state, so switching the keyboard off undoes everything.
 /// </summary>
-public sealed class LogiKeysSession(IMouseFinder finder, MacroPlayer player, DeviceSetup setup)
-    : HidppSession(finder, player, setup, DeviceIds.LogiKeys, "keyboard", "G915 not found. Check its cable or receiver.", 2)
+public sealed class LogiKeysSession(IMouseFinder finder, MacroPlayer player, DeviceSetup setup, string device = DeviceIds.LogiKeys)
+    : HidppSession(finder, player, setup, device, "keyboard", "G915 not found. Check its cable or receiver.", 2)
 {
     const ushort GKeys = 0x8010, MKeys = 0x8020, RecordKey = 0x8030;
 

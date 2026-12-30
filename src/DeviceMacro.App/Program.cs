@@ -108,7 +108,7 @@ static class Program
                 }
                 Log.Write($"Check: hooks saw {keys} key events and {moves} moves");
                 var nameless = new NamelessButtons();
-                using (nameless.Watch(0, () => { }))
+                using (nameless.Watch(0, "", () => { }))
                 {
                     new WindowsInput().MoveMouse(60, 60);
                     Thread.Sleep(300);

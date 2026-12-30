@@ -111,6 +111,7 @@ public sealed class KeyboardPage : DevicePage
     const double LeastKeyboard = 220;
 
     readonly AppModel _model;
+    readonly KeyboardSession _session;
     readonly LightsPanel _lights;
     readonly ScrollViewer _lightsPlace;
     readonly SectionBar<KeyboardSection> _sections;
@@ -121,20 +122,20 @@ public sealed class KeyboardPage : DevicePage
     public ActionPanel Buttons { get; }
     public KeyboardView View { get; } = new();
 
-    public override string Title => "K95 RGB Platinum";
+    public override string Title => _model.TitleFor(_session.Device, "K95 RGB Platinum");
     public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new KeyboardIcon();
-    public override IDeviceSession Session => _model.Session;
+    public override IDeviceSession Session => _session;
 
-    public KeyboardPage(AppModel model)
+    public KeyboardPage(AppModel model, KeyboardSession session)
     {
-        _model = model;
-        View.Lighting = () => _model.ProfileOf(DeviceIds.K95).Lighting;
-        View.Ripples = model.Session.Ripples;
-        View.DescribeGKey = i => MacroText.Describe(_model.Config, DeviceIds.K95, $"G{i + 1}", "Nothing set");
-        _lights = new LightsPanel(model, View);
+        (_model, _session) = (model, session);
+        View.Lighting = () => _model.SettingsOf(session.Device).Lighting;
+        View.Ripples = session.Ripples;
+        View.DescribeGKey = i => MacroText.Describe(_model.Config, session.Device, $"G{i + 1}", "Nothing set");
+        _lights = new LightsPanel(model, session, View);
         _lightsPlace = new ScrollViewer { Content = _lights };
-        Buttons = new ActionPanel(model, DeviceIds.K95, GKeys);
+        Buttons = new ActionPanel(model, session.Device, GKeys);
         // The button of the open section closes it again.
         _sections = new(s => Show(s == Section ? KeyboardSection.None : s), ("Lights", KeyboardSection.Lights), ("Macro", KeyboardSection.Macro));
         var top = Ui.Row(_sections, _hint);
@@ -159,7 +160,7 @@ public sealed class KeyboardPage : DevicePage
         Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         View.GKeyClicked += (_, at) => Buttons.ShowMenu(View, at);
         _model.Changed += View.InvalidateVisual;
-        _model.Session.GKeyPressed += id => Dispatcher.UIThread.Post(() =>
+        session.GKeyPressed += id => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real G-key while setting it up jumps to it.
             if (IsEffectivelyVisible && View.GKeysOnly && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
@@ -216,6 +217,7 @@ public enum MouseSection { Macro, Sensitivity, Lights }
 
 public sealed class MousePage : DevicePage
 {
+    readonly AppModel _model;
     readonly MouseSession _session;
     readonly SectionBar<MouseSection> _sections;
     readonly MouseSpeedPanel _speed;
@@ -224,24 +226,28 @@ public sealed class MousePage : DevicePage
 
     public MouseSection Section { get; private set; }
     public ActionPanel Buttons { get; }
-    public MouseView View { get; } = new(G502XLook.Look);
+    public MouseView View { get; }
     public BatteryView Battery { get; } = new();
 
-    public override string Title => _session.Model.Name;
+    public override string Title => _model.NameOf(_session.Device) ?? _session.Model.Name;
     public override string Support => $"G502 X PLUS: {DeviceScan.Support(true)}. Other models: {DeviceScan.Support(false)}";
-    public override DeviceIcon Icon { get; } = new MouseIcon(G502XLook.Look);
+    /// <summary>All mice are on one row while none is known.</summary>
+    public override IReadOnlyList<SupportedModel> Models => _model.NameOf(_session.Device) is { } name ? [new(name, DeviceScan.Support(_session.Model == G502X.Plus))] : base.Models;
+    public override DeviceIcon Icon { get; }
     public override IDeviceSession Session => _session;
 
     public MousePage(AppModel model, MouseSession session)
     {
-        _session = session;
-        View.Describe = id => MacroText.Describe(model.Config, DeviceIds.G502X, id, G502X.Find(id, session.Model).Default);
-        Buttons = new ActionPanel(model, DeviceIds.G502X, id => G502X.Find(id, session.Model) is var c ? new(c.Id, c.Name, c.Default, c.Id == G502X.Left) : null!, G502X.Left);
+        (_model, _session) = (model, session);
+        var look = G502XLook.Of(session.Model);
+        (View, Icon) = (new(look), new MouseIcon(look));
+        View.Describe = id => MacroText.Describe(model.Config, session.Device, id, G502X.Find(id, session.Model).Default);
+        Buttons = new ActionPanel(model, session.Device, id => G502X.Find(id, session.Model) is var c ? new(c.Id, c.Name, c.Default, c.Id == G502X.Left) : null!, G502X.Left);
         Buttons.IsVisible = false;
         _speed = new MouseSpeedPanel(model, session);
         _lights = new MouseLightsPanel(model, session);
         _sections = new(Show, ("Macro", MouseSection.Macro), ("Sensitivity", MouseSection.Sensitivity), ("Lights", MouseSection.Lights));
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, DeviceIds.G502X, Battery), _place } };
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, session.Device, Battery), _place } };
         Grid.SetRow(_place, 1);
         Content = new Panel { Children = { grid, Buttons } };
         Battery.Show(session.Battery);
@@ -251,7 +257,7 @@ public sealed class MousePage : DevicePage
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
         Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         model.Changed += View.InvalidateVisual;
-        session.StatusChanged += _ => Dispatcher.UIThread.Post(() => { View.Show(G502XLook.Of(session.Model)); Buttons.Reload(); _speed.Load(); _lights.Load(); });
+        session.StatusChanged += _ => Dispatcher.UIThread.Post(() => { View.Show(G502XLook.Of(session.Model)); ((MouseIcon)Icon).Show(G502XLook.Of(session.Model)); Buttons.Reload(); _speed.Load(); _lights.Load(); });
         session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real button jumps to it, but the main ones are needed for using this window.

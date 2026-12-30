@@ -11,7 +11,8 @@ public sealed class MxSession : IDeviceSession, IDisposable
     const ushort ButtonControl = 0x1B04, Dpi = 0x2201, Wheel = 0x2121, ThumbWheel = 0x2150, WirelessStatus = 0x1D4B, BatteryState = 0x1004, OldBattery = 0x1000,
         SmartShift = 0x2111, OldSmartShift = 0x2110, ForceButton = 0x19C0;
     const int Divertable = 0x20;
-    const string NotFound = "MX Master not found. Check its Bluetooth connection or receiver.", Asleep = "The mouse is asleep, off or used by another computer. Move it to wake it up.";
+    const string NotFound = "MX Master not found. Check its Bluetooth connection or receiver.";
+    internal const string Asleep = "The mouse is asleep, off or used by another computer. Move it to wake it up.";
 
     /// <summary>One of the two wheels, which can turn for Windows or for this app.</summary>
     sealed class Turning(string plus, string minus, Action<int> scroll)
@@ -74,7 +75,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
     volatile DeviceSetup _setup;
     volatile bool _quit, _again, _lost, _changed, _reset, _off;
 
-    public string Device => DeviceIds.MxMaster4;
+    public string Device { get; }
     public bool Off
     {
         get => _off;
@@ -119,14 +120,15 @@ public sealed class MxSession : IDeviceSession, IDisposable
     public int? OwnDpi => _ownDpi;
 
     /// <summary>The mouse that was seen last.</summary>
-    public MxModel Model { get; private set; } = MxMaster4.Four;
+    public MxModel Model { get; private set; }
     /// <summary>What the mouse itself has. A setting that it can't change is null. Null as a whole until the mouse has been seen.</summary>
     public MxTuning? Own { get; private set; }
     /// <summary>The highest speed of the mouse.</summary>
     public int MostDpi { get; private set; } = MxMaster4.MostDpi;
 
-    public MxSession(IMouseFinder finder, MacroPlayer player, IInputSender sender, DeviceSetup setup)
+    public MxSession(IMouseFinder finder, MacroPlayer player, IInputSender sender, DeviceSetup setup, string device = DeviceIds.MxMaster4, MxModel? model = null)
     {
+        (Device, Model) = (device, model ?? MxMaster4.Four);
         (_finder, _player, _setup) = (finder, player, setup);
         _main = new(MxMaster4.WheelUp, MxMaster4.WheelDown, by => sender.Scroll(by, 0));
         // Turning the thumb wheel forward scrolls to the left.
@@ -141,6 +143,8 @@ public sealed class MxSession : IDeviceSession, IDisposable
         _again = true;
         _wake.Set();
     }
+
+    public void LookNow() => _wake.Set();
 
     public void SetUp(DeviceSetup setup)
     {
@@ -224,7 +228,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
         link.Lost += () => { _lost = true; _wake.Set(); };
         bool started = false;
         var result = new SessionStatus(false, NotFound, false);
-        foreach (byte place in link.IsReceiver ? new byte[] { 1, 2, 3, 4, 5, 6 } : [HidppChannel.Cable])
+        foreach (byte place in link.Place is { } only ? [only] : link.IsReceiver ? new byte[] { 1, 2, 3, 4, 5, 6 } : [HidppChannel.Cable])
         {
             if (_quit || _lost) break;
             var channel = new HidppChannel(link, place);
@@ -340,7 +344,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
     void LetGo()
     {
         _down = [];
-        _player.StopAll(DeviceIds.MxMaster4);
+        _player.StopAll(Device);
     }
 
     Kept[] Settings => [_main.Mode, _thumb.Mode, _notches, _press];
@@ -571,7 +575,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
         {
             bool down = now.Contains(c.Code);
             if (c.Code == 0 || down == before.Contains(c.Code)) continue;
-            string slot = MacroPlayer.Slot(DeviceIds.MxMaster4, c.Id);
+            string slot = MacroPlayer.Slot(Device, c.Id);
             if (!down)
             {
                 _player.Release(slot);
@@ -601,7 +605,7 @@ public sealed class MxSession : IDeviceSession, IDisposable
             w.Counts -= step * steps * (plus ? 1 : -1);
             if (set)
             {
-                if (macro != null) _player.Press(MacroPlayer.Slot(DeviceIds.MxMaster4, id), macro.ForNotch());
+                if (macro != null) _player.Press(MacroPlayer.Slot(Device, id), macro.ForNotch());
                 continue;
             }
             int by = fine ? 120 / perNotch * steps : 120;

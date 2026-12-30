@@ -44,7 +44,7 @@ public sealed class LaunchpadPage : DevicePage
     public ActionPanel Buttons { get; }
     public LaunchpadView View { get; } = new();
 
-    public override string Title => "Launchpad";
+    public override string Title => _model.TitleFor(_session.Device, "Launchpad");
     public override string Support => $"Mini MK3: {DeviceScan.Support(true)}. Other models: {DeviceScan.Support(false)}";
     public override DeviceIcon Icon { get; } = new LaunchpadIcon();
     public override IDeviceSession Session => _session;
@@ -53,16 +53,15 @@ public sealed class LaunchpadPage : DevicePage
     bool SettingsOpen => _settings.IsVisible;
 
     PadPlace Pad => new(_session.Page, View.Selected.X, View.Selected.Y);
-    Profile Profile => _model.ProfileOf(DeviceIds.Launchpad);
+    Profile Profile => _model.SettingsOf(_session.Device);
     PadPage Page => Profile.PadPages.FirstOrDefault(p => p.Id == _session.Page) ?? Profile.PadPages[0];
 
     public LaunchpadPage(AppModel model, LaunchpadSession session)
     {
         (_model, _session) = (model, session);
-        MacroText.PageName = id => Profile.PadPages.FirstOrDefault(p => p.Id == id)?.Name;
         View.FaceOf = FaceOf;
         View.MinHeight = 340;
-        Buttons = new ActionPanel(model, DeviceIds.Launchpad, id => new(id, PadPlace.Parse(id)!.Value.Name, "Nothing"), Pad.Id) { IsVisible = false };
+        Buttons = new ActionPanel(model, session.Device, id => new(id, PadPlace.Parse(id)!.Value.Name, "Nothing"), Pad.Id) { IsVisible = false };
 
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) => Ui.AskName(rename, Page.Name, name => { Page.Name = name; _model.Touch(); ShowPages(); });
@@ -151,7 +150,7 @@ public sealed class LaunchpadPage : DevicePage
         var look = Profile.LookOf(p);
         var action = Profile.Buttons.GetValueOrDefault(DeviceIds.Launchpad)?.GetValueOrDefault(p.Id);
         string text = look?.Label is { Length: > 0 } label ? label
-            : action == null ? "" : MacroText.Describe(_model.Config, DeviceIds.Launchpad, p.Id, "");
+            : action == null ? "" : MacroText.Describe(_model.Config, _session.Device, p.Id, "");
         return new(text, _session.ColorOf(p), action != null && action.Kind != ActionKind.Disabled, action != null || look != null);
     }
 
@@ -255,13 +254,13 @@ public sealed class LaunchpadPage : DevicePage
         effect.PlaceholderText = "Different";
         var own = Ui.PickColor(look.Color, v => { if (Chosen.SequenceEqual(pads)) SetLook(Lit(v), typing: true); });
 
-        var bright = new Slider { Minimum = Config.LeastPadBrightness, Maximum = 100, Width = 240, Value = _model.Config.PadBrightness };
-        var percent = new TextBlock { Text = $"{_model.Config.PadBrightness}%", VerticalAlignment = VerticalAlignment.Center };
+        var bright = new Slider { Minimum = Config.LeastPadBrightness, Maximum = 100, Width = 240, Value = _model.Config.BrightnessOf(_session.Device) };
+        var percent = new TextBlock { Text = $"{_model.Config.BrightnessOf(_session.Device)}%", VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(bright, "How bright the lights of the real Launchpad are, on every pad and page. The picture stays as it is.");
         bright.ValueChanged += (_, e) =>
         {
-            _model.Config.PadBrightness = (int)Math.Round(e.NewValue);
-            percent.Text = $"{_model.Config.PadBrightness}%";
+            _model.Config.SetBrightness(_session.Device, (int)Math.Round(e.NewValue));
+            percent.Text = $"{_model.Config.BrightnessOf(_session.Device)}%";
             // The slider must stay while it is dragged.
             _merge = true;
             _model.Touch();
@@ -278,7 +277,7 @@ public sealed class LaunchpadPage : DevicePage
         undo.IsEnabled = _undo.Count > 0;
         if (pads.Count > 1)
         {
-            var all = pads.Select(p => MacroText.Describe(_model.Config, DeviceIds.Launchpad, p.Id, "Nothing")).Distinct().ToList();
+            var all = pads.Select(p => MacroText.Describe(_model.Config, _session.Device, p.Id, "Nothing")).Distinct().ToList();
             _pad.Content = Ui.Column([Ui.Heading($"{pads.Count} pads"), .. light, Ui.Row(Ui.Button("Clear", Clear, "Delete"), undo),
                 Ui.Field("When pressed", new TextBlock { Text = all.Count == 1 ? all[0] : "Different on each", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
                 Ui.Button("Macro", () => Buttons.OpenMacros([.. pads.Select(p => p.Id)], $"{pads.Count} pads"), "Opens the macro folder, where one macro is chosen or made for all chosen pads"),
@@ -303,7 +302,7 @@ public sealed class LaunchpadPage : DevicePage
             Ui.Field("Label", label),
             .. light,
             Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo),
-            Ui.Field("When pressed", new TextBlock { Text = MacroText.Describe(_model.Config, DeviceIds.Launchpad, pad.Id, "Nothing"), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
+            Ui.Field("When pressed", new TextBlock { Text = MacroText.Describe(_model.Config, _session.Device, pad.Id, "Nothing"), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
             new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = does },
             Ui.Button("Macro", Buttons.OpenMacros, "Opens the macro folder, where a macro is chosen or made for this pad"),
             Ui.Hint("Click a pad to choose what it does. Drag a pad onto another to swap them, or drop a sound file on a pad. To color many pads at once, draw a box over them from beside the pads or from a grey pad, or hold Ctrl or Shift. Pads turn white while their macro runs. Grey pads do nothing.")]);
@@ -402,7 +401,7 @@ public sealed class LaunchpadPage : DevicePage
             if (pick != null) item.Click += (_, _) => pick();
             menu.Items.Add(item);
         }
-        string now = MacroText.Describe(_model.Config, DeviceIds.Launchpad, pad.Id, "Nothing");
+        string now = MacroText.Describe(_model.Config, _session.Device, pad.Id, "Nothing");
         Item($"Replace \"{now}\" with the sound", () => SetSounds(pad, files));
         if (old.Kind == ActionKind.Macro && _model.Config.FindMacro(old.MacroId) is { } m)
             Item($"Add the sound to the end of the macro \"{m.Name}\"", () =>
@@ -429,7 +428,7 @@ public sealed class LaunchpadPage : DevicePage
             string name = Path.GetFileNameWithoutExtension(file);
             // The same sound on many pads is one macro.
             var macro = config.Macros.FirstOrDefault(m => m.Repeat == RepeatMode.Once && m.Steps is [{ Kind: StepKind.Sound, Volume: null or 100 } s] && s.Target == file);
-            if (macro == null) config.Macros.Add(macro = new() { Id = Macro.NewId(), Name = config.FreeMacroName(name), Folder = config.FolderFor(DeviceIds.Launchpad), Steps = [SoundStep(file)] });
+            if (macro == null) config.Macros.Add(macro = new() { Id = Macro.NewId(), Name = config.FreeMacroName(name), Folder = config.FolderFor(_session.Device), Steps = [SoundStep(file)] });
             bool replaced = ActionOf(pad) != null;
             Profile.ButtonsOf(DeviceIds.Launchpad)[pad.Id] = new() { Kind = ActionKind.Macro, MacroId = macro.Id };
             var look = Profile.LookOf(pad) ?? new PadLook();

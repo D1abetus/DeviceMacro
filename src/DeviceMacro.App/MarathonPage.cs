@@ -8,6 +8,7 @@ namespace DeviceMacro.App;
 /// <summary>The tab of an M705.</summary>
 public sealed class MarathonPage : DevicePage
 {
+    readonly AppModel _model;
     readonly MarathonSession _session;
     readonly TextBlock _hint = Ui.Hint("");
 
@@ -15,7 +16,7 @@ public sealed class MarathonPage : DevicePage
     public MouseView View { get; }
     public BatteryView Battery { get; } = new();
 
-    public override string Title => Marathon.Name;
+    public override string Title => _model.TitleFor(_session.Device, Marathon.Name);
     public override DeviceIcon Icon { get; } = new MouseIcon(MarathonLook.Of(Marathon.OfOld));
     public override IReadOnlyList<SupportedModel> Models =>
         [new("Logitech M705 (M-R0009)", DeviceScan.Support(true), _session.IsOld), new("Logitech M705 (M-R0073)", DeviceScan.Support(false), !_session.IsOld)];
@@ -23,13 +24,13 @@ public sealed class MarathonPage : DevicePage
 
     public MarathonPage(AppModel model, MarathonSession session)
     {
-        _session = session;
-        View = new(MarathonLook.Of(session.Controls)) { Describe = id => MacroText.Describe(model.Config, DeviceIds.Marathon, id, Marathon.Find(id, session.Controls).Default) };
-        Buttons = new ActionPanel(model, DeviceIds.Marathon, id => Marathon.Find(id, session.Controls) is var c ? new(c.Id, c.Name, c.Default, c.Locked) : null!, "Left") { IsVisible = false };
+        (_model, _session) = (model, session);
+        View = new(MarathonLook.Of(session.Controls)) { Describe = id => MacroText.Describe(model.Config, session.Device, id, Marathon.Find(id, session.Controls).Default) };
+        Buttons = new ActionPanel(model, session.Device, id => Marathon.Find(id, session.Controls) is var c ? new(c.Id, c.Name, c.Default, c.Locked) : null!, "Left") { IsVisible = false };
         _hint.MaxWidth = 980;
         _hint.MinHeight = 24;
         _hint.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
-        var battery = new BatteryCorner(model, DeviceIds.Marathon, Battery);
+        var battery = new BatteryCorner(model, session.Device, Battery);
         var grid = new Grid { RowDefinitions = new("Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { _hint, battery, View } };
         Grid.SetColumn(battery, 1);
         Grid.SetRow(View, 1);

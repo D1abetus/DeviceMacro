@@ -58,7 +58,8 @@ public interface IInputWatcher
 public interface INamelessButtons
 {
     /// <summary>The function is called for every such event of Logitech's device with this USB id. Disposing the result ends it.</summary>
-    IDisposable Watch(int product, Action happened);
+    /// <param name="plug">Tells it from another one of the same model.</param>
+    IDisposable Watch(int product, string plug, Action happened);
 }
 
 /// <summary>The answers of an <see cref="IDesktop"/> to the conditions and searches of macro steps.</summary>

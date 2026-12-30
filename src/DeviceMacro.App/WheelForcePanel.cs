@@ -8,18 +8,19 @@ namespace DeviceMacro.App;
 public sealed class WheelForcePanel : UserControl
 {
     readonly AppModel _model;
+    readonly G27Session _session;
     readonly StackPanel _content = new() { Spacing = 12, Margin = new(0, 10, 0, 0) };
     readonly Control _fullMode;
 
     public WheelForcePanel(AppModel model, G27Session session)
     {
-        _model = model;
+        (_model, _session) = (model, session);
         _fullMode = FullMode(model, session, "These settings work when the shifter and clutch are on. ");
         Content = new ScrollViewer { Content = _content };
         Load();
     }
 
-    Profile Profile => _model.ProfileOf(DeviceIds.G27);
+    Profile Profile => _model.SettingsOf(_session.Device);
 
     public void Load()
     {
