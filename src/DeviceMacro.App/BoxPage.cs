@@ -113,6 +113,7 @@ public sealed class G27Page : BoxPage
 public sealed class SideWinderPage : BoxPage
 {
     public override string Title => "SideWinder X4";
+    public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E5484D");
 
     public SideWinderPage(AppModel model, SideWinderSession session) : base(model, session, DeviceIds.SideWinder, ("Keys", SideWinderLook.Look)) =>

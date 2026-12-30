@@ -562,6 +562,7 @@ public partial class UiTests
         Assert.False(DeviceScan.IsTested(0x0FD9, 0x0063)); // Mini
         Assert.True(DeviceScan.IsTested(0x046D, 0xC095));
         Assert.False(DeviceScan.IsTested(0x046D, 0xC099));
+        Assert.True(DeviceScan.IsTested(0x045E, 0x0768)); // SideWinder X4
         mouse.Unplug();
         await Wait.Until(() => !model.Mouse.Status.Present && Tabs().Length == 1, "mouse gone");
         Assert.Equal(["K95 RGB Platinum"], Tabs());
