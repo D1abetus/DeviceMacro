@@ -360,6 +360,36 @@ public sealed class AppModel : IDisposable
         _player.Press(slot, copy);
     }
 
+    const string StartSlot = "start";
+    /// <summary>How long the start macro waits for the devices that its steps use.</summary>
+    internal TimeSpan StartWait { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>Plays the macro that was chosen for the start of Windows, once.</summary>
+    public async Task PlayStartMacro()
+    {
+        if (Config.FindMacro(Config.StartMacro) is not { } macro) return;
+        // Right after the start the devices are still being connected, and a step that needs one would stop the macro.
+        var kinds = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.Steps : []).Select(s => s.Kind).ToHashSet();
+        bool Ready() => (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
+            && (!kinds.Contains(StepKind.Headset) || Headset?.Status.Connected == true)
+            && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth]) || Launchpad?.Status.Connected == true)
+            && (!kinds.Overlaps([StepKind.DeckPage, StepKind.DeckStealth]) || StreamDeck?.Status.Connected == true);
+        for (var since = System.Diagnostics.Stopwatch.StartNew(); !Ready() && since.Elapsed < StartWait;) await Task.Delay(50);
+        if (_disposed) return;
+        Log.Write($"Playing \"{macro.Name}\", because Windows started");
+        var copy = macro.Copy();
+        copy.Repeat = RepeatMode.Once;
+        _player.Press(MacroPlayer.Slot(StartSlot, macro.Id), copy);
+    }
+
+    /// <summary>Whether a macro starts another one, also through others.</summary>
+    bool Runs(Macro macro, string id)
+    {
+        var seen = new HashSet<string>();
+        bool Look(Macro m) => m.Steps.Any(s => s.Kind == StepKind.RunMacro && s.MacroId is { } next && seen.Add(next) && (next == id || Config.FindMacro(next) is { } other && Look(other)));
+        return Look(macro);
+    }
+
     /// <summary>Key presses are only watched while the ripple light needs them. They are not kept.</summary>
     void SetRipple()
     {
@@ -398,7 +428,7 @@ public sealed class AppModel : IDisposable
     {
         if (slot == Recorder.Slot) return "Macro stopped";
         var parts = slot.Split(':', 2);
-        if (parts is [ShortcutSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
+        if (parts is [ShortcutSlot or StartSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
         return parts.Length == 2 ? ButtonName(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
     }
 

@@ -119,7 +119,7 @@ public sealed class WindowsStartup(string program, string name = "DeviceMacro") 
 {
     const string Entries = @"Software\Microsoft\Windows\CurrentVersion\Run", Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     /// <summary>Tells the entry from that of versions 0.1 to 0.4, whose choice does not count any more.</summary>
-    const string Mark = "--with-windows";
+    public const string Mark = "--with-windows";
 
     string Entry => $"\"{program}\" {Mark}";
 

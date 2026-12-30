@@ -279,6 +279,9 @@ public sealed partial class Config
     /// <summary>A G27 is switched from its simple mode to the one with a shifter and clutch.</summary>
     public bool WheelFull { get; set; }
 
+    /// <summary>Id of the macro that plays when Windows has opened the app, or null for none.</summary>
+    public string? StartMacro { get; set; }
+
     /// <summary>Devices that the person has disabled, so that other programs can use them.</summary>
     public List<string> DevicesOff { get; set; } = [];
 

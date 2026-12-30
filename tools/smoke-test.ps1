@@ -59,7 +59,9 @@ function Wait-Window($process) {
     throw 'No window after 30 seconds'
 }
 
-$first = Start-Process $app -PassThru
+# Opened the way Windows does it, with a macro that must play then.
+Set-Content "$env:DEVICEMACRO_HOME/settings.json" '{"Macros":[{"Id":"s","Name":"Start check","Steps":[{"Kind":"Wait","Ms":10}]}],"StartMacro":"s"}'
+$first = Start-Process $app -ArgumentList '--with-windows' -PassThru
 $second = $null
 try {
     Wait-Window $first
@@ -67,6 +69,7 @@ try {
     $log = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
     Write-Host $log
     if ($log -match 'Crash') { throw 'The log shows a crash' }
+    if ($log -notmatch 'Playing "Start check"') { throw 'The macro for the start of Windows did not play' }
     if ($log -notmatch 'not found') { throw 'Expected the program to report that no device is connected' }
 
     # The open window gives something to listen to.
@@ -88,6 +91,7 @@ try {
     Start-Sleep 2
     $first.Kill()
     Wait-Window $second
+    if (@(Select-String 'Playing "Start check"' "$env:DEVICEMACRO_HOME/log.txt").Count -ne 1) { throw 'The macro for the start of Windows played again after the update' }
     Write-Host 'Opened, stayed open and handed over after an update.'
 }
 finally {

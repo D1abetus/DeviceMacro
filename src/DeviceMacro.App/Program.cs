@@ -201,6 +201,8 @@ public sealed class App : Application
             if (!(desktop.Args ?? []).Contains("--hidden")) ShowWindow();
             if ((desktop.Args ?? []).Contains(AppModel.RestoredArgument)) _model.SayRestored();
             _model.Start();
+            // Only when Windows opened the app, not when the person did or after an update.
+            if ((desktop.Args ?? []).Contains(WindowsStartup.Mark)) _ = _model.PlayStartMacro();
             if (!_window.IsVisible) _ = _model.CheckForUpdate();
         }
         base.OnFrameworkInitializationCompleted();
