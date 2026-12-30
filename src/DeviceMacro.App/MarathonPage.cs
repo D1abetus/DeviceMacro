@@ -18,7 +18,7 @@ public sealed class MarathonPage : DevicePage
     public override string Title => Marathon.Name;
     public override DeviceIcon Icon { get; } = new MouseIcon(MarathonLook.Of(Marathon.OfOld));
     public override IReadOnlyList<SupportedModel> Models =>
-        [new("Logitech M705 (M-R0009)", DeviceScan.NotWorking, false, _session.IsOld), new("Logitech M705 (M-R0073)", DeviceScan.Support(false), Here: !_session.IsOld)];
+        [new("Logitech M705 (M-R0009)", DeviceScan.Support(true), _session.IsOld), new("Logitech M705 (M-R0073)", DeviceScan.Support(false), !_session.IsOld)];
     public override IDeviceSession Session => _session;
 
     public MarathonPage(AppModel model, MarathonSession session)
@@ -54,7 +54,7 @@ public sealed class MarathonPage : DevicePage
     void ShowVersion()
     {
         View.Show(MarathonLook.Of(_session.Controls));
-        _hint.Text = _session.IsSilent ? "This version of the M705 (M-R0009) is not working: macros on its thumb button may not run, and its other buttons can't be changed."
+        _hint.Text = _session.IsSilent ? "This version of the M705 gives programs only the thumb button. Windows tells little about it: hold the mouse still while you press it, and it counts as let go after a second."
             : _session.IsOld ? "This version of the M705 gives programs only the thumb button and the sides of the wheel. The other buttons stay as they are."
             : "The left and right buttons can't be changed. This version has no thumb button.";
         Buttons.Reload();

@@ -16,7 +16,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | G502 X, G502 X LIGHTSPEED, G502 LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
 | Logitech | G900, G PRO Wireless | Supported, not tested |
 | Logitech | MX Master 4, 3S, 3, 2S and the original | Supported, not tested |
-| Logitech | M705 (M-R0009) | ❌ Not working |
+| Logitech | M705 (M-R0009) | ✅ Supported, tested |
 | Logitech | M705 (M-R0073) | Supported, not tested |
 | Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
@@ -34,7 +34,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Valve | Steam Controller (2015) with its receiver | Supported, tested |
 | Valve | Steam Controller (2015) with a cable, and Steam Controller (2026) with its puck, a cable or Bluetooth | Supported, not tested |
 
-**Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes. **Not working** means that it was tried and did not work.
+**Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
 
 ## Install it
 
@@ -141,10 +141,10 @@ The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only c
 
 ## M705
 
-Works with its USB receiver. There are two versions, and the label under the mouse tells which one yours is. M-R0009 is **not working**: when it was tried, macros on its thumb button did not run.
+Works with its USB receiver. There are two versions, and the app shows which buttons yours lets programs use.
 
-- The old one (M-R0009) should give the thumb button and the sides of the wheel. Its other buttons can't be changed.
-- Some of the old ones, such as those with firmware 17.01, should give only the thumb button. Windows does not tell programs whether it went down or up, and says nothing if the mouse moves at that moment. So hold the mouse still while you press it. A press counts as let go after a second at the latest.
+- The old one (M-R0009 on the label) gives the thumb button and the sides of the wheel. Its other buttons can't be changed.
+- Some of the old ones, such as those with firmware 17.01, give only the thumb button. Windows does not tell programs whether it went down or up, and says nothing if the mouse moves at that moment. So hold the mouse still while you press it. A press counts as let go after a second at the latest.
 - The newer one (M-R0073) gives the middle, back and forward buttons and the sides of the wheel. It has no thumb button.
 - Quit Logi Options and SetPoint, because they take the same buttons.
 

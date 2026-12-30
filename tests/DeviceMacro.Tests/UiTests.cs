@@ -638,9 +638,7 @@ public partial class UiTests
         Click(w, "Devices");
         TextBlock[] Texts(string text) => [.. w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text == text)];
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Texts("Logitech M705 (M-R0009)").Length == 1; }, "the list of devices", 20);
-        var bad = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(Assert.Single(Texts("Not working")).Foreground).Color;
-        Assert.True(bad.R > 200 && bad.G < 130 && bad.B < 130);
-        Assert.Equal([("Not working", true), ("Supported, not tested", false)], w.Marathon.Models.Select(m => (m.Support, m.Here)));
+        Assert.Equal([("Supported, tested", true), ("Supported, not tested", false)], w.Marathon.Models.Select(m => (m.Support, m.Here)));
         Texts("Logitech M705 (M-R0073)").Single().BringIntoView();
         Dispatcher.UIThread.RunJobs();
         Shot(w, "94-m705-devices");
