@@ -12,8 +12,9 @@ namespace DeviceMacro.App;
 /// <summary>A small bar at the top of the screen while macros run or their sounds play, with their rounds and a Stop for each. It never takes the keyboard from the program in front.</summary>
 public sealed class PlayingBar : Window
 {
+    internal const int UsualWait = 3000;
     /// <summary>For how many milliseconds a macro runs before it is shown, so that short ones do not flash.</summary>
-    internal static int Wait { get; set; } = 500;
+    internal static int Wait { get; set; } = UsualWait;
 
     sealed record Line(Control View, TextBlock Count, Button Stop);
 
