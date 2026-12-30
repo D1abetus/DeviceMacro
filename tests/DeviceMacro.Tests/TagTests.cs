@@ -160,7 +160,7 @@ public partial class UiTests
         two.Close();
         Dispatcher.UIThread.RunJobs();
         Assert.True(two.IsVisible);
-        Click(two, "Close without saving");
+        Click(two, "Don't save");
         Dispatcher.UIThread.RunJobs();
         Assert.False(two.IsVisible);
         Key(w, Avalonia.Input.Key.C, PhysicalKey.C);
@@ -249,6 +249,30 @@ public partial class UiTests
         page.View.Select(0, 100);
         Assert.True(await page.SaveTo(copy));
         Assert.Equal("Song", SoundTags.Read(copy).Title);
+
+        // Closing a saved sound asks nothing.
+        Click(w, "Close");
+        Assert.Null(page.Sound);
+        Assert.False(page.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Close").IsEnabled);
+        Undo();
+        Assert.Equal(copy, page.OpenFile);
+        // With changes it asks: Cancel keeps it open, Save saves first, and the third closes without saving.
+        await Ask("Another song");
+        w.KeyPress(Avalonia.Input.Key.W, RawInputModifiers.Control, PhysicalKey.W, null);
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "144-clipmacro-close");
+        Click(w, "Cancel");
+        Assert.False(page.Saved);
+        Click(w, "Close");
+        Click(w, "Save");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Sound == null; }, "the sound to close");
+        Assert.Equal("Another song", SoundTags.Read(copy).Title);
+        await page.OpenSound(copy);
+        await Ask("Not this");
+        Click(w, "Close");
+        Click(w, "Don't save");
+        Assert.Null(page.Sound);
+        Assert.Equal("Another song", SoundTags.Read(copy).Title);
         w.Close();
     }
 }

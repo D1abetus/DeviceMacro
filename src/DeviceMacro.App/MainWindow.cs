@@ -268,7 +268,7 @@ public sealed class MainWindow : Window
         {
             if (sure || part.Saved || e.CloseReason != WindowCloseReason.WindowClosing) return;
             e.Cancel = true;
-            Ui.Confirm(part.View, "This sound has edits that are not saved. Close the window without saving them?", "Close without saving", () =>
+            part.IfSaved(part.View, () =>
             {
                 sure = true;
                 w.Close();
