@@ -242,6 +242,14 @@ public class ClipMacroTests
             Assert.Equal((2, 48000), (s.Channels.Length, s.Rate));
             Assert.InRange(s.Seconds, 0.9, 1.2);
             Assert.True(SoundEdit.Peak(s, 0, s.Length) > 0.05);
+            foreach (int rate in ClipRecorder.Rates)
+            {
+                string wav = Path.Combine(Folder, $"rate{rate}.wav"), mp3 = Path.ChangeExtension(wav, ".mp3");
+                Wav.Write(wav, new SoundData([new float[rate], new float[rate]], rate));
+                SoundFiles.ToMp3(wav, mp3);
+                Assert.InRange(SoundFiles.Load(mp3).Seconds, 0.9, 1.2);
+                File.Delete(mp3);
+            }
             foreach (string kind in new[] { "mp3", "wav" }) Assert.InRange(SoundFiles.Load(SoundFiles.Convert(video, kind)).Seconds, 0.9, 1.2);
             Assert.Equal(File.ReadAllBytes(Asset(name)), File.ReadAllBytes(video));
         }
@@ -409,10 +417,10 @@ public partial class UiTests
         Assert.False(Line("File", "Save").IsEnabled);
         Assert.True(Line("File", "Open…").IsEnabled);
         Assert.False(Find("Play").IsEnabled);
-        Click(w, "Recording settings");
+        Click(w, "Audio settings");
         Dispatcher.UIThread.RunJobs();
         Shot(w, "128-clipmacro-settings");
-        foreach (var name in new[] { "Record from", "Length", "File format" }) Assert.Contains(w.GetVisualDescendants().OfType<ComboBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == name && !page.IsVisualAncestorOf(b));
+        foreach (var name in new[] { "Record from", "Channels", "Quality", "Length", "File format", "ClipMacro plays on" }) Assert.Contains(w.GetVisualDescendants().OfType<ComboBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == name && !page.IsVisualAncestorOf(b));
         w.KeyPress(Avalonia.Input.Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Dispatcher.UIThread.RunJobs();
 
@@ -558,6 +566,7 @@ public partial class UiTests
             Assert.False(effect.IsSubMenuOpen);
         }
 
+        model.Config.ClipOutput = "Headphones";
         // One button plays everything and the other what is selected.
         async Task<double> Heard(string button)
         {
@@ -581,6 +590,7 @@ public partial class UiTests
         Assert.Equal((48000, "0:01.000"), (page.View.From, start.Text));
         Assert.Equal(1, await Heard("Play selection"), 3);
         Assert.Equal(page.Sound.Seconds, await Heard("Play"), 3);
+        Assert.Equal("Headphones", sounds.Output);
         page.View.Select(0, 0);
         sounds.Log.Clear();
 
@@ -588,8 +598,33 @@ public partial class UiTests
         await Key(Avalonia.Input.Key.Space, PhysicalKey.Space);
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return sounds.Log.Any(l => l.Contains("devicemacro-")); }, "playing");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing > 0; }, "the line");
+        // Another Space pauses, and the next one goes on from there.
+        await Task.Delay(300);
         await Key(Avalonia.Input.Key.Space, PhysicalKey.Space);
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing == null; }, "the end");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Find("Play").IsEnabled; }, "the pause");
+        double paused = page.View.Playing!.Value;
+        Assert.True(paused > 4800);
+        await Task.Delay(100);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(paused, page.View.Playing);
+        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == WaveView.Time(paused / 48000, 3));
+        sounds.Log.Clear();
+        await Key(Avalonia.Input.Key.Space, PhysicalKey.Space);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing > paused; }, "going on");
+        Assert.Equal((page.Sound.Length - paused) / 48000, SoundFiles.Load(sounds.Log.First()[..^4]).Seconds, 3);
+        // Stop and choosing another place end the pause.
+        await Key(Avalonia.Input.Key.Space, PhysicalKey.Space);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Find("Play").IsEnabled; }, "the second pause");
+        await Do("Stop");
+        Assert.Null(page.View.Playing);
+        Assert.False(Find("Stop").IsEnabled);
+        await Key(Avalonia.Input.Key.Space, PhysicalKey.Space);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing > 0; }, "playing again");
+        await Key(Avalonia.Input.Key.Space, PhysicalKey.Space);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Find("Play").IsEnabled; }, "the third pause");
+        page.View.Select(100, 100);
+        Assert.Null(page.View.Playing);
+        page.View.Select(0, 0);
 
         // The recording itself is as it was.
         Assert.Equal(length, SoundFiles.Load(recorded).Length);

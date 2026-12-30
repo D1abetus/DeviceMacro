@@ -51,7 +51,7 @@ static class Program
             Log.Write($"Check: samples {Sounds.Measure(sound)}");
             string made = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.wav");
             DeviceMacro.Core.Wav.Write(made, new float[DeviceMacro.Core.ClipRecorder.Rate], DeviceMacro.Core.ClipRecorder.Rate);
-            Sounds.ToMp3(made, Path.ChangeExtension(made, ".mp3"));
+            SoundFiles.ToMp3(made, Path.ChangeExtension(made, ".mp3"));
             Log.Write($"Check: MP3 made with {Sounds.Measure(Path.ChangeExtension(made, ".mp3"))} samples, {new FileInfo(Path.ChangeExtension(made, ".mp3")).Length} bytes");
             File.Delete(made);
             File.Delete(Path.ChangeExtension(made, ".mp3"));

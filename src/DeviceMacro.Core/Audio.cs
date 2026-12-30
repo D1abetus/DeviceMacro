@@ -5,7 +5,7 @@ namespace DeviceMacro.Core;
 /// <param name="Playing">What an output plays, instead of what a microphone hears.</param>
 public sealed record AudioSource(string Device, bool Playing = false, string? Program = null, string? Title = null);
 
-/// <summary>Sound as it comes in, with one channel.</summary>
+/// <summary>Sound as it comes in. The samples of two channels take turns.</summary>
 public interface IAudioStream : IDisposable
 {
     /// <summary>What is really listened to, in words.</summary>
@@ -16,7 +16,7 @@ public interface IAudioStream : IDisposable
 
 public interface IAudioFinder
 {
-    IAudioStream Open(AudioSource source, int rate);
+    IAudioStream Open(AudioSource source, int rate, int channels = 1);
 }
 
 /// <summary>A Fourier transform for one size, which must be a power of two.</summary>
@@ -79,13 +79,15 @@ sealed class Fft
 sealed class WavWriter : IDisposable
 {
     readonly BinaryWriter _file;
-    readonly int _rate;
+    readonly int _rate, _channels;
+    /// <summary>Of all channels together.</summary>
     public int Samples { get; private set; }
+    public double Seconds => (double)Samples / _channels / _rate;
 
-    public WavWriter(string path, int rate)
+    public WavWriter(string path, int rate, int channels = 1)
     {
-        (_file, _rate) = (new(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read)), rate);
-        Wav.Header(_file, 0, rate);
+        (_file, _rate, _channels) = (new(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read)), rate, channels);
+        Wav.Header(_file, 0, rate, channels);
     }
 
     public void Add(ReadOnlySpan<float> samples)
@@ -99,12 +101,12 @@ sealed class WavWriter : IDisposable
         using (_file)
         {
             _file.Seek(0, SeekOrigin.Begin);
-            Wav.Header(_file, Samples, _rate);
+            Wav.Header(_file, Samples, _rate, _channels);
         }
     }
 }
 
-/// <summary>WAV files with 16-bit samples, the only kind the app writes. They have one channel, except from the sound editor.</summary>
+/// <summary>WAV files with 16-bit samples, the only kind the app writes. They have one channel, except in ClipMacro.</summary>
 public static class Wav
 {
     public static void Write(string path, ReadOnlySpan<float> samples, int rate)

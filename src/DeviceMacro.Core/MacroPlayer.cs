@@ -21,7 +21,7 @@ public interface ISoundPlayer
     /// <summary>The task is ready when the sound has ended or was stopped.</summary>
     Task Play(string file, int volume, CancellationToken stop = default);
     /// <summary>Lets the person at this computer hear a file. Others in a call don't, because the second output stays out of it.</summary>
-    Task Preview(string file, CancellationToken stop = default) => Play(file, 100, stop);
+    Task Preview(string file, string? output = null, CancellationToken stop = default) => Play(file, 100, stop);
     void Stop();
 }
 

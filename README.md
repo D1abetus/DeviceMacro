@@ -258,11 +258,11 @@ Say a word, and its macro runs. Speech is recognized on your computer and is not
 
 Records, edits and converts sound clips. Everything happens on this computer.
 
-- **Record** records the chosen microphone, or what an output plays, for up to an hour. It goes on while another window is in front. A device's button or a macro can start and stop it too, see [Recording clips](#recording-clips). **Recording settings** has the length, the format and the folder. The recording is saved there while it goes on, and stays as it is until you press Save.
+- **Record** records the chosen microphone, or what an output plays, for up to an hour. It goes on while another window is in front. A device's button or a macro can start and stop it too, see [Recording clips](#recording-clips). **Audio settings** has the input, mono or stereo, the sample rate, the length, the format and the folder. The recording is saved there while it goes on, and stays as it is until you press Save.
 - The menus at the top have everything. The buttons below them have what is used most.
 - **File > Open** (Ctrl+O) opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
 - Drag over the curve to select a part. Ctrl and the mouse wheel zoom, and the wheel alone moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.
-- **Play** plays everything from the start, and **Selection** only what is selected. Only you hear it: the second output, which others in a call may hear, is left out.
+- **Play** plays everything from the start, and **Selection** only what is selected. **Space** plays the selection, or from the cursor when nothing is selected, and pauses. The next Space goes on from the same place. Only you hear it: the second output, which others in a call may hear, is left out. **ClipMacro plays on** in the audio settings chooses another output for it.
 - **Cut** (Ctrl+X), **Copy** (Ctrl+C), **Paste** (Ctrl+V) and **Delete** work also from one sound to another. **Keep only selection** takes the rest away. **Undo** is Ctrl+Z and **Redo** Ctrl+Y.
 - The tools in the **Effect** menu change the selection, or everything when nothing is selected:
   - **Fade in** and **Fade out**. Without a selection they are one second long.
@@ -281,9 +281,10 @@ Records, edits and converts sound clips. Everything happens on this computer.
 **Record sound** is in the menu of every button and among the steps of macros, under **ClipMacro**. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. **Start recording sound** and **Stop recording sound** do only the one, for two buttons or for the start and the end of a macro.
 The finished clip is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open.
 
-- **Recording settings** in ClipMacro, and **Settings > Sounds** on the home page, choose what is recorded: the same device as the audio input, another microphone, or what an output plays. The length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Audio settings** in ClipMacro, and **Settings > Sounds** on the home page, choose what is recorded: the same device as the audio input, another microphone, or what an output plays. Mono or stereo, the quality (sample rate, 16000 to 96000 Hz), the length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
 - **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
-- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long, and it has one channel.
+- **Sound activated** records only while it is louder than the level you set, from -60 to 0 dB, and leaves the quiet moments out. A little is kept before and after each sound, so that words are not cut. A set length counts only what is recorded.
+- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long.
 
 ## SoundMacro
 

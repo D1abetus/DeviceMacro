@@ -109,6 +109,49 @@ public class ClipTests
     }
 
     [Fact]
+    public async Task Clips_can_be_stereo_with_another_rate()
+    {
+        using var clips = new ClipRecorder(_audio, () => new(new(""), _folder) { Channels = 2, Rate = 44100 });
+        // Left and right take turns.
+        _audio.Play(Enumerable.Range(0, 88200).Select(i => i % 2 == 0 ? 0.5f : -0.25f));
+        await clips.Do(Turn.On);
+        await Wait.Until(() => _audio.Left == 0 && clips.Seconds > 1, "the sound");
+        await clips.Do(Turn.Off);
+        Assert.Equal((44100, 2), _audio.Format);
+        var x = SoundFiles.Load(Assert.Single(Files()));
+        Assert.Equal((44100, 2), (x.Rate, x.Channels.Length));
+        Assert.Equal((0.5f, -0.25f), (MathF.Round(x.Channels[0][40000], 3), MathF.Round(x.Channels[1][40000], 3)));
+    }
+
+    [Fact]
+    public async Task Sound_activated_recording_leaves_the_quiet_out()
+    {
+        using var clips = new ClipRecorder(_audio, () => new(new(""), _folder) { Above = -40 });
+        string? failed = null;
+        clips.Failed += why => failed = why;
+        // -46 dB is not enough.
+        float[] Quiet(double seconds) => [.. Enumerable.Repeat(0.005f, (int)(seconds * ClipRecorder.Rate))];
+        float[] Loud(double seconds) => [.. Enumerable.Repeat(0.5f, (int)(seconds * ClipRecorder.Rate))];
+        _audio.Play(Quiet(1));
+        await clips.Do(Turn.On);
+        await Wait.Until(() => _audio.Left == 0, "the quiet");
+        Assert.True(clips.Recording && clips.Waiting);
+        await clips.Do(Turn.Off);
+        Assert.Contains("-40 dB", failed);
+        Assert.Empty(Files());
+
+        _audio.Play([.. Quiet(2), .. Loud(1), .. Quiet(0.3), .. Loud(1), .. Quiet(3), .. Loud(1), .. Quiet(2)]);
+        await clips.Do(Turn.On);
+        await Wait.Until(() => _audio.Left == 0 && clips.Waiting, "the sound");
+        await clips.Do(Turn.Off);
+        var x = Wav.Read(Assert.Single(Files()), ClipRecorder.Rate);
+        // 0.2 s before and 0.5 s after each part. The short pause stays.
+        Assert.Equal(0.2 + 2.3 + 0.5 + 0.2 + 1 + 0.5, (double)x.Length / ClipRecorder.Rate, 0.021);
+        Assert.Equal(3 * ClipRecorder.Rate, x.Count(v => v > 0.4));
+        Assert.True(x[ClipRecorder.Rate / 10] < 0.01);
+    }
+
+    [Fact]
     public async Task The_latest_clip_is_played()
     {
         var sounds = new FakeSounds();
@@ -207,6 +250,25 @@ public partial class UiTests
         Assert.NotNull(model.Config.ClipDevice);
         from.SelectedIndex = 0;
         Assert.Null(model.Config.ClipDevice);
+        ComboBox Box(string name) => w.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+        Box("Channels").SelectedIndex = 1;
+        Assert.Equal(3, Box("Quality").SelectedIndex);
+        Box("Quality").SelectedIndex = 2;
+        var level = w.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Level");
+        Assert.False(level.IsEnabled);
+        w.GetVisualDescendants().OfType<CheckBox>().First(b => b.Content as string == "Record only while there is sound").IsChecked = true;
+        Assert.True(level.IsEnabled);
+        level.Value = -35;
+        Box("ClipMacro plays on").SelectedIndex = 1;
+        Assert.True(Config.Parse(model.Config.ToJson()) is { ClipStereo: true, ClipRate: 44100, ClipActivated: true, ClipLevel: -35, ClipOutput: "" });
+        Assert.Equal((48000, 0), Config.Parse("""{"ClipRate":7,"ClipLevel":50}""") is var odd ? (odd.ClipRate, odd.ClipLevel) : default);
+        // The next recording uses them.
+        model.Test(macro);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return audio.Format == (44100, 2) && model.Clips!.Waiting; }, "waiting for a sound");
+        model.StopMacros();
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Notice?.Contains("-35 dB") == true; }, "the reason");
+        Box("ClipMacro plays on").SelectedIndex = 0;
+        Assert.Null(model.Config.ClipOutput);
         var format = w.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "File format");
         format.SelectedIndex = 1;
         Assert.True(Config.Parse(model.Config.ToJson()).ClipMp3);

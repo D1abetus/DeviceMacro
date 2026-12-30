@@ -119,6 +119,13 @@ public static class SoundFiles
         }
     }
 
+    /// <summary>Makes an MP3 file of a recording with the encoder of Windows.</summary>
+    public static void ToMp3(string wav, string mp3)
+    {
+        using var sound = Read(wav);
+        Encode(Samples(sound), mp3, "mp3");
+    }
+
     /// <summary>Makes a copy in another format beside the file, piece by piece, so the length does not matter. Nothing that is there is replaced.</summary>
     public static string Convert(string file, string kind)
     {

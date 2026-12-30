@@ -5,12 +5,23 @@ namespace DeviceMacro.Core;
 /// <summary>What is recorded, and the folder that the clips go to.</summary>
 /// <param name="ToMp3">Makes an MP3 file (second) of a WAV file (first). Null keeps the WAV file.</param>
 /// <param name="Seconds">How long a clip is. Null records until it is stopped.</param>
-public sealed record RecordingSetup(AudioSource Source, string Folder, Action<string, string>? ToMp3 = null, int? Seconds = null);
+public sealed record RecordingSetup(AudioSource Source, string Folder, Action<string, string>? ToMp3 = null, int? Seconds = null)
+{
+    /// <summary>One, or two for stereo.</summary>
+    public int Channels { get; init; } = 1;
+    public int Rate { get; init; } = ClipRecorder.Rate;
+    /// <summary>Only what is louder than this many decibels is recorded, and the quiet moments are left out. Null records everything.</summary>
+    public int? Above { get; init; }
+}
 
 /// <summary>Records sound to a file from one press to the next, or for a set time. There is one recording at a time, whichever button started it.</summary>
 public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup) : IDisposable
 {
     public const int Rate = 48000;
+    /// <summary>The rates that can be chosen.</summary>
+    public static readonly int[] Rates = [16000, 22050, 44100, 48000, 96000];
+    /// <summary>In pieces of 20 ms: what is kept from before a sound that starts the recording, so that its start is not cut, and after it.</summary>
+    const int Before = 10, After = 25;
     /// <summary>A recording that was forgotten must not fill the disk.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromHours(1);
 
@@ -32,6 +43,9 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     /// <summary>How loud the last moment of the recording was, 0 to 1, and how long the recording is.</summary>
     public float Level => _level;
     public double Seconds => _seconds;
+    /// <summary>The recording waits for a sound that is loud enough.</summary>
+    public bool Waiting => _waiting;
+    volatile bool _waiting;
     volatile float _level;
     double _seconds;
 
@@ -55,15 +69,15 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
 
     void Start(RecordingSetup how)
     {
-        var (source, folder, toMp3, seconds) = how;
-        var input = audio.Open(source, Rate);
+        string folder = how.Folder;
+        var input = audio.Open(how.Source, how.Rate, how.Channels);
         WavWriter? file = null;
         string path;
         try
         {
             Directory.CreateDirectory(folder);
             path = FreeName(folder);
-            file = new(path, Rate);
+            file = new(path, how.Rate, how.Channels);
         }
         catch
         {
@@ -71,14 +85,14 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             throw;
         }
         _unfinished = path;
-        (_level, _seconds) = (0, 0);
+        (_level, _seconds, _waiting) = (0, 0, how.Above != null);
         _stop?.Dispose();
         var stop = (_stop = new()).Token;
         Started?.Invoke(input.Name);
-        _work = Task.Factory.StartNew(() => Record(input, file, path, toMp3, seconds, stop), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        _work = Task.Factory.StartNew(() => Record(input, file, path, how, stop), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
-    void Record(IAudioStream input, WavWriter file, string path, Action<string, string>? toMp3, int? seconds, CancellationToken stop)
+    void Record(IAudioStream input, WavWriter file, string path, RecordingSetup how, CancellationToken stop)
     {
         string? why = null;
         try
@@ -86,17 +100,35 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             using (file)
             using (input)
             {
-                var block = new float[Rate / 50];
-                long left = (seconds ?? (long)Longest.TotalSeconds) * Rate;
+                var block = new float[how.Rate / 50 * how.Channels];
+                // Only what is recorded counts, not the time that is waited for a sound.
+                long left = (how.Seconds ?? (long)Longest.TotalSeconds) * how.Rate * how.Channels;
+                double loud = how.Above is { } db ? Math.Pow(10, db / 20.0) : 0;
+                var before = new Queue<float[]>();
+                int after = 0;
+                void Add(float[] piece)
+                {
+                    file.Add(piece);
+                    left -= piece.Length;
+                }
                 try
                 {
-                    for (; left > 0; left -= block.Length)
+                    while (left > 0)
                     {
                         input.Read(block, stop);
-                        file.Add(block);
-                        (_level, _seconds) = (block.Max(Math.Abs), (double)file.Samples / Rate);
+                        float level = _level = block.Max(Math.Abs);
+                        after = level >= loud ? After : after - 1;
+                        if (_waiting = after < 0)
+                        {
+                            before.Enqueue([.. block]);
+                            if (before.Count > Before) before.Dequeue();
+                            continue;
+                        }
+                        while (before.TryDequeue(out var piece)) Add(piece);
+                        Add(block);
+                        _seconds = file.Seconds;
                     }
-                    if (seconds == null) why = "A clip can be one hour long.";
+                    if (how.Seconds == null) why = "A clip can be one hour long.";
                 }
                 catch (OperationCanceledException) { }
                 // What was recorded until then is still worth keeping.
@@ -104,7 +136,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             }
             if (file.Samples > 0)
             {
-                if (toMp3 != null)
+                if (how.ToMp3 is { } toMp3)
                     try { path = Convert(path, toMp3); }
                     // The WAV file is still there, so nothing is lost.
                     catch (Exception e) { why = $"{why} It stayed a WAV file, because the MP3 file could not be made: {e.Message}".Trim(); }
@@ -113,7 +145,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
                 return;
             }
             File.Delete(path);
-            Failed?.Invoke(why ?? "The recording was stopped before any sound came.");
+            Failed?.Invoke(why ?? (how.Above is { } least ? $"Nothing was louder than {least} dB, the level of sound activated recording." : "The recording was stopped before any sound came."));
         }
         catch (Exception e) { Failed?.Invoke(e.Message); }
     }
@@ -179,6 +211,14 @@ public sealed partial class Config
     public int ClipSeconds { get; set; } = 10;
     /// <summary>The clips are saved as MP3 instead of WAV.</summary>
     public bool ClipMp3 { get; set; }
+
+    public bool ClipStereo { get; set; }
+    public int ClipRate { get; set; } = ClipRecorder.Rate;
+    /// <summary>Records only while it is louder than <see cref="ClipLevel"/>, in decibels.</summary>
+    public bool ClipActivated { get; set; }
+    public int ClipLevel { get; set; } = -50;
+    /// <summary>Where ClipMacro plays. Null is the output of all other sounds.</summary>
+    public string? ClipOutput { get; set; }
 
     /// <summary>Without an audio input the microphone of Windows is recorded.</summary>
     [JsonIgnore] public AudioSource ClipSource => ClipDevice is { } device ? new(device, ClipPlaying) : new(SoundInput ?? "");

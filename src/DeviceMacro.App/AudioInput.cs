@@ -14,10 +14,10 @@ public sealed class AudioFinder : IAudioFinder
 {
     public static bool CanHearOneProgram => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
 
-    public IAudioStream Open(AudioSource source, int rate)
+    public IAudioStream Open(AudioSource source, int rate, int channels = 1)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Sound works only on Windows.");
-        try { return new AudioInput(source, rate); }
+        try { return new AudioInput(source, rate, channels); }
         catch (Exception e) when (!source.Playing && e.HResult == unchecked((int)0x80070005))
         {
             throw new InvalidOperationException("Windows does not allow the microphone. Allow desktop apps under Settings, Privacy and security, Microphone.", e);
@@ -31,6 +31,8 @@ sealed class AudioInput : IAudioStream
     readonly MMDevice? _device;
     readonly Process? _program;
     readonly bool _playing;
+    readonly int _channels;
+    /// <summary>Samples in a second, of all channels together.</summary>
     readonly int _rate;
     readonly object _gate = new();
     readonly Queue<float> _waiting = [];
@@ -41,9 +43,9 @@ sealed class AudioInput : IAudioStream
 
     public string Name { get; }
 
-    public AudioInput(AudioSource source, int rate)
+    public AudioInput(AudioSource source, int rate, int channels)
     {
-        (_playing, _rate) = (source.Playing, rate);
+        (_playing, _rate, _channels) = (source.Playing, rate * channels, channels);
         try
         {
             if (source.Program is { } program)
@@ -94,12 +96,22 @@ sealed class AudioInput : IAudioStream
             }
             return r;
         }
-        try { return Try(WaveFormat.CreateIeeeFloatWaveFormat(_rate, 2), false); }
+        try { return Try(WaveFormat.CreateIeeeFloatWaveFormat(_rate / _channels, 2), false); }
         catch (Exception e) when (_program != null)
         {
             Log.Write($"Sound of one program as decimals: {e.Message}");
             lock (_gate) (_stopped, _ended) = (false, null);
-            return Try(new WaveFormat(_rate, 16, 2), true);
+            return Try(new WaveFormat(_rate / _channels, 16, 2), true);
+        }
+    }
+
+    void Add(float left, float right)
+    {
+        if (_channels == 1) _waiting.Enqueue((left + right) / 2);
+        else
+        {
+            _waiting.Enqueue(left);
+            _waiting.Enqueue(right);
         }
     }
 
@@ -111,12 +123,12 @@ sealed class AudioInput : IAudioStream
             if (numbers)
             {
                 var x = MemoryMarshal.Cast<byte, short>(sound);
-                for (int i = 0; i + 1 < x.Length; i += 2) _waiting.Enqueue(silent ? 0 : (x[i] + x[i + 1]) / 65536f);
+                for (int i = 0; i + 1 < x.Length; i += 2) Add(silent ? 0 : x[i] / 32768f, silent ? 0 : x[i + 1] / 32768f);
             }
             else
             {
                 var x = MemoryMarshal.Cast<byte, float>(sound);
-                for (int i = 0; i + 1 < x.Length; i += 2) _waiting.Enqueue(silent ? 0 : (x[i] + x[i + 1]) / 2);
+                for (int i = 0; i + 1 < x.Length; i += 2) Add(silent ? 0 : x[i], silent ? 0 : x[i + 1]);
             }
             // Recognizing speech takes a moment, and what is said meanwhile must not be lost.
             // A macro that comes late is of no use, so there the reader catches up when it has fallen behind.

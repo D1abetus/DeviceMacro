@@ -77,7 +77,7 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return _second is { } second && second != output ? Task.WhenAll(first, Start(file, volume, second, stop)) : first;
     }
 
-    public Task Preview(string file, CancellationToken stop = default) => Start(file, 100, _output, stop);
+    public Task Preview(string file, string? output = null, CancellationToken stop = default) => Start(file, 100, output ?? _output, stop);
 
     /// <summary>WAV files are read directly. Windows itself decodes the others.</summary>
     internal static WaveStream Read(string file)
@@ -187,15 +187,6 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         lock (_lock) _disposed = true;
         _microphone?.Dispose();
         Stop();
-    }
-
-    /// <summary>Makes an MP3 file with the encoder of Windows.</summary>
-    public static void ToMp3(string wav, string mp3)
-    {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("MP3 files can be made only on Windows.");
-        NAudio.MediaFoundation.MediaFoundationApi.Startup();
-        using var sound = new WaveFileReader(wav);
-        MediaFoundationEncoder.EncodeToMp3(sound, mp3, 192_000);
     }
 
     /// <summary>For the check of the finished program: reads a file to its end and counts its samples.</summary>

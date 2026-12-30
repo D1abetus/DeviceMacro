@@ -8,14 +8,16 @@ sealed class FakeAudio : IAudioFinder
 {
     public readonly ConcurrentQueue<AudioSource> Opened = new();
     readonly ConcurrentQueue<float> _sound = new();
+    public (int Rate, int Channels) Format;
     public string? Problem;
     /// <summary>How much of the sound has not been read yet.</summary>
     public int Left => _sound.Count;
 
     public void Play(IEnumerable<float> sound) { foreach (float x in sound) _sound.Enqueue(x); }
 
-    public IAudioStream Open(AudioSource source, int rate)
+    public IAudioStream Open(AudioSource source, int rate, int channels = 1)
     {
+        Format = (rate, channels);
         if (Problem != null) throw new InvalidOperationException(Problem);
         Opened.Enqueue(source);
         return new Stream(this, source);

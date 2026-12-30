@@ -53,6 +53,12 @@ sealed class FakeSounds : ISoundPlayer
         stop.Register(() => { Log.Enqueue("one stopped"); over.TrySetResult(); });
         return over.Task;
     }
+    public string? Output;
+    public Task Preview(string file, string? output = null, CancellationToken stop = default)
+    {
+        Output = output;
+        return Play(file, 100, stop);
+    }
     public void End() => _over.TrySetResult();
     public void Stop()
     {

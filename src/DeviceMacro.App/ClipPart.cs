@@ -40,7 +40,7 @@ public sealed class ClipPart : AppPart
     readonly SelectableTextBlock _tell = new() { TextWrapping = TextWrapping.Wrap };
     readonly Button _record, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool;
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuStop, _menuRecord, _menuSettings, _clearEnvelope;
+    readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuPause, _menuStop, _menuRecord, _menuSettings, _clearEnvelope;
     readonly Control[] _needSound, _needSelection, _needRest;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     readonly List<Doc> _past = [], _future = [];
@@ -64,6 +64,9 @@ public sealed class ClipPart : AppPart
     readonly TextBlock _orderText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     readonly Button _done;
     CancellationTokenSource? _playing;
+    /// <summary>What plays now, and what is left of it after a pause.</summary>
+    (int From, int To) _part;
+    (int From, int To)? _paused;
 
     public override string Title => "ClipMacro";
     public override PartIcon NewIcon() => new ClipIcon();
@@ -85,7 +88,7 @@ public sealed class ClipPart : AppPart
         _end = ClipTools.Tool("To end", ClipTools.End, "Takes the cursor to the end (End)", () => GoTo(int.MaxValue), true);
         var green = new SolidColorBrush(Color.Parse("#3CCB7F"));
         _play = ClipTools.Tool("Play", ClipTools.Play, "Plays everything from the start", () => Play(false), true, green);
-        _playPart = ClipTools.Tool("Selection", ClipTools.PlayPart, "Plays only what is selected. Space does the same, or plays from the cursor when nothing is selected.", () => Play(true), true, green);
+        _playPart = ClipTools.Tool("Selection", ClipTools.PlayPart, "Plays only what is selected", () => Play(true), true, green);
         Avalonia.Automation.AutomationProperties.SetName(_playPart, "Play selection");
         _undo = ClipTools.Tool("Undo", ClipTools.Undo, "Ctrl+Z", Undo);
         _redo = ClipTools.Tool("Redo", ClipTools.Redo, "Ctrl+Y", Redo);
@@ -118,11 +121,12 @@ public sealed class ClipPart : AppPart
             before = Item("From start to cursor", () => _view.Select(0, _view.From)), after = Item("From cursor to end", () => _view.Select(_view.To, _doc?.Sound.Length ?? 0));
         MenuItem closer = Item("Zoom in", () => _view.Zoom(0.5)), farther = Item("Zoom out", () => _view.Zoom(2)), lookPart = Item("Show selection", LookAtSelection), lookAll = Item("Show all", () => _view.Look(0, double.MaxValue));
         _menuPlay = Item("Play", () => Play(false));
-        _menuPlayPart = Item("Play selection", () => Play(true), "Space");
+        _menuPlayPart = Item("Play selection", () => Play(true));
         _menuStop = Item("Stop", Stop);
+        _menuPause = Item("Play or pause", PlayOrPause, "Space", "Plays the selection, or from the cursor when nothing is selected. After a pause it goes on from the same place.");
         MenuItem toStart = Item("To start", () => GoTo(0), "Home"), toEnd = Item("To end", () => GoTo(int.MaxValue), "End");
         _menuRecord = Item("Record", () => _ = Record());
-        _menuSettings = Item("Recording settings…", ShowSettings);
+        _menuSettings = Item("Audio settings…", ShowSettings);
         _clearEnvelope = Item("Clear envelope", () => ChangeEnvelope([]), null, "Takes all the points away, and the volume is as it was before them");
         MenuItem[] effects =
         [
@@ -142,7 +146,7 @@ public sealed class ClipPart : AppPart
             Sub("Edit", _menuUndo, _menuRedo, new Separator(), menuCut, menuCopy, _menuPaste, menuDelete, new Separator(), menuKeep, menuSilence),
             Sub("Select", all, none, new Separator(), before, after),
             Sub("View", closer, farther, new Separator(), lookPart, lookAll),
-            Sub("Transport", _menuPlay, _menuPlayPart, _menuStop, new Separator(), toStart, toEnd, new Separator(), _menuRecord, _menuSettings),
+            Sub("Transport", _menuPlay, _menuPlayPart, _menuPause, _menuStop, new Separator(), toStart, toEnd, new Separator(), _menuRecord, _menuSettings),
             Sub("Effect", [.. effects[..5], new Separator(), .. effects[5..7], new Separator(), .. effects[7..], new Separator(), Item("Envelope tool", () => UseEnvelope(true), "F2", "Changes the volume over time with points on the curve"), _clearEnvelope])
         }) _menu.Items.Add(menu);
         // Or the next Space would open the menu again instead of playing.
@@ -153,7 +157,12 @@ public sealed class ClipPart : AppPart
         _needRest = [open, convert];
         _view.EnvelopeChanged += ChangeEnvelope;
 
-        _view.SelectionChanged += ShowPlace;
+        _view.SelectionChanged += () =>
+        {
+            // Another place was chosen, or the sound changed.
+            EndPause();
+            ShowPlace();
+        };
         _view.ViewChanged += () =>
         {
             _scrolling = true;
@@ -165,8 +174,8 @@ public sealed class ClipPart : AppPart
 
         // Placed as in Audacity: playing and recording on the left, then editing and zoom, and the meters on the right.
         // Below them the curve, and the time and the selection at the bottom.
-        _settings = new Button { Content = "Recording settings", FontSize = 11, Padding = new Thickness(8, 3), Width = 170, HorizontalContentAlignment = HorizontalAlignment.Center };
-        ToolTip.SetTip(_settings, "The length and format of the recordings, and the folder they go to");
+        _settings = new Button { Content = "Audio settings", FontSize = 11, Padding = new Thickness(8, 3), Width = 170, HorizontalContentAlignment = HorizontalAlignment.Center };
+        ToolTip.SetTip(_settings, "The input, channels, quality and sound activation of recordings, where they go, and the output that ClipMacro plays on");
         _settings.Click += (_, _) => ShowSettings();
         var from = new StackPanel { Spacing = 6, Children = { _source, _settings } };
         var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
@@ -312,7 +321,7 @@ public sealed class ClipPart : AppPart
     {
         var place = new ContentControl { Width = 420 };
         // Not from this page, so that its own list of devices follows a choice that is made here.
-        void Load() => place.Content = Ui.Column([Ui.Heading("Recording settings"), .. AudioSettings.Clips(_model, _inputs, _outputs, place, Load)]);
+        void Load() => place.Content = Ui.Column([Ui.Heading("Audio settings"), .. AudioSettings.Clips(_model, _inputs, _outputs, place, Load)]);
         Load();
         new Flyout { Content = place }.ShowAt(_settings);
     }
@@ -338,7 +347,7 @@ public sealed class ClipPart : AppPart
         int rate = _doc?.Sound.Rate ?? 48000;
         (_from.Text, _to.Text) = (WaveView.Time((double)_view.From / rate, 3), WaveView.Time((double)_view.To / rate, 3));
         _length.Text = _view.HasSelection ? $"{((_view.To - _view.From) / (double)rate).ToString("0.000", CultureInfo.InvariantCulture)} s" : "Drag over the curve to select";
-        if (_playing == null) _now.Text = _from.Text;
+        if (_playing == null) _now.Text = _paused is { } p ? WaveView.Time((double)p.From / rate, 3) : _from.Text;
         ShowButtons();
     }
 
@@ -379,7 +388,19 @@ public sealed class ClipPart : AppPart
     void Stop()
     {
         if (_recording) _ = Record();
-        else _playing?.Cancel();
+        else
+        {
+            EndPause();
+            _playing?.Cancel();
+            ShowPlace();
+        }
+    }
+
+    void EndPause()
+    {
+        if (_paused == null) return;
+        _paused = null;
+        if (_playing == null) _view.Playing = null;
     }
 
     void ShowButtons()
@@ -400,7 +421,8 @@ public sealed class ClipPart : AppPart
         bool plays = _playing != null;
         _play.IsEnabled = _menuPlay.IsEnabled = sound && !plays;
         _playPart.IsEnabled = _menuPlayPart.IsEnabled = sound && !plays && _view.HasSelection;
-        _stop.IsEnabled = _menuStop.IsEnabled = _recording || plays;
+        _stop.IsEnabled = _menuStop.IsEnabled = _recording || plays || _paused != null;
+        _menuPause.IsEnabled = sound;
     }
 
     void Tick()
@@ -408,14 +430,15 @@ public sealed class ClipPart : AppPart
         if (!_recording || _model.Clips is not { } clips) _heard.Show();
         else
         {
-            _levels.Add(clips.Level);
+            if (!clips.Waiting) _levels.Add(clips.Level);
+            _about.Text = clips.Waiting ? $"Waiting for a sound louder than {_model.Config.ClipLevel} dB. Press Stop to end it." : RecordingHelp;
             // More than fits on any screen.
             if (_levels.Count > 6000) _levels.RemoveRange(0, 3000);
             _now.Text = WaveView.Time(clips.Seconds, 1);
             _heard.Show(clips.Level);
             _view.InvalidateVisual();
         }
-        if (_view.Playing is { } at && _doc is { } d)
+        if (_playing != null && _view.Playing is { } at && _doc is { } d)
         {
             _now.Text = WaveView.Time(at / d.Sound.Rate, 3);
             int first = (int)Math.Min(at, d.Sound.Length - 1);
@@ -725,12 +748,15 @@ public sealed class ClipPart : AppPart
         }
     }
 
+    const string RecordingHelp = "Press Stop to end it";
+
     void ShowRecording()
     {
+        EndPause();
         _playing?.Cancel();
         _levels.Clear();
         _recording = true;
-        (_name.Text, _about.Text) = ("Recording", "Press Stop to end it");
+        (_name.Text, _about.Text) = ("Recording", RecordingHelp);
         Tell("");
         _view.ShowLive(_levels);
         ShowButtons();
@@ -756,9 +782,31 @@ public sealed class ClipPart : AppPart
     }
 
     /// <param name="part">What is selected, or from the cursor on. Otherwise everything.</param>
-    void Play(bool part) => _ = PlayNow(part);
+    void Play(bool part)
+    {
+        if (_doc is not { Sound: { Length: > 0 } s }) return;
+        if (_playing == null) EndPause();
+        _ = PlayNow(!part ? (0, s.Length) : _view.HasSelection ? (_view.From, _view.To) : (_view.From < s.Length ? _view.From : 0, s.Length));
+    }
 
-    async Task PlayNow(bool part)
+    void PlayOrPause()
+    {
+        if (_busy || _recording) return;
+        if (_playing != null)
+        {
+            int at = (int)(_view.Playing ?? _part.From);
+            if (at < _part.To) _paused = (at, _part.To);
+            _playing.Cancel();
+        }
+        else if (_paused is { } rest)
+        {
+            _paused = null;
+            _ = PlayNow(rest);
+        }
+        else Play(true);
+    }
+
+    async Task PlayNow((int From, int To) part)
     {
         if (_playing != null)
         {
@@ -766,7 +814,7 @@ public sealed class ClipPart : AppPart
             return;
         }
         if (_busy || _recording || _doc is not { Sound: { Length: > 0 } s }) return;
-        var (from, to) = !part ? (0, s.Length) : _view.HasSelection ? (_view.From, _view.To) : (_view.From < s.Length ? _view.From : 0, s.Length);
+        var (from, to) = _part = part;
         var stop = _playing = new();
         ShowButtons();
         string file = Path.Combine(Path.GetTempPath(), $"devicemacro-{Guid.NewGuid():N}.wav");
@@ -789,7 +837,7 @@ public sealed class ClipPart : AppPart
         finally
         {
             line?.Stop();
-            _view.Playing = null;
+            _view.Playing = _paused?.From;
             _playing = null;
             stop.Dispose();
             ShowPlace();
@@ -980,7 +1028,7 @@ public sealed class ClipPart : AppPart
         if (!down || e.Handled || _menu.IsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or ComboBox or ComboBoxItem or SelectableTextBlock { SelectedText.Length: > 0 }) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {
-            (Key.Space, KeyModifiers.None) => () => Play(true),
+            (Key.Space, KeyModifiers.None) => PlayOrPause,
             (Key.Delete, KeyModifiers.None) => Delete,
             (Key.Home, KeyModifiers.None) => () => GoTo(0),
             (Key.End, KeyModifiers.None) => () => GoTo(int.MaxValue),

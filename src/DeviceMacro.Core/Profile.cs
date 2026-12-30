@@ -331,6 +331,8 @@ public sealed partial class Config
         c.DeckBrightness = Math.Clamp(c.DeckBrightness, 0, 100);
         c.PadBrightness = Math.Clamp(c.PadBrightness, LeastPadBrightness, 100);
         c.ClipSeconds = Math.Clamp(c.ClipSeconds, 1, 3600);
+        if (!ClipRecorder.Rates.Contains(c.ClipRate)) c.ClipRate = ClipRecorder.Rate;
+        c.ClipLevel = Math.Clamp(c.ClipLevel, -60, 0);
         converted = c.Folders is not { Count: > 0 };
         c.MoveOldMacros();
         if (c.IsoLayout is { } iso) c.Keyboard ??= iso ? Keyboards.Nordic : Keyboards.UnitedStates;
