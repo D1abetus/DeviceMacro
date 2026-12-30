@@ -22,7 +22,13 @@ public sealed record ClipOrder(string For, string Text, Func<AudioSource> Source
 public sealed class ClipPart : AppPart
 {
     /// <summary>What is open. File is null until it has one, and Saved tells whether the file has all the edits.</summary>
-    sealed record Doc(SoundData Sound, SoundPeaks Peaks, string Name, string? File, bool Saved, Shape? Shape = null);
+    sealed record Doc(SoundData Sound, SoundPeaks Peaks, string Name, string? File, bool Saved, Shape? Shape = null)
+    {
+        public SoundTags Tags { get; init; } = SoundTags.None;
+        /// <summary>The sound that is in the file. While it is the same, only the metadata has to be saved.</summary>
+        public WeakReference<SoundData>? InFile { get; init; }
+        public bool SoundIsInFile => InFile != null && InFile.TryGetTarget(out var s) && ReferenceEquals(s, Sound);
+    }
 
     /// <summary>The sound as it was before the envelope, and the points of it. They can be moved until something else is changed.</summary>
     sealed record Shape(SoundData Sound, SoundPeaks Peaks, IReadOnlyList<EnvelopePoint> Points);
@@ -47,7 +53,6 @@ public sealed class ClipPart : AppPart
     readonly List<float> _levels = [];
     IReadOnlyList<string> _inputs = [], _outputs = [];
     Doc? _doc;
-    SoundData? _copied;
     SoundData? _noiseSample;
     /// <summary>Cancels a long work that can be stopped.</summary>
     CancellationTokenSource? _job;
@@ -59,8 +64,9 @@ public sealed class ClipPart : AppPart
     /// <summary>A slower sound does not get lower.</summary>
     bool _keepPitch = true;
     bool _busy, _recording, _scrolling;
-    /// <summary>The recording was started on this page.</summary>
-    bool _mine;
+    /// <summary>The page in the main window. The clips that buttons and macros record open there.</summary>
+    readonly bool _first;
+    readonly List<Action> _leave = [];
     /// <summary>A finished recording that has not been opened yet.</summary>
     (string File, string? Note, bool Mine)? _recorded;
     ClipOrder? _order;
@@ -85,9 +91,15 @@ public sealed class ClipPart : AppPart
     public bool Busy => _busy;
     public string Told => _tell.Text ?? "";
 
-    public ClipPart(AppModel model)
+    /// <summary>Another window was asked for.</summary>
+    public event Action? NewWindow;
+    /// <summary>What is open, for the title of the window.</summary>
+    public event Action<string>? NameChanged;
+
+    /// <param name="first">False for the pages in the extra windows.</param>
+    public ClipPart(AppModel model, bool first = true)
     {
-        _model = model;
+        (_model, _first) = (model, first);
         _record = ClipTools.Tool("Record", ClipTools.Record, "Records a new clip", () => _ = Record(), true, new SolidColorBrush(Color.Parse("#EF5350")));
         _stop = ClipTools.Tool("Stop", ClipTools.Stop, "Stops playing or recording", Stop, true);
         _start = ClipTools.Tool("To start", ClipTools.Start, "Takes the cursor to the start (Home)", () => GoTo(0), true);
@@ -150,11 +162,13 @@ public sealed class ClipPart : AppPart
             Item("Repair clicks", Repair, null, "Takes clicks and pops away. If one stays, zoom in, select only the click and choose this again.")
         ];
         var speed = Item("Change speed…", AskSpeed, null, "Slower or faster by a number, also only the selection");
+        var window = Item("New window", () => NewWindow?.Invoke(), "Ctrl+N", "Opens another window with a sound of its own. What is copied in one can be pasted in the other.");
+        var metadata = Item("Metadata…", AskTags, null, "The title, artist, album and other texts that are saved in the file");
         var vocals = Item("Separate vocals…", AskVocals, null, "Takes the singing apart from the music");
         if (model.Vocals == null) vocals.IsVisible = false;
         foreach (var menu in new[]
         {
-            Sub("File", open, save, export, new Separator(), convert, macro),
+            Sub("File", window, open, save, export, metadata, new Separator(), convert, macro),
             Sub("Edit", _menuUndo, _menuRedo, new Separator(), menuCut, menuCopy, _menuPaste, menuDelete, new Separator(), menuKeep, menuSilence, menuAddSilence),
             Sub("Select", all, none, new Separator(), before, after),
             Sub("View", closer, farther, new Separator(), lookPart, lookAll),
@@ -166,7 +180,7 @@ public sealed class ClipPart : AppPart
         _menu.Closed += (_, _) => _view.Focus();
 
         _needSelection = [cut, copy, delete, keep, silence, _zoomPart, menuCut, menuCopy, menuDelete, menuKeep, menuSilence, none, lookPart];
-        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, addSilence, menuAddSilence, .. effects];
+        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, metadata, addSilence, menuAddSilence, .. effects];
         _needRest = [open, convert];
         _view.EnvelopeChanged += ChangeEnvelope;
         _view.Stretched += Stretch;
@@ -239,6 +253,21 @@ public sealed class ClipPart : AppPart
         Grid.SetRow(main, 1);
         Content = new Grid { RowDefinitions = new("Auto,*"), Children = { head, main } };
 
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        {
+            bool fits = !_busy && !_recording && FilesIn(e).Count > 0;
+            e.DragEffects = fits ? DragDropEffects.Copy : DragDropEffects.None;
+            _view.Drop = fits && _doc is { Sound.Length: > 0 } ? PlaceOf(e) : null;
+            e.Handled = true;
+        });
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => _view.Drop = null);
+        AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            _view.Drop = null;
+            e.Handled = true;
+            if (FilesIn(e) is { Count: > 0 } files) _ = Add(files, PlaceOf(e));
+        });
         AttachedToVisualTree += (_, _) =>
         {
             _timer.Start();
@@ -247,24 +276,51 @@ public sealed class ClipPart : AppPart
         };
         DetachedFromVisualTree += (_, _) => { _timer.Stop(); _playing?.Cancel(); };
         _timer.Tick += (_, _) => Tick();
-        model.SoundsChanged += from => { if (from != this) LoadSource(); };
+        void SoundsChanged(object? from) { if (from != this) LoadSource(); }
+        model.SoundsChanged += SoundsChanged;
+        model.SoundCopied += ShowButtons;
+        _leave.Add(() =>
+        {
+            model.SoundsChanged -= SoundsChanged;
+            model.SoundCopied -= ShowButtons;
+        });
         if (model.Clips is { } clips)
         {
-            // A button or a macro can start and stop the same recording, and it comes here too.
-            clips.Started += _ => Dispatcher.UIThread.Post(() => { if (!_recording && !_busy) ShowRecording(); });
-            clips.Saved += (path, why) => Dispatcher.UIThread.Post(() =>
+            // A button or a macro can start and stop the same recording, and it comes to the first page. Each window gets its own.
+            bool Ours() => clips.By == this || clips.By == null && _first;
+            void Started(string _)
             {
-                if (_recording) EndRecording();
-                _recorded = (path, why, _mine);
-                _mine = false;
-                OpenRecorded();
-            });
-            clips.Failed += why => Dispatcher.UIThread.Post(() =>
+                if (Ours()) Dispatcher.UIThread.Post(() => { if (!_recording && !_busy) ShowRecording(); });
+            }
+            void Saved(string path, string? why)
             {
-                if (!_recording) return;
-                _mine = false;
-                EndRecording();
-                Tell(why, true);
+                bool ours = Ours(), mine = clips.By == this;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_recording && ours) EndRecording();
+                    else ShowButtons();
+                    if (!ours) return;
+                    _recorded = (path, why, mine);
+                    OpenRecorded();
+                });
+            }
+            void Failed(string why)
+            {
+                if (Ours()) Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_recording) return;
+                    EndRecording();
+                    Tell(why, true);
+                });
+            }
+            clips.Started += Started;
+            clips.Saved += Saved;
+            clips.Failed += Failed;
+            _leave.Add(() =>
+            {
+                clips.Started -= Started;
+                clips.Saved -= Saved;
+                clips.Failed -= Failed;
             });
         }
         LoadSource();
@@ -352,8 +408,19 @@ public sealed class ClipPart : AppPart
             if (tooLoud) Tell(TooLoud, true);
             else if (_tell.Text == TooLoud) Tell("");
         }
-        else (_name.Text, _about.Text) = ("No sound open", "Record a clip, or open a sound or a video");
+        else (_name.Text, _about.Text) = ("No sound open", "Record a clip, or open or drop a sound or a video here");
+        NameChanged?.Invoke(_doc == null ? "" : _doc.Saved ? _doc.Name : _doc.Name + " *");
         ShowPlace();
+    }
+
+    /// <summary>For an extra window that closes. A recording that it started is saved.</summary>
+    public void Leave()
+    {
+        foreach (var a in _leave) a();
+        _leave.Clear();
+        _playing?.Cancel();
+        _job?.Cancel();
+        if (_recording) _ = _model.Clips?.Do(Turn.Off);
     }
 
     void ShowPlace()
@@ -424,7 +491,7 @@ public sealed class ClipPart : AppPart
         foreach (var b in _needSound) b.IsEnabled = sound;
         foreach (var b in _needSelection) b.IsEnabled = sound && _view.HasSelection;
         foreach (var b in _needRest) b.IsEnabled = free;
-        _paste.IsEnabled = _menuPaste.IsEnabled = free && _copied != null;
+        _paste.IsEnabled = _menuPaste.IsEnabled = free && _model.CopiedSound != null;
         _undo.IsEnabled = _menuUndo.IsEnabled = free && _past.Count > 0;
         _redo.IsEnabled = _menuRedo.IsEnabled = free && _future.Count > 0;
         _clearEnvelope.IsEnabled = sound && _doc?.Shape is { Points.Count: > 0 };
@@ -612,8 +679,7 @@ public sealed class ClipPart : AppPart
     void Copy()
     {
         if (_busy || _recording || !_view.HasSelection || _doc is not { } d) return;
-        _copied = SoundEdit.Keep(d.Sound, _view.From, _view.To);
-        ShowButtons();
+        _model.CopySound(SoundEdit.Keep(d.Sound, _view.From, _view.To));
     }
 
     void Cut()
@@ -629,7 +695,7 @@ public sealed class ClipPart : AppPart
 
     void Paste()
     {
-        if (_copied is not { } piece) return;
+        if (_model.CopiedSound is not { } piece) return;
         var d = _doc ?? Nothing;
         var (from, to) = (_view.From, _view.To);
         _ = Work("Working", async () =>
@@ -850,6 +916,35 @@ public sealed class ClipPart : AppPart
         ShowButtons();
     }
 
+    void AskTags()
+    {
+        if (_doc is not { } d) return;
+        var fly = new Flyout();
+        string[] names = ["Title", "Artist", "Album", "Track", "Year", "Genre", "Comment"], now = [d.Tags.Title, d.Tags.Artist, d.Tags.Album, d.Tags.Track, d.Tags.Year, d.Tags.Genre, d.Tags.Comment];
+        var boxes = names.Zip(now, (name, text) =>
+        {
+            var box = new TextBox { Text = text, Width = 300 };
+            Avalonia.Automation.AutomationProperties.SetName(box, name);
+            return box;
+        }).ToList();
+        var ok = Ui.Button("OK", () =>
+        {
+            fly.Hide();
+            string T(int i) => (boxes[i].Text ?? "").Trim();
+            var tags = new SoundTags(T(0), T(1), T(2), T(3), T(4), T(5), T(6)) { Cover = d.Tags.Cover };
+            if (_busy || _recording || _doc != d || tags == d.Tags) return;
+            Set(d with { Tags = tags, Saved = false });
+            ShowDoc(false, _view.From, _view.To);
+            Tell("Save and Export as write the metadata into the file.");
+        });
+        ok.Classes.Add("accent");
+        var clear = Ui.Button("Clear", () => boxes.ForEach(b => b.Text = ""), "Empties every text");
+        var hint = Ui.Hint(d.Tags.Cover != null ? "The file also has a cover picture, and it is kept." : "Music players show these. Empty ones are left out of the file.");
+        hint.MaxWidth = 370;
+        fly.Content = Ui.Column(Ui.Heading("Metadata"), AudioSettings.Form([.. names.Zip(boxes, (name, box) => (name, (Control)box, (Control?)null))]), hint, Ui.Row(ok, clear));
+        ShowInMiddle(fly);
+    }
+
     void ShowInMiddle(Flyout fly)
     {
         fly.Placement = PlacementMode.Center;
@@ -890,18 +985,16 @@ public sealed class ClipPart : AppPart
             }
             if (clips.Recording)
             {
-                Tell("A button or macro is recording a clip now. Stop that first.", true);
+                Tell("Another window, a button or a macro is recording now. Stop that first.", true);
                 return;
             }
-            _mine = true;
             ShowRecording();
             // Recordings for another part are kept apart, so that they do not become the latest clip.
-            await clips.Do(Turn.On, default, _order is { } o ? new(o.Source(), Path.Combine(_model.ClipFolder, o.For)) : null);
+            await clips.Do(Turn.On, default, _order is { } o ? new(o.Source(), Path.Combine(_model.ClipFolder, o.For)) : null, this);
         }
         catch (Exception e)
         {
             Log.Write($"Recording failed: {e}");
-            _mine = false;
             EndRecording();
             Tell(e.Message, true);
         }
@@ -1078,14 +1171,50 @@ public sealed class ClipPart : AppPart
         if (await Pick("Open a sound or a video", false) is [var file]) await OpenSound(file);
     }
 
-    /// <summary>What was open before comes back with Undo.</summary>
-    public Task OpenSound(string file, string? note = null) => Work($"Opening {Path.GetFileName(file)}", async () =>
+    static List<string> FilesIn(DragEventArgs e) =>
+        [.. (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().Where(f => SoundFiles.Patterns.Concat(SoundFiles.VideoPatterns).Contains("*" + Path.GetExtension(f).ToLowerInvariant()))];
+
+    /// <summary>The place on the curve under the mouse. Above and below the curve it is the end.</summary>
+    int PlaceOf(DragEventArgs e) => e.GetPosition(_view) is var p && new Rect(_view.Bounds.Size).Contains(p) ? _view.SampleAt(p.X) : _doc?.Sound.Length ?? 0;
+
+    /// <summary>Opens the first file when nothing is open. The others go into the open sound one after another, and what was after the place moves later.</summary>
+    public async Task Add(IReadOnlyList<string> files, int at)
     {
-        var (sound, peaks) = await Task.Run(() => SoundFiles.Load(file) is var s ? (s, new SoundPeaks(s)) : default);
+        if (_doc is not { Sound.Length: > 0 })
+        {
+            if (!await OpenSound(files[0]) || _doc is not { } first) return;
+            (files, at) = ([.. files.Skip(1)], first.Sound.Length);
+        }
+        if (files.Count == 0 || _doc is not { } d) return;
+        await Work(files.Count == 1 ? $"Adding {Path.GetFileName(files[0])}" : $"Adding {files.Count} files", async () =>
+        {
+            int to = at;
+            var sound = await Task.Run(() =>
+            {
+                var all = d.Sound;
+                foreach (string file in files)
+                {
+                    var piece = SoundFiles.ToRate(SoundFiles.Load(file), all.Rate);
+                    int channels = Math.Max(all.Channels.Length, piece.Channels.Length);
+                    if (SoundData.TooLong((long)all.Length + piece.Length, channels, all.Rate)) throw new InvalidOperationException($"A sound can be {SoundData.LongestMinutes(channels)} minutes long.");
+                    all = SoundEdit.Replace(all, to, to, piece);
+                    to += piece.Length;
+                }
+                return all;
+            });
+            await Change(d, sound);
+            ShowDoc(false, at, to);
+        });
+    }
+
+    /// <summary>What was open before comes back with Undo.</summary>
+    public Task<bool> OpenSound(string file, string? note = null) => Work($"Opening {Path.GetFileName(file)}", async () =>
+    {
+        var (sound, peaks, tags) = await Task.Run(() => SoundFiles.Load(file) is var s ? (s, new SoundPeaks(s), SoundFiles.Tags(file)) : default);
         bool video = SoundFiles.IsVideo(file);
         // The sound of a video has no file of its own yet.
         _separated = null;
-        Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), video ? null : file, !video));
+        Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), video ? null : file, !video) { Tags = tags, InFile = video ? null : new(sound) });
         ShowDoc(true);
         if (note != null) Tell(note);
         else if (video) Tell("This is the sound of the video. Choose File > Export as to make a sound file of it.");
@@ -1124,12 +1253,16 @@ public sealed class ClipPart : AppPart
         if (!SoundFiles.Formats.Contains(Path.GetExtension(file).TrimStart('.').ToLowerInvariant())) file += "." + kind;
         return Work("Saving", async () =>
         {
-            await Task.Run(() => SoundFiles.Save(d.Sound, file));
+            await Task.Run(() =>
+            {
+                if (d.SoundIsInFile && string.Equals(d.File, file, StringComparison.OrdinalIgnoreCase) && File.Exists(file)) SoundFiles.SaveTags(file, d.Tags);
+                else SoundFiles.Save(d.Sound, file, d.Tags);
+            });
             // The older versions are not what is in this file any more.
             foreach (var list in new[] { _past, _future })
                 for (int i = 0; i < list.Count; i++)
-                    if (string.Equals(list[i].File, file, StringComparison.OrdinalIgnoreCase)) list[i] = list[i] with { Saved = list[i].Sound == d.Sound };
-            _doc = d with { File = file, Name = Path.GetFileNameWithoutExtension(file), Saved = true };
+                    if (string.Equals(list[i].File, file, StringComparison.OrdinalIgnoreCase)) list[i] = list[i] with { Saved = list[i].Sound == d.Sound && list[i].Tags == d.Tags, InFile = new(d.Sound) };
+            _doc = d with { File = file, Name = Path.GetFileNameWithoutExtension(file), Saved = true, InFile = new(d.Sound) };
             ShowDoc(false, _view.From, _view.To);
             Tell($"Saved: {file}");
         });
@@ -1199,6 +1332,7 @@ public sealed class ClipPart : AppPart
             (Key.Z, KeyModifiers.Control) => Undo,
             (Key.Y, KeyModifiers.Control) or (Key.Z, KeyModifiers.Control | KeyModifiers.Shift) => Redo,
             (Key.S, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = Save(); },
+            (Key.N, KeyModifiers.Control) => () => NewWindow?.Invoke(),
             (Key.O, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = PickAndOpen(); },
             (Key.F1, KeyModifiers.None) => () => Use(WaveTool.Select),
             (Key.F2, KeyModifiers.None) => () => Use(WaveTool.Envelope),

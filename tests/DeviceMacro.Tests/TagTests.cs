@@ -1,0 +1,254 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeviceMacro.App;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.Tests;
+
+public class TagTests
+{
+    static string Asset(string name) => Path.Combine(AppContext.BaseDirectory, "Assets", name);
+    static readonly SoundTags Other = new("Laulu \u4F60\u597D", "Someone & Co", "", "7", "1999", "Jazz", "Two\nlines") { Cover = new("image/png", [.. Enumerable.Range(0, 1001).Select(i => (byte)i)]) };
+
+    static void Same(SoundTags a, SoundTags b)
+    {
+        Assert.Equal(a with { Cover = null }, b with { Cover = null });
+        Assert.Equal(a.Cover?.Kind, b.Cover?.Kind);
+        Assert.Equal(a.Cover?.Data, b.Cover?.Data);
+    }
+
+    /// <summary>The files were made with ffmpeg. In front.m4a the texts are before the sound, so writing them moves the sound.</summary>
+    [Theory]
+    [InlineData("tags.mp3")]
+    [InlineData("tags.flac")]
+    [InlineData("tags.m4a")]
+    [InlineData("front.m4a")]
+    public void Metadata_is_read_and_written(string name)
+    {
+        string file = Path.Combine(Directory.CreateTempSubdirectory().FullName, name);
+        File.Copy(Asset(name), file);
+        Same(new("Ääni", "Joku", "Levy", "3/12", "2024", "Rock", "Hei"), SoundTags.Read(file));
+        double seconds = OperatingSystem.IsWindows() ? SoundFiles.Load(file).Seconds : 0;
+        foreach (var tags in new[] { Other, SoundTags.None, Other })
+        {
+            tags.Write(file);
+            Same(tags, SoundTags.Read(file));
+            if (OperatingSystem.IsWindows()) Assert.Equal(seconds, SoundFiles.Load(file).Seconds, 0.03);
+        }
+        long size = new FileInfo(file).Length;
+        Other.Write(file);
+        Assert.Equal(size, new FileInfo(file).Length);
+        if (Environment.GetEnvironmentVariable("TAGGED") is { } folder) File.Copy(file, Path.Combine(folder, name), true);
+    }
+
+    [Fact]
+    public void Wav_files_and_converting_keep_the_metadata()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName, file = Path.Combine(folder, "a.wav");
+        var sound = new SoundData([ClipMacroTests.Sine(440, 0.1)], 48000);
+        SoundFiles.Save(sound, file, Other);
+        Same(Other, SoundTags.Read(file));
+        Assert.Equal(sound.Length, SoundFiles.Load(file).Length);
+        Same(Other, SoundTags.Read(SoundFiles.Convert(file, "wav")));
+        if (OperatingSystem.IsWindows())
+            foreach (string kind in new[] { "mp3", "m4a", "flac" })
+            {
+                string made = SoundFiles.Convert(file, kind);
+                Same(Other, SoundTags.Read(made));
+                Assert.InRange(SoundFiles.Load(made).Seconds, 0.09, 0.25);
+            }
+        byte[] with = File.ReadAllBytes(file);
+        Other.Write(file);
+        Assert.Equal(with, File.ReadAllBytes(file));
+        SoundTags.None.Write(file);
+        Assert.Same(SoundTags.None, SoundTags.Read(file));
+        SoundFiles.Save(sound, Path.Combine(folder, "b.wav"));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(folder, "b.wav")), File.ReadAllBytes(file));
+        if (Environment.GetEnvironmentVariable("TAGGED") is { } to) File.WriteAllBytes(Path.Combine(to, "a.wav"), with);
+    }
+
+    [Fact]
+    public void Damaged_metadata_does_not_stop_a_sound_from_opening()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        var chance = new Random(5);
+        foreach (string name in new[] { "tags.mp3", "tags.flac", "tags.m4a", "front.m4a" })
+            for (int i = 0; i < 150; i++)
+            {
+                byte[] x = File.ReadAllBytes(Asset(name));
+                for (int k = 0; k < 4; k++) x[chance.Next(Math.Min(x.Length, 400))] = (byte)chance.Next(256);
+                if (i % 3 == 0) x = x[..chance.Next(x.Length)];
+                string file = Path.Combine(folder, name);
+                File.WriteAllBytes(file, x);
+                Assert.NotNull(SoundFiles.Tags(file));
+            }
+    }
+}
+
+public partial class UiTests
+{
+    [AvaloniaFact]
+    public async Task ClipMacro_has_many_windows()
+    {
+        File.Delete(Paths.Config);
+        var audio = new FakeAudio();
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: audio);
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        OpenPart(w, "ClipMacro");
+        var first = w.ClipMacro;
+        async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+        void Key(Window on, Key key, PhysicalKey physical)
+        {
+            on.KeyPress(key, RawInputModifiers.Control, physical, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        PartWindow New()
+        {
+            var made = w.NewClipWindow();
+            Dispatcher.UIThread.RunJobs();
+            return made;
+        }
+        Button Find(Window on, string name) => on.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+        PartWindow two = New(), three = New();
+        ClipPart second = (ClipPart)two.Part, third = (ClipPart)three.Part;
+        string folder = Directory.CreateTempSubdirectory().FullName, one = Path.Combine(folder, "One.wav"), other = Path.Combine(folder, "Other.wav");
+        SoundFiles.Save(new([ClipMacroTests.Sine(440, 1)], 48000), one);
+        SoundFiles.Save(new([ClipMacroTests.Sine(300, 2)], 48000), other);
+        Assert.False(Find(two, "Paste").IsEnabled);
+        await first.OpenSound(one);
+        await second.OpenSound(other);
+        Assert.Equal((48000, 96000), (first.Sound!.Length, second.Sound!.Length));
+        Assert.Equal("Other - ClipMacro", two.Title);
+        // Copied in one and pasted in the other.
+        first.View.Select(0, 12000);
+        Key(w, Avalonia.Input.Key.C, PhysicalKey.C);
+        Assert.True(Find(two, "Paste").IsEnabled);
+        Key(two, Avalonia.Input.Key.V, PhysicalKey.V);
+        await Until(() => !second.Busy && !second.Saved, "the paste");
+        Assert.Equal((48000, 108000), (first.Sound.Length, second.Sound.Length));
+        Assert.Equal("Other * - ClipMacro", two.Title);
+        Shot(two, "139-clipmacro-window");
+
+        // A window gets the recording that it started, and the first one those of the buttons.
+        Press(Find(three, "Record"));
+        await Until(() => model.Clips!.Recording && Find(three, "Stop").IsEnabled, "recording");
+        Assert.False(Find(w, "Stop").IsEnabled);
+        Assert.False(Find(two, "Stop").IsEnabled);
+        await Task.Delay(100);
+        Press(Find(three, "Stop"));
+        await Until(() => third.Sound != null && !third.Busy, "the clip");
+        Assert.Equal((one, other), (first.OpenFile, second.OpenFile));
+        await model.Clips!.Do(Turn.On);
+        await Until(() => Find(w, "Stop").IsEnabled, "the recording of a button");
+        Assert.False(Find(three, "Stop").IsEnabled);
+        await Task.Delay(100);
+        await model.Clips.Do(Turn.Off);
+        await Until(() => first.OpenFile != one && !first.Busy, "the clip of the button");
+
+        // Closing asks only when edits would be lost.
+        three.Close();
+        Assert.False(three.IsVisible);
+        two.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(two.IsVisible);
+        Click(two, "Close without saving");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(two.IsVisible);
+        Key(w, Avalonia.Input.Key.C, PhysicalKey.C);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ClipMacro_changes_metadata_and_takes_dropped_files()
+    {
+        File.Delete(Paths.Config);
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: new FakeAudio());
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        OpenPart(w, "ClipMacro");
+        var page = w.ClipMacro;
+        async Task Ready() => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !page.Busy; }, "the work");
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        async Task<string> Tone(string name, double hz, double seconds, int rate = 48000)
+        {
+            string file = Path.Combine(folder, name);
+            SoundFiles.Save(new([ClipMacroTests.Sine(hz, seconds)], rate), file);
+            await Task.Yield();
+            return file;
+        }
+        string one = await Tone("One.wav", 440, 1), two = await Tone("Two.wav", 300, 0.5), three = await Tone("Three.wav", 200, 0.25), text = Path.Combine(folder, "text.txt");
+        File.WriteAllText(text, "no sound");
+        async Task Drop(Avalonia.Point at, params string[] files)
+        {
+            var data = new DataTransfer();
+            foreach (string f in files) data.Add(DataTransferItem.CreateFile((await w.StorageProvider.TryGetFileFromPathAsync(f))!));
+            w.DragDrop(at, RawDragEventType.DragEnter, data, DragDropEffects.Copy);
+            w.DragDrop(at, RawDragEventType.DragOver, data, DragDropEffects.Copy);
+            Dispatcher.UIThread.RunJobs();
+            if (page.View.Drop != null && files.Length == 1) Shot(w, "137-clipmacro-drop");
+            w.DragDrop(at, RawDragEventType.Drop, data, DragDropEffects.Copy);
+            Dispatcher.UIThread.RunJobs();
+            await Ready();
+            Assert.Null(page.View.Drop);
+        }
+        Avalonia.Point On(int sample) => page.View.TranslatePoint(page.View.PlaceOf(sample, 1), w)!.Value;
+        var middle = page.View.TranslatePoint(new(300, 200), w)!.Value;
+
+        // With nothing open the file is opened, and what is not a sound does nothing.
+        await Drop(middle, text);
+        Assert.Null(page.Sound);
+        await Drop(middle, one);
+        Assert.Equal((one, true, 48000), (page.OpenFile, page.Saved, page.Sound!.Length));
+        // With a sound open the file goes to the place where it is dropped.
+        var before = page.Sound;
+        await Drop(On(24000), two);
+        Assert.Equal((one, false, 72000), (page.OpenFile, page.Saved, page.Sound.Length));
+        Assert.InRange(page.View.From, 23800, 24200);
+        Assert.Equal(24000, page.View.To - page.View.From);
+        Assert.Equal(before.Channels[0], SoundEdit.Delete(page.Sound, page.View.From, page.View.To).Channels[0]);
+        // Several go one after another. Outside the curve they go to the end.
+        await Drop(w.ClipMacro.TranslatePoint(new(200, 20), w)!.Value, two, three);
+        Assert.Equal((72000 + 24000 + 12000, 72000), (page.Sound.Length, page.View.From));
+        void Undo() => Press(page.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Undo"));
+        Undo();
+        Undo();
+        Assert.True(page.Saved);
+
+        // The metadata goes into the file, and can be undone before that.
+        async Task Ask(string title)
+        {
+            page.GetVisualDescendants().OfType<Menu>().First().Items.OfType<MenuItem>().First(i => HeaderOf(i) == "File").Items.OfType<MenuItem>().First(i => HeaderOf(i) == "Metadata…").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            TextBox Box(string name) => w.GetVisualDescendants().OfType<TextBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+            (Box("Title").Text, Box("Artist").Text, Box("Year").Text) = (title, "Someone", "2026");
+            Shot(w, "138-clipmacro-metadata");
+            Click(w, "OK");
+            await Ready();
+        }
+        await Ask("First");
+        Assert.False(page.Saved);
+        Undo();
+        Assert.True(page.Saved);
+        await Ask("Song");
+        Assert.True(await page.SaveTo(one));
+        Assert.Equal(new SoundTags("Song", "Someone", Year: "2026"), SoundTags.Read(one));
+        Assert.Equal(before.Channels[0], SoundFiles.Load(one).Channels[0]);
+        await page.OpenSound(two);
+        await page.OpenSound(one);
+        string copy = Path.Combine(folder, "Copy.wav");
+        page.View.Select(0, 100);
+        Assert.True(await page.SaveTo(copy));
+        Assert.Equal("Song", SoundTags.Read(copy).Title);
+        w.Close();
+    }
+}

@@ -47,6 +47,10 @@ public sealed class WaveView : Control
     /// <summary>The sample that is heard now.</summary>
     public double? Playing { get => _playing; set { _playing = value; InvalidateVisual(); } }
 
+    double? _drop;
+    /// <summary>Where a file that is dragged over the page would go.</summary>
+    public double? Drop { get => _drop; set { _drop = value; InvalidateVisual(); } }
+
     public event Action? SelectionChanged;
     public event Action? ViewChanged;
     /// <summary>A point was made, moved or taken away.</summary>
@@ -181,7 +185,7 @@ public sealed class WaveView : Control
         };
     }
 
-    int SampleAt(double x) => (int)Math.Clamp(Math.Round(First + x / Math.Max(1, Bounds.Width) * Shown), 0, Length);
+    public int SampleAt(double x) => (int)Math.Clamp(Math.Round(First + x / Math.Max(1, Bounds.Width) * Shown), 0, Length);
     double XOf(double sample) => (sample - First) / Shown * Bounds.Width;
 
     /// <summary>Puts the points back as they were before the dragging.</summary>
@@ -287,7 +291,7 @@ public sealed class WaveView : Control
         }
         if (_sound is not { Length: > 0 } sound || _peaks is not { } peaks)
         {
-            var hint = Text("Press Record, or open a sound or a video", 15);
+            var hint = Text("Press Record, or open or drop a sound or a video here", 15);
             dc.DrawText(hint, new((width - hint.Width) / 2, (height - hint.Height) / 2));
             return;
         }
@@ -322,6 +326,7 @@ public sealed class WaveView : Control
         if (HasSelection)
             foreach (int end in new[] { From, To }) dc.DrawLine(Edge, new(In(end), Ruler), new(In(end), height));
         else dc.DrawLine(CursorLine, new(In(From), Ruler), new(In(From), height));
+        if (Drop is { } drop) dc.DrawLine(BoxHeld, new(In(drop), Ruler), new(In(drop), height));
         if (Playing is { } now) dc.DrawLine(PlayLine, new(XOf(now), 0), new(XOf(now), height));
     }
 

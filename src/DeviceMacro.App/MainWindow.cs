@@ -100,6 +100,7 @@ public sealed class MainWindow : Window
         if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
         if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);
         Add(list, ClipMacro, null);
+        ClipMacro.NewWindow += () => NewClipWindow();
         if (Sound != null)
             Sound.RecordRequested += () =>
             {
@@ -243,6 +244,40 @@ public sealed class MainWindow : Window
         ShowEdge();
         entry.Part!.Refresh();
         w.Show();
+    }
+
+    readonly List<PartWindow> _clipWindows = [];
+
+    /// <summary>One more ClipMacro, with a sound of its own.</summary>
+    public PartWindow NewClipWindow()
+    {
+        var part = new ClipPart(_model, false);
+        var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon };
+        // A little lower than the last one, so that both can be seen.
+        var last = _clipWindows.LastOrDefault() ?? _entries.First(e => e.Part == ClipMacro).Window ?? (Window)this;
+        w.WindowStartupLocation = WindowStartupLocation.Manual;
+        w.Position = last.Position + new PixelPoint(40, 40);
+        part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
+        part.NewWindow += () => NewClipWindow();
+        bool sure = false;
+        w.Closing += (_, e) =>
+        {
+            if (sure || part.Saved || e.CloseReason != WindowCloseReason.WindowClosing) return;
+            e.Cancel = true;
+            Ui.Confirm(part.View, "This sound has edits that are not saved. Close the window without saving them?", "Close without saving", () =>
+            {
+                sure = true;
+                w.Close();
+            });
+        };
+        w.Closed += (_, _) =>
+        {
+            _clipWindows.Remove(w);
+            part.Leave();
+        };
+        _clipWindows.Add(w);
+        w.Show();
+        return w;
     }
 
     async Task UpdateNow()

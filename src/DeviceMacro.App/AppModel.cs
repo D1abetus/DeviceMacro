@@ -79,6 +79,15 @@ public sealed class AppModel : IDisposable
     public IReadOnlyList<RunningMacro> Running => _player.Running;
     /// <summary>Stops one macro and its sounds.</summary>
     public void StopMacro(RunningMacro macro) => _player.Stop(macro);
+    /// <summary>What was copied in one window of ClipMacro can be pasted in all of them.</summary>
+    public SoundData? CopiedSound { get; private set; }
+    public event Action? SoundCopied;
+    public void CopySound(SoundData sound)
+    {
+        CopiedSound = sound;
+        SoundCopied?.Invoke();
+    }
+
     /// <summary>Takes the vocals out of songs. Null in tests that do not need it.</summary>
     public IVocalSplitter? Vocals { get; }
     public event Action<Update>? UpdateFound;

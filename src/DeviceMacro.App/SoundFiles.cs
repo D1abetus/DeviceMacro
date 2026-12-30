@@ -90,9 +90,34 @@ public static class SoundFiles
     }
 
     /// <summary>Saves in the format of the file's ending. A file that is already there is replaced only when the new one is ready.</summary>
-    public static void Save(SoundData sound, string file) => Save(new Source(sound), file, true);
+    public static void Save(SoundData sound, string file, SoundTags? tags = null) => Save(new Source(sound), file, true, tags);
 
-    static void Save(ISampleProvider sound, string file, bool replace)
+    /// <summary>Changes only the metadata, so the sound is not packed again and loses nothing.</summary>
+    public static void SaveTags(string file, SoundTags tags) => Make(file, true, half =>
+    {
+        File.Copy(file, half);
+        tags.Write(half);
+    });
+
+    /// <summary>The metadata of a file. A sound can be used even when its metadata is damaged.</summary>
+    public static SoundTags Tags(string file)
+    {
+        try { return SoundTags.Read(file); }
+        catch (Exception e)
+        {
+            Log.Write($"The metadata of {file} was not read: {e.Message}");
+            return SoundTags.None;
+        }
+    }
+
+    static void Save(ISampleProvider sound, string file, bool replace, SoundTags? tags) => Make(file, replace, half =>
+    {
+        if (half.EndsWith(".wav")) WaveFileWriter.CreateWaveFile16(half, sound);
+        else Encode(sound, half, Path.GetExtension(half)[1..]);
+        if (tags is { IsEmpty: false }) tags.Write(half);
+    });
+
+    static void Make(string file, bool replace, Action<string> write)
     {
         string kind = Path.GetExtension(file).TrimStart('.').ToLowerInvariant();
         if (!Formats.Contains(kind)) throw new NotSupportedException($"Files ending in .{kind} can't be made. Use {string.Join(", ", Formats)}.");
@@ -100,8 +125,7 @@ public static class SoundFiles
         string half = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, $"{Path.GetFileNameWithoutExtension(file)}.{Guid.NewGuid():N}.part.{kind}");
         try
         {
-            if (kind == "wav") WaveFileWriter.CreateWaveFile16(half, sound);
-            else Encode(sound, half, kind);
+            write(half);
             File.Move(half, file, replace);
         }
         finally { File.Delete(half); }
@@ -135,7 +159,7 @@ public static class SoundFiles
         string start = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, Path.GetFileNameWithoutExtension(file)), made = $"{start}.{kind}";
         for (int i = 2; File.Exists(made); i++) made = $"{start} ({i}).{kind}";
         using var sound = Read(file);
-        Save(Samples(sound), made, false);
+        Save(Samples(sound), made, false, Tags(file));
         return made;
     }
 }

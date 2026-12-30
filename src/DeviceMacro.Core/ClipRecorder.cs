@@ -40,6 +40,9 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
 
     public bool Recording => !_work.IsCompleted;
 
+    /// <summary>The window that started the recording that runs now or was the last. Null when it was a button or a macro.</summary>
+    public object? By { get; private set; }
+
     /// <summary>How loud the last moment of the recording was, 0 to 1, and how long the recording is.</summary>
     public float Level => _level;
     public double Seconds => _seconds;
@@ -51,7 +54,8 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
 
     /// <summary>Returns when the recording runs, or when its file is ready. Throws when the device can't be used.</summary>
     /// <param name="own">Used instead of the settings, when this starts a recording.</param>
-    public async Task Do(Turn turn, CancellationToken cancel = default, RecordingSetup? own = null)
+    /// <param name="by">Who starts it, see <see cref="By"/>.</param>
+    public async Task Do(Turn turn, CancellationToken cancel = default, RecordingSetup? own = null, object? by = null)
     {
         await _one.WaitAsync(cancel);
         try
@@ -62,7 +66,11 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
                 _stop!.Cancel();
                 await _work;
             }
-            else if (turn != Turn.Off && !_disposed) await Task.Run(() => Start(own ?? setup()), CancellationToken.None);
+            else if (turn != Turn.Off && !_disposed) await Task.Run(() =>
+                {
+                    By = by;
+                    Start(own ?? setup());
+                }, CancellationToken.None);
         }
         finally { _one.Release(); }
     }
