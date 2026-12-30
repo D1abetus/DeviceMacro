@@ -30,7 +30,8 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Microsoft | Xbox 360, One, Elite and Series controllers, and others that work like them | Supported, not tested |
 | Sony | DualShock 4, DualSense and DualSense Edge | Supported, not tested |
 | Nintendo | Switch Pro Controller | Supported, not tested |
-| Valve | Steam Controller (2026) with its puck, a cable or Bluetooth, and Steam Controller (2015) with its receiver or a cable | Supported, not tested |
+| Valve | Steam Controller (2015) with its receiver | Supported, tested |
+| Valve | Steam Controller (2015) with a cable, and Steam Controller (2026) with its puck, a cable or Bluetooth | Supported, not tested |
 
 **Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
 
@@ -263,6 +264,7 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. One is used at a time.
 - The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.
 - Games go on seeing the buttons too, because hiding them would need a driver. The sticks can't start macros.
+- The first Steam Controller (2015) has its own picture, with its two round pads, one stick and grips. Its left pad works as arrows.
 - **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers and the DualSense Edge, and the quick access button and pressed pads of the Steam Controllers.
 - Without Steam, a Steam Controller works as a mouse and keyboard, so its buttons also click and type. A choice on its page stops that while DeviceMacro uses it. Steam can change the same setting, so close Steam if the choice does not hold.
 

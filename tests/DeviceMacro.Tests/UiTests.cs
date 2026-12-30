@@ -561,6 +561,8 @@ public partial class UiTests
         Assert.True(DeviceScan.IsTested(0x0FD9, 0x006C)); // Stream Deck XL
         Assert.False(DeviceScan.IsTested(0x0FD9, 0x0063)); // Mini
         Assert.True(DeviceScan.IsTested(0x046D, 0xC095));
+        Assert.True(DeviceScan.IsTested(0x28DE, 0x1142)); // The first Steam Controller
+        Assert.False(DeviceScan.IsTested(0x28DE, 0x1304));
         Assert.False(DeviceScan.IsTested(0x046D, 0xC099));
         Assert.True(DeviceScan.IsTested(0x045E, 0x0768)); // SideWinder X4
         mouse.Unplug();
@@ -907,7 +909,8 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         var page = w.Naga!;
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Naga!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Naga!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible; }, "mouse");
+        w.UpdateLayout();
         ClickAll(w, page.View, page.Buttons, Naga.Controls.Select(c => c.Id));
         Button Take() => page.GetVisualDescendants().OfType<Button>().Single(b => b.Content is string t && (t.Contains("side buttons") || t.StartsWith("Writing")));
         Shot(w, "120-naga");
