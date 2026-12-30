@@ -159,6 +159,8 @@ public sealed class DevicesPart : AppPart
     readonly SelectableTextBlock _status = new() { MaxWidth = 300, MaxLines = 2, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
     /// <summary>The device whose tab is open, or null when none is connected.</summary>
     DevicePage? _page;
+    /// <summary>The device whose tab closed because the device went away, and when.</summary>
+    (DevicePage Page, long At)? _gone;
 
     public override string Title => "DeviceMacro";
     public override PartIcon NewIcon() => new DevicesIcon();
@@ -209,7 +211,7 @@ public sealed class DevicesPart : AppPart
     Button DeviceTab(DevicePage p)
     {
         var tab = new Button { Height = 80, Content = p.Icon, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
-        tab.Click += (_, _) => { OpenPage(p); ShowDeviceTabs(); };
+        tab.Click += (_, _) => { _gone = null; OpenPage(p); ShowDeviceTabs(); };
         ToolTip.SetTip(tab, p.Title);
         Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
         return tab;
@@ -219,7 +221,17 @@ public sealed class DevicesPart : AppPart
     void ShowDeviceTabs()
     {
         var here = _model.Config.InOrder(_pages, p => p.Session.Device).Where(p => p.Status.Present || p.Session.Off).ToList();
-        if (_page == null || !here.Contains(_page)) OpenPage(here.FirstOrDefault());
+        // Some devices leave for a moment by themselves, like a G27 when its shifter is turned on.
+        if (_gone is { } gone && here.Contains(gone.Page))
+        {
+            if (Environment.TickCount64 - gone.At < 15_000) OpenPage(gone.Page);
+            _gone = null;
+        }
+        if (_page == null || !here.Contains(_page))
+        {
+            if (_page != null) _gone ??= (_page, Environment.TickCount64);
+            OpenPage(here.FirstOrDefault());
+        }
         foreach (var (p, tab) in _tabs)
         {
             tab.BorderBrush = p == _page ? Ui.Accent : Brushes.Transparent;

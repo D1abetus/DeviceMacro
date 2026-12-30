@@ -838,8 +838,10 @@ public partial class UiTests
         Shot(w, "98-g27-force-simple");
         wheel.Product = G27.Full;
         wheel.Leave();
+        // The wheel is away for a moment, and its tab opens again when it is back.
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !page.IsAttachedToVisualTree(); }, "wheel away");
         model.Wheel!.Reconnect();
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return wheel.Written.Count == 3; }, "full mode");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return wheel.Written.Count == 3 && page.IsAttachedToVisualTree(); }, "full mode");
         Assert.Null(model.Profile.WheelTuning);
         var numbers = page.GetVisualDescendants().OfType<NumericUpDown>().Where(n => n.IsEffectivelyVisible).ToList();
         Assert.Equal([100, 0, 0, 30, 0, 900], numbers.Select(n => (int)n.Value!));
