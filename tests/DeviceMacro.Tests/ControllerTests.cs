@@ -271,6 +271,48 @@ public class ControllerTests
 public partial class UiTests
 {
     [AvaloniaFact]
+    public async Task The_first_Steam_Controller_has_its_own_picture_also_while_it_is_off()
+    {
+        File.Delete(Paths.Config);
+        var box = new FakeController(ControllerKind.Steam2015);
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), controller: box);
+        var w = new MainWindow(model) { Width = 1280, Height = 860 };
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w, "Game controller") && model.Controller!.Status.Connected && model.Config.LastController != null; }, "controller");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(ControllerKind.Steam2015, model.Config.LastController);
+        ClickAll(w, w.Controller!.View, w.Controller.Buttons, ControllerLook.Steam2015.Buttons.Select(b => b.Id));
+        box.Hold();
+        box.Hold(GamepadButton.Cross);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return w.Controller.View.Selected == "Cross"; }, "A");
+        Shot(w, "115-steam-controller-2015");
+        w.Close();
+
+        // A new start, before the controller is switched on.
+        using var later = new AppModel(new FakeKeyboard { Present = false }, new FakeInput());
+        later.Config.LastController = ControllerKind.Steam2015;
+        using var player = new MacroPlayer(new FakeInput());
+        using var session = new ControllerSession(box, player, DeviceSetup.Empty);
+        var page = new ControllerPage(later, session);
+        page.View.Select("PadRight");
+        Assert.Equal("PadRight", page.Buttons.Button);
+        later.Config.LastController = null;
+        Assert.Equal("Cross", new ControllerPage(later, session).View.Selected);
+    }
+
+    /// <summary>What the person's own controller sent (2026-12-30): untouched, the left bumper, and untouched again.</summary>
+    [Fact]
+    public void Reads_what_a_real_first_Steam_Controller_sent()
+    {
+        IReadOnlySet<GamepadButton> At(string hex) => Controllers.Read(ControllerKind.Steam2015, [.. Convert.FromHexString(hex), .. new byte[49]], false)!;
+        Assert.Empty(At("000100013CD101000000000000000000"));
+        Assert.Equal([GamepadButton.L1], At("000100013C2A05000008000000000000"));
+        Assert.Empty(At("000100013C5005000000000000000000"));
+    }
+
+    [AvaloniaFact]
     public async Task Controller_steps_the_driver_and_the_persons_own_controller()
     {
         File.Delete(Paths.Config);

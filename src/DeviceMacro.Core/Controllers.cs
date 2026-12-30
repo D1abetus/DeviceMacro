@@ -189,7 +189,9 @@ public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, Dev
     bool _told;
     long _toldAt;
 
-    public bool IsSteam { get; private set; }
+    public bool IsSteam => Kind is ControllerKind.Steam or ControllerKind.Steam2015;
+    /// <summary>The controller that is connected, or was last.</summary>
+    public ControllerKind? Kind { get; private set; }
     /// <summary>A Steam Controller stops working as a mouse and keyboard while it is used here.</summary>
     public bool Quiet
     {
@@ -197,7 +199,7 @@ public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, Dev
         set { _quiet = value; Wake(); }
     }
 
-    protected override void Begin(IBoxLink link) => (_told, IsSteam) = (false, (ControllerKind)link.Product is ControllerKind.Steam or ControllerKind.Steam2015);
+    protected override void Begin(IBoxLink link) => (_told, Kind) = (false, (ControllerKind)link.Product);
 
     protected override void Work(IBoxLink link)
     {

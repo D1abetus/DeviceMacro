@@ -906,7 +906,8 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         var page = w.Naga!;
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Naga!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Naga!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible; }, "mouse");
+        w.UpdateLayout();
         ClickAll(w, page.View, page.Buttons, Naga.Controls.Select(c => c.Id));
         Button Take() => page.GetVisualDescendants().OfType<Button>().Single(b => b.Content is string t && (t.Contains("side buttons") || t.StartsWith("Writing")));
         Shot(w, "120-naga");

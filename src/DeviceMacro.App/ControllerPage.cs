@@ -13,7 +13,10 @@ public sealed class ControllerPage : BoxPage
     public override string Title => "Game controller";
     public override DeviceIcon Icon { get; } = new ControllerIcon();
 
-    public ControllerPage(AppModel model, ControllerSession session) : base(model, session, DeviceIds.Controller, ("Controller", ControllerLook.Look), ("Back and pads", ControllerLook.Back))
+    static readonly (string, MouseLook)[] Common = [("Controller", ControllerLook.Look), ("Back and pads", ControllerLook.Back)], Old = [("Controller", ControllerLook.Steam2015)];
+    const string Names = "Press a button on the controller to find it here. Games go on seeing the buttons too. ";
+
+    public ControllerPage(AppModel model, ControllerSession session) : base(model, session, DeviceIds.Controller, Common)
     {
         var quiet = new CheckBox { Content = "Stop the Steam Controller from working as a mouse and keyboard while DeviceMacro uses it", IsChecked = model.Config.SteamQuiet };
         quiet.IsCheckedChanged += (_, _) =>
@@ -21,14 +24,29 @@ public sealed class ControllerPage : BoxPage
             model.Config.SteamQuiet = session.Quiet = quiet.IsChecked == true;
             model.Touch();
         };
-        Info.Children.AddRange([Ui.Hint("Press a button on the controller to find it here. Games go on seeing the buttons too. The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A."), quiet]);
-        void Update() => quiet.IsVisible = session.Status.Connected && session.IsSteam;
+        var hint = Ui.Hint("");
+        Info.Children.AddRange([hint, quiet]);
+        void Update()
+        {
+            quiet.IsVisible = session.Status.Connected && session.IsSteam;
+            if (session.Kind is { } kind && kind != model.Config.LastController)
+            {
+                model.Config.LastController = kind;
+                model.Touch();
+            }
+            bool old = model.Config.LastController == ControllerKind.Steam2015;
+            hint.Text = Names + (old ? "The left pad works as arrows: press it down at its edge."
+                : "The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.");
+            // A macro that is being edited stays open.
+            if (!Buttons.IsOpen) Change(old ? Old : Common);
+        }
+        Buttons.OpenChanged += Update;
         session.StatusChanged += _ => Dispatcher.UIThread.Post(Update);
         Update();
     }
 }
 
-/// <summary>How a game controller looks from above. The same picture is for all of them.</summary>
+/// <summary>How a game controller looks from above. The same picture is for all but the first Steam Controller.</summary>
 public static class ControllerLook
 {
     static readonly Geometry Body = G("M 420,78 C 460,66 500,84 520,88 L 620,88 C 640,84 680,66 720,78 C 770,92 806,190 822,290 C 832,356 800,384 768,366 C 736,346 716,304 690,290 L 450,290 C 424,304 404,346 372,366 C 340,384 308,356 318,290 C 334,190 370,92 420,78 Z");
@@ -67,6 +85,44 @@ public static class ControllerLook
         Right(GamepadButton.Circle, 738, 180, 4), Right(GamepadButton.Square, 682, 180, 5), Right(GamepadButton.Cross, 710, 208, 6), Right(GamepadButton.R3, 638, 250, 7),
         Right(GamepadButton.Ps, 570, 250, 8)
     ], [.. Shapes()], [], [], new Rect(310, 46, 520, 330));
+
+    static IEnumerable<MouseShape> SteamShapes()
+    {
+        yield return new(R(392, 40, 92, 40, 12), Small, Edge);
+        yield return new(R(656, 40, 92, 40, 12), Small, Edge);
+        yield return new(R(400, 66, 100, 30, 10), Cap, Edge);
+        yield return new(R(640, 66, 100, 30, 10), Cap, Edge);
+        yield return new(R(328, 250, 40, 84, 14), Small, Edge);
+        yield return new(R(772, 250, 40, 84, 14), Small, Edge);
+        yield return new(G("M 424,86 C 470,76 520,96 570,96 C 620,96 670,76 716,86 C 772,98 796,170 798,240 C 802,310 792,384 752,386 C 716,388 700,330 662,306 C 634,290 606,286 570,286 C 534,286 506,290 478,306 C 440,330 424,388 388,386 C 348,384 338,310 342,240 C 344,170 368,98 424,86 Z"), Shell, Edge);
+        foreach (int x in new[] { 440, 700 })
+        {
+            yield return new(Ellipse(x, 164, 62, 62), Dark, Edge);
+            yield return new(Ellipse(x, 164, 50, 50), Cap, Edge);
+        }
+        // The cross that is pressed into the left pad.
+        yield return new(G("M 430,126 h 20 v 28 h 28 v 20 h -28 v 28 h -20 v -28 h -28 v -20 h 28 Z"), Dark, Edge);
+        yield return new(Ellipse(570, 124, 17, 17), Small, Edge);
+        yield return new(R(516, 114, 28, 20, 8), Small, Edge);
+        yield return new(R(596, 114, 28, 20, 8), Small, Edge);
+        yield return new(Ellipse(508, 252, 28, 28), Dark, Edge);
+        yield return new(Ellipse(508, 252, 19, 19), Cap, Edge);
+        foreach (var (x, y) in new[] { (640, 222), (668, 250), (612, 250), (640, 278) }) yield return new(Ellipse(x, y, 13, 13), Dark, Edge);
+    }
+
+    /// <summary>The first Steam Controller: two round pads, one stick, and a lever on the back of each grip. The buttons keep their ids, so macros follow to another controller.</summary>
+    public static readonly MouseLook Steam2015 = new(Buttons([
+        (GamepadButton.L2, "Left trigger"), (GamepadButton.L1, "Left bumper"), (GamepadButton.Up, "Left pad, up"), (GamepadButton.Left, "Left pad, left"), (GamepadButton.Right, "Left pad, right"),
+        (GamepadButton.Down, "Left pad, down"), (GamepadButton.L3, "Stick pressed"), (GamepadButton.L4, "Left grip"), (GamepadButton.Share, "Back"), (GamepadButton.Ps, "Steam button"),
+        (GamepadButton.Options, "Start"), (GamepadButton.R2, "Right trigger"), (GamepadButton.R1, "Right bumper"), (GamepadButton.PadRight, "Right pad pressed"), (GamepadButton.Triangle, "Y"),
+        (GamepadButton.Circle, "B"), (GamepadButton.Square, "X"), (GamepadButton.Cross, "A"), (GamepadButton.R4, "Right grip")]),
+    [
+        Left(GamepadButton.L2, 426, 52, 0), Left(GamepadButton.L1, 426, 80, 1), Left(GamepadButton.Share, 530, 124, 2), Left(GamepadButton.Up, 440, 136, 3), Left(GamepadButton.Left, 412, 164, 4),
+        Left(GamepadButton.Right, 468, 164, 5), Left(GamepadButton.Down, 440, 192, 6), Left(GamepadButton.L3, 508, 252, 7), Left(GamepadButton.L4, 334, 292, 8),
+        Spot(GamepadButton.Ps, 570, 124, LabelSide.Top, 40, 480),
+        Right(GamepadButton.R2, 714, 52, 0), Right(GamepadButton.R1, 714, 80, 1), Right(GamepadButton.Options, 610, 124, 2), Right(GamepadButton.PadRight, 700, 164, 3), Right(GamepadButton.Triangle, 640, 222, 4),
+        Right(GamepadButton.Circle, 668, 250, 5), Right(GamepadButton.Square, 612, 250, 6), Right(GamepadButton.Cross, 640, 278, 7), Right(GamepadButton.R4, 806, 292, 8)
+    ], [.. SteamShapes()], [], [], new Rect(310, 36, 520, 356));
 
     /// <summary>What only some controllers have. The back buttons are drawn where the fingers are, as if seen through the controller.</summary>
     public static readonly MouseLook Back = new(Buttons(Controllers.Extras),
