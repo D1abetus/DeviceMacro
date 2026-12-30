@@ -28,7 +28,8 @@ sealed class FakeGamepad
         {
             if (pad.Broken) throw new IOException("gone");
             string sticks = (s.Left == default ? "" : $" L{s.Left.X},{s.Left.Y}") + (s.Right == default ? "" : $" R{s.Right.X},{s.Right.Y}");
-            pad.Log.Enqueue($"[{string.Join("+", s.Down.Order())}{sticks}]");
+            string depths = string.Concat((s.Depths ?? new Dictionary<GamepadAxis, double>()).OrderBy(d => d.Key).Select(d => FormattableString.Invariant($" {d.Key}={d.Value:0.##}")));
+            pad.Log.Enqueue($"[{string.Join("+", s.Down.Order())}{sticks}{depths}]");
         }
         public void Dispose() => pad.Log.Enqueue("unplug");
     }
@@ -230,6 +231,17 @@ public class ControllerTests
         Assert.Equal(["018703090000", "018703090100", "018703090000", "018703090100"], box.Written);
     }
 
+    static readonly GamepadState Pedals = new(new HashSet<GamepadButton>(), default, default,
+        new Dictionary<GamepadAxis, double> { [GamepadAxis.L2] = 0.2, [GamepadAxis.R2] = 0.8, [GamepadAxis.RightStickUp] = 0.5 });
+
+    [Fact]
+    public void Pedals_and_macros_move_the_same_controller()
+    {
+        Assert.Equal((0.2, 0.8, (0, 0), (0, 0.5)), (Pedals.LeftTrigger, Pedals.RightTrigger, Pedals.LeftStick, Pedals.RightStick));
+        var both = Pedals with { Down = new HashSet<GamepadButton> { GamepadButton.L2 }, Right = new(-100, 80) };
+        Assert.Equal((1, 0.8, (-1, 1)), (both.LeftTrigger, both.RightTrigger, both.RightStick));
+    }
+
     /// <summary>Does nothing off Windows, or without the driver. The GitHub build runs it on Windows.</summary>
     [Fact]
     public async Task Windows_sees_the_controller_and_it_starts_no_macros()
@@ -252,6 +264,8 @@ public class ControllerTests
                     int slot = ControllerFinder.Slots().Single(), up = 0;
                     await Wait.Until(() => ControllerFinder.TryRead(slot, out var x) && (up = x.LeftY) >= 0 && state.Down.SetEquals(Controllers.ReadXbox(x.Buttons, x.LeftTrigger, x.RightTrigger, seen)), "the Xbox buttons");
                     Assert.Equal(short.MaxValue, up);
+                    link.Send(Pedals);
+                    await Wait.Until(() => ControllerFinder.TryRead(slot, out var x) && (x.LeftTrigger, x.RightTrigger) == (51, 204), "the depths of the triggers");
                 }
                 else
                 {
@@ -261,6 +275,8 @@ public class ControllerTests
                     byte[] report = [];
                     await Wait.Until(() => { link.Send(state); report = stream.Read(); return Controllers.Read(ControllerKind.PlayStation4, report, false)?.SetEquals(state.Down) == true; }, "the PlayStation buttons");
                     Assert.Equal((128, 0, 255), (report[1], report[2], report[9]));
+                    // A stick that is half way up, and the triggers.
+                    await Wait.Until(() => { link.Send(Pedals); report = stream.Read(); return (report[3], report[4], report[8], report[9]) == (128, 64, 51, 204); }, "the depths of the pedals");
                 }
             }
             await Task.Delay(1000);

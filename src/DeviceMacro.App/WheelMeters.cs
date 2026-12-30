@@ -43,6 +43,9 @@ public sealed class WheelMeters : Control
     double Left => Math.Max(0, (Bounds.Width - Whole) / 2);
     PedalPoints Points => _model.ProfileOf(DeviceIds.G27).PedalPoints ?? new();
 
+    /// <summary>What the pedal moves on the game controller. It has no macro then, and so no slider.</summary>
+    GamepadAxis? AxisOf(int pedal) => _model.ProfileOf(DeviceIds.G27).Buttons.GetValueOrDefault(DeviceIds.G27)?.GetValueOrDefault(Pedals[pedal]) is { Kind: ActionKind.Axis } a ? a.Axis : null;
+
     /// <summary>The middle of a pedal's knob. It is at the same height as the line on the bar.</summary>
     public Point Knob(int pedal) => new(Left + FirstBar + pedal * Gap + Track, BarTop + BarHeight * (1 - Points[Pedals[pedal]] / 100.0));
 
@@ -51,7 +54,7 @@ public sealed class WheelMeters : Control
     {
         if (p.Y is < BarTop - 10 or > BarTop + BarHeight + 10) return null;
         for (int i = _session.IsSimple ? 1 : 0; i < Pedals.Length; i++)
-            if (Math.Abs(p.X - Knob(i).X) <= 13) return i;
+            if (Math.Abs(p.X - Knob(i).X) <= 13 && AxisOf(i) == null) return i;
         return null;
     }
 
@@ -140,13 +143,19 @@ public sealed class WheelMeters : Control
             dc.DrawRectangle(Empty, Edge, all, 5, 5);
             using (dc.PushClip(new RoundedRect(all, 5)))
                 dc.FillRectangle(color, new Rect(x, all.Bottom - BarHeight * pressed, BarWidth, BarHeight * pressed));
+            Text(dc, Pedals[i], Face, 12, Ui.Muted, x + BarWidth / 2, 106, true);
+            Text(dc, missing ? "Off" : $"{Math.Round(pressed * 100)}%", Bold, 12, Brushes.White, x + Beside, BarTop, false);
+            if (AxisOf(i) is { } axis)
+            {
+                Text(dc, "Game gets", Face, 11, Ui.Muted, x + BarWidth + 9, 68, false);
+                Text(dc, MacroText.AxisName(axis), Bold, 12, Brushes.White, x + BarWidth + 9, 83, false);
+                return;
+            }
             // Past this line the pedal's macro starts.
             var knob = Knob(i);
             dc.DrawLine(Mark, new(x - 5, knob.Y), new(knob.X, knob.Y));
             dc.DrawLine(TrackPen, new(knob.X, BarTop), new(knob.X, all.Bottom));
             dc.DrawEllipse(Back, KnobPen, knob, 7, 7);
-            Text(dc, Pedals[i], Face, 12, Ui.Muted, x + BarWidth / 2, 106, true);
-            Text(dc, missing ? "Off" : $"{Math.Round(pressed * 100)}%", Bold, 12, Brushes.White, x + Beside, BarTop, false);
             Text(dc, "Macro at", Face, 11, Ui.Muted, x + Beside, 68, false);
             Text(dc, $"{points[Pedals[i]]}%", Bold, 12, Brushes.White, x + Beside, 83, false);
         }

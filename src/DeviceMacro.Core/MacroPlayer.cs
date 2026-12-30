@@ -83,6 +83,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     /// <summary>Raised when a macro fails, for example because a program was not found.</summary>
     public event Action<string, string>? Failed;
+    /// <summary>For a button that does its work without a macro.</summary>
+    internal void Fail(string slot, string why) => Failed?.Invoke(slot, why);
     /// <summary>A macro has started, under this name.</summary>
     public event Action<string>? Started;
     /// <summary>A macro has ended, for whatever reason.</summary>

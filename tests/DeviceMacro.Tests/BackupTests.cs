@@ -71,6 +71,7 @@ public class BackupTests
         c.Current.WheelTuning = new() { Stiffness = 45, Play = 12 };
         c.Current.PedalPoints = new() { Clutch = 20, Throttle = 85 };
         c.Current.ButtonsOf(DeviceIds.G27)["Gear1"] = new() { Kind = ActionKind.Step, Step = new() { Kind = StepKind.Obs, Obs = ObsAction.Scene, Target = "Game" } };
+        c.Current.ButtonsOf(DeviceIds.G27)["Clutch"] = new() { Kind = ActionKind.Axis, Axis = GamepadAxis.RightStickUp };
         c.Current.ButtonsOf(DeviceIds.StreamDeck)["0,0"] = new() { Kind = ActionKind.Counter, Tool = "t1" };
         c.DeckTallies["t1"] = new(4);
         c = Config.Parse(c.ToJson());
@@ -85,6 +86,7 @@ public class BackupTests
         Assert.Equal(new WheelTuning { Stiffness = 45, Play = 12 }, b.Current.WheelTuning);
         Assert.Equal(new PedalPoints { Clutch = 20, Brake = 50, Throttle = 85 }, b.Current.PedalPoints);
         Assert.Equal("Game", b.Current.ButtonsOf(DeviceIds.G27)["Gear1"].Step!.Target);
+        Assert.Equal(GamepadAxis.RightStickUp, b.SetupFor(DeviceIds.G27).Axes!["Clutch"]);
         Assert.Equal(4, b.DeckTallies["t1"].Value);
     }
 
