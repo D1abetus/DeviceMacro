@@ -7,7 +7,7 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>The curve of a sound. Drag to select, turn the wheel to zoom.</summary>
+/// <summary>The curve of a sound. Drag to select, turn the wheel to move, and with Ctrl to zoom. With the envelope tool, dragging moves the points of the volume.</summary>
 public sealed class WaveView : Control
 {
     const double Ruler = 22;
@@ -18,6 +18,13 @@ public sealed class WaveView : Control
     SoundData? _sound;
     SoundPeaks? _peaks;
     int _fixed;
+    /// <summary>The curve before the envelope, and the points on it.</summary>
+    SoundPeaks? _plain;
+    IReadOnlyList<EnvelopePoint> _kept = [];
+    List<EnvelopePoint> _points = [];
+    /// <summary>The point that is being dragged, or -1.</summary>
+    int _held = -1;
+    bool _selecting;
     IReadOnlyList<float>? _live;
 
     /// <summary>The first sample that shows, and how many do.</summary>
@@ -35,28 +42,94 @@ public sealed class WaveView : Control
 
     public event Action? SelectionChanged;
     public event Action? ViewChanged;
+    /// <summary>A point was made, moved or taken away.</summary>
+    public event Action<IReadOnlyList<EnvelopePoint>>? EnvelopeChanged;
+
+    bool _envelope;
+    /// <summary>The envelope tool is in use. Dragging along the times on top still selects.</summary>
+    public bool Envelope
+    {
+        get => _envelope;
+        set
+        {
+            _envelope = value;
+            LetGo();
+            Cursor = new Cursor(value ? StandardCursorType.Hand : StandardCursorType.Ibeam);
+        }
+    }
+    /// <summary>False while something else is being done with the sound.</summary>
+    public bool CanChange { get; set; }
 
     public WaveView()
     {
         ClipToBounds = true;
         MinHeight = 120;
+        Focusable = true;
+        FocusAdorner = null;
         Cursor = new Cursor(StandardCursorType.Ibeam);
         PointerPressed += (_, e) =>
         {
-            if (Length == 0 || _live != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            if (Length == 0 || _live != null) return;
+            var (mouse, where) = (e.GetCurrentPoint(this).Properties, e.GetPosition(this));
+            if (_envelope && where.Y > Ruler)
+            {
+                if (!CanChange || _held >= 0) return;
+                int near = NearPoint(where.X);
+                if (mouse.IsRightButtonPressed && near >= 0)
+                {
+                    _points.RemoveAt(near);
+                    EnvelopeChanged?.Invoke([.. _points]);
+                }
+                if (!mouse.IsLeftButtonPressed) return;
+                if (near < 0)
+                {
+                    int place = SampleAt(where.X);
+                    // Two points at the same place would have no line between them.
+                    if (_points.Any(p => p.At == place)) return;
+                    near = _points.Count(p => p.At < place);
+                    _points.Insert(near, new(place, GainAt(where.Y)));
+                }
+                _held = near;
+                e.Pointer.Capture(this);
+                InvalidateVisual();
+                return;
+            }
+            if (!mouse.IsLeftButtonPressed) return;
             int at = SampleAt(e.GetPosition(this).X);
             // Shift moves the nearer end of the selection.
             _fixed = !e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? at : Math.Abs(at - From) < Math.Abs(at - To) ? To : From;
+            _selecting = true;
             e.Pointer.Capture(this);
             Select(_fixed, at);
         };
-        PointerMoved += (_, e) => { if (e.Pointer.Captured == this) Select(_fixed, SampleAt(e.GetPosition(this).X)); };
-        PointerReleased += (_, e) => e.Pointer.Capture(null);
+        PointerMoved += (_, e) =>
+        {
+            if (e.Pointer.Captured != this) return;
+            var where = e.GetPosition(this);
+            if (_held < 0)
+            {
+                if (_selecting) Select(_fixed, SampleAt(where.X));
+                return;
+            }
+            // A point does not go past the ones beside it.
+            int least = _held > 0 ? _points[_held - 1].At + 1 : 0, most = _held < _points.Count - 1 ? _points[_held + 1].At - 1 : Length;
+            _points[_held] = new(Math.Clamp(SampleAt(where.X), least, Math.Max(least, most)), GainAt(where.Y));
+            InvalidateVisual();
+        };
+        PointerReleased += (_, e) =>
+        {
+            bool changed = _held >= 0 && !_points.SequenceEqual(_kept);
+            (_held, _selecting) = (-1, false);
+            e.Pointer.Capture(null);
+            InvalidateVisual();
+            if (changed) EnvelopeChanged?.Invoke([.. _points]);
+        };
+        PointerCaptureLost += (_, _) => { if (_held >= 0) LetGo(); };
         PointerWheelChanged += (_, e) =>
         {
             if (Length == 0) return;
-            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.Delta.X != 0) Look(First - (e.Delta.X + e.Delta.Y) * Shown / 10, Shown);
-            else Zoom(Math.Pow(0.8, e.Delta.Y), e.GetPosition(this).X);
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) Zoom(Math.Pow(0.8, e.Delta.Y), e.GetPosition(this).X);
+            else Look(First - (e.Delta.X + e.Delta.Y) * Shown / 10, Shown);
             e.Handled = true;
         };
     }
@@ -64,11 +137,34 @@ public sealed class WaveView : Control
     int SampleAt(double x) => (int)Math.Clamp(Math.Round(First + x / Math.Max(1, Bounds.Width) * Shown), 0, Length);
     double XOf(double sample) => (sample - First) / Shown * Bounds.Width;
 
+    /// <summary>Puts the points back as they were before the dragging.</summary>
+    void LetGo()
+    {
+        (_held, _points) = (-1, [.. _kept]);
+        InvalidateVisual();
+    }
+
+    /// <summary>How far from the middle of its channel a point is: the middle is silent, halfway changes nothing.</summary>
+    float GainAt(double y)
+    {
+        double lane = (Bounds.Height - Ruler) / (_sound?.Channels.Length ?? 1), half = lane / 2 - 4;
+        double inside = Math.Clamp(y - Ruler, 0, Bounds.Height - Ruler - 0.01) % lane;
+        double gain = Math.Clamp(Math.Abs(inside - lane / 2) / Math.Max(1, half), 0, 1) * SoundEdit.MostGain;
+        return Math.Abs(gain - 1) < 0.04 ? 1 : gain < 0.03 ? 0 : (float)gain;
+    }
+
+    int NearPoint(double x)
+    {
+        var near = _points.Index().Where(p => Math.Abs(XOf(p.Item.At) - x) <= 8).OrderBy(p => Math.Abs(XOf(p.Item.At) - x)).ToList();
+        return near.Count > 0 ? near[0].Index : -1;
+    }
+
     /// <param name="whole">Shows all of it. Otherwise the view stays where it is, as well as it can.</param>
-    public void Show(SoundData? sound, SoundPeaks? peaks, int from, int to, bool whole)
+    public void Show(SoundData? sound, SoundPeaks? peaks, int from, int to, bool whole, SoundPeaks? plain = null, IReadOnlyList<EnvelopePoint>? points = null)
     {
         bool all = whole || Length == 0 || Shown >= Length;
-        (_sound, _peaks) = (sound, peaks);
+        (_sound, _peaks, _plain, _kept) = (sound, peaks, plain, points ?? []);
+        LetGo();
         if (all) Look(0, Length);
         else Look(First, Shown);
         Select(from, to);
@@ -147,16 +243,46 @@ public sealed class WaveView : Control
             {
                 int from = (int)(First + x * each), to = (int)(First + (x + 1) * each) + 1;
                 if (from >= sound.Length) break;
-                var (low, high) = peaks.Between(c, from, to);
+                var (low, high) = (_envelope ? _plain ?? peaks : peaks).Between(c, from, to);
+                if (_envelope && _points.Count > 0 && SoundEdit.GainAt(_points, First + (x + 0.5) * each) is var gain) (low, high) = (low * gain, high * gain);
                 // Drawn over the edge it would run into the other channel.
                 double top = middle - Math.Min(1, high) * half, bottom = middle - Math.Max(-1, low) * half;
                 dc.FillRectangle(high > 1 || low < -1 ? Loud : Wave, new Rect(x, top, 1, Math.Max(1, bottom - top)));
             }
         }
+        if (_envelope) DrawEnvelope(dc, sound, width, lane);
         if (HasSelection)
             foreach (int end in new[] { From, To }) dc.DrawLine(Edge, new(XOf(end), Ruler), new(XOf(end), height));
         else dc.DrawLine(CursorLine, new(XOf(From), Ruler), new(XOf(From), height));
         if (Playing is { } now) dc.DrawLine(PlayLine, new(XOf(now), 0), new(XOf(now), height));
+    }
+
+    static readonly IBrush PointFill = new SolidColorBrush(Color.Parse("#7FB8FF"));
+    static readonly IPen VolumeLine = new Pen(PointFill, 2), PointEdge = new Pen(Brushes.White, 1.5);
+
+    void DrawEnvelope(DrawingContext dc, SoundData sound, double width, double lane)
+    {
+        double half = lane / 2 - 4;
+        // Only the points in sight and the ones next to them, because far away places are too much for the drawing.
+        double left = First, right = First + Shown;
+        EnvelopePoint[] seen = [.. _points.Where(p => p.At >= left && p.At <= right)];
+        (double At, float Gain)[] line = [(left, SoundEdit.GainAt(_points, left)), .. seen.Select(p => ((double)p.At, p.Gain)), (right, SoundEdit.GainAt(_points, right))];
+        for (int c = 0; c < sound.Channels.Length; c++)
+            foreach (int side in new[] { -1, 1 })
+            {
+                double middle = Ruler + lane * (c + 0.5);
+                Point Place(double at, float gain) => new(XOf(at), middle + side * gain / SoundEdit.MostGain * half);
+                for (int i = 1; i < line.Length; i++) dc.DrawLine(VolumeLine, Place(line[i - 1].At, line[i - 1].Gain), Place(line[i].At, line[i].Gain));
+                foreach (var p in seen) dc.DrawEllipse(PointFill, PointEdge, Place(p.At, p.Gain), 5, 5);
+            }
+        if (_held < 0) return;
+        var (at, times) = _points[_held];
+        var text = Text(times == 0 ? "silent" : $"{(20 * Math.Log10(times)).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)} dB");
+        double x = XOf(at) + 12;
+        if (x + text.Width > width) x -= text.Width + 24;
+        double y = Ruler + lane / 2 - times / SoundEdit.MostGain * half;
+        dc.FillRectangle(Back, new Rect(x - 4, y - 2, text.Width + 8, text.Height + 4), 4);
+        dc.DrawText(text, new(x, y));
     }
 
     void DrawRuler(DrawingContext dc, SoundData sound, double width, double height)

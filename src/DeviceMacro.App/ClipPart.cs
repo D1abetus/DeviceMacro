@@ -22,7 +22,10 @@ public sealed record ClipOrder(string For, string Text, Func<AudioSource> Source
 public sealed class ClipPart : AppPart
 {
     /// <summary>What is open. File is null until it has one, and Saved tells whether the file has all the edits.</summary>
-    sealed record Doc(SoundData Sound, SoundPeaks Peaks, string Name, string? File, bool Saved);
+    sealed record Doc(SoundData Sound, SoundPeaks Peaks, string Name, string? File, bool Saved, Shape? Shape = null);
+
+    /// <summary>The sound as it was before the envelope, and the points of it. They can be moved until something else is changed.</summary>
+    sealed record Shape(SoundData Sound, SoundPeaks Peaks, IReadOnlyList<EnvelopePoint> Points);
 
     /// <summary>Edits that can be undone keep the old sound in memory, so there is a limit.</summary>
     const long UndoBytes = 600_000_000;
@@ -35,10 +38,10 @@ public sealed class ClipPart : AppPart
     readonly TextBox _from = new() { Width = 104 }, _to = new() { Width = 104 };
     readonly LevelMeter _heard = new(), _played = new();
     readonly SelectableTextBlock _tell = new() { TextWrapping = TextWrapping.Wrap };
-    readonly Button _record, _stop, _start, _end, _zoomPart, _open, _play, _playPart, _undo, _redo, _save, _macro, _convert, _noise, _equalizer, _settings, _paste, _all;
-    readonly Control[] _needSound, _needSelection;
-    readonly ComboBox _format;
-    readonly NumericUpDown _volume;
+    readonly Button _record, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool;
+    readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuStop, _menuRecord, _menuSettings, _clearEnvelope;
+    readonly Control[] _needSound, _needSelection, _needRest;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     readonly List<Doc> _past = [], _future = [];
     readonly List<float> _levels = [];
@@ -48,7 +51,7 @@ public sealed class ClipPart : AppPart
     SoundData? _noiseSample;
     NoiseStrength _strength = NoiseStrength.Normal;
     double[] _bands = [.. Equalizer.Presets[0].Decibels];
-    string _kind;
+    double _decibels = 3;
     bool _busy, _recording, _scrolling;
     /// <summary>The recording was started on this page.</summary>
     bool _mine;
@@ -76,12 +79,10 @@ public sealed class ClipPart : AppPart
     public ClipPart(AppModel model)
     {
         _model = model;
-        _kind = model.Config.ClipMp3 ? "mp3" : "wav";
         _record = ClipTools.Tool("Record", ClipTools.Record, "Records a new clip", () => _ = Record(), true, new SolidColorBrush(Color.Parse("#EF5350")));
         _stop = ClipTools.Tool("Stop", ClipTools.Stop, "Stops playing or recording", Stop, true);
         _start = ClipTools.Tool("To start", ClipTools.Start, "Takes the cursor to the start (Home)", () => GoTo(0), true);
         _end = ClipTools.Tool("To end", ClipTools.End, "Takes the cursor to the end (End)", () => GoTo(int.MaxValue), true);
-        _open = Ui.Button("Open file", () => _ = PickAndOpen(), "Opens a sound, or takes the sound of a video such as MP4");
         var green = new SolidColorBrush(Color.Parse("#3CCB7F"));
         _play = ClipTools.Tool("Play", ClipTools.Play, "Plays everything from the start", () => Play(false), true, green);
         _playPart = ClipTools.Tool("Selection", ClipTools.PlayPart, "Plays only what is selected. Space does the same, or plays from the cursor when nothing is selected.", () => Play(true), true, green);
@@ -93,36 +94,64 @@ public sealed class ClipPart : AppPart
         var copy = ClipTools.Tool("Copy", ClipTools.Copy, "Keeps the selection for Paste, also into another sound (Ctrl+C)", Copy);
         _paste = ClipTools.Tool("Paste", ClipTools.Paste, "Puts what was cut or copied at the cursor, or in place of the selection (Ctrl+V)", Paste);
         var delete = ClipTools.Tool("Delete", ClipTools.Delete, "Takes the selection away (Delete)", Delete);
-        var keep = ClipTools.Tool("Keep only selection", ClipTools.Keep, "Takes away everything around the selection", () => Edit((s, from, to) => (SoundEdit.Keep(s, from, to), 0, 0), true));
-        var silence = ClipTools.Tool("Silence", ClipTools.Silence, "Makes the selection silent", () => Edit((s, from, to) => (SoundEdit.Silence(s, from, to), from, to)));
-        var fadeIn = Ui.Button("Fade in", () => Fade(true), "Starts quietly. Without a selection it is the first second.");
-        var fadeOut = Ui.Button("Fade out", () => Fade(false), "Ends quietly. Without a selection it is the last second.");
-        _volume = new NumericUpDown { Value = 3, Minimum = -60, Maximum = 40, Increment = 1, FormatString = "+0.#;-0.#;0", Width = 120 };
-        Avalonia.Automation.AutomationProperties.SetName(_volume, "Decibels");
-        var volume = Ui.Button("Change volume", () => { double db = (double)(_volume.Value ?? 0); Edit((s, from, to) => (SoundEdit.Volume(s, from, to, db), from, to)); }, "Louder with a positive number, quieter with a negative one. 6 dB doubles the height of the curve.");
-        var boost = Ui.Button("Volume boost", () => Edit((s, from, to) => (SoundEdit.Boost(s, from, to, 6), from, to)), "Makes it clearly louder (6 dB) on each press. The loudest moments are held back, so that it does not break up.");
-        var normalize = Ui.Button("Normalize", () => Edit((s, from, to) => (SoundEdit.Normalize(s, from, to), from, to)), "Makes it as loud as it can be without breaking up");
-        _noise = new Button { Content = "Reduce noise" };
-        ToolTip.SetTip(_noise, "Takes away steady noise such as a fan, hum or hiss");
-        _noise.Click += (_, _) => AskNoise();
-        _equalizer = new Button { Content = "Equalizer" };
-        ToolTip.SetTip(_equalizer, "More or less bass, middle and treble");
-        _equalizer.Click += (_, _) => AskEqualizer();
-        var bass = Ui.Button("Bass boost", () => Edit((s, from, to) => (Equalizer.Apply(s, from, to, Equalizer.Presets[0].Decibels), from, to)), "More bass on each press. Equalizer has more choices.");
-        var repair = Ui.Button("Repair clicks", Repair, "Takes clicks and pops away. If one stays, zoom in, select only the click and press again.");
-        var zoomIn = ClipTools.Tool("Zoom in", ClipTools.ZoomIn, "The mouse wheel does the same", () => _view.Zoom(0.5));
-        var zoomOut = ClipTools.Tool("Zoom out", ClipTools.ZoomOut, "The mouse wheel does the same", () => _view.Zoom(2));
-        _zoomPart = ClipTools.Tool("Show selection", ClipTools.ZoomPart, "Fits the selection to the window", () => _view.Look(_view.From - (_view.To - _view.From) * 0.05, (_view.To - _view.From) * 1.1));
+        var keep = ClipTools.Tool("Keep only selection", ClipTools.Keep, "Takes away everything around the selection", KeepOnly);
+        var silence = ClipTools.Tool("Silence", ClipTools.Silence, "Makes the selection silent", Silence);
+        var zoomIn = ClipTools.Tool("Zoom in", ClipTools.ZoomIn, "Ctrl and the mouse wheel do the same", () => _view.Zoom(0.5));
+        var zoomOut = ClipTools.Tool("Zoom out", ClipTools.ZoomOut, "Ctrl and the mouse wheel do the same", () => _view.Zoom(2));
+        _zoomPart = ClipTools.Tool("Show selection", ClipTools.ZoomPart, "Fits the selection to the window", LookAtSelection);
         _all = ClipTools.Tool("Show all", ClipTools.ZoomAll, "Fits the whole sound to the window", () => _view.Look(0, double.MaxValue));
 
-        _format = Ui.Choice([("WAV (exact, larger file)", "wav"), ("MP3 (small file)", "mp3"), ("M4A / AAC (small file)", "m4a"), ("FLAC (exact, smaller than WAV)", "flac")], _kind, v => _kind = v);
-        Avalonia.Automation.AutomationProperties.SetName(_format, "File format");
-        _save = Ui.Button("Save as", () => _ = PickAndSave(), "Saves the sound in the format on the left (Ctrl+S)");
-        _macro = Ui.Button("Make a macro", () => _ = MakeMacro(), "Makes a macro that plays this sound, which you can then choose for any button");
-        _convert = Ui.Button("Convert files", () => _ = PickAndConvert(), "Makes copies of sounds or videos in the format on the left, without opening them here. The original files stay as they are.");
+        _selectTool = ClipTools.Tool("Selection tool", ClipTools.SelectTool, "Drag over the curve to select a part (F1)", () => UseEnvelope(false));
+        _envelopeTool = ClipTools.Tool("Envelope tool", ClipTools.Envelope, "Changes the volume over time: click the curve to make points, and drag them up or down (F2)", () => UseEnvelope(true));
 
-        _needSelection = [cut, copy, delete, keep, silence, _zoomPart];
-        _needSound = [_play, fadeIn, fadeOut, boost, volume, normalize, _noise, repair, _equalizer, bass, zoomIn, zoomOut, _all, _start, _end, _from, _to, _save, _macro];
+        // Everything is in the menus, and what is used most is also in the buttons below them.
+        MenuItem open = Item("Open…", () => _ = PickAndOpen(), "Ctrl+O", "Opens a sound, or takes the sound of a video such as MP4"),
+            save = Item("Save", () => _ = Save(), "Ctrl+S", "Saves the edits to the same file. A new sound asks for a place."),
+            export = Sub("Export as", [.. Kinds.Select(k => Item(k.Name, () => _ = PickAndSave(k.Kind)))]),
+            convert = Sub("Convert files to", [.. Kinds.Select(k => Item(k.Name, () => _ = PickAndConvert(k.Kind), null, "Makes copies of sounds or videos beside the originals, without opening them here"))]),
+            macro = Item("Make a macro", () => _ = MakeMacro(), null, "Makes a macro that plays this sound, which you can then choose for any button");
+        _menuUndo = Item("Undo", Undo, "Ctrl+Z");
+        _menuRedo = Item("Redo", Redo, "Ctrl+Y");
+        _menuPaste = Item("Paste", Paste, "Ctrl+V");
+        MenuItem menuCut = Item("Cut", Cut, "Ctrl+X"), menuCopy = Item("Copy", Copy, "Ctrl+C"), menuDelete = Item("Delete", Delete, "Delete"), menuKeep = Item("Keep only selection", KeepOnly), menuSilence = Item("Silence", Silence);
+        MenuItem all = Item("All", () => _view.Select(0, _doc?.Sound.Length ?? 0), "Ctrl+A"), none = Item("None", () => _view.Select(_view.From, _view.From)),
+            before = Item("From start to cursor", () => _view.Select(0, _view.From)), after = Item("From cursor to end", () => _view.Select(_view.To, _doc?.Sound.Length ?? 0));
+        MenuItem closer = Item("Zoom in", () => _view.Zoom(0.5)), farther = Item("Zoom out", () => _view.Zoom(2)), lookPart = Item("Show selection", LookAtSelection), lookAll = Item("Show all", () => _view.Look(0, double.MaxValue));
+        _menuPlay = Item("Play", () => Play(false));
+        _menuPlayPart = Item("Play selection", () => Play(true), "Space");
+        _menuStop = Item("Stop", Stop);
+        MenuItem toStart = Item("To start", () => GoTo(0), "Home"), toEnd = Item("To end", () => GoTo(int.MaxValue), "End");
+        _menuRecord = Item("Record", () => _ = Record());
+        _menuSettings = Item("Recording settings…", ShowSettings);
+        _clearEnvelope = Item("Clear envelope", () => ChangeEnvelope([]), null, "Takes all the points away, and the volume is as it was before them");
+        MenuItem[] effects =
+        [
+            Item("Fade in", () => Fade(true), null, "Starts quietly. Without a selection it is the first second."),
+            Item("Fade out", () => Fade(false), null, "Ends quietly. Without a selection it is the last second."),
+            Item("Volume boost", () => Edit((s, from, to) => (SoundEdit.Boost(s, from, to, 6), from, to)), null, "Makes it clearly louder (6 dB) each time. The loudest moments are held back, so that it does not break up."),
+            Item("Change volume…", AskVolume, null, "Louder or quieter by a number"),
+            Item("Normalize", () => Edit((s, from, to) => (SoundEdit.Normalize(s, from, to), from, to)), null, "Makes it as loud as it can be without breaking up"),
+            Item("Bass boost", () => Edit((s, from, to) => (Equalizer.Apply(s, from, to, Equalizer.Presets[0].Decibels), from, to)), null, "More bass each time. Equalizer has more choices."),
+            Item("Equalizer…", AskEqualizer, null, "More or less bass, middle and treble"),
+            Item("Reduce noise…", AskNoise, null, "Takes away steady noise such as a fan, hum or hiss"),
+            Item("Repair clicks", Repair, null, "Takes clicks and pops away. If one stays, zoom in, select only the click and choose this again.")
+        ];
+        foreach (var menu in new[]
+        {
+            Sub("File", open, save, export, new Separator(), convert, macro),
+            Sub("Edit", _menuUndo, _menuRedo, new Separator(), menuCut, menuCopy, _menuPaste, menuDelete, new Separator(), menuKeep, menuSilence),
+            Sub("Select", all, none, new Separator(), before, after),
+            Sub("View", closer, farther, new Separator(), lookPart, lookAll),
+            Sub("Transport", _menuPlay, _menuPlayPart, _menuStop, new Separator(), toStart, toEnd, new Separator(), _menuRecord, _menuSettings),
+            Sub("Effect", [.. effects[..5], new Separator(), .. effects[5..7], new Separator(), .. effects[7..], new Separator(), Item("Envelope tool", () => UseEnvelope(true), "F2", "Changes the volume over time with points on the curve"), _clearEnvelope])
+        }) _menu.Items.Add(menu);
+        // Or the next Space would open the menu again instead of playing.
+        _menu.Closed += (_, _) => _view.Focus();
+
+        _needSelection = [cut, copy, delete, keep, silence, _zoomPart, menuCut, menuCopy, menuDelete, menuKeep, menuSilence, none, lookPart];
+        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, .. effects];
+        _needRest = [open, convert];
+        _view.EnvelopeChanged += ChangeEnvelope;
 
         _view.SelectionChanged += ShowPlace;
         _view.ViewChanged += () =>
@@ -135,15 +164,15 @@ public sealed class ClipPart : AppPart
         _scroll.ValueChanged += (_, e) => { if (!_scrolling) _view.Look(e.NewValue, _view.Shown); };
 
         // Placed as in Audacity: playing and recording on the left, then editing and zoom, and the meters on the right.
-        // Below them the effects, then the curve, and the time and the selection at the bottom.
+        // Below them the curve, and the time and the selection at the bottom.
         _settings = new Button { Content = "Recording settings", FontSize = 11, Padding = new Thickness(8, 3), Width = 170, HorizontalContentAlignment = HorizontalAlignment.Center };
         ToolTip.SetTip(_settings, "The length and format of the recordings, and the folder they go to");
         _settings.Click += (_, _) => ShowSettings();
         var from = new StackPanel { Spacing = 6, Children = { _source, _settings } };
-        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
+        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
         tools.Spacing = 14;
         ((StackPanel)tools.Children[0]).Spacing = 4;
-        var meters = new Grid { Width = 240, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
+        var meters = new Grid { Width = 210, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
         foreach (var (i, (name, meter)) in new[] { ("Rec", _heard), ("Play", _played) }.Index())
         {
             var label = Ui.Hint(name);
@@ -156,9 +185,6 @@ public sealed class ClipPart : AppPart
         }
         // The meters go below the rest when the window is narrow.
         var top = new EndsPanel { Children = { tools, new Panel(), meters } };
-        var effects = Ui.Wrap(fadeIn, fadeOut, boost, normalize, bass, _equalizer, _noise, repair, _volume, Ui.Hint("dB"), volume);
-        foreach (var c in effects.Children) c.VerticalAlignment = VerticalAlignment.Center;
-
         foreach (var (box, name) in new[] { (_from, "Selection start"), (_to, "Selection end") })
         {
             Avalonia.Automation.AutomationProperties.SetName(box, name);
@@ -171,14 +197,13 @@ public sealed class ClipPart : AppPart
         var bottom = Ui.Row(time, Ui.Hint("Selection"), _from, Ui.Hint("–"), _to, _length);
         var grid = new Grid
         {
-            RowDefinitions = new("Auto,Auto,*,Auto,Auto,Auto"), RowSpacing = 10,
-            Children = { top, effects, _view, _scroll, bottom, _tell }
+            RowDefinitions = new("Auto,*,Auto,Auto,Auto"), RowSpacing = 10,
+            Children = { top, _view, _scroll, bottom, _tell }
         };
         foreach (var (i, c) in grid.Children.Index()) Grid.SetRow(c, i);
 
         var title = new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
-        var files = Ui.Row(_open, _format, _save, _macro, _convert);
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(files, Dock.Right), Docked(title, Dock.Left), new StackPanel { Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _about } } } };
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), new StackPanel { Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _about } } } };
         _about.TextWrapping = TextWrapping.NoWrap;
         _about.TextTrimming = TextTrimming.CharacterEllipsis;
         _done = Ui.Button("Done", () => _ = Finish());
@@ -220,7 +245,30 @@ public sealed class ClipPart : AppPart
             });
         }
         LoadSource();
+        UseEnvelope(false);
         ShowDoc(true);
+    }
+
+    static readonly (string Name, string Kind)[] Kinds = [("WAV (exact, larger file)", "wav"), ("MP3 (small file)", "mp3"), ("M4A / AAC (small file)", "m4a"), ("FLAC (exact, smaller than WAV)", "flac")];
+
+    /// <summary>The format of the recordings, when nothing else is chosen.</summary>
+    string UsualKind => _model.Config.ClipMp3 ? "mp3" : "wav";
+
+    static MenuItem Item(string text, Action act, string? keys = null, string? tip = null)
+    {
+        // The keys only show here. OnKey listens to them.
+        var item = new MenuItem { Header = text, InputGesture = keys == null ? null : KeyGesture.Parse(keys) };
+        if (tip != null) ToolTip.SetTip(item, tip);
+        // The menu closes first, or it would take a small window that opens with it.
+        item.Click += (_, _) => Dispatcher.UIThread.Post(act);
+        return item;
+    }
+
+    static MenuItem Sub(string text, params Control[] items)
+    {
+        var sub = new MenuItem { Header = text };
+        foreach (var i in items) sub.Items.Add(i);
+        return sub;
     }
 
     static Control Docked(Control c, Dock to)
@@ -257,7 +305,7 @@ public sealed class ClipPart : AppPart
         ShowButtons();
     }
 
-    const string TooLoud = "It is too loud where the curve is red, so it will break up. Press Normalize or lower the volume.";
+    const string TooLoud = "It is too loud where the curve is red, so it will break up. Choose Effect > Normalize, or lower the volume.";
 
     /// <summary>The same settings as on the home page. Buttons and macros record with them too.</summary>
     void ShowSettings()
@@ -271,7 +319,7 @@ public sealed class ClipPart : AppPart
 
     void ShowDoc(bool whole, int from = 0, int to = 0)
     {
-        _view.Show(_doc?.Sound, _doc?.Peaks, from, to, whole);
+        _view.Show(_doc?.Sound, _doc?.Peaks, from, to, whole, _doc?.Shape?.Peaks, _doc?.Shape?.Points);
         if (_doc is { } d)
         {
             _name.Text = d.Name;
@@ -339,17 +387,20 @@ public sealed class ClipPart : AppPart
         bool free = !_busy && !_recording, sound = free && _doc is { Sound.Length: > 0 };
         foreach (var b in _needSound) b.IsEnabled = sound;
         foreach (var b in _needSelection) b.IsEnabled = sound && _view.HasSelection;
-        _paste.IsEnabled = free && _copied != null;
-        _open.IsEnabled = _convert.IsEnabled = free;
-        (_undo.IsEnabled, _redo.IsEnabled) = (free && _past.Count > 0, free && _future.Count > 0);
-        _record.IsEnabled = free && _model.Clips != null;
+        foreach (var b in _needRest) b.IsEnabled = free;
+        _paste.IsEnabled = _menuPaste.IsEnabled = free && _copied != null;
+        _undo.IsEnabled = _menuUndo.IsEnabled = free && _past.Count > 0;
+        _redo.IsEnabled = _menuRedo.IsEnabled = free && _future.Count > 0;
+        _clearEnvelope.IsEnabled = sound && _doc?.Shape is { Points.Count: > 0 };
+        _view.CanChange = sound;
+        _record.IsEnabled = _menuRecord.IsEnabled = free && _model.Clips != null;
         _source.IsEnabled = free;
-        _settings.IsEnabled = free && _order == null;
+        _settings.IsEnabled = _menuSettings.IsEnabled = free && _order == null;
         _done.IsEnabled = sound;
         bool plays = _playing != null;
-        _play.IsEnabled = sound && !plays;
-        _playPart.IsEnabled = sound && !plays && _view.HasSelection;
-        _stop.IsEnabled = _recording || plays;
+        _play.IsEnabled = _menuPlay.IsEnabled = sound && !plays;
+        _playPart.IsEnabled = _menuPlayPart.IsEnabled = sound && !plays && _view.HasSelection;
+        _stop.IsEnabled = _menuStop.IsEnabled = _recording || plays;
     }
 
     void Tick()
@@ -407,7 +458,7 @@ public sealed class ClipPart : AppPart
         _past.Add(_doc ?? Nothing);
         _future.Clear();
         _doc = next;
-        while (_past.Count > 1 && (_past.Count > 100 || _past.Select(d => d.Sound).Append(next?.Sound).OfType<SoundData>().Distinct(ReferenceEqualityComparer.Instance).Cast<SoundData>().Sum(s => s.Bytes) > UndoBytes)) _past.RemoveAt(0);
+        while (_past.Count > 1 && (_past.Count > 100 || _past.Append(next).SelectMany(d => new[] { d?.Sound, d?.Shape?.Sound }).OfType<SoundData>().Distinct(ReferenceEqualityComparer.Instance).Cast<SoundData>().Sum(s => s.Bytes) > UndoBytes)) _past.RemoveAt(0);
     }
 
     static readonly SoundData Empty = new([[]], 48000);
@@ -432,7 +483,35 @@ public sealed class ClipPart : AppPart
     async Task Change(Doc d, SoundData sound)
     {
         var peaks = await Task.Run(() => new SoundPeaks(sound));
-        Set(d with { Sound = sound, Peaks = peaks, Saved = false });
+        Set(d with { Sound = sound, Peaks = peaks, Saved = false, Shape = null });
+    }
+
+    void KeepOnly() => Edit((s, from, to) => (SoundEdit.Keep(s, from, to), 0, 0), true);
+    void Silence() => Edit((s, from, to) => (SoundEdit.Silence(s, from, to), from, to));
+    void LookAtSelection() => _view.Look(_view.From - (_view.To - _view.From) * 0.05, (_view.To - _view.From) * 1.1);
+
+    const string EnvelopeHelp = "Click the curve to make a point, and drag it up for louder or down for quieter. A right click takes a point away.";
+
+    void UseEnvelope(bool on)
+    {
+        _view.Envelope = on;
+        foreach (var (tool, used) in new[] { (_selectTool, !on), (_envelopeTool, on) })
+            if (used) tool.Background = new SolidColorBrush(Color.Parse("#27507A"));
+            else tool.ClearValue(BackgroundProperty);
+        if (on) Tell(EnvelopeHelp);
+        else if (_tell.Text == EnvelopeHelp) Tell("");
+    }
+
+    /// <summary>The sound follows the points at once, but they are always counted from the sound before them.</summary>
+    void ChangeEnvelope(IReadOnlyList<EnvelopePoint> points)
+    {
+        if (_doc is not { Sound.Length: > 0 } d) return;
+        _ = Work("Working", async () =>
+        {
+            var (first, peaks) = d.Shape is { } old ? (old.Sound, old.Peaks) : (d.Sound, d.Peaks);
+            var (sound, now) = points.Count == 0 ? (first, peaks) : await Task.Run(() => SoundEdit.Envelope(first, points) is var s ? (s, new SoundPeaks(s)) : default);
+            Set(d with { Sound = sound, Peaks = now, Saved = false, Shape = points.Count == 0 ? null : new(first, peaks, points) });
+        }).ContinueWith(_ => ShowDoc(false, _view.From, _view.To), TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     void Fade(bool fadeIn)
@@ -516,7 +595,7 @@ public sealed class ClipPart : AppPart
             // The sample is hardly ever the part to be cleaned.
             _view.Select(_view.From, _view.From);
             fly.Hide();
-            Tell("The noise sample was taken. Now press Reduce noise again to clean everything, or select a part first.");
+            Tell("The noise sample was taken. Now choose Effect > Reduce noise again to clean everything, or select a part first.");
         });
         sample.IsEnabled = _view.HasSelection;
         var forget = Ui.Button("Forget the sample", () => { _noiseSample = null; ShowHint(); });
@@ -525,7 +604,7 @@ public sealed class ClipPart : AppPart
         var go = Ui.Button("Reduce", () => { fly.Hide(); ReduceNoise(); });
         go.Classes.Add("accent");
         fly.Content = Ui.Column(hint, Ui.Row(sample, forget), Ui.Row(Ui.Hint("Strength"), strength, go));
-        fly.ShowAt(_noise);
+        ShowInMiddle(fly);
     }
 
     void ReduceNoise()
@@ -568,7 +647,31 @@ public sealed class ClipPart : AppPart
         });
         go.Classes.Add("accent");
         fly.Content = Ui.Column(presets, bands, go);
-        fly.ShowAt(_equalizer);
+        ShowInMiddle(fly);
+    }
+
+    void AskVolume()
+    {
+        var fly = new Flyout();
+        var number = new NumericUpDown { Value = (decimal)_decibels, Minimum = -60, Maximum = 40, Increment = 1, FormatString = "+0.#;-0.#;0", Width = 130 };
+        Avalonia.Automation.AutomationProperties.SetName(number, "Decibels");
+        var go = Ui.Button("Change", () =>
+        {
+            double db = _decibels = (double)(number.Value ?? 0);
+            fly.Hide();
+            Edit((s, from, to) => (SoundEdit.Volume(s, from, to, db), from, to));
+        });
+        go.Classes.Add("accent");
+        var hint = Ui.Hint("Louder with a positive number, quieter with a negative one. 6 dB doubles the height of the curve.");
+        hint.MaxWidth = 300;
+        fly.Content = Ui.Column(hint, Ui.Row(number, Ui.Hint("dB"), go));
+        ShowInMiddle(fly);
+    }
+
+    void ShowInMiddle(Flyout fly)
+    {
+        fly.Placement = PlacementMode.Center;
+        fly.ShowAt(_view);
     }
 
     void Repair()
@@ -585,8 +688,8 @@ public sealed class ClipPart : AppPart
                 await Change(d, sound);
                 ShowDoc(false, _view.From, _view.To);
             }
-            Tell(one ? "The selected spot was repaired." : count == 0 ? "No clicks were found. If you hear one, zoom in, select only the click (at most 0.02 s) and press Repair clicks again."
-                : $"{AppModel.Count(count, "click")} repaired. If one stays, zoom in, select only the click and press again.");
+            Tell(one ? "The selected spot was repaired." : count == 0 ? "No clicks were found. If you hear one, zoom in, select only the click (at most 0.02 s) and choose Repair clicks again."
+                : $"{AppModel.Count(count, "click")} repaired. If one stays, zoom in, select only the click and choose it again.");
         });
     }
 
@@ -642,7 +745,7 @@ public sealed class ClipPart : AppPart
         if (_recorded is not var (file, note, mine) || !_timer.IsEnabled || _busy || _recording) return;
         _recorded = null;
         if (mine || _doc is not { Saved: false, Sound.Length: > 0 }) _ = File.Exists(file) ? OpenSound(file, note) : Task.CompletedTask;
-        else Tell($"A new clip was recorded: {file}. It was not opened, because this sound has edits that are not saved. Open file opens it.");
+        else Tell($"A new clip was recorded: {file}. It was not opened, because this sound has edits that are not saved. File > Open opens it.");
     }
 
     void EndRecording()
@@ -777,10 +880,17 @@ public sealed class ClipPart : AppPart
         Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), video ? null : file, !video));
         ShowDoc(true);
         if (note != null) Tell(note);
-        else if (video) Tell("This is the sound of the video. Press Save as to make a sound file of it.");
+        else if (video) Tell("This is the sound of the video. Choose File > Export as to make a sound file of it.");
     });
 
-    async Task<string?> PickAndSave()
+    /// <summary>Saves over the file that is open. A sound that has none yet, or one that can't be written, asks for a new one.</summary>
+    async Task Save()
+    {
+        if (_doc is { File: { } file } && SoundFiles.Formats.Contains(Path.GetExtension(file).TrimStart('.').ToLowerInvariant())) await SaveTo(file);
+        else await PickAndSave(UsualKind);
+    }
+
+    async Task<string?> PickAndSave(string kind)
     {
         if (_busy || _recording || _doc is not { Sound.Length: > 0 } d || TopLevel.GetTopLevel(this) is not { } top) return null;
         string folder = Path.GetDirectoryName(d.File) ?? _model.ClipFolder;
@@ -793,17 +903,17 @@ public sealed class ClipPart : AppPart
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // The dialog then opens where Windows wants.
         var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Save the sound", SuggestedFileName = d.Name, DefaultExtension = _kind, SuggestedStartLocation = start,
-            FileTypeChoices = [new(_kind.ToUpperInvariant()) { Patterns = [$"*.{_kind}"] }]
+            Title = "Save the sound", SuggestedFileName = d.Name, DefaultExtension = kind, SuggestedStartLocation = start,
+            FileTypeChoices = [new(kind.ToUpperInvariant()) { Patterns = [$"*.{kind}"] }]
         });
-        return file?.TryGetLocalPath() is { } path && await SaveTo(path) ? _doc?.File : null;
+        return file?.TryGetLocalPath() is { } path && await SaveTo(path, kind) ? _doc?.File : null;
     }
 
-    public Task<bool> SaveTo(string file)
+    public Task<bool> SaveTo(string file, string kind = "wav")
     {
         if (_doc is not { Sound.Length: > 0 } d) return Task.FromResult(false);
         // Someone may have typed a name with another ending. One that is known is followed.
-        if (!SoundFiles.Formats.Contains(Path.GetExtension(file).TrimStart('.').ToLowerInvariant())) file += "." + _kind;
+        if (!SoundFiles.Formats.Contains(Path.GetExtension(file).TrimStart('.').ToLowerInvariant())) file += "." + kind;
         return Work("Saving", async () =>
         {
             await Task.Run(() => SoundFiles.Save(d.Sound, file));
@@ -817,9 +927,8 @@ public sealed class ClipPart : AppPart
         });
     }
 
-    async Task PickAndConvert()
+    async Task PickAndConvert(string kind)
     {
-        string kind = _kind;
         if (await Pick($"Convert to {kind.ToUpperInvariant()}", true) is { Count: > 0 } files) await Convert(files, kind);
     }
 
@@ -847,7 +956,7 @@ public sealed class ClipPart : AppPart
     /// <summary>A macro plays a file, so the sound is saved first.</summary>
     async Task MakeMacro()
     {
-        string? file = _doc is { Saved: true, File: { } f } && Path.Exists(f) ? f : await PickAndSave();
+        string? file = _doc is { Saved: true, File: { } f } && Path.Exists(f) ? f : await PickAndSave(UsualKind);
         if (file == null) return;
         var c = _model.Config;
         var macro = c.Macros.FirstOrDefault(m => m.Steps is [{ Kind: StepKind.Sound } s] && s.Target == file);
@@ -868,7 +977,7 @@ public sealed class ClipPart : AppPart
 
     public override void OnKey(KeyEventArgs e, bool down)
     {
-        if (!down || e.Handled || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or ComboBox or ComboBoxItem or SelectableTextBlock { SelectedText.Length: > 0 }) return;
+        if (!down || e.Handled || _menu.IsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or ComboBox or ComboBoxItem or SelectableTextBlock { SelectedText.Length: > 0 }) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {
             (Key.Space, KeyModifiers.None) => () => Play(true),
@@ -881,7 +990,10 @@ public sealed class ClipPart : AppPart
             (Key.V, KeyModifiers.Control) => Paste,
             (Key.Z, KeyModifiers.Control) => Undo,
             (Key.Y, KeyModifiers.Control) or (Key.Z, KeyModifiers.Control | KeyModifiers.Shift) => Redo,
-            (Key.S, KeyModifiers.Control) => () => _ = PickAndSave(),
+            (Key.S, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = Save(); },
+            (Key.O, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = PickAndOpen(); },
+            (Key.F1, KeyModifiers.None) => () => UseEnvelope(false),
+            (Key.F2, KeyModifiers.None) => () => UseEnvelope(true),
             _ => null
         };
         if (act == null) return;

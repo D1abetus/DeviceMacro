@@ -52,6 +52,20 @@ public class ClipMacroTests
     }
 
     [Fact]
+    public void The_envelope_goes_straight_from_point_to_point()
+    {
+        var ones = new SoundData([[1, 1, 1, 1, 1, 1, 1, 1]], Rate);
+        EnvelopePoint[] points = [new(2, 0), new(4, 2), new(6, 1)];
+        float[] wanted = [0, 0, 0, 1, 2, 1.5f, 1, 1];
+        Assert.Equal(wanted, SoundEdit.Envelope(ones, points).Channels[0]);
+        Assert.Equal(wanted, Enumerable.Range(0, 8).Select(i => SoundEdit.GainAt(points, i)));
+        Assert.Same(ones, SoundEdit.Envelope(ones, []));
+        Assert.Equal(1, SoundEdit.GainAt([], 3));
+        // Points at the very ends.
+        Assert.Equal([0, .25f, .5f, .75f], SoundEdit.Envelope(new([[1, 1, 1, 1]], Rate), [new(0, 0), new(4, 1)]).Channels[0]);
+    }
+
+    [Fact]
     public void A_boost_makes_louder_but_never_breaks_up()
     {
         // Quiet, with one loud moment in the middle.
@@ -378,7 +392,22 @@ public partial class UiTests
             w.KeyRelease(key, with, physical, null);
             await Ready();
         }
+        MenuItem Line(params string[] path)
+        {
+            var line = page.GetVisualDescendants().OfType<Menu>().First().Items.OfType<MenuItem>().First(i => HeaderOf(i) == path[0]);
+            foreach (string name in path[1..]) line = line.Items.OfType<MenuItem>().First(i => HeaderOf(i) == name);
+            return line;
+        }
+        async Task Menu(params string[] path)
+        {
+            Assert.True(Line(path).IsEnabled, path[^1]);
+            Line(path).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            await Ready();
+        }
         Shot(w, "120-clipmacro-empty");
+        Assert.False(Line("File", "Save").IsEnabled);
+        Assert.True(Line("File", "Open…").IsEnabled);
         Assert.False(Find("Play").IsEnabled);
         Click(w, "Recording settings");
         Dispatcher.UIThread.RunJobs();
@@ -431,26 +460,103 @@ public partial class UiTests
         await Do("Undo");
 
         page.View.Select(0, 0);
-        foreach (string tool in new[] { "Fade in", "Fade out", "Volume boost", "Normalize", "Change volume" }) await Do(tool);
+        foreach (string tool in new[] { "Fade in", "Fade out", "Volume boost", "Normalize", "Change volume…" }) await Menu("Effect", tool);
+        Click(w, "Change");
+        await Ready();
         Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("too loud") == true);
         Shot(w, "123-clipmacro-too-loud");
         await Do("Undo");
-        await Do("Bass boost");
-        Click(w, "Equalizer");
+        await Menu("Effect", "Bass boost");
+        await Menu("Effect", "Equalizer…");
         Dispatcher.UIThread.RunJobs();
         Click(w, "Clear voice");
         Shot(w, "126-clipmacro-equalizer");
         Assert.Equal(4, w.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "High mid").Value);
         Click(w, "Apply");
         await Ready();
-        await Do("Repair clicks");
+        await Menu("Effect", "Repair clicks");
         Assert.Contains("clicks", page.Told);
-        Click(w, "Reduce noise");
+        await Menu("Effect", "Reduce noise…");
         Dispatcher.UIThread.RunJobs();
         Shot(w, "124-clipmacro-noise");
         Click(w, "Reduce");
         await Ready();
         Assert.Equal("", page.Told);
+
+        // The envelope: a click makes a point, dragging moves it, and a right click takes it away.
+        {
+            await Key(Avalonia.Input.Key.F2, PhysicalKey.F2);
+            var plain = page.Sound;
+            double height = page.View.Bounds.Height, lane = height - 22;
+            Point On(double x, double gain) => page.View.TranslatePoint(new(page.View.Bounds.Width * x, 22 + lane / 2 - gain / 2 * (lane / 2 - 4)), w)!.Value;
+            async Task Drag(Point a, Point b)
+            {
+                w.MouseDown(a, Avalonia.Input.MouseButton.Left);
+                w.MouseMove(b);
+                w.MouseUp(b, Avalonia.Input.MouseButton.Left);
+                await Ready();
+            }
+            await Drag(On(0.2, 1), On(0.2, 1));
+            Assert.Equal(plain.Channels[0], page.Sound.Channels[0]);
+            await Drag(On(0.4, 1), On(0.4, 0));
+            await Drag(On(0.55, 1.5), On(0.55, 1.5));
+            int middle = page.Sound.Length * 2 / 5;
+            Assert.Equal(0, SoundEdit.Peak(page.Sound, middle - 20, middle + 20), 2);
+            Assert.Equal(SoundEdit.Peak(plain, 0, 40000), SoundEdit.Peak(page.Sound, 0, 40000), 2);
+            int late = page.Sound.Length * 56 / 100;
+            Assert.Equal(1.5, SoundEdit.Peak(page.Sound, late, page.Sound.Length) / SoundEdit.Peak(plain, late, page.Sound.Length), 1);
+            Assert.False(page.View.HasSelection);
+            w.MouseDown(On(0.55, 1.5), Avalonia.Input.MouseButton.Left);
+            w.MouseMove(On(0.55, 1.7));
+            Shot(w, "131-clipmacro-envelope");
+            w.MouseUp(On(0.55, 1.7), Avalonia.Input.MouseButton.Left);
+            await Ready();
+            // The same point is moved back up. Nothing was lost while it was silent.
+            await Drag(On(0.4, 0), On(0.4, 1));
+            Assert.Equal(plain.Channels[0][middle - 5000], page.Sound.Channels[0][middle - 5000], 0.02f);
+            await Do("Undo");
+            Assert.Equal(0, SoundEdit.Peak(page.Sound, middle - 20, middle + 20), 2);
+            w.MouseDown(On(0.4, 0), Avalonia.Input.MouseButton.Right);
+            w.MouseUp(On(0.4, 0), Avalonia.Input.MouseButton.Right);
+            await Ready();
+            Assert.True(SoundEdit.Peak(page.Sound, middle - 2000, middle + 2000) >= SoundEdit.Peak(plain, middle - 2000, middle + 2000) * 0.99);
+            await Menu("Effect", "Clear envelope");
+            Assert.Same(plain, page.Sound);
+            Assert.False(Line("Effect", "Clear envelope").IsEnabled);
+            await Key(Avalonia.Input.Key.F1, PhysicalKey.F1);
+            Assert.Equal("", page.Told);
+
+            // The wheel moves, and zooms with Ctrl.
+            double all = page.View.Shown;
+            w.MouseWheel(On(0.5, 1), new(0, 1), RawInputModifiers.Control);
+            Assert.Equal(all * 0.8, page.View.Shown, 0);
+            var (first, shown) = (page.View.First, page.View.Shown);
+            w.MouseWheel(On(0.5, 1), new(0, -1));
+            Assert.Equal(shown, page.View.Shown);
+            Assert.True(page.View.First > first);
+            await Menu("View", "Show all");
+
+            await Menu("Select", "All");
+            Assert.Equal((0, page.Sound.Length), (page.View.From, page.View.To));
+            await Menu("Select", "None");
+            Assert.False(page.View.HasSelection);
+
+            // With a real click. The next Space plays, and does not open the menu again.
+            var effect = Line("Effect");
+            var spot = effect.TranslatePoint(new(10, 10), w)!.Value;
+            w.MouseDown(spot, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(spot, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(effect.IsSubMenuOpen);
+            Shot(w, "132-clipmacro-menu");
+            page.GetVisualDescendants().OfType<Menu>().First().Close();
+            Dispatcher.UIThread.RunJobs();
+            await Key(Avalonia.Input.Key.Space, PhysicalKey.Space);
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing != null; }, "playing after the menu");
+            await Do("Stop");
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing == null; }, "the end");
+            Assert.False(effect.IsSubMenuOpen);
+        }
 
         // One button plays everything and the other what is selected.
         async Task<double> Heard(string button)
@@ -490,8 +596,14 @@ public partial class UiTests
         string folder = Directory.CreateTempSubdirectory().FullName, saved = Path.Combine(folder, "Horn.wav");
         Assert.True(await page.SaveTo(saved));
         Assert.Equal((true, saved), (page.Saved, page.OpenFile));
-        await Do("Make a macro");
-        await Do("Make a macro");
+        // Save goes to the same file without asking.
+        page.View.Select(0, 4800);
+        await Menu("Edit", "Delete");
+        Assert.False(page.Saved);
+        await Key(Avalonia.Input.Key.S, PhysicalKey.S, RawInputModifiers.Control);
+        Assert.Equal((true, saved, page.Sound.Length), (page.Saved, page.OpenFile, SoundFiles.Load(saved).Length));
+        await Menu("File", "Make a macro");
+        await Menu("File", "Make a macro");
         var macro = Assert.Single(model.Config.Macros, m => m.Steps is [{ Kind: StepKind.Sound }]);
         Assert.Equal(("Horn", saved), (macro.Name, macro.Steps[0].Target));
         await page.Convert([saved, Path.Combine(folder, "missing.wav")], "wav");

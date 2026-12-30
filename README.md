@@ -258,18 +258,20 @@ Say a word, and its macro runs. Speech is recognized on your computer and is not
 
 Records, edits and converts sound clips. Everything happens on this computer.
 
-- **Record** records the chosen microphone, or what an output plays, for up to an hour. It goes on while another window is in front. A device's button or a macro can start and stop it too, see [Recording clips](#recording-clips). **Recording settings** has the length, the format and the folder. The recording is saved there while it goes on, and stays as it is when you edit it.
-- **Open file** opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
-- Drag over the curve to select a part. The mouse wheel zooms, and Shift with the wheel moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.
+- **Record** records the chosen microphone, or what an output plays, for up to an hour. It goes on while another window is in front. A device's button or a macro can start and stop it too, see [Recording clips](#recording-clips). **Recording settings** has the length, the format and the folder. The recording is saved there while it goes on, and stays as it is until you press Save.
+- The menus at the top have everything. The buttons below them have what is used most.
+- **File > Open** (Ctrl+O) opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
+- Drag over the curve to select a part. Ctrl and the mouse wheel zoom, and the wheel alone moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.
 - **Play** plays everything from the start, and **Selection** only what is selected. Only you hear it: the second output, which others in a call may hear, is left out.
 - **Cut** (Ctrl+X), **Copy** (Ctrl+C), **Paste** (Ctrl+V) and **Delete** work also from one sound to another. **Keep only selection** takes the rest away. **Undo** is Ctrl+Z and **Redo** Ctrl+Y.
-- The other tools change the selection, or everything when nothing is selected:
+- The tools in the **Effect** menu change the selection, or everything when nothing is selected:
   - **Fade in** and **Fade out**. Without a selection they are one second long.
   - **Volume boost** makes a quiet clip louder without breaking it up. **Normalize** makes it as loud as it goes, and **Change volume** changes it by a number.
   - **Bass boost** and **Equalizer**, with five bands and ready-made choices.
   - **Reduce noise** takes away steady noise such as a fan, hum or hiss. If the quietest moments are not only noise, select a spot that is and use it as the sample.
   - **Repair clicks** takes away clicks and pops.
-- **Save as** makes a WAV, MP3, M4A or FLAC file. **Convert files** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
+- The **Envelope tool** (F2) changes the volume over time. Click the curve to make points, and drag them up for louder, at most +6 dB, or down to silence. A right click takes a point away, and **Clear envelope** all of them. The points can be moved until you make another edit. The **Selection tool** (F1) goes back to selecting.
+- **File > Save** (Ctrl+S) saves over the open file, and **Export as** makes a new WAV, MP3, M4A or FLAC file. **Convert files to** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
 - **Make a macro** makes a macro that plays the clip. Choose it for any button.
 - One channel can be 60 minutes and two channels 30 minutes long.
 - Edits that are not saved are lost when DeviceMacro quits.

@@ -13,6 +13,9 @@ public sealed record SoundData(float[][] Channels, int Rate)
     public long Bytes => (long)Length * Channels.Length * sizeof(float);
 }
 
+/// <summary>A place on the volume line: how many times louder the sound is there.</summary>
+public readonly record struct EnvelopePoint(int At, float Gain);
+
 public enum NoiseStrength { Light, Normal, Strong }
 
 /// <summary>The edits of the sound editor. Places are samples, and "to" is the first one after the part.</summary>
@@ -61,6 +64,39 @@ public static class SoundEdit
     static SoundData Times(SoundData s, int from, int to, float gain) => Part(s, from, to, x => { foreach (ref float v in x) v *= gain; });
 
     public static SoundData Volume(SoundData s, int from, int to, double decibels) => Times(s, from, to, (float)Math.Pow(10, decibels / 20));
+
+    /// <summary>The loudest that a point can be, which is about +6 dB.</summary>
+    public const float MostGain = 2;
+
+    /// <summary>The volume at a place. It goes straight from one point to the next, and stays the same outside them.</summary>
+    /// <param name="points">In order of place.</param>
+    public static float GainAt(IReadOnlyList<EnvelopePoint> points, double at)
+    {
+        if (points.Count == 0) return 1;
+        if (at <= points[0].At) return points[0].Gain;
+        // The first point after the place.
+        int low = 0, high = points.Count;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (points[middle].At > at) high = middle;
+            else low = middle + 1;
+        }
+        if (low == points.Count) return points[^1].Gain;
+        var (a, b) = (points[low - 1], points[low]);
+        return (float)(a.Gain + (b.Gain - a.Gain) * (at - a.At) / (b.At - a.At));
+    }
+
+    /// <summary>Changes the volume over time.</summary>
+    public static SoundData Envelope(SoundData s, IReadOnlyList<EnvelopePoint> points) => points.Count == 0 ? s : Part(s, 0, s.Length, x =>
+    {
+        for (int i = 0; i <= points.Count; i++)
+        {
+            int from = i == 0 ? 0 : points[i - 1].At, to = i == points.Count ? x.Length : points[i].At;
+            float a = points[Math.Max(0, i - 1)].Gain, b = points[Math.Min(points.Count - 1, i)].Gain;
+            for (int k = from; k < Math.Min(to, x.Length); k++) x[k] *= a + (b - a) * ((float)(k - from) / (to - from));
+        }
+    });
 
     /// <summary>Makes the part louder, but turns the moments down that would go over the top.</summary>
     public static SoundData Boost(SoundData s, int from, int to, double decibels)
