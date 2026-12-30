@@ -68,6 +68,7 @@ public class BackupTests
         c.Macros.Add(new() { Id = "m1", Name = "Boom", Folder = Config.General, HotKey = new() { Keys = ["ControlLeft", "F7"], Repeats = true, RepeatDelayMs = 70 } });
         c.Current.Programs.Add(new() { Program = "game.exe" });
         c.Current.OtherPrograms = true;
+        c.Current.WheelTuning = new() { Stiffness = 45, Play = 12 };
         c.Current.ButtonsOf(DeviceIds.G27)["Gear1"] = new() { Kind = ActionKind.Step, Step = new() { Kind = StepKind.Obs, Obs = ObsAction.Scene, Target = "Game" } };
         c.Current.ButtonsOf(DeviceIds.StreamDeck)["0,0"] = new() { Kind = ActionKind.Counter, Tool = "t1" };
         c.DeckTallies["t1"] = new(4);
@@ -80,6 +81,7 @@ public class BackupTests
         Assert.Equal([DeviceIds.MxMaster4], b.BatteryWarningsOff);
         Assert.Equal([DeviceIds.G502X, DeviceIds.K95], b.DeviceOrder);
         Assert.Equal(MacroSort.NameBack, b.MacroSort);
+        Assert.Equal(new WheelTuning { Stiffness = 45, Play = 12 }, b.Current.WheelTuning);
         Assert.Equal("Game", b.Current.ButtonsOf(DeviceIds.G27)["Gear1"].Step!.Target);
         Assert.Equal(4, b.DeckTallies["t1"].Value);
     }

@@ -249,6 +249,7 @@ public sealed partial class Profile
         if (NagaDpi is { } speed) NagaDpi = Naga.Speed(speed);
         Headset?.Repair();
         MxTuning?.Repair();
+        WheelTuning?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
         RepairPrograms();
         RepairPads();

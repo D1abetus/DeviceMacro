@@ -185,6 +185,7 @@ public sealed record BoxControl(string Id, string Name, string Default = "Nothin
 public static class G27
 {
     public const int Vendor = 0x046D, Full = 0xC29B, Simple = 0xC294;
+    public const uint Steering = 0x0001_0030;
     const uint ButtonPage = 0x0009_0000, Hat = 0x0001_0039, Throttle = 0x0001_0031, Brake = 0x0001_0035, Clutch = 0x0001_0036;
 
     /// <summary>Several old wheels start with the same number. The version tells which one it is.</summary>
@@ -222,14 +223,45 @@ public static class G27
     /// <summary>Makes the wheel show itself as a G27 with all its parts, until it is unplugged.</summary>
     public static readonly byte[][] ToFull = [[0, 0xF8, 0x0A, 0, 0, 0, 0, 0], [0, 0xF8, 0x09, 0x04, 0x01, 0, 0, 0]];
     /// <summary>Two and a half turns from end to end.</summary>
-    public static readonly byte[] WholeTurn = [0, 0xF8, 0x81, 900 & 0xFF, 900 >> 8, 0, 0, 0];
+    public static readonly byte[] WholeTurn = WheelForce.Range(WheelTuning.MostRange);
+
+    /// <summary>The wheel and pedals after this value. The same as before when the value is of something else.</summary>
+    public static WheelPosition Move(WheelPosition now, BoxValue v)
+    {
+        if (v.Most <= v.Least) return now;
+        double share = (double)(v.Value - v.Least) / (v.Most - v.Least);
+        return v.Usage switch
+        {
+            Steering => now with { Turn = 2 * share - 1 },
+            // A pedal that is up gives its highest value.
+            Clutch => now with { Clutch = 1 - share },
+            Brake => now with { Brake = 1 - share },
+            Throttle => now with { Throttle = 1 - share },
+            _ => now
+        };
+    }
 }
+
+/// <summary>Where the wheel and the pedals are.</summary>
+/// <param name="Turn">From -1 at the left end to 1 at the right end.</param>
+/// <param name="Clutch">Like the other pedals, from 0 when it is up to 1 at the bottom.</param>
+public sealed record WheelPosition(double Turn = 0, double Clutch = 0, double Brake = 0, double Throttle = 0);
 
 /// <summary>Keeps a G27 connected. Without Logitech's software it starts as a simple wheel without a shifter and clutch, and is switched when the person asks for it.</summary>
 public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool full = false)
     : BoxSession(finder, player, setup, DeviceIds.G27, "G27", "G27 not found. Check its USB cable and power supply.")
 {
-    volatile bool _full = full, _switched;
+    volatile bool _full = full, _switched, _inPlay;
+    /// <summary>The forces that the wheel has now, or none while it has its own.</summary>
+    readonly Dictionary<string, byte[]> _sent = [];
+    WheelTuning? _refused;
+    volatile WheelPosition _position = new();
+
+    public WheelPosition Position => _position;
+    /// <summary>The wheel or a pedal moved. Arrives on a background thread, up to hundreds of times a second.</summary>
+    public event Action? Moved;
+    /// <summary>Degrees from end to end now. The simple mode turns less, by the Linux kernel's table.</summary>
+    public int Range => IsSimple ? 270 : Setup.Wheel?.Range ?? WheelTuning.MostRange;
 
     /// <summary>The wheel is in its simple mode, where the shifter and the clutch do not work.</summary>
     public bool IsSimple { get; private set; }
@@ -261,9 +293,83 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
             _switched = false;
             link.Write(G27.WholeTurn);
         }
+        // The simple mode does not have all of the forces.
+        if (!IsSimple) Feel(link);
     }
 
-    protected override IEnumerable<(string Id, bool Down)> Read(BoxValue value, Func<string, bool> wasDown) => G27.Read(value, wasDown);
+    protected override void Begin(IBoxLink link)
+    {
+        _sent.Clear();
+        _refused = null;
+        _inPlay = false;
+        _position = new();
+        Moved?.Invoke();
+    }
+
+    protected override void End(IBoxLink link) => GiveBack(link);
+
+    void Feel(IBoxLink link)
+    {
+        if (Setup.Wheel is not { } t)
+        {
+            GiveBack(link);
+            return;
+        }
+        if (ReferenceEquals(t, _refused)) return;
+        try
+        {
+            Send("own spring", WheelForce.OwnSpringOff);
+            Send("range", WheelForce.Range(t.Range));
+            Send("centering", WheelForce.Centering(t.Of(t.Centering), t.PlayShare));
+            // Only the spring can have play in the wheel itself. The others are turned off here while the wheel is in the middle.
+            bool loose = t.Play > 0 && _inPlay;
+            Send("damping", WheelForce.Damping(loose ? 0 : t.Of(t.Damping)));
+            Send("stiffness", WheelForce.Stiffness(loose ? 0 : t.Of(t.Stiffness)));
+        }
+        catch (Exception e) when (e is IOException or TimeoutException)
+        {
+            // The buttons go on working. The forces are tried again when they are changed.
+            _refused = t;
+            Say($"G27: the forces could not be set: {e.Message}");
+        }
+
+        void Send(string what, byte[] command)
+        {
+            if (_sent.TryGetValue(what, out var before) && before.SequenceEqual(command)) return;
+            link.Write(command);
+            _sent[what] = command;
+        }
+    }
+
+    /// <summary>The wheel gets its own spring and whole turn back.</summary>
+    void GiveBack(IBoxLink link)
+    {
+        if (_sent.Count == 0) return;
+        _sent.Clear();
+        foreach (var command in new[] { WheelForce.Stiffness(0), WheelForce.Damping(0), WheelForce.Centering(0, 0), WheelForce.OwnSpringOn, G27.WholeTurn }) link.Write(command);
+    }
+
+    protected override IEnumerable<(string Id, bool Down)> Read(BoxValue value, Func<string, bool> wasDown)
+    {
+        var before = _position;
+        var position = G27.Move(before, value);
+        if (position != before)
+        {
+            _position = position;
+            Moved?.Invoke();
+        }
+        if (value.Usage == G27.Steering && Setup.Wheel is { Play: > 0 } t)
+        {
+            // Out of the play a little later than into it, so that the forces do not flicker at its edge.
+            bool now = Math.Abs(position.Turn) <= t.PlayShare + (_inPlay ? 1.0 / t.Range : 0);
+            if (now != _inPlay)
+            {
+                _inPlay = now;
+                Wake();
+            }
+        }
+        return G27.Read(value, wasDown);
+    }
 }
 
 /// <summary>The Microsoft SideWinder X4 keyboard. The numbers of its keys are from https://lkml.iu.edu/hypermail/linux/kernel/1404.1/01204.html, and its reports from https://github.com/tolga9009/sidewinderd.</summary>
