@@ -561,6 +561,8 @@ public partial class UiTests
         Assert.True(DeviceScan.IsTested(0x0FD9, 0x006C)); // Stream Deck XL
         Assert.False(DeviceScan.IsTested(0x0FD9, 0x0063)); // Mini
         Assert.True(DeviceScan.IsTested(0x046D, 0xC095));
+        Assert.True(DeviceScan.IsTested(0x28DE, 0x1142)); // The first Steam Controller
+        Assert.False(DeviceScan.IsTested(0x28DE, 0x1304));
         Assert.False(DeviceScan.IsTested(0x046D, 0xC099));
         mouse.Unplug();
         await Wait.Until(() => !model.Mouse.Status.Present && Tabs().Length == 1, "mouse gone");

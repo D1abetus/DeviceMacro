@@ -302,15 +302,27 @@ public partial class UiTests
         Assert.Equal("Cross", new ControllerPage(later, session).View.Selected);
     }
 
-    /// <summary>What the person's own controller sent (2026-12-30): untouched, the left bumper, and untouched again.</summary>
-    [Fact]
-    public void Reads_what_a_real_first_Steam_Controller_sent()
-    {
-        IReadOnlySet<GamepadButton> At(string hex) => Controllers.Read(ControllerKind.Steam2015, [.. Convert.FromHexString(hex), .. new byte[49]], false)!;
-        Assert.Empty(At("000100013CD101000000000000000000"));
-        Assert.Equal([GamepadButton.L1], At("000100013C2A05000008000000000000"));
-        Assert.Empty(At("000100013C5005000000000000000000"));
-    }
+    /// <summary>What the person's own controller sent (2026-12-30), after the zero, the header and the counter.</summary>
+    [Theory]
+    [InlineData("000000 0000", "")]
+    [InlineData("000010 0000", "")] // A finger on the right pad.
+    [InlineData("000014 0000", "PadRight")]
+    [InlineData("200000 0000", "Circle")]
+    [InlineData("100000 0000", "Triangle")]
+    [InlineData("400000 0000", "Square")]
+    [InlineData("800000 0000", "Cross")]
+    [InlineData("000042 0000", "L3")]
+    [InlineData("001000 0000", "Share")]
+    [InlineData("00020A 0000", "Right")]
+    [InlineData("00010A 0000", "Up")]
+    [InlineData("00080A 0000", "Down")]
+    [InlineData("00040A 0000", "Left")]
+    [InlineData("080000 0000", "L1")]
+    [InlineData("040000 0000", "R1")]
+    [InlineData("010000 00FF", "R2")]
+    [InlineData("020000 FF00", "L2")]
+    public void Reads_what_a_real_first_Steam_Controller_sent(string sent, string buttons) =>
+        Assert.Equal(buttons, string.Join("+", Controllers.Read(ControllerKind.Steam2015, [.. Convert.FromHexString("000100013C2A050000" + sent.Replace(" ", "")), .. new byte[51]], false)!));
 
     [AvaloniaFact]
     public async Task Controller_steps_the_driver_and_the_persons_own_controller()

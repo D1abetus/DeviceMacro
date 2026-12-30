@@ -12,6 +12,7 @@ public sealed class ControllerPage : BoxPage
 {
     public override string Title => "Game controller";
     public override DeviceIcon Icon { get; } = new ControllerIcon();
+    public override string Support => $"Steam Controller (2015): {DeviceScan.Support(true)}. Others: {DeviceScan.Support(false)}";
 
     static readonly (string, MouseLook)[] Common = [("Controller", ControllerLook.Look), ("Back and pads", ControllerLook.Back)], Old = [("Controller", ControllerLook.Steam2015)];
     const string Names = "Press a button on the controller to find it here. Games go on seeing the buttons too. ";

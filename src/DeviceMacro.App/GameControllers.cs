@@ -175,7 +175,7 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream) : IBoxLink
     readonly HidStream _stream = stream;
     readonly bool _bluetooth = stream.Device.GetMaxInputReportLength() > 64;
     bool IsSteam => kind is ControllerKind.Steam or ControllerKind.Steam2015;
-    int _logged;
+    readonly HashSet<GamepadButton> _seen = [];
 
     public int Product => (int)kind;
     public event Action<IReadOnlyList<BoxValue>>? Report;
@@ -214,8 +214,12 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream) : IBoxLink
             // They come up to a thousand times in a second, and mostly only the sticks have moved.
             if (Controllers.Read(kind, report, _bluetooth) is not { } down || before?.SetEquals(down) == true) continue;
             before = down;
-            // Helps to find a button that is in another place than expected.
-            if (IsSteam && _logged++ < 40) Log.Write($"Steam Controller: {Convert.ToHexString(report.AsSpan(0, Math.Min(16, report.Length)))}");
+            // Each button once. Helps to find one that is in another place than expected.
+            if (IsSteam && down.Any(b => !_seen.Contains(b)))
+            {
+                _seen.UnionWith(down);
+                Log.Write($"Steam Controller, {string.Join("+", down)}: {Convert.ToHexString(report.AsSpan(0, Math.Min(16, report.Length)))}");
+            }
             try { Report?.Invoke(Controllers.Values(down)); }
             catch (Exception e) { Log.Write($"Controller report handling failed: {e}"); }
         }
