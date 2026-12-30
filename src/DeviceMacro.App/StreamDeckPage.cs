@@ -17,7 +17,7 @@ public sealed class StreamDeckPage : DevicePage
     readonly ToggleButton _stealth = new() { Content = "Stealth" };
     static readonly (string Name, string Hex)[] Swatches =
     [
-        ("Navy", DeckLook.FirstColor), ("Black", "#000000"), ("Grey", "#4B5563"), ("Red", "#B91C1C"), ("Orange", "#EA580C"), ("Yellow", "#EAB308"),
+        ("Black", DeckLook.FirstColor), ("Navy", "#1E3A5F"), ("Grey", "#4B5563"), ("Red", "#B91C1C"), ("Orange", "#EA580C"), ("Yellow", "#EAB308"),
         ("Green", "#15803D"), ("Cyan", "#0891B2"), ("Blue", "#2563EB"), ("Purple", "#7C3AED"), ("Pink", "#DB2777"), ("White", "#F4F4F5")
     ];
     const int MostUndo = 100, MostShown = 12;

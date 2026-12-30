@@ -323,6 +323,7 @@ public sealed partial class Config
             if (m.Id.Length == 0) m.Id = Macro.NewId();
         }
         foreach (var p in c.Profiles) p.Repair();
+        c.BlackenDeckKeys();
         c.SoundOutput ??= "";
         c.DevicesOff ??= [];
         c.DeviceOrder = [.. (c.DeviceOrder ?? []).Where(d => d != null).Distinct()];
