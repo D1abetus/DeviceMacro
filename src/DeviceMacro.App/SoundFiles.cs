@@ -80,6 +80,12 @@ public static class SoundFiles
 
     public static SoundData ToRate(SoundData sound, int rate) => sound.Rate == rate ? sound : Collect(new WdlResamplingSampleProvider(new Source(sound), rate), false);
 
+    public static float[] ToOneChannel(SoundData sound, int rate)
+    {
+        var x = ToRate(sound, rate).Channels;
+        return x.Length == 1 ? x[0] : [.. x[0].Zip(x[1], (a, b) => (a + b) / 2)];
+    }
+
     /// <summary>Saves in the format of the file's ending. A file that is already there is replaced only when the new one is ready.</summary>
     public static void Save(SoundData sound, string file) => Save(new Source(sound), file, true);
 

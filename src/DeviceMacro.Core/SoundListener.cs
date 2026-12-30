@@ -94,26 +94,6 @@ public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string
         }
     }
 
-    /// <summary>Records what is heard and keeps only the sound in it. Returns the name of the new file.</summary>
-    public string Record(int seconds, Action<string> progress, CancellationToken stop, int countdown = 3)
-    {
-        for (int i = countdown; i > 0; i--)
-        {
-            progress($"Recording starts in {i}");
-            if (stop.WaitHandle.WaitOne(1000)) throw new OperationCanceledException(stop);
-        }
-        var all = new float[seconds * Rate];
-        using (var input = audio.Open(_setup.Source, Rate))
-            for (int at = 0; at < all.Length; at += Rate / 10)
-            {
-                progress($"Play the sound now! {(all.Length - at) / (double)Rate:0.0} s left");
-                input.Read(all.AsSpan(at, Rate / 10), stop);
-            }
-        // 0.003 is -50 dB.
-        if (all.Max(Math.Abs) < 0.003f) throw new InvalidDataException("No sound was heard. Check the audio source, and play the sound after the countdown.");
-        return Save(all);
-    }
-
     /// <summary>Saves the sound that is in a recording. Refuses one that is silent.</summary>
     public string Save(float[] recording)
     {

@@ -288,7 +288,7 @@ The finished clip is open in ClipMacro when you go there, ready to be edited, un
 Record a sound, and its macro runs when the sound plays again.
 
 - Listen to everything a device plays, to a microphone, or to one window only (Windows 10 version 2004 or newer).
-- Press **Record** and play the sound when the countdown ends, or add a sound file. Silence is cut off.
+- Press **Record**, and ClipMacro opens. Record the sound there with **Record** and **Stop**, cut and edit it, and press **Done, to SoundMacro**. It records what SoundMacro listens to. You can also add a sound file. Silence at both ends is cut off, and 3 seconds are kept.
 - Press **Listen**, or F8 also inside a game. The monitor shows how well each sound matches, and the dashed line is the **Accuracy** it must reach.
 - To bring in the sounds of the separate SoundMacro app, press **Bring them in** and choose its `SoundMacro.exe`.
 

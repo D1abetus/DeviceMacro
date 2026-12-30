@@ -36,7 +36,8 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     double _seconds;
 
     /// <summary>Returns when the recording runs, or when its file is ready. Throws when the device can't be used.</summary>
-    public async Task Do(Turn turn, CancellationToken cancel = default)
+    /// <param name="own">Used instead of the settings, when this starts a recording.</param>
+    public async Task Do(Turn turn, CancellationToken cancel = default, RecordingSetup? own = null)
     {
         await _one.WaitAsync(cancel);
         try
@@ -47,7 +48,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
                 _stop!.Cancel();
                 await _work;
             }
-            else if (turn != Turn.Off && !_disposed) await Task.Run(() => Start(setup()), CancellationToken.None);
+            else if (turn != Turn.Off && !_disposed) await Task.Run(() => Start(own ?? setup()), CancellationToken.None);
         }
         finally { _one.Release(); }
     }

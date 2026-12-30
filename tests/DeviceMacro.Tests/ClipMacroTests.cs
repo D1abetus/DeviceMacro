@@ -288,6 +288,71 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task SoundMacro_gets_its_sound_from_ClipMacro()
+    {
+        File.Delete(Paths.Config);
+        var audio = new FakeAudio();
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: audio, speech: new FakeSpeech());
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        var page = w.ClipMacro;
+        async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+        Button Find(string text) => w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && (b.Content as string == text || Avalonia.Automation.AutomationProperties.GetName(b) == text));
+
+        // Something with edits is open in ClipMacro, and must come back.
+        string folder = Directory.CreateTempSubdirectory().FullName, other = Path.Combine(folder, "Other.wav");
+        SoundFiles.Save(new([ClipMacroTests.Sine(440, 2)], 48000), other);
+        await page.OpenSound(other);
+        page.View.Select(0, 48000);
+        OpenPart(w, "ClipMacro");
+        Press(Find("Delete"));
+        await Until(() => !page.Busy && page.Sound!.Length == 48000, "the edit");
+
+        OpenPart(w, "SoundMacro");
+        model.Profile.Sound.Device = "Speakers";
+        string? latest = model.Clips!.Latest();
+        Shot(w, "129-soundmacro");
+        Press(Find("Record"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(page.Sound);
+        Assert.False(Find("Done, to SoundMacro").IsEnabled);
+        audio.Play([.. new float[9600], .. FakeAudio.Tone(800, 3000), .. new float[20000]]);
+        Press(Find("Record"));
+        await Until(() => audio.Left == 0, "the recording");
+        Assert.Equal(new AudioSource("Speakers", true), audio.Opened.Last());
+        Press(Find("Stop"));
+        await Until(() => page.Sound != null && !page.Busy, "the recorded sound");
+        Assert.Equal(latest, model.Clips!.Latest());
+        Shot(w, "130-clipmacro-for-soundmacro");
+        // What can't be used stays open with the reason.
+        var all = page.Sound!;
+        page.View.Select(0, all.Length);
+        Press(Find("Silence"));
+        await Until(() => !page.Busy && !page.Saved, "the silence");
+        Press(Find("Done, to SoundMacro"));
+        await Until(() => !page.Busy && page.Told.Length > 0, "the reason");
+        Assert.Empty(model.Profile.Sound.Clips);
+        Press(Find("Undo"));
+        Press(Find("Done, to SoundMacro"));
+        await Until(() => model.Profile.Sound.Clips.Count == 1 && !page.Busy, "the sound");
+        Assert.Equal("Sound 1", model.Profile.Sound.Clips[0].Name);
+        Assert.InRange(Wav.Read(Path.Combine(Paths.Recordings, model.Profile.Sound.Clips[0].File), SoundFeatures.Rate).Length, 10000, 20000);
+        await Until(() => w.Sound!.IsEffectivelyVisible, "SoundMacro again");
+        Assert.Equal((48000, false), (page.Sound!.Length, page.Saved));
+
+        // Cancel changes nothing.
+        Press(Find("Record"));
+        Dispatcher.UIThread.RunJobs();
+        Press(Find("Cancel"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(w.Sound!.IsEffectivelyVisible);
+        Assert.Equal(48000, page.Sound!.Length);
+        Assert.Single(model.Profile.Sound.Clips);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task ClipMacro_records_edits_and_saves()
     {
         File.Delete(Paths.Config);

@@ -100,6 +100,12 @@ public sealed class MainWindow : Window
         if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
         if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);
         Add(list, ClipMacro, null);
+        if (Sound != null)
+            Sound.RecordRequested += () =>
+            {
+                ClipMacro.Take(Sound.Order(() => Open("SoundMacro")));
+                Open("ClipMacro");
+            };
         _edge.Child = new ScrollViewer { Content = list };
 
         _notice = new NoticeBar(model, () => _ = UpdateNow());

@@ -101,7 +101,6 @@ public sealed partial class Config
     public bool SoundKey { get; set; } = true;
     public List<string> VoiceKeys { get; set; } = ["F7"];
     public List<string> SoundKeys { get; set; } = ["F8"];
-    public int RecordSeconds { get; set; } = 5;
 
     public VoiceSetup VoiceSetup()
     {

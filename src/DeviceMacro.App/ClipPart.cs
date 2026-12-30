@@ -12,6 +12,12 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
+/// <summary>Another part wants a sound: it is recorded and edited here, and given to that part when it is ready.</summary>
+/// <param name="Source">What is recorded, instead of what is chosen here.</param>
+/// <param name="Done">Takes the finished sound. Its errors are shown here, so that the sound can be corrected.</param>
+/// <param name="Back">Goes back to the part.</param>
+public sealed record ClipOrder(string For, string Text, Func<AudioSource> Source, Func<SoundData, Task> Done, Action Back);
+
 /// <summary>ClipMacro: records, edits and converts sound clips.</summary>
 public sealed class ClipPart : AppPart
 {
@@ -48,6 +54,12 @@ public sealed class ClipPart : AppPart
     bool _mine;
     /// <summary>A finished recording that has not been opened yet.</summary>
     (string File, string? Note, bool Mine)? _recorded;
+    ClipOrder? _order;
+    /// <summary>What was open before the order. It comes back afterwards.</summary>
+    Doc? _before;
+    readonly Border _orderBar = new() { Background = new SolidColorBrush(Color.Parse("#1F3A56")), CornerRadius = new(6), Padding = new Thickness(12, 8), IsVisible = false };
+    readonly TextBlock _orderText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _done;
     CancellationTokenSource? _playing;
 
     public override string Title => "ClipMacro";
@@ -169,7 +181,13 @@ public sealed class ClipPart : AppPart
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(files, Dock.Right), Docked(title, Dock.Left), new StackPanel { Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _about } } } };
         _about.TextWrapping = TextWrapping.NoWrap;
         _about.TextTrimming = TextTrimming.CharacterEllipsis;
-        var main = Ui.Card(grid);
+        _done = Ui.Button("Done", () => _ = Finish());
+        _done.Classes.Add("accent");
+        _orderBar.Child = new DockPanel { Children = { Docked(Ui.Row(_done, Ui.Button("Cancel", CancelOrder)), Dock.Right), _orderText } };
+        _orderText.Margin = new Thickness(0, 0, 12, 0);
+        // On top of everything else on the page, and without room when there is no order.
+        var main = Ui.Card(new DockPanel { Children = { Docked(_orderBar, Dock.Top), grid } });
+        _orderBar.Margin = new Thickness(0, 0, 0, 10);
         Grid.SetRow(main, 1);
         Content = new Grid { RowDefinitions = new("Auto,*"), Children = { head, main } };
 
@@ -224,6 +242,14 @@ public sealed class ClipPart : AppPart
 
     void LoadSource()
     {
+        if (_order is { } order)
+        {
+            var what = Ui.Hint($"Records what {order.For} listens to");
+            what.Width = 170;
+            _source.Content = what;
+            ShowButtons();
+            return;
+        }
         var box = AudioSettings.RecordFrom(_model, _inputs, _outputs, this, "Same as the audio input");
         box.Width = 170;
         ToolTip.SetTip(box, "What Record records");
@@ -317,7 +343,9 @@ public sealed class ClipPart : AppPart
         _open.IsEnabled = _convert.IsEnabled = free;
         (_undo.IsEnabled, _redo.IsEnabled) = (free && _past.Count > 0, free && _future.Count > 0);
         _record.IsEnabled = free && _model.Clips != null;
-        _source.IsEnabled = _settings.IsEnabled = free;
+        _source.IsEnabled = free;
+        _settings.IsEnabled = free && _order == null;
+        _done.IsEnabled = sound;
         bool plays = _playing != null;
         _play.IsEnabled = sound && !plays;
         _playPart.IsEnabled = sound && !plays && _view.HasSelection;
@@ -582,7 +610,8 @@ public sealed class ClipPart : AppPart
             }
             _mine = true;
             ShowRecording();
-            await clips.Do(Turn.On);
+            // Recordings for another part are kept apart, so that they do not become the latest clip.
+            await clips.Do(Turn.On, default, _order is { } o ? new(o.Source(), Path.Combine(_model.ClipFolder, o.For)) : null);
         }
         catch (Exception e)
         {
@@ -667,6 +696,60 @@ public sealed class ClipPart : AppPart
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"A temporary sound was left: {e.Message}"); }
             });
         }
+    }
+
+    // --- for another part --------------------------------------------------------------
+
+    /// <summary>Starts with nothing open. Another order takes the place of one that was not finished.</summary>
+    public void Take(ClipOrder order)
+    {
+        if (_busy || _recording)
+        {
+            Tell($"ClipMacro is busy now. Press Record in {order.For} again when this is ready.", true);
+            return;
+        }
+        _playing?.Cancel();
+        if (_order == null)
+        {
+            _before = _doc;
+            if (_doc != null) Set(null);
+        }
+        _order = order;
+        _done.Content = $"Done, to {order.For}";
+        _orderText.Text = order.Text;
+        _orderBar.IsVisible = true;
+        Tell("");
+        LoadSource();
+        ShowDoc(true);
+    }
+
+    async Task Finish()
+    {
+        if (_order is not { } order || _doc is not { Sound.Length: > 0 } d) return;
+        if (await Work("Saving", () => order.Done(d.Sound))) EndOrder(order);
+    }
+
+    void CancelOrder()
+    {
+        if (_order is not { } order || _busy) return;
+        if (_recording)
+        {
+            Tell("Press Stop first.", true);
+            return;
+        }
+        EndOrder(order);
+    }
+
+    void EndOrder(ClipOrder order)
+    {
+        _playing?.Cancel();
+        _order = null;
+        _orderBar.IsVisible = false;
+        if (_doc != _before) Set(_before);
+        _before = null;
+        LoadSource();
+        ShowDoc(true);
+        order.Back();
     }
 
     // --- files -------------------------------------------------------------------------
