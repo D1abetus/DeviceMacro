@@ -7,6 +7,8 @@ ONNX Runtime      Copyright (c) Microsoft Corporation. Runs the speech models. M
                   https://github.com/microsoft/onnxruntime, notices of its own parts are in ThirdPartyNotices.txt there
 SharpZipLib       Copyright (c) 2000-2018 SharpZipLib Contributors. Unpacks the speech model. MIT License.
                   https://github.com/icsharpcode/SharpZipLib
+ViGEm Client      Copyright (c) Nefarius Software Solutions e.U. 2017-2023. Talks to the ViGEmBus driver. MIT License.
+                  https://github.com/ViGEm/ViGEm.NET. The driver itself is not a part of the program.
 NAudio            Copyright 2020 Mark Heath. Records and plays sound. MIT License.
                   https://github.com/naudio/NAudio
 Speech model      NVIDIA parakeet-tdt-0.6b-v3, ONNX export by the sherpa-onnx project. CC BY 4.0,

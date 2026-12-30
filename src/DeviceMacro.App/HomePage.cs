@@ -30,7 +30,7 @@ public sealed class HomePage : Page
         }
         Show();
         model.UpdateStateChanged += Show;
-        var corner = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Sounds, shortcuts, the connections to OBS and Discord, the battery warning and backups"));
+        var corner = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Sounds, shortcuts, the connections to OBS and Discord, the game controller, the battery warning and backups"));
         corner.Spacing = 16;
         _profiles = new ProfileChooser(model, () => null, small: true);
         text.VerticalAlignment = VerticalAlignment.Center;
@@ -113,10 +113,29 @@ public sealed class HomePage : Page
     Control StartupCard(IStartup startup)
     {
         var open = new CheckBox { Content = "Open DeviceMacro when Windows starts" };
+        var macros = new ContentControl();
+        List<(string, string?)> shown = [];
+        void ShowMacros()
+        {
+            macros.IsEnabled = open.IsChecked == true;
+            List<(string, string?)> now = [("No macro", null), .. _model.Config.Macros.OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).Select(m => (m.Name, (string?)m.Id))];
+            string? chosen = _model.Config.FindMacro(_model.Config.StartMacro)?.Id;
+            if (now.SequenceEqual(shown) && (macros.Content as ComboBox)?.SelectedIndex == now.FindIndex(m => m.Item2 == chosen)) return;
+            shown = now;
+            var box = Ui.Choice(now, chosen, id =>
+            {
+                _model.Config.StartMacro = id;
+                _model.Touch();
+            });
+            Avalonia.Automation.AutomationProperties.SetName(box, "Macro when Windows starts");
+            macros.Content = box;
+        }
+        _model.Changed += ShowMacros;
         void Show()
         {
             try { open.IsChecked = startup.On; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Log.Write($"Startup entry not read: {e.Message}"); }
+            ShowMacros();
         }
         open.IsCheckedChanged += (_, _) =>
         {
@@ -127,11 +146,13 @@ public sealed class HomePage : Page
                 _model.Say($"Windows did not let this be changed: {e.Message}");
                 Avalonia.Threading.Dispatcher.UIThread.Post(Show);
             }
+            ShowMacros();
         };
         // It can be changed in the Task Manager too.
         open.AttachedToVisualTree += (_, _) => Show();
         Show();
-        var card = Ui.Card(Ui.Column(Ui.Heading("Start with Windows"), open, Ui.Hint("Its window opens after you sign in to Windows, and your macros and lights are in use right away.")));
+        var card = Ui.Card(Ui.Column(Ui.Heading("Start with Windows"), open, Ui.Hint("Its window opens after you sign in to Windows, and your macros and lights are in use right away."),
+            Ui.Field("Play this macro right away", macros), Ui.Hint("It plays once each time Windows opens DeviceMacro, and not when you open it yourself or after an update. Windows opens programs in the first moments after you sign in. A macro that uses a device waits up to 15 seconds for it to connect.")));
         (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
         return card;
     }

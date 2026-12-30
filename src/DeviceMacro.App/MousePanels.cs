@@ -126,7 +126,8 @@ public static class LightEditor
 
     /// <param name="own">What the choice that changes nothing is called.</param>
     /// <param name="change">Gets the new settings, or null for that choice, and whether other controls come or go.</param>
-    public static StackPanel Draw(MouseLight? light, string own, Action<MouseLight?, bool> change)
+    /// <param name="timed">Whether the length of a round can be chosen.</param>
+    public static StackPanel Draw(MouseLight? light, string own, Action<MouseLight?, bool> change, bool timed = true)
     {
         // Changes one thing and keeps the rest.
         void Set(Action<MouseLight> set, bool redraw = false)
@@ -167,7 +168,7 @@ public static class LightEditor
             return Ui.Field(label, Ui.Row(bar, shown));
         }
         if (light != null && light.Effect != MouseLightEffect.Off) all.Children.Add(Bar("Brightness", light.Brightness, 1, 100, v => $"{v:0}%", (l, v) => l.Brightness = (int)Math.Round(v)));
-        if (light is { Effect: MouseLightEffect.Breathing or MouseLightEffect.Cycle }) all.Children.Add(Bar("Time for one round", light.Seconds, 1, 20, v => $"{v:0.0} s", (l, v) => l.Seconds = Math.Round(v, 1)));
+        if (timed && light is { Effect: MouseLightEffect.Breathing or MouseLightEffect.Cycle }) all.Children.Add(Bar("Time for one round", light.Seconds, 1, 20, v => $"{v:0.0} s", (l, v) => l.Seconds = Math.Round(v, 1)));
         all.Spacing = 18;
         all.HorizontalAlignment = HorizontalAlignment.Left;
         return all;

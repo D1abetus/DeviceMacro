@@ -30,6 +30,7 @@ public sealed class BatteryWarnings
         if (model.Mouse is { } mouse) mouse.BatteryChanged += Follow(DeviceIds.G502X, () => mouse.Model.Name, () => mouse.Battery);
         if (model.Mx is { } mx) mx.BatteryChanged += Follow(DeviceIds.MxMaster4, () => mx.Model.Name, () => mx.Battery);
         if (model.Marathon is { } m705) m705.BatteryChanged += Follow(DeviceIds.Marathon, () => Marathon.Name, () => m705.Battery);
+        if (model.Naga is { } naga) naga.BatteryChanged += Follow(DeviceIds.Naga, () => Naga.Name, () => naga.Battery);
         if (model.LogiKeys is { } keys) keys.BatteryChanged += Follow(DeviceIds.LogiKeys, () => keys.Model.Name, () => keys.Battery);
         // The spare one is in the charger, so it is never the one to charge.
         if (model.Headset is { } headset) headset.StateChanged += Follow(DeviceIds.Headset, () => "Arctis Nova Pro Wireless", () => headset.State is { On: true } s ? s.Battery : null);

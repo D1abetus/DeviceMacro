@@ -31,10 +31,13 @@ public sealed class AppModel : IDisposable
     public MouseSession? Mouse { get; }
     public MxSession? Mx { get; }
     public MarathonSession? Marathon { get; }
+    public NagaSession? Naga { get; }
     public KeyboardSession? OldK95 { get; }
     public ScimitarSession? Scimitar { get; }
     public G27Session? Wheel { get; }
     public SideWinderSession? SideWinder { get; }
+    /// <summary>The person's own game controller, whose buttons start macros.</summary>
+    public ControllerSession? Controller { get; }
     public LogiKeysSession? LogiKeys { get; }
     public PowerplaySession? Powerplay { get; }
     public LaunchpadSession? Launchpad { get; }
@@ -43,13 +46,15 @@ public sealed class AppModel : IDisposable
     public HeadsetSession? Headset { get; }
     public BatteryWarnings Batteries { get; }
     /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
+    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Naga, Scimitar, Mx, Marathon, Powerplay, Wheel, Controller, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     /// <summary>What OBS and Discord need for their connections.</summary>
     public ConnectionStore Connections { get; } = Secrets.Store(Paths.Connections);
     public ObsLink Obs { get; }
     public DiscordLink Discord { get; }
+    /// <summary>The game controller that macros press.</summary>
+    public Gamepad Gamepad { get; }
     /// <summary>Records clips for the "Record sound" step.</summary>
     public ClipRecorder? Clips { get; }
     readonly HotKeys _keys = new();
@@ -97,7 +102,7 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null)
     {
         Vocals = vocals;
         Updater = updater;
@@ -108,6 +113,7 @@ public sealed class AppModel : IDisposable
         Connections.Problem += text => Post(() => Say(text));
         _player.Obs = Obs = new ObsLink(Connections);
         _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
+        _player.Gamepad = Gamepad = new(gamepad ?? VigemGamepad.Open) { Look = Config.GamepadLook };
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
         Recorder = new(this, _player, _keys, watcher);
         _keys.Pressed += use => Post(() => OnHotKey(use));
@@ -187,6 +193,21 @@ public sealed class AppModel : IDisposable
                 Post(() => Say("Logi Options is running and will fight over the buttons of the M705. Quit it."));
             };
         }
+        if (naga != null)
+        {
+            Naga = new NagaSession(naga, _player, watcher, Config.SetupFor(DeviceIds.Naga), Paths.NagaBackup);
+            Naga.Detail += Log.Write;
+            Naga.Problem += text => Post(() => Say(text));
+            Naga.StatusChanged += s => Found(DeviceIds.Naga, s);
+            bool warned = false;
+            Naga.StatusChanged += s =>
+            {
+                Log.Write($"Naga: {s.Text}");
+                if (!s.Connected || warned || !OtherSoftware.SynapseRunning()) return;
+                warned = true;
+                Post(() => Say("Razer Synapse is running and will fight over the side buttons and lights of the Naga. Quit it from its icon by the clock."));
+            };
+        }
         if (oldK95 != null)
         {
             OldK95 = new KeyboardSession(oldK95, _player, Config.SetupFor(DeviceIds.OldK95), KeyboardModel.Old);
@@ -206,6 +227,11 @@ public sealed class AppModel : IDisposable
         {
             SideWinder = new SideWinderSession(sideWinder, _player, Config.SetupFor(DeviceIds.SideWinder));
             Listen(SideWinder);
+        }
+        if (controller != null)
+        {
+            Controller = new ControllerSession(controller, _player, Config.SetupFor(DeviceIds.Controller), Config.SteamQuiet);
+            Listen(Controller);
         }
         void Listen(BoxSession s)
         {
@@ -360,6 +386,36 @@ public sealed class AppModel : IDisposable
         _player.Press(slot, copy);
     }
 
+    const string StartSlot = "start";
+    /// <summary>How long the start macro waits for the devices that its steps use.</summary>
+    internal TimeSpan StartWait { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>Plays the macro that was chosen for the start of Windows, once.</summary>
+    public async Task PlayStartMacro()
+    {
+        if (Config.FindMacro(Config.StartMacro) is not { } macro) return;
+        // Right after the start the devices are still being connected, and a step that needs one would stop the macro.
+        var kinds = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.Steps : []).Select(s => s.Kind).ToHashSet();
+        bool Ready() => (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
+            && (!kinds.Contains(StepKind.Headset) || Headset?.Status.Connected == true)
+            && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth]) || Launchpad?.Status.Connected == true)
+            && (!kinds.Overlaps([StepKind.DeckPage, StepKind.DeckStealth]) || StreamDeck?.Status.Connected == true);
+        for (var since = System.Diagnostics.Stopwatch.StartNew(); !Ready() && since.Elapsed < StartWait;) await Task.Delay(50);
+        if (_disposed) return;
+        Log.Write($"Playing \"{macro.Name}\", because Windows started");
+        var copy = macro.Copy();
+        copy.Repeat = RepeatMode.Once;
+        _player.Press(MacroPlayer.Slot(StartSlot, macro.Id), copy);
+    }
+
+    /// <summary>Whether a macro starts another one, also through others.</summary>
+    bool Runs(Macro macro, string id)
+    {
+        var seen = new HashSet<string>();
+        bool Look(Macro m) => m.Steps.Any(s => s.Kind == StepKind.RunMacro && s.MacroId is { } next && seen.Add(next) && (next == id || Config.FindMacro(next) is { } other && Look(other)));
+        return Look(macro);
+    }
+
     /// <summary>Key presses are only watched while the ripple light needs them. They are not kept.</summary>
     void SetRipple()
     {
@@ -398,7 +454,7 @@ public sealed class AppModel : IDisposable
     {
         if (slot == Recorder.Slot) return "Macro stopped";
         var parts = slot.Split(':', 2);
-        if (parts is [ShortcutSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
+        if (parts is [ShortcutSlot or StartSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
         return parts.Length == 2 ? ButtonName(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
     }
 
@@ -409,8 +465,10 @@ public sealed class AppModel : IDisposable
         DeviceIds.OldK95 => $"K95 RGB {button}",
         DeviceIds.Scimitar => $"Scimitar {MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)}",
         DeviceIds.G27 => $"G27 {MacroText.Lower(G27.Find(button).Name)}",
+        DeviceIds.Controller => $"Game controller {Controllers.Find(button).Name}",
         DeviceIds.SideWinder => $"SideWinder X4 {MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)}",
         DeviceIds.Marathon => $"M705 {MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, true).Name)}",
+        DeviceIds.Naga => $"Naga {MacroText.Lower(DeviceMacro.Core.Naga.Find(button).Name)}",
         DeviceIds.LogiKeys => $"G915 {button}",
         DeviceIds.MxMaster4 => $"MX Master {MacroText.Lower(MxMaster4.Find(button).Name)}",
         DeviceIds.Launchpad when PadPlace.Parse(button) is { } p =>
@@ -604,10 +662,12 @@ public sealed class AppModel : IDisposable
         Mouse?.Start();
         Mx?.Start();
         Marathon?.Start();
+        Naga?.Start();
         OldK95?.Start();
         Scimitar?.Start();
         Wheel?.Start();
         SideWinder?.Start();
+        Controller?.Start();
         LogiKeys?.Start();
         Powerplay?.Start();
         Launchpad?.Start();
@@ -698,10 +758,12 @@ public sealed class AppModel : IDisposable
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
         Marathon?.SetUp(Config.SetupFor(DeviceIds.Marathon));
+        Naga?.SetUp(Config.SetupFor(DeviceIds.Naga));
         OldK95?.SetUp(Config.SetupFor(DeviceIds.OldK95));
         Scimitar?.SetUp(Config.SetupFor(DeviceIds.Scimitar));
         Wheel?.SetUp(Config.SetupFor(DeviceIds.G27));
         SideWinder?.SetUp(Config.SetupFor(DeviceIds.SideWinder));
+        Controller?.SetUp(Config.SetupFor(DeviceIds.Controller));
         LogiKeys?.SetUp(Config.SetupFor(DeviceIds.LogiKeys));
         Powerplay?.SetLight(ProfileOf(DeviceIds.Powerplay).MatLight);
         Launchpad?.SetUp(Config.LaunchpadSetup());
@@ -1002,14 +1064,17 @@ public sealed class AppModel : IDisposable
         Clips?.Dispose();
         Obs.Dispose();
         Discord.Dispose();
+        Gamepad.Dispose();
         (_watcher as IDisposable)?.Dispose();
         Mouse?.Dispose();
         Mx?.Dispose();
         Marathon?.Dispose();
+        Naga?.Dispose();
         OldK95?.Dispose();
         Scimitar?.Dispose();
         Wheel?.Dispose();
         SideWinder?.Dispose();
+        Controller?.Dispose();
         LogiKeys?.Dispose();
         Powerplay?.Dispose();
         Launchpad?.Dispose();

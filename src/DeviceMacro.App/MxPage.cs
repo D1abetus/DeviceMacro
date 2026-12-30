@@ -158,7 +158,7 @@ public sealed class MxFeelPanel : UserControl
         });
         reset.IsEnabled = Profile.MxDpi != null;
         return Card("Pointer speed", "How far the pointer goes when you move the mouse.",
-            Slide(now, MxMaster4.LeastDpi, most, MxMaster4.DpiStep, "DPI", v =>
+            Ui.Slide(now, MxMaster4.LeastDpi, most, MxMaster4.DpiStep, "DPI", v =>
             {
                 Profile.MxDpi = MxMaster4.Speed(v);
                 _model.Touch();
@@ -189,7 +189,7 @@ public sealed class MxFeelPanel : UserControl
 
     Control Percent(string text, string? hint, int now, int least, Action<MxTuning, int> set)
     {
-        var row = Slide(now, least, 100, 5, "%", v => Change(t => set(t, v)));
+        var row = Ui.Slide(now, least, 100, 5, "%", v => Change(t => set(t, v)));
         if (hint != null) ToolTip.SetTip(row, hint);
         return Ui.Field(text, row);
     }
@@ -201,22 +201,5 @@ public sealed class MxFeelPanel : UserControl
         Look();
         _changed += Look;
         return b;
-    }
-
-    static StackPanel Slide(int now, int least, int most, int step, string unit, Action<int> changed)
-    {
-        var bar = new Slider { Minimum = least, Maximum = most, Value = now, Width = 230, TickFrequency = step };
-        var number = Ui.Number(now, least, most, step, v =>
-        {
-            if (v == now) return;
-            changed(now = v);
-            bar.Value = v;
-        });
-        bar.ValueChanged += (_, e) =>
-        {
-            // Rounded here, because the slider would count its steps from the lowest value.
-            if (bar.IsKeyboardFocusWithin || bar.IsPointerOver) number.Value = Math.Clamp((int)Math.Round(e.NewValue / step) * step, least, most);
-        };
-        return Ui.Row(number, Ui.Hint(unit), bar);
     }
 }

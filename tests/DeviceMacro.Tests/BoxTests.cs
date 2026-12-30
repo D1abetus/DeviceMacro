@@ -37,6 +37,37 @@ public class BoxTests
         Assert.Empty(Down(1, 0, 0));
     }
 
+    /// <summary>On Windows the reports arrive as long as the longest one, with zeros at the end.</summary>
+    [Theory]
+    [InlineData("0801000000", "S1")]
+    [InlineData("0821000000000000", "S1,S6")]
+    [InlineData("0800000000000000", "")]
+    [InlineData("0100000000001100", "Record")]
+    [InlineData("0100000000001400", "Bank")]
+    [InlineData("0100000000001000", "")]
+    [InlineData("01E9000000000000", "")]
+    [InlineData("0700000000001100", "")]
+    [InlineData("01", "")]
+    public void SideWinder_reports_are_read_without_a_description(string report, string down) =>
+        Assert.Equal(down, string.Join(",", SideWinder.ReadRaw(Convert.FromHexString(report)).SelectMany(SideWinder.Read).Where(b => b.Down).Select(b => b.Id)));
+
+    [Fact]
+    public async Task SideWinder_keys_run_macros_without_a_description()
+    {
+        var box = new FakeBox(SideWinder.X4, SideWinder.ReadRaw);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new SideWinderSession(box, player, Setup("S1", "S6", "Record", "Bank"));
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "keyboard");
+        foreach (string r in new[] { "0801000000000000", "0801000000000000", "0800000000000000", "0820000000000000", "0800000000000000", "0100000000001100", "0100000000000000", "0100000000001400", "0100000000000000" })
+        {
+            box.Say(Convert.FromHexString(r));
+            await Task.Delay(40);
+        }
+        Assert.Equal(["text:S1", "text:S6", "text:Record", "text:Bank"], input.Log);
+    }
+
     static byte[] Hands(uint bits, byte throttle = 255, byte brake = 255, byte clutch = 255) => [0, (byte)bits, (byte)(bits >> 8), (byte)(bits >> 16), (byte)(bits >> 24), 128, throttle, brake, clutch];
     const uint HatRest = 8;
     static uint Button(int number) => HatRest | 1u << (3 + number);
@@ -105,6 +136,78 @@ public class BoxTests
         Assert.Equal("00F8818403000000", box.Written[2]);
     }
 
+    static byte[] Turned(byte position, byte throttle = 255, byte brake = 255, byte clutch = 255) => [0, 8, 0, 0, 0, position, throttle, brake, clutch];
+
+    [Fact]
+    public async Task Forces_are_set_only_when_asked_and_given_back()
+    {
+        var box = new FakeBox(G27.Full, Describe(Wheel));
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new G27Session(box, player, DeviceSetup.Empty);
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "wheel");
+        await Task.Delay(100);
+        Assert.Empty(box.Written);
+        var c = Config.Fresh();
+        c.Current.WheelTuning = new() { Range = 360, Stiffness = 40, Damping = 100, Centering = 50 };
+        s.SetUp(c.SetupFor(DeviceIds.G27));
+        await Wait.Until(() => box.Written.Count == 5, "forces");
+        Assert.Equal(["00F5000000000000", "00F8816801000000", "00210B7F80440E80", "00410C0F000F00FF", "00810E6666660000"], box.Written);
+        // Only what changes is sent.
+        c.Current.WheelTuning.Damping = 0;
+        s.SetUp(c.SetupFor(DeviceIds.G27));
+        await Wait.Until(() => box.Written.Count == 6, "damping");
+        Assert.Equal("0043000000000000", box.Written[5]);
+        // Half of 40 and of 50.
+        c.Current.WheelTuning.Overall = 50;
+        s.SetUp(c.SetupFor(DeviceIds.G27));
+        await Wait.Until(() => box.Written.Count == 8, "overall");
+        Assert.Equal([Convert.ToHexString(WheelForce.Centering(25, 0)), Convert.ToHexString(WheelForce.Stiffness(20))], box.Written.Skip(6));
+        s.Dispose();
+        Assert.Equal(["0083000000000000", "0043000000000000", "0023000000000000", "0014000000000000", "00F8818403000000"], box.Written.Skip(8));
+    }
+
+    [Fact]
+    public async Task Resistance_is_off_within_the_play()
+    {
+        var box = new FakeBox(G27.Full, Describe(Wheel));
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new G27Session(box, player, DeviceSetup.Empty with { Wheel = new() { Stiffness = 100, Centering = 0, Play = 90 } });
+        s.Start();
+        await Wait.Until(() => box.Written.Count == 5, "forces");
+        Assert.Equal("00810EFFFFFF0000", box.Written[4]);
+        box.Say(Turned(128));
+        await Wait.Until(() => box.Written.Count == 6, "loose");
+        Assert.Equal("0083000000000000", box.Written[5]);
+        box.Say(Turned(0));
+        await Wait.Until(() => box.Written.Count == 7, "stiff again");
+        Assert.Equal("00810EFFFFFF0000", box.Written[6]);
+    }
+
+    [Fact]
+    public async Task Position_follows_the_wheel_and_pedals()
+    {
+        var box = new FakeBox(G27.Full, Describe(Wheel));
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new G27Session(box, player, DeviceSetup.Empty);
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "wheel");
+        box.Say(Turned(0, throttle: 0, brake: 204));
+        Assert.Equal((-1, 0, 0.2, 1), (s.Position.Turn, s.Position.Clutch, Math.Round(s.Position.Brake, 3), s.Position.Throttle));
+        box.Say(Turned(255, clutch: 0));
+        Assert.Equal(new WheelPosition(1, 1, 0, 0), s.Position);
+        Assert.Equal(900, s.Range);
+    }
+
+    [Fact]
+    public void Play_moves_the_edges_of_the_spring()
+    {
+        // 90 of 900 degrees: a tenth of the way to each side.
+        byte[] b = WheelForce.Centering(100, 0.1);
+        int left = b[3] << 3 | b[6] >> 1 & 7, right = b[4] << 3 | b[6] >> 5;
+        Assert.Equal((921, 1126, 0x77, 255), (left, right, b[5], b[7]));
+    }
+
     [Fact]
     public async Task SideWinder_keys_run_macros_from_the_first_press()
     {
@@ -127,26 +230,28 @@ public class BoxTests
 }
 
 /// <summary>A device that only has buttons. Its reports go through the same reader as real ones.</summary>
-public sealed class FakeBox(int product, ReportDescriptor about) : IBoxFinder
+public sealed class FakeBox(int product, Func<byte[], IReadOnlyList<BoxValue>> read) : IBoxFinder
 {
+    public FakeBox(int product, ReportDescriptor about) : this(product, new BoxReader(about).Read) { }
+
     Link? _link;
     public int Product { get; set; } = product;
     public List<string> Written { get; } = [];
     public IBoxLink? Open(out string problem)
     {
         problem = "";
-        return _link = new Link(this, new BoxReader(about));
+        return _link = new Link(this, read);
     }
     public void Say(byte[] report) => _link!.Say(report);
     public void Leave() => _link!.Leave();
 
-    sealed class Link(FakeBox box, BoxReader reader) : IBoxLink
+    sealed class Link(FakeBox box, Func<byte[], IReadOnlyList<BoxValue>> read) : IBoxLink
     {
         public int Product { get; } = box.Product;
         public event Action<IReadOnlyList<BoxValue>>? Report;
         public event Action? Lost;
         public void Start() { }
-        public void Say(byte[] report) => Report?.Invoke(reader.Read(report));
+        public void Say(byte[] report) => Report?.Invoke(read(report));
         public void Leave() => Lost?.Invoke();
         public void Write(byte[] report) => box.Written.Add(Convert.ToHexString(report));
         public void Dispose() { }

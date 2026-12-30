@@ -5,18 +5,18 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>Sets up the connections to OBS and Discord, on the home page.</summary>
+/// <summary>Sets up the connections to OBS and Discord and the game controller, on the home page.</summary>
 public sealed class ConnectionPanel : UserControl
 {
     const string DiscordSite = "https://discord.com/developers/applications", Redirect = "http://localhost";
 
     readonly AppModel _model;
-    readonly TextBlock _obsResult = Ui.Hint(""), _discordResult = Ui.Hint("");
+    readonly TextBlock _obsResult = Ui.Hint(""), _discordResult = Ui.Hint(""), _padResult = Ui.Hint("");
 
     public ConnectionPanel(AppModel model)
     {
         _model = model;
-        var cards = Ui.Column(Ui.Card(Obs()), Ui.Card(Discord()));
+        var cards = Ui.Column(Ui.Card(Obs()), Ui.Card(Discord()), Ui.Card(Controller()));
         (cards.Spacing, cards.Width, cards.HorizontalAlignment) = (14, 760, HorizontalAlignment.Left);
         Content = cards;
     }
@@ -63,6 +63,38 @@ public sealed class ConnectionPanel : UserControl
             Ui.Hint("In OBS, open Tools > WebSocket Server Settings and switch on Enable WebSocket server. Then press Get from OBS here. OBS 28 or newer is needed, on this computer."),
             Ui.Field("Port", port), Ui.Field("Password", password),
             Ui.Row(Work("Get from OBS", _obsResult, "Looking", Get), Work("Test", _obsResult, "Connecting", Test)), _obsResult);
+    }
+
+    Control Controller()
+    {
+        if (_model.Gamepad.Connected) _padResult.Text = "The controller is connected.";
+        var look = Ui.Choice<GamepadLook>([("PlayStation 4 controller", GamepadLook.PlayStation), ("Xbox 360 controller", GamepadLook.Xbox)], _model.Config.GamepadLook, v =>
+        {
+            if (v == _model.Config.GamepadLook) return;
+            bool was = _model.Gamepad.Connected;
+            _model.Gamepad.Look = _model.Config.GamepadLook = v;
+            _model.Touch();
+            if (was) _padResult.Text = "The controller was disconnected. The new kind connects when a macro needs it, or with Connect.";
+        });
+        look.HorizontalAlignment = HorizontalAlignment.Left;
+        Avalonia.Automation.AutomationProperties.SetName(look, "Kind of controller");
+        return Ui.Column(Ui.Heading("Game controller"),
+            Ui.Hint("Macros can press the buttons of a game controller, such as Circle, R1 and R2. Games on this computer see it as a real controller. It does not reach a console."),
+            Ui.Hint("Windows needs the free ViGEmBus driver for this. Its maker ended the work on it in 2023, so it gets no fixes any more. Everything else in DeviceMacro works without it. You can remove it in the Windows settings, under Installed apps."),
+            Ui.Row(Ui.Button("Get the driver", () => _model.OpenForTest(VigemGamepad.DriverSite, "", false), VigemGamepad.DriverSite)),
+            Ui.Field("Games see it as", look),
+            Ui.Hint("If a game does not react to the PlayStation controller, choose Xbox."),
+            Ui.Row(Work("Connect", _padResult, "Connecting", async () =>
+            {
+                await Task.Run(() => _model.Gamepad.Connect());
+                return "The controller is connected.";
+            }), Ui.Button("Disconnect", () =>
+            {
+                _model.Gamepad.Disconnect();
+                _padResult.Text = "The controller is disconnected.";
+            })),
+            Ui.Hint("The controller connects by itself when a macro first needs it, and stays until DeviceMacro closes. Some games find it only if it is connected before the game starts, so press Connect first."),
+            _padResult);
     }
 
     Control Discord()

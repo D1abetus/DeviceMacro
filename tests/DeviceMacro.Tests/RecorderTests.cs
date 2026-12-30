@@ -521,6 +521,7 @@ public partial class UiTests
         {
             var sounds = new FakeSounds { Long = true };
             using var model = new AppModel(new FakeKeyboard(), new FakeInput(), sounds: sounds, desktop: new FakeDesktop(), watcher: new FakeWatcher());
+            PlayingBar.Wait = 500;
             PlayingBar? bar = null;
             int bars = 0;
             PlayingBar.Watch(model, b => { bar = b; bars++; b.Closed += (_, _) => bar = null; });
@@ -573,7 +574,35 @@ public partial class UiTests
             Assert.Empty(model.RunningMacros);
             w.Close();
         }
-        finally { (RecorderBar.DoubleClick, PlayingBar.Wait) = (300, 500); File.Delete(Paths.Config); }
+        finally { (RecorderBar.DoubleClick, PlayingBar.Wait) = (300, PlayingBar.UsualWait); File.Delete(Paths.Config); }
+    }
+
+    [AvaloniaFact]
+    public async Task Short_macros_do_not_bring_up_the_bar()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+            int bars = 0;
+            PlayingBar.Watch(model, _ => bars++);
+            model.Config.Macros.Add(new() { Id = "short", Name = "Short", HotKey = new() { Keys = ["F6"] }, Steps = [new() { Kind = StepKind.Wait, Ms = 1000 }] });
+            model.Config.Macros.Add(new() { Id = "long", Name = "Long", HotKey = new() { Keys = ["F7"] }, Steps = [new() { Kind = StepKind.Wait, Ms = 60_000 }] });
+            async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
+
+            // One after another, longer in all than the bar waits.
+            for (int i = 0; i < 4; i++)
+            {
+                model.OnMacroKey("short");
+                Assert.NotEmpty(model.Running);
+                await Until(() => model.Running.Count == 0, "the short macro to end");
+            }
+            Assert.Equal(0, bars);
+
+            model.OnMacroKey("long");
+            await Until(() => bars == 1, "the bar");
+        }
+        finally { File.Delete(Paths.Config); }
     }
 
     [AvaloniaFact]
@@ -614,7 +643,7 @@ public partial class UiTests
             Shot(bar!, "62-playing-bar-rounds");
             await Until(() => bar == null, "the end");
         }
-        finally { PlayingBar.Wait = 500; File.Delete(Paths.Config); }
+        finally { PlayingBar.Wait = PlayingBar.UsualWait; File.Delete(Paths.Config); }
     }
 
     [Fact]

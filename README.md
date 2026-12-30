@@ -1,8 +1,8 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, a Corsair Scimitar mouse and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck or a game controller into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
-It uses the USB and MIDI support built into Windows and installs no driver.
+It uses the USB and MIDI support built into Windows and installs no driver. Only macros that press a [game controller](#game-controllers) need one, which you install yourself.
 
 ## Supported devices
 
@@ -20,18 +20,23 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 | Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
 | Logitech | G27 wheel with its pedals and shifter | Supported, not tested |
+| Razer | Naga Epic Chroma | Supported, not tested |
 | Microsoft | SideWinder X4 | Supported, not tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
 | Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
 | Elgato | Stream Deck XL | ✅ Supported, tested |
 | Elgato | Stream Deck (15 keys), Mini, Neo, +, + XL, Studio, Pedal | Supported, not tested |
 | SteelSeries | Arctis Nova Pro Wireless | Supported, not tested |
+| Microsoft | Xbox 360, One, Elite and Series controllers, and others that work like them | Supported, not tested |
+| Sony | DualShock 4, DualSense and DualSense Edge | Supported, not tested |
+| Nintendo | Switch Pro Controller | Supported, not tested |
+| Valve | Steam Controller (2026) with its puck, a cable or Bluetooth, and Steam Controller (2015) with its receiver or a cable | Supported, not tested |
 
 **Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
 
 ## Install it
 
-1. Quit iCUE, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
+1. Quit iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds, **VoiceMacro** for spoken words and **[ClipMacro](#clipmacro)** for making sound clips. The arrow on top shrinks it to pictures.
@@ -57,7 +62,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the home page has six tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup). **Windows** has the choice to open DeviceMacro when Windows starts. It is off until you turn it on.
+**Settings** on the home page has six tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup). **Windows** has the choice to open DeviceMacro when Windows starts. It is off until you turn it on. When it is on, you can also choose a macro that plays once right after that.
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
@@ -80,7 +85,7 @@ Press **Automatic** on the profile row, add a program and choose its profile. Wh
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
 - Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it. While the macro runs or a sound that it started plays, Play is **Stop**, also when a shortcut or a device's button started it. After a click on Play the window stays in sight and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, and then only the Stop button stays.
-- While a macro runs or its sound plays, a small bar at the top of the screen shows its name, which round is going on, such as **Round 3 / 10**, and a **Stop** button. Macros that end within half a second do not bring it up. It leaves the keyboard to the program in front, moves to a corner when the macro uses the middle of the top edge, and can be dragged. A game that uses exclusive full screen covers it.
+- While a macro runs or its sound plays, a small bar at the top of the screen shows its name, which round is going on, such as **Round 3 / 10**, and a **Stop** button. Macros that end within 3 seconds do not bring it up. It leaves the keyboard to the program in front, moves to a corner when the macro uses the middle of the top edge, and can be dragged. A game that uses exclusive full screen covers it.
   The keys work while a macro is open, also inside another program.
 - The pictures on the left add steps: keys, text, mouse, waiting, windows, programs, files, clipboard, finding a color or an image on the screen, IF and REPEAT blocks, sounds and more.
 - Double-click a step to change it and drag over many to select them. Drag the selected ones to move them. Ctrl+A chooses all, and Ctrl+C, Ctrl+V and Delete work too, also between macros.
@@ -151,6 +156,14 @@ Works with its USB receiver. There are two versions, and the app shows which but
 - While one is set, DeviceMacro changes the speed when the buttons behind the wheel are pressed, with the speeds that are stored in the mouse.
 - The lights are not changed. Quit iCUE, because it takes the same buttons.
 
+## Razer Naga Epic Chroma
+
+- The speed, the lights of the wheel and the side buttons, and the battery work on the cable and with the receiver. The mouse stores the speed and the lights. Only changes are written.
+- The twelve side buttons type the number row like a keyboard, and Windows does not let a program take keys from one keyboard only. **Use the side buttons here** stores the keys F13 to F24 on them, in the mouse's memory, and DeviceMacro takes those. What they had is copied to `%APPDATA%\DeviceMacro\mouse-backup` first, and **Give the side buttons back** restores it.
+- It is not known whether this mouse has the command for that. The app asks the mouse and says so if it does not. The side buttons then go on typing numbers and can't have macros.
+- F13 to F24 of any other keyboard start the same macros. While DeviceMacro is not running, the side buttons type no numbers.
+- Quit Razer Synapse, because it writes the buttons again.
+
 ## G27
 
 The wheel, the shifter and the pedals each have a picture. Press a button on the real wheel, and it is chosen in the app.
@@ -158,6 +171,16 @@ The wheel, the shifter and the pedals each have a picture. Press a button on the
 - The buttons, paddles, gears, D-pad and pedals can be set. A pedal counts as pressed past half way.
 - Without Logitech's software the wheel starts in a simple mode, where the shifter and the clutch do nothing. **Turn on the shifter and clutch** changes that, and the app then does it every time the wheel is connected. Nothing is stored in the wheel.
 - Games go on seeing the same buttons, because hiding them would need a driver.
+- Under every picture, a small wheel turns with yours, and a bar for each pedal rises as you press it. The line on a bar is where a macro starts.
+- **Force** has these settings for each profile. The wheel keeps its own until you change one of them.
+  - Overall strength: makes all of the forces weaker together.
+  - Stiffness: how heavy the wheel is to turn.
+  - Damping strength: resistance that grows with the speed of turning.
+  - Centering strength: how hard the wheel turns back to the middle.
+  - Play: how many degrees the wheel turns loosely in the middle before the forces start, both sides together.
+  - Degrees of rotation: from 40 to 900 degrees from end to end.
+- The forces need the shifter and clutch turned on. They are the same in every game, and nothing is stored in the wheel. Quitting the app gives the wheel its own spring and 900 degrees back.
+- The strength of a game's own effects, combined pedals and the sensitivity of the pedals are settings of Logitech's driver, so they are not here. If Logitech Gaming Software is running, it and DeviceMacro can change each other's forces.
 
 ## SideWinder X4
 
@@ -216,7 +239,7 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 
 Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, Studio and Pedal. One of them is used at a time.
 
-- Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does.
+- Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does. A key is black until you choose a color.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
 - **Page indicator**, also in **Pages**, makes the key show the number and name of the open page. Pressing it does nothing.
 - **CPU, GPU and RAM** in the menu of a key shows how busy that part of the computer is, once a second, as in the Task Manager. The temperature of the graphics card is there too. That of the processor is not, because it needs a driver.
@@ -232,6 +255,23 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - On the Neo, the two touch keys change the page until you choose something else for them, and the small display shows the page's name.
 - Pictures are copied to `%APPDATA%\DeviceMacro\key-images`. GIFs and animated WebP pictures move on the key. One of more than 2048 x 2048 pixels or 30 MB stands still.
 - Elgato's own app must not run at the same time. Its profiles and plugins are not brought in.
+
+## Game controllers
+
+**Your own controller starts macros.** Its tab has a picture of it, and every button, arrow and trigger can have a macro.
+
+- Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. One is used at a time.
+- The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.
+- Games go on seeing the buttons too, because hiding them would need a driver. The sticks can't start macros.
+- **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers and the DualSense Edge, and the quick access button and pressed pads of the Steam Controllers.
+- Without Steam, a Steam Controller works as a mouse and keyboard, so its buttons also click and type. A choice on its page stops that while DeviceMacro uses it. Steam can change the same setting, so close Steam if the choice does not hold.
+
+**Macros can press a controller.** In the Macro Recorder, **Game controller** has steps for the buttons, such as Circle, Cross, R1 and R2, and for the sticks. Games on this computer see a controller of their own. It does not reach a console.
+
+- Windows needs the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) driver for this. **Settings > Connections** on the home page has a button for getting it. Its maker ended the work on it in 2023, so it gets no fixes. Everything else works without it.
+- Games see a PlayStation 4 controller, or an Xbox 360 one if you choose that in the same place. If a game does not react to one, try the other.
+- The controller connects when a macro first needs it, and stays until DeviceMacro closes. The first press waits a moment for that. If a game looks for controllers only when it starts, press **Connect** before you start it.
+- Some online games ban controllers that are not real, and some anti-cheat programs notice the driver.
 
 ## OBS and Discord
 
@@ -364,7 +404,7 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code.
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
 Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Separating vocals uses the UVR-MDX-NET-Voc_FT model of [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) by Anjok07 and its developers. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).

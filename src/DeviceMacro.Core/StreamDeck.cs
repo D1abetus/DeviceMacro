@@ -164,7 +164,9 @@ public readonly record struct DeckPlace(string Page, string Key)
 /// <summary>How a key looks, as far as the person chose it. A record, so that two looks can be compared.</summary>
 public sealed record DeckLook
 {
-    public const string FirstColor = "#1E3A5F";
+    public const string FirstColor = "#000000";
+    /// <summary>What <see cref="FirstColor"/> was in version 0.25.0 and older.</summary>
+    internal const string OldFirstColor = "#1E3A5F";
     /// <summary>Empty shows what the key does.</summary>
     public string Label { get; init; } = "";
     public string Color { get; init; } = FirstColor;
@@ -215,6 +217,19 @@ public sealed partial class Config
 {
     /// <summary>How bright the Stream Deck is, 0 to 100.</summary>
     public int DeckBrightness { get; set; } = 70;
+
+    /// <summary>The keys that had the old first color have been made black. Done once, so that the color can still be chosen.</summary>
+    public bool DeckKeysBlack { get; set; }
+
+    /// <summary>A key with a text or a picture was saved with its color, also when nobody had chosen one.</summary>
+    void BlackenDeckKeys()
+    {
+        if (DeckKeysBlack) return;
+        DeckKeysBlack = true;
+        foreach (var page in Profiles.SelectMany(p => p.DeckPages))
+            foreach (var (key, look) in page.Keys.ToList())
+                if (look.Color.Equals(DeckLook.OldFirstColor, StringComparison.OrdinalIgnoreCase)) page.Keys[key] = look with { Color = DeckLook.FirstColor };
+    }
 
     /// <param name="describe">Says what the button with this id does, for keys without a text of their own.</param>
     public DeckSetup DeckSetup(Func<string, string> describe)

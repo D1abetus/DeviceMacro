@@ -40,6 +40,8 @@ public static class Paths
     public static readonly string Config = Path.Combine(Folder, "settings.json");
     public static readonly string KeyboardBackups = Path.Combine(Folder, "keyboard-backup");
     public static readonly string MouseBackups = Path.Combine(Folder, "mouse-backup");
+    /// <summary>What a Razer Naga had before DeviceMacro changed it.</summary>
+    public static readonly string NagaBackup = Path.Combine(MouseBackups, "naga-epic-chroma.txt");
     /// <summary>Where the separate Launchpad Macro app keeps its pads. Only read, never changed.</summary>
     public static readonly string OldLaunchpad = Environment.GetEnvironmentVariable("LAUNCHPADMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaunchpadMacro");
@@ -119,7 +121,7 @@ public sealed class WindowsStartup(string program, string name = "DeviceMacro") 
 {
     const string Entries = @"Software\Microsoft\Windows\CurrentVersion\Run", Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     /// <summary>Tells the entry from that of versions 0.1 to 0.4, whose choice does not count any more.</summary>
-    const string Mark = "--with-windows";
+    public const string Mark = "--with-windows";
 
     string Entry => $"\"{program}\" {Mark}";
 
@@ -195,6 +197,7 @@ public static class OtherSoftware
     public static bool GHubRunning() => Running("lghub_agent") || Running("lghub");
     public static bool OptionsRunning() => Running("logioptionsplus_agent") || Running("LogiOptionsMgr");
 
+    public static bool SynapseRunning() => Running("RazerAppEngine") || Running("Razer Synapse 3") || Running("RzSynapse");
     public static bool StreamDeckRunning() => Running("StreamDeck");
     public static bool SteelSeriesRunning() => Running("SteelSeriesGG") || Running("SteelSeriesGGClient") || Running("SteelSeriesEngine");
 

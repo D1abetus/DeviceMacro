@@ -42,10 +42,12 @@ public sealed class MainWindow : Window
     public MousePage? Mouse { get; }
     public MxPage? Mx { get; }
     public MarathonPage? Marathon { get; }
+    public NagaPage? Naga { get; }
     public OldK95Page? OldK95 { get; }
     public ScimitarPage? Scimitar { get; }
     public G27Page? Wheel { get; }
     public SideWinderPage? SideWinder { get; }
+    public ControllerPage? Controller { get; }
     public LogiKeysPage? LogiKeys { get; }
     public PowerplayPage? Powerplay { get; }
     public HeadsetPage? Headset { get; }
@@ -68,9 +70,11 @@ public sealed class MainWindow : Window
         Mouse = model.Mouse is { } mouse ? new MousePage(model, mouse) : null;
         Mx = model.Mx is { } mx ? new MxPage(model, mx) : null;
         Marathon = model.Marathon is { } m705 ? new MarathonPage(model, m705) : null;
+        Naga = model.Naga is { } naga ? new NagaPage(model, naga) : null;
         OldK95 = model.OldK95 is { } old ? new OldK95Page(model, old) : null;
         Scimitar = model.Scimitar is { } scimitar ? new ScimitarPage(model, scimitar) : null;
         Wheel = model.Wheel is { } wheel ? new G27Page(model, wheel) : null;
+        Controller = model.Controller is { } pad ? new ControllerPage(model, pad) : null;
         SideWinder = model.SideWinder is { } x4 ? new SideWinderPage(model, x4) : null;
         LogiKeys = model.LogiKeys is { } keys ? new LogiKeysPage(model, keys) : null;
         Powerplay = model.Powerplay is { } mat ? new PowerplayPage(model, mat) : null;
@@ -81,7 +85,7 @@ public sealed class MainWindow : Window
         Sound = model.Sound is { } sound ? new SoundPage(model, sound) : null;
         Recorder = new RecorderPart(model);
         ClipMacro = new ClipPart(model);
-        DevicePage[] pages = [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()];
+        DevicePage[] pages = [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Naga, Scimitar, Mx, Marathon, Powerplay, Wheel, Controller, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()];
         model.TitleOf = id => pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
         _home = new HomePage(model, pages);
 

@@ -108,6 +108,10 @@ public static class MacroText
         StepKind.KeyDown => s.Ms > 0 ? $"Hold {With(s, KeyLabels.InMacro(s.Key))} for {Time(s.Ms.Value)}" : $"Press {With(s, KeyLabels.InMacro(s.Key))} down",
         StepKind.KeyUp => $"Let {With(s, KeyLabels.InMacro(s.Key))} up",
         StepKind.Shortcut => $"Shortcut {Keys(s.Shortcut)}",
+        StepKind.GamepadPress => $"Press {GamepadName(s.Gamepad)} on the controller",
+        StepKind.GamepadDown => s.Ms > 0 ? $"Hold {GamepadName(s.Gamepad)} on the controller for {Time(s.Ms.Value)}" : $"Press {GamepadName(s.Gamepad)} down on the controller",
+        StepKind.GamepadUp => $"Let {GamepadName(s.Gamepad)} up on the controller",
+        StepKind.GamepadStick => $"{((s.Way ?? StickWay.Up) == StickWay.Center ? "Let" : "Move")} the {(s.Stick ?? GamepadStick.Left).ToString().ToLowerInvariant()} stick {StickText(s)}",
         StepKind.Text => $"Type \"{Short(s.Text)}\"",
         StepKind.TypeDate => $"Type the date or time, such as {DateTime.Now.ToString(string.IsNullOrEmpty(s.Format) ? "yyyy-MM-dd HH:mm" : s.Format, System.Globalization.CultureInfo.InvariantCulture)}",
         StepKind.Wait => $"Wait {Time(s.Ms ?? 0)}" + (s.RandomMs > 0 ? s.RandomMinMs > 0 ? $" and {Time(s.RandomMinMs.Value)} to {Time(Math.Max(s.RandomMinMs.Value, s.RandomMs.Value))} more" : $" and up to {Time(s.RandomMs.Value)} more" : ""),
@@ -234,6 +238,21 @@ public static class MacroText
             ObsAction.Camera => By("Start the virtual camera", "Stop the virtual camera", "Virtual camera on or off"),
             _ => $"Scene {name}"
         };
+    }
+
+    public static readonly (string Name, StickWay Value)[] StickWays =
+    [
+        ("Up", StickWay.Up), ("Up and right", StickWay.UpRight), ("Right", StickWay.Right), ("Down and right", StickWay.DownRight), ("Down", StickWay.Down),
+        ("Down and left", StickWay.DownLeft), ("Left", StickWay.Left), ("Up and left", StickWay.UpLeft), ("Back to the middle", StickWay.Center)
+    ];
+
+    static string GamepadName(GamepadButton? b) => Controllers.NameOf(b ?? GamepadButton.Cross) is var name && name.StartsWith("Arrow") ? Lower(name) : name;
+
+    static string StickText(MacroStep s)
+    {
+        var way = s.Way ?? StickWay.Up;
+        if (way == StickWay.Center) return "go back to the middle";
+        return Lower(StickWays.First(w => w.Value == way).Name) + (s.Count is { } far && far < 100 ? $" {far} %" : "") + (s.Ms > 0 ? $" for {Time(s.Ms.Value)}" : "");
     }
 
     static string Front(MacroStep s) => string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) ? "in front" : Window(s);

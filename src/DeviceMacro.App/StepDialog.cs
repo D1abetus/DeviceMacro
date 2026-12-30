@@ -59,6 +59,12 @@ public sealed class StepDialog : Dialog
     Control[] Parts(MacroStep s) => s.Kind switch
     {
         StepKind.KeyPress or StepKind.KeyDown or StepKind.KeyUp => [KeyChoice(s), How(s, "Press", StepKind.KeyPress, StepKind.KeyDown, StepKind.KeyUp), Modifiers(s)],
+        StepKind.GamepadPress or StepKind.GamepadDown or StepKind.GamepadUp =>
+        [
+            Field("Button", Ui.Choice(Controllers.Names.Select(n => (n.Name, n.Button)), s.Gamepad ?? GamepadButton.Cross, v => s.Gamepad = v)),
+            How(s, "Press", StepKind.GamepadPress, StepKind.GamepadDown, StepKind.GamepadUp), ControllerHint()
+        ],
+        StepKind.GamepadStick => StickParts(s),
         StepKind.Shortcut => [Ui.Hint("Press the keys of the shortcut together, or add them one by one."), _shortcut = new ShortcutPicker(s.Shortcut, v => s.Shortcut = v)],
         StepKind.Click or StepKind.MouseDown or StepKind.MouseUp =>
         [
@@ -340,6 +346,23 @@ public sealed class StepDialog : Dialog
         if (now == Way.Hold) row.Children.AddRange([Ui.Number(s.Ms ?? 500, 1, 86_400_000, 50, v => s.Ms = v), Ui.Hint("ms")]);
         foreach (var c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
         return Field("How", row);
+    }
+
+    static TextBlock ControllerHint() => Hint("The macro presses a controller that games on this computer see. It needs a driver, which is set up in Settings > Connections on the home page.");
+
+    Control[] StickParts(MacroStep s)
+    {
+        var stick = Field("Stick", Pick<GamepadStick>([("Left", GamepadStick.Left), ("Right", GamepadStick.Right)], s.Stick ?? GamepadStick.Left, v => s.Stick = v));
+        var way = Field("Direction", Ui.Choice(MacroText.StickWays, s.Way ?? StickWay.Up, v => Redraw(() =>
+        {
+            s.Way = v;
+            if (v == StickWay.Center) (s.Count, s.Ms) = (null, null);
+        })));
+        if (s.Way == StickWay.Center) return [stick, way, ControllerHint()];
+        var time = Ui.Row(Pick<bool>([("For a time", true), ("Until another step moves it", false)], s.Ms > 0, v => Redraw(() => s.Ms = v ? 500 : null)));
+        if (s.Ms > 0) time.Children.AddRange([Ui.Number(s.Ms.Value, 1, 86_400_000, 50, v => s.Ms = v), Ui.Hint("ms")]);
+        foreach (var c in time.Children) c.VerticalAlignment = VerticalAlignment.Center;
+        return [stick, way, Ui.Row(new TextBlock { Text = "How far" }, Ui.Number(s.Count ?? 100, 1, 100, 5, v => s.Count = v), Ui.Hint("%")), Field("How long", time), ControllerHint()];
     }
 
     Control MoveFirst(MacroStep s)
