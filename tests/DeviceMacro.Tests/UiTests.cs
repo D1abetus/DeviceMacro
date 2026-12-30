@@ -1047,8 +1047,19 @@ public partial class UiTests
         Assert.All(page.View.Group, p => Assert.Equal("#22C55E", model.Profile.LookOf(new("1", p.X, p.Y))!.Color));
         Assert.Equal((actions, text), (Actions(), LabelAt(0, 1)));
         Shot(w, "26-launchpad-many");
-        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null); // clears nothing by accident
-        Assert.Equal(actions, Actions());
+        // Delete empties them all, and one undo brings everything back.
+        var (painted, macros, group) = (model.Profile.SavePads(), model.Config.Macros.Count, page.View.Group);
+        Assert.Contains(group, p => buttons().ContainsKey($"1/{p.X},{p.Y}"));
+        int others = buttons().Count(b => !group.Any(p => b.Key == $"1/{p.X},{p.Y}"));
+        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.All(group, p => Assert.Null(model.Profile.LookOf(new("1", p.X, p.Y))));
+        Assert.DoesNotContain(group, p => buttons().ContainsKey($"1/{p.X},{p.Y}"));
+        Assert.Equal((others, macros, 8), (buttons().Count, model.Config.Macros.Count, page.View.Group.Count));
+        Shot(w, "28-launchpad-cleared");
+        w.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(painted, model.Profile.SavePads());
         w.MouseDown(At(7, 7), Avalonia.Input.MouseButton.Left, RawInputModifiers.Control);
         w.MouseUp(At(7, 7), Avalonia.Input.MouseButton.Left, RawInputModifiers.Control);
         Assert.Contains((7, 7), page.View.Group);

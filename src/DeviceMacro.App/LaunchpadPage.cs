@@ -278,8 +278,8 @@ public sealed class LaunchpadPage : DevicePage
         undo.IsEnabled = _undo.Count > 0;
         if (pads.Count > 1)
         {
-            _pad.Content = Ui.Column([Ui.Heading($"{pads.Count} pads"), .. light, undo,
-                Ui.Hint("The color and light change on all chosen pads. Their macros, sounds and labels stay. Click one pad to choose only it.")]);
+            _pad.Content = Ui.Column([Ui.Heading($"{pads.Count} pads"), .. light, Ui.Row(Ui.Button("Clear", Clear, "Delete"), undo),
+                Ui.Hint("The color and light change on all chosen pads. Their macros, sounds and labels stay. Clear or the Delete key empties all chosen pads, and Undo brings them back. Click one pad to choose only it.")]);
             return;
         }
 
@@ -329,7 +329,19 @@ public sealed class LaunchpadPage : DevicePage
         if (_copied is var (action, look)) Put(action, look);
     }
 
-    void Clear() => Put(null, null);
+    /// <summary>Takes away what the chosen pads do and how they look, as one change. Macros stay in their folder.</summary>
+    void Clear()
+    {
+        var buttons = Profile.ButtonsOf(DeviceIds.Launchpad);
+        foreach (var p in Chosen)
+        {
+            buttons.Remove(p.Id);
+            Profile.SetLook(p, null);
+        }
+        _model.Touch();
+        Buttons.Reload();
+        View.Update();
+    }
 
     void Cut()
     {
@@ -524,8 +536,8 @@ public sealed class LaunchpadPage : DevicePage
         if (!down || e.Handled || IsOpen || SettingsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {
-            // With several pads chosen, only their looks can change.
-            (Key.C or Key.X or Key.V, KeyModifiers.Control) or (Key.Delete, _) when View.Group.Count > 1 => null,
+            // These work on one pad.
+            (Key.C or Key.X or Key.V, KeyModifiers.Control) when View.Group.Count > 1 => null,
             (Key.C, KeyModifiers.Control) => Copy,
             (Key.X, KeyModifiers.Control) => Cut,
             (Key.V, KeyModifiers.Control) => Paste,

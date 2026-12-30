@@ -203,7 +203,7 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 - A pad turns white while its macro runs, and pressing it again stops the macro.
 - "Change pad color" in a macro gives its pad another look, or its own look back when it has that one already.
 - **Stealth** turns all lights off while the pads keep working. 
-- To color many pads at once, draw a box over them with the mouse, starting beside the pads or on a grey pad. Hold Ctrl or Shift to start anywhere, or to add pads by clicking. Only color and light change; macros, sounds and labels stay.
+- To color many pads at once, draw a box over them with the mouse, starting beside the pads or on a grey pad. Hold Ctrl or Shift to start anywhere, or to add pads by clicking. Choosing a color or light changes only that; macros, sounds and labels stay. **Delete** empties all chosen pads, and Ctrl+Z brings them back.
 - **Brightness of all lights**, under a pad's light, dims the whole Launchpad on every page and in every profile.
 - **Launchpad settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone,
   is heard on the second output together with the sounds. With a virtual audio cable there, others in a call hear both.
