@@ -36,6 +36,18 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 
 **Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
 
+## Many devices at once
+
+You can use many devices at the same time, also of the same make and the same model. Each has its own tab, buttons and settings, and the macros are shared. When there are many of one kind, the tab shows the name of the model, and the second one of the same model is called "2".
+A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
+
+Some devices don't tell a number of their own, or can't be used many at once:
+
+- Some devices without a serial number are known by their USB port, such as a G27, a SideWinder X4 and a Switch Pro controller on its cable. Two of the same model can swap settings if you swap their ports.
+- Two Xbox controllers are known by the order in which Windows lists them, which can change when they are switched off and on. An Xbox controller is not used while a PlayStation, Switch Pro or Steam controller is, because other programs show those as Xbox controllers too.
+- Of two old M705 (M-R0009) mice behind the same receiver, Windows does not tell whose thumb button was pressed. Give each its own receiver.
+- One Naga, Powerplay mat, Arctis base station and one Steam Controller for each receiver is used at a time.
+
 ## Install it
 
 1. Quit iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
@@ -242,7 +254,7 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 
 ## Stream Deck
 
-Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, Studio and Pedal. One of them is used at a time.
+Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, Studio and Pedal. Many can be used at once, each with [settings of its own](#many-devices-at-once).
 
 - Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does. A key is black until you choose a color.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
@@ -265,7 +277,7 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 
 **Your own controller starts macros.** Its tab has a picture of it, and every button, arrow and trigger can have a macro.
 
-- Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. One is used at a time.
+- Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. Many can be used at once, each with [macros of its own](#many-devices-at-once).
 - The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.
 - A button that you have not changed works as itself: B is B and Y is Y. **Default** in its menu brings that back.
 - Games go on seeing the buttons of these controllers also when they have a macro, because hiding them would need a driver. The sticks can't start macros.

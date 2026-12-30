@@ -21,16 +21,22 @@ public abstract class BoxPage : DevicePage
     /// <summary>What stays under the picture and the settings.</summary>
     protected Border Below { get; } = new();
     public override IDeviceSession Session => _session;
+    protected AppModel Model { get; }
+    readonly string _usual;
+    public override string Title => Model.TitleFor(_session.Device, _usual);
 
-    protected BoxPage(AppModel model, IDeviceSession session, string device, params (string Name, MouseLook Look)[] parts) : this(model, session, device, null, parts) { }
+    protected BoxPage(AppModel model, IDeviceSession session, string title, params (string Name, MouseLook Look)[] parts) : this(model, session, title, null, parts) { }
 
+    /// <param name="title">What it is called while it is the only one of its kind.</param>
     /// <param name="extra">One more choice at the top, for settings instead of a picture.</param>
-    protected BoxPage(AppModel model, IDeviceSession session, string device, (string Name, Control Content)? extra, params (string Name, MouseLook Look)[] parts)
+    protected BoxPage(AppModel model, IDeviceSession session, string title, (string Name, Control Content)? extra, params (string Name, MouseLook Look)[] parts)
     {
         _extra = extra?.Content;
+        string device = session.Device;
+        (Model, _usual) = (model, title);
         (_session, _parts) = (session, parts);
         View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, Find(id).Default) };
-        Buttons = new ActionPanel(model, device, Find, parts[0].Look.Buttons[0].Id) { IsVisible = false, HasDepth = id => device == DeviceIds.G27 && G27.IsPedal(id) };
+        Buttons = new ActionPanel(model, device, Find, parts[0].Look.Buttons[0].Id) { IsVisible = false, HasDepth = id => DeviceIds.KindOf(device) == DeviceIds.G27 && G27.IsPedal(id) };
         var top = new StackPanel { Spacing = 10 };
         if (parts.Length > 1)
         {
@@ -105,12 +111,11 @@ public sealed class G27Page : BoxPage
     readonly WheelForcePanel _force;
     readonly WheelMeters _meters;
 
-    public override string Title => "G27";
     public override DeviceIcon Icon { get; } = new WheelIcon();
 
     public G27Page(AppModel model, G27Session session) : this(model, session, new WheelForcePanel(model, session)) { }
 
-    G27Page(AppModel model, G27Session session, WheelForcePanel force) : base(model, session, DeviceIds.G27, ("Force", force), ("Wheel", G27Look.Wheel), ("Shifter", G27Look.Shifter), ("Pedals", G27Look.Pedals))
+    G27Page(AppModel model, G27Session session, WheelForcePanel force) : base(model, session, "G27", ("Force", force), ("Wheel", G27Look.Wheel), ("Shifter", G27Look.Shifter), ("Pedals", G27Look.Pedals))
     {
         _force = force;
         model.Changed += () => _meters?.InvalidateVisual();
@@ -130,11 +135,10 @@ public sealed class G27Page : BoxPage
 /// <summary>The tab of a SideWinder X4.</summary>
 public sealed class SideWinderPage : BoxPage
 {
-    public override string Title => "SideWinder X4";
     public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E5484D");
 
-    public SideWinderPage(AppModel model, SideWinderSession session) : base(model, session, DeviceIds.SideWinder, ("Keys", SideWinderLook.Look)) =>
+    public SideWinderPage(AppModel model, SideWinderSession session) : base(model, session, "SideWinder X4", ("Keys", SideWinderLook.Look)) =>
         Info.Children.Add(Ui.Hint("Click a key to choose what it does. The bank key can be set like the others. Profiles are switched in DeviceMacro."));
 }
 
@@ -145,16 +149,15 @@ public sealed class OldK95Page : BoxPage
         [("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave), ("Color cycle", LightEffect.Cycle), ("Lights off", LightEffect.Off)];
     readonly AppModel _model;
 
-    public override string Title => "K95 RGB";
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E9C23D");
 
-    public OldK95Page(AppModel model, KeyboardSession session) : base(model, session, DeviceIds.OldK95, ("Keys", OldK95Look.Look))
+    public OldK95Page(AppModel model, KeyboardSession session) : base(model, session, "K95 RGB", ("Keys", OldK95Look.Look))
     {
         _model = model;
         Load();
     }
 
-    Lighting Light => _model.ProfileOf(DeviceIds.OldK95).Lighting;
+    Lighting Light => _model.SettingsOf(Session.Device).Lighting;
 
     void Load()
     {
@@ -184,9 +187,8 @@ public sealed class OldK95Page : BoxPage
 /// <summary>The tab of a Scimitar.</summary>
 public sealed class ScimitarPage : BoxPage
 {
-    public override string Title => "Scimitar";
     public override DeviceIcon Icon { get; } = new MouseIcon(ScimitarLook.Look);
 
-    public ScimitarPage(AppModel model, ScimitarSession session) : base(model, session, DeviceIds.Scimitar, ("Mouse", ScimitarLook.Look)) =>
+    public ScimitarPage(AppModel model, ScimitarSession session) : base(model, session, "Scimitar", ("Mouse", ScimitarLook.Look)) =>
         Info.Children.Add(Ui.Hint("Click a button to choose what it does. A button with nothing set works as before. The lights stay as they are stored in the mouse."));
 }

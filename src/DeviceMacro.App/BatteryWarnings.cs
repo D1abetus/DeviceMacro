@@ -10,7 +10,7 @@ namespace DeviceMacro.App;
 /// <summary>A battery that is low.</summary>
 public sealed record LowBattery(string Device, string Name, BatteryLevel Level)
 {
-    public string Advice => Device == DeviceIds.Marathon ? "Battery low. Change the batteries soon." : "Battery low. Charge it soon.";
+    public string Advice => DeviceIds.KindOf(Device) == DeviceIds.Marathon ? "Battery low. Change the batteries soon." : "Battery low. Charge it soon.";
 }
 
 /// <summary>Follows the batteries of all devices. Used from the UI thread.</summary>
@@ -27,17 +27,25 @@ public sealed class BatteryWarnings
     public BatteryWarnings(AppModel model)
     {
         _model = model;
-        foreach (var mouse in model.Mice) Add(mouse);
-        model.DeviceAdded += d => { if (d is MouseSession mouse) Add(mouse); };
-        if (model.Mx is { } mx) mx.BatteryChanged += Follow(DeviceIds.MxMaster4, () => mx.Model.Name, () => mx.Battery);
-        if (model.Marathon is { } m705) m705.BatteryChanged += Follow(DeviceIds.Marathon, () => Marathon.Name, () => m705.Battery);
-        if (model.Naga is { } naga) naga.BatteryChanged += Follow(DeviceIds.Naga, () => Naga.Name, () => naga.Battery);
-        if (model.LogiKeys is { } keys) keys.BatteryChanged += Follow(DeviceIds.LogiKeys, () => keys.Model.Name, () => keys.Battery);
-        // The spare one is in the charger, so it is never the one to charge.
-        if (model.Headset is { } headset) headset.StateChanged += Follow(DeviceIds.Headset, () => "Arctis Nova Pro Wireless", () => headset.State is { On: true } s ? s.Battery : null);
+        foreach (var d in model.Devices) Add(d);
+        model.DeviceAdded += Add;
     }
 
-    void Add(MouseSession mouse) => mouse.BatteryChanged += Follow(mouse.Device, () => _model.NameOf(mouse.Device) ?? mouse.Model.Name, () => mouse.Battery);
+    void Add(IDeviceSession session)
+    {
+        string id = session.Device;
+        Func<string> Named(Func<string> usual) => () => _model.TitleFor(id, usual());
+        switch (session)
+        {
+            case MouseSession mouse: mouse.BatteryChanged += Follow(id, () => _model.NameOf(id) ?? mouse.Model.Name, () => mouse.Battery); break;
+            case MxSession mx: mx.BatteryChanged += Follow(id, Named(() => mx.Model.Name), () => mx.Battery); break;
+            case MarathonSession m705: m705.BatteryChanged += Follow(id, Named(() => Marathon.Name), () => m705.Battery); break;
+            case NagaSession naga: naga.BatteryChanged += Follow(id, () => Naga.Name, () => naga.Battery); break;
+            case LogiKeysSession keys: keys.BatteryChanged += Follow(id, Named(() => keys.Model.Name), () => keys.Battery); break;
+            // The spare one is in the charger, so it is never the one to charge.
+            case HeadsetSession headset: headset.StateChanged += Follow(id, () => "Arctis Nova Pro Wireless", () => headset.State is { On: true } s ? s.Battery : null); break;
+        }
+    }
 
     Action Follow(string device, Func<string> name, Func<BatteryLevel?> level)
     {

@@ -8,7 +8,7 @@ namespace DeviceMacro.App;
 /// <summary>Finds a Naga Epic Chroma on its cable or behind its receiver.</summary>
 public sealed class HidNagaFinder : IRazerFinder
 {
-    readonly HashSet<string> _described = [];
+    readonly Seen _described = new();
 
     public IRazerLink? Open(out string problem)
     {

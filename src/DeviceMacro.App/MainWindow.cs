@@ -38,22 +38,27 @@ public sealed class MainWindow : Window
 
     public event Action? RestartRequested;
 
-    public KeyboardPage Keyboard { get; }
-    public MousePage? Mouse { get; }
-    public List<MousePage> Mice { get; } = [];
-    public MxPage? Mx { get; }
-    public MarathonPage? Marathon { get; }
-    public NagaPage? Naga { get; }
-    public OldK95Page? OldK95 { get; }
-    public ScimitarPage? Scimitar { get; }
-    public G27Page? Wheel { get; }
-    public SideWinderPage? SideWinder { get; }
-    public ControllerPage? Controller { get; }
-    public LogiKeysPage? LogiKeys { get; }
-    public PowerplayPage? Powerplay { get; }
-    public HeadsetPage? Headset { get; }
-    public LaunchpadPage? Launchpad { get; }
-    public StreamDeckPage? StreamDeck { get; }
+    /// <summary>One for each device, in the order of the tabs. The properties below are the first of their kind.</summary>
+    readonly List<DevicePage> _pages;
+    public IReadOnlyList<DevicePage> Pages => _pages;
+    public KeyboardPage Keyboard => First<KeyboardPage>()!;
+    public MousePage? Mouse => First<MousePage>();
+    public MxPage? Mx => First<MxPage>();
+    public MarathonPage? Marathon => First<MarathonPage>();
+    public NagaPage? Naga => First<NagaPage>();
+    public OldK95Page? OldK95 => First<OldK95Page>();
+    public ScimitarPage? Scimitar => First<ScimitarPage>();
+    public G27Page? Wheel => First<G27Page>();
+    public SideWinderPage? SideWinder => First<SideWinderPage>();
+    public ControllerPage? Controller => First<ControllerPage>();
+    public LogiKeysPage? LogiKeys => First<LogiKeysPage>();
+    public PowerplayPage? Powerplay => First<PowerplayPage>();
+    public HeadsetPage? Headset => First<HeadsetPage>();
+    public LaunchpadPage? Launchpad => First<LaunchpadPage>();
+    public StreamDeckPage? StreamDeck => First<StreamDeckPage>();
+    public IReadOnlyList<MousePage> Mice => [.. _pages.OfType<MousePage>()];
+    T? First<T>() where T : DevicePage => _pages.OfType<T>().FirstOrDefault();
+
     public VoicePage? Voice { get; }
     public SoundPage? Sound { get; }
     public RecorderPart Recorder { get; }
@@ -67,28 +72,13 @@ public sealed class MainWindow : Window
         (Width, Height, MinWidth, MinHeight) = (1390, 900, 1090, 640);
         KeyLabels.Layout = model.Config.KeyboardNow;
 
-        Keyboard = new KeyboardPage(model);
-        Mouse = model.Mouse is { } mouse ? new MousePage(model, mouse) : null;
-        Mx = model.Mx is { } mx ? new MxPage(model, mx) : null;
-        Marathon = model.Marathon is { } m705 ? new MarathonPage(model, m705) : null;
-        Naga = model.Naga is { } naga ? new NagaPage(model, naga) : null;
-        OldK95 = model.OldK95 is { } old ? new OldK95Page(model, old) : null;
-        Scimitar = model.Scimitar is { } scimitar ? new ScimitarPage(model, scimitar) : null;
-        Wheel = model.Wheel is { } wheel ? new G27Page(model, wheel) : null;
-        Controller = model.Controller is { } pad ? new ControllerPage(model, pad) : null;
-        SideWinder = model.SideWinder is { } x4 ? new SideWinderPage(model, x4) : null;
-        LogiKeys = model.LogiKeys is { } keys ? new LogiKeysPage(model, keys) : null;
-        Powerplay = model.Powerplay is { } mat ? new PowerplayPage(model, mat) : null;
-        Headset = model.Headset is { } headset ? new HeadsetPage(model, headset) : null;
-        Launchpad = model.Launchpad is { } launchpad ? new LaunchpadPage(model, launchpad) : null;
-        StreamDeck = model.StreamDeck is { } deck ? new StreamDeckPage(model, deck) : null;
+        _pages = [.. model.Devices.Select(PageOf)];
         Voice = model.Voice is { } voice ? new VoicePage(model, voice) : null;
         Sound = model.Sound is { } sound ? new SoundPage(model, sound) : null;
         Recorder = new RecorderPart(model);
         ClipMacro = new ClipPart(model);
-        List<DevicePage> pages = [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Naga, Scimitar, Mx, Marathon, Powerplay, Wheel, Controller, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()];
-        model.TitleOf = id => pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
-        _home = new HomePage(model, [.. pages]);
+        model.TitleOf = id => _pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
+        _home = new HomePage(model, [.. _pages]);
 
         _shrink = new Button { Width = 32, Height = 32, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         _shrink.Click += (_, _) =>
@@ -100,19 +90,15 @@ public sealed class MainWindow : Window
         var list = new StackPanel { Spacing = 6, Margin = new Thickness(8, 10) };
         list.Children.Add(_shrink);
         _open = Add(list, "Home", new AppLogo(36), null, null);
-        var devices = new DevicesPart(model, [.. pages]);
+        var devices = new DevicesPart(model, [.. _pages]);
         Add(list, devices, null);
-        void AddMouse(MouseSession session)
+        model.DeviceAdded += session =>
         {
-            var (page, last) = (new MousePage(model, session), pages.Last(p => p is MousePage));
-            pages.Insert(pages.IndexOf(last) + 1, page);
-            Mice.Add(page);
+            var (page, last) = (PageOf(session), _pages.Last(p => DeviceIds.KindOf(p.Session.Device) == DeviceIds.KindOf(session.Device)));
+            _pages.Insert(_pages.IndexOf(last) + 1, page);
             devices.Add(page, last);
             _home.Add(page, last);
-        }
-        if (Mouse != null) Mice.Add(Mouse);
-        foreach (var more in model.Mice.Skip(1)) AddMouse(more);
-        model.DeviceAdded += d => { if (d is MouseSession m) AddMouse(m); };
+        };
         Add(list, Recorder, null);
         if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
         if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);
@@ -145,6 +131,26 @@ public sealed class MainWindow : Window
         Reload();
         if (model.Notice is { } n) _notice.Show(n, false);
     }
+
+    DevicePage PageOf(IDeviceSession session) => session switch
+    {
+        KeyboardSession k when DeviceIds.KindOf(k.Device) == DeviceIds.OldK95 => new OldK95Page(_model, k),
+        KeyboardSession k => new KeyboardPage(_model, k),
+        LogiKeysSession keys => new LogiKeysPage(_model, keys),
+        SideWinderSession x4 => new SideWinderPage(_model, x4),
+        MouseSession mouse => new MousePage(_model, mouse),
+        NagaSession naga => new NagaPage(_model, naga),
+        ScimitarSession scimitar => new ScimitarPage(_model, scimitar),
+        MxSession mx => new MxPage(_model, mx),
+        MarathonSession m705 => new MarathonPage(_model, m705),
+        PowerplaySession mat => new PowerplayPage(_model, mat),
+        G27Session wheel => new G27Page(_model, wheel),
+        ControllerSession pad => new ControllerPage(_model, pad),
+        LaunchpadSession launchpad => new LaunchpadPage(_model, launchpad),
+        DeckSession deck => new StreamDeckPage(_model, deck),
+        HeadsetSession headset => new HeadsetPage(_model, headset),
+        _ => throw new NotSupportedException(session.GetType().Name)
+    };
 
     IEnumerable<AppPart> Parts => _entries.Select(e => e.Part).OfType<AppPart>();
 

@@ -70,11 +70,10 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     bool _disposed;
 
     public ISoundPlayer? Sounds { get; set; }
-    public IPadControl? Pads { get; set; }
-    public IDeckControl? Deck { get; set; }
+    public IReadOnlyList<IPadControl> Pads { get; set; } = [];
+    public IReadOnlyList<IDeckControl> Decks { get; set; } = [];
     public IDesktop? Desktop { get; set; }
     public IInputWatcher? Watcher { get; set; }
-    /// <summary>Sets the speed of the connected mouse.</summary>
     /// <summary>Changes the speed. The id tells which device started the macro.</summary>
     public Action<string, int>? ChangeDpi { get; set; }
     /// <summary>Turns the mouse and keyboard of the connected Steam Controller on or off.</summary>

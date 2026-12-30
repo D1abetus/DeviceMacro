@@ -4,72 +4,155 @@ using HidSharp;
 
 namespace DeviceMacro.App;
 
-/// <summary>Finds the game controller of the person: PlayStation and Switch Pro ones by their own reports, and all others through XInput, which Windows has for Xbox controllers.</summary>
+/// <summary>Finds the game controllers of the person: PlayStation and Switch Pro ones by their own reports, and all others through XInput, which Windows has for Xbox controllers.</summary>
 public sealed partial class ControllerFinder : IBoxFinder
 {
-    readonly HashSet<string> _described = [];
+    readonly Seen _described = new();
 
-    public IBoxLink? Open(out string problem)
+    /// <summary>A Steam Controller, which can be behind a receiver, or a PlayStation or Switch Pro one, and the parts of it that may be the right one.</summary>
+    sealed record Found(string Key, ControllerKind Kind, IReadOnlyList<HidDevice> Parts);
+
+    readonly Lock _lock = new();
+    /// <summary>The receivers whose controller is used now, so that it is not disturbed by asking whether it is on.</summary>
+    readonly HashSet<string> _used = [];
+    readonly Dictionary<string, string> _addresses = [];
+
+    public IReadOnlyList<Unit> Units()
     {
-        problem = "";
-        if (!OperatingSystem.IsWindows()) return null;
-        // First, because Steam also shows its controller as an Xbox one, which has no back buttons.
-        if (OpenSteam(ref problem) is { } steam) return steam;
+        if (!OperatingSystem.IsWindows()) return [];
+        // A receiver is there also without its controller.
+        var units = SteamControllers().Where(IsOn).Select(f => new Unit(f.Key, Controllers.TitleOf(f.Kind))).ToList();
         // Not while our own controller is being plugged in, because it can't be told from a real one before that is done.
         lock (OwnController.Gate)
         {
-            foreach (var d in DeviceList.Local.GetHidDevices())
-            {
-                if (d.VendorID == Controllers.Valve || Controllers.KindOf(d.VendorID, d.ProductID) is not { } kind || OwnController.IsOwn(d.DevicePath)) continue;
-                try
-                {
-                    if (d.GetMaxInputReportLength() >= 10 && d.TryOpen(out HidStream s)) return new HidControllerLink(kind, s);
-                    problem = $"The {Controllers.TitleOf(kind)} is there, but it can't be opened. Close other programs that use it, such as DS4Windows.";
-                }
-                catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
-            }
-            foreach (int slot in Slots())
-                if (slot != OwnController.Slot)
-                {
-                    problem = "";
-                    return new XboxLink(slot);
-                }
+            var others = Others().ToLookup(f => f.Parts.Any(CanOpen));
+            units.AddRange(others[true].Select(f => new Unit(f.Key, Controllers.TitleOf(f.Kind))));
+            // Steam and other programs show other controllers also as Xbox ones, and those would do everything twice.
+            if (units.Count == 0) units.AddRange(Slots().Where(s => s != OwnController.Slot).Select(s => new Unit($"@xbox {s}", Controllers.TitleOf(ControllerKind.Xbox))));
+            // These are held by another program, which often shows them as Xbox ones.
+            if (units.Count == 0) units.AddRange(others[false].Select(f => new Unit(f.Key, Controllers.TitleOf(f.Kind))));
         }
+        return units;
+    }
+
+    /// <summary>Tells why there is none.</summary>
+    public IBoxLink? Open(out string problem)
+    {
+        problem = OperatingSystem.IsWindows() && SteamControllers().FirstOrDefault() is { } f ? $"The {Controllers.TitleOf(f.Kind)} is off or asleep. Press its Steam button." : "";
         return null;
     }
 
-    /// <summary>A receiver is there also without its controller, and has a place for many. So the one that talks is taken.</summary>
-    IBoxLink? OpenSteam(ref string problem)
+    public IBoxLink? Open(string key, out string problem)
     {
-        foreach (var model in DeviceList.Local.GetHidDevices(Controllers.Valve).GroupBy(d => d.ProductID).OrderBy(m => IsReceiver(m.Key)))
+        problem = "";
+        if (!OperatingSystem.IsWindows()) return null;
+        if (SteamControllers().FirstOrDefault(f => f.Key == key) is { } steam) return OpenSteam(steam, ref problem);
+        lock (OwnController.Gate)
         {
-            if (Controllers.KindOf(Controllers.Valve, model.Key) is not { } kind) continue;
-            var open = new List<HidStream>();
-            foreach (var d in model)
-                try
-                {
-                    int most = d.GetMaxInputReportLength();
-                    if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, in {most}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}, {d.DevicePath}");
-                    // The mouse and the keyboard of the controller have short reports, and Windows keeps those to itself.
-                    if (most >= 40 && d.TryOpen(out HidStream s)) open.Add(s);
-                }
-                catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
-            if (open.Count == 0)
+            if (Others().FirstOrDefault(f => f.Key == key) is { } other)
             {
-                problem = $"The {Controllers.TitleOf(kind)} is there, but it can't be opened. Unplug it and plug it back in.";
-                continue;
+                foreach (var d in other.Parts)
+                    try { if (d.TryOpen(out HidStream s)) return new HidControllerLink(other.Kind, s); }
+                    catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
+                problem = $"The {Controllers.TitleOf(other.Kind)} is there, but it can't be opened. Close other programs that use it, such as DS4Windows.";
+                return null;
             }
-            var talking = Task.WhenAll(open.Select(s => Task.Run(() => Talks(kind, s, IsReceiver(model.Key))))).Result;
-            var mine = open.Where((_, i) => talking[i]).Take(1).ToList();
-            foreach (var s in open.Except(mine)) s.Dispose();
-            if (mine.Count > 0)
-            {
-                problem = "";
-                return new HidControllerLink(kind, mine[0]);
-            }
-            problem = $"The {Controllers.TitleOf(kind)} is off or asleep. Press its Steam button.";
+            return key.StartsWith("@xbox ") && int.Parse(key[6..]) is var slot && slot != OwnController.Slot && TryRead(slot, out _) ? new XboxLink(slot) : null;
         }
-        return null;
+    }
+
+    static List<Found> SteamControllers() =>
+        [.. DeviceList.Local.GetHidDevices(Controllers.Valve).Where(d => Controllers.KindOf(d.VendorID, d.ProductID) != null).GroupBy(d => Containers.KeyOf(d.DevicePath))
+            .Select(g => new Found(g.Key, Controllers.KindOf(Controllers.Valve, g.First().ProductID)!.Value, [.. g])).OrderBy(f => IsReceiver(f.Parts[0].ProductID))];
+
+    List<Found> Others() =>
+        [.. DeviceList.Local.GetHidDevices().Where(d => d.VendorID != Controllers.Valve && Controllers.KindOf(d.VendorID, d.ProductID) != null && !OwnController.IsOwn(d.DevicePath) && Length(d) >= 10)
+            .GroupBy(KeyOf).Select(g => new Found(g.Key, Controllers.KindOf(g.First().VendorID, g.First().ProductID)!.Value, [.. g]))];
+
+    static bool CanOpen(HidDevice d)
+    {
+        try
+        {
+            if (!d.TryOpen(out HidStream s)) return false;
+            s.Dispose();
+            return true;
+        }
+        catch (Exception e)
+        {
+            Log.Once($"Skipped {d.DevicePath}: {e.Message}");
+            return false;
+        }
+    }
+
+    static int Length(HidDevice d)
+    {
+        try { return d.GetMaxInputReportLength(); }
+        catch (Exception e)
+        {
+            Log.Once($"Skipped {d.DevicePath}: {e.Message}");
+            return 0;
+        }
+    }
+
+    /// <summary>On the cable a PlayStation controller tells its Bluetooth address, so it is the same one in both ways.</summary>
+    string KeyOf(HidDevice d)
+    {
+        string key = Containers.KeyOf(d.DevicePath);
+        if (Unit.IsSure(key) || Controllers.AddressReport(Controllers.KindOf(d.VendorID, d.ProductID)) is not { } report) return key;
+        lock (_lock)
+            if (_addresses.TryGetValue(d.DevicePath, out string? known)) return known;
+        try
+        {
+            if (d.TryOpen(out HidStream s))
+                using (s)
+                {
+                    var answer = new byte[d.GetMaxFeatureReportLength()];
+                    answer[0] = report;
+                    s.GetFeature(answer);
+                    if (Controllers.ReadAddress(answer) is { } address) key = Containers.Address(address);
+                }
+        }
+        catch (Exception e) { Log.Once($"The address of {d.DevicePath} was not read: {e.Message}"); }
+        lock (_lock) return _addresses[d.DevicePath] = key;
+    }
+
+    bool IsOn(Found f)
+    {
+        if (!IsReceiver(f.Parts[0].ProductID)) return true;
+        lock (_lock) if (_used.Contains(f.Key)) return true;
+        string problem = "";
+        using var link = OpenSteam(f, ref problem);
+        return link != null;
+    }
+
+    /// <summary>A receiver has a place for many controllers. The one that talks is taken.</summary>
+    IBoxLink? OpenSteam(Found found, ref string problem)
+    {
+        var open = new List<HidStream>();
+        foreach (var d in found.Parts)
+            try
+            {
+                int most = d.GetMaxInputReportLength();
+                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, in {most}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}, {d.DevicePath}");
+                // The mouse and the keyboard of the controller have short reports, and Windows keeps those to itself.
+                if (most >= 40 && d.TryOpen(out HidStream s)) open.Add(s);
+            }
+            catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
+        if (open.Count == 0)
+        {
+            problem = $"The {Controllers.TitleOf(found.Kind)} is there, but it can't be opened. Unplug it and plug it back in.";
+            return null;
+        }
+        var talking = Task.WhenAll(open.Select(s => Task.Run(() => Talks(found.Kind, s, IsReceiver(found.Parts[0].ProductID))))).Result;
+        var mine = open.Where((_, i) => talking[i]).Take(1).ToList();
+        foreach (var s in open.Except(mine)) s.Dispose();
+        if (mine.Count == 0)
+        {
+            problem = $"The {Controllers.TitleOf(found.Kind)} is off or asleep. Press its Steam button.";
+            return null;
+        }
+        lock (_lock) _used.Add(found.Key);
+        return new HidControllerLink(found.Kind, mine[0], () => { lock (_lock) _used.Remove(found.Key); });
     }
 
     static bool IsReceiver(int product) => product is 0x1142 or 0x1304 or 0x1305;
@@ -169,7 +252,7 @@ static class OwnController
     }
 }
 
-sealed class HidControllerLink(ControllerKind kind, HidStream stream) : IMotionLink
+sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? closed = null) : IMotionLink
 {
     volatile bool _closed;
     readonly HidStream _stream = stream;
@@ -247,6 +330,7 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream) : IMotionL
         try { if (kind == ControllerKind.SwitchPro && !_bluetooth) Write([0x80, 5]); }
         catch (Exception) { } // It is unplugged already.
         _stream.Dispose();
+        closed?.Invoke();
     }
 }
 

@@ -324,7 +324,7 @@ public static class MacroText
     /// <summary>The short text for a button on the device picture.</summary>
     public static string Describe(Config config, string device, string button, string standard)
     {
-        if (config.CurrentOf(device).Buttons.GetValueOrDefault(device)?.GetValueOrDefault(button) is not { } a) return standard;
+        if (config.CurrentOf(device).ActionOf(device, button) is not { } a) return standard;
         return a.Kind switch
         {
             ActionKind.Disabled => "Disabled",

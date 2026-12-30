@@ -4,7 +4,7 @@ using DeviceMacro.Core;
 namespace DeviceMacro.App;
 
 /// <summary>Holds the settings, saves them, and passes changes to the devices. Used from the UI thread.</summary>
-public sealed class AppModel : IDisposable
+public sealed partial class AppModel : IDisposable
 {
     readonly MacroPlayer _player;
     readonly DispatcherTimer _saveTimer, _frontTimer;
@@ -27,33 +27,8 @@ public sealed class AppModel : IDisposable
             (DeviceIds.Sound, "SoundMacro"), (DeviceIds.Voice, "VoiceMacro")];
 
     bool InRules(string part) => Config.OtherProgramsParts?.Contains(part) == true || Config.Profiles.Any(p => p.Programs.Any(r => r.Parts?.Contains(part) == true));
-    public KeyboardSession Session { get; }
-    /// <summary>The first gaming mouse. Its session is there also while no mouse is.</summary>
-    public MouseSession? Mouse { get; }
-    /// <summary>All gaming mice, each with settings of its own. The list is replaced when one comes, because macros read it on threads of their own.</summary>
-    public IReadOnlyList<MouseSession> Mice { get; private set; } = [];
-    readonly HidppHub? _mouseHub;
-    readonly Action<MouseSession>? _listenToMouse;
-    /// <summary>One more device of a kind that is here already.</summary>
-    public event Action<IDeviceSession>? DeviceAdded;
-    public MxSession? Mx { get; }
-    public MarathonSession? Marathon { get; }
-    public NagaSession? Naga { get; }
-    public KeyboardSession? OldK95 { get; }
-    public ScimitarSession? Scimitar { get; }
-    public G27Session? Wheel { get; }
-    public SideWinderSession? SideWinder { get; }
-    /// <summary>The person's own game controller, whose buttons start macros.</summary>
-    public ControllerSession? Controller { get; }
-    public LogiKeysSession? LogiKeys { get; }
-    public PowerplaySession? Powerplay { get; }
-    public LaunchpadSession? Launchpad { get; }
-    public DeckSession? StreamDeck { get; }
     public DeckPainter DeckPainter { get; } = new();
-    public HeadsetSession? Headset { get; }
     public BatteryWarnings Batteries { get; }
-    /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => ((IDeviceSession?[])[Session, OldK95, LogiKeys, SideWinder, .. Mice, Naga, Scimitar, Mx, Marathon, Powerplay, Wheel, Controller, Launchpad, StreamDeck, Headset]).OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     /// <summary>What OBS and Discord need for their connections.</summary>
@@ -133,199 +108,8 @@ public sealed class AppModel : IDisposable
         _player.Ended += _ => MacrosRunningChanged?.Invoke();
         _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
-        Session = new KeyboardSession(finder, _player, Config.SetupFor(DeviceIds.K95));
-        Hear(Session);
-        void Hear(KeyboardSession k)
-        {
-            k.ProfileKeyPressed += () => Post(NextProfile);
-            k.BrightnessChanged += b => Post(() => { ProfileOf(k.Device).Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
-            k.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
-            k.StatusChanged += s => { Log.Write($"Status: {s.Text}"); Found(k.Device, s); };
-            k.ReportSeen += text => Log.Write($"Report, {text}");
-        }
-        Session.MemoryDetail += text => Log.Write($"Memory: {text}");
-        if (mouse != null)
-        {
-            _mouseHub = new HidppHub(mouse, G502X.Family);
-            _mouseHub.Detail += Log.Write;
-            _mouseHub.Found += (key, model) => Post(() => OnMouse(key, model));
-            _mouseHub.Ready += id => Post(() => OnMouse(id));
-            bool warned = false;
-            _listenToMouse = ListenTo;
-            Mouse = AddMouse(DeviceIds.G502X);
-            // A disabled one shows its tab also before it is found.
-            foreach (var d in Config.Devices.Where(d => DeviceIds.KindOf(d.Id) == DeviceIds.G502X))
-            {
-                if (d.Id != DeviceIds.G502X && Config.DevicesOff.Contains(d.Id)) AddMouse(d.Id);
-                _mouseHub.Bind(d.Key, d.Id, d.Model);
-            }
-            void ListenTo(MouseSession m)
-            {
-                m.ProfileButtonPressed += () => Post(NextProfile);
-                m.Detail += Log.Write;
-                m.StatusChanged += s => Found(m.Device, s);
-                m.StatusChanged += s =>
-                {
-                    Log.Write($"Mouse {m.Device}: {s.Text}");
-                    if (!s.Connected || warned || !OtherSoftware.GHubRunning()) return;
-                    warned = true;
-                    Post(() => Say("Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray."));
-                };
-            }
-        }
-        if (mx != null)
-        {
-            Mx = new MxSession(mx, _player, input, Config.SetupFor(DeviceIds.MxMaster4));
-            Mx.Detail += Log.Write;
-            Mx.StatusChanged += s => Found(DeviceIds.MxMaster4, s);
-            bool warned = false;
-            Mx.StatusChanged += s =>
-            {
-                Log.Write($"MX Master: {s.Text}");
-                if (!s.Connected || warned || !OtherSoftware.OptionsRunning()) return;
-                warned = true;
-                Post(() => Say("Logi Options+ is running and will fight over the buttons of the MX Master. Quit it."));
-            };
-        }
-        if (logiKeys != null)
-        {
-            LogiKeys = new LogiKeysSession(logiKeys, _player, Config.SetupFor(DeviceIds.LogiKeys));
-            LogiKeys.Detail += Log.Write;
-            LogiKeys.StatusChanged += s => Found(DeviceIds.LogiKeys, s);
-            bool warned = false;
-            LogiKeys.StatusChanged += s =>
-            {
-                Log.Write($"G-keys: {s.Text}");
-                if (!s.Connected || warned || !OtherSoftware.GHubRunning()) return;
-                warned = true;
-                Post(() => Say("Logitech G HUB is running and will fight over the G-keys. Quit it from the tray."));
-            };
-        }
-        if (marathon != null)
-        {
-            Marathon = new MarathonSession(marathon, _player, input, Config.SetupFor(DeviceIds.Marathon), nameless);
-            Marathon.Detail += Log.Write;
-            Marathon.StatusChanged += s => Found(DeviceIds.Marathon, s);
-            bool warned = false;
-            Marathon.StatusChanged += s =>
-            {
-                Log.Write($"M705: {s.Text}");
-                if (!s.Connected || warned || !OtherSoftware.OptionsRunning()) return;
-                warned = true;
-                Post(() => Say("Logi Options is running and will fight over the buttons of the M705. Quit it."));
-            };
-        }
-        if (naga != null)
-        {
-            Naga = new NagaSession(naga, _player, watcher, Config.SetupFor(DeviceIds.Naga), Paths.NagaBackup);
-            Naga.Detail += Log.Write;
-            Naga.Problem += text => Post(() => Say(text));
-            Naga.StatusChanged += s => Found(DeviceIds.Naga, s);
-            bool warned = false;
-            Naga.StatusChanged += s =>
-            {
-                Log.Write($"Naga: {s.Text}");
-                if (!s.Connected || warned || !OtherSoftware.SynapseRunning()) return;
-                warned = true;
-                Post(() => Say("Razer Synapse is running and will fight over the side buttons and lights of the Naga. Quit it from its icon by the clock."));
-            };
-        }
-        if (oldK95 != null)
-        {
-            OldK95 = new KeyboardSession(oldK95, _player, Config.SetupFor(DeviceIds.OldK95), KeyboardModel.Old);
-            Hear(OldK95);
-        }
-        if (scimitar != null)
-        {
-            Scimitar = new ScimitarSession(scimitar, _player, Config.SetupFor(DeviceIds.Scimitar));
-            Listen(Scimitar);
-        }
-        if (wheel != null)
-        {
-            Wheel = new G27Session(wheel, _player, Config.SetupFor(DeviceIds.G27), Config.WheelFull);
-            Listen(Wheel);
-        }
-        if (sideWinder != null)
-        {
-            SideWinder = new SideWinderSession(sideWinder, _player, Config.SetupFor(DeviceIds.SideWinder));
-            Listen(SideWinder);
-        }
-        if (controller != null)
-        {
-            Controller = new ControllerSession(controller, _player, Config.SetupFor(DeviceIds.Controller), Config.SteamQuiet, Config.SteamInGames);
-            Listen(Controller);
-            _player.SteamMouse = Controller.TurnMouse;
-            Controller.QuietTurned += () => Post(() =>
-            {
-                Config.SteamQuiet = Controller.Quiet;
-                SaveSoon();
-            });
-        }
-        void Listen(BoxSession s)
-        {
-            s.Detail += Log.Write;
-            s.StatusChanged += now => { Log.Write($"{s.Device}: {now.Text}"); Found(s.Device, now); };
-        }
-        if (powerplay != null)
-        {
-            Powerplay = new PowerplaySession(powerplay, ProfileOf(DeviceIds.Powerplay).MatLight);
-            Powerplay.Detail += Log.Write;
-            Powerplay.StatusChanged += s => Log.Write($"Powerplay: {s.Text}");
-            // The mouse is there at once instead of at the next look.
-            Powerplay.Paired += () => _mouseHub?.LookNow();
-        }
-        if (Mouse != null || Mx != null) _player.ChangeDpi = ChangeDpi;
-        if (launchpad != null)
-        {
-            Launchpad = new LaunchpadSession(launchpad, _player, Config.LaunchpadSetup());
-            _player.Pads = Launchpad;
-            Launchpad.Detail += Log.Write;
-            Launchpad.StatusChanged += s => Found(DeviceIds.Launchpad, s);
-            Launchpad.StatusChanged += s =>
-            {
-                Log.Write($"Launchpad: {s.Text}");
-                if (s.Connected && OtherSoftware.LaunchpadMacroRunning())
-                    Post(() => Say("Launchpad Macro is running too, so pads would do things twice. Quit it from its icon by the clock."));
-            };
-        }
-        if (deck != null)
-        {
-            _player.Deck = StreamDeck = new DeckSession(deck, DeckPainter, _player, DeckSetup()) { Meter = _load };
-            StreamDeck.Detail += Log.Write;
-            StreamDeck.Tallied += (id, tally) => Post(() =>
-            {
-                Config.DeckTallies[id] = tally;
-                SaveSoon();
-            });
-            StreamDeck.TimeIsUp += () =>
-            {
-                Alert.Play();
-                Post(() => Say("The timer on the Stream Deck has finished."));
-            };
-            StreamDeck.StatusChanged += s => Found(DeviceIds.StreamDeck, s);
-            StreamDeck.StatusChanged += s =>
-            {
-                Log.Write($"Stream Deck: {s.Text}");
-                if (s.Connected && OtherSoftware.StreamDeckRunning())
-                    Post(() => Say("Elgato's Stream Deck app is running and will fight over the keys. Quit it from its icon by the clock."));
-            };
-        }
-        if (headset != null)
-        {
-            Headset = new HeadsetSession(headset, ProfileOf(DeviceIds.Headset).Headset);
-            _player.Headset = Headset;
-            Headset.Detail += Log.Write;
-            bool warned = false;
-            Headset.StatusChanged += s =>
-            {
-                Log.Write($"Headset: {s.Text}");
-                if (!s.Connected || warned || !OtherSoftware.SteelSeriesRunning()) return;
-                warned = true;
-                Post(() => Say("SteelSeries GG is running and will change the headset's settings too. Quit it from its icon by the clock, or disable the headset here."));
-            };
-        }
+        MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, scimitar, mx, marathon, nameless, powerplay, wheel, controller, launchpad, deck, headset);
         Batteries = new(this);
-        foreach (var d in Devices) d.Off = Config.DevicesOff.Contains(d.Device);
         if (audio != null)
         {
             _player.Clips = Clips = new ClipRecorder(audio, () => _clipSetup);
@@ -359,74 +143,27 @@ public sealed class AppModel : IDisposable
     void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
         { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null };
 
-    DeckSetup DeckSetup() => Config.DeckSetup(id => MacroText.Describe(Config, DeviceIds.StreamDeck, id, ""));
+    DeckSetup DeckSetup(string device) => Config.DeckSetup(id => MacroText.Describe(Config, device, id, ""), device);
 
-    public bool MouseConnected => Mice.Any(m => m.Status.Connected) || Mx?.Status.Connected == true;
+    public bool MouseConnected => Devices.Any(d => d is MouseSession or MxSession && d.Status.Connected);
 
     /// <summary>For macros: changes the speed of the mouse whose button started the macro. From elsewhere, that of every supported mouse that is connected.</summary>
     void ChangeDpi(string from, int dpi)
     {
-        if (Mice.FirstOrDefault(m => m.Device == from) is { } own)
-        {
-            own.ChangeDpi(dpi);
-            return;
-        }
-        if (from == DeviceIds.MxMaster4 && Mx != null)
-        {
-            Mx.ChangeDpi(dpi);
-            return;
-        }
-        if (!MouseConnected) throw new InvalidOperationException("The mouse is not connected.");
-        foreach (var m in Mice) if (m.Status.Connected) m.ChangeDpi(dpi);
-        if (Mx?.Status.Connected == true) Mx.ChangeDpi(dpi);
-    }
-
-    /// <summary>What a device of a kind that can have many is called, or null while it is not known.</summary>
-    public string? NameOf(string device) => Config.KnownAs(device)?.Name;
-
-    MouseSession AddMouse(string id)
-    {
-        var known = Config.KnownAs(id);
-        var s = new MouseSession(_mouseHub!.For(id), _player, _input, Config.SetupFor(id), id, G502X.Models.FirstOrDefault(m => m.Name == known?.Model)) { Off = Config.DevicesOff.Contains(id) };
-        _listenToMouse!(s);
-        Mice = [.. Mice, s];
-        return s;
-    }
-
-    /// <summary>A mouse with this id is here. It gets a session when it is seen for the first time since the start.</summary>
-    void OnMouse(string id)
-    {
-        if (_disposed) return;
-        if (Mice.FirstOrDefault(m => m.Device == id) is { } found)
-        {
-            found.LookNow();
-            return;
-        }
-        var s = AddMouse(id);
-        DeviceAdded?.Invoke(s);
-        s.Start();
-    }
-
-    /// <summary>A mouse was identified that has not been here before.</summary>
-    void OnMouse(string key, string model)
-    {
-        if (_disposed) return;
-        int before = Config.Devices.Count;
-        var known = Config.Know(DeviceIds.G502X, key, model);
-        if (Config.Devices.Count > before)
-        {
-            Log.Write($"{known.Name} is new: {known.Id}");
-            Touch();
-            Reloaded?.Invoke();
-        }
-        _mouseHub!.Bind(key, known.Id, model);
+        var mice = Devices.Where(d => d is MouseSession or MxSession).ToList();
+        if (mice.FirstOrDefault(m => m.Device == from) is { } own) mice = [own];
+        else if (!MouseConnected) throw new InvalidOperationException("The mouse is not connected.");
+        else mice.RemoveAll(m => !m.Status.Connected);
+        foreach (var m in mice)
+            if (m is MouseSession gaming) gaming.ChangeDpi(dpi);
+            else ((MxSession)m).ChangeDpi(dpi);
     }
 
     /// <summary>A device that is seen for the first time gets a folder for its macros.</summary>
     void Found(string device, SessionStatus s)
     {
         if (s.Present) Post(() => { if (Config.MakeFolder(device)) Touch(); });
-        if (device == DeviceIds.K95) Post(SetRipple);
+        if (DeviceIds.KindOf(device) == DeviceIds.K95) Post(SetRipple);
     }
 
     string ShortcutName(HotKeys.Use use) => use switch
@@ -477,9 +214,9 @@ public sealed class AppModel : IDisposable
         var kinds = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.Steps : []).Select(s => s.Kind).ToHashSet();
         bool Ready() => (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
             && (!kinds.Contains(StepKind.Headset) || Headset?.Status.Connected == true)
-            && (!kinds.Contains(StepKind.SteamMouse) || Controller?.Status.Connected == true)
-            && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth]) || Launchpad?.Status.Connected == true)
-            && (!kinds.Overlaps([StepKind.DeckPage, StepKind.DeckStealth]) || StreamDeck?.Status.Connected == true);
+            && (!kinds.Contains(StepKind.SteamMouse) || Devices.Any(d => d is ControllerSession && d.Status.Connected))
+            && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth]) || Devices.Any(d => d is LaunchpadSession && d.Status.Connected))
+            && (!kinds.Overlaps([StepKind.DeckPage, StepKind.DeckStealth]) || Devices.Any(d => d is DeckSession && d.Status.Connected));
         for (var since = System.Diagnostics.Stopwatch.StartNew(); !Ready() && since.Elapsed < StartWait;) await Task.Delay(50);
         if (_disposed) return;
         Log.Write($"Playing \"{macro.Name}\", because Windows started");
@@ -499,7 +236,8 @@ public sealed class AppModel : IDisposable
     /// <summary>Key presses are only watched while the ripple light needs them. They are not kept.</summary>
     void SetRipple()
     {
-        bool on = _watcher != null && !_disposed && ProfileOf(DeviceIds.K95).Lighting.Effect == LightEffect.Ripple && Session.Status.Connected;
+        IEnumerable<KeyboardSession> Rippling() => _kinds.First(k => k.Id == DeviceIds.K95).All.OfType<KeyboardSession>().Where(k => k.Status.Connected);
+        bool on = _watcher != null && !_disposed && Rippling().Any(k => ProfileOf(k.Device).SettingsOf(k.Device).Lighting.Effect == LightEffect.Ripple);
         if (on == (_ripple != null)) return;
         if (!on)
         {
@@ -512,7 +250,8 @@ public sealed class AppModel : IDisposable
         {
             if (e.Key is not { } key) return false;
             if (!e.Down) down.Remove(key);
-            else if (down.Add(key)) Session.Ripple(key == "Backslash" && Config.IsIso ? "IsoHash" : key);
+            else if (down.Add(key))
+                foreach (var k in Rippling()) k.Ripple(key == "Backslash" && Config.IsIso ? "IsoHash" : key);
             return false;
         });
     }
@@ -552,9 +291,9 @@ public sealed class AppModel : IDisposable
             ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
             DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
             DeviceIds.Sound => $"SoundMacro Sound {Config.Profiles.SelectMany(p => p.Sound.Clips).FirstOrDefault(c => c.Id == id)?.Name}".TrimEnd(),
-            DeviceIds.K95 => $"DeviceMacro K95 {id}",
-            _ when DeviceIds.KindOf(from) == DeviceIds.G502X => $"DeviceMacro {NameOf(from) ?? Mouse?.Model.Name ?? "Mouse"} {MacroText.Lower(G502X.Find(id).Name)}",
-            _ => $"DeviceMacro {ButtonName(ProfileOf(from), from, id)}"
+            DeviceIds.K95 when !HasKin(from) => $"DeviceMacro K95 {id}",
+            DeviceIds.G502X when !HasKin(from) => $"DeviceMacro {NameOf(from) ?? Mouse?.Model.Name ?? "Mouse"} {MacroText.Lower(G502X.Find(id).Name)}",
+            _ => $"DeviceMacro {ButtonTitle(ProfileOf(from), from, id)}"
         };
     }
 
@@ -562,28 +301,31 @@ public sealed class AppModel : IDisposable
     public string ButtonTitle(Profile profile, string device, string button)
     {
         string kind = DeviceIds.KindOf(device);
-        return kind == DeviceIds.G502X && Config.Devices.Count(d => DeviceIds.KindOf(d.Id) == kind) > 1 ? $"{NameOf(device)} {G502X.Find(button).Name}" : ButtonName(profile, kind, button);
+        var (what, name) = ButtonName(profile.SettingsOf(device), kind, button);
+        if (HasKin(device)) return $"{NameOf(device)} {name}";
+        return what.Length > 0 ? $"{what} {name}" : name;
     }
 
-    static string ButtonName(Profile profile, string device, string button) => device switch
+    /// <summary>What the kind of device is called, and its button.</summary>
+    static (string Device, string Button) ButtonName(Profile profile, string kind, string button) => kind switch
     {
-        DeviceIds.G502X => $"mouse {G502X.Find(button).Name}",
-        DeviceIds.OldK95 => $"K95 RGB {button}",
-        DeviceIds.Scimitar => $"Scimitar {MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)}",
-        DeviceIds.G27 => $"G27 {MacroText.Lower(G27.Find(button).Name)}",
-        DeviceIds.Controller => $"Game controller {Controllers.Find(button).Name}",
-        DeviceIds.SideWinder => $"SideWinder X4 {MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)}",
-        DeviceIds.Marathon => $"M705 {MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, DeviceMacro.Core.Marathon.OfOld).Name)}",
-        DeviceIds.Naga => $"Naga {MacroText.Lower(DeviceMacro.Core.Naga.Find(button).Name)}",
-        DeviceIds.LogiKeys => $"G915 {button}",
-        DeviceIds.MxMaster4 => $"MX Master {MacroText.Lower(MxMaster4.Find(button).Name)}",
+        DeviceIds.G502X => ("mouse", G502X.Find(button).Name),
+        DeviceIds.OldK95 => ("K95 RGB", button),
+        DeviceIds.Scimitar => ("Scimitar", MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)),
+        DeviceIds.G27 => ("G27", MacroText.Lower(G27.Find(button).Name)),
+        DeviceIds.Controller => ("Game controller", Controllers.Find(button).Name),
+        DeviceIds.SideWinder => ("SideWinder X4", MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)),
+        DeviceIds.Marathon => ("M705", MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, DeviceMacro.Core.Marathon.OfOld).Name)),
+        DeviceIds.Naga => ("Naga", MacroText.Lower(DeviceMacro.Core.Naga.Find(button).Name)),
+        DeviceIds.LogiKeys => ("G915", button),
+        DeviceIds.MxMaster4 => ("MX Master", MacroText.Lower(MxMaster4.Find(button).Name)),
         DeviceIds.Launchpad when PadPlace.Parse(button) is { } p =>
-            $"Launchpad {(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}",
+            ("Launchpad", $"{(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}"),
         DeviceIds.StreamDeck when DeckPlace.Parse(button) is { } p =>
-            $"Stream Deck {(profile.DeckPages.Count > 1 ? $"{profile.DeckPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}",
-        DeviceIds.Voice => $"the word \"{profile.Voice.Words.FirstOrDefault(w => w.Id == button)?.Text}\"",
-        DeviceIds.Sound => $"the sound \"{profile.Sound.Clips.FirstOrDefault(c => c.Id == button)?.Name}\"",
-        _ => button
+            ("Stream Deck", $"{(profile.DeckPages.Count > 1 ? $"{profile.DeckPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}"),
+        DeviceIds.Voice => ("", $"the word \"{profile.Voice.Words.FirstOrDefault(w => w.Id == button)?.Text}\""),
+        DeviceIds.Sound => ("", $"the sound \"{profile.Sound.Clips.FirstOrDefault(c => c.Id == button)?.Name}\""),
+        _ => ("", button)
     };
 
     /// <summary>The keys are left to other programs until there is something to listen for.</summary>
@@ -649,8 +391,8 @@ public sealed class AppModel : IDisposable
         if (file == OldPads) ImportSoundOutputs();
         foreach (string s in result.Skipped) Log.Write($"Not brought in: {s}");
         Touch();
-        Launchpad?.StartOver();
-        StreamDeck?.StartOver();
+        foreach (var pads in All<LaunchpadSession>()) pads.StartOver();
+        foreach (var deck in All<DeckSession>()) deck.StartOver();
         Reloaded?.Invoke();
         Say(Summary(result, "pads", "steps"));
     }
@@ -764,22 +506,7 @@ public sealed class AppModel : IDisposable
 
     public void Start()
     {
-        Session.Start();
-        foreach (var m in Mice) m.Start();
-        _mouseHub?.Start();
-        Mx?.Start();
-        Marathon?.Start();
-        Naga?.Start();
-        OldK95?.Start();
-        Scimitar?.Start();
-        Wheel?.Start();
-        SideWinder?.Start();
-        Controller?.Start();
-        LogiKeys?.Start();
-        Powerplay?.Start();
-        Launchpad?.Start();
-        StreamDeck?.Start();
-        Headset?.Start();
+        StartDevices();
         SetSounds();
         LendMacros();
         (Startup as WindowsStartup)?.Repair();
@@ -861,21 +588,7 @@ public sealed class AppModel : IDisposable
         SaveSoon();
         Config.SettleMacros();
         LendMacros();
-        Session.SetUp(Config.SetupFor(DeviceIds.K95));
-        foreach (var m in Mice) m.SetUp(Config.SetupFor(m.Device));
-        Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
-        Marathon?.SetUp(Config.SetupFor(DeviceIds.Marathon));
-        Naga?.SetUp(Config.SetupFor(DeviceIds.Naga));
-        OldK95?.SetUp(Config.SetupFor(DeviceIds.OldK95));
-        Scimitar?.SetUp(Config.SetupFor(DeviceIds.Scimitar));
-        Wheel?.SetUp(Config.SetupFor(DeviceIds.G27));
-        SideWinder?.SetUp(Config.SetupFor(DeviceIds.SideWinder));
-        Controller?.SetUp(Config.SetupFor(DeviceIds.Controller));
-        LogiKeys?.SetUp(Config.SetupFor(DeviceIds.LogiKeys));
-        Powerplay?.SetLight(ProfileOf(DeviceIds.Powerplay).MatLight);
-        Launchpad?.SetUp(Config.LaunchpadSetup());
-        StreamDeck?.SetUp(DeckSetup());
-        Headset?.SetUp(ProfileOf(DeviceIds.Headset).Headset);
+        foreach (var d in Devices) SetUp(d);
         Voice?.SetUp(Config.VoiceSetup());
         Sound?.SetUp(Config.SoundSetup());
         SetClips();
@@ -904,11 +617,12 @@ public sealed class AppModel : IDisposable
     /// <param name="change">Tells whether something changed.</param>
     bool Change(Func<bool> change)
     {
-        var (pads, deck) = (ProfileOf(DeviceIds.Launchpad), ProfileOf(DeviceIds.StreamDeck));
+        var before = Devices.Where(d => d is LaunchpadSession or DeckSession).Select(d => (Device: d, Profile: ProfileOf(d.Device))).ToList();
         if (!change()) return false;
         Touch();
-        if (pads != ProfileOf(DeviceIds.Launchpad)) Launchpad?.StartOver();
-        if (deck != ProfileOf(DeviceIds.StreamDeck)) StreamDeck?.StartOver();
+        foreach (var (device, _) in before.Where(b => b.Profile != ProfileOf(b.Device.Device)))
+            if (device is LaunchpadSession pads) pads.StartOver();
+            else ((DeckSession)device).StartOver();
         Reloaded?.Invoke();
         return true;
     }
@@ -974,23 +688,26 @@ public sealed class AppModel : IDisposable
         _player.StopAll();
         _sounds?.Stop();
         _ = Clips?.Do(Turn.Off);
-        Launchpad?.ResetLooks();
+        foreach (var pads in All<LaunchpadSession>()) pads.ResetLooks();
     });
+
+    /// <summary>The copies of what a keyboard's memory had are named by its profiles only, so each keyboard has a folder of its own.</summary>
+    static string BackupsOf(KeyboardSession keyboard) => DeviceIds.NumberOf(keyboard.Device) is > 1 and var n ? $"{Paths.KeyboardBackups}-{n}" : Paths.KeyboardBackups;
 
     public bool MemoryBusy { get; private set; }
     public event Action? MemoryBusyChanged;
 
     /// <summary>Stores the current lights in one of the keyboard's own profiles. Only call this when the person asks for it.</summary>
-    public Task SaveToKeyboard(int slot)
+    public Task SaveToKeyboard(KeyboardSession keyboard, int slot)
     {
         List<MemoryFile> layers;
-        try { layers = StoredLights.Build(ProfileOf(DeviceIds.K95).Lighting, Config.IsIso); }
+        try { layers = StoredLights.Build(ProfileOf(keyboard.Device).SettingsOf(keyboard.Device).Lighting, Config.IsIso); }
         catch (KeyboardMemoryException e)
         {
             Say(e.Message);
             return Task.CompletedTask;
         }
-        return UseMemory(slot, m => m.SaveLights(slot, layers, Paths.KeyboardBackups),
+        return UseMemory(keyboard, slot, m => m.SaveLights(slot, layers, BackupsOf(keyboard)),
             $"The lights are saved in keyboard profile {slot + 1}. They show when DeviceMacro is closed. If you see other lights then, press the keyboard's profile key.");
     }
 
@@ -1012,10 +729,10 @@ public sealed class AppModel : IDisposable
         MemoryBusyChanged?.Invoke();
     }
 
-    public Task RestoreKeyboard(int slot) =>
-        UseMemory(slot, m => m.RestoreLights(slot, Paths.KeyboardBackups), $"Keyboard profile {slot + 1} has its earlier lights again.");
+    public Task RestoreKeyboard(KeyboardSession keyboard, int slot) =>
+        UseMemory(keyboard, slot, m => m.RestoreLights(slot, BackupsOf(keyboard)), $"Keyboard profile {slot + 1} has its earlier lights again.");
 
-    async Task UseMemory(int slot, Action<KeyboardMemory> work, string success)
+    async Task UseMemory(KeyboardSession keyboard, int slot, Action<KeyboardMemory> work, string success)
     {
         if (MemoryBusy) return;
         MemoryBusy = true;
@@ -1023,7 +740,7 @@ public sealed class AppModel : IDisposable
         bool changing = false;
         try
         {
-            await Session.UseMemory(m =>
+            await keyboard.UseMemory(m =>
             {
                 try { work(m); }
                 finally { changing = m.Changing; }
@@ -1173,23 +890,9 @@ public sealed class AppModel : IDisposable
         Discord.Dispose();
         Gamepad.Dispose();
         (_watcher as IDisposable)?.Dispose();
-        _mouseHub?.Dispose();
-        foreach (var m in Mice) m.Dispose();
-        Mx?.Dispose();
-        Marathon?.Dispose();
-        Naga?.Dispose();
-        OldK95?.Dispose();
-        Scimitar?.Dispose();
-        Wheel?.Dispose();
-        SideWinder?.Dispose();
-        Controller?.Dispose();
-        LogiKeys?.Dispose();
-        Powerplay?.Dispose();
-        Launchpad?.Dispose();
-        StreamDeck?.Dispose();
+        foreach (var k in _kinds) k.Hub?.Dispose();
+        foreach (var d in Devices) d.Dispose();
         _load?.Dispose();
-        Headset?.Dispose();
         (_sounds as IDisposable)?.Dispose();
-        Session.Dispose();
     }
 }

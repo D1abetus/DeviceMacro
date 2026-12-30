@@ -6,13 +6,18 @@ namespace DeviceMacro.App;
 /// <summary>Finds a Stream Deck with the HID support built into Windows.</summary>
 public sealed class HidDeckFinder : IDeckFinder
 {
-    readonly HashSet<string> _described = [];
+    readonly Seen _described = new();
 
-    public IDeckLink? Open(out string problem)
+    static IEnumerable<HidDevice> Devices() => DeviceList.Local.GetHidDevices(DeckModel.Vendor).Where(d => DeckModel.Find(d.ProductID) != null);
+
+    public IReadOnlyList<Unit> Units() => Containers.Units(Devices(), d => DeckModel.Find(d.ProductID)!.Name);
+    public IDeckLink? Open(out string problem) => Open(null, out problem);
+
+    public IDeckLink? Open(string? key, out string problem)
     {
         problem = "";
         // The part that takes the images also reports the keys.
-        foreach (var d in DeviceList.Local.GetHidDevices(DeckModel.Vendor).Where(d => DeckModel.Find(d.ProductID) != null).OrderByDescending(d => d.GetMaxOutputReportLength()))
+        foreach (var d in Devices().Where(d => key == null || Containers.KeyOf(d.DevicePath) == key).OrderByDescending(d => d.GetMaxOutputReportLength()))
         {
             if (_described.Add(d.DevicePath))
                 Log.Write($"Found Stream Deck {d.ProductID:X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}");

@@ -222,7 +222,7 @@ public sealed class DevicesPart : AppPart
 
     Button DeviceTab(DevicePage p)
     {
-        var name = _names[p] = new TextBlock { FontSize = 11, MaxWidth = 100, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
+        var name = _names[p] = new TextBlock { FontSize = 11, MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
         DockPanel.SetDock(name, Dock.Bottom);
         // The picture makes room for the name.
         var content = new DockPanel { Children = { name, new Viewbox { Child = p.Icon, StretchDirection = StretchDirection.DownOnly } } };

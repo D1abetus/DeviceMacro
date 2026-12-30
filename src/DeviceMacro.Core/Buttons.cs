@@ -68,7 +68,7 @@ public sealed partial class Config
         Macros.Remove(macro);
         if (StartMacro == macro.Id) StartMacro = null;
         foreach (var p in Profiles)
-            foreach (var buttons in p.Buttons.Values)
+            foreach (var (_, buttons) in p.AllButtons)
                 foreach (string id in buttons.Where(b => b.Value.Kind == ActionKind.Macro && b.Value.MacroId == macro.Id).Select(b => b.Key).ToList())
                     buttons.Remove(id);
     }
@@ -79,7 +79,7 @@ public sealed partial class Config
         var profile = CurrentOf(device);
         var own = profile.SettingsOf(device);
         var buttons = new Dictionary<string, Macro?>();
-        foreach (var (id, a) in profile.Buttons.GetValueOrDefault(device) ?? [])
+        foreach (var (id, a) in profile.AllButtons.FirstOrDefault(b => b.Key == device).Value ?? [])
         {
             if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock or ActionKind.Load or ActionKind.Axis } || DeckTool.Is(a.Kind)) buttons[id] = null;
             else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
@@ -96,10 +96,11 @@ public sealed partial class Config
                 buttons[id] = copy;
             }
         }
-        return new(profile.Copy(profile.Name).Lighting, buttons, DeviceIds.KindOf(device) == DeviceIds.G502X && own.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
-            device switch { DeviceIds.MxMaster4 => profile.MxDpi, DeviceIds.Naga => profile.NagaDpi, _ => null }, device == DeviceIds.MxMaster4 && profile.MxTuning is { } mx ? mx with { } : null, device == DeviceIds.Naga ? profile.NagaLight?.Copy() : null,
-            device == DeviceIds.G27 && profile.WheelTuning is { } wheel ? wheel with { } : null, device == DeviceIds.G27 && profile.PedalPoints is { } points ? points with { } : null,
-            device == DeviceIds.G27 ? (profile.Buttons.GetValueOrDefault(device) ?? []).Where(b => b.Value is { Kind: ActionKind.Axis, Axis: not null } && G27.IsPedal(b.Key)).ToDictionary(b => b.Key, b => b.Value.Axis!.Value) : null);
+        string kind = DeviceIds.KindOf(device);
+        return new(own.Copy("").Lighting, buttons, kind == DeviceIds.G502X && own.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
+            kind switch { DeviceIds.MxMaster4 => own.MxDpi, DeviceIds.Naga => own.NagaDpi, _ => null }, kind == DeviceIds.MxMaster4 && own.MxTuning is { } mx ? mx with { } : null, kind == DeviceIds.Naga ? own.NagaLight?.Copy() : null,
+            kind == DeviceIds.G27 && own.WheelTuning is { } wheel ? wheel with { } : null, kind == DeviceIds.G27 && own.PedalPoints is { } points ? points with { } : null,
+            kind == DeviceIds.G27 ? (own.Buttons.GetValueOrDefault(kind) ?? []).Where(b => b.Value is { Kind: ActionKind.Axis, Axis: not null } && G27.IsPedal(b.Key)).ToDictionary(b => b.Key, b => b.Value.Axis!.Value) : null);
     }
 
     /// <summary>Up to version 0.6 each G-key held its own macro. They move to the shared list, and the G-keys point to them.</summary>

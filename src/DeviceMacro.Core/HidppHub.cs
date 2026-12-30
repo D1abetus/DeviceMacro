@@ -1,16 +1,45 @@
 namespace DeviceMacro.Core;
 
 /// <summary>What a family of Logitech devices shares: how its models are known.</summary>
-/// <param name="ByProduct">The model with this id on USB or on the radio, or null for another device.</param>
+/// <param name="First">The id of the first device of the family.</param>
+/// <param name="ByProduct">The model with this id on USB, Bluetooth or the radio, or null when it is not known.</param>
 /// <param name="ByName">The model by the name that the device tells, or null for another device.</param>
 /// <param name="Places">How many devices a receiver can have.</param>
-public sealed record HidppFamily(string First, Func<int, string?> ByProduct, Func<string, string?> ByName, int Places);
+/// <param name="Asleep">What to say about one that does not answer.</param>
+public sealed record HidppFamily(string First, Func<int, string?> ByProduct, Func<string, string?> ByName, int Places, string Asleep)
+{
+    /// <summary>A model behind a receiver that is some other device, so that it need not be woken up for its name.</summary>
+    public Func<int, bool> IsOther { get; init; } = _ => false;
+    /// <summary>A model that can't tell its name or number, so only its receiver knows it.</summary>
+    public Func<int, bool> IsMute { get; init; } = _ => false;
+    /// <summary>Bolt receivers have their own way of telling what is paired.</summary>
+    public bool Bolt { get; init; }
+    /// <summary>Whether to ask in places about which the receiver tells nothing.</summary>
+    public bool AskUnknown { get; init; } = true;
+}
+
+/// <summary>Finds the devices of one kind and tells them apart by numbers of their own.</summary>
+public interface IDeviceHub : IDisposable
+{
+    /// <summary>A device that has no id yet: its own number, and its model. Answer with <see cref="Bind"/>.</summary>
+    event Action<string, string>? Found;
+    /// <summary>The device with this id is here, or has come in another way.</summary>
+    event Action<string>? Ready;
+    /// <summary>The device with this id is known by another number from now on.</summary>
+    event Action<string, string>? Moved { add { } remove { } }
+    event Action<string>? Detail;
+    void Start();
+    /// <summary>From now on the device with this number of its own has this id.</summary>
+    void Bind(string key, string id, string model);
+    /// <summary>Looks at once, for example when a mouse was just paired.</summary>
+    void LookNow();
+}
 
 /// <summary>
 /// Tells the devices of one family apart, so that each has a session of its own. It looks for new ones and asks each for the number that
 /// no other device has. A session gets only its own device from <see cref="For"/>, and nobody asks a device that a session is using.
 /// </summary>
-public sealed class HidppHub : IDisposable
+public sealed class HidppHub : IDeviceHub
 {
     /// <summary>One cable, or one place in a receiver.</summary>
     readonly record struct Spot(int Product, string Plug, byte Place);
@@ -19,6 +48,8 @@ public sealed class HidppHub : IDisposable
     {
         public int? Paired;
         public string? Serial, Key, Asleep;
+        /// <summary>It is a device of another family.</summary>
+        public bool Other;
         public long Order;
     }
 
@@ -37,9 +68,7 @@ public sealed class HidppHub : IDisposable
     DateTime _looked;
     volatile bool _quit, _now;
 
-    /// <summary>A device that has no id yet: its own number, and its model. Answer with <see cref="Bind"/>.</summary>
     public event Action<string, string>? Found;
-    /// <summary>The device with this id is here, or has come in another way.</summary>
     public event Action<string>? Ready;
     public event Action<string>? Detail;
 
@@ -51,7 +80,6 @@ public sealed class HidppHub : IDisposable
 
     public void Start() => _thread.Start();
 
-    /// <summary>From now on the device with this number of its own has this id.</summary>
     public void Bind(string key, string id, string model)
     {
         bool here;
@@ -63,7 +91,6 @@ public sealed class HidppHub : IDisposable
         if (here) Ready?.Invoke(id);
     }
 
-    /// <summary>Looks at once, for example when a mouse was just paired.</summary>
     public void LookNow()
     {
         _now = true;
@@ -87,7 +114,9 @@ public sealed class HidppHub : IDisposable
     bool IsNeeded()
     {
         if (_now || DateTime.UtcNow - _looked > Seldom || _finder.Look() is not { } here || !_seen.SetEquals(here)) return true;
-        lock (_lock) return _problem.Length > 0 || _spots.Values.All(s => s.Key == null) || _spots.Values.Any(s => s.Asleep != null);
+        lock (_lock) return _problem.Length > 0 || _spots.Values.All(s => s.Key == null)
+            // One that is here in another way can be listed twice, such as a mouse that uses its receiver and not Bluetooth.
+            || _spots.Values.Any(s => s.Asleep != null && !_spots.Values.Any(o => o.Key != null && _known.GetValueOrDefault(o.Key).Model == s.Asleep));
     }
 
     void Look()
@@ -107,7 +136,7 @@ public sealed class HidppHub : IDisposable
                 {
                     if (_quit) return;
                     var spot = SpotOf(link, place);
-                    lock (_lock) if (!link.IsReceiver && _spots.GetValueOrDefault(spot)?.Key != null) continue;
+                    lock (_lock) if (!link.IsReceiver && _spots.GetValueOrDefault(spot) is { } known && (known.Key != null || known.Other)) continue;
                     var channel = new HidppChannel(link, place);
                     link.Report += channel.OnReport;
                     try
@@ -145,32 +174,45 @@ public sealed class HidppHub : IDisposable
         Held? held;
         lock (_lock) held = _spots.GetValueOrDefault(spot);
         // The receiver itself answers these, so they disturb nobody who uses the device.
-        int? paired = link.IsReceiver ? channel.PairedModel() : null;
-        string? model = _family.ByProduct(link.IsReceiver ? paired ?? 0 : link.Product);
-        if (paired != null && model == null)
+        (int Model, int Kind)? bolt = link.IsReceiver && _family.Bolt ? channel.BoltModel() : null;
+        int? paired = bolt?.Model ?? (link.IsReceiver ? channel.PairedModel() : null);
+        if (held != null && (held.Other || held.Key != null))
         {
-            Drop(spot);
-            return;
-        }
-        string? serial = paired == null ? null : channel.ReadSerial();
-        if (held?.Key != null)
-        {
-            if (paired == null || paired == held.Paired && (serial == null || serial == held.Serial)) return;
+            string? now = paired == null || held.Other ? null : channel.ReadSerial(bolt != null);
+            if (paired == null || paired == held.Paired && (now == null || now == held.Serial)) return;
             Drop(spot); // another device has been paired in its place
         }
+        if (link.IsReceiver && paired == null && !_family.AskUnknown) return;
+        void IsOther()
+        {
+            lock (_lock)
+                if (paired != null || !link.IsReceiver) _spots[spot] = new() { Paired = paired, Other = true };
+                else _spots.Remove(spot);
+        }
+        if (bolt is { Kind: not 2 } || paired is { } radio && _family.IsOther(radio))
+        {
+            IsOther();
+            return;
+        }
+        string? model = _family.ByProduct(link.IsReceiver ? paired ?? 0 : link.Product);
+        string? serial = paired == null ? null : channel.ReadSerial(bolt != null);
 
         string? unit = null;
         try
         {
-            if (_family.ByName(channel.ReadName()) is not { } named)
+            if (model == null || !_family.IsMute(paired ?? 0))
             {
-                Drop(spot);
-                return;
+                if (_family.ByName(channel.ReadName()) is not { } named)
+                {
+                    IsOther();
+                    return;
+                }
+                model = named;
+                unit = channel.ReadUnit();
             }
-            model = named;
-            unit = channel.ReadUnit();
         }
-        catch (HidppException e) when (e.Unreachable)
+        // A Bluetooth mouse that is away can't be written to at all.
+        catch (Exception e) when (e is HidppException { Unreachable: true } or IOException or TimeoutException)
         {
             bool known;
             lock (_lock)
@@ -225,7 +267,7 @@ public sealed class HidppHub : IDisposable
             {
                 // Which of them it is shows only when it wakes up.
                 string? first = _known.Values.Where(k => k.Model == model && !IsHere(k.Id)).Select(k => k.Id).FirstOrDefault();
-                if (first == id || first == null && own == null) return "The mouse is asleep or off. Move it to wake it up.";
+                if (first == id || first == null && own == null) return _family.Asleep;
             }
             return id == _family.First ? _problem : "";
         }

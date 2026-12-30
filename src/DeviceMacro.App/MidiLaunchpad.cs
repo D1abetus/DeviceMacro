@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -48,6 +49,20 @@ static unsafe partial class WinMidi
     [LibraryImport("winmm.dll")] public static partial int midiOutReset(nint handle);
     [LibraryImport("winmm.dll")] public static partial int midiOutClose(nint handle);
 
+    [LibraryImport("winmm.dll")] private static partial int midiInMessage(nuint id, uint message, nuint one, nuint two);
+    [LibraryImport("winmm.dll")] private static partial int midiOutMessage(nuint id, uint message, nuint one, nuint two);
+
+    /// <summary>The path of the device that this port is a part of, or an empty one when Windows does not tell it.</summary>
+    public static string PathOf(uint id, bool output)
+    {
+        const uint askPath = 0x80C, askSize = 0x80D;
+        int Ask(uint what, nuint one, nuint two) => output ? midiOutMessage(id, what, one, two) : midiInMessage(id, what, one, two);
+        uint size = 0;
+        if (Ask(askSize, (nuint)(&size), 0) != 0 || size is < 4 or > 4096) return "";
+        var text = new char[size / 2 + 1];
+        fixed (char* to = text) return Ask(askPath, (nuint)to, size) == 0 ? new string(to) : "";
+    }
+
     static string Text(char* name) => new ReadOnlySpan<char>(name, 32) is var s && s.IndexOf('\0') is >= 0 and var end ? new(s[..end]) : new(name, 0, 32);
 
     /// <summary>Names by device number. One that vanishes meanwhile has an empty name.</summary>
@@ -77,28 +92,46 @@ static unsafe partial class WinMidi
 }
 
 /// <summary>Finds a Launchpad among the MIDI devices of Windows.</summary>
-public sealed class MidiLaunchpadFinder : ILaunchpadFinder
+public sealed partial class MidiLaunchpadFinder : ILaunchpadFinder
 {
-    string _described = "";
+    readonly Seen _described = new();
 
     /// <summary>Connected Launchpads, for the list of devices.</summary>
     public static List<string> Names() =>
         [.. WinMidi.Inputs().Select(LaunchpadModel.Identify).OfType<LaunchpadModel>().Select(m => m.Name).Distinct()];
 
-    public ILaunchpadLink? Open(out string problem)
+    /// <summary>Which Launchpad a port belongs to. When Windows does not tell, the number is used that it puts in front of the names of the second one and the next, such as "2- LPMiniMK3 MIDI".</summary>
+    static string KeyOf(uint port, string name, bool output) =>
+        Containers.Of(WinMidi.PathOf(port, output)) is { } id ? Containers.KeyOf(id) : $"@midi {(Number().Match(name) is { Success: true } m ? m.Groups[1].Value : "1")}";
+
+    [GeneratedRegex(@"\b(\d+)- ")]
+    private static partial Regex Number();
+
+    /// <summary>The ports of one Launchpad keep their names, and the others lose theirs.</summary>
+    static List<string> Only(string? key, List<string> names, bool output) =>
+        key == null ? names : [.. names.Select((n, i) => LaunchpadModel.Identify(n) != null && KeyOf((uint)i, n, output) == key ? n : "")];
+
+    public IReadOnlyList<Unit> Units() =>
+        [.. WinMidi.Inputs().Select((n, i) => LaunchpadModel.Identify(n) is { } m ? new Unit(KeyOf((uint)i, n, false), m.Name) : null).OfType<Unit>().DistinctBy(u => u.Key)];
+
+    public ILaunchpadLink? Open(out string problem) => Open(null, out problem);
+
+    public ILaunchpadLink? Open(string? key, out string problem)
     {
         problem = "";
-        List<string> inputs = WinMidi.Inputs(), outputs = WinMidi.Outputs();
+        // With only one of them, nothing depends on what Windows tells about its ports.
+        if (Units().Count == 1) key = null;
+        List<string> inputs = Only(key, WinMidi.Inputs(), false), outputs = Only(key, WinMidi.Outputs(), true);
         if (LaunchpadModel.All.FirstOrDefault(m => inputs.Any(n => LaunchpadModel.Identify(n) == m)) is not { } model) return null;
         string all = $"MIDI in: {string.Join(", ", inputs)}; out: {string.Join(", ", outputs)}";
-        if (all != _described) Log.Write(_described = all);
+        if (_described.Add(all)) Log.Write(all);
         int input = model.ChoosePort(inputs), output = model.ChoosePort(outputs);
         if (output < 0)
         {
             problem = "The Launchpad is there, but its lights can't be reached. Unplug it and plug it back in.";
             return null;
         }
-        try { return new MidiLaunchpadLink(model, (uint)input, inputs[input], (uint)output); }
+        try { return new MidiLaunchpadLink(model, (uint)input, (uint)output, () => Only(key, WinMidi.Inputs(), false).Contains(inputs[input])); }
         catch (MidiException e)
         {
             Log.Write($"Launchpad not opened: {e.Message}");
@@ -122,16 +155,16 @@ public sealed unsafe class MidiLaunchpadLink : ILaunchpadLink
     static int _last;
 
     readonly nuint _number = (nuint)Interlocked.Increment(ref _last);
-    readonly string _name;
     nint _in, _out;
 
     public LaunchpadModel Model { get; }
-    public bool Present => WinMidi.Inputs().Contains(_name);
+    readonly Func<bool> _present;
+    public bool Present => _present();
     public event Action<byte, byte, byte>? Message;
 
-    public MidiLaunchpadLink(LaunchpadModel model, uint input, string name, uint output)
+    public MidiLaunchpadLink(LaunchpadModel model, uint input, uint output, Func<bool> present)
     {
-        (Model, _name) = (model, name);
+        (Model, _present) = (model, present);
         Open[_number] = this;
         try
         {

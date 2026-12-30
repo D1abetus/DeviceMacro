@@ -41,10 +41,10 @@ public sealed class WheelMeters : Control
     }
 
     double Left => Math.Max(0, (Bounds.Width - Whole) / 2);
-    PedalPoints Points => _model.ProfileOf(DeviceIds.G27).PedalPoints ?? new();
+    PedalPoints Points => _model.SettingsOf(_session.Device).PedalPoints ?? new();
 
     /// <summary>What the pedal moves on the game controller. It has no macro then, and so no slider.</summary>
-    GamepadAxis? AxisOf(int pedal) => _model.ProfileOf(DeviceIds.G27).Buttons.GetValueOrDefault(DeviceIds.G27)?.GetValueOrDefault(Pedals[pedal]) is { Kind: ActionKind.Axis } a ? a.Axis : null;
+    GamepadAxis? AxisOf(int pedal) => _model.SettingsOf(_session.Device).Buttons.GetValueOrDefault(DeviceIds.G27)?.GetValueOrDefault(Pedals[pedal]) is { Kind: ActionKind.Axis } a ? a.Axis : null;
 
     /// <summary>The middle of a pedal's knob. It is at the same height as the line on the bar.</summary>
     public Point Knob(int pedal) => new(Left + FirstBar + pedal * Gap + Track, BarTop + BarHeight * (1 - Points[Pedals[pedal]] / 100.0));
@@ -64,7 +64,7 @@ public sealed class WheelMeters : Control
         int before = points[Pedals[pedal]];
         points[Pedals[pedal]] = (int)Math.Round(100 * (1 - (y - BarTop) / BarHeight));
         if (points[Pedals[pedal]] == before) return;
-        _model.ProfileOf(DeviceIds.G27).PedalPoints = points;
+        _model.SettingsOf(_session.Device).PedalPoints = points;
         _model.Touch();
         InvalidateVisual();
     }

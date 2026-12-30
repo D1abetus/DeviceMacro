@@ -123,7 +123,7 @@ public class StreamDeckTests
         var input = new FakeInput();
         using var player = new MacroPlayer(input);
         using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
-        player.Deck = s;
+        player.Decks = [s];
         s.Start();
         await Wait.Until(() => deck.Images.Count == 15, "images");
         Assert.Equal((true, "Stream Deck"), (s.Status.Connected, s.Status.Text));
@@ -222,7 +222,7 @@ public class StreamDeckTests
         var deck = new FakeDeck(0x009A);
         using var player = new MacroPlayer(new FakeInput());
         using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
-        player.Deck = s;
+        player.Decks = [s];
         s.Start();
         await Wait.Until(() => deck.Window != null, "window");
         Assert.Contains(deck.Features, f => f[1] == 6 && f[2] == 9 && f[3] > 0);
@@ -387,7 +387,7 @@ public class StreamDeckTests
         var input = new FakeInput();
         using var player = new MacroPlayer(input);
         using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
-        player.Deck = s;
+        player.Decks = [s];
         s.Start();
         int keys = deck.Model.KeyCount;
         await Wait.Until(() => deck.Images.Count == keys && (deck.Model.WindowWidth == 0 || deck.Window != null), "images");
@@ -510,7 +510,7 @@ public class StreamDeckTests
         var deck = new FakeDeck();
         using var player = new MacroPlayer(new FakeInput());
         using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
-        player.Deck = s;
+        player.Decks = [s];
         Assert.Equal("1/2\nMain", s.FaceOf(new("1", "0,0")).Text);
         Assert.Equal("2/2\nPelit", s.FaceOf(new("2", "0,0")).Text);
         c.Current.AddDeckPage("Third");

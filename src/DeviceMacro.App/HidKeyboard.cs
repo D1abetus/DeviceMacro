@@ -14,11 +14,14 @@ public sealed class HidScimitarFinder : IBoxFinder
 {
     readonly CorsairFinder _finder = new("Scimitar", Scimitar.Products);
 
-    public IBoxLink? Open(out string problem)
+    public IReadOnlyList<Unit> Units() => _finder.Units();
+    public IBoxLink? Open(out string problem) => Open(null, out problem);
+
+    public IBoxLink? Open(string? key, out string problem)
     {
-        var link = _finder.Open(out problem);
+        var link = _finder.Open(key, out problem);
         if (!_finder.Present) problem = "";
-        return link == null ? null : new Link(link, _finder.Product);
+        return link == null ? null : new Link(link, ((HidKeyboardLink)link).Product);
     }
 
     sealed class Link : IBoxLink
@@ -45,12 +48,15 @@ public class CorsairFinder(string name, params int[] products) : IKeyboardFinder
 {
     bool _described;
     public bool Present { get; private set; }
-    public int Product { get; private set; }
 
-    public IKeyboardLink? Open(out string reason)
+    public IReadOnlyList<Unit> Units() => Containers.Units(DeviceList.Local.GetHidDevices(Protocol.VendorId).Where(d => products.Contains(d.ProductID)), _ => name);
+
+    public IKeyboardLink? Open(out string reason) => Open(null, out reason);
+
+    public IKeyboardLink? Open(string? key, out string reason)
     {
         var all = DeviceList.Local.GetHidDevices(Protocol.VendorId).ToArray();
-        var mine = all.Where(d => products.Contains(d.ProductID)).ToArray();
+        var mine = all.Where(d => products.Contains(d.ProductID) && (key == null || Containers.KeyOf(d.DevicePath) == key)).ToArray();
         Present = mine.Length > 0;
         if (!Present)
         {
@@ -59,7 +65,6 @@ public class CorsairFinder(string name, params int[] products) : IKeyboardFinder
                 : $"{name} not found. Check that its USB plugs are in.";
             return null;
         }
-        Product = mine[0].ProductID;
         if (!_described)
         {
             // Helps to sort out a keyboard that behaves differently from the ones this was written for.
@@ -83,7 +88,7 @@ public class CorsairFinder(string name, params int[] products) : IKeyboardFinder
         foreach (var (device, _) in vendor)
             if (device != control && device.GetMaxInputReportLength() > 0 && device.TryOpen(out HidStream extra)) streams.Add(extra);
         reason = "";
-        return new HidKeyboardLink(streams, control.GetMaxOutputReportLength(), name);
+        return new HidKeyboardLink(streams, control.GetMaxOutputReportLength(), name, control.ProductID);
     }
 
     /// <summary>
@@ -104,8 +109,9 @@ public class CorsairFinder(string name, params int[] products) : IKeyboardFinder
     }
 }
 
-public sealed class HidKeyboardLink(List<HidStream> streams, int reportLength, string name) : IKeyboardLink
+public sealed class HidKeyboardLink(List<HidStream> streams, int reportLength, string name, int product) : IKeyboardLink
 {
+    public int Product => product;
     volatile bool _closed;
 
     public string Name => name;

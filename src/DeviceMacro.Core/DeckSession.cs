@@ -2,11 +2,7 @@ using System.Collections.Concurrent;
 
 namespace DeviceMacro.Core;
 
-public interface IDeckFinder
-{
-    /// <summary>Opens the first Stream Deck, or returns null. The problem is empty when none is connected.</summary>
-    IDeckLink? Open(out string problem);
-}
+public interface IDeckFinder : IUnitFinder<IDeckLink>;
 
 public interface IDeckLink : IDisposable
 {
@@ -30,11 +26,26 @@ public interface IDeckPainter
     int? FrameOf(string image, long time) => null;
 }
 
-/// <summary>What macro steps can do to the Stream Deck.</summary>
-public interface IDeckControl
+/// <summary>What macro steps can do to a device with pages.</summary>
+public interface IPageControl
 {
+    string Device { get; }
+    bool HasPage(string page);
     void GoToPage(string page);
     void ToggleStealth();
+}
+
+/// <summary>What macro steps can do to the Stream Deck.</summary>
+public interface IDeckControl : IPageControl;
+
+public static class PageControls
+{
+    /// <summary>The device whose button started the macro, if it can do this. Otherwise all that can, or the first one, which says why it can't.</summary>
+    public static IEnumerable<T> For<T>(this IReadOnlyList<T> all, string slot, Func<T, bool>? can = null) where T : IPageControl
+    {
+        var able = all.Where(c => can?.Invoke(c) ?? true).ToList();
+        return able.FirstOrDefault(c => slot.StartsWith(MacroPlayer.Slot(c.Device, ""))) is { } own ? [own] : able.Count > 0 ? able : all.Take(1);
+    }
 }
 
 /// <summary>Keeps a Stream Deck connected, turns its keys and dials into macros and draws its keys.</summary>
@@ -58,7 +69,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     readonly Lock _lock = new();
     volatile bool _quit, _again, _off, _stealth;
 
-    public string Device => DeviceIds.StreamDeck;
+    public string Device { get; }
     public bool Off
     {
         get => _off;
@@ -97,19 +108,20 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
 
     public SessionStatus Status { get; private set; } = new(false, "Looking for the Stream Deck", false);
     /// <summary>The connected model, or the last one.</summary>
-    public DeckModel Model { get; private set; } = DeckModel.Standard;
+    public DeckModel Model { get; private set; }
     public ILoadMeter? Meter { get; init; }
     public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
     public string Page { get { lock (_lock) return _page; } }
 
-    public DeckSession(IDeckFinder finder, IDeckPainter painter, MacroPlayer player, DeckSetup setup)
+    public DeckSession(IDeckFinder finder, IDeckPainter painter, MacroPlayer player, DeckSetup setup, string device = DeviceIds.StreamDeck, DeckModel? model = null)
     {
+        (Device, Model) = (device, model ?? DeckModel.Standard);
         (_finder, _painter, _player, _setup, _page) = (finder, painter, player, setup, setup.Pages[0].Id);
         _thread = new Thread(Loop) { IsBackground = true, Name = "Stream Deck" };
         AddTallies(setup);
         // One that finished while the app was closed only blinks.
         foreach (var (id, t) in _tallies) if (t.IsOver(DateTimeOffset.Now)) _over.Add(id);
-        player.Ended += slot => { if (slot.StartsWith(MacroPlayer.Slot(DeviceIds.StreamDeck, ""))) _wake.Set(); };
+        player.Ended += slot => { if (slot.StartsWith(MacroPlayer.Slot(Device, ""))) _wake.Set(); };
     }
 
     public void Start() => _thread.Start();
@@ -175,6 +187,11 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         GoToPage(first);
     }
 
+    public bool HasPage(string page)
+    {
+        lock (_lock) return page is DeckPage.Next or DeckPage.Previous || _setup.Pages.Any(p => p.Id == page);
+    }
+
     /// <summary>Opens a page by its id, or the next or previous one, going round at the ends.</summary>
     public void GoToPage(string page)
     {
@@ -223,7 +240,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         {
             Text = face.Load is { } load ? $"{(Meter?.Value(load) is { } value ? $"{value}{load.Unit()}" : "–")}\n{(face.Text.Length > 0 ? face.Text : load.Name())}"
                 : face.Clock is { } clock ? DeckClock.Text(clock, face.Text, Now().LocalDateTime) : face.Text,
-            Active = _player.IsRunning(MacroPlayer.Slot(DeviceIds.StreamDeck, p.Id)),
+            Active = _player.IsRunning(MacroPlayer.Slot(Device, p.Id)),
             Frame = FrameOf(face)
         };
     }
@@ -289,7 +306,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 _held.Clear();
                 _tools.Clear();
                 _waiting.Clear();
-                _player.StopAll(DeviceIds.StreamDeck);
+                _player.StopAll(Device);
                 try { link?.Dispose(); }
                 catch (Exception e) { Detail?.Invoke($"Closing the Stream Deck failed: {e.Message}"); }
             }
@@ -441,7 +458,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 continue;
             }
             if (macro == null) continue;
-            string slot = MacroPlayer.Slot(DeviceIds.StreamDeck, place.Id);
+            string slot = MacroPlayer.Slot(Device, place.Id);
             _held[key] = slot;
             _player.Press(slot, macro, pad: true);
         }
@@ -466,7 +483,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     void Turn(int dial, int notches)
     {
         // Turning back ends what is left of the other way.
-        _waiting.Remove(MacroPlayer.Slot(DeviceIds.StreamDeck, new DeckPlace(Page, $"d{dial}{(notches > 0 ? '-' : '+')}").Id));
+        _waiting.Remove(MacroPlayer.Slot(Device, new DeckPlace(Page, $"d{dial}{(notches > 0 ? '-' : '+')}").Id));
         Tap($"d{dial}{(notches > 0 ? '+' : '-')}", Math.Abs(notches));
     }
 
@@ -489,7 +506,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             macro.Repeat = RepeatMode.Once;
             if (tap) macro.Steps[0].Ms = 30;
         }
-        string slot = MacroPlayer.Slot(DeviceIds.StreamDeck, place.Id);
+        string slot = MacroPlayer.Slot(Device, place.Id);
         // A second tap or turn stops a macro that would go on by itself.
         if (macro.Repeat == RepeatMode.Toggle) _player.Press(slot, macro);
         else _waiting[slot] = (macro, Math.Min(MostWaiting, _waiting.GetValueOrDefault(slot).Count + times));

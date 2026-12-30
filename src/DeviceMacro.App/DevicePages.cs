@@ -111,6 +111,7 @@ public sealed class KeyboardPage : DevicePage
     const double LeastKeyboard = 220;
 
     readonly AppModel _model;
+    readonly KeyboardSession _session;
     readonly LightsPanel _lights;
     readonly ScrollViewer _lightsPlace;
     readonly SectionBar<KeyboardSection> _sections;
@@ -121,20 +122,20 @@ public sealed class KeyboardPage : DevicePage
     public ActionPanel Buttons { get; }
     public KeyboardView View { get; } = new();
 
-    public override string Title => "K95 RGB Platinum";
+    public override string Title => _model.TitleFor(_session.Device, "K95 RGB Platinum");
     public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new KeyboardIcon();
-    public override IDeviceSession Session => _model.Session;
+    public override IDeviceSession Session => _session;
 
-    public KeyboardPage(AppModel model)
+    public KeyboardPage(AppModel model, KeyboardSession session)
     {
-        _model = model;
-        View.Lighting = () => _model.ProfileOf(DeviceIds.K95).Lighting;
-        View.Ripples = model.Session.Ripples;
-        View.DescribeGKey = i => MacroText.Describe(_model.Config, DeviceIds.K95, $"G{i + 1}", "Nothing set");
-        _lights = new LightsPanel(model, View);
+        (_model, _session) = (model, session);
+        View.Lighting = () => _model.SettingsOf(session.Device).Lighting;
+        View.Ripples = session.Ripples;
+        View.DescribeGKey = i => MacroText.Describe(_model.Config, session.Device, $"G{i + 1}", "Nothing set");
+        _lights = new LightsPanel(model, session, View);
         _lightsPlace = new ScrollViewer { Content = _lights };
-        Buttons = new ActionPanel(model, DeviceIds.K95, GKeys);
+        Buttons = new ActionPanel(model, session.Device, GKeys);
         // The button of the open section closes it again.
         _sections = new(s => Show(s == Section ? KeyboardSection.None : s), ("Lights", KeyboardSection.Lights), ("Macro", KeyboardSection.Macro));
         var top = Ui.Row(_sections, _hint);
@@ -159,7 +160,7 @@ public sealed class KeyboardPage : DevicePage
         Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         View.GKeyClicked += (_, at) => Buttons.ShowMenu(View, at);
         _model.Changed += View.InvalidateVisual;
-        _model.Session.GKeyPressed += id => Dispatcher.UIThread.Post(() =>
+        session.GKeyPressed += id => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real G-key while setting it up jumps to it.
             if (IsEffectivelyVisible && View.GKeysOnly && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);

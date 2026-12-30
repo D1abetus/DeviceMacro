@@ -14,6 +14,7 @@ public sealed class LightsPanel : UserControl
         ["#FF0000", "#FF6A00", "#FFD000", "#3DFF00", "#00FF9D", "#00E5FF", "#00A3FF", "#1A2BFF", "#8A00FF", "#FF00C8", "#FFFFFF", "#000000"];
 
     readonly AppModel _model;
+    readonly KeyboardSession _keyboard;
     readonly KeyboardView _view;
     readonly ColorSpectrum _shade = new() { Components = ColorSpectrumComponents.SaturationValue, Width = 300, Height = 150 };
     readonly ColorSlider _hue = new() { ColorModel = ColorModel.Hsva, ColorComponent = ColorComponent.Component1, Width = 300, IsAlphaVisible = false };
@@ -29,7 +30,7 @@ public sealed class LightsPanel : UserControl
     readonly TextBlock _colorNote = Ui.Hint("This effect picks its own colors. Choose Static, Breathing or Ripple to set colors yourself.");
     bool _loading;
 
-    Lighting Light => _model.ProfileOf(DeviceIds.K95).Lighting;
+    Lighting Light => _model.SettingsOf(_keyboard.Device).Lighting;
 
     static readonly (string, LightEffect)[] Effects =
     [
@@ -37,8 +38,9 @@ public sealed class LightsPanel : UserControl
         ("Color cycle", LightEffect.Cycle), ("Ripple", LightEffect.Ripple), ("Lights off", LightEffect.Off)
     ];
 
-    public LightsPanel(AppModel model, KeyboardView view)
+    public LightsPanel(AppModel model, KeyboardSession keyboard, KeyboardView view)
     {
+        _keyboard = keyboard;
         _model = model;
         _view = view;
 
@@ -102,12 +104,12 @@ public sealed class LightsPanel : UserControl
     /// <summary>Writing replaces something stored on the keyboard, so both buttons ask first.</summary>
     Control MemoryButtons()
     {
-        var save = Confirm("Save to keyboard", "Save now", _model.SaveToKeyboard,
+        var save = Confirm("Save to keyboard", "Save now", slot => _model.SaveToKeyboard(_keyboard, slot),
             "Replaces the lights stored in the keyboard profile you choose. The whole profile is copied to this PC, cleared and written again with the new lights.",
             "Only lights are saved. Macros work only while DeviceMacro is running.",
             "The memory holds 5 colors besides black. The profile, light and lock keys keep their stored colors, and Rainbow wave plays at full brightness. Ripple is stored as Static.",
             "Keep the keyboard plugged in until a message says it is done.");
-        var restore = Confirm("Old lights", "Put back", _model.RestoreKeyboard,
+        var restore = Confirm("Old lights", "Put back", slot => _model.RestoreKeyboard(_keyboard, slot),
             "Puts back the lights that the keyboard profile had before you first saved to it here.");
         void ShowBusy()
         {

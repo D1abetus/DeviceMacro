@@ -68,6 +68,8 @@ public abstract class HidppSession(IMouseFinder finder, MacroPlayer player, Devi
         _thread.Start();
     }
 
+    public void LookNow() => _wake.Set();
+
     public void Reconnect()
     {
         _again = true;
@@ -134,7 +136,7 @@ public abstract class HidppSession(IMouseFinder finder, MacroPlayer player, Devi
         _lost = false;
         link.Lost += () => { _lost = true; _wake.Set(); };
         bool started = false;
-        foreach (int place in link.IsReceiver ? Enumerable.Range(1, places) : [HidppChannel.Cable])
+        foreach (int place in link.Place is { } only ? [only] : link.IsReceiver ? Enumerable.Range(1, places) : [HidppChannel.Cable])
         {
             var channel = new HidppChannel(link, (byte)place);
             link.Report += channel.OnReport;

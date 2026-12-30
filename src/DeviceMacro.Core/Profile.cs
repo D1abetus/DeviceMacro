@@ -223,6 +223,7 @@ public sealed partial class Profile
 
     public Dictionary<string, ButtonAction> ButtonsOf(string device)
     {
+        if (DeviceIds.KindOf(device) is var kind && kind != device) return SettingsOf(device).ButtonsOf(kind);
         if (!Buttons.TryGetValue(device, out var b)) Buttons[device] = b = [];
         return b;
     }

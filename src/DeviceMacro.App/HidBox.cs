@@ -18,12 +18,15 @@ public sealed class HidSideWinderFinder() : HidBoxFinder(SideWinder.Vendor, d =>
 /// <param name="raw">Reads the reports of a part whose description HidSharp can't put together from what Windows tells. Without it, such a part is left out.</param>
 public abstract class HidBoxFinder(int vendor, Func<HidDevice, bool> isOurs, Func<uint, bool> isWanted, string what, Func<byte[], IReadOnlyList<BoxValue>>? raw = null) : IBoxFinder
 {
-    readonly HashSet<string> _described = [];
+    readonly Seen _described = new();
 
-    public IBoxLink? Open(out string problem)
+    public IReadOnlyList<Unit> Units() => Containers.Units(DeviceList.Local.GetHidDevices(vendor).Where(isOurs), _ => what.Replace("The ", ""));
+    public IBoxLink? Open(out string problem) => Open(null, out problem);
+
+    public IBoxLink? Open(string? key, out string problem)
     {
         problem = "";
-        var mine = DeviceList.Local.GetHidDevices(vendor).Where(isOurs).ToList();
+        var mine = DeviceList.Local.GetHidDevices(vendor).Where(d => isOurs(d) && (key == null || Containers.KeyOf(d.DevicePath) == key)).ToList();
         if (mine.Count == 0) return null;
         var parts = new List<(HidStream, Func<byte[], IReadOnlyList<BoxValue>>)>();
         foreach (var d in mine)

@@ -43,6 +43,7 @@ public sealed class HidppChannel(IHidppLink link, byte device, int timeoutMs = 1
     public byte Device => device;
     /// <summary>The USB id of what the messages go through, or 0 when it is not known.</summary>
     public int Product => link.Product;
+    public string Plug => link.Plug;
 
     /// <summary>Something the device reports by itself: feature index, event number and data.</summary>
     public event Action<byte, int, byte[]>? Event;
@@ -136,7 +137,8 @@ public sealed class HidppChannel(IHidppLink link, byte device, int timeoutMs = 1
     public (int Model, int Kind)? BoltModel() => Pairing((byte)(0x50 + device)) is { } r ? (r[7] << 8 | r[6], r[5] & 0x0F) : null;
 
     /// <summary>The number that no other device has, from the receiver. Works while the device sleeps. Null when it won't say.</summary>
-    public string? ReadSerial() => Pairing((byte)(0x30 + device - 1)) is { } r ? Unique(r.AsSpan(5, 4)) : null;
+    public string? ReadSerial(bool bolt = false) =>
+        bolt ? Pairing((byte)(0x50 + device)) is { Length: >= 13 } b ? Unique(b.AsSpan(9, 4)) : null : Pairing((byte)(0x30 + device - 1)) is { } r ? Unique(r.AsSpan(5, 4)) : null;
 
     /// <summary>The same number from the device itself, or null when it has none.</summary>
     public string? ReadUnit() => FeatureIndex(0x0003) is > 0 and var f ? Unique(Call(f, 0).AsSpan(1, 4)) : null;

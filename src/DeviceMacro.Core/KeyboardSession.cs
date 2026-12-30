@@ -12,12 +12,10 @@ public interface IKeyboardLink : IDisposable
     void Write(byte[] packet);
 }
 
-public interface IKeyboardFinder
+public interface IKeyboardFinder : IUnitFinder<IKeyboardLink>
 {
     /// <summary>True when the last <see cref="Open"/> saw the keyboard, even if it could not be used.</summary>
     bool Present { get; }
-    /// <summary>Opens the keyboard, or returns null and says why in <paramref name="reason"/>.</summary>
-    IKeyboardLink? Open(out string reason);
 }
 
 /// <summary>Present means that the device is plugged in, even if it can't be used right now.</summary>
@@ -27,8 +25,11 @@ public sealed record SessionStatus(bool Connected, string Text, bool Present)
 }
 
 /// <summary>What every session of a device has.</summary>
-public interface IDeviceSession
+public interface IDeviceSession : IDisposable
 {
+    void Start();
+    /// <summary>Gives the device its buttons and settings. Those with a form of their own have another way.</summary>
+    void SetUp(DeviceSetup setup) { }
     /// <summary>One of <see cref="DeviceIds"/>.</summary>
     string Device { get; }
     SessionStatus Status { get; }
@@ -36,6 +37,11 @@ public interface IDeviceSession
     /// <summary>Lets go of the device, gives it back its own settings and leaves it to other programs until this is false again.</summary>
     bool Off { get; set; }
     void Reconnect();
+    /// <summary>The device may have come. One that is in use is not disturbed.</summary>
+    void LookNow()
+    {
+        if (!Status.Connected) Reconnect();
+    }
 }
 
 /// <summary>Keeps the keyboard connected, plays its lights and turns G-key presses into macros.</summary>
@@ -57,7 +63,7 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
     readonly BlockingCollection<byte[]> _replies = [];
     volatile bool _working, _quit, _lost, _again, _keyModeChanged, _winLocked, _off;
 
-    public string Device => _model.Device;
+    public string Device { get; }
     public bool Off
     {
         get => _off;
@@ -86,9 +92,10 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
 
     public SessionStatus Status { get; private set; } = new(false, "Looking for the keyboard", false);
 
-    public KeyboardSession(IKeyboardFinder finder, MacroPlayer player, DeviceSetup setup, KeyboardModel? model = null)
+    public KeyboardSession(IKeyboardFinder finder, MacroPlayer player, DeviceSetup setup, KeyboardModel? model = null, string? device = null)
     {
         _model = model ?? KeyboardModel.Platinum;
+        Device = device ?? _model.Device;
         _finder = finder;
         _player = player;
         _setup = setup;

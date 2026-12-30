@@ -26,6 +26,10 @@ public static class Marathon
     public static readonly IReadOnlyList<MxControl> OfOld = [.. All.Select(c => c with { Locked = c.Id is not (Thumb or TiltLeft or TiltRight) })], OfNew = [.. All.Where(c => c.Id != Thumb)],
         OfSilent = [.. All.Select(c => c with { Locked = c.Id != Thumb })];
 
+    /// <summary>How the mice are told apart. The old one can't tell its name.</summary>
+    public static readonly HidppFamily Family = new(DeviceIds.Marathon, id => id is Old or New ? Name : null, name => name.Contains(Name, StringComparison.OrdinalIgnoreCase) ? Name : null, 6, "The mouse is asleep or off. Move it to wake it up.")
+        { AskUnknown = false, IsOther = id => id is not (Old or New), IsMute = id => id == Old };
+
     public static MxControl Find(string id, IReadOnlyList<MxControl> controls) => controls.FirstOrDefault(c => c.Id == id) ?? All.First(c => c.Id == id);
 }
 
@@ -71,8 +75,8 @@ public sealed class MarathonSession : HidppSession
     /// <summary>The mouse also sends an empty event when its settings change.</summary>
     internal static int DeafMs { get; set; } = 500;
 
-    public MarathonSession(IMouseFinder finder, MacroPlayer player, IInputSender sender, DeviceSetup setup, INamelessButtons? nameless = null)
-        : base(finder, player, setup, DeviceIds.Marathon, "mouse", "M705 not found. Check its receiver.", 6)
+    public MarathonSession(IMouseFinder finder, MacroPlayer player, IInputSender sender, DeviceSetup setup, INamelessButtons? nameless = null, string device = DeviceIds.Marathon)
+        : base(finder, player, setup, device, "mouse", "M705 not found. Check its receiver.", 6)
     {
         _sender = sender;
         _nameless = nameless;
@@ -199,7 +203,7 @@ public sealed class MarathonSession : HidppSession
         }
         bool want = setup.Buttons.ContainsKey(Marathon.Thumb);
         if (want == (_watch != null)) return;
-        if (want) _watch = _nameless?.Watch(mouse.Product, OnNameless);
+        if (want) _watch = _nameless?.Watch(mouse.Product, mouse.Plug, OnNameless);
         else
         {
             Unwatch();

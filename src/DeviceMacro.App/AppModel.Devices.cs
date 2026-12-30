@@ -1,0 +1,340 @@
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+/// <summary>The devices: a session for each of them, also when there are many of one kind.</summary>
+public sealed partial class AppModel
+{
+    /// <summary>One kind of device, such as Stream Decks.</summary>
+    /// <param name="hub">Tells the devices apart, or null when only one of the kind can be used at a time.</param>
+    /// <param name="make">Makes a session from an id and what is known of the device.</param>
+    sealed class DeviceKind(string id, IDeviceHub? hub, Func<string, KnownDevice?, IDeviceSession> make)
+    {
+        public string Id => id;
+        public IDeviceHub? Hub => hub;
+        public Func<string, KnownDevice?, IDeviceSession> Make => make;
+        /// <summary>Replaced as a whole when one comes, because macros read it on threads of their own.</summary>
+        public volatile IReadOnlyList<IDeviceSession> All = [];
+    }
+
+    /// <summary>In the order of their tabs.</summary>
+    readonly List<DeviceKind> _kinds = [];
+    bool _started;
+
+    /// <summary>One more device of a kind that is here already.</summary>
+    public event Action<IDeviceSession>? DeviceAdded;
+
+    /// <summary>The sessions of all devices. The first of each kind has one also while it is not connected.</summary>
+    public IEnumerable<IDeviceSession> Devices => _kinds.SelectMany(k => k.All);
+    IReadOnlyList<T> All<T>() => [.. Devices.OfType<T>()];
+    T? First<T>(string kind) where T : class => _kinds.FirstOrDefault(k => k.Id == kind)?.All[0] as T;
+
+    public KeyboardSession Session => First<KeyboardSession>(DeviceIds.K95)!;
+    public KeyboardSession? OldK95 => First<KeyboardSession>(DeviceIds.OldK95);
+    public LogiKeysSession? LogiKeys => First<LogiKeysSession>(DeviceIds.LogiKeys);
+    public SideWinderSession? SideWinder => First<SideWinderSession>(DeviceIds.SideWinder);
+    /// <summary>The first gaming mouse. Its session is there also while no mouse is.</summary>
+    public MouseSession? Mouse => First<MouseSession>(DeviceIds.G502X);
+    public IReadOnlyList<MouseSession> Mice => All<MouseSession>();
+    public NagaSession? Naga => First<NagaSession>(DeviceIds.Naga);
+    public ScimitarSession? Scimitar => First<ScimitarSession>(DeviceIds.Scimitar);
+    public MxSession? Mx => First<MxSession>(DeviceIds.MxMaster4);
+    public MarathonSession? Marathon => First<MarathonSession>(DeviceIds.Marathon);
+    public PowerplaySession? Powerplay => First<PowerplaySession>(DeviceIds.Powerplay);
+    public G27Session? Wheel => First<G27Session>(DeviceIds.G27);
+    /// <summary>The person's own game controller, whose buttons start macros.</summary>
+    public ControllerSession? Controller => First<ControllerSession>(DeviceIds.Controller);
+    public LaunchpadSession? Launchpad => First<LaunchpadSession>(DeviceIds.Launchpad);
+    public DeckSession? StreamDeck => First<DeckSession>(DeviceIds.StreamDeck);
+    public HeadsetSession? Headset => First<HeadsetSession>(DeviceIds.Headset);
+
+    /// <summary>What a device of a kind that can have many is called, or null while it is not known.</summary>
+    public string? NameOf(string device) => Config.KnownAs(device)?.Name;
+
+    /// <summary>There are many of its kind, so each needs a name of its own.</summary>
+    bool HasKin(string device) => Config.Devices.Count(d => DeviceIds.KindOf(d.Id) == DeviceIds.KindOf(device)) > 1;
+
+    /// <summary>What the window calls a device.</summary>
+    /// <param name="usual">What it is called while it is the only one of its kind.</param>
+    public string TitleFor(string device, string usual) => HasKin(device) ? NameOf(device) ?? usual : usual;
+
+    /// <summary>The settings of a device in the profile that it uses now.</summary>
+    public Profile SettingsOf(string device) => ProfileOf(device).SettingsOf(device);
+
+    /// <summary>The pages of all Launchpads or Stream Decks that are in use now. Pages with the same id can have different names.</summary>
+    IEnumerable<(string Name, string Id)> Pages(string kind, Func<Profile, IEnumerable<(string Name, string Id)>> pages) =>
+        Devices.Where(d => DeviceIds.KindOf(d.Device) == kind).Select(d => d.Device).DefaultIfEmpty(kind).SelectMany(d => pages(SettingsOf(d)))
+            .GroupBy(p => p.Id).Select(g => (string.Join(" / ", g.Select(p => p.Name).Distinct()), g.Key));
+
+    public IEnumerable<(string Name, string Id)> PadPages => Pages(DeviceIds.Launchpad, s => s.PadPages.Select(p => (p.Name, p.Id)));
+    public IEnumerable<(string Name, string Id)> DeckPages => Pages(DeviceIds.StreamDeck, s => s.DeckPages.Select(p => (p.Name, p.Id)));
+
+    void AddKind(string id, IDeviceHub? hub, Func<string, KnownDevice?, IDeviceSession> make)
+    {
+        var kind = new DeviceKind(id, hub, make);
+        _kinds.Add(kind);
+        AddDevice(kind, id);
+        if (hub == null) return;
+        hub.Detail += Log.Write;
+        hub.Found += (key, model) => Post(() => OnDevice(kind, key, model));
+        hub.Ready += device => Post(() => OnDevice(kind, device));
+        hub.Moved += (device, key) => Post(() =>
+        {
+            if (Config.KnownAs(device) is not { } known) return;
+            known.Key = key;
+            SaveSoon();
+        });
+        foreach (var d in Config.Devices.Where(d => DeviceIds.KindOf(d.Id) == id))
+        {
+            // A disabled one shows its tab also before it is found.
+            if (d.Id != id && Config.DevicesOff.Contains(d.Id)) AddDevice(kind, d.Id);
+            hub.Bind(d.Key, d.Id, d.Model);
+        }
+    }
+
+    IDeviceSession AddDevice(DeviceKind kind, string id)
+    {
+        var s = kind.Make(id, Config.KnownAs(id));
+        s.Off = Config.DevicesOff.Contains(id);
+        s.StatusChanged += now => Found(id, now);
+        kind.All = [.. kind.All, s];
+        return s;
+    }
+
+    /// <summary>A device with this id is here. It gets a session when it is seen for the first time since the start.</summary>
+    void OnDevice(DeviceKind kind, string id)
+    {
+        if (_disposed) return;
+        if (kind.All.FirstOrDefault(d => d.Device == id) is { } found)
+        {
+            found.LookNow();
+            return;
+        }
+        var s = AddDevice(kind, id);
+        SetPages();
+        DeviceAdded?.Invoke(s);
+        if (_started) s.Start();
+    }
+
+    /// <summary>A device was identified that has not been here before.</summary>
+    void OnDevice(DeviceKind kind, string key, string model)
+    {
+        if (_disposed) return;
+        int before = Config.Devices.Count;
+        var known = Config.Know(kind.Id, key, model);
+        if (Config.Devices.Count > before)
+        {
+            Log.Write($"{known.Name} is new: {known.Id}");
+            Touch();
+            Reloaded?.Invoke();
+        }
+        kind.Hub!.Bind(key, known.Id, model);
+    }
+
+    void StartDevices()
+    {
+        _started = true;
+        foreach (var d in Devices) d.Start();
+        foreach (var k in _kinds) k.Hub?.Start();
+    }
+
+    void SetUp(IDeviceSession session)
+    {
+        string id = session.Device;
+        switch (session)
+        {
+            case LaunchpadSession pads: pads.SetUp(Config.LaunchpadSetup(id)); break;
+            case DeckSession deck: deck.SetUp(DeckSetup(id)); break;
+            case HeadsetSession headset: headset.SetUp(ProfileOf(id).Headset); break;
+            case PowerplaySession mat: mat.SetLight(ProfileOf(id).MatLight); break;
+            default: session.SetUp(Config.SetupFor(id)); break;
+        }
+    }
+
+    /// <summary>For macro steps that open pages or change lights.</summary>
+    void SetPages() => (_player.Pads, _player.Decks) = (All<LaunchpadSession>(), All<DeckSession>());
+
+    readonly HashSet<string> _rivals = [];
+
+    /// <summary>Tells about another program that wants the same device.</summary>
+    /// <param name="always">Each time the device connects, and not only once.</param>
+    void Warn(IDeviceSession session, Func<bool> running, string text, bool always = false) => session.StatusChanged += s =>
+    {
+        if (!s.Connected || !running()) return;
+        lock (_rivals) if (!_rivals.Add(text) && !always) return;
+        Post(() => Say(text));
+    };
+
+    void MakeDevices(MacroPlayer player, IInputSender input, IInputWatcher? watcher, IKeyboardFinder keyboard, IKeyboardFinder? oldK95, IMouseFinder? logiKeys, IBoxFinder? sideWinder, IMouseFinder? mouse, IRazerFinder? naga,
+        IBoxFinder? scimitar, IMouseFinder? mx, IMouseFinder? marathon, INamelessButtons? nameless, IMouseFinder? powerplay, IBoxFinder? wheel, IBoxFinder? controller, ILaunchpadFinder? launchpad, IDeckFinder? deck, IHeadsetFinder? headset)
+    {
+        void AddKeyboard(IKeyboardFinder finder, KeyboardModel model)
+        {
+            var hub = finder.Hub(model.Device);
+            AddKind(model.Device, hub, (id, _) =>
+            {
+                var k = new KeyboardSession(finder.For(hub, id), player, Config.SetupFor(id), model, id);
+                k.ProfileKeyPressed += () => Post(NextProfile);
+                k.BrightnessChanged += b => Post(() => { ProfileOf(id).SettingsOf(id).Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
+                k.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
+                k.StatusChanged += s => Log.Write($"Status of {id}: {s.Text}");
+                k.ReportSeen += text => Log.Write($"Report, {text}");
+                k.MemoryDetail += text => Log.Write($"Memory: {text}");
+                return k;
+            });
+        }
+        void AddBox(string kind, IBoxFinder? finder, Func<IBoxFinder, string, BoxSession> make)
+        {
+            if (finder == null) return;
+            var hub = finder.Hub(kind);
+            AddKind(kind, hub, (id, _) =>
+            {
+                var s = make(finder.For(hub, id), id);
+                s.Detail += Log.Write;
+                s.StatusChanged += now => Log.Write($"{id}: {now.Text}");
+                return s;
+            });
+        }
+
+        AddKeyboard(keyboard, KeyboardModel.Platinum);
+        if (oldK95 != null) AddKeyboard(oldK95, KeyboardModel.Old);
+        if (logiKeys != null)
+        {
+            var hub = new HidppHub(logiKeys, DeviceMacro.Core.LogiKeys.Family);
+            AddKind(DeviceIds.LogiKeys, hub, (id, _) =>
+            {
+                var s = new LogiKeysSession(hub.For(id), player, Config.SetupFor(id), id);
+                s.Detail += Log.Write;
+                s.StatusChanged += now => Log.Write($"G-keys {id}: {now.Text}");
+                Warn(s, OtherSoftware.GHubRunning, "Logitech G HUB is running and will fight over the G-keys. Quit it from the tray.");
+                return s;
+            });
+        }
+        AddBox(DeviceIds.SideWinder, sideWinder, (f, id) => new SideWinderSession(f, player, Config.SetupFor(id), id));
+        if (mouse != null)
+        {
+            var hub = new HidppHub(mouse, G502X.Family);
+            AddKind(DeviceIds.G502X, hub, (id, known) =>
+            {
+                var m = new MouseSession(hub.For(id), player, input, Config.SetupFor(id), id, G502X.Models.FirstOrDefault(m => m.Name == known?.Model));
+                m.ProfileButtonPressed += () => Post(NextProfile);
+                m.Detail += Log.Write;
+                m.StatusChanged += s => Log.Write($"Mouse {id}: {s.Text}");
+                Warn(m, OtherSoftware.GHubRunning, "Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray.");
+                return m;
+            });
+        }
+        if (naga != null)
+            // Its side buttons come as keys of a keyboard, which don't tell which mouse they are from. So only one is used.
+            AddKind(DeviceIds.Naga, null, (id, _) =>
+            {
+                var s = new NagaSession(naga, player, watcher, Config.SetupFor(id), Paths.NagaBackup);
+                s.Detail += Log.Write;
+                s.Problem += text => Post(() => Say(text));
+                s.StatusChanged += now => Log.Write($"Naga: {now.Text}");
+                Warn(s, OtherSoftware.SynapseRunning, "Razer Synapse is running and will fight over the side buttons and lights of the Naga. Quit it from its icon by the clock.");
+                return s;
+            });
+        AddBox(DeviceIds.Scimitar, scimitar, (f, id) => new ScimitarSession(f, player, Config.SetupFor(id), id));
+        if (mx != null)
+        {
+            var hub = new HidppHub(mx, MxMaster4.Family);
+            AddKind(DeviceIds.MxMaster4, hub, (id, known) =>
+            {
+                var s = new MxSession(hub.For(id), player, input, Config.SetupFor(id), id, MxMaster4.Models.FirstOrDefault(m => m.Name == known?.Model));
+                s.Detail += Log.Write;
+                s.StatusChanged += now => Log.Write($"MX Master {id}: {now.Text}");
+                Warn(s, OtherSoftware.OptionsRunning, "Logi Options+ is running and will fight over the buttons of the MX Master. Quit it.");
+                return s;
+            });
+        }
+        if (marathon != null)
+        {
+            var hub = new HidppHub(marathon, DeviceMacro.Core.Marathon.Family);
+            AddKind(DeviceIds.Marathon, hub, (id, _) =>
+            {
+                var s = new MarathonSession(hub.For(id), player, input, Config.SetupFor(id), nameless, id);
+                s.Detail += Log.Write;
+                s.StatusChanged += now => Log.Write($"M705 {id}: {now.Text}");
+                Warn(s, OtherSoftware.OptionsRunning, "Logi Options is running and will fight over the buttons of the M705. Quit it.");
+                return s;
+            });
+        }
+        if (powerplay != null)
+            AddKind(DeviceIds.Powerplay, null, (id, _) =>
+            {
+                var s = new PowerplaySession(powerplay, ProfileOf(id).MatLight);
+                s.Detail += Log.Write;
+                s.StatusChanged += now => Log.Write($"Powerplay: {now.Text}");
+                // The mouse is there at once instead of at the next look.
+                s.Paired += () => _kinds.FirstOrDefault(k => k.Id == DeviceIds.G502X)?.Hub?.LookNow();
+                return s;
+            });
+        AddBox(DeviceIds.G27, wheel, (f, id) => new G27Session(f, player, Config.SetupFor(id), Config.WheelFull, id));
+        AddBox(DeviceIds.Controller, controller, (f, id) =>
+        {
+            var s = new ControllerSession(f, player, Config.SetupFor(id), Config.SteamQuiet, Config.SteamInGames, id);
+            s.QuietTurned += () => Post(() =>
+            {
+                Config.SteamQuiet = s.Quiet;
+                SaveSoon();
+            });
+            return s;
+        });
+        if (launchpad != null)
+        {
+            var hub = launchpad.Hub(DeviceIds.Launchpad);
+            AddKind(DeviceIds.Launchpad, hub, (id, _) =>
+            {
+                var s = new LaunchpadSession(launchpad.For(hub, id), player, Config.LaunchpadSetup(id), id);
+                s.Detail += Log.Write;
+                s.StatusChanged += now => Log.Write($"Launchpad {id}: {now.Text}");
+                Warn(s, OtherSoftware.LaunchpadMacroRunning, "Launchpad Macro is running too, so pads would do things twice. Quit it from its icon by the clock.", true);
+                return s;
+            });
+        }
+        if (deck != null)
+        {
+            var hub = deck.Hub(DeviceIds.StreamDeck);
+            AddKind(DeviceIds.StreamDeck, hub, (id, known) =>
+            {
+                var s = new DeckSession(deck.For(hub, id), DeckPainter, player, DeckSetup(id), id, DeckModel.All.FirstOrDefault(m => m.Name == known?.Model)) { Meter = _load };
+                s.Detail += Log.Write;
+                s.Tallied += (tool, tally) => Post(() =>
+                {
+                    Config.DeckTallies[tool] = tally;
+                    SaveSoon();
+                });
+                s.TimeIsUp += () =>
+                {
+                    Alert.Play();
+                    Post(() => Say($"The timer on the {TitleFor(id, "Stream Deck")} has finished."));
+                };
+                s.StatusChanged += now => Log.Write($"Stream Deck {id}: {now.Text}");
+                Warn(s, OtherSoftware.StreamDeckRunning, "Elgato's Stream Deck app is running and will fight over the keys. Quit it from its icon by the clock.", true);
+                return s;
+            });
+        }
+        if (headset != null)
+            AddKind(DeviceIds.Headset, null, (id, _) =>
+            {
+                var s = new HeadsetSession(headset, ProfileOf(id).Headset);
+                player.Headset = s;
+                s.Detail += Log.Write;
+                s.StatusChanged += now => Log.Write($"Headset: {now.Text}");
+                Warn(s, OtherSoftware.SteelSeriesRunning, "SteelSeries GG is running and will change the headset's settings too. Quit it from its icon by the clock, or disable the headset here.");
+                return s;
+            });
+        if (mouse != null || mx != null) player.ChangeDpi = ChangeDpi;
+        if (controller != null) player.SteamMouse = turn =>
+        {
+            // The first one says what is wrong when none is there.
+            var pads = All<ControllerSession>();
+            var steam = pads.Where(c => c.Status.Connected && c.IsSteam).ToList();
+            foreach (var c in steam.Count > 0 ? steam : pads.Take(1)) c.TurnMouse(turn);
+        };
+        SetPages();
+        MacroText.PageName = id => PadPages.FirstOrDefault(p => p.Id == id).Name;
+        MacroText.DeckPageName = id => DeckPages.FirstOrDefault(p => p.Id == id).Name;
+    }
+}

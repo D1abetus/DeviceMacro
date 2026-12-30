@@ -45,9 +45,16 @@ public sealed partial class Config
     /// <summary>What the counters, stopwatches and timers of the Stream Deck have reached.</summary>
     public Dictionary<string, DeckTally> DeckTallies { get; set; } = [];
 
+    /// <summary>Without those of the other Stream Decks, because only the one that has a timer knows how far it is.</summary>
+    Dictionary<string, DeckTally> TalliesOf(string device)
+    {
+        var others = Profiles.SelectMany(p => p.AllButtons).Where(b => b.Key != device && DeviceIds.KindOf(b.Key) == DeviceIds.StreamDeck).SelectMany(b => b.Value.Values.Select(a => a.Tool)).OfType<string>().ToHashSet();
+        return DeckTallies.Where(t => !others.Contains(t.Key)).ToDictionary();
+    }
+
     void RepairTallies()
     {
-        var used = Profiles.SelectMany(p => p.Buttons.GetValueOrDefault(DeviceIds.StreamDeck)?.Values.Select(a => a.Tool) ?? []).OfType<string>().ToHashSet();
+        var used = Profiles.SelectMany(p => p.AllButtons).Where(b => DeviceIds.KindOf(b.Key) == DeviceIds.StreamDeck).SelectMany(b => b.Value.Values.Select(a => a.Tool)).OfType<string>().ToHashSet();
         DeckTallies = (DeckTallies ?? []).Where(t => t.Value != null && used.Contains(t.Key)).ToDictionary();
     }
 }

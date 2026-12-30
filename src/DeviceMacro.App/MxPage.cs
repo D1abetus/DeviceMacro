@@ -12,6 +12,7 @@ public sealed class MxPage : DevicePage
 {
     readonly MxSession _session;
     readonly SectionBar<MxSection> _sections;
+    readonly AppModel _model;
     readonly MxFeelPanel _feel;
     readonly Border _place = new();
 
@@ -20,18 +21,18 @@ public sealed class MxPage : DevicePage
     public MouseView View { get; } = new(MxLook.Look);
     public BatteryView Battery { get; } = new();
 
-    public override string Title => _session.Model.Name;
+    public override string Title => _model.TitleFor(_session.Device, _session.Model.Name);
     public override DeviceIcon Icon { get; } = new MouseIcon(MxLook.Look);
     public override IDeviceSession Session => _session;
 
     public MxPage(AppModel model, MxSession session)
     {
-        _session = session;
-        View.Describe = id => MacroText.Describe(model.Config, DeviceIds.MxMaster4, id, MxMaster4.Find(id).Default);
-        Buttons = new ActionPanel(model, DeviceIds.MxMaster4, MxLook.Look.Buttons) { IsVisible = false };
+        (_model, _session) = (model, session);
+        View.Describe = id => MacroText.Describe(model.Config, session.Device, id, MxMaster4.Find(id).Default);
+        Buttons = new ActionPanel(model, session.Device, MxLook.Look.Buttons) { IsVisible = false };
         _feel = new MxFeelPanel(model, session);
         _sections = new(Show, ("Macro", MxSection.Macro), ("Sensitivity", MxSection.Sensitivity));
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, DeviceIds.MxMaster4, Battery), _place } };
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, session.Device, Battery), _place } };
         Grid.SetRow(_place, 1);
         Content = new Panel { Children = { grid, Buttons } };
         Battery.Show(session.Battery);
@@ -94,7 +95,7 @@ public sealed class MxFeelPanel : UserControl
         Load();
     }
 
-    Profile Profile => _model.ProfileOf(DeviceIds.MxMaster4);
+    Profile Profile => _model.SettingsOf(_session.Device);
 
     public void Load()
     {

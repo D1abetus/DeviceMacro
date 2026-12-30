@@ -83,7 +83,7 @@ public static class G502X
     ];
 
     /// <summary>How the mice are told apart.</summary>
-    public static readonly HidppFamily Family = new(DeviceIds.G502X, id => ByProduct(id)?.Name, name => IsName(name) ? ByName(name).Name : null, 2);
+    public static readonly HidppFamily Family = new(DeviceIds.G502X, id => ByProduct(id)?.Name, name => IsName(name) ? ByName(name).Name : null, 2, "The mouse is asleep or off. Move it to wake it up.") { IsOther = id => ByProduct(id) == null };
 
     public static bool IsCable(int productId) => Models.Any(m => m.Cable == productId);
     public static bool IsPaired(int model) => model != 0 && Models.Any(m => m.Paired == model);

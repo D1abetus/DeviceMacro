@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace DeviceMacro.Core;
 
 /// <summary>One device that has been connected, and the number by which it is known again.</summary>
@@ -10,6 +12,8 @@ public sealed class KnownDevice
     public string Model { get; set; } = "";
     /// <summary>What the window calls it. Two of the same model have different names.</summary>
     public string Name { get; set; } = "";
+    /// <summary>How bright its lights are in all profiles, or null as the first of its kind has them.</summary>
+    public int? Brightness { get; set; }
 }
 
 public static partial class DeviceIds
@@ -21,7 +25,7 @@ public static partial class DeviceIds
 
 public sealed partial class Profile
 {
-    /// <summary>The settings, other than buttons, of the devices that are not the first of their kind.</summary>
+    /// <summary>The settings of the devices that are not the first of their kind. Each has them in the places where the first of the kind has its own.</summary>
     public Dictionary<string, Profile>? Own { get; set; }
 
     /// <summary>Where the settings of a device are. The first of a kind has them in the profile itself, as before there could be many.</summary>
@@ -33,6 +37,17 @@ public sealed partial class Profile
         return own;
     }
 
+    /// <summary>The settings of the first device of each kind, and then those of the others.</summary>
+    [JsonIgnore] public IEnumerable<Profile> WithOwn => (Own?.Values.AsEnumerable() ?? []).Prepend(this);
+
+    /// <summary>The buttons of every device, by its id.</summary>
+    [JsonIgnore] public IEnumerable<KeyValuePair<string, Dictionary<string, ButtonAction>>> AllButtons =>
+        Buttons.Concat((Own ?? []).SelectMany(o => o.Value.Buttons.Select(b => KeyValuePair.Create(o.Key, b.Value))));
+
+    /// <summary>What a button does, or null while nothing is set on it.</summary>
+    public ButtonAction? ActionOf(string device, string button) =>
+        (DeviceIds.KindOf(device) == device ? this : Own?.GetValueOrDefault(device))?.Buttons.GetValueOrDefault(DeviceIds.KindOf(device))?.GetValueOrDefault(button);
+
     void RepairOwn()
     {
         if (Own == null) return;
@@ -43,9 +58,28 @@ public sealed partial class Profile
     /// <summary>Gives a new device the buttons and settings that another one has.</summary>
     internal void Share(string from, string to)
     {
-        var copy = Copy(Name);
-        if (copy.Buttons.GetValueOrDefault(from) is { Count: > 0 } buttons) Buttons[to] = buttons;
-        SettingsOf(to).Mouse = copy.SettingsOf(from).Mouse;
+        var c = Copy(Name).SettingsOf(from);
+        string kind = DeviceIds.KindOf(to);
+        var own = new Profile { Name = "" };
+        if (c.Buttons.GetValueOrDefault(kind) is { Count: > 0 } buttons) own.Buttons[kind] = buttons;
+        switch (kind)
+        {
+            case DeviceIds.G502X: own.Mouse = c.Mouse; break;
+            case DeviceIds.MxMaster4: (own.MxDpi, own.MxTuning) = (c.MxDpi, c.MxTuning); break;
+            case DeviceIds.K95 or DeviceIds.OldK95: own.Lighting = c.Lighting; break;
+            case DeviceIds.G27: (own.WheelTuning, own.PedalPoints) = (c.WheelTuning, c.PedalPoints); break;
+            case DeviceIds.Launchpad: own.PadPages = c.PadPages; break;
+            case DeviceIds.StreamDeck:
+                own.DeckPages = c.DeckPages;
+                // Counters and timers of their own, but the same one when many keys share it.
+                foreach (var tool in own.ButtonsOf(kind).Values.Where(a => a.Tool != null).GroupBy(a => a.Tool))
+                {
+                    string id = Macro.NewId();
+                    foreach (var a in tool) a.Tool = id;
+                }
+                break;
+        }
+        (Own ??= [])[to] = own;
     }
 }
 
@@ -53,6 +87,17 @@ public sealed partial class Config
 {
     /// <summary>The devices that have been connected, of the kinds that can have many.</summary>
     public List<KnownDevice> Devices { get; set; } = [];
+
+    /// <summary>How bright a Launchpad or Stream Deck is.</summary>
+    public int BrightnessOf(string device) => KnownAs(device)?.Brightness is { } own && DeviceIds.KindOf(device) != device ? own
+        : DeviceIds.KindOf(device) == DeviceIds.Launchpad ? PadBrightness : DeckBrightness;
+
+    public void SetBrightness(string device, int percent)
+    {
+        if (DeviceIds.KindOf(device) != device && KnownAs(device) is { } other) other.Brightness = percent;
+        else if (device == DeviceIds.Launchpad) PadBrightness = percent;
+        else DeckBrightness = percent;
+    }
 
     public KnownDevice? KnownAs(string id) => Devices.FirstOrDefault(d => d.Id == id);
 
@@ -67,6 +112,7 @@ public sealed partial class Config
         string id = kin.Count == 0 ? kind : $"{kind}#{kin.Max(d => DeviceIds.NumberOf(d.Id)) + 1}", name = model;
         for (int i = 2; Devices.Any(d => d.Name == name); i++) name = $"{model} {i}";
         var made = new KnownDevice { Id = id, Key = key, Model = model, Name = name };
+        if (id != kind && kind is (DeviceIds.Launchpad or DeviceIds.StreamDeck)) made.Brightness = BrightnessOf(kind);
         Devices.Add(made);
         if (id == kind) return made;
         foreach (var p in Profiles)
@@ -79,5 +125,10 @@ public sealed partial class Config
         return made;
     }
 
-    void RepairDevices() => Devices = [.. (Devices ?? []).Where(d => d is { Id.Length: > 0, Key: not null, Model: not null, Name: not null }).DistinctBy(d => d.Id)];
+    void RepairDevices()
+    {
+        Devices = [.. (Devices ?? []).Where(d => d is { Id.Length: > 0, Key: not null, Model: not null, Name: not null }).DistinctBy(d => d.Id)];
+        foreach (var d in Devices)
+            if (d.Brightness is { } b) d.Brightness = Math.Clamp(b, DeviceIds.KindOf(d.Id) == DeviceIds.Launchpad ? LeastPadBrightness : 0, 100);
+    }
 }

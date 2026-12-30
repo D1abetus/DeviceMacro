@@ -263,7 +263,7 @@ public sealed class MacroFolderPage : UserControl
     /// <summary>Which buttons play a macro, over all profiles and devices.</summary>
     IEnumerable<string> UsersOf(Macro m) =>
         from p in Config.Profiles
-        from d in p.Buttons
+        from d in p.AllButtons
         from b in d.Value
         where b.Value.Kind == ActionKind.Macro && b.Value.MacroId == m.Id
         select $"{_model.ButtonTitle(p, d.Key, b.Key)} ({p.Name})";

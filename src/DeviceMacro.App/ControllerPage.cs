@@ -10,14 +10,13 @@ namespace DeviceMacro.App;
 /// <summary>The tab of a game controller whose buttons start macros.</summary>
 public sealed class ControllerPage : BoxPage
 {
-    public override string Title => "Game controller";
     public override DeviceIcon Icon { get; } = new ControllerIcon();
     public override string Support => $"Steam Controller (2015): {DeviceScan.Support(true)}. Others: {DeviceScan.Support(false)}";
 
     static readonly (string, MouseLook)[] Common = [("Controller", ControllerLook.Look), ("Back and pads", ControllerLook.Back)], Old = [("Controller", ControllerLook.Steam2015)];
     const string Names = "Press a button on the controller to find it here. ";
 
-    public ControllerPage(AppModel model, ControllerSession session) : base(model, session, DeviceIds.Controller, Common)
+    public ControllerPage(AppModel model, ControllerSession session) : base(model, session, "Game controller", Common)
     {
         var quiet = new CheckBox { Content = "Stop the Steam Controller from working as a mouse and keyboard while DeviceMacro uses it", IsChecked = model.Config.SteamQuiet };
         quiet.IsCheckedChanged += (_, _) =>
@@ -34,19 +33,22 @@ public sealed class ControllerPage : BoxPage
         var hint = Ui.Hint("");
         var inGames = Ui.Hint("");
         Info.Children.AddRange([hint, games, inGames, quiet]);
+        // The first one shows the picture of the controller that was used last, also before it is connected.
+        bool first = DeviceIds.KindOf(session.Device) == session.Device;
+        ControllerKind? Last() => first ? model.Config.LastController : session.Kind ?? Enum.GetValues<ControllerKind>().FirstOrDefault(k => Controllers.TitleOf(k) == model.Config.KnownAs(session.Device)?.Model);
         void Update()
         {
             quiet.IsVisible = games.IsVisible = inGames.IsVisible = session.Status.Connected && session.IsSteam;
             inGames.Text = !session.PassOn ? "Its buttons only start what you have chosen for them."
                 : session.PassProblem is { } problem ? $"Games can't see it yet. {problem}"
                 : "Buttons, sticks and triggers work as themselves in games. If you play through Steam, switch this off, or games get every press twice.";
-            if (session.Kind is { } kind && kind != model.Config.LastController)
+            if (first && session.Kind is { } kind && kind != model.Config.LastController)
             {
                 model.Config.LastController = kind;
                 model.Touch();
             }
-            bool old = model.Config.LastController == ControllerKind.Steam2015;
-            hint.Text = Names + (model.Config.LastController is ControllerKind.Steam or ControllerKind.Steam2015 ? "" : "Games go on seeing the buttons too. ") + (old ? "The left pad works as arrows: press it down at its edge."
+            bool old = Last() == ControllerKind.Steam2015;
+            hint.Text = Names + (Last() is ControllerKind.Steam or ControllerKind.Steam2015 ? "" : "Games go on seeing the buttons too. ") + (old ? "The left pad works as arrows: press it down at its edge."
                 : "The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.");
             // A macro that is being edited stays open.
             if (!Buttons.IsOpen) Change(old ? Old : Common);

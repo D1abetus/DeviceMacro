@@ -232,9 +232,9 @@ public sealed partial class Config
     }
 
     /// <param name="describe">Says what the button with this id does, for keys without a text of their own.</param>
-    public DeckSetup DeckSetup(Func<string, string> describe)
+    public DeckSetup DeckSetup(Func<string, string> describe, string device = DeviceIds.StreamDeck)
     {
-        var profile = CurrentOf(DeviceIds.StreamDeck);
+        var profile = CurrentOf(device).SettingsOf(device);
         var actions = profile.ButtonsOf(DeviceIds.StreamDeck);
         DeckPageSetup Page(DeckPage p)
         {
@@ -269,7 +269,7 @@ public sealed partial class Config
             }
             return new(p.Id, p.Name, faces);
         }
-        return new([.. profile.DeckPages.Select(Page)], SetupFor(DeviceIds.StreamDeck).Buttons, DeckBrightness, DeckTallies.ToDictionary());
+        return new([.. profile.DeckPages.Select(Page)], SetupFor(device).Buttons, BrightnessOf(device), TalliesOf(device));
     }
 }
 

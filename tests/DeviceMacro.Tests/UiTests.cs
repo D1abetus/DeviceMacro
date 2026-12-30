@@ -1004,7 +1004,7 @@ public partial class UiTests
         var page = w.Mx!;
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mx!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
         Assert.Equal("45%", page.Battery.Text);
-        Assert.Contains(model.Config.Folders, f => f.Name == "MX Master");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Folders.Any(f => f.Name == "MX Master"); }, "folder");
         Shot(w, "70-mx-master");
         foreach (var c in MxMaster4.Controls)
         {
