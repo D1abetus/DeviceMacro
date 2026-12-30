@@ -551,6 +551,20 @@ public class StreamDeckTests
         Assert.Equal(new DeckLook(), Assert.Single(c.Current.DeckPages[0].Keys).Value);
         Assert.Single(Config.Parse("""{"Profiles":[{"Name":"x","DeckPages":null}]}""").Current.DeckPages);
     }
+
+    [Fact]
+    public void Keys_are_black_until_a_color_is_chosen()
+    {
+        // From 0.25.0 or older, where a text was saved together with the old first color.
+        var c = Config.Parse("""{"Profiles":[{"Name":"x","DeckPages":[{"Id":"1","Keys":{"0,0":{"Label":"A","Color":"#1E3A5F"},"1,0":{"Label":"B","Color":"#B91C1C"}}}]}]}""");
+        c.Current.ButtonsOf(DeviceIds.StreamDeck)["1/2,0"] = new() { Kind = ActionKind.Clock };
+        var faces = c.DeckSetup(_ => "").Pages[0].Faces;
+        Assert.Equal(("#000000", "#B91C1C", "#000000"), (faces["0,0"].Color, faces["1,0"].Color, faces["2,0"].Color));
+
+        // Chosen afterwards, the old color stays.
+        c.Current.SetDeckLook(new("1", "0,0"), new() { Label = "A", Color = "#1E3A5F" });
+        Assert.Equal("#1E3A5F", Config.Parse(c.ToJson()).Current.DeckLookOf(new("1", "0,0"))!.Color);
+    }
 }
 
 public partial class UiTests

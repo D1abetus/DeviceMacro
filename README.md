@@ -225,7 +225,7 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 
 Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, Studio and Pedal. One of them is used at a time.
 
-- Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does.
+- Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does. A key is black until you choose a color.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
 - **Page indicator**, also in **Pages**, makes the key show the number and name of the open page. Pressing it does nothing.
 - **CPU, GPU and RAM** in the menu of a key shows how busy that part of the computer is, once a second, as in the Task Manager. The temperature of the graphics card is there too. That of the processor is not, because it needs a driver.
