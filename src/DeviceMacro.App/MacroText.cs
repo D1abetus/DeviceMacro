@@ -102,6 +102,16 @@ public static class MacroText
         return string.Join(" ", parts);
     }
 
+    /// <summary>What a button does without a macro, in as few words as possible.</summary>
+    public static string Short(MacroStep s) => s.Kind switch
+    {
+        StepKind.KeyDown => KeyLabels.InMacro(s.Key),
+        StepKind.MouseDown => Click(s.Button),
+        StepKind.Shortcut => Shortcuts.FirstOrDefault(k => k.Keys.SequenceEqual(s.Shortcut ?? [])).Name ?? Keys(s.Shortcut),
+        StepKind.DeckPage => DeckPageText(s.Page),
+        _ => Describe(s)
+    };
+
     public static string Describe(MacroStep s) => s.Kind switch
     {
         StepKind.KeyPress => $"Press {With(s, KeyLabels.InMacro(s.Key))}",

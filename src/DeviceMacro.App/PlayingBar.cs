@@ -9,7 +9,7 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>A small bar at the top of the screen while macros run or their sounds play, with their rounds and a Stop for each. It never takes the keyboard from the program in front.</summary>
+/// <summary>A small bar at the top of the screen while macros run or their sounds play, with what started them, their rounds and a Stop for each. It never takes the keyboard from the program in front.</summary>
 public sealed class PlayingBar : Window
 {
     internal const int UsualWait = 3000;
@@ -20,7 +20,7 @@ public sealed class PlayingBar : Window
 
     readonly AppModel _model;
     readonly StackPanel _list = new() { Spacing = 6 };
-    readonly Dictionary<(string, string), Line> _lines = [];
+    readonly Dictionary<(string, string, string), Line> _lines = [];
     IReadOnlyList<RunningMacro> _shown = [];
     bool _open, _dragged;
 
@@ -28,6 +28,7 @@ public sealed class PlayingBar : Window
     public static void Watch(AppModel model, Action<PlayingBar>? shown = null)
     {
         PlayingBar? open = null;
+        var told = new Dictionary<(string, string, string), string>();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         void Look()
         {
@@ -35,6 +36,7 @@ public sealed class PlayingBar : Window
             timer.IsEnabled = all.Count > 0;
             long now = Environment.TickCount64;
             List<RunningMacro> lasting = [.. all.Where(r => now - r.Since >= Wait)];
+            Tell(model, told, lasting);
             if (lasting.Count == 0)
             {
                 open?.Close();
@@ -55,6 +57,20 @@ public sealed class PlayingBar : Window
         model.MacrosRunningChanged += () => Dispatcher.UIThread.Post(Look);
     }
 
+    static (string, string, string) Key(RunningMacro r) => (r.Slot, r.Id, r.Name);
+
+    /// <summary>Writes to the log what is on for long, so that it can be found out later what started it.</summary>
+    static void Tell(AppModel model, Dictionary<(string, string, string), string> told, List<RunningMacro> lasting)
+    {
+        foreach (var key in told.Keys.Except(lasting.Select(Key)).ToList())
+        {
+            Log.Write($"Ended: {told[key]}");
+            told.Remove(key);
+        }
+        foreach (var r in lasting)
+            if (!told.ContainsKey(Key(r))) Log.Write($"Running: {told[Key(r)] = model.RunTitle(r)}");
+    }
+
     PlayingBar(AppModel model)
     {
         _model = model;
@@ -73,18 +89,18 @@ public sealed class PlayingBar : Window
 
     void Show(IReadOnlyList<RunningMacro> running)
     {
-        foreach (var key in _lines.Keys.Except(running.Select(r => (r.Id, r.Name))).ToList())
+        foreach (var key in _lines.Keys.Except(running.Select(Key)).ToList())
         {
             _list.Children.Remove(_lines[key].View);
             _lines.Remove(key);
         }
         foreach (var r in running)
         {
-            if (!_lines.TryGetValue((r.Id, r.Name), out var line)) _list.Children.Add((_lines[(r.Id, r.Name)] = line = NewLine(r)).View);
+            if (!_lines.TryGetValue(Key(r), out var line)) _list.Children.Add((_lines[Key(r)] = line = NewLine(r)).View);
             // A macro that plays once has no rounds to count.
             line.Count.Text = r.OnlySound ? "Sound" : r.Round == 0 || r.Rounds == 1 ? "" : r.Rounds > 0 ? $"Round {r.Round} / {r.Rounds}" : $"Round {r.Round}";
             line.Count.IsVisible = line.Count.Text.Length > 0;
-            string stop = _model.Recorder.Plays(r.Id) && _model.Recorder.Settings.PlayKeys is { Count: > 0 } keys ? $"Stop ({MacroText.Keys(keys)})" : "Stop";
+            string stop = r.Slot == Recorder.Slot && _model.Recorder.Plays(r.Id) && _model.Recorder.Settings.PlayKeys is { Count: > 0 } keys ? $"Stop ({MacroText.Keys(keys)})" : "Stop";
             if (line.Stop.Content as string != stop) line.Stop.Content = stop;
         }
         bool moved = !_shown.SelectMany(r => r.Spots).SequenceEqual(running.SelectMany(r => r.Spots));
@@ -94,9 +110,9 @@ public sealed class PlayingBar : Window
 
     Line NewLine(RunningMacro r)
     {
-        string name = r.Name.Length > 0 ? r.Name : "Macro without a name";
+        string name = _model.RunTitle(r);
         var dot = new Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.Parse("#F59E42")), VerticalAlignment = VerticalAlignment.Center };
-        var title = new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, MaxWidth = 520, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var count = Ui.Hint("");
         (count.MinWidth, count.VerticalAlignment) = (84, VerticalAlignment.Center);
         var stop = new Button { Content = "Stop", Focusable = false };

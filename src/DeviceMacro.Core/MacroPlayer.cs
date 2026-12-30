@@ -30,7 +30,9 @@ public interface ISoundPlayer
 /// <param name="Rounds">How many rounds there will be, or 0 when it goes on until stopped.</param>
 /// <param name="Since">When it started, as <see cref="Environment.TickCount64"/>.</param>
 /// <param name="Spots">The places on the screen that its steps use.</param>
-public sealed record RunningMacro(string Id, string Name, int Round, int Rounds, bool OnlySound, long Since, IReadOnlyList<(int X, int Y)> Spots);
+/// <param name="Slot">What started it, see <see cref="MacroPlayer.Slot"/>.</param>
+/// <param name="Steps">What it does. A button that does one thing without a macro has no name to show.</param>
+public sealed record RunningMacro(string Id, string Name, int Round, int Rounds, bool OnlySound, long Since, IReadOnlyList<(int X, int Y)> Spots, string Slot, IReadOnlyList<MacroStep> Steps);
 
 /// <summary>Plays macros, one at a time per button, and always releases any key or button it pressed.</summary>
 public sealed class MacroPlayer(IInputSender sender) : IDisposable
@@ -42,7 +44,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         public readonly CancellationTokenSource LetGo = new();
         public bool Pad, HoldsKeys;
         public required RepeatMode Mode;
-        public required string Macro, Name;
+        public required string Slot, Macro, Name;
+        public required IReadOnlyList<MacroStep> Steps;
         public required IReadOnlyList<(int X, int Y)> Spots;
         public PlayOptions? Options;
         public readonly long Since = Environment.TickCount64;
@@ -52,10 +55,11 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     }
 
     /// <summary>A sound that a macro started. It plays on after the macro has done its last step.</summary>
-    sealed class Sounding(string macro, string name)
+    sealed class Sounding(Run run)
     {
-        public string Macro => macro;
-        public string Name => name;
+        public Run From => run;
+        public string Macro => run.Macro;
+        public string Name => run.Name;
         public readonly long Since = Environment.TickCount64;
         public readonly CancellationTokenSource Stop = new();
     }
@@ -111,7 +115,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             }
             if (macro.Steps.Count == 0) return;
             // Holding plays the steps only once, so opening a program is fine there.
-            var run = new Run { Spots = Spots(macro, Library), Macro = macro.Id, Name = macro.Name, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
+            var run = new Run { Spots = Spots(macro, Library), Slot = slot, Steps = macro.Steps, Macro = macro.Id, Name = macro.Name, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
             _runs[slot] = run;
             run.Task = Task.Run(() => Play(slot, macro, run));
         }
@@ -149,8 +153,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         Sounding sound;
         lock (_lock)
         {
-            var run = _runs[slot];
-            _sounding.Add(sound = new(run.Macro, run.Name));
+            _sounding.Add(sound = new(_runs[slot]));
         }
         void Over()
         {
@@ -167,21 +170,15 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         playing.ContinueWith(_ => Over(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
-    /// <summary>The names of the macros that run now, each once.</summary>
-    public IReadOnlyList<string> RunningNames
-    {
-        get { lock (_lock) return [.. _runs.Values.Where(r => !r.Task.IsCompleted).Select(r => r.Name).Concat(_sounding.Select(s => s.Name)).Select(n => n.Length > 0 ? n : "a macro without a name").Distinct()]; }
-    }
-
-    /// <summary>What runs now, the oldest first. A macro that several buttons have started is there once.</summary>
+    /// <summary>What runs now, the oldest first. A macro that several buttons have started is there once for each of them.</summary>
     public IReadOnlyList<RunningMacro> Running
     {
         get
         {
             lock (_lock)
-                return [.. _runs.Values.Where(r => !r.Task.IsCompleted).Select(r => new RunningMacro(r.Macro, r.Name, r.Round, r.Rounds, false, r.Since, r.Spots))
-                    .Concat(_sounding.Select(s => new RunningMacro(s.Macro, s.Name, 0, 0, true, s.Since, [])))
-                    .GroupBy(r => (r.Id, r.Name)).Select(g => g.First() with { Since = g.Min(r => r.Since) }).OrderBy(r => r.Since)];
+                return [.. _runs.Values.Where(r => !r.Task.IsCompleted).Select(r => new RunningMacro(r.Macro, r.Name, r.Round, r.Rounds, false, r.Since, r.Spots, r.Slot, r.Steps))
+                    .Concat(_sounding.Select(s => new RunningMacro(s.Macro, s.Name, 0, 0, true, s.Since, [], s.From.Slot, s.From.Steps)))
+                    .GroupBy(r => (r.Slot, r.Id, r.Name)).Select(g => g.First() with { Since = g.Min(r => r.Since) }).OrderBy(r => r.Since)];
         }
     }
 
@@ -204,19 +201,19 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     /// <summary>Stops the macro and its sounds, whatever started it, and does not wait for it.</summary>
     public void StopMacro(string id)
     {
-        if (id.Length > 0) StopWhere((macro, _) => macro == id);
+        if (id.Length > 0) StopWhere(r => r.Macro == id);
     }
 
-    /// <summary>Like <see cref="StopMacro"/>, also for a macro without an id.</summary>
-    public void Stop(RunningMacro running) => StopWhere((macro, name) => macro == running.Id && name == running.Name);
+    /// <summary>Like <see cref="StopMacro"/>, but only what the same button, word or other thing started.</summary>
+    public void Stop(RunningMacro running) => StopWhere(r => r.Slot == running.Slot && r.Macro == running.Id && r.Name == running.Name);
 
-    void StopWhere(Func<string, string, bool> which)
+    void StopWhere(Func<Run, bool> which)
     {
         Sounding[] sounds;
         lock (_lock)
         {
-            foreach (var r in _runs.Values) if (which(r.Macro, r.Name)) r.Stop.Cancel();
-            sounds = [.. _sounding.Where(s => which(s.Macro, s.Name))];
+            foreach (var r in _runs.Values) if (which(r)) r.Stop.Cancel();
+            sounds = [.. _sounding.Where(s => which(s.From))];
         }
         foreach (var s in sounds) s.Stop.Cancel();
     }

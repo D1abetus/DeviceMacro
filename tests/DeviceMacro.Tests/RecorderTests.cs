@@ -625,13 +625,13 @@ public partial class UiTests
             await Until(() => Has("Round 3"), "the third round");
             Assert.False(bar!.ShowActivated);
             model.OnMacroKey("b");
-            await Until(() => Has("Horn"), "the other macro");
+            await Until(() => Has("Shortcut F7: Horn"), "the other macro");
             bar!.UpdateLayout();
             Shot(bar!, "61-playing-bar");
-            Press(Named(bar!, "Stop Horn"));
-            await Until(() => !Has("Horn"), "the other macro to end");
-            Assert.True(Has("Collect wood"));
-            Press(Named(bar!, "Stop Collect wood"));
+            Press(Named(bar!, "Stop Shortcut F7: Horn"));
+            await Until(() => !Has("Shortcut F7: Horn"), "the other macro to end");
+            Assert.True(Has("Shortcut F6: Collect wood"));
+            Press(Named(bar!, "Stop Shortcut F6: Collect wood"));
             await Until(() => bar == null, "the bar to go");
             Assert.Empty(model.Running);
 
@@ -639,9 +639,69 @@ public partial class UiTests
             model.Recorder.Settings.Repeat = 3;
             model.Recorder.StartPlaying(new() { Id = "c", Name = "Three times", Steps = steps });
             await Until(() => Has("Round 2 / 3"), "the second round");
+            Assert.True(Has("Macro recorder: Three times"));
             Assert.True(Has("Stop (F10)"));
             Shot(bar!, "62-playing-bar-rounds");
             await Until(() => bar == null, "the end");
+        }
+        finally { PlayingBar.Wait = PlayingBar.UsualWait; File.Delete(Paths.Config); }
+    }
+
+    [AvaloniaFact]
+    public async Task The_bar_and_the_log_tell_what_started_a_macro()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+            var p = model.Config.Profiles[0];
+            p.Voice.Words.Add(new() { Id = "w", Text = "up" });
+            p.Sound.Clips.Add(new() { Id = "s", Name = "fish1" });
+            RunningMacro Of(string slot, string name, params MacroStep[] steps) => new(name, name, 0, 0, false, 0, [], slot, steps);
+            string Told(string device, string button, string name, params MacroStep[] steps) => model.RunTitle(Of(MacroPlayer.Slot(device, button), name, steps));
+            Assert.Equal("SoundMacro Sound fish1: fish", Told(DeviceIds.Sound, "s", "fish"));
+            Assert.Equal("VoiceMacro Word up: Bruh", Told(DeviceIds.Voice, "w", "Bruh"));
+            Assert.Equal("DeviceMacro M705 thumb button: A", Told(DeviceIds.Marathon, Marathon.Thumb, "", new MacroStep { Kind = StepKind.KeyDown, Key = "KeyA" }));
+            Assert.Equal("DeviceMacro M705 thumb button: Left click", Told(DeviceIds.Marathon, Marathon.Thumb, "", new MacroStep { Kind = StepKind.MouseDown, Button = DeviceMacro.Core.MouseButton.Left }));
+            Assert.Equal("DeviceMacro K95 G2: Horn", Told(DeviceIds.K95, "G2", "Horn"));
+            Assert.Equal("DeviceMacro G27 clutch: Copy", Told(DeviceIds.G27, "Clutch", "", new MacroStep { Kind = StepKind.Shortcut, Shortcut = ["ControlLeft", "KeyC"] }));
+            // Whatever is gone from the settings still has a line.
+            Assert.Equal("VoiceMacro Word: Bruh", Told(DeviceIds.Voice, "gone", "Bruh"));
+            Assert.Equal("Try it: Bruh", model.RunTitle(Of("Try it", "Bruh")));
+
+            // Two starters of one macro have their own lines, and Stop ends only its own.
+            PlayingBar.Wait = 0;
+            PlayingBar? bar = null;
+            PlayingBar.Watch(model, b => { bar = b; b.Closed += (_, _) => bar = null; });
+            var macro = new Macro { Id = "long", Name = "Bruh", HotKey = new() { Keys = ["F7"] }, Steps = [new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            model.Config.Macros.Add(macro);
+            bool Has(string text) => bar != null && bar.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == text);
+            async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
+            model.OnMacroKey("long");
+            model.Test(macro);
+            await Until(() => Has("Shortcut F7: Bruh") && Has("Try it: Bruh"), "both");
+            Assert.Equal(["Bruh"], model.RunningMacros);
+            Press(Named(bar!, "Stop Try it: Bruh"));
+            await Until(() => !Has("Try it: Bruh"), "one to end");
+            Assert.True(Has("Shortcut F7: Bruh"));
+            Press(Named(bar!, "Stop Shortcut F7: Bruh"));
+            await Until(() => bar == null, "the end");
+
+            // Through the player, as the devices and listeners do it.
+            var player = (MacroPlayer)typeof(AppModel).GetField("_player", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(model)!;
+            player.Press(MacroPlayer.Slot(DeviceIds.Marathon, Marathon.Thumb), Macro.Holding(new() { Kind = StepKind.KeyDown, Key = "KeyA" }));
+            player.Press(MacroPlayer.Slot(DeviceIds.Sound, "s"), new() { Id = "fish", Name = "fish", Steps = macro.Steps });
+            player.Press(MacroPlayer.Slot(DeviceIds.Voice, "w"), macro);
+            model.Recorder.StartPlaying(macro);
+            string[] all = ["DeviceMacro M705 thumb button: A", "SoundMacro Sound fish1: fish", "VoiceMacro Word up: Bruh", "Macro recorder: Bruh"];
+            await Until(() => all.All(Has), "all four");
+            bar!.UpdateLayout();
+            Shot(bar!, "63-playing-bar-starters");
+            player.StopAll();
+            await Until(() => bar == null, "the end of all");
+            string log = File.ReadAllText(Paths.LogFile);
+            Assert.Contains("Running: Shortcut F7: Bruh", log);
+            Assert.Contains("Ended: Try it: Bruh", log);
         }
         finally { PlayingBar.Wait = PlayingBar.UsualWait; File.Delete(Paths.Config); }
     }
