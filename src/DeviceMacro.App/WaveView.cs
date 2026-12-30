@@ -84,6 +84,12 @@ public sealed class WaveView : Control
     bool _stretching;
     bool AtEnd(Point p) => _tool == WaveTool.Stretch && p.Y > Ruler && p.X > XOf(Length) - 12;
 
+    /// <summary>16-bit files can't go over the top, so what is at the top has most likely been cut there.</summary>
+    const float Clipped = 0.9999f;
+    bool _clipping = true;
+    /// <summary>Shows in red where the sound is too loud.</summary>
+    public bool ShowClipping { get => _clipping; set { _clipping = value; InvalidateVisual(); } }
+
     string _title = "";
     public string Title { get => _title; set { _title = value; InvalidateVisual(); } }
     /// <summary>False while something else is being done with the sound.</summary>
@@ -285,7 +291,7 @@ public sealed class WaveView : Control
             {
                 float level = live[live.Count - n + i];
                 double half = Math.Max(1, Math.Min(1, level) * (middle - 8));
-                dc.FillRectangle(level >= 0.99 ? Loud : Wave, new Rect(i * 3, middle - half, 2, 2 * half));
+                dc.FillRectangle(_clipping && level >= 0.99 ? Loud : Wave, new Rect(i * 3, middle - half, 2, 2 * half));
             }
             return;
         }
@@ -317,7 +323,7 @@ public sealed class WaveView : Control
                 if (_envelope && _points.Count > 0 && SoundEdit.GainAt(_points, First + (x + 0.5) * each) is var gain) (low, high) = (low * gain, high * gain);
                 // Drawn over the edge it would run into the other channel.
                 double top = middle - Math.Min(1, high) * half, bottom = middle - Math.Max(-1, low) * half;
-                dc.FillRectangle(high > 1 || low < -1 ? Loud : Wave, new Rect(x, top, 1, Math.Max(1, bottom - top)));
+                dc.FillRectangle(_clipping && (high >= Clipped || low <= -Clipped) ? Loud : Wave, new Rect(x, top, 1, Math.Max(1, bottom - top)));
             }
         }
         if (_envelope) DrawEnvelope(dc, sound, width);

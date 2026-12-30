@@ -128,6 +128,8 @@ public sealed class ClipPart : AppPart
 
         var addSilence = ClipTools.Tool("Add silence", ClipTools.AddSilence, "Puts silence before the start, after the end or at the cursor", AskSilence);
 
+        var level = ClipTools.Tool("Auto normalize", ClipTools.AutoLevel, "Sets the selection, or everything, to a good loudness by itself, without breaking up", AutoLevel);
+
         // Everything is in the menus, and what is used most is also in the buttons below them.
         MenuItem open = Item("Open…", () => _ = PickAndOpen(), "Ctrl+O", "Opens a sound, or takes the sound of a video such as MP4"),
             save = Item("Save", () => _ = Save(), "Ctrl+S", "Saves the edits to the same file. A new sound asks for a place."),
@@ -155,6 +157,7 @@ public sealed class ClipPart : AppPart
             Item("Fade out", () => Fade(false), null, "Ends quietly. Without a selection it is the last second."),
             Item("Volume boost", () => Edit((s, from, to) => (SoundEdit.Boost(s, from, to, 6), from, to)), null, "Makes it clearly louder (6 dB) each time. The loudest moments are held back, so that it does not break up."),
             Item("Change volume…", AskVolume, null, "Louder or quieter by a number"),
+            Item("Auto normalize", AutoLevel, null, "Sets it to a good loudness by itself, the same as in music services. All clips done with this sound equally loud."),
             Item("Normalize", () => Edit((s, from, to) => (SoundEdit.Normalize(s, from, to), from, to)), null, "Makes it as loud as it can be without breaking up"),
             Item("Bass boost", () => Edit((s, from, to) => (Equalizer.Apply(s, from, to, Equalizer.Presets[0].Decibels), from, to)), null, "More bass each time. Equalizer has more choices."),
             Item("Equalizer…", AskEqualizer, null, "More or less bass, middle and treble"),
@@ -162,6 +165,14 @@ public sealed class ClipPart : AppPart
             Item("Repair clicks", Repair, null, "Takes clicks and pops away. If one stays, zoom in, select only the click and choose this again.")
         ];
         var speed = Item("Change speed…", AskSpeed, null, "Slower or faster by a number, also only the selection");
+        var clipping = new MenuItem { Header = "Show clipping", ToggleType = MenuItemToggleType.CheckBox, IsChecked = _view.ShowClipping = model.Config.ShowClipping };
+        ToolTip.SetTip(clipping, "Shows in red where the sound is too loud, so that it breaks up");
+        clipping.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != MenuItem.IsCheckedProperty) return;
+            model.Config.ShowClipping = _view.ShowClipping = clipping.IsChecked;
+            model.Touch();
+        };
         var window = Item("New window", () => NewWindow?.Invoke(), "Ctrl+N", "Opens another window with a sound of its own. What is copied in one can be pasted in the other.");
         var metadata = Item("Metadata…", AskTags, null, "The title, artist, album and other texts that are saved in the file");
         var vocals = Item("Separate vocals…", AskVocals, null, "Takes the singing apart from the music");
@@ -171,16 +182,16 @@ public sealed class ClipPart : AppPart
             Sub("File", window, open, save, export, metadata, new Separator(), convert, macro),
             Sub("Edit", _menuUndo, _menuRedo, new Separator(), menuCut, menuCopy, _menuPaste, menuDelete, new Separator(), menuKeep, menuSilence, menuAddSilence),
             Sub("Select", all, none, new Separator(), before, after),
-            Sub("View", closer, farther, new Separator(), lookPart, lookAll),
+            Sub("View", closer, farther, new Separator(), lookPart, lookAll, new Separator(), clipping),
             Sub("Transport", _menuPlay, _menuPlayPart, _menuPause, _menuStop, new Separator(), toStart, toEnd, new Separator(), _menuRecord, _menuSettings),
-            Sub("Effect", [.. effects[..5], new Separator(), .. effects[5..7], new Separator(), .. effects[7..], vocals, new Separator(), Item("Envelope tool", () => Use(WaveTool.Envelope), "F2", "Changes the volume over time with points on the curve"), _clearEnvelope, new Separator(),
+            Sub("Effect", [.. effects[..6], new Separator(), .. effects[6..8], new Separator(), .. effects[8..], vocals, new Separator(), Item("Envelope tool", () => Use(WaveTool.Envelope), "F2", "Changes the volume over time with points on the curve"), _clearEnvelope, new Separator(),
                 Item("Stretch tool", () => Use(WaveTool.Stretch), "F3", "Makes the sound slower or faster by dragging the end of its box"), speed])
         }) _menu.Items.Add(menu);
         // Or the next Space would open the menu again instead of playing.
         _menu.Closed += (_, _) => _view.Focus();
 
         _needSelection = [cut, copy, delete, keep, silence, _zoomPart, menuCut, menuCopy, menuDelete, menuKeep, menuSilence, none, lookPart];
-        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, metadata, addSilence, menuAddSilence, .. effects];
+        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, metadata, addSilence, level, menuAddSilence, .. effects];
         _needRest = [open, convert];
         _view.EnvelopeChanged += ChangeEnvelope;
         _view.Stretched += Stretch;
@@ -206,10 +217,10 @@ public sealed class ClipPart : AppPart
         ToolTip.SetTip(_settings, "The input, channels, quality and sound activation of recordings, where they go, and the output that ClipMacro plays on");
         _settings.Click += (_, _) => ShowSettings();
         var from = new StackPanel { Spacing = 6, Children = { _source, _settings } };
-        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool, _stretchTool, addSilence), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
+        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool, _stretchTool, addSilence, level), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
         tools.Spacing = 10;
         ((StackPanel)tools.Children[0]).Spacing = 4;
-        var meters = new Grid { Width = 210, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
+        var meters = new Grid { Width = 180, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
         foreach (var (i, (name, meter)) in new[] { ("Rec", _heard), ("Play", _played) }.Index())
         {
             var label = Ui.Hint(name);
@@ -384,7 +395,7 @@ public sealed class ClipPart : AppPart
         ShowButtons();
     }
 
-    const string TooLoud = "It is too loud where the curve is red, so it will break up. Choose Effect > Normalize, or lower the volume.";
+    const string TooLoud = "It is too loud in some places, so it will break up. Choose Effect > Normalize, or lower the volume.";
 
     /// <summary>The same settings as on the home page. Buttons and macros record with them too.</summary>
     void ShowSettings()
@@ -592,6 +603,7 @@ public sealed class ClipPart : AppPart
         Set(d with { Sound = sound, Peaks = peaks, Saved = false, Shape = null });
     }
 
+    void AutoLevel() => Edit((s, from, to) => (Loudness.Level(s, from, to), from, to));
     void KeepOnly() => Edit((s, from, to) => (SoundEdit.Keep(s, from, to), 0, 0), true);
     void Silence() => Edit((s, from, to) => (SoundEdit.Silence(s, from, to), from, to));
     void LookAtSelection() => _view.Look(_view.From - (_view.To - _view.From) * 0.05, (_view.To - _view.From) * 1.1);

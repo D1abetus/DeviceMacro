@@ -265,12 +265,13 @@ Records, edits and converts sound clips. Everything happens on this computer.
 - **File > New window** (Ctrl+N) opens another ClipMacro with a sound of its own, as many as you want. What you copy or cut in one can be pasted in the others.
 - **File > Metadata** changes the title, artist, album, track, year, genre and comment that are saved in the file. If the sound has not been changed, only these are written, so an MP3 file loses no quality. Converting keeps them, and a cover picture too, except that WAV shows it only in some programs.
 - Drag over the curve to select a part. Ctrl and the mouse wheel zoom, and the wheel alone moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.
+- **View > Show clipping** shows in red where the sound is too loud and breaks up. It can be turned off.
 - **Play** plays everything from the start, and **Selection** only what is selected. **Space** plays the selection, or from the cursor when nothing is selected, and pauses. The next Space goes on from the same place. Only you hear it: the second output, which others in a call may hear, is left out. **ClipMacro plays on** in the audio settings chooses another output for it.
 - **Cut** (Ctrl+X), **Copy** (Ctrl+C), **Paste** (Ctrl+V) and **Delete** work also from one sound to another. **Keep only selection** takes the rest away. **Undo** is Ctrl+Z and **Redo** Ctrl+Y.
 - **Add silence** puts as many seconds of silence as you want before the start, after the end or at the cursor.
 - The tools in the **Effect** menu change the selection, or everything when nothing is selected:
   - **Fade in** and **Fade out**. Without a selection they are one second long.
-  - **Volume boost** makes a quiet clip louder without breaking it up. **Normalize** makes it as loud as it goes, and **Change volume** changes it by a number.
+  - **Volume boost** makes a quiet clip louder without breaking it up. **Auto normalize** sets a clip to a good loudness by itself (-14 LUFS, as in music services), so clips done with it sound equally loud. **Normalize** makes it as loud as it goes, and **Change volume** changes it by a number.
   - **Bass boost** and **Equalizer**, with five bands and ready-made choices.
   - **Reduce noise** takes away steady noise such as a fan, hum or hiss. If the quietest moments are not only noise, select a spot that is and use it as the sample.
   - **Repair clicks** takes away clicks and pops.

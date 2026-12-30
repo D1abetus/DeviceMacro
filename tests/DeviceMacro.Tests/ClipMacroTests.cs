@@ -51,6 +51,35 @@ public class ClipMacroTests
         Assert.Equal(1, SoundEdit.Fade(ones, 2, 3, true).Length / 6);
     }
 
+    [Fact]
+    public void Clips_are_set_to_the_same_loudness()
+    {
+        // The standard gives these for a tone at full height.
+        foreach (int rate in new[] { 48000, 44100, 16000 })
+        {
+            float[] tone = [.. Enumerable.Range(0, 3 * rate).Select(i => (float)Math.Sin(2 * Math.PI * 997 * i / rate))], none = new float[tone.Length];
+            Assert.Equal(-3.01, Loudness.Of(new([tone, none], rate))!.Value, 0.1);
+            Assert.Equal(0, Loudness.Of(new([tone, tone], rate))!.Value, 0.1);
+            Assert.Equal(0, Loudness.Of(new([tone], rate))!.Value, 0.1);
+        }
+        Assert.Null(Loudness.Of(new([new float[Rate]], Rate)));
+        float[] speech;
+        using (var file = Core.Assets.Open("prompt_fi.wav")) speech = Wav.Read(file, 16000);
+        foreach (float times in new[] { 0.02f, 0.3f, 1f, 3f })
+        {
+            // A long pause does not matter.
+            float[] x = [.. speech.Select(v => v * times), .. new float[32000]];
+            var y = Loudness.Level(new([x], 16000), 0, x.Length);
+            Assert.Equal(Loudness.Good, Loudness.Of(y)!.Value, 1.2);
+            Assert.InRange(SoundEdit.Peak(y, 0, x.Length), 0.2f, 0.892f);
+        }
+        var part = Loudness.Level(new([Sine(440, 2, 0.05)], Rate), Rate, 2 * Rate).Channels[0];
+        Assert.Equal(0.05, part[..Rate].Max(), 3);
+        Assert.True(part[Rate..].Max() > 0.15);
+        Assert.Throws<InvalidOperationException>(() => Loudness.Level(new([new float[100]], Rate), 0, 100));
+        Assert.Equal(50, Loudness.Level(new([Sine(440, 1)[..50]], Rate), 0, 50).Length);
+    }
+
     [Theory]
     [InlineData(0.25)]
     [InlineData(0.6)]
@@ -514,11 +543,18 @@ public partial class UiTests
         await Do("Undo");
 
         page.View.Select(0, 0);
-        foreach (string tool in new[] { "Fade in", "Fade out", "Volume boost", "Normalize", "Change volume…" }) await Menu("Effect", tool);
+        foreach (string tool in new[] { "Fade in", "Fade out", "Volume boost", "Auto normalize", "Normalize", "Change volume…" }) await Menu("Effect", tool);
         Click(w, "Change");
         await Ready();
         Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("too loud") == true);
         Shot(w, "123-clipmacro-too-loud");
+        // The red can be turned off, and that is remembered.
+        Assert.True(Line("View", "Show clipping").IsChecked);
+        Line("View", "Show clipping").IsChecked = false;
+        Assert.False(page.View.ShowClipping);
+        Assert.False(Config.Parse(model.Config.ToJson()).ShowClipping);
+        Line("View", "Show clipping").IsChecked = true;
+        Assert.True(page.View.ShowClipping && Config.Parse("{}").ShowClipping);
         await Do("Undo");
         await Menu("Effect", "Bass boost");
         await Menu("Effect", "Equalizer…");

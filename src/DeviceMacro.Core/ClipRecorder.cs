@@ -225,6 +225,8 @@ public sealed partial class Config
     /// <summary>Records only while it is louder than <see cref="ClipLevel"/>, in decibels.</summary>
     public bool ClipActivated { get; set; }
     public int ClipLevel { get; set; } = -50;
+    /// <summary>ClipMacro shows in red where the sound is too loud.</summary>
+    public bool ShowClipping { get; set; } = true;
     /// <summary>Where ClipMacro plays. Null is the output of all other sounds.</summary>
     public string? ClipOutput { get; set; }
 
