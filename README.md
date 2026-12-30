@@ -51,7 +51,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle, Ripple from pressed keys, or Off.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
 - **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
-- **Macros:** shared by all devices and kept in folders. See [Macro Recorder](#macro-recorder).
+- **Macros:** shared by all devices and kept in folders, which can be sorted by date or name. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
 - **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. A profile made anywhere is there for all of them, and choosing it on the home page or on any profile row changes all at once. The keyboard's profile key switches to the next one.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).

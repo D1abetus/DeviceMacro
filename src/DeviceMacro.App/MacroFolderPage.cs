@@ -42,7 +42,7 @@ public sealed class MacroFolderPage : UserControl
     }
 
     Config Config => _model.Config;
-    List<Macro> Shown => [.. Config.Macros.Where(m => _folder == null || m.Folder == _folder)];
+    List<Macro> Shown => [.. Config.MacrosOf(_folder)];
     /// <summary>The checked macros, or the marked one when none is checked.</summary>
     List<Macro> Chosen => Shown.Where(m => _checked.Contains(m.Id)).ToList() is { Count: > 0 } many ? many : [.. Shown.Where(m => m.Id == _current)];
 
@@ -64,7 +64,7 @@ public sealed class MacroFolderPage : UserControl
         // --- the folders
         var folder = Config.Folders.FirstOrDefault(f => f.Id == _folder);
         var folders = Ui.Choice<string?>([("All macros", null), .. Config.Folders.Select(f => ($"{f.Name}  ({Config.Macros.Count(m => m.Folder == f.Id)})", (string?)f.Id))], _folder, v => { _folder = v; _checked.Clear(); Load(); });
-        folders.MinWidth = 240;
+        folders.MinWidth = 220;
         var add = new Button { Content = "New folder" };
         add.Click += (_, _) => Ui.AskName(add, "", name => { _folder = Config.AddFolder(name).Id; _model.Touch(); });
         var renameFolder = new Button { Content = "Rename folder", IsEnabled = folder != null };
@@ -72,7 +72,17 @@ public sealed class MacroFolderPage : UserControl
         var deleteFolder = new Button { Content = "Delete folder", IsEnabled = folder != null && folder.Id != Config.General };
         deleteFolder.Click += (_, _) => Ui.Confirm(deleteFolder, shown.Count == 0 ? $"Delete the empty folder \"{folder!.Name}\"?" : $"Delete the folder \"{folder!.Name}\"? Its macros move to General.", "Delete folder",
             () => { Config.DeleteFolder(folder); _folder = Config.General; _model.Touch(); });
-        var top = Ui.Row(new TextBlock { Text = "Folder" }, folders, add, renameFolder, deleteFolder);
+        var sort = Ui.Choice([("Newest first", MacroSort.Newest), ("Oldest first", MacroSort.Oldest), ("Name A to Z", MacroSort.Name), ("Name Z to A", MacroSort.NameBack)], Config.MacroSort, v =>
+        {
+            Config.MacroSort = v;
+            // From the top, because the macros that were in sight are somewhere else now.
+            (_offset, _scroll) = (default, null);
+            _model.Touch();
+        });
+        ToolTip.SetTip(sort, "The order of the macros in every folder");
+        Avalonia.Automation.AutomationProperties.SetName(sort, "Sort macros");
+        var top = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        top.Children.AddRange([Ui.Row(new TextBlock { Text = "Folder" }, folders, add, renameFolder, deleteFolder), Ui.Row(new TextBlock { Text = "Sort" }, sort)]);
 
         // --- what can be done to the macros
         var create = Ui.Button("Create", Create, "Makes a new macro in this folder");
