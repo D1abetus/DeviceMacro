@@ -415,7 +415,34 @@ public partial class UiTests
         Assert.False(open.IsChecked);
         open.IsChecked = true;
         Assert.True(startup.On);
+        // A macro for the start of Windows, chosen here and played when the app is opened by Windows.
+        var first = new Macro { Id = "first", Name = "Open my programs", Repeat = RepeatMode.Toggle, Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyB" }] };
+        model.Config.Macros.Add(first);
+        model.Touch();
+        Dispatcher.UIThread.RunJobs();
+        await model.PlayStartMacro();
+        Assert.DoesNotContain("+KeyB", input.Log);
+        var starts = Box(w, "Macro when Windows starts");
+        Assert.True(starts.IsEffectivelyEnabled);
+        starts.SelectedIndex = starts.Items.IndexOf("Open my programs");
+        Assert.Equal("first", Config.Parse(model.Config.ToJson()).StartMacro);
+        Dispatcher.UIThread.RunJobs();
         Shot(w, "39-windows");
+        await model.PlayStartMacro();
+        await Wait.Until(() => input.Log.Contains("-KeyB") && model.Running.Count == 0, "start macro, once");
+        Assert.Single(input.Log, l => l == "+KeyB");
+        // A device that never comes is waited for, and then the macro tells why it stopped.
+        first.Steps.Insert(0, new() { Kind = StepKind.MouseDpi, Count = 800 });
+        model.StartWait = TimeSpan.FromMilliseconds(300);
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        await model.PlayStartMacro();
+        Assert.True(waited.ElapsedMilliseconds >= 290);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Notice?.Contains("The macro \"Open my programs\"") == true; }, "reason");
+        model.Config.DeleteMacro(first);
+        model.Touch();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(model.Config.StartMacro);
+        Assert.Equal(0, Box(w, "Macro when Windows starts").SelectedIndex);
         open.IsChecked = false;
         Assert.False(startup.On);
         startup.Refuses = true;

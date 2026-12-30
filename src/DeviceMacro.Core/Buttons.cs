@@ -64,6 +64,7 @@ public sealed partial class Config
     public void DeleteMacro(Macro macro)
     {
         Macros.Remove(macro);
+        if (StartMacro == macro.Id) StartMacro = null;
         foreach (var p in Profiles)
             foreach (var buttons in p.Buttons.Values)
                 foreach (string id in buttons.Where(b => b.Value.Kind == ActionKind.Macro && b.Value.MacroId == macro.Id).Select(b => b.Key).ToList())
