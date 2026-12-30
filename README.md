@@ -21,7 +21,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
 | Logitech | G27 wheel with its pedals and shifter | Supported, not tested |
 | Razer | Naga Epic Chroma | Supported, not tested |
-| Microsoft | SideWinder X4 | Supported, not tested |
+| Microsoft | SideWinder X4 | ✅ Supported, tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
 | Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
 | Elgato | Stream Deck XL | ✅ Supported, tested |
