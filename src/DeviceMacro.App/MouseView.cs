@@ -186,9 +186,8 @@ public sealed class MouseView(MouseLook look) : Control
         };
         string does = Describe?.Invoke(s.Id) ?? control.Default;
         dc.DrawText(Text(does, Bold, 14, chosen ? Accent : Brushes.White), new(s.LabelX, s.LineY - 21));
-        // The line of a label on top goes down from it, so the name is above, and only when it tells something more.
-        if (s.Side == LabelSide.Top && does != control.Name) dc.DrawText(Text(control.Name, Face, 11, Ui.Muted), new(s.LabelX, s.LineY - 35));
-        else if (s.Side != LabelSide.Top) dc.DrawText(Text(control.Name, Face, 11, Ui.Muted), new(s.LabelX, s.LineY + 3));
+        // Only when the name tells something more. The line of a label on top goes down from it, so the name is above.
+        if (does != control.Name) dc.DrawText(Text(control.Name, Face, 11, Ui.Muted), new(s.LabelX, s.LineY + (s.Side == LabelSide.Top ? -35 : 3)));
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
