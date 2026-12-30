@@ -80,7 +80,8 @@ public sealed class AppModel : IDisposable
     /// <summary>A macro started or ended. Raised on any thread.</summary>
     public event Action? MacrosRunningChanged;
     /// <summary>The names of the macros that run now, whatever started them.</summary>
-    public IReadOnlyList<string> RunningMacros => _player.RunningNames;
+    /// <summary>The names of the macros that run now, each once. What a button does without a macro is told with the button.</summary>
+    public IReadOnlyList<string> RunningMacros => [.. Running.Select(r => r.Name.Length > 0 ? r.Name : RunTitle(r)).Distinct()];
     public IReadOnlyList<RunningMacro> Running => _player.Running;
     /// <summary>Stops one macro and its sounds.</summary>
     public void StopMacro(RunningMacro macro) => _player.Stop(macro);
@@ -456,6 +457,26 @@ public sealed class AppModel : IDisposable
         var parts = slot.Split(':', 2);
         if (parts is [ShortcutSlot or StartSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
         return parts.Length == 2 ? ButtonName(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
+    }
+
+    /// <summary>What started a macro and what runs: the part of the app, the device, its button, sound or word, and the macro. Such as "DeviceMacro M705 thumb button: A" or "SoundMacro Sound fish1: fish".</summary>
+    public string RunTitle(RunningMacro r) => $"{Starter(r.Slot)}: {(r.Name.Length > 0 ? r.Name : r.Steps.Count == 1 ? MacroText.Short(r.Steps[0]) : "macro without a name")}";
+
+    string Starter(string slot)
+    {
+        if (slot == Recorder.Slot) return "Macro recorder";
+        if (slot.Split(':', 2) is not [var from, var id]) return slot;
+        // The profile may have changed since the start. Words and sounds have ids of their own, so they are found in any of them.
+        return from switch
+        {
+            StartSlot => "Windows start",
+            ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
+            DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
+            DeviceIds.Sound => $"SoundMacro Sound {Config.Profiles.SelectMany(p => p.Sound.Clips).FirstOrDefault(c => c.Id == id)?.Name}".TrimEnd(),
+            DeviceIds.K95 => $"DeviceMacro K95 {id}",
+            DeviceIds.G502X => $"DeviceMacro {Mouse?.Model.Name ?? "Mouse"} {MacroText.Lower(G502X.Find(id).Name)}",
+            _ => $"DeviceMacro {ButtonName(ProfileOf(from), from, id)}"
+        };
     }
 
     /// <summary>What a button is called in messages.</summary>
