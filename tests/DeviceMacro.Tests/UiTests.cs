@@ -635,6 +635,15 @@ public partial class UiTests
         Tab("M705");
         ClickAll(w, w.Marathon!.View, w.Marathon.Buttons, Marathon.OfOld.Select(c => c.Id));
         Shot(w, "94-m705");
+        Click(w, "Devices");
+        TextBlock[] Texts(string text) => [.. w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text == text)];
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Texts("Logitech M705 (M-R0009)").Length == 1; }, "the list of devices", 20);
+        Assert.Equal([("Supported, tested", true), ("Supported, not tested", false)], w.Marathon.Models.Select(m => (m.Support, m.Here)));
+        Texts("Logitech M705 (M-R0073)").Single().BringIntoView();
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "94-m705-devices");
+        w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
         Tab("Powerplay");
         Shot(w, "95-powerplay");
         w.Powerplay!.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 }).SelectedIndex = 1;

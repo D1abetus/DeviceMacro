@@ -88,8 +88,8 @@ public class LogitechTests
         var input = new FakeInput();
         var windows = new FakeNameless();
         using var player = new MacroPlayer(input);
-        int longest = MarathonSession.LongestPress, deaf = MarathonSession.DeafMs;
-        (MarathonSession.LongestPress, MarathonSession.DeafMs) = (400, 0);
+        int longest = MarathonSession.LongestPress, press = MarathonSession.PressMs, deaf = MarathonSession.DeafMs;
+        (MarathonSession.LongestPress, MarathonSession.DeafMs) = (1500, 0);
         try
         {
             using var s = new MarathonSession(m, player, input, DeviceSetup.Empty, windows);
@@ -102,25 +102,38 @@ public class LogitechTests
             s.SetUp(Setup(("Thumb", Macro.Holding(new() { Kind = StepKind.KeyDown, Key = "KeyA" }))));
             await Wait.Until(() => windows.Watched, "listening");
             Assert.Equal(0xC52B, windows.Product);
+            async Task Presses(int count)
+            {
+                await Wait.Until(() => input.Log.Count >= count * 2, $"press {count}");
+                await Task.Delay(60);
+                Assert.Equal(Enumerable.Repeat(new[] { "+KeyA", "-KeyA" }, count).SelectMany(x => x), input.Log);
+            }
             windows.Send();
-            await Wait.Until(() => input.Log.Count == 1, "down");
+            await Presses(1); // let go by itself, although the release has not come
             windows.Send();
-            await Wait.Until(() => input.Log.Count == 2, "up");
-            // The release was hidden by a movement.
+            await Presses(1); // that was the release
+            // A movement hid this release, so the next press is taken for it, and the release after that makes the press.
             windows.Send();
-            await Wait.Until(() => input.Log.Count == 4, "let go by itself");
+            await Presses(2);
             windows.Send();
-            await Wait.Until(() => input.Log.Count == 5, "the next one is a press again");
-            string[] log = [.. input.Log];
-            Assert.Equal([log[0], log[1], log[0], log[1], log[0]], log);
-            Assert.NotEqual(log[0], log[1]);
+            await Presses(2);
+            windows.Send();
+            await Presses(3);
+            // Much later it can't be a release any more.
+            await Task.Delay(MarathonSession.LongestPress);
+            windows.Send();
+            await Presses(4);
 
             // Nothing stays down when the button gets something else to do, and then nobody listens.
+            await Task.Delay(MarathonSession.LongestPress);
+            MarathonSession.PressMs = 60000;
+            windows.Send();
+            await Wait.Until(() => input.Log.Count == 9, "down");
             s.SetUp(DeviceSetup.Empty);
-            await Wait.Until(() => !windows.Watched && input.Log.Count == 6, "given back");
+            await Wait.Until(() => !windows.Watched && input.Log.Count == 10, "given back");
             Assert.Equal(2, m.Calls.Count);
         }
-        finally { (MarathonSession.LongestPress, MarathonSession.DeafMs) = (longest, deaf); }
+        finally { (MarathonSession.LongestPress, MarathonSession.PressMs, MarathonSession.DeafMs) = (longest, press, deaf); }
     }
 
     [Theory]

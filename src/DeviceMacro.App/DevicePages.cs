@@ -23,6 +23,8 @@ public abstract class DevicePage : Page
     public abstract string Title { get; }
     /// <summary>Shown in the list of devices: whether it has been tried on a real one.</summary>
     public virtual string Support => DeviceScan.Support(false);
+    /// <summary>The rows of this page in the list of supported devices.</summary>
+    public virtual IReadOnlyList<SupportedModel> Models => [new(Title, Support)];
     /// <summary>The picture on this device's tab.</summary>
     public abstract DeviceIcon Icon { get; }
     public abstract IDeviceSession Session { get; }
