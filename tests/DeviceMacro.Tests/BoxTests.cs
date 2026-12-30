@@ -6,7 +6,11 @@ namespace DeviceMacro.Tests;
 
 public class BoxTests
 {
-    // A wheel with a hat, 23 buttons and four axes, described the way joysticks do it.
+    // What a G27 says of itself without Logitech's driver: hat, 22 buttons, steering, throttle, brake, clutch, shifter, reverse.
+    public const string OwnWheel = "05 01 09 04 A1 01  15 00 25 07 35 00 46 3B 01 65 14 09 39 75 04 95 01 81 42  65 00 25 01 45 01 05 09 19 01 29 16 75 01 95 16 81 02 "
+        + "26 FF 3F 46 FF 3F 75 0E 95 01 05 01 09 30 81 02  26 FF 00 46 FF 00 75 08 95 03 09 32 09 35 09 31 81 02  06 00 FF 09 01 95 02 81 02 "
+        + "95 01 75 01 25 01 45 01 05 09 09 17 81 02  06 00 FF 09 01 95 07 81 02 C0";
+    // With Logitech's driver: a wheel with a hat, 23 buttons and four axes, described the way joysticks do it.
     public const string Wheel = "05 01 09 04 A1 01  15 00 25 07 35 00 46 3B 01 65 14 09 39 75 04 95 01 81 42  65 00 25 01 45 01 05 09 19 01 29 17 75 01 95 17 81 02  75 05 95 01 81 03 "
         + "26 FF 00 46 FF 00 05 01 09 30 09 31 09 35 09 36 75 08 95 04 81 02 C0";
     // Report 8 with 30 single bits for the macro keys, and report 1 with the special key that is down.
@@ -21,7 +25,7 @@ public class BoxTests
         // The hat up and to the right, the first and last button, the wheel in the middle, throttle down, brake up, clutch half way.
         uint bits = 1 | 1u << 4 | 1u << 26;
         byte[] report = [0, (byte)bits, (byte)(bits >> 8), (byte)(bits >> 16), (byte)(bits >> 24), 128, 0, 255, 120];
-        var down = reader.Read(report).SelectMany(v => G27.Read(v, _ => false)).Where(b => b.Down).Select(b => b.Id).Order().ToList();
+        var down = reader.Read(report).SelectMany(v => G27.Read(v, new(false, true), _ => false)).Where(b => b.Down).Select(b => b.Id).Order().ToList();
         Assert.Equal(new[] { "Clutch", "Left3", "PadRight", "PadUp", "Red1", "Throttle" }, down);
     }
 
@@ -134,6 +138,46 @@ public class BoxTests
         await Wait.Until(() => box.Written.Count == 3, "turning range");
         Assert.False(s.IsSimple);
         Assert.Equal("00F8818403000000", box.Written[2]);
+    }
+
+    /// <summary>A report of the wheel itself, 11 bytes after the number.</summary>
+    static byte[] Own(uint buttons = 0, byte throttle = 255, byte brake = 255, byte clutch = 255, bool reverse = false)
+    {
+        ulong start = 8 | (ulong)buttons << 4 | 0x2000ul << 26;
+        return [0, .. BitConverter.GetBytes(start)[..5], throttle, brake, clutch, 128, 128, (byte)(reverse ? 0x9D : 0x9C)];
+    }
+
+    [Fact]
+    public async Task Clutch_and_buttons_are_found_without_Logitechs_driver()
+    {
+        var box = new FakeBox(G27.Full, Describe(OwnWheel));
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new G27Session(box, player, Setup("Clutch", "Throttle", "Brake", "Red1", "Black4", "Gear1", "Reverse"));
+        var said = new List<string>();
+        s.Detail += said.Add;
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "wheel");
+        box.Say(Own());
+        Assert.Equal(new WheelPosition(), s.Position with { Turn = 0 });
+        Assert.Equal(0, s.Position.Turn, 3);
+        box.Say(Own(clutch: 0));
+        Assert.Equal((1, 0, 0), (s.Position.Clutch, s.Position.Brake, s.Position.Throttle));
+        await Task.Delay(40);
+        foreach (byte[] r in new[] { Own(throttle: 0), Own(brake: 0), Own(1u << 11), Own(1), Own(1u << 12), Own(reverse: true), Own() })
+        {
+            box.Say(r);
+            await Task.Delay(40);
+        }
+        Assert.Equal(["text:Clutch", "text:Throttle", "text:Brake", "text:Red1", "text:Black4", "text:Gear1", "text:Reverse"], input.Log);
+        Assert.Contains("31 = 255 of 0 to 255", said.Single(d => d.StartsWith("G27: axes")));
+    }
+
+    [Fact]
+    public void Simple_mode_has_the_throttle_on_another_axis()
+    {
+        var layout = G27.LayoutOf([new(0x10030, 512, 0, 1023), new(0x10031, 0, 0, 255), new(0x10035, 255, 0, 255)]);
+        Assert.Equal(new WheelPosition(0, 0, 0, 1), G27.Move(new(), new(0x10031, 0, 0, 255), layout));
     }
 
     static byte[] Turned(byte position, byte throttle = 255, byte brake = 255, byte clutch = 255) => [0, 8, 0, 0, 0, position, throttle, brake, clutch];
