@@ -13,7 +13,7 @@ public sealed class AppModel : IDisposable
     bool _dirty;
 
     public Config Config { get; }
-    /// <summary>The profile on the home page. A program can give some devices another one, see <see cref="ProfileOf"/>.</summary>
+    /// <summary>The profile of the devices. SoundMacro, VoiceMacro and devices that a program has changed can have another one, see <see cref="ProfileOf"/>.</summary>
     public Profile Profile => Config.Current;
     /// <summary>The profile that a device, SoundMacro or VoiceMacro uses now.</summary>
     /// <param name="part">One of <see cref="DeviceIds"/>.</param>
@@ -680,7 +680,7 @@ public sealed class AppModel : IDisposable
         return new Recorder.Ending(() => _keepProfile--);
     }
 
-    void NextProfile() => Select((Config.Active + 1) % Config.Profiles.Count);
+    void NextProfile() => Select((Config.Active + 1) % Config.Profiles.Count, DeviceIds.Devices);
 
     static void Post(Action a) => Dispatcher.UIThread.Post(a);
 
@@ -815,10 +815,13 @@ public sealed class AppModel : IDisposable
         device.Off = off;
     }
 
-    /// <summary>Chooses the profile of everything.</summary>
-    public void Select(int index)
+    /// <summary>Chooses the profile of everything, or of one part.</summary>
+    /// <param name="part">Null is everything, and a device is all devices. See <see cref="Config.UseIn"/>.</param>
+    public void Select(int index, string? part = null)
     {
-        if (index >= 0 && index < Config.Profiles.Count) Change(() => Config.Use(Config.Profiles[index]));
+        if (index < 0 || index >= Config.Profiles.Count) return;
+        var profile = Config.Profiles[index];
+        Change(() => part == null ? Config.Use(profile) : Config.UseIn(part, profile));
     }
 
     /// <summary>Changes which profiles are in use. Pages of a device start over only when its own profile is another one.</summary>
@@ -851,11 +854,12 @@ public sealed class AppModel : IDisposable
     }
 
     /// <param name="like">The profile to copy, or null for an empty one.</param>
-    public void AddProfile(Profile? like = null)
+    /// <param name="part">What starts to use the new profile. Null is everything.</param>
+    public void AddProfile(Profile? like = null, string? part = null)
     {
         string name = FreeName(like == null ? "New profile" : $"{like.Name} copy");
         Config.Profiles.Add(like == null ? new Profile { Name = name } : like.Copy(name));
-        Select(Config.Profiles.Count - 1);
+        Select(Config.Profiles.Count - 1, part);
     }
 
     string FreeName(string wanted)

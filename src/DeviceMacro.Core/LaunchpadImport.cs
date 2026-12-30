@@ -284,7 +284,7 @@ public sealed class LaunchpadImport
                 buttons[pad.Place.Id] = new() { Kind = ActionKind.Macro, MacroId = id, Repeat = pad.Action?.Repeat, RepeatDelayMs = pad.Action?.RepeatDelayMs };
             }
         }
-        if (open != home) config.Use(open);
+        if (open != home) config.UseIn(DeviceIds.Launchpad, open);
         config.SettleMacros();
     }
 }

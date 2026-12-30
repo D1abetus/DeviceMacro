@@ -40,6 +40,8 @@ public sealed class ButtonAction
 public static class DeviceIds
 {
     public const string K95 = "k95", OldK95 = "k95old", Scimitar = "scimitar", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", Naga = "naga", G27 = "g27", SideWinder = "sidewinder", Controller = "controller", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
+    /// <summary>All devices together, which is the DeviceMacro part of the app.</summary>
+    public const string Devices = "devices";
 }
 
 /// <summary>

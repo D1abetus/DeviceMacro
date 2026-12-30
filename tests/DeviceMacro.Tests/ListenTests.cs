@@ -291,6 +291,7 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task VoiceMacro_and_SoundMacro_open_from_the_left_edge()
     {
+        File.Delete(Paths.Config); // the test before may have left its settings
         File.WriteAllText(Paths.OldVoice, """{"profile":"Default","profiles":{"Default":{"language":"Finnish","words":[{"word":"kartta","steps":[{"type":"key","vk":77,"label":"M"},{"type":"wait","seconds":0.5,"random":0.3},{"type":"click","button":"left"}]},{"word":"hyppää, hyppy","steps":[]},{"word":"juokse"}]}}}""");
         var (input, audio, speech) = (new FakeInput(), new FakeAudio(), new FakeSpeech { Says = "Kartta." });
         using var model = new AppModel(new FakeKeyboard(), input, null, null, null, null, audio, speech);

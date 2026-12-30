@@ -74,7 +74,7 @@ class EndsPanel : Panel
     }
 }
 
-/// <summary>Chooses the profile, which all devices and parts share.</summary>
+/// <summary>Chooses the profile of one part of the app, or of everything on the home page. All of them have the same list of profiles.</summary>
 sealed class ProfileChooser : StackPanel
 {
     readonly AppModel _model;
@@ -83,16 +83,21 @@ sealed class ProfileChooser : StackPanel
     bool _loading;
 
     readonly Func<string?> _part;
-    /// <summary>The profile that shows. The devices can have different ones after a program changed only some of them.</summary>
+    /// <summary>The profile that shows. A program can give a device another one than the other devices have.</summary>
     Profile Shown => _part() is { } p ? _model.ProfileOf(p) : _model.Profile;
 
-    /// <param name="part">Whose profile shows. Null is that of everything.</param>
+    /// <param name="part">Whose profile shows and changes, where a device changes all devices. Null is everything.</param>
     /// <param name="small">Leaves out what changes the profile itself.</param>
     public ProfileChooser(AppModel model, Func<string?> part, bool small = false)
     {
         (_model, _part) = (model, part);
         (Orientation, Spacing) = (Orientation.Horizontal, 8);
-        _delete = Ui.Button("Delete", () => model.DeleteProfile(Shown));
+        _delete = new Button { Content = "Delete" };
+        _delete.Click += (_, _) =>
+        {
+            var profile = Shown;
+            Ui.Confirm(_delete, $"Delete \"{profile.Name}\"? Its buttons, lights, words and sounds go from DeviceMacro, SoundMacro and VoiceMacro. Macros stay in the macro list.", "Delete", () => model.DeleteProfile(profile));
+        };
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) =>
         {
@@ -102,11 +107,17 @@ sealed class ProfileChooser : StackPanel
         var auto = new Button { Content = "Automatic" };
         ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
         auto.Click += (_, _) => _ = new ProgramsWindow(model).Open(auto);
-        ToolTip.SetTip(_profiles, "Choosing a profile here changes it on every device, in SoundMacro and in VoiceMacro");
-        _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex); };
-        var add = Ui.Button("New", () => model.AddProfile());
+        ToolTip.SetTip(_profiles, part() switch
+        {
+            null => "Changes the profile in DeviceMacro, SoundMacro and VoiceMacro at once",
+            DeviceIds.Sound => "Changes the profile in SoundMacro only. The home page changes it everywhere.",
+            DeviceIds.Voice => "Changes the profile in VoiceMacro only. The home page changes it everywhere.",
+            _ => "Changes the profile on all devices. SoundMacro and VoiceMacro keep theirs. The home page changes it everywhere."
+        });
+        _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex, part()); };
+        var add = Ui.Button("New", () => model.AddProfile(null, part()));
         Children.AddRange([new TextBlock { Text = "Profile" }, _profiles, add]);
-        if (!small) Children.AddRange([Ui.Button("Copy", () => model.AddProfile(Shown)), rename, _delete]);
+        if (!small) Children.AddRange([Ui.Button("Copy", () => model.AddProfile(Shown, part())), rename, _delete]);
         Children.Add(auto);
         foreach (var c in Children) c.VerticalAlignment = VerticalAlignment.Center;
     }
@@ -191,7 +202,7 @@ public sealed class DevicesPart : AppPart
         var right = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Children = { buttons, status } };
         ToolTip.SetTip(_keyboard, "The layout of your keyboard");
         _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
-        _bar = new ProfileBar(model, () => _page?.Session.Device, _keyboard);
+        _bar = new ProfileBar(model, () => _page?.Session.Device ?? DeviceIds.Devices, _keyboard);
         _drag = new TabDrag(_deviceTabs);
         _drag.Dropped += (tab, before) =>
         {
