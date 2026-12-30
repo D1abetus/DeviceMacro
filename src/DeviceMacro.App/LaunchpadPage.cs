@@ -278,8 +278,11 @@ public sealed class LaunchpadPage : DevicePage
         undo.IsEnabled = _undo.Count > 0;
         if (pads.Count > 1)
         {
+            var all = pads.Select(p => MacroText.Describe(_model.Config, DeviceIds.Launchpad, p.Id, "Nothing")).Distinct().ToList();
             _pad.Content = Ui.Column([Ui.Heading($"{pads.Count} pads"), .. light, Ui.Row(Ui.Button("Clear", Clear, "Delete"), undo),
-                Ui.Hint("The color and light change on all chosen pads. Their macros, sounds and labels stay. Clear or the Delete key empties all chosen pads, and Undo brings them back. Click one pad to choose only it.")]);
+                Ui.Field("When pressed", new TextBlock { Text = all.Count == 1 ? all[0] : "Different on each", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
+                Ui.Button("Macro", () => Buttons.OpenMacros([.. pads.Select(p => p.Id)], $"{pads.Count} pads"), "Opens the macro folder, where one macro is chosen or made for all chosen pads"),
+                Ui.Hint("A color or light changes on all chosen pads, and their macros, sounds and labels stay. Macro gives them all the same macro. Clear or the Delete key empties all chosen pads, and Undo brings them back. Click one pad to choose only it.")]);
             return;
         }
 
