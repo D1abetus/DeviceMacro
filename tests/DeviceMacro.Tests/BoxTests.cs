@@ -37,6 +37,37 @@ public class BoxTests
         Assert.Empty(Down(1, 0, 0));
     }
 
+    /// <summary>On Windows the reports arrive as long as the longest one, with zeros at the end.</summary>
+    [Theory]
+    [InlineData("0801000000", "S1")]
+    [InlineData("0821000000000000", "S1,S6")]
+    [InlineData("0800000000000000", "")]
+    [InlineData("0100000000001100", "Record")]
+    [InlineData("0100000000001400", "Bank")]
+    [InlineData("0100000000001000", "")]
+    [InlineData("01E9000000000000", "")]
+    [InlineData("0700000000001100", "")]
+    [InlineData("01", "")]
+    public void SideWinder_reports_are_read_without_a_description(string report, string down) =>
+        Assert.Equal(down, string.Join(",", SideWinder.ReadRaw(Convert.FromHexString(report)).SelectMany(SideWinder.Read).Where(b => b.Down).Select(b => b.Id)));
+
+    [Fact]
+    public async Task SideWinder_keys_run_macros_without_a_description()
+    {
+        var box = new FakeBox(SideWinder.X4, SideWinder.ReadRaw);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new SideWinderSession(box, player, Setup("S1", "S6", "Record", "Bank"));
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "keyboard");
+        foreach (string r in new[] { "0801000000000000", "0801000000000000", "0800000000000000", "0820000000000000", "0800000000000000", "0100000000001100", "0100000000000000", "0100000000001400", "0100000000000000" })
+        {
+            box.Say(Convert.FromHexString(r));
+            await Task.Delay(40);
+        }
+        Assert.Equal(["text:S1", "text:S6", "text:Record", "text:Bank"], input.Log);
+    }
+
     static byte[] Hands(uint bits, byte throttle = 255, byte brake = 255, byte clutch = 255) => [0, (byte)bits, (byte)(bits >> 8), (byte)(bits >> 16), (byte)(bits >> 24), 128, throttle, brake, clutch];
     const uint HatRest = 8;
     static uint Button(int number) => HatRest | 1u << (3 + number);
@@ -127,26 +158,28 @@ public class BoxTests
 }
 
 /// <summary>A device that only has buttons. Its reports go through the same reader as real ones.</summary>
-public sealed class FakeBox(int product, ReportDescriptor about) : IBoxFinder
+public sealed class FakeBox(int product, Func<byte[], IReadOnlyList<BoxValue>> read) : IBoxFinder
 {
+    public FakeBox(int product, ReportDescriptor about) : this(product, new BoxReader(about).Read) { }
+
     Link? _link;
     public int Product { get; set; } = product;
     public List<string> Written { get; } = [];
     public IBoxLink? Open(out string problem)
     {
         problem = "";
-        return _link = new Link(this, new BoxReader(about));
+        return _link = new Link(this, read);
     }
     public void Say(byte[] report) => _link!.Say(report);
     public void Leave() => _link!.Leave();
 
-    sealed class Link(FakeBox box, BoxReader reader) : IBoxLink
+    sealed class Link(FakeBox box, Func<byte[], IReadOnlyList<BoxValue>> read) : IBoxLink
     {
         public int Product { get; } = box.Product;
         public event Action<IReadOnlyList<BoxValue>>? Report;
         public event Action? Lost;
         public void Start() { }
-        public void Say(byte[] report) => Report?.Invoke(reader.Read(report));
+        public void Say(byte[] report) => Report?.Invoke(read(report));
         public void Leave() => Lost?.Invoke();
         public void Write(byte[] report) => box.Written.Add(Convert.ToHexString(report));
         public void Dispose() { }

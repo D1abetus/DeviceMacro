@@ -9,13 +9,14 @@ namespace DeviceMacro.App;
 public sealed class HidG27Finder() : HidBoxFinder(G27.Vendor, d => d.ProductID == G27.Full || G27.IsSimple(d.ProductID, d.ReleaseNumberBcd), _ => true, "The G27");
 
 /// <summary>Finds a SideWinder X4. Its ordinary keys belong to Windows, and its other parts have the macro keys.</summary>
-public sealed class HidSideWinderFinder() : HidBoxFinder(SideWinder.Vendor, d => d.ProductID == SideWinder.X4, IsNotKeys, "The SideWinder X4")
+public sealed class HidSideWinderFinder() : HidBoxFinder(SideWinder.Vendor, d => d.ProductID == SideWinder.X4, IsNotKeys, "The SideWinder X4", SideWinder.ReadRaw)
 {
     static bool IsNotKeys(uint usage) => usage is not (0x0001_0006 or 0x0001_0002);
 }
 
 /// <summary>Finds a device that tells its buttons in ordinary USB reports, and reads them the way the device itself describes them.</summary>
-public abstract class HidBoxFinder(int vendor, Func<HidDevice, bool> isOurs, Func<uint, bool> isWanted, string what) : IBoxFinder
+/// <param name="raw">Reads the reports of a part whose description HidSharp can't put together from what Windows tells. Without it, such a part is left out.</param>
+public abstract class HidBoxFinder(int vendor, Func<HidDevice, bool> isOurs, Func<uint, bool> isWanted, string what, Func<byte[], IReadOnlyList<BoxValue>>? raw = null) : IBoxFinder
 {
     readonly HashSet<string> _described = [];
 
@@ -24,15 +25,24 @@ public abstract class HidBoxFinder(int vendor, Func<HidDevice, bool> isOurs, Fun
         problem = "";
         var mine = DeviceList.Local.GetHidDevices(vendor).Where(isOurs).ToList();
         if (mine.Count == 0) return null;
-        var parts = new List<(HidStream, ReportDescriptor)>();
+        var parts = new List<(HidStream, Func<byte[], IReadOnlyList<BoxValue>>)>();
         foreach (var d in mine)
         {
             try
             {
-                var about = d.GetReportDescriptor();
+                ReportDescriptor about;
+                try { about = d.GetReportDescriptor(); }
+                catch (NotSupportedException) when (raw != null)
+                {
+                    // Windows keeps ordinary keys to itself, so a part with those does not open here either.
+                    bool opened = d.TryOpen(out HidStream plain);
+                    if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, without a description, in {d.GetMaxInputReportLength()}, {(opened ? "opened" : "did not open")}");
+                    if (opened) parts.Add((plain, Told(raw, d.ProductID)));
+                    continue;
+                }
                 uint usage = about.DeviceItems.SelectMany(i => i.Usages.GetAllValues()).FirstOrDefault();
                 if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, usage {usage:X8}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}");
-                if (isWanted(usage) && d.GetMaxInputReportLength() > 0 && d.TryOpen(out HidStream s)) parts.Add((s, about));
+                if (isWanted(usage) && d.GetMaxInputReportLength() > 0 && d.TryOpen(out HidStream s)) parts.Add((s, new BoxReader(about).Read));
             }
             catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
         }
@@ -40,9 +50,24 @@ public abstract class HidBoxFinder(int vendor, Func<HidDevice, bool> isOurs, Fun
         problem = $"{what} is there, but it can't be opened. Unplug it and plug it back in.";
         return null;
     }
+
+    /// <summary>The first reports go to the log, because nothing else tells what such a part sends.</summary>
+    static Func<byte[], IReadOnlyList<BoxValue>> Told(Func<byte[], IReadOnlyList<BoxValue>> read, int product)
+    {
+        int left = 20;
+        return report =>
+        {
+            if (left > 0)
+            {
+                left--;
+                Log.Write($"Report of {product:X4}: {Convert.ToHexString(report)}");
+            }
+            return read(report);
+        };
+    }
 }
 
-public sealed class HidBoxLink(int product, List<(HidStream Stream, ReportDescriptor About)> parts) : IBoxLink
+public sealed class HidBoxLink(int product, List<(HidStream Stream, Func<byte[], IReadOnlyList<BoxValue>> Read)> parts) : IBoxLink
 {
     volatile bool _closed;
 
@@ -52,15 +77,15 @@ public sealed class HidBoxLink(int product, List<(HidStream Stream, ReportDescri
 
     public void Start()
     {
-        foreach (var (stream, about) in parts)
+        foreach (var (stream, read) in parts)
         {
             stream.ReadTimeout = Timeout.Infinite;
             stream.WriteTimeout = 1000;
-            new Thread(() => ReadLoop(stream, new BoxReader(about))) { IsBackground = true, Name = "Button reports" }.Start();
+            new Thread(() => ReadLoop(stream, read)) { IsBackground = true, Name = "Button reports" }.Start();
         }
     }
 
-    void ReadLoop(HidStream s, BoxReader reader)
+    void ReadLoop(HidStream s, Func<byte[], IReadOnlyList<BoxValue>> read)
     {
         while (!_closed)
         {
@@ -74,7 +99,7 @@ public sealed class HidBoxLink(int product, List<(HidStream Stream, ReportDescri
                 Lost?.Invoke();
                 return;
             }
-            try { if (reader.Read(report) is { Count: > 0 } values) Report?.Invoke(values); }
+            try { if (read(report) is { Count: > 0 } values) Report?.Invoke(values); }
             catch (Exception e) { Log.Write($"Report handling failed: {e}"); }
         }
     }
