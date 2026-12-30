@@ -134,8 +134,12 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
         finally { link.Report -= Hear; }
     }
 
+    /// <summary>Sees a whole report before its values are read one by one.</summary>
+    protected virtual void Look(IReadOnlyList<BoxValue> report) { }
+
     void Hear(IReadOnlyList<BoxValue> values)
     {
+        Look(values);
         foreach (var v in values)
             foreach (var (id, down) in Read(v, id => { lock (_down) return _down.Contains(id); }).ToList())
                 Hold(id, down);
@@ -186,13 +190,12 @@ public static class G27
 {
     public const int Vendor = 0x046D, Full = 0xC29B, Simple = 0xC294;
     public const uint Steering = 0x0001_0030;
-    const uint ButtonPage = 0x0009_0000, Hat = 0x0001_0039, Throttle = 0x0001_0031, Brake = 0x0001_0035, Clutch = 0x0001_0036;
+    const uint ButtonPage = 0x0009_0000, Hat = 0x0001_0039, Y = 0x0001_0031, Z = 0x0001_0032, Rz = 0x0001_0035, Slider = 0x0001_0036;
 
     /// <summary>Several old wheels start with the same number. The version tells which one it is.</summary>
     public static bool IsSimple(int product, int version) => product == Simple && (version & 0xFFF0) == 0x1230;
 
-    /// <summary>In the order of the wheel's own numbers.</summary>
-    static readonly BoxControl[] Numbered =
+    static readonly BoxControl[] Buttons =
     [
         new("Red1", "Red button 1"), new("Red2", "Red button 2"), new("Red3", "Red button 3"), new("Red4", "Red button 4"),
         new("PaddleRight", "Right paddle"), new("PaddleLeft", "Left paddle"), new("Right1", "Right, top"), new("Left1", "Left, top"),
@@ -200,19 +203,47 @@ public static class G27
         new("Gear1", "1st gear"), new("Gear2", "2nd gear"), new("Gear3", "3rd gear"), new("Gear4", "4th gear"), new("Gear5", "5th gear"), new("Gear6", "6th gear"),
         new("Reverse", "Reverse"), new("Right2", "Right, middle"), new("Left2", "Left, middle"), new("Right3", "Right, bottom"), new("Left3", "Left, bottom")
     ];
+    /// <summary>The wheel's own order of its buttons, without Logitech's driver. From https://github.com/Meudo31/ps5-wheel-adapter, which was tried on a real G27.</summary>
+    static readonly string[] OwnOrder =
+        ["Black4", "Black2", "Black3", "Black1", "PaddleRight", "PaddleLeft", "Right1", "Left1", "Red2", "Red3", "Red4", "Red1",
+         "Gear1", "Gear2", "Gear3", "Gear4", "Gear5", "Gear6", "Right2", "Right3", "Left2", "Left3", "Reverse"];
+    /// <summary>The order that players have written down with Logitech's driver, which tells everything in its own way.</summary>
+    static readonly string[] DriverOrder = [.. Buttons.Select(b => b.Id)];
+
     static readonly BoxControl[] Pad = [new("PadUp", "D-pad up"), new("PadRight", "D-pad right"), new("PadDown", "D-pad down"), new("PadLeft", "D-pad left")];
     static readonly BoxControl[] Feet = [new("Clutch", "Clutch"), new("Brake", "Brake"), new("Throttle", "Throttle")];
-    public static readonly IReadOnlyList<BoxControl> Controls = [.. Numbered, .. Pad, .. Feet];
+    public static readonly IReadOnlyList<BoxControl> Controls = [.. Buttons, .. Pad, .. Feet];
     public static BoxControl Find(string id) => Controls.First(c => c.Id == id);
     public static bool CanRestDown(string id) => id.StartsWith("Gear") || id == "Reverse" || Feet.Any(f => f.Id == id);
 
-    public static IEnumerable<(string Id, bool Down)> Read(BoxValue v, Func<string, bool> wasDown)
+    /// <summary>
+    /// Finds the meaning of the axes. The wheel itself has the throttle on Z and the clutch on Y. The simple mode has no Z, and the throttle is on Y.
+    /// Logitech's driver puts the clutch on a slider.
+    /// </summary>
+    public static WheelLayout LayoutOf(IEnumerable<BoxValue> report)
     {
-        if (v.Usage > ButtonPage && v.Usage <= ButtonPage + Numbered.Length) yield return (Numbered[v.Usage - ButtonPage - 1].Id, v.Value != 0);
+        var axes = report.Select(v => v.Usage).ToHashSet();
+        return new(axes.Contains(Z), axes.Contains(Slider));
+    }
+
+    static string? Pedal(uint usage, WheelLayout layout) => usage switch
+    {
+        Z => "Throttle",
+        Rz => "Brake",
+        Slider => "Clutch",
+        Y when !layout.HasZ => "Throttle",
+        Y when !layout.HasSlider => "Clutch",
+        _ => null
+    };
+
+    public static IEnumerable<(string Id, bool Down)> Read(BoxValue v, WheelLayout layout, Func<string, bool> wasDown)
+    {
+        var order = layout.HasSlider ? DriverOrder : OwnOrder;
+        if (v.Usage > ButtonPage && v.Usage <= ButtonPage + order.Length) yield return (order[v.Usage - ButtonPage - 1], v.Value != 0);
         else if (v.Usage == Hat)
             // Eight directions, clockwise from up. Between two, both are down.
             for (int i = 0; i < 4; i++) yield return (Pad[i].Id, v.Value is >= 0 and < 8 && (v.Value - i * 2 + 8) % 8 is 0 or 1 or 7);
-        else if ((v.Usage switch { Throttle => "Throttle", Brake => "Brake", Clutch => "Clutch", _ => null }) is { } pedal && v.Most > v.Least)
+        else if (Pedal(v.Usage, layout) is { } pedal && v.Most > v.Least)
         {
             // A pedal that is up gives its highest value. It counts as pressed past half way, and as let go a little higher up.
             double pressed = 1 - (double)(v.Value - v.Least) / (v.Most - v.Least);
@@ -226,21 +257,24 @@ public static class G27
     public static readonly byte[] WholeTurn = WheelForce.Range(WheelTuning.MostRange);
 
     /// <summary>The wheel and pedals after this value. The same as before when the value is of something else.</summary>
-    public static WheelPosition Move(WheelPosition now, BoxValue v)
+    public static WheelPosition Move(WheelPosition now, BoxValue v, WheelLayout layout)
     {
         if (v.Most <= v.Least) return now;
         double share = (double)(v.Value - v.Least) / (v.Most - v.Least);
-        return v.Usage switch
+        if (v.Usage == Steering) return now with { Turn = 2 * share - 1 };
+        // A pedal that is up gives its highest value.
+        return Pedal(v.Usage, layout) switch
         {
-            Steering => now with { Turn = 2 * share - 1 },
-            // A pedal that is up gives its highest value.
-            Clutch => now with { Clutch = 1 - share },
-            Brake => now with { Brake = 1 - share },
-            Throttle => now with { Throttle = 1 - share },
+            "Clutch" => now with { Clutch = 1 - share },
+            "Brake" => now with { Brake = 1 - share },
+            "Throttle" => now with { Throttle = 1 - share },
             _ => now
         };
     }
 }
+
+/// <summary>Which of the axes that change places a G27 has in its reports.</summary>
+public readonly record struct WheelLayout(bool HasZ, bool HasSlider);
 
 /// <summary>Where the wheel and the pedals are.</summary>
 /// <param name="Turn">From -1 at the left end to 1 at the right end.</param>
@@ -255,6 +289,7 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
     /// <summary>The forces that the wheel has now, or none while it has its own.</summary>
     readonly Dictionary<string, byte[]> _sent = [];
     WheelTuning? _refused;
+    WheelLayout? _layout;
     volatile WheelPosition _position = new();
 
     public WheelPosition Position => _position;
@@ -301,12 +336,21 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
     {
         _sent.Clear();
         _refused = null;
+        _layout = null;
         _inPlay = false;
         _position = new();
         Moved?.Invoke();
     }
 
     protected override void End(IBoxLink link) => GiveBack(link);
+
+    protected override void Look(IReadOnlyList<BoxValue> report)
+    {
+        // A part of the wheel without the steering says nothing about the pedals.
+        if (_layout != null || report.All(v => v.Usage != G27.Steering)) return;
+        _layout = G27.LayoutOf(report);
+        Say($"G27: axes {string.Join(", ", report.Where(v => v.Usage >> 16 == 1).Select(v => $"{v.Usage & 0xFFFF:X2} = {v.Value} of {v.Least} to {v.Most}"))}");
+    }
 
     void Feel(IBoxLink link)
     {
@@ -352,7 +396,7 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
     protected override IEnumerable<(string Id, bool Down)> Read(BoxValue value, Func<string, bool> wasDown)
     {
         var before = _position;
-        var position = G27.Move(before, value);
+        var position = G27.Move(before, value, _layout ?? default);
         if (position != before)
         {
             _position = position;
@@ -368,7 +412,7 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
                 Wake();
             }
         }
-        return G27.Read(value, wasDown);
+        return G27.Read(value, _layout ?? default, wasDown);
     }
 }
 

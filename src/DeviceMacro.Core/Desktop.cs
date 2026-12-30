@@ -51,6 +51,16 @@ public interface IInputWatcher
     IDisposable Watch(bool keys, bool mouse, Func<SeenInput, bool> seen);
 }
 
+/// <summary>
+/// Hears the mouse buttons that Windows has no name for, from the sixth one on. All that Windows tells about them is that the mouse sent
+/// something without movement, wheel or a known button: not which button it was, nor whether it went down or up.
+/// </summary>
+public interface INamelessButtons
+{
+    /// <summary>The function is called for every such event of Logitech's device with this USB id. Disposing the result ends it.</summary>
+    IDisposable Watch(int product, Action happened);
+}
+
 /// <summary>The answers of an <see cref="IDesktop"/> to the conditions and searches of macro steps.</summary>
 public static class DesktopQuestions
 {

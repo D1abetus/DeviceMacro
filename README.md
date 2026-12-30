@@ -21,7 +21,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
 | Logitech | G27 wheel with its pedals and shifter | Supported, not tested |
 | Razer | Naga Epic Chroma | Supported, not tested |
-| Microsoft | SideWinder X4 | Supported, not tested |
+| Microsoft | SideWinder X4 | ✅ Supported, tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
 | Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
 | Elgato | Stream Deck XL | ✅ Supported, tested |
@@ -143,7 +143,8 @@ The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only c
 Works with its USB receiver. There are two versions, and the app shows which buttons yours lets programs use.
 
 - The old one (M-R0009 on the label) gives the thumb button and the sides of the wheel. Its other buttons can't be changed.
-- The newer one (M-R0073) gives the middle, back and forward buttons and the sides of the wheel, but not the thumb button.
+- Some of the old ones, such as those with firmware 17.01, give only the thumb button. Windows does not tell programs whether it went down or up, and says nothing if the mouse moves at that moment. So hold the mouse still while you press it. A press counts as let go after a second at the latest.
+- The newer one (M-R0073) gives the middle, back and forward buttons and the sides of the wheel. It has no thumb button.
 - Quit Logi Options and SetPoint, because they take the same buttons.
 
 ## Older K95 RGB
@@ -406,7 +407,7 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The order of the G27's axes and buttons comes from [ps5-wheel-adapter](https://github.com/Meudo31/ps5-wheel-adapter). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code.
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
 Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Separating vocals uses the UVR-MDX-NET-Voc_FT model of [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) by Anjok07 and its developers. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).

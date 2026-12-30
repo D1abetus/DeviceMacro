@@ -107,6 +107,18 @@ static class Program
                     Thread.Sleep(300);
                 }
                 Log.Write($"Check: hooks saw {keys} key events and {moves} moves");
+                var nameless = new NamelessButtons();
+                using (nameless.Watch(0, () => { }))
+                {
+                    new WindowsInput().MoveMouse(60, 60);
+                    Thread.Sleep(300);
+                }
+                if (nameless.Heard == 0) throw new InvalidOperationException("The mouse was not heard through raw input");
+                int before = nameless.Heard;
+                new WindowsInput().MoveMouse(70, 70);
+                Thread.Sleep(300);
+                if (nameless.Heard != before) throw new InvalidOperationException("Raw input did not end");
+                Log.Write($"Check: raw input saw {before} mouse events");
             }
             Log.Write($"Check: program in front {desk.ProgramInFront()?.Program ?? "none"}");
             Log.Write("Check: screen, clipboard and files work");
@@ -162,7 +174,7 @@ public sealed class App : Application
             _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
                 new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
                 new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder(),
-                new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), new HidNagaFinder(), controller: new ControllerFinder());
+                new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), new HidNagaFinder(), controller: new ControllerFinder(), nameless: OperatingSystem.IsWindows() ? new NamelessButtons() : null);
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);

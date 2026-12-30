@@ -61,12 +61,13 @@ public sealed class WheelMeters : Control
         Text(dc, "Steering", Face, 12, Ui.Muted, left + 125, 40, false);
         Text(dc, whole == 0 ? "0\u00b0" : $"{Math.Abs(whole)}\u00b0 {(whole < 0 ? "left" : "right")}", Bold, 18, Brushes.White, left + 125, 58, false);
 
-        Bar(0, "Clutch", now.Clutch, Blue);
+        Bar(0, "Clutch", now.Clutch, Blue, _session.IsSimple);
         Bar(1, "Brake", now.Brake, Red);
         Bar(2, "Throttle", now.Throttle, Green);
 
-        void Bar(int i, string name, double pressed, IBrush color)
+        void Bar(int i, string name, double pressed, IBrush color, bool missing = false)
         {
+            using var dim = dc.PushOpacity(missing ? 0.4 : 1);
             double x = left + 290 + i * Gap;
             var all = new Rect(x, BarTop, BarWidth, BarHeight);
             dc.DrawRectangle(Empty, Edge, all, 5, 5);
@@ -75,7 +76,7 @@ public sealed class WheelMeters : Control
             // Past this line a pedal counts as pressed for macros.
             dc.DrawLine(Mark, new(x - 5, all.Center.Y), new(x + BarWidth + 5, all.Center.Y));
             Text(dc, name, Face, 12, Ui.Muted, x + BarWidth / 2, 106, true);
-            Text(dc, $"{Math.Round(pressed * 100)}%", Bold, 12, Brushes.White, x + BarWidth + 9, BarTop, false);
+            Text(dc, missing ? "Off" : $"{Math.Round(pressed * 100)}%", Bold, 12, Brushes.White, x + BarWidth + 9, BarTop, false);
         }
     }
 

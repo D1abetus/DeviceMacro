@@ -12,6 +12,8 @@ sealed class FakeLogi(string name, int model, byte place = 1, bool receiver = tr
     public readonly ConcurrentQueue<string> Calls = new();
     public bool Asleep, Plugged = true, Cable = !receiver;
     public int Model = model;
+    /// <summary>An old mouse that says yes to reporting its extra buttons but does not do it.</summary>
+    public bool NoExtraButtons;
     /// <summary>Everything the app writes to a receiver itself.</summary>
     public Action<byte[]>? OnReceiver;
     /// <summary>Another receiver or cable that is listed before this one.</summary>
@@ -85,6 +87,7 @@ sealed class FakeLogi(string name, int model, byte place = 1, bool receiver = tr
             else
             {
                 _registers[(q[1], q[3])] = q[4..7];
+                if (q[3] == 0 && NoExtraButtons) _registers[(q[1], q[3])][0] &= 0xF7;
                 Do($"register {q[3]:X2} {Convert.ToHexString(q[4..7])}");
                 Send(0x10, q[1], 0x80, q[3], 0, 0, 0);
             }

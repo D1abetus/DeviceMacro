@@ -53,7 +53,7 @@ public class BatteryTests
         using var player = new MacroPlayer(input);
         using var s = new MarathonSession(m, player, input, new DeviceSetup(new(), new Dictionary<string, Macro?> { ["Thumb"] = null }));
         s.Start();
-        await Wait.Until(() => s.Status.Connected && m.Calls.Count == 2, "M705");
+        await Wait.Until(() => s.Status.Connected && m.Calls.Count == 4, "M705");
         m.Register(0x0D, 15, 0, 0);
         void Thumb()
         {

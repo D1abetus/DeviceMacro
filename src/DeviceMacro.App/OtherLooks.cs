@@ -113,6 +113,6 @@ public static class MarathonLook
     static MouseLook Make(IReadOnlyList<MxControl> controls) => new([.. controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default, c.Locked))], [.. Spots.Where(s => controls.Any(c => c.Id == s.Id))],
         FromAbove, FromSide, [.. Enumerable.Range(0, 12).Select(i => (new Point(369, 78 + i * 6), 20.0))], new Rect(248, 43, 234, 388));
 
-    static readonly MouseLook Old = Make(Marathon.OfOld), New = Make(Marathon.OfNew);
-    public static MouseLook Of(bool old) => old ? Old : New;
+    static readonly MouseLook Old = Make(Marathon.OfOld), New = Make(Marathon.OfNew), Silent = Make(Marathon.OfSilent);
+    public static MouseLook Of(IReadOnlyList<MxControl> controls) => controls == Marathon.OfSilent ? Silent : controls == Marathon.OfNew ? New : Old;
 }
