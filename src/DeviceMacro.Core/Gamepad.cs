@@ -21,8 +21,26 @@ public readonly record struct StickSpot(int X, int Y)
     }
 }
 
+/// <summary>What on a controller has a depth: the triggers, and each stick one way from its middle. Never change the names, because settings use them.</summary>
+public enum GamepadAxis { L2, R2, LeftStickUp, LeftStickDown, LeftStickLeft, LeftStickRight, RightStickUp, RightStickDown, RightStickLeft, RightStickRight }
+
 /// <summary>Everything that is pressed and tilted at one moment.</summary>
-public sealed record GamepadState(IReadOnlySet<GamepadButton> Down, StickSpot Left, StickSpot Right);
+/// <param name="Depths">What a pedal holds, from 0 to 1. It is added to what macros do.</param>
+public sealed record GamepadState(IReadOnlySet<GamepadButton> Down, StickSpot Left, StickSpot Right, IReadOnlyDictionary<GamepadAxis, double>? Depths = null)
+{
+    double Depth(GamepadAxis axis) => Depths?.GetValueOrDefault(axis) ?? 0;
+
+    /// <summary>How deep the triggers are, from 0 to 1.</summary>
+    public double LeftTrigger => Down.Contains(GamepadButton.L2) ? 1 : Depth(GamepadAxis.L2);
+    public double RightTrigger => Down.Contains(GamepadButton.R2) ? 1 : Depth(GamepadAxis.R2);
+
+    /// <summary>Where the sticks are, from -1 to 1. Right and up are positive.</summary>
+    public (double X, double Y) LeftStick => Tilted(Left, GamepadAxis.LeftStickRight, GamepadAxis.LeftStickLeft, GamepadAxis.LeftStickUp, GamepadAxis.LeftStickDown);
+    public (double X, double Y) RightStick => Tilted(Right, GamepadAxis.RightStickRight, GamepadAxis.RightStickLeft, GamepadAxis.RightStickUp, GamepadAxis.RightStickDown);
+
+    (double, double) Tilted(StickSpot spot, GamepadAxis right, GamepadAxis left, GamepadAxis up, GamepadAxis down) =>
+        (Math.Clamp(spot.X / 100.0 + Depth(right) - Depth(left), -1, 1), Math.Clamp(spot.Y / 100.0 + Depth(up) - Depth(down), -1, 1));
+}
 
 /// <summary>A controller that Windows sees as plugged in until this is disposed.</summary>
 public interface IGamepadLink : IDisposable
@@ -40,6 +58,7 @@ public sealed class Gamepad(Func<GamepadLook, IGamepadLink> open) : IDisposable
     readonly Lock _lock = new();
     readonly HashSet<GamepadButton> _down = [];
     StickSpot _left, _right;
+    IReadOnlyDictionary<GamepadAxis, double> _depths = new Dictionary<GamepadAxis, double>();
     IGamepadLink? _link;
     long _ready;
     bool _disposed;
@@ -70,15 +89,24 @@ public sealed class Gamepad(Func<GamepadLook, IGamepadLink> open) : IDisposable
         long left;
         lock (_lock)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_link == null)
-            {
-                _link = open(Look);
-                _ready = Environment.TickCount64 + SettleMs;
-            }
+            Plug();
             left = _ready - Environment.TickCount64;
         }
         if (left > 0) await Task.Delay((int)left, stop);
+    }
+
+    /// <summary>Plugs the controller in when it is not yet, without waiting for games.</summary>
+    public void Plug()
+    {
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_link != null) return;
+            _link = open(Look);
+            _ready = Environment.TickCount64 + SettleMs;
+            // A pedal may be down already.
+            if (_depths.Values.Any(d => d > 0)) Send(false);
+        }
     }
 
     public void Disconnect()
@@ -115,13 +143,23 @@ public sealed class Gamepad(Func<GamepadLook, IGamepadLink> open) : IDisposable
         }
     }
 
+    /// <summary>How deep the pedals are now, in place of what they were. Without a controller it is kept for when there is one.</summary>
+    public void Hold(IReadOnlyDictionary<GamepadAxis, double> depths)
+    {
+        lock (_lock)
+        {
+            _depths = depths;
+            Send(false);
+        }
+    }
+
     /// <summary>Letting go never fails: without a controller nothing is held.</summary>
     void Send(bool must)
     {
         try
         {
             if (_link == null) { if (must) throw new InvalidOperationException("The game controller is not connected any more."); }
-            else _link.Send(new(_down.ToHashSet(), _left, _right));
+            else _link.Send(new(_down.ToHashSet(), _left, _right, _depths));
         }
         catch (Exception e)
         {

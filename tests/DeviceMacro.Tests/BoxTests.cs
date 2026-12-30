@@ -183,6 +183,106 @@ public class BoxTests
     static byte[] Turned(byte position, byte throttle = 255, byte brake = 255, byte clutch = 255) => [0, 8, 0, 0, 0, position, throttle, brake, clutch];
 
     [Fact]
+    public async Task Pedal_starts_its_macro_at_the_chosen_point()
+    {
+        var box = new FakeBox(G27.Full, Describe(OwnWheel));
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        var c = Config.Fresh();
+        c.Current.PedalPoints = new() { Clutch = 20, Throttle = 80 };
+        using var s = new G27Session(box, player, Setup("Clutch", "Throttle", "Brake") with { Pedals = c.SetupFor(DeviceIds.G27).Pedals });
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "wheel");
+        static byte At(int percent) => (byte)Math.Round(255 - 2.55 * percent);
+        async Task Say(int clutch, int throttle, params string[] typed)
+        {
+            box.Say(Own(clutch: At(clutch), throttle: At(throttle)));
+            await Wait.Until(() => input.Log.Count >= typed.Length, $"{clutch}, {throttle}");
+            await Task.Delay(50);
+            Assert.Equal(typed.Select(t => "text:" + t), input.Log);
+        }
+        await Say(18, 78);
+        await Say(22, 78, "Clutch");
+        await Say(22, 82, "Clutch", "Throttle");
+        // Still down a little above the point, and let go further up.
+        await Say(15, 75, "Clutch", "Throttle");
+        await Say(22, 82, "Clutch", "Throttle");
+        await Say(5, 65, "Clutch", "Throttle");
+        await Say(22, 65, "Clutch", "Throttle", "Clutch");
+    }
+
+    [Fact]
+    public async Task Pedals_move_the_game_controller_as_deep_as_they_are()
+    {
+        var box = new FakeBox(G27.Full, Describe(OwnWheel));
+        var pad = new FakeGamepad();
+        using var gamepad = new Gamepad(pad.Open);
+        using var player = new MacroPlayer(new FakeInput()) { Gamepad = gamepad };
+        var c = Config.Fresh();
+        void Give(string pedal, GamepadAxis axis) => c.Current.ButtonsOf(DeviceIds.G27)[pedal] = new() { Kind = ActionKind.Axis, Axis = axis };
+        Give("Throttle", GamepadAxis.R2);
+        Give("Brake", GamepadAxis.L2);
+        using var s = new G27Session(box, player, c.SetupFor(DeviceIds.G27));
+        s.Start();
+        // Before a pedal is touched, so that a game finds it.
+        await Wait.Until(() => pad.Log.Contains("plug PlayStation") && s.Status.Connected, "plugged");
+        // A pedal without power looks like it is at the bottom.
+        box.Say(Own(brake: 0));
+        box.Say(Own(brake: 0, throttle: 204));
+        Assert.Equal("[ R2=0.2]", pad.Log.Last());
+        box.Say(Own(throttle: 102));
+        Assert.Equal("[ L2=0 R2=0.6]", pad.Log.Last());
+        box.Say(Own(throttle: 0, brake: 128, clutch: 0));
+        Assert.Equal("[ L2=0.5 R2=1]", pad.Log.Last());
+        // The clutch joins in at once, and the brake is let go when it is no longer for the game.
+        c.Current.ButtonsOf(DeviceIds.G27).Remove("Brake");
+        Give("Clutch", GamepadAxis.RightStickUp);
+        s.SetUp(c.SetupFor(DeviceIds.G27));
+        await Wait.Until(() => pad.Log.Last() == "[ R2=1 RightStickUp=1]", "changed");
+        s.Off = true;
+        await Wait.Until(() => pad.Log.Last() == "[]", "let go");
+        Assert.Single(pad.Log, l => l.StartsWith("plug"));
+    }
+
+    [Fact]
+    public async Task Missing_driver_is_told_once_and_the_macros_go_on()
+    {
+        var box = new FakeBox(G27.Full, Describe(OwnWheel));
+        var pad = new FakeGamepad { Problem = "no driver" };
+        var input = new FakeInput();
+        using var gamepad = new Gamepad(pad.Open);
+        using var player = new MacroPlayer(input) { Gamepad = gamepad };
+        var told = new List<string>();
+        player.Failed += (slot, why) => { lock (told) told.Add($"{slot} {why}"); };
+        var setup = Setup("Brake") with { Axes = new Dictionary<string, GamepadAxis> { ["Throttle"] = GamepadAxis.R2 } };
+        using var s = new G27Session(box, player, setup);
+        s.Start();
+        await Wait.Until(() => s.Status.Connected && told.Count > 0, "told");
+        s.SetUp(setup with { });
+        box.Say(Own());
+        box.Say(Own(throttle: 0, brake: 0));
+        await Wait.Until(() => input.Log.Count == 1, "macro");
+        await Task.Delay(1200);
+        Assert.Equal([MacroPlayer.Slot(DeviceIds.G27, "Throttle") + " no driver"], told);
+        // The driver is there now, and Connect in the settings plugs the controller in with the pedal already down.
+        pad.Problem = null;
+        await gamepad.Connect();
+        Assert.Equal("[ R2=1]", pad.Log.Last());
+    }
+
+    [Fact]
+    public void Pedal_points_stay_off_the_ends_and_leave_the_forces_alone()
+    {
+        var c = Config.Fresh();
+        Assert.Null(c.SetupFor(DeviceIds.G27).Pedals);
+        c.Current.PedalPoints = new() { Clutch = -5, Brake = 100, Throttle = 60 };
+        var read = Config.Parse(c.ToJson());
+        Assert.Equal(new PedalPoints { Clutch = 5, Brake = 95, Throttle = 60 }, read.Current.PedalPoints);
+        Assert.Null(read.SetupFor(DeviceIds.G27).Wheel);
+        Assert.Null(read.SetupFor(DeviceIds.SideWinder).Pedals);
+    }
+
+    [Fact]
     public async Task Forces_are_set_only_when_asked_and_given_back()
     {
         var box = new FakeBox(G27.Full, Describe(Wheel));

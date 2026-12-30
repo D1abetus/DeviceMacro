@@ -61,6 +61,10 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
     /// <summary>Runs on the session's thread after connecting and after each <see cref="Wake"/>.</summary>
     protected virtual void Work(IBoxLink link) { }
 
+    /// <summary>The device is gone or let go, and nothing of it may stay down.</summary>
+    protected virtual void Released() { }
+    protected MacroPlayer Player => player;
+
     protected void Wake() => _wake.Set();
     protected void Say(string detail) => Detail?.Invoke(detail);
 
@@ -168,6 +172,7 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
     {
         lock (_down) _down.Clear();
         player.StopAll(device);
+        Released();
     }
 
     public void Dispose()
@@ -211,10 +216,11 @@ public static class G27
     static readonly string[] DriverOrder = [.. Buttons.Select(b => b.Id)];
 
     static readonly BoxControl[] Pad = [new("PadUp", "D-pad up"), new("PadRight", "D-pad right"), new("PadDown", "D-pad down"), new("PadLeft", "D-pad left")];
-    static readonly BoxControl[] Feet = [new("Clutch", "Clutch"), new("Brake", "Brake"), new("Throttle", "Throttle")];
+    internal static readonly BoxControl[] Feet = [new("Clutch", "Clutch"), new("Brake", "Brake"), new("Throttle", "Throttle")];
     public static readonly IReadOnlyList<BoxControl> Controls = [.. Buttons, .. Pad, .. Feet];
     public static BoxControl Find(string id) => Controls.First(c => c.Id == id);
-    public static bool CanRestDown(string id) => id.StartsWith("Gear") || id == "Reverse" || Feet.Any(f => f.Id == id);
+    public static bool CanRestDown(string id) => id.StartsWith("Gear") || id == "Reverse" || IsPedal(id);
+    public static bool IsPedal(string id) => Feet.Any(f => f.Id == id);
 
     /// <summary>
     /// Finds the meaning of the axes. The wheel itself has the throttle on Z and the clutch on Y. The simple mode has no Z, and the throttle is on Y.
@@ -226,6 +232,8 @@ public static class G27
         return new(axes.Contains(Z), axes.Contains(Slider));
     }
 
+    static readonly PedalPoints HalfWay = new();
+
     static string? Pedal(uint usage, WheelLayout layout) => usage switch
     {
         Z => "Throttle",
@@ -236,7 +244,9 @@ public static class G27
         _ => null
     };
 
-    public static IEnumerable<(string Id, bool Down)> Read(BoxValue v, WheelLayout layout, Func<string, bool> wasDown)
+    internal static string? PedalOf(BoxValue v, WheelLayout layout) => v.Most > v.Least ? Pedal(v.Usage, layout) : null;
+
+    public static IEnumerable<(string Id, bool Down)> Read(BoxValue v, WheelLayout layout, Func<string, bool> wasDown, PedalPoints? points = null)
     {
         var order = layout.HasSlider ? DriverOrder : OwnOrder;
         if (v.Usage > ButtonPage && v.Usage <= ButtonPage + order.Length) yield return (order[v.Usage - ButtonPage - 1], v.Value != 0);
@@ -245,9 +255,9 @@ public static class G27
             for (int i = 0; i < 4; i++) yield return (Pad[i].Id, v.Value is >= 0 and < 8 && (v.Value - i * 2 + 8) % 8 is 0 or 1 or 7);
         else if (Pedal(v.Usage, layout) is { } pedal && v.Most > v.Least)
         {
-            // A pedal that is up gives its highest value. It counts as pressed past half way, and as let go a little higher up.
+            // A pedal that is up gives its highest value.
             double pressed = 1 - (double)(v.Value - v.Least) / (v.Most - v.Least);
-            yield return (pedal, pressed > (wasDown(pedal) ? 0.4 : 0.5));
+            yield return (pedal, (points ?? HalfWay).IsDown(pedal, pressed, wasDown(pedal)));
         }
     }
 
@@ -279,7 +289,10 @@ public readonly record struct WheelLayout(bool HasZ, bool HasSlider);
 /// <summary>Where the wheel and the pedals are.</summary>
 /// <param name="Turn">From -1 at the left end to 1 at the right end.</param>
 /// <param name="Clutch">Like the other pedals, from 0 when it is up to 1 at the bottom.</param>
-public sealed record WheelPosition(double Turn = 0, double Clutch = 0, double Brake = 0, double Throttle = 0);
+public sealed record WheelPosition(double Turn = 0, double Clutch = 0, double Brake = 0, double Throttle = 0)
+{
+    public double Of(string pedal) => pedal switch { "Clutch" => Clutch, "Brake" => Brake, _ => Throttle };
+}
 
 /// <summary>Keeps a G27 connected. Without Logitech's software it starts as a simple wheel without a shifter and clutch, and is switched when the person asks for it.</summary>
 public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool full = false)
@@ -291,6 +304,12 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
     WheelTuning? _refused;
     WheelLayout? _layout;
     volatile WheelPosition _position = new();
+    readonly Lock _padLock = new();
+    /// <summary>Pedals that have been seen up. One without power looks like it is at the bottom.</summary>
+    readonly HashSet<string> _free = [];
+    Dictionary<GamepadAxis, double> _held = [];
+    /// <summary>For which pedals the game controller was last plugged in, so that it is not tried again and again without the driver.</summary>
+    string _plugged = "";
 
     public WheelPosition Position => _position;
     /// <summary>The wheel or a pedal moved. Arrives on a background thread, up to hundreds of times a second.</summary>
@@ -328,6 +347,7 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
             _switched = false;
             link.Write(G27.WholeTurn);
         }
+        Lend();
         // The simple mode does not have all of the forces.
         if (!IsSimple) Feel(link);
     }
@@ -338,6 +358,8 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
         _refused = null;
         _layout = null;
         _inPlay = false;
+        _plugged = "";
+        lock (_padLock) _free.Clear();
         _position = new();
         Moved?.Invoke();
     }
@@ -350,6 +372,43 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
         if (_layout != null || report.All(v => v.Usage != G27.Steering)) return;
         _layout = G27.LayoutOf(report);
         Say($"G27: axes {string.Join(", ", report.Where(v => v.Usage >> 16 == 1).Select(v => $"{v.Usage & 0xFFFF:X2} = {v.Value} of {v.Least} to {v.Most}"))}");
+    }
+
+    /// <summary>Plugs in the game controller when a pedal moves something on it, so that a game started later finds it.</summary>
+    void Lend()
+    {
+        if (Player.Gamepad is not { } pad) return;
+        var axes = Setup.Axes ?? new Dictionary<string, GamepadAxis>();
+        string now = axes.Count == 0 ? "" : $"{pad.Look}: {string.Join(", ", axes.Select(a => $"{a.Key} {a.Value}"))}";
+        if (now != _plugged)
+        {
+            _plugged = now;
+            try { if (axes.Count > 0) pad.Plug(); }
+            catch (Exception e) when (e is InvalidOperationException) { Player.Fail(MacroPlayer.Slot(DeviceIds.G27, axes.Keys.First()), e.Message); }
+        }
+        Hold();
+    }
+
+    /// <summary>Gives the pedals' depths to the game controller.</summary>
+    void Hold()
+    {
+        if (Player.Gamepad is not { } pad) return;
+        lock (_padLock)
+        {
+            var position = _position;
+            var held = new Dictionary<GamepadAxis, double>();
+            foreach (var (pedal, axis) in Setup.Axes ?? new Dictionary<string, GamepadAxis>())
+                // Two pedals can move the same thing, and the deeper one wins.
+                if (_free.Contains(pedal)) held[axis] = Math.Max(held.GetValueOrDefault(axis), position.Of(pedal));
+            if (held.Count == _held.Count && held.All(h => _held.TryGetValue(h.Key, out double before) && before == h.Value)) return;
+            pad.Hold(_held = held);
+        }
+    }
+
+    protected override void Released()
+    {
+        lock (_padLock) _free.Clear();
+        Hold();
     }
 
     void Feel(IBoxLink link)
@@ -402,6 +461,12 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
             _position = position;
             Moved?.Invoke();
         }
+        // Also when nothing moved, because a pedal that is up is where the position starts.
+        if (G27.PedalOf(value, _layout ?? default) is { } pedal)
+        {
+            if (position.Of(pedal) < 0.5) lock (_padLock) _free.Add(pedal);
+            Hold();
+        }
         if (value.Usage == G27.Steering && Setup.Wheel is { Play: > 0 } t)
         {
             // Out of the play a little later than into it, so that the forces do not flicker at its edge.
@@ -412,7 +477,7 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
                 Wake();
             }
         }
-        return G27.Read(value, _layout ?? default, wasDown);
+        return G27.Read(value, _layout ?? default, wasDown, Setup.Pedals);
     }
 }
 

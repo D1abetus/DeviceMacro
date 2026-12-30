@@ -246,6 +246,20 @@ public static class MacroText
         ("Down and left", StickWay.DownLeft), ("Left", StickWay.Left), ("Up and left", StickWay.UpLeft), ("Back to the middle", StickWay.Center)
     ];
 
+    /// <summary>What a pedal can move on the game controller. The first two are where games have the throttle and the brake.</summary>
+    public static readonly (string Name, GamepadAxis Value)[] Axes =
+    [
+        ("R2 / RT, the usual throttle", GamepadAxis.R2), ("L2 / LT, the usual brake", GamepadAxis.L2),
+        .. new[] { GamepadAxis.RightStickUp, GamepadAxis.RightStickDown, GamepadAxis.RightStickLeft, GamepadAxis.RightStickRight, GamepadAxis.LeftStickUp, GamepadAxis.LeftStickDown, GamepadAxis.LeftStickLeft, GamepadAxis.LeftStickRight }.Select(a => (AxisName(a), a))
+    ];
+
+    public static string AxisName(GamepadAxis? axis) => axis switch
+    {
+        GamepadAxis.L2 => "L2 / LT",
+        null or GamepadAxis.R2 => "R2 / RT",
+        { } a => a.ToString().Replace("Stick", " stick ") is var t ? t[0] + t[1..].ToLowerInvariant() : ""
+    };
+
     static string GamepadName(GamepadButton? b) => Controllers.NameOf(b ?? GamepadButton.Cross) is var name && name.StartsWith("Arrow") ? Lower(name) : name;
 
     static string StickText(MacroStep s)
@@ -307,6 +321,7 @@ public static class MacroText
             ActionKind.Shortcut => Shortcuts.FirstOrDefault(s => s.Keys.SequenceEqual(a.Shortcut ?? [])).Name ?? Keys(a.Shortcut),
             ActionKind.Page => DeckPageText(a.Page),
             ActionKind.Step when a.Step is { } step => LinkText(step),
+            ActionKind.Axis => $"Controller: {Lower(AxisName(a.Axis))}",
             ActionKind.Stealth => "Stealth",
             ActionKind.Load => $"{(a.Load ?? Load.Cpu).Name()} {(a.Load == Load.GpuTemperature ? "temperature" : "load")}",
             ActionKind.Counter => "Counter",

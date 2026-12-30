@@ -41,6 +41,9 @@ public sealed class ActionPanel : UserControl
     /// <summary>Whether the button is a small display, which can show the open page.</summary>
     public Func<string, bool> ShowsText { get; init; } = _ => false;
 
+    /// <summary>Whether the button has a depth that a game can follow, such as a pedal.</summary>
+    public Func<string, bool> HasDepth { get; init; } = _ => false;
+
     public string Button => _button.Id;
     /// <summary>The macro tool, while it is open.</summary>
     public MacroEditor? Editor { get; private set; }
@@ -185,6 +188,9 @@ public sealed class ActionPanel : UserControl
                 Item(b.ToString(), a?.Kind == ActionKind.Click && (a.Button ?? MouseButton.Left) == b, () => Set(new() { Kind = ActionKind.Click, Button = b }))))
         ];
         foreach (var i in items) menu.Items.Add(i);
+        if (HasDepth(_button.Id))
+            menu.Items.Insert(3, Sub("Game controller", a?.Kind == ActionKind.Axis, MacroText.Axes.Select(x =>
+                Item(x.Name, a?.Kind == ActionKind.Axis && a.Axis == x.Value, () => Set(new() { Kind = ActionKind.Axis, Axis = x.Value })))));
         // Without a macro. What has a name, or is not a plain on and off, is chosen in the settings window of the step.
         MenuItem Do(string name, MacroStep step, bool asks)
         {

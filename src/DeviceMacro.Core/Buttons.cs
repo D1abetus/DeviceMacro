@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step, Clock, Counter, Stopwatch, Timer, Stealth, Load }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step, Clock, Counter, Stopwatch, Timer, Stealth, Load, Axis }
 
 /// <summary>What one button of a device does.</summary>
 public sealed class ButtonAction
@@ -28,6 +28,8 @@ public sealed class ButtonAction
     public ClockStyle? Clock { get; set; }
     /// <summary>Which part of the computer a key watches.</summary>
     public Load? Load { get; set; }
+    /// <summary>What a pedal moves on the game controller, as deep as the pedal is.</summary>
+    public GamepadAxis? Axis { get; set; }
     /// <summary>Under which name a counter, stopwatch or timer keeps what it has reached.</summary>
     public string? Tool { get; set; }
     /// <summary>How long a timer runs.</summary>
@@ -44,7 +46,7 @@ public static class DeviceIds
 /// What a device plays, handed to its session. Nobody changes it afterwards.
 /// A button that is missing keeps its default, and one without a macro does nothing.
 /// </summary>
-public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null, int? Dpi = null, MxTuning? Mx = null, MouseLight? Light = null, WheelTuning? Wheel = null)
+public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null, int? Dpi = null, MxTuning? Mx = null, MouseLight? Light = null, WheelTuning? Wheel = null, PedalPoints? Pedals = null, IReadOnlyDictionary<string, GamepadAxis>? Axes = null)
 {
     public static readonly DeviceSetup Empty = new(new(), new Dictionary<string, Macro?>());
 }
@@ -78,7 +80,7 @@ public sealed partial class Config
         var buttons = new Dictionary<string, Macro?>();
         foreach (var (id, a) in profile.Buttons.GetValueOrDefault(device) ?? [])
         {
-            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock or ActionKind.Load } || DeckTool.Is(a.Kind)) buttons[id] = null;
+            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock or ActionKind.Load or ActionKind.Axis } || DeckTool.Is(a.Kind)) buttons[id] = null;
             else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });
@@ -95,7 +97,8 @@ public sealed partial class Config
         }
         return new(profile.Copy(profile.Name).Lighting, buttons, device == DeviceIds.G502X && profile.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
             device switch { DeviceIds.MxMaster4 => profile.MxDpi, DeviceIds.Naga => profile.NagaDpi, _ => null }, device == DeviceIds.MxMaster4 && profile.MxTuning is { } mx ? mx with { } : null, device == DeviceIds.Naga ? profile.NagaLight?.Copy() : null,
-            device == DeviceIds.G27 && profile.WheelTuning is { } wheel ? wheel with { } : null);
+            device == DeviceIds.G27 && profile.WheelTuning is { } wheel ? wheel with { } : null, device == DeviceIds.G27 && profile.PedalPoints is { } points ? points with { } : null,
+            device == DeviceIds.G27 ? (profile.Buttons.GetValueOrDefault(device) ?? []).Where(b => b.Value is { Kind: ActionKind.Axis, Axis: not null } && G27.IsPedal(b.Key)).ToDictionary(b => b.Key, b => b.Value.Axis!.Value) : null);
     }
 
     /// <summary>Up to version 0.6 each G-key held its own macro. They move to the shared list, and the G-keys point to them.</summary>
