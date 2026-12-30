@@ -305,6 +305,7 @@ Records, edits and converts sound clips. Everything happens on this computer.
 - The menus at the top have everything. The buttons below them have what is used most.
 - **File > Open** (Ctrl+O) opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
 - Or drag a file here from a folder. When a sound is open already, the file is added to it at the place where you drop it, and what comes after moves later. Several files go one after another.
+- **Close** in the top right corner (Ctrl+W) closes the sound that is open. If it has changes that are not saved, it asks whether to save them. Undo brings the sound back.
 - **File > New window** (Ctrl+N) opens another ClipMacro with a sound of its own, as many as you want. What you copy or cut in one can be pasted in the others.
 - **File > Metadata** changes the title, artist, album, track, year, genre and comment that are saved in the file. If the sound has not been changed, only these are written, so an MP3 file loses no quality. Converting keeps them, and a cover picture too, except that WAV shows it only in some programs.
 - Drag over the curve to select a part. Ctrl and the mouse wheel zoom, and the wheel alone moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.

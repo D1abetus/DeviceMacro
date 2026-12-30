@@ -45,7 +45,7 @@ public sealed class ClipPart : AppPart
     readonly TextBox _from = new() { Width = 104 }, _to = new() { Width = 104 };
     readonly LevelMeter _heard = new(), _played = new();
     readonly SelectableTextBlock _tell = new() { TextWrapping = TextWrapping.Wrap };
-    readonly Button _record, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool, _stretchTool;
+    readonly Button _record, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool, _stretchTool, _close;
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuPause, _menuStop, _menuRecord, _menuSettings, _clearEnvelope;
     readonly Control[] _needSound, _needSelection, _needRest;
@@ -134,6 +134,9 @@ public sealed class ClipPart : AppPart
         var menuLabel = Item("Add label…", () => AskLabel(), "Ctrl+B", "Puts a text or a comment at the cursor, or over the selection. Click a label twice to change it.");
         var level = ClipTools.Tool("Auto normalize", ClipTools.AutoLevel, "Sets the selection, or everything, to a good loudness by itself, without breaking up", AutoLevel);
 
+        _close = Ui.Button("Close", Close, "Closes the sound that is open (Ctrl+W)");
+        var menuClose = Item("Close", Close, "Ctrl+W", "Closes the sound that is open. Undo brings it back.");
+
         // Everything is in the menus, and what is used most is also in the buttons below them.
         MenuItem open = Item("Open…", () => _ = PickAndOpen(), "Ctrl+O", "Opens a sound, or takes the sound of a video such as MP4"),
             save = Item("Save", () => _ = Save(), "Ctrl+S", "Saves the edits to the same file. A new sound asks for a place."),
@@ -187,7 +190,7 @@ public sealed class ClipPart : AppPart
         if (model.Vocals == null) vocals.IsVisible = false;
         foreach (var menu in new[]
         {
-            Sub("File", window, open, save, export, metadata, new Separator(), convert, macro),
+            Sub("File", window, open, menuClose, save, export, metadata, new Separator(), convert, macro),
             Sub("Edit", _menuUndo, _menuRedo, new Separator(), menuCut, menuCopy, _menuPaste, menuDelete, new Separator(), menuKeep, menuSilence, menuAddSilence, new Separator(), menuLabel),
             Sub("Select", all, none, new Separator(), before, after),
             Sub("View", closer, farther, new Separator(), lookPart, lookAll, new Separator(), clipping),
@@ -199,7 +202,7 @@ public sealed class ClipPart : AppPart
         _menu.Closed += (_, _) => _view.Focus();
 
         _needSelection = [cut, copy, delete, keep, silence, _zoomPart, menuCut, menuCopy, menuDelete, menuKeep, menuSilence, none, lookPart];
-        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, metadata, addSilence, level, addLabel, menuLabel, menuAddSilence, .. effects];
+        _needSound = [_close, menuClose, zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, metadata, addSilence, level, addLabel, menuLabel, menuAddSilence, .. effects];
         _needRest = [open, convert];
         _view.EnvelopeChanged += ChangeEnvelope;
         _view.Stretched += Stretch;
@@ -260,7 +263,8 @@ public sealed class ClipPart : AppPart
         foreach (var (i, c) in grid.Children.Index()) Grid.SetRow(c, i);
 
         var title = new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), new StackPanel { Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _about } } } };
+        _close.VerticalAlignment = VerticalAlignment.Center;
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), Docked(_close, Dock.Right), new StackPanel { Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _about } } } };
         _about.TextWrapping = TextWrapping.NoWrap;
         _about.TextTrimming = TextTrimming.CharacterEllipsis;
         _done = Ui.Button("Done", () => _ = Finish());
@@ -1361,10 +1365,48 @@ public sealed class ClipPart : AppPart
     }
 
     /// <summary>Saves over the file that is open. A sound that has none yet, or one that can't be written, asks for a new one.</summary>
-    async Task Save()
+    async Task<bool> Save()
     {
-        if (_doc is { File: { } file } && SoundFiles.Formats.Contains(Path.GetExtension(file).TrimStart('.').ToLowerInvariant())) await SaveTo(file);
-        else await PickAndSave(UsualKind);
+        if (_doc is { File: { } file } && SoundFiles.Formats.Contains(Path.GetExtension(file).TrimStart('.').ToLowerInvariant())) return await SaveTo(file);
+        return await PickAndSave(UsualKind) != null;
+    }
+
+    /// <summary>Leaves the page empty. Edits that are not saved are asked about first.</summary>
+    void Close()
+    {
+        if (_busy || _recording || _doc is not { Sound.Length: > 0 }) return;
+        IfSaved(_close, () =>
+        {
+            if (_busy || _recording) return;
+            _playing?.Cancel();
+            EndPause();
+            Set(null);
+            Tell("");
+            ShowDoc(true);
+        });
+    }
+
+    /// <summary>Goes on at once when everything is saved. Otherwise it asks, and goes on after a save or without one.</summary>
+    /// <param name="from">What the question opens at.</param>
+    public void IfSaved(Control from, Action then)
+    {
+        if (Saved)
+        {
+            then();
+            return;
+        }
+        var fly = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        var text = Ui.Hint($"Do you want to save the changes to \"{_doc?.Name}\"?");
+        text.MaxWidth = 360;
+        async Task SaveFirst()
+        {
+            // A save that failed or was cancelled keeps the sound open.
+            if (await Save()) then();
+        }
+        var save = Ui.Button("Save", () => { fly.Hide(); _ = SaveFirst(); });
+        save.Classes.Add("accent");
+        fly.Content = Ui.Column(text, Ui.Row(save, Ui.Button("Don't save", () => { fly.Hide(); then(); }), Ui.Button("Cancel", fly.Hide)));
+        fly.ShowAt(from);
     }
 
     async Task<string?> PickAndSave(string kind)
@@ -1473,6 +1515,7 @@ public sealed class ClipPart : AppPart
             (Key.Z, KeyModifiers.Control) => Undo,
             (Key.Y, KeyModifiers.Control) or (Key.Z, KeyModifiers.Control | KeyModifiers.Shift) => Redo,
             (Key.S, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = Save(); },
+            (Key.W, KeyModifiers.Control) => Close,
             (Key.N, KeyModifiers.Control) => () => NewWindow?.Invoke(),
             (Key.O, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = PickAndOpen(); },
             (Key.B, KeyModifiers.Control) => () => AskLabel(),
