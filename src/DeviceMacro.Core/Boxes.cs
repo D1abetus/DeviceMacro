@@ -266,7 +266,7 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
     protected override IEnumerable<(string Id, bool Down)> Read(BoxValue value, Func<string, bool> wasDown) => G27.Read(value, wasDown);
 }
 
-/// <summary>The Microsoft SideWinder X4 keyboard. The numbers of its keys are from https://lkml.iu.edu/hypermail/linux/kernel/1404.1/01204.html.</summary>
+/// <summary>The Microsoft SideWinder X4 keyboard. The numbers of its keys are from https://lkml.iu.edu/hypermail/linux/kernel/1404.1/01204.html, and its reports from https://github.com/tolga9009/sidewinderd.</summary>
 public static class SideWinder
 {
     public const int Vendor = 0x045E, X4 = 0x0768;
@@ -275,6 +275,21 @@ public static class SideWinder
     public static readonly IReadOnlyList<BoxControl> Controls =
         [.. Enumerable.Range(1, 6).Select(i => new BoxControl($"S{i}", $"S{i} key")), new("Bank", "Bank key"), new("Record", "Record key")];
     public static BoxControl Find(string id) => Controls.First(c => c.Id == id);
+
+    /// <summary>
+    /// Reads a report without the keyboard's own description of it, which can't be had on Windows. Report 8 has a bit for each macro key.
+    /// Report 1 has the media keys, and in its seventh byte the special key that is down, counted from FD01.
+    /// </summary>
+    public static IReadOnlyList<BoxValue> ReadRaw(byte[] report)
+    {
+        BoxValue Key(int key, bool down) => new(0xFF00_0000 | (uint)key, down ? 1 : 0, 0, 1);
+        return report switch
+        {
+            [8, var keys, ..] => [.. Enumerable.Range(0, 6).Select(i => Key(FirstS + i, (keys >> i & 1) != 0))],
+            [1, _, _, _, _, _, var special, ..] => [Key(RecordKey, special == RecordKey - 0xFD01), Key(BankKey, special == BankKey - 0xFD01)],
+            _ => []
+        };
+    }
 
     public static IEnumerable<(string Id, bool Down)> Read(BoxValue v)
     {
