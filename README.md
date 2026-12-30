@@ -1,8 +1,8 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, a Corsair Scimitar mouse and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, a Corsair Scimitar mouse and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck or a game controller into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
-It uses the USB and MIDI support built into Windows and installs no driver.
+It uses the USB and MIDI support built into Windows and installs no driver. Only macros that press a [game controller](#game-controllers) need one, which you install yourself.
 
 ## Supported devices
 
@@ -26,6 +26,9 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 | Elgato | Stream Deck XL | ✅ Supported, tested |
 | Elgato | Stream Deck (15 keys), Mini, Neo, +, + XL, Studio, Pedal | Supported, not tested |
 | SteelSeries | Arctis Nova Pro Wireless | Supported, not tested |
+| Microsoft | Xbox 360, One, Elite and Series controllers, and others that work like them | Supported, not tested |
+| Sony | DualShock 4, DualSense and DualSense Edge | Supported, not tested |
+| Nintendo | Switch Pro Controller | Supported, not tested |
 
 **Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
 
@@ -57,7 +60,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the home page has six tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup). **Windows** has the choice to open DeviceMacro when Windows starts. It is off until you turn it on.
+**Settings** on the home page has six tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup). **Windows** has the choice to open DeviceMacro when Windows starts. It is off until you turn it on.
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
 Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
@@ -232,6 +235,21 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - On the Neo, the two touch keys change the page until you choose something else for them, and the small display shows the page's name.
 - Pictures are copied to `%APPDATA%\DeviceMacro\key-images`. GIFs and animated WebP pictures move on the key. One of more than 2048 x 2048 pixels or 30 MB stands still.
 - Elgato's own app must not run at the same time. Its profiles and plugins are not brought in.
+
+## Game controllers
+
+**Your own controller starts macros.** Its tab has a picture of it, and every button, arrow and trigger can have a macro.
+
+- Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. One is used at a time.
+- The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.
+- Games go on seeing the buttons too, because hiding them would need a driver. The sticks and the extra buttons on the back can't start macros.
+
+**Macros can press a controller.** In the Macro Recorder, **Game controller** has steps for the buttons, such as Circle, Cross, R1 and R2, and for the sticks. Games on this computer see a controller of their own. It does not reach a console.
+
+- Windows needs the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) driver for this. **Settings > Connections** on the home page has a button for getting it. Its maker ended the work on it in 2023, so it gets no fixes. Everything else works without it.
+- Games see a PlayStation 4 controller, or an Xbox 360 one if you choose that in the same place. If a game does not react to one, try the other.
+- The controller connects when a macro first needs it, and stays until DeviceMacro closes. The first press waits a moment for that. If a game looks for controllers only when it starts, press **Connect** before you start it.
+- Some online games ban controllers that are not real, and some anti-cheat programs notice the driver.
 
 ## OBS and Discord
 

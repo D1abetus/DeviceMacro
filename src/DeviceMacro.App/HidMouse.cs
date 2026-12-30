@@ -173,7 +173,11 @@ public static class DeviceScan
         vendor == Protocol.VendorId && (product is Protocol.PlatinumPid or Protocol.PlatinumSePid or Protocol.OldK95Pid || Scimitar.Products.Contains(product)) || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product) || LogiKeys.IsCable(product) || product == Powerplay.Product)
         || vendor == DeckModel.Vendor && DeckModel.Find(product) != null
         || vendor == G27.Vendor && product == G27.Full || vendor == SideWinder.Vendor && product == SideWinder.X4
+        || Controllers.KindOf(vendor, product) != null || vendor == Controllers.Microsoft && XboxControllers.Contains(product)
         || vendor == NovaPro.VendorId && NovaPro.Is(product);
+
+    /// <summary>Xbox 360, One, Elite and Series controllers, on the cable, with an adapter and over Bluetooth. Others that work like them are found through Windows, whatever their number is.</summary>
+    static readonly int[] XboxControllers = [0x028E, 0x028F, 0x0291, 0x0719, 0x02A1, 0x02D1, 0x02DD, 0x02E0, 0x02E3, 0x02EA, 0x02FD, 0x02FF, 0x0B00, 0x0B05, 0x0B12, 0x0B13, 0x0B20, 0x0B21, 0x0B22];
 
     /// <summary>Tried on a real device. The others are made from their protocol and tested only against imitations.</summary>
     public static bool IsTested(int vendor, int product) =>

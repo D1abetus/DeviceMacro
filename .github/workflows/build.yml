@@ -20,6 +20,20 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      # The driver that makes game controllers, so that the tests can press a real one. People install it themselves.
+      - name: Install the controller driver
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'ViGEmBus.exe'
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile $setup
+          $sign = Get-AuthenticodeSignature $setup
+          Write-Host "Signature: $($sign.Status), $($sign.SignerCertificate.Subject)"
+          if ($sign.Status -ne 'Valid') { throw 'The driver is not signed' }
+          $p = Start-Process $setup -ArgumentList '/exenoui', '/qn', '/norestart' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The driver setup did not end' }
+          Write-Host "Setup ended with $($p.ExitCode)"
+          Get-PnpDevice -FriendlyName '*ViGEm*' -ErrorAction Ignore | Format-List FriendlyName, Status, Problem
+          'GAMEPAD_DRIVER=1' >> $env:GITHUB_ENV
       - run: dotnet test tests/DeviceMacro.Tests
       - name: Publish
         shell: pwsh

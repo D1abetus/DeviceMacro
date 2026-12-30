@@ -76,6 +76,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IObsControl? Obs { get; set; }
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
+    /// <summary>The game controller that macros press.</summary>
+    public Gamepad? Gamepad { get; set; }
     /// <summary>The macros that "Run macro" steps can start. Replaced as a whole, never changed.</summary>
     public IReadOnlyDictionary<string, Macro> Library { get; set; } = new Dictionary<string, Macro>();
 
@@ -239,7 +241,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     async Task Play(string slot, Macro m, Run run)
     {
-        var down = new HeldInput(sender);
+        var down = new HeldInput(sender, Gamepad);
         var stop = run.Stop.Token;
         var options = run.Options;
         var runner = new MacroRunner(this, sender, slot, down, options, stop);
@@ -292,6 +294,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     /// <summary>Games poll the keyboard, so a key must stay down for a moment to be seen.</summary>
     internal const int Tap = 30, DoubleClickGap = 60;
+    /// <summary>Games look at a controller once per picture, and slow ones draw 30 in a second. Both the press and the pause after it must be seen.</summary>
+    internal const int GamepadTap = 60;
     const int FirstPause = 350;
 
     /// <summary>People write "example.com", but Windows only opens it in the browser with "https://" in front.</summary>
@@ -314,14 +318,16 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 /// <param name="StopKeys">The shortcut that stops playing. It is never blocked.</param>
 public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeyboard, bool BlockMouse, bool PauseOnMouse, bool RestoreMouse, IReadOnlyCollection<string> StopKeys);
 
-/// <summary>The keys (InputKey) and mouse buttons (MouseButton) that a macro has down now.</summary>
-sealed class HeldInput(IInputSender sender)
+/// <summary>The keys (InputKey), mouse buttons (MouseButton) and controller buttons (GamepadButton) that a macro has down now, and the sticks (GamepadStick) that it has tilted.</summary>
+sealed class HeldInput(IInputSender sender, Gamepad? gamepad)
 {
     readonly List<object> _down = [];
 
     void Send(object what, bool down)
     {
         if (what is InputKey k) sender.Key(k, down);
+        else if (what is GamepadButton b) gamepad?.Press(b, down);
+        else if (what is GamepadStick s) gamepad?.Tilt(s, default);
         else sender.Mouse((MouseButton)what, down);
     }
 
@@ -335,6 +341,13 @@ sealed class HeldInput(IInputSender sender)
     {
         Send(what, false);
         _down.Remove(what);
+    }
+
+    public void Tilt(GamepadStick stick, StickSpot to)
+    {
+        gamepad?.Tilt(stick, to);
+        _down.Remove(stick);
+        if (to != default) _down.Add(stick);
     }
 
     public void ReleaseAll()

@@ -244,7 +244,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 held.Down(what);
                 return;
             }
-            if (s.Kind == press) await Hold(what, MacroPlayer.Tap);
+            if (s.Kind == press) await Hold(what, what is GamepadButton ? MacroPlayer.GamepadTap : MacroPlayer.Tap);
             else
             {
                 held.Down(what);
@@ -254,6 +254,18 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         }
         else held.Up(what);
         for (int i = modifiers.Count - 1; i >= 0; i--) held.Up(modifiers[i]);
+    }
+
+    /// <summary>The controller is plugged in when the first step needs it.</summary>
+    Task ConnectGamepad() => (player.Gamepad ?? throw new InvalidOperationException("The game controller can't be used here.")).Connect(stop);
+
+    async Task MoveStick(MacroStep s, int ms, bool keep)
+    {
+        var stick = s.Stick ?? GamepadStick.Left;
+        held.Tilt(stick, StickSpot.Of(s.Way ?? StickWay.Up, s.Count ?? 100));
+        if (ms == 0 || keep) return;
+        await Pause(ms);
+        held.Up(stick);
     }
 
     async Task Type(string text, int ms)
@@ -358,6 +370,16 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.Click or StepKind.MouseDown or StepKind.MouseUp:
                 await GoToSpot(s);
                 await Press(s, s.Button ?? MouseButton.Left, StepKind.Click, StepKind.MouseDown, keep);
+                break;
+            case StepKind.GamepadPress or StepKind.GamepadDown or StepKind.GamepadUp:
+                await ConnectGamepad();
+                await Press(s, s.Gamepad ?? GamepadButton.Cross, StepKind.GamepadPress, StepKind.GamepadDown, keep);
+                // Without a pause, the same button twice would look like one long press.
+                if (!keep && s.Kind == StepKind.GamepadPress) await Task.Delay(MacroPlayer.GamepadTap, stop);
+                break;
+            case StepKind.GamepadStick:
+                await ConnectGamepad();
+                await MoveStick(s, ms, keep);
                 break;
             case StepKind.MouseMove: await Go(Spot(s), s.Wander, s.RandomPixels); break;
             case StepKind.MousePath:

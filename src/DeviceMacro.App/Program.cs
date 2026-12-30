@@ -76,6 +76,13 @@ static class Program
             using (var links = new DeviceMacro.Core.ObsLink(Secrets.Store(secrets)))
                 try { links.Try().Wait(); }
                 catch (AggregateException e) when (e.InnerException is InvalidOperationException) { Log.Write($"Check: OBS says {e.InnerException.Message}"); }
+            // The library must load from the finished program, also where the driver is missing.
+            try
+            {
+                using var pad = VigemGamepad.Open(DeviceMacro.Core.GamepadLook.PlayStation);
+                Log.Write("Check: game controller works");
+            }
+            catch (InvalidOperationException e) when (e.InnerException?.GetType().Name == "VigemBusNotFoundException") { Log.Write("Check: game controller has no driver"); }
             var desk = new WindowsDesktop();
             var seen = desk.Look(new DeviceMacro.Core.Area(desk.Screens().X, desk.Screens().Y, 120, 80));
             if (seen.Find(seen.Cut(new(20, 10, 60, 40))) == null) throw new InvalidOperationException("A part of the screen was not found on the screen");
@@ -155,7 +162,7 @@ public sealed class App : Application
             _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
                 new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
                 new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder(),
-                new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel));
+                new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), controller: new ControllerFinder());
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);

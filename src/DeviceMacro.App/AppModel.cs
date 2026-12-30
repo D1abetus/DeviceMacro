@@ -35,6 +35,8 @@ public sealed class AppModel : IDisposable
     public ScimitarSession? Scimitar { get; }
     public G27Session? Wheel { get; }
     public SideWinderSession? SideWinder { get; }
+    /// <summary>The person's own game controller, whose buttons start macros.</summary>
+    public ControllerSession? Controller { get; }
     public LogiKeysSession? LogiKeys { get; }
     public PowerplaySession? Powerplay { get; }
     public LaunchpadSession? Launchpad { get; }
@@ -43,13 +45,15 @@ public sealed class AppModel : IDisposable
     public HeadsetSession? Headset { get; }
     public BatteryWarnings Batteries { get; }
     /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
+    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Controller, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     /// <summary>What OBS and Discord need for their connections.</summary>
     public ConnectionStore Connections { get; } = Secrets.Store(Paths.Connections);
     public ObsLink Obs { get; }
     public DiscordLink Discord { get; }
+    /// <summary>The game controller that macros press.</summary>
+    public Gamepad Gamepad { get; }
     /// <summary>Records clips for the "Record sound" step.</summary>
     public ClipRecorder? Clips { get; }
     readonly HotKeys _keys = new();
@@ -97,7 +101,7 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null)
     {
         Vocals = vocals;
         Updater = updater;
@@ -108,6 +112,7 @@ public sealed class AppModel : IDisposable
         Connections.Problem += text => Post(() => Say(text));
         _player.Obs = Obs = new ObsLink(Connections);
         _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
+        _player.Gamepad = Gamepad = new(gamepad ?? VigemGamepad.Open) { Look = Config.GamepadLook };
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
         Recorder = new(this, _player, _keys, watcher);
         _keys.Pressed += use => Post(() => OnHotKey(use));
@@ -206,6 +211,11 @@ public sealed class AppModel : IDisposable
         {
             SideWinder = new SideWinderSession(sideWinder, _player, Config.SetupFor(DeviceIds.SideWinder));
             Listen(SideWinder);
+        }
+        if (controller != null)
+        {
+            Controller = new ControllerSession(controller, _player, Config.SetupFor(DeviceIds.Controller));
+            Listen(Controller);
         }
         void Listen(BoxSession s)
         {
@@ -409,6 +419,7 @@ public sealed class AppModel : IDisposable
         DeviceIds.OldK95 => $"K95 RGB {button}",
         DeviceIds.Scimitar => $"Scimitar {MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)}",
         DeviceIds.G27 => $"G27 {MacroText.Lower(G27.Find(button).Name)}",
+        DeviceIds.Controller => $"Game controller {Controllers.Find(button).Name}",
         DeviceIds.SideWinder => $"SideWinder X4 {MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)}",
         DeviceIds.Marathon => $"M705 {MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, true).Name)}",
         DeviceIds.LogiKeys => $"G915 {button}",
@@ -608,6 +619,7 @@ public sealed class AppModel : IDisposable
         Scimitar?.Start();
         Wheel?.Start();
         SideWinder?.Start();
+        Controller?.Start();
         LogiKeys?.Start();
         Powerplay?.Start();
         Launchpad?.Start();
@@ -702,6 +714,7 @@ public sealed class AppModel : IDisposable
         Scimitar?.SetUp(Config.SetupFor(DeviceIds.Scimitar));
         Wheel?.SetUp(Config.SetupFor(DeviceIds.G27));
         SideWinder?.SetUp(Config.SetupFor(DeviceIds.SideWinder));
+        Controller?.SetUp(Config.SetupFor(DeviceIds.Controller));
         LogiKeys?.SetUp(Config.SetupFor(DeviceIds.LogiKeys));
         Powerplay?.SetLight(ProfileOf(DeviceIds.Powerplay).MatLight);
         Launchpad?.SetUp(Config.LaunchpadSetup());
@@ -1002,6 +1015,7 @@ public sealed class AppModel : IDisposable
         Clips?.Dispose();
         Obs.Dispose();
         Discord.Dispose();
+        Gamepad.Dispose();
         (_watcher as IDisposable)?.Dispose();
         Mouse?.Dispose();
         Mx?.Dispose();
@@ -1010,6 +1024,7 @@ public sealed class AppModel : IDisposable
         Scimitar?.Dispose();
         Wheel?.Dispose();
         SideWinder?.Dispose();
+        Controller?.Dispose();
         LogiKeys?.Dispose();
         Powerplay?.Dispose();
         Launchpad?.Dispose();
