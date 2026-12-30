@@ -14,7 +14,7 @@ public sealed class HomePage : Page
     readonly Panel _front = new();
     readonly StatusRow _status;
     readonly ProfileChooser _profiles;
-    /// <summary>Which device has which profile, when they differ.</summary>
+    /// <summary>Which part and device has which profile, when they differ.</summary>
     readonly TextBlock _different = Ui.Hint("");
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
     (List<string>? Inputs, List<string>? Outputs) _found;
@@ -217,7 +217,7 @@ public sealed class HomePage : Page
         _profiles.Reload();
         var own = _model.Config.ActiveIn;
         _different.IsVisible = own.Count > 0;
-        _different.Text = string.Join("\n", _model.ProfileParts.Where(p => own.ContainsKey(p.Part)).Select(p => $"{p.Name}: {_model.ProfileOf(p.Part).Name}").Append($"Everything else: {_model.Profile.Name}"));
+        _different.Text = string.Join("\n", _model.ProfileParts.Where(p => p.Part is DeviceIds.Sound or DeviceIds.Voice || own.ContainsKey(p.Part)).Select(p => $"{p.Name}: {_model.ProfileOf(p.Part).Name}").Prepend($"DeviceMacro: {_model.Profile.Name}"));
         if (_settings.IsVisible) ShowSettings();
     }
 

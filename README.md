@@ -72,7 +72,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
 - **Macros:** shared by all devices and kept in folders, which can be sorted by date or name. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
-- **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. A profile made anywhere is there for all of them, and choosing it on the home page or on any profile row changes all at once. The keyboard's profile key switches to the next one.
+- **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. A profile made anywhere is in the list of all of them, but DeviceMacro, SoundMacro and VoiceMacro each choose their own: the profile row of one changes only that one. Choosing on the home page changes all at once. The keyboard's profile key switches all devices to the next one.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
@@ -90,7 +90,7 @@ Press **Automatic** on the profile row, add a program and choose its profile. Wh
 - With **Title contains**, only windows with that text in their title count. If two lines fit, the one with the longer text is used.
 - **Changes it on** is **Everything** at first. Untick that to choose the devices, SoundMacro or VoiceMacro that the line changes. The others keep their profile. One program can have several lines, such as one profile for the keyboard and another for the mouse.
 - **In all other programs** keeps the open profile until you choose one for them. It has the same choice of devices.
-- While the devices have different profiles, the home page says which has which. Choosing a profile by hand, there or on a profile row, gives it to all again.
+- While the parts or devices have different profiles, the home page says which has which. Choosing a profile there gives it to all again, and choosing on the profile row of DeviceMacro gives it to all devices.
 - A profile that you change by hand stays until another program comes to the front. The window of DeviceMacro itself changes nothing, so you can edit any profile.
 - The profile does not change while you record, or while a settings window of DeviceMacro is open.
 - Only the name and title of the window in front are looked at, and only while a program is on the list. They are not saved or sent anywhere.
@@ -125,7 +125,7 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - The battery's charge shows on the right, beside **Macro**, **Sensitivity** and **Lights**.
 - Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
-- G9 on its default switches to the next DeviceMacro profile while any button is set.
+- G9 on its default switches all devices to the next profile while any button is set.
 - The left button always stays a left click, so that the mouse can always be used.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 
