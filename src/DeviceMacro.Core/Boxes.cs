@@ -211,7 +211,7 @@ public static class G27
     static readonly string[] DriverOrder = [.. Buttons.Select(b => b.Id)];
 
     static readonly BoxControl[] Pad = [new("PadUp", "D-pad up"), new("PadRight", "D-pad right"), new("PadDown", "D-pad down"), new("PadLeft", "D-pad left")];
-    static readonly BoxControl[] Feet = [new("Clutch", "Clutch"), new("Brake", "Brake"), new("Throttle", "Throttle")];
+    internal static readonly BoxControl[] Feet = [new("Clutch", "Clutch"), new("Brake", "Brake"), new("Throttle", "Throttle")];
     public static readonly IReadOnlyList<BoxControl> Controls = [.. Buttons, .. Pad, .. Feet];
     public static BoxControl Find(string id) => Controls.First(c => c.Id == id);
     public static bool CanRestDown(string id) => id.StartsWith("Gear") || id == "Reverse" || Feet.Any(f => f.Id == id);
@@ -226,6 +226,8 @@ public static class G27
         return new(axes.Contains(Z), axes.Contains(Slider));
     }
 
+    static readonly PedalPoints HalfWay = new();
+
     static string? Pedal(uint usage, WheelLayout layout) => usage switch
     {
         Z => "Throttle",
@@ -236,7 +238,7 @@ public static class G27
         _ => null
     };
 
-    public static IEnumerable<(string Id, bool Down)> Read(BoxValue v, WheelLayout layout, Func<string, bool> wasDown)
+    public static IEnumerable<(string Id, bool Down)> Read(BoxValue v, WheelLayout layout, Func<string, bool> wasDown, PedalPoints? points = null)
     {
         var order = layout.HasSlider ? DriverOrder : OwnOrder;
         if (v.Usage > ButtonPage && v.Usage <= ButtonPage + order.Length) yield return (order[v.Usage - ButtonPage - 1], v.Value != 0);
@@ -245,9 +247,9 @@ public static class G27
             for (int i = 0; i < 4; i++) yield return (Pad[i].Id, v.Value is >= 0 and < 8 && (v.Value - i * 2 + 8) % 8 is 0 or 1 or 7);
         else if (Pedal(v.Usage, layout) is { } pedal && v.Most > v.Least)
         {
-            // A pedal that is up gives its highest value. It counts as pressed past half way, and as let go a little higher up.
+            // A pedal that is up gives its highest value.
             double pressed = 1 - (double)(v.Value - v.Least) / (v.Most - v.Least);
-            yield return (pedal, pressed > (wasDown(pedal) ? 0.4 : 0.5));
+            yield return (pedal, (points ?? HalfWay).IsDown(pedal, pressed, wasDown(pedal)));
         }
     }
 
@@ -412,7 +414,7 @@ public sealed class G27Session(IBoxFinder finder, MacroPlayer player, DeviceSetu
                 Wake();
             }
         }
-        return G27.Read(value, _layout ?? default, wasDown);
+        return G27.Read(value, _layout ?? default, wasDown, Setup.Pedals);
     }
 }
 

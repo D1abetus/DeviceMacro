@@ -858,6 +858,25 @@ public partial class UiTests
         page.Show(0);
         Dispatcher.UIThread.RunJobs();
         Shot(w, "98-g27-meters-wheel");
+        var meters = page.GetVisualDescendants().OfType<WheelMeters>().Single();
+        Point Knob(int pedal) => meters.TranslatePoint(meters.Knob(pedal), w)!.Value;
+        void Drag(int pedal, double by)
+        {
+            var from = Knob(pedal);
+            w.MouseDown(from, Avalonia.Input.MouseButton.Left);
+            w.MouseMove(from + new Point(0, by));
+            w.MouseUp(from + new Point(0, by), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.Null(model.Profile.PedalPoints);
+        Drag(0, 26);
+        Drag(1, -500);
+        Drag(2, -17);
+        Assert.Equal(new PedalPoints { Clutch = 20, Brake = 95, Throttle = 70 }, model.Profile.PedalPoints);
+        // A move without the button does nothing.
+        w.MouseMove(Knob(0) + new Point(0, 10));
+        Assert.Equal(20, model.Profile.PedalPoints!.Clutch);
+        Shot(w, "98-g27-points");
         page.Show(2);
         Dispatcher.UIThread.RunJobs();
         Shot(w, "98-g27-meters-pedals");

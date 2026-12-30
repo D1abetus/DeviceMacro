@@ -170,10 +170,10 @@ Works with its USB receiver. There are two versions, and the app shows which but
 
 The wheel, the shifter and the pedals each have a picture. Press a button on the real wheel, and it is chosen in the app.
 
-- The buttons, paddles, gears, D-pad and pedals can be set. A pedal counts as pressed past half way.
+- The buttons, paddles, gears, D-pad and pedals can be set. A pedal starts its macro half way down, until you choose another point.
 - Without Logitech's software the wheel starts in a simple mode, where the shifter and the clutch do nothing. **Turn on the shifter and clutch** changes that, and the app then does it every time the wheel is connected. Nothing is stored in the wheel.
 - Games go on seeing the same buttons, because hiding them would need a driver.
-- Under every picture, a small wheel turns with yours, and a bar for each pedal rises as you press it. The line on a bar is where a macro starts.
+- Under every picture, a small wheel turns with yours, and a bar for each pedal rises as you press it. The line on a bar is where the pedal's macro starts. Drag the red knob beside the bar to move it between 5% and 95%. Each profile has its own points.
 - **Force** has these settings for each profile. The wheel keeps its own until you change one of them.
   - Overall strength: makes all of the forces weaker together.
   - Stiffness: how heavy the wheel is to turn.

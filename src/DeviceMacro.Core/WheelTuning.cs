@@ -35,8 +35,47 @@ public sealed record WheelTuning
     internal double PlayShare => Math.Min(1, (double)Play / Range);
 }
 
+/// <summary>How deep each pedal of a G27 has to be before its macro starts, in percent.</summary>
+public sealed record PedalPoints
+{
+    /// <summary>Never quite at an end, so that a pedal can always both start its macro and let it go.</summary>
+    public const int Least = 5, Most = 95, Usual = 50;
+
+    public int Clutch { get; set; } = Usual;
+    public int Brake { get; set; } = Usual;
+    public int Throttle { get; set; } = Usual;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int this[string pedal]
+    {
+        get => pedal switch { "Clutch" => Clutch, "Brake" => Brake, _ => Throttle };
+        set
+        {
+            value = Math.Clamp(value, Least, Most);
+            if (pedal == "Clutch") Clutch = value;
+            else if (pedal == "Brake") Brake = value;
+            else Throttle = value;
+        }
+    }
+
+    internal void Repair()
+    {
+        foreach (var pedal in G27.Feet) this[pedal.Id] = this[pedal.Id];
+    }
+
+    /// <summary>Whether a pedal counts as pressed. It is let go a little higher up than where it was pressed, so that a foot that trembles does not start the macro again.</summary>
+    internal bool IsDown(string pedal, double pressed, bool wasDown)
+    {
+        double point = this[pedal] / 100.0;
+        return pressed > (wasDown ? point - Math.Min(0.1, point / 2) : point);
+    }
+}
+
 public sealed partial class Profile
 {
+    /// <summary>Null starts the macros of the G27's pedals half way.</summary>
+    public PedalPoints? PedalPoints { get; set; }
+
     /// <summary>Null leaves the forces of the G27 as the wheel has them.</summary>
     public WheelTuning? WheelTuning { get; set; }
 }
