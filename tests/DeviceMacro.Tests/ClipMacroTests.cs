@@ -51,6 +51,52 @@ public class ClipMacroTests
         Assert.Equal(1, SoundEdit.Fade(ones, 2, 3, true).Length / 6);
     }
 
+    [Theory]
+    [InlineData(0.25)]
+    [InlineData(0.6)]
+    [InlineData(1)]
+    [InlineData(1.37)]
+    [InlineData(4)]
+    public void Stretching_changes_the_length_but_not_the_pitch(double times)
+    {
+        double Hz(float[] x) => (double)Enumerable.Range(1, x.Length - 1).Count(i => x[i - 1] < 0 && x[i] >= 0) / x.Length * Rate;
+        foreach (double hz in new[] { 60, 440, 3000 })
+        {
+            var s = new SoundData([Sine(hz, 2), [.. Sine(hz, 2).Select(v => v / 2)]], Rate);
+            var y = SoundStretch.Stretch(s, times);
+            Assert.Equal((int)Math.Round(s.Length * times), y.Length);
+            var middle = y.Channels[0][(y.Length / 10)..(y.Length * 9 / 10)];
+            Assert.Equal(hz, Hz(middle), hz * 0.03);
+            Assert.Equal(Loud(s.Channels[0]), Loud(middle), 0.02);
+            for (int i = 0; i < y.Length; i += 97) Assert.Equal(y.Channels[0][i] / 2, y.Channels[1][i], 0.001f);
+            // No clicks where the pieces meet, nor at the ends.
+            float jump = Enumerable.Range(1, y.Length - 1).Max(i => Math.Abs(y.Channels[0][i] - y.Channels[0][i - 1])), usual = (float)(2 * Math.PI * hz / Rate * 0.5);
+            Assert.True(jump < usual * 1.5 + 0.005, $"{hz}: {jump} instead of {usual}");
+            Assert.Equal(s.Channels[0][^1], y.Channels[0][^1], 0.0001f);
+            if (times == 1) Assert.True(s.Channels[0].Zip(y.Channels[0]).All(v => Math.Abs(v.First - v.Second) < 1e-6));
+            // Like a tape, the pitch follows.
+            var tape = SoundFiles.Slower(s, times);
+            Assert.Equal(times, (double)tape.Length / s.Length, 2);
+            if (hz < 3000) Assert.Equal(hz / times, Hz(tape.Channels[0][(tape.Length / 10)..(tape.Length * 9 / 10)]), hz / times * 0.05);
+        }
+        foreach (int n in new[] { 1, 7, 900 }) Assert.Equal(Math.Max(1, (int)Math.Round(n * times)), SoundStretch.Stretch(new([Sine(440, 1)[..n]], 8000), times).Length);
+    }
+
+    [Fact]
+    public void Stretched_events_stay_in_their_places()
+    {
+        // Short sounds at known times land where the new speed puts them.
+        var x = new float[4 * Rate];
+        for (int k = 1; k < 8; k++) Sine(900, 0.08).CopyTo(x, k * Rate / 2);
+        var y = SoundStretch.Stretch(new([x], Rate), 1.5).Channels[0];
+        for (int k = 1; k < 8; k++)
+        {
+            int at = k * Rate * 3 / 4;
+            Assert.True(Loud(y[at..(at + Rate / 10)]) > 0.15, $"sound {k}");
+            Assert.True(Loud(y[(at + Rate / 4)..(at + Rate / 2)]) < 0.001, $"silence {k}");
+        }
+    }
+
     [Fact]
     public void The_envelope_goes_straight_from_point_to_point()
     {
@@ -440,7 +486,7 @@ public partial class UiTests
         Assert.True(length >= 5 * 48000);
 
         // Dragging over the curve selects.
-        Point At(double part) => page.View.TranslatePoint(new(page.View.Bounds.Width * part, 80), w)!.Value;
+        Point At(double part) => page.View.TranslatePoint(page.View.PlaceOf(length * part, 1), w)!.Value;
         w.MouseDown(At(0.25), Avalonia.Input.MouseButton.Left);
         w.MouseMove(At(0.5));
         w.MouseUp(At(0.5), Avalonia.Input.MouseButton.Left);
@@ -495,8 +541,7 @@ public partial class UiTests
         {
             await Key(Avalonia.Input.Key.F2, PhysicalKey.F2);
             var plain = page.Sound;
-            double height = page.View.Bounds.Height, lane = height - 22;
-            Point On(double x, double gain) => page.View.TranslatePoint(new(page.View.Bounds.Width * x, 22 + lane / 2 - gain / 2 * (lane / 2 - 4)), w)!.Value;
+            Point On(double x, double gain) => page.View.TranslatePoint(page.View.PlaceOf(page.Sound!.Length * x, gain), w)!.Value;
             async Task Drag(Point a, Point b)
             {
                 w.MouseDown(a, Avalonia.Input.MouseButton.Left);
@@ -548,6 +593,57 @@ public partial class UiTests
             Assert.Equal((0, page.Sound.Length), (page.View.From, page.View.To));
             await Menu("Select", "None");
             Assert.False(page.View.HasSelection);
+
+            // The end of the box is dragged with the stretch tool: shorter is faster, and longer slower.
+            int before = page.Sound.Length;
+            await Key(Avalonia.Input.Key.F3, PhysicalKey.F3);
+            Assert.True(page.View.Shown > before * 1.5);
+            await Drag(On(1, 1), On(0.5, 1));
+            Assert.Equal(0.5, (double)page.Sound.Length / before, 2);
+            await Do("Undo");
+            w.MouseDown(On(1, 1), Avalonia.Input.MouseButton.Left);
+            w.MouseMove(On(1.4, 1));
+            Shot(w, "133-clipmacro-stretch");
+            w.MouseUp(On(1.4, 1), Avalonia.Input.MouseButton.Left);
+            await Ready();
+            Assert.Equal(1.4, (double)page.Sound.Length / before, 2);
+            Assert.True(page.View.First + page.View.Shown > page.Sound.Length);
+            await Do("Undo");
+            Assert.Equal(before, page.Sound.Length);
+            // A click on the end alone changes nothing, and dragging elsewhere selects.
+            await Drag(On(1, 1), On(1, 1));
+            Assert.Equal(before, page.Sound.Length);
+            await Drag(On(0.2, 1), On(0.4, 1));
+            Assert.Equal(before * 0.2, page.View.To - page.View.From, before * 0.01);
+            // Only the selection, with a number.
+            int chosen = page.View.To - page.View.From;
+            await Menu("Effect", "Change speed…");
+            Shot(w, "134-clipmacro-speed");
+            w.GetVisualDescendants().OfType<NumericUpDown>().First(n => Avalonia.Automation.AutomationProperties.GetName(n) == "Speed").Value = 50;
+            Click(w, "Change");
+            await Ready();
+            Assert.Equal(before + chosen, page.Sound.Length);
+            Assert.Equal(2 * chosen, page.View.To - page.View.From);
+            await Do("Undo");
+            await Key(Avalonia.Input.Key.F1, PhysicalKey.F1);
+            Assert.Equal("", page.Told);
+            page.View.Select(0, 0);
+
+            // Silence before the start and after the end.
+            var kept = page.Sound;
+            foreach (var (place, at) in new[] { ("At the start", 0), ("At the end", before) })
+            {
+                await Do("Add silence");
+                w.GetVisualDescendants().OfType<NumericUpDown>().First(n => Avalonia.Automation.AutomationProperties.GetName(n) == "Seconds of silence").Value = 0.5m;
+                if (at == 0) Shot(w, "135-clipmacro-silence");
+                Click(w, place);
+                await Ready();
+                Assert.Equal((before + 24000, at, at + 24000), (page.Sound.Length, page.View.From, page.View.To));
+                Assert.Equal(0, SoundEdit.Peak(page.Sound, at, at + 24000));
+                Assert.Equal(kept.Channels[0], SoundEdit.Delete(page.Sound, at, at + 24000).Channels[0]);
+                await Do("Undo");
+            }
+            page.View.Select(0, 0);
 
             // With a real click. The next Space plays, and does not open the menu again.
             var effect = Line("Effect");

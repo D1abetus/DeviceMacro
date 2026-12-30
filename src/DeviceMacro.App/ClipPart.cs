@@ -38,7 +38,7 @@ public sealed class ClipPart : AppPart
     readonly TextBox _from = new() { Width = 104 }, _to = new() { Width = 104 };
     readonly LevelMeter _heard = new(), _played = new();
     readonly SelectableTextBlock _tell = new() { TextWrapping = TextWrapping.Wrap };
-    readonly Button _record, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool;
+    readonly Button _record, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool, _stretchTool;
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuPause, _menuStop, _menuRecord, _menuSettings, _clearEnvelope;
     readonly Control[] _needSound, _needSelection, _needRest;
@@ -51,7 +51,9 @@ public sealed class ClipPart : AppPart
     SoundData? _noiseSample;
     NoiseStrength _strength = NoiseStrength.Normal;
     double[] _bands = [.. Equalizer.Presets[0].Decibels];
-    double _decibels = 3;
+    double _decibels = 3, _speed = 100, _quiet = 1;
+    /// <summary>A slower sound does not get lower.</summary>
+    bool _keepPitch = true;
     bool _busy, _recording, _scrolling;
     /// <summary>The recording was started on this page.</summary>
     bool _mine;
@@ -104,8 +106,11 @@ public sealed class ClipPart : AppPart
         _zoomPart = ClipTools.Tool("Show selection", ClipTools.ZoomPart, "Fits the selection to the window", LookAtSelection);
         _all = ClipTools.Tool("Show all", ClipTools.ZoomAll, "Fits the whole sound to the window", () => _view.Look(0, double.MaxValue));
 
-        _selectTool = ClipTools.Tool("Selection tool", ClipTools.SelectTool, "Drag over the curve to select a part (F1)", () => UseEnvelope(false));
-        _envelopeTool = ClipTools.Tool("Envelope tool", ClipTools.Envelope, "Changes the volume over time: click the curve to make points, and drag them up or down (F2)", () => UseEnvelope(true));
+        _selectTool = ClipTools.Tool("Selection tool", ClipTools.SelectTool, "Drag over the curve to select a part (F1)", () => Use(WaveTool.Select));
+        _envelopeTool = ClipTools.Tool("Envelope tool", ClipTools.Envelope, "Changes the volume over time: click the curve to make points, and drag them up or down (F2)", () => Use(WaveTool.Envelope));
+        _stretchTool = ClipTools.Tool("Stretch tool", ClipTools.Longer, "Drag the end of the box: longer makes the sound slower, shorter makes it faster (F3)", () => Use(WaveTool.Stretch));
+
+        var addSilence = ClipTools.Tool("Add silence", ClipTools.AddSilence, "Puts silence before the start, after the end or at the cursor", AskSilence);
 
         // Everything is in the menus, and what is used most is also in the buttons below them.
         MenuItem open = Item("Open…", () => _ = PickAndOpen(), "Ctrl+O", "Opens a sound, or takes the sound of a video such as MP4"),
@@ -116,7 +121,7 @@ public sealed class ClipPart : AppPart
         _menuUndo = Item("Undo", Undo, "Ctrl+Z");
         _menuRedo = Item("Redo", Redo, "Ctrl+Y");
         _menuPaste = Item("Paste", Paste, "Ctrl+V");
-        MenuItem menuCut = Item("Cut", Cut, "Ctrl+X"), menuCopy = Item("Copy", Copy, "Ctrl+C"), menuDelete = Item("Delete", Delete, "Delete"), menuKeep = Item("Keep only selection", KeepOnly), menuSilence = Item("Silence", Silence);
+        MenuItem menuCut = Item("Cut", Cut, "Ctrl+X"), menuCopy = Item("Copy", Copy, "Ctrl+C"), menuDelete = Item("Delete", Delete, "Delete"), menuKeep = Item("Keep only selection", KeepOnly), menuSilence = Item("Silence", Silence), menuAddSilence = Item("Add silence…", AskSilence, null, "Puts silence before the start, after the end or at the cursor");
         MenuItem all = Item("All", () => _view.Select(0, _doc?.Sound.Length ?? 0), "Ctrl+A"), none = Item("None", () => _view.Select(_view.From, _view.From)),
             before = Item("From start to cursor", () => _view.Select(0, _view.From)), after = Item("From cursor to end", () => _view.Select(_view.To, _doc?.Sound.Length ?? 0));
         MenuItem closer = Item("Zoom in", () => _view.Zoom(0.5)), farther = Item("Zoom out", () => _view.Zoom(2)), lookPart = Item("Show selection", LookAtSelection), lookAll = Item("Show all", () => _view.Look(0, double.MaxValue));
@@ -140,22 +145,25 @@ public sealed class ClipPart : AppPart
             Item("Reduce noise…", AskNoise, null, "Takes away steady noise such as a fan, hum or hiss"),
             Item("Repair clicks", Repair, null, "Takes clicks and pops away. If one stays, zoom in, select only the click and choose this again.")
         ];
+        var speed = Item("Change speed…", AskSpeed, null, "Slower or faster by a number, also only the selection");
         foreach (var menu in new[]
         {
             Sub("File", open, save, export, new Separator(), convert, macro),
-            Sub("Edit", _menuUndo, _menuRedo, new Separator(), menuCut, menuCopy, _menuPaste, menuDelete, new Separator(), menuKeep, menuSilence),
+            Sub("Edit", _menuUndo, _menuRedo, new Separator(), menuCut, menuCopy, _menuPaste, menuDelete, new Separator(), menuKeep, menuSilence, menuAddSilence),
             Sub("Select", all, none, new Separator(), before, after),
             Sub("View", closer, farther, new Separator(), lookPart, lookAll),
             Sub("Transport", _menuPlay, _menuPlayPart, _menuPause, _menuStop, new Separator(), toStart, toEnd, new Separator(), _menuRecord, _menuSettings),
-            Sub("Effect", [.. effects[..5], new Separator(), .. effects[5..7], new Separator(), .. effects[7..], new Separator(), Item("Envelope tool", () => UseEnvelope(true), "F2", "Changes the volume over time with points on the curve"), _clearEnvelope])
+            Sub("Effect", [.. effects[..5], new Separator(), .. effects[5..7], new Separator(), .. effects[7..], new Separator(), Item("Envelope tool", () => Use(WaveTool.Envelope), "F2", "Changes the volume over time with points on the curve"), _clearEnvelope, new Separator(),
+                Item("Stretch tool", () => Use(WaveTool.Stretch), "F3", "Makes the sound slower or faster by dragging the end of its box"), speed])
         }) _menu.Items.Add(menu);
         // Or the next Space would open the menu again instead of playing.
         _menu.Closed += (_, _) => _view.Focus();
 
         _needSelection = [cut, copy, delete, keep, silence, _zoomPart, menuCut, menuCopy, menuDelete, menuKeep, menuSilence, none, lookPart];
-        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, .. effects];
+        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, addSilence, menuAddSilence, .. effects];
         _needRest = [open, convert];
         _view.EnvelopeChanged += ChangeEnvelope;
+        _view.Stretched += Stretch;
 
         _view.SelectionChanged += () =>
         {
@@ -166,8 +174,8 @@ public sealed class ClipPart : AppPart
         _view.ViewChanged += () =>
         {
             _scrolling = true;
-            (_scroll.Maximum, _scroll.ViewportSize, _scroll.LargeChange, _scroll.SmallChange, _scroll.Value) = (Math.Max(0, (Sound?.Length ?? 0) - _view.Shown), _view.Shown, _view.Shown * 0.9, _view.Shown / 10, _view.First);
-            _scroll.IsVisible = _scroll.Maximum > 0;
+            (_scroll.Minimum, _scroll.Maximum, _scroll.ViewportSize, _scroll.LargeChange, _scroll.SmallChange, _scroll.Value) = (_view.FirstLeast, _view.FirstMost, _view.Shown, _view.Shown * 0.9, _view.Shown / 10, _view.First);
+            _scroll.IsVisible = _scroll.Maximum - _scroll.Minimum > 1;
             _scrolling = false;
         };
         _scroll.ValueChanged += (_, e) => { if (!_scrolling) _view.Look(e.NewValue, _view.Shown); };
@@ -178,8 +186,8 @@ public sealed class ClipPart : AppPart
         ToolTip.SetTip(_settings, "The input, channels, quality and sound activation of recordings, where they go, and the output that ClipMacro plays on");
         _settings.Click += (_, _) => ShowSettings();
         var from = new StackPanel { Spacing = 6, Children = { _source, _settings } };
-        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
-        tools.Spacing = 14;
+        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool, _stretchTool, addSilence), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
+        tools.Spacing = 10;
         ((StackPanel)tools.Children[0]).Spacing = 4;
         var meters = new Grid { Width = 210, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
         foreach (var (i, (name, meter)) in new[] { ("Rec", _heard), ("Play", _played) }.Index())
@@ -254,7 +262,7 @@ public sealed class ClipPart : AppPart
             });
         }
         LoadSource();
-        UseEnvelope(false);
+        Use(WaveTool.Select);
         ShowDoc(true);
     }
 
@@ -331,7 +339,7 @@ public sealed class ClipPart : AppPart
         _view.Show(_doc?.Sound, _doc?.Peaks, from, to, whole, _doc?.Shape?.Peaks, _doc?.Shape?.Points);
         if (_doc is { } d)
         {
-            _name.Text = d.Name;
+            _name.Text = _view.Title = d.Name;
             string about = $"{WaveView.Time(d.Sound.Seconds)}  ·  {(d.Sound.Channels.Length == 2 ? "stereo" : "mono")}  ·  {(d.Sound.Rate / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)} kHz  ·  {(d.Saved ? "saved" : "not saved")}";
             _about.Text = about;
             bool tooLoud = d.Peaks.Loudest > 1.0001f;
@@ -489,11 +497,12 @@ public sealed class ClipPart : AppPart
 
     /// <summary>Changes the selection, or everything when there is none.</summary>
     /// <param name="edit">Gives the new sound and what is selected in it.</param>
-    void Edit(Func<SoundData, int, int, (SoundData Sound, int From, int To)> edit, bool whole = false)
+    /// <param name="select">Selects that also when nothing was selected before.</param>
+    void Edit(Func<SoundData, int, int, (SoundData Sound, int From, int To)> edit, bool whole = false, bool select = false)
     {
         if (_doc is not { Sound.Length: > 0 } d) return;
         var (from, to) = _view.HasSelection ? (_view.From, _view.To) : (0, d.Sound.Length);
-        bool selected = _view.HasSelection;
+        bool selected = select || _view.HasSelection;
         int cursor = _view.From;
         _ = Work("Working", async () =>
         {
@@ -515,14 +524,59 @@ public sealed class ClipPart : AppPart
 
     const string EnvelopeHelp = "Click the curve to make a point, and drag it up for louder or down for quieter. A right click takes a point away.";
 
-    void UseEnvelope(bool on)
+    const string StretchHelp = "Drag the end of the box. Longer makes the sound slower, shorter makes it faster. Effect > Change speed does the same with a number, and tells whether the pitch stays.";
+
+    void Use(WaveTool tool)
     {
-        _view.Envelope = on;
-        foreach (var (tool, used) in new[] { (_selectTool, !on), (_envelopeTool, on) })
-            if (used) tool.Background = new SolidColorBrush(Color.Parse("#27507A"));
-            else tool.ClearValue(BackgroundProperty);
-        if (on) Tell(EnvelopeHelp);
-        else if (_tell.Text == EnvelopeHelp) Tell("");
+        _view.Tool = tool;
+        foreach (var (button, its) in new[] { (_selectTool, WaveTool.Select), (_envelopeTool, WaveTool.Envelope), (_stretchTool, WaveTool.Stretch) })
+            if (its == tool) button.Background = new SolidColorBrush(Color.Parse("#27507A"));
+            else button.ClearValue(BackgroundProperty);
+        if (tool != WaveTool.Select) Tell(tool == WaveTool.Envelope ? EnvelopeHelp : StretchHelp);
+        else if (_tell.Text is EnvelopeHelp or StretchHelp) Tell("");
+    }
+
+    /// <summary>Changes the length of a part. The parts around it stay as they are.</summary>
+    SoundData Stretched(SoundData s, int from, int to, double times)
+    {
+        if (SoundData.TooLong((long)(s.Length + (to - from) * (times - 1)), s.Channels.Length, s.Rate)) throw new InvalidOperationException($"A sound can be {SoundData.LongestMinutes(s.Channels.Length)} minutes long.");
+        var piece = SoundEdit.Keep(s, from, to);
+        piece = _keepPitch ? SoundStretch.Stretch(piece, times) : SoundFiles.Slower(piece, times);
+        return SoundEdit.Replace(s, from, to, piece);
+    }
+
+    void Stretch(double times)
+    {
+        if (_doc is not { Sound.Length: > 0 } d) return;
+        var (from, to) = (_view.From, _view.To);
+        _ = Work("Working", async () =>
+        {
+            var sound = await Task.Run(() => Stretched(d.Sound, 0, d.Sound.Length, times));
+            await Change(d, sound);
+            (from, to) = ((int)(from * times), (int)(to * times));
+        // Also after a failure, because the box has the new length until then.
+        }).ContinueWith(_ => ShowDoc(false, from, to), TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    void AskSpeed()
+    {
+        var fly = new Flyout();
+        var number = new NumericUpDown { Value = (decimal)_speed, Minimum = 25, Maximum = 400, Increment = 5, FormatString = "0.#", Width = 130 };
+        Avalonia.Automation.AutomationProperties.SetName(number, "Speed");
+        var pitch = new CheckBox { Content = "Keep the pitch", IsChecked = _keepPitch };
+        ToolTip.SetTip(pitch, "Otherwise a slower sound is also lower and a faster one higher, like a tape. The stretch tool does the same.");
+        pitch.IsCheckedChanged += (_, _) => _keepPitch = pitch.IsChecked == true;
+        var go = Ui.Button("Change", () =>
+        {
+            double speed = _speed = (double)(number.Value ?? 100);
+            fly.Hide();
+            if (speed != 100) Edit((s, from, to) => (Stretched(s, from, to, 100 / speed) is var made ? made : s, from, to + made.Length - s.Length));
+        });
+        go.Classes.Add("accent");
+        var hint = Ui.Hint("100 % is the speed now, 50 % half of it and 200 % twice as fast. It changes the selection, or everything when nothing is selected.");
+        hint.MaxWidth = 300;
+        fly.Content = Ui.Column(hint, Ui.Row(number, Ui.Hint("%"), go), pitch);
+        ShowInMiddle(fly);
     }
 
     /// <summary>The sound follows the points at once, but they are always counted from the sound before them.</summary>
@@ -690,6 +744,31 @@ public sealed class ClipPart : AppPart
         fly.Content = Ui.Column(hint, Ui.Row(number, Ui.Hint("dB"), go));
         ShowInMiddle(fly);
     }
+
+    void AskSilence()
+    {
+        var fly = new Flyout();
+        var number = new NumericUpDown { Value = (decimal)_quiet, Minimum = 0.01m, Maximum = 600, Increment = 0.5m, FormatString = "0.##", Width = 130 };
+        Avalonia.Automation.AutomationProperties.SetName(number, "Seconds of silence");
+        void Add(Func<int> place)
+        {
+            _quiet = (double)(number.Value ?? 1);
+            int at = place();
+            fly.Hide();
+            AddSilence(at, _quiet);
+        }
+        fly.Content = Ui.Column(Ui.Row(number, Ui.Hint("seconds of silence")),
+            Ui.Row(Ui.Button("At the start", () => Add(() => 0)), Ui.Button("At the cursor", () => Add(() => _view.From)), Ui.Button("At the end", () => Add(() => _doc?.Sound.Length ?? 0))));
+        ShowInMiddle(fly);
+    }
+
+    /// <summary>The added silence is selected, so that its length can be seen and it can be taken away again.</summary>
+    void AddSilence(int at, double seconds) => Edit((s, _, _) =>
+    {
+        int n = (int)Math.Round(seconds * s.Rate);
+        if (SoundData.TooLong((long)s.Length + n, s.Channels.Length, s.Rate)) throw new InvalidOperationException($"A sound can be {SoundData.LongestMinutes(s.Channels.Length)} minutes long.");
+        return (SoundEdit.Replace(s, at, at, new([new float[n]], s.Rate)), at, at + n);
+    }, true, true);
 
     void ShowInMiddle(Flyout fly)
     {
@@ -1040,8 +1119,9 @@ public sealed class ClipPart : AppPart
             (Key.Y, KeyModifiers.Control) or (Key.Z, KeyModifiers.Control | KeyModifiers.Shift) => Redo,
             (Key.S, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = Save(); },
             (Key.O, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = PickAndOpen(); },
-            (Key.F1, KeyModifiers.None) => () => UseEnvelope(false),
-            (Key.F2, KeyModifiers.None) => () => UseEnvelope(true),
+            (Key.F1, KeyModifiers.None) => () => Use(WaveTool.Select),
+            (Key.F2, KeyModifiers.None) => () => Use(WaveTool.Envelope),
+            (Key.F3, KeyModifiers.None) => () => Use(WaveTool.Stretch),
             _ => null
         };
         if (act == null) return;

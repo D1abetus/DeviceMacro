@@ -80,6 +80,9 @@ public static class SoundFiles
 
     public static SoundData ToRate(SoundData sound, int rate) => sound.Rate == rate ? sound : Collect(new WdlResamplingSampleProvider(new Source(sound), rate), false);
 
+    /// <summary>Like a tape that runs slower: the sound gets longer and lower, or shorter and higher.</summary>
+    public static SoundData Slower(SoundData sound, double times) => ToRate(sound, Math.Max(1, (int)Math.Round(sound.Rate * times))) with { Rate = sound.Rate };
+
     public static float[] ToOneChannel(SoundData sound, int rate)
     {
         var x = ToRate(sound, rate).Channels;
