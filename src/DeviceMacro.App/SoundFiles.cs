@@ -11,7 +11,7 @@ namespace DeviceMacro.App;
 public static class SoundFiles
 {
     /// <summary>What can be saved, by the ending of the file.</summary>
-    public static readonly string[] Formats = ["wav", "mp3", "m4a", "flac", "wma"];
+    public static readonly string[] Formats = ["wav", "mp3", "m4a", "flac"];
     public static readonly string[] Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.aac", "*.wma"];
     public static readonly string[] VideoPatterns = ["*.mp4", "*.m4v", "*.mov", "*.mkv", "*.webm", "*.avi", "*.wmv"];
     public static bool IsVideo(string file) => VideoPatterns.Contains("*" + Path.GetExtension(file).ToLowerInvariant());
@@ -65,14 +65,13 @@ public static class SoundFiles
     static SoundData Collect(ISampleProvider from, bool limit = true)
     {
         int channels = from.WaveFormat.Channels, rate = from.WaveFormat.SampleRate;
-        long most = (long)SoundData.LongestSeconds * rate;
         var x = Enumerable.Range(0, channels).Select(_ => new List<float>()).ToArray();
         var part = new float[4800 * channels];
         for (int n; (n = from.Read(part)) > 0;)
         {
             for (int c = 0; c < channels; c++)
                 for (int i = c; i < n; i += channels) x[c].Add(part[i]);
-            if (limit && x[0].Count > most) throw new InvalidDataException($"It is longer than {SoundData.LongestSeconds / 60} minutes, which is the most that can be edited. Convert files works with longer ones too.");
+            if (limit && SoundData.TooLong(x[0].Count, channels, rate)) throw new InvalidDataException($"It is longer than {SoundData.LongestMinutes(channels)} minutes, which is the most that can be edited. Convert files works with longer ones too.");
         }
         int length = x.Min(l => l.Count);
         if (length == 0) throw new InvalidDataException("There is no sound in the file.");
@@ -110,7 +109,6 @@ public static class SoundFiles
         {
             case "mp3": MediaFoundationEncoder.EncodeToMp3(from, file, BitRate); break;
             case "m4a": MediaFoundationEncoder.EncodeToAac(from, file, BitRate); break;
-            case "wma": MediaFoundationEncoder.EncodeToWma(from, file, BitRate); break;
             default: MediaFoundationEncoder.EncodeToFlac(from, file); break;
         }
     }

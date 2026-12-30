@@ -188,16 +188,18 @@ public sealed class ActionPanel : UserControl
         // Without a macro. What has a name, or is not a plain on and off, is chosen in the settings window of the step.
         MenuItem Do(string name, MacroStep step, bool asks)
         {
-            bool now = a is { Kind: ActionKind.Step, Step: { } s } && (s.Kind, s.Obs, s.Discord) == (step.Kind, step.Obs, step.Discord);
+            bool now = a is { Kind: ActionKind.Step, Step: { } s } && (s.Kind, s.Obs, s.Discord) == (step.Kind, step.Obs, step.Discord)
+                // Recording has a line for each of its three ways.
+                && (s.Kind != StepKind.Record || (s.Turn ?? Turn.Toggle) == (step.Turn ?? Turn.Toggle));
             return Item(asks ? $"{name}…" : MacroText.LinkText(now ? a!.Step! : step), now, () => _ = SetStep(now ? a!.Step! : step, name, asks));
         }
         menu.Items.Add(Sub("OBS", a?.Step?.Kind == StepKind.Obs, MacroText.ObsActions.Select(o => Do(o.Name, new() { Kind = StepKind.Obs, Obs = o.Value }, o.Value is ObsAction.Scene or ObsAction.Sound or ObsAction.Source))));
         menu.Items.Add(Sub("Discord", a?.Step?.Kind == StepKind.Discord, MacroText.DiscordActions.Select(d => Do(d.Name, new() { Kind = StepKind.Discord, Discord = d.Value }, false))));
-        foreach (var clip in new[] { Do("Record sound", new() { Kind = StepKind.Record }, false), Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false) })
-        {
-            clip.IsEnabled = !_button.Locked;
-            menu.Items.Add(clip);
-        }
+        menu.Items.Add(Sub("ClipMacro", a?.Step?.Kind is StepKind.Record or StepKind.PlayClip,
+        [
+            Do("Record sound", new() { Kind = StepKind.Record }, false), Do("Start recording sound", new() { Kind = StepKind.Record, Turn = Turn.On }, false),
+            Do("Stop recording sound", new() { Kind = StepKind.Record, Turn = Turn.Off }, false), Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
+        ]));
         if (Pages != null)
         {
             string? open = a?.Kind == ActionKind.Page ? a.Page ?? DeckPage.Next : null;

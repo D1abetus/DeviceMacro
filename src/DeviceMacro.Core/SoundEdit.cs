@@ -5,7 +5,8 @@ namespace DeviceMacro.Core;
 public sealed record SoundData(float[][] Channels, int Rate)
 {
     /// <summary>What is loaded stays in memory, so there is a limit.</summary>
-    public const int LongestSeconds = 30 * 60;
+    public static int LongestMinutes(int channels) => 60 / channels;
+    public static bool TooLong(long length, int channels, int rate) => length > 60L * LongestMinutes(channels) * rate;
 
     public int Length => Channels[0].Length;
     public double Seconds => (double)Length / Rate;

@@ -244,14 +244,6 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 - The OBS password, the client secret and Discord's permission are in `%APPDATA%\DeviceMacro\connections.dat`, which only your Windows user on this computer can read. They are not in the settings file.
 - Without the connection, a **Shortcut** step can mute and start things too, if you choose that shortcut in the Keybinds settings of Discord or the Hotkeys of OBS.
 
-## Recording clips
-
-**Record sound** is in the menu of every button and among the steps of macros. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. In a macro you can also choose only to start or only to stop.
-
-- **Settings > Sounds** on the home page chooses what is recorded: the same device as the audio input, another microphone, or what an output plays. The length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
-- **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
-- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long, and it has one channel.
-
 ## VoiceMacro
 
 Say a word, and its macro runs. Speech is recognized on your computer and is not sent anywhere.
@@ -266,10 +258,10 @@ Say a word, and its macro runs. Speech is recognized on your computer and is not
 
 Records, edits and converts sound clips. Everything happens on this computer.
 
-- **Record** records the chosen microphone, or what an output plays, for up to 30 minutes. It goes on while another window is in front. The recording is saved as a WAV file in the folder of the [clips](#recording-clips) while it goes on, and stays there as it is when you edit it.
+- **Record** records the chosen microphone, or what an output plays, for up to an hour. It goes on while another window is in front. A device's button or a macro can start and stop it too, see [Recording clips](#recording-clips). **Recording settings** has the length, the format and the folder. The recording is saved there while it goes on, and stays as it is when you edit it.
 - **Open file** opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
-- Drag over the curve to select a part. The mouse wheel zooms, and Shift with the wheel moves sideways. Shift and a click moves an end of the selection.
-- **Play** plays everything from the start, and **Play selection** only what is selected. Only you hear it: the second output, which others in a call may hear, is left out.
+- Drag over the curve to select a part. The mouse wheel zooms, and Shift with the wheel moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.
+- **Play** plays everything from the start, and **Selection** only what is selected. Only you hear it: the second output, which others in a call may hear, is left out.
 - **Cut** (Ctrl+X), **Copy** (Ctrl+C), **Paste** (Ctrl+V) and **Delete** work also from one sound to another. **Keep only selection** takes the rest away. **Undo** is Ctrl+Z and **Redo** Ctrl+Y.
 - The other tools change the selection, or everything when nothing is selected:
   - **Fade in** and **Fade out**. Without a selection they are one second long.
@@ -277,9 +269,19 @@ Records, edits and converts sound clips. Everything happens on this computer.
   - **Bass boost** and **Equalizer**, with five bands and ready-made choices.
   - **Reduce noise** takes away steady noise such as a fan, hum or hiss. If the quietest moments are not only noise, select a spot that is and use it as the sample.
   - **Repair clicks** takes away clicks and pops.
-- **Save as** makes a WAV, MP3, M4A, FLAC or WMA file. **Convert files** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
+- **Save as** makes a WAV, MP3, M4A or FLAC file. **Convert files** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
 - **Make a macro** makes a macro that plays the clip. Choose it for any button.
+- One channel can be 60 minutes and two channels 30 minutes long.
 - Edits that are not saved are lost when DeviceMacro quits.
+
+### Recording clips
+
+**Record sound** is in the menu of every button and among the steps of macros, under **ClipMacro**. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. **Start recording sound** and **Stop recording sound** do only the one, for two buttons or for the start and the end of a macro.
+The finished clip is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open.
+
+- **Recording settings** in ClipMacro, and **Settings > Sounds** on the home page, choose what is recorded: the same device as the audio input, another microphone, or what an output plays. The length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
+- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long, and it has one channel.
 
 ## SoundMacro
 

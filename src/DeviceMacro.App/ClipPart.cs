@@ -25,10 +25,12 @@ public sealed class ClipPart : AppPart
     readonly WaveView _view = new();
     readonly ScrollBar _scroll = new() { Orientation = Orientation.Horizontal, AllowAutoHide = false, Minimum = 0 };
     readonly ContentControl _source = new();
-    readonly TextBlock _name = new() { FontSize = 16, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, _about = Ui.Hint(""), _place = Ui.Hint("");
+    readonly TextBlock _name = new() { FontSize = 16, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, _about = Ui.Hint(""), _now = new() { FontSize = 26, Text = "0:00.000", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }, _length = Ui.Hint("");
+    readonly TextBox _from = new() { Width = 104 }, _to = new() { Width = 104 };
+    readonly LevelMeter _heard = new(), _played = new();
     readonly SelectableTextBlock _tell = new() { TextWrapping = TextWrapping.Wrap };
-    readonly Button _record = new() { MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Center }, _open, _play, _playPart, _undo, _redo, _save, _macro, _convert, _noise, _equalizer, _paste, _all;
-    readonly Button[] _needSound, _needSelection;
+    readonly Button _record, _stop, _start, _end, _zoomPart, _open, _play, _playPart, _undo, _redo, _save, _macro, _convert, _noise, _equalizer, _settings, _paste, _all;
+    readonly Control[] _needSound, _needSelection;
     readonly ComboBox _format;
     readonly NumericUpDown _volume;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -41,7 +43,11 @@ public sealed class ClipPart : AppPart
     NoiseStrength _strength = NoiseStrength.Normal;
     double[] _bands = [.. Equalizer.Presets[0].Decibels];
     string _kind;
-    bool _busy, _recording, _scrolling, _partPlays;
+    bool _busy, _recording, _scrolling;
+    /// <summary>The recording was started on this page.</summary>
+    bool _mine;
+    /// <summary>A finished recording that has not been opened yet.</summary>
+    (string File, string? Note, bool Mine)? _recorded;
     CancellationTokenSource? _playing;
 
     public override string Title => "ClipMacro";
@@ -59,23 +65,24 @@ public sealed class ClipPart : AppPart
     {
         _model = model;
         _kind = model.Config.ClipMp3 ? "mp3" : "wav";
-        _record.Classes.Add("accent");
-        _record.Click += (_, _) => _ = Record();
+        _record = ClipTools.Tool("Record", ClipTools.Record, "Records a new clip", () => _ = Record(), true, new SolidColorBrush(Color.Parse("#EF5350")));
+        _stop = ClipTools.Tool("Stop", ClipTools.Stop, "Stops playing or recording", Stop, true);
+        _start = ClipTools.Tool("To start", ClipTools.Start, "Takes the cursor to the start (Home)", () => GoTo(0), true);
+        _end = ClipTools.Tool("To end", ClipTools.End, "Takes the cursor to the end (End)", () => GoTo(int.MaxValue), true);
         _open = Ui.Button("Open file", () => _ = PickAndOpen(), "Opens a sound, or takes the sound of a video such as MP4");
-        _play = Ui.Button("Play", () => Play(false), "Plays everything from the start");
-        _playPart = Ui.Button("Play selection", () => Play(true), "Plays only what is selected. Space does the same, or plays from the cursor when nothing is selected.");
-        _play.MinWidth = 72;
-        _playPart.MinWidth = 120;
-        _play.HorizontalContentAlignment = _playPart.HorizontalContentAlignment = HorizontalAlignment.Center;
-        _undo = Ui.Button("Undo", Undo, "Ctrl+Z");
-        _redo = Ui.Button("Redo", Redo, "Ctrl+Y");
+        var green = new SolidColorBrush(Color.Parse("#3CCB7F"));
+        _play = ClipTools.Tool("Play", ClipTools.Play, "Plays everything from the start", () => Play(false), true, green);
+        _playPart = ClipTools.Tool("Selection", ClipTools.PlayPart, "Plays only what is selected. Space does the same, or plays from the cursor when nothing is selected.", () => Play(true), true, green);
+        Avalonia.Automation.AutomationProperties.SetName(_playPart, "Play selection");
+        _undo = ClipTools.Tool("Undo", ClipTools.Undo, "Ctrl+Z", Undo);
+        _redo = ClipTools.Tool("Redo", ClipTools.Redo, "Ctrl+Y", Redo);
 
-        var cut = Ui.Button("Cut", Cut, "Takes the selection away and keeps it for Paste (Ctrl+X)");
-        var copy = Ui.Button("Copy", Copy, "Keeps the selection for Paste, also into another sound (Ctrl+C)");
-        _paste = Ui.Button("Paste", Paste, "Puts what was cut or copied at the cursor, or in place of the selection (Ctrl+V)");
-        var delete = Ui.Button("Delete", Delete, "Takes the selection away (Delete)");
-        var keep = Ui.Button("Keep only selection", () => Edit((s, from, to) => (SoundEdit.Keep(s, from, to), 0, 0), true), "Takes away everything around the selection");
-        var silence = Ui.Button("Silence", () => Edit((s, from, to) => (SoundEdit.Silence(s, from, to), from, to)), "Makes the selection silent");
+        var cut = ClipTools.Tool("Cut", ClipTools.Cut, "Takes the selection away and keeps it for Paste (Ctrl+X)", Cut);
+        var copy = ClipTools.Tool("Copy", ClipTools.Copy, "Keeps the selection for Paste, also into another sound (Ctrl+C)", Copy);
+        _paste = ClipTools.Tool("Paste", ClipTools.Paste, "Puts what was cut or copied at the cursor, or in place of the selection (Ctrl+V)", Paste);
+        var delete = ClipTools.Tool("Delete", ClipTools.Delete, "Takes the selection away (Delete)", Delete);
+        var keep = ClipTools.Tool("Keep only selection", ClipTools.Keep, "Takes away everything around the selection", () => Edit((s, from, to) => (SoundEdit.Keep(s, from, to), 0, 0), true));
+        var silence = ClipTools.Tool("Silence", ClipTools.Silence, "Makes the selection silent", () => Edit((s, from, to) => (SoundEdit.Silence(s, from, to), from, to)));
         var fadeIn = Ui.Button("Fade in", () => Fade(true), "Starts quietly. Without a selection it is the first second.");
         var fadeOut = Ui.Button("Fade out", () => Fade(false), "Ends quietly. Without a selection it is the last second.");
         _volume = new NumericUpDown { Value = 3, Minimum = -60, Maximum = 40, Increment = 1, FormatString = "+0.#;-0.#;0", Width = 120 };
@@ -91,18 +98,19 @@ public sealed class ClipPart : AppPart
         _equalizer.Click += (_, _) => AskEqualizer();
         var bass = Ui.Button("Bass boost", () => Edit((s, from, to) => (Equalizer.Apply(s, from, to, Equalizer.Presets[0].Decibels), from, to)), "More bass on each press. Equalizer has more choices.");
         var repair = Ui.Button("Repair clicks", Repair, "Takes clicks and pops away. If one stays, zoom in, select only the click and press again.");
-        var zoomIn = Ui.Button("+", () => _view.Zoom(0.5), "Zoom in, or turn the mouse wheel");
-        var zoomOut = Ui.Button("−", () => _view.Zoom(2), "Zoom out");
-        _all = Ui.Button("Show all", () => _view.Look(0, double.MaxValue));
+        var zoomIn = ClipTools.Tool("Zoom in", ClipTools.ZoomIn, "The mouse wheel does the same", () => _view.Zoom(0.5));
+        var zoomOut = ClipTools.Tool("Zoom out", ClipTools.ZoomOut, "The mouse wheel does the same", () => _view.Zoom(2));
+        _zoomPart = ClipTools.Tool("Show selection", ClipTools.ZoomPart, "Fits the selection to the window", () => _view.Look(_view.From - (_view.To - _view.From) * 0.05, (_view.To - _view.From) * 1.1));
+        _all = ClipTools.Tool("Show all", ClipTools.ZoomAll, "Fits the whole sound to the window", () => _view.Look(0, double.MaxValue));
 
-        _format = Ui.Choice([("WAV (exact, larger file)", "wav"), ("MP3 (small file)", "mp3"), ("M4A / AAC (small file)", "m4a"), ("FLAC (exact, smaller than WAV)", "flac"), ("WMA (small file)", "wma")], _kind, v => _kind = v);
+        _format = Ui.Choice([("WAV (exact, larger file)", "wav"), ("MP3 (small file)", "mp3"), ("M4A / AAC (small file)", "m4a"), ("FLAC (exact, smaller than WAV)", "flac")], _kind, v => _kind = v);
         Avalonia.Automation.AutomationProperties.SetName(_format, "File format");
         _save = Ui.Button("Save as", () => _ = PickAndSave(), "Saves the sound in the format on the left (Ctrl+S)");
         _macro = Ui.Button("Make a macro", () => _ = MakeMacro(), "Makes a macro that plays this sound, which you can then choose for any button");
         _convert = Ui.Button("Convert files", () => _ = PickAndConvert(), "Makes copies of sounds or videos in the format on the left, without opening them here. The original files stay as they are.");
 
-        _needSelection = [cut, copy, delete, keep, silence];
-        _needSound = [_play, fadeIn, fadeOut, boost, volume, normalize, _noise, repair, _equalizer, bass, zoomIn, zoomOut, _all, _save, _macro];
+        _needSelection = [cut, copy, delete, keep, silence, _zoomPart];
+        _needSound = [_play, fadeIn, fadeOut, boost, volume, normalize, _noise, repair, _equalizer, bass, zoomIn, zoomOut, _all, _start, _end, _from, _to, _save, _macro];
 
         _view.SelectionChanged += ShowPlace;
         _view.ViewChanged += () =>
@@ -114,46 +122,81 @@ public sealed class ClipPart : AppPart
         };
         _scroll.ValueChanged += (_, e) => { if (!_scrolling) _view.Look(e.NewValue, _view.Shown); };
 
-        var right = Ui.Row(_undo, _redo);
-        DockPanel.SetDock(right, Dock.Right);
-        var file = Ui.Row(_record, Ui.Hint("from"), _source, _open);
-        var text = new DockPanel { Children = { _place, new StackPanel { Children = { _name, _about } } } };
-        DockPanel.SetDock(_place, Dock.Right);
-        _place.VerticalAlignment = VerticalAlignment.Bottom;
-        _place.TextAlignment = TextAlignment.Right;
-        var tools = Ui.Column(
-            new DockPanel { Children = { Docked(Ui.Row(zoomOut, zoomIn, _all), Dock.Right), Ui.Row(_play, _playPart) } },
-            Ui.Wrap(cut, copy, _paste, delete, keep, silence),
-            Ui.Wrap(fadeIn, fadeOut, _noise, repair, bass, _equalizer),
-            Ui.Wrap(boost, normalize, _volume, Ui.Hint("dB"), volume));
-        foreach (var c in ((WrapPanel)tools.Children[3]).Children) c.VerticalAlignment = VerticalAlignment.Center;
-        var output = Ui.Row(Ui.Hint("Format"), _format, _save, _macro, _convert);
+        // Placed as in Audacity: playing and recording on the left, then editing and zoom, and the meters on the right.
+        // Below them the effects, then the curve, and the time and the selection at the bottom.
+        _settings = new Button { Content = "Recording settings", FontSize = 11, Padding = new Thickness(8, 3), Width = 170, HorizontalContentAlignment = HorizontalAlignment.Center };
+        ToolTip.SetTip(_settings, "The length and format of the recordings, and the folder they go to");
+        _settings.Click += (_, _) => ShowSettings();
+        var from = new StackPanel { Spacing = 6, Children = { _source, _settings } };
+        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
+        tools.Spacing = 14;
+        ((StackPanel)tools.Children[0]).Spacing = 4;
+        var meters = new Grid { Width = 240, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
+        foreach (var (i, (name, meter)) in new[] { ("Rec", _heard), ("Play", _played) }.Index())
+        {
+            var label = Ui.Hint(name);
+            label.FontSize = 11;
+            ToolTip.SetTip(meter, i == 0 ? "How loud the recording is, in decibels. Red is too loud." : "How loud the sound that plays is, in decibels");
+            Grid.SetRow(label, i);
+            Grid.SetRow(meter, i);
+            Grid.SetColumn(meter, 1);
+            meters.Children.AddRange([label, meter]);
+        }
+        // The meters go below the rest when the window is narrow.
+        var top = new EndsPanel { Children = { tools, new Panel(), meters } };
+        var effects = Ui.Wrap(fadeIn, fadeOut, boost, normalize, bass, _equalizer, _noise, repair, _volume, Ui.Hint("dB"), volume);
+        foreach (var c in effects.Children) c.VerticalAlignment = VerticalAlignment.Center;
+
+        foreach (var (box, name) in new[] { (_from, "Selection start"), (_to, "Selection end") })
+        {
+            Avalonia.Automation.AutomationProperties.SetName(box, name);
+            ToolTip.SetTip(box, "Write a time, such as 1:02.5, and press Enter");
+            box.KeyDown += (_, e) => { if (e.Key == Key.Enter) TakeTimes(); };
+            box.LostFocus += (_, _) => TakeTimes();
+        }
+        var time = new Border { Background = new SolidColorBrush(Color.Parse("#111316")), CornerRadius = new(6), Width = 170, Height = 48, Child = _now };
+        ToolTip.SetTip(time, "Where the cursor, the playing or the recording is");
+        var bottom = Ui.Row(time, Ui.Hint("Selection"), _from, Ui.Hint("–"), _to, _length);
         var grid = new Grid
         {
-            RowDefinitions = new("Auto,Auto,*,Auto,Auto,Auto,Auto"), RowSpacing = 12,
-            Children = { new DockPanel { Children = { right, file } }, text, _view, _scroll, tools, output, _tell }
+            RowDefinitions = new("Auto,Auto,*,Auto,Auto,Auto"), RowSpacing = 10,
+            Children = { top, effects, _view, _scroll, bottom, _tell }
         };
         foreach (var (i, c) in grid.Children.Index()) Grid.SetRow(c, i);
-        var head = new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 10) };
+
+        var title = new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
+        var files = Ui.Row(_open, _format, _save, _macro, _convert);
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(files, Dock.Right), Docked(title, Dock.Left), new StackPanel { Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _about } } } };
+        _about.TextWrapping = TextWrapping.NoWrap;
+        _about.TextTrimming = TextTrimming.CharacterEllipsis;
         var main = Ui.Card(grid);
         Grid.SetRow(main, 1);
         Content = new Grid { RowDefinitions = new("Auto,*"), Children = { head, main } };
 
-        AttachedToVisualTree += (_, _) => { _timer.Start(); _ = FindDevices(); };
+        AttachedToVisualTree += (_, _) =>
+        {
+            _timer.Start();
+            _ = FindDevices();
+            OpenRecorded();
+        };
         DetachedFromVisualTree += (_, _) => { _timer.Stop(); _playing?.Cancel(); };
         _timer.Tick += (_, _) => Tick();
         model.SoundsChanged += from => { if (from != this) LoadSource(); };
         if (model.Clips is { } clips)
         {
+            // A button or a macro can start and stop the same recording, and it comes here too.
+            clips.Started += _ => Dispatcher.UIThread.Post(() => { if (!_recording && !_busy) ShowRecording(); });
             clips.Saved += (path, why) => Dispatcher.UIThread.Post(() =>
             {
-                if (!_recording) return;
-                EndRecording();
-                _ = OpenSound(path, why);
+                if (_recording) EndRecording();
+                _recorded = (path, why, _mine);
+                _mine = false;
+                OpenRecorded();
             });
             clips.Failed += why => Dispatcher.UIThread.Post(() =>
             {
                 if (!_recording) return;
+                _mine = false;
                 EndRecording();
                 Tell(why, true);
             });
@@ -182,9 +225,22 @@ public sealed class ClipPart : AppPart
     void LoadSource()
     {
         var box = AudioSettings.RecordFrom(_model, _inputs, _outputs, this, "Same as the audio input");
-        box.Width = 300;
+        box.Width = 170;
+        ToolTip.SetTip(box, "What Record records");
         _source.Content = box;
         ShowButtons();
+    }
+
+    const string TooLoud = "It is too loud where the curve is red, so it will break up. Press Normalize or lower the volume.";
+
+    /// <summary>The same settings as on the home page. Buttons and macros record with them too.</summary>
+    void ShowSettings()
+    {
+        var place = new ContentControl { Width = 420 };
+        // Not from this page, so that its own list of devices follows a choice that is made here.
+        void Load() => place.Content = Ui.Column([Ui.Heading("Recording settings"), .. AudioSettings.Clips(_model, _inputs, _outputs, place, Load)]);
+        Load();
+        new Flyout { Content = place }.ShowAt(_settings);
     }
 
     void ShowDoc(bool whole, int from = 0, int to = 0)
@@ -194,23 +250,62 @@ public sealed class ClipPart : AppPart
         {
             _name.Text = d.Name;
             string about = $"{WaveView.Time(d.Sound.Seconds)}  ·  {(d.Sound.Channels.Length == 2 ? "stereo" : "mono")}  ·  {(d.Sound.Rate / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)} kHz  ·  {(d.Saved ? "saved" : "not saved")}";
+            _about.Text = about;
             bool tooLoud = d.Peaks.Loudest > 1.0001f;
-            _about.Text = tooLoud ? $"{about}  ·  too loud where it is red, so it will break up. Press Normalize or lower the volume." : about;
-            _about.Foreground = tooLoud ? Brushes.Orange : Ui.Muted;
+            if (tooLoud) Tell(TooLoud, true);
+            else if (_tell.Text == TooLoud) Tell("");
         }
-        else (_name.Text, _about.Text, _about.Foreground) = ("No sound open", "Record a clip, or open a sound or a video. The sound is taken out of a video, and the video stays as it is.", Ui.Muted);
+        else (_name.Text, _about.Text) = ("No sound open", "Record a clip, or open a sound or a video");
         ShowPlace();
     }
 
     void ShowPlace()
     {
-        if (_doc is { Sound: { Length: > 0 } s })
-        {
-            string At(int sample) => WaveView.Time((double)sample / s.Rate, 3);
-            _place.Text = _view.HasSelection ? $"Selected {At(_view.From)} – {At(_view.To)}  ({((_view.To - _view.From) / (double)s.Rate).ToString("0.000", CultureInfo.InvariantCulture)} s)" : $"Cursor {At(_view.From)}";
-        }
-        else _place.Text = "";
+        int rate = _doc?.Sound.Rate ?? 48000;
+        (_from.Text, _to.Text) = (WaveView.Time((double)_view.From / rate, 3), WaveView.Time((double)_view.To / rate, 3));
+        _length.Text = _view.HasSelection ? $"{((_view.To - _view.From) / (double)rate).ToString("0.000", CultureInfo.InvariantCulture)} s" : "Drag over the curve to select";
+        if (_playing == null) _now.Text = _from.Text;
         ShowButtons();
+    }
+
+    /// <summary>Selects what was written in the two boxes. What is not a time is put back.</summary>
+    void TakeTimes()
+    {
+        if (_doc is not { Sound: { Length: > 0 } s }) return;
+        int? At(TextBox box, int now)
+        {
+            // The box shows thousandths, so an untouched one would move the end a little.
+            if (box.Text == WaveView.Time((double)now / s.Rate, 3)) return now;
+            string[] parts = (box.Text ?? "").Trim().Replace(',', '.').Split(':');
+            double seconds = 0;
+            foreach (string part in parts)
+            {
+                if (!double.TryParse(part, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double v)) return null;
+                seconds = seconds * 60 + v;
+            }
+            return (int)Math.Min(s.Length, Math.Round(seconds * s.Rate));
+        }
+        if (At(_from, _view.From) is { } a && At(_to, _view.To) is { } b)
+        {
+            if ((a, b) == (_view.From, _view.To)) return;
+            // Moving the cursor alone does not leave a selection behind it.
+            if (b < a) b = a;
+            _view.Select(a, b);
+        }
+        else ShowPlace();
+    }
+
+    void GoTo(int sample)
+    {
+        int at = Math.Min(sample, _doc?.Sound.Length ?? 0);
+        _view.Select(at, at);
+        if (at < _view.First || at > _view.First + _view.Shown) _view.Look(at - _view.Shown / 2, _view.Shown);
+    }
+
+    void Stop()
+    {
+        if (_recording) _ = Record();
+        else _playing?.Cancel();
     }
 
     void ShowButtons()
@@ -221,25 +316,33 @@ public sealed class ClipPart : AppPart
         _paste.IsEnabled = free && _copied != null;
         _open.IsEnabled = _convert.IsEnabled = free;
         (_undo.IsEnabled, _redo.IsEnabled) = (free && _past.Count > 0, free && _future.Count > 0);
-        _record.IsEnabled = !_busy && _model.Clips != null;
-        _record.Content = _recording ? "Stop" : "Record";
-        _source.IsEnabled = free;
-        // The one that was pressed stops it again.
+        _record.IsEnabled = free && _model.Clips != null;
+        _source.IsEnabled = _settings.IsEnabled = free;
         bool plays = _playing != null;
-        _play.Content = plays && !_partPlays ? "Stop" : "Play";
-        _playPart.Content = plays && _partPlays ? "Stop" : "Play selection";
-        _play.IsEnabled = sound && !(plays && _partPlays);
-        _playPart.IsEnabled = sound && (plays ? _partPlays : _view.HasSelection);
+        _play.IsEnabled = sound && !plays;
+        _playPart.IsEnabled = sound && !plays && _view.HasSelection;
+        _stop.IsEnabled = _recording || plays;
     }
 
     void Tick()
     {
-        if (!_recording || _model.Clips is not { } clips) return;
-        _levels.Add(clips.Level);
-        // More than fits on any screen.
-        if (_levels.Count > 6000) _levels.RemoveRange(0, 3000);
-        _about.Text = WaveView.Time(clips.Seconds, 1);
-        _view.InvalidateVisual();
+        if (!_recording || _model.Clips is not { } clips) _heard.Show();
+        else
+        {
+            _levels.Add(clips.Level);
+            // More than fits on any screen.
+            if (_levels.Count > 6000) _levels.RemoveRange(0, 3000);
+            _now.Text = WaveView.Time(clips.Seconds, 1);
+            _heard.Show(clips.Level);
+            _view.InvalidateVisual();
+        }
+        if (_view.Playing is { } at && _doc is { } d)
+        {
+            _now.Text = WaveView.Time(at / d.Sound.Rate, 3);
+            int first = (int)Math.Min(at, d.Sound.Length - 1);
+            _played.Show([.. Enumerable.Range(0, d.Sound.Channels.Length).Select(c => d.Peaks.Between(c, first, first + d.Sound.Rate / 30)).Select(p => Math.Max(-p.Low, p.High))]);
+        }
+        else _played.Show();
     }
 
     // --- changing the sound ------------------------------------------------------------
@@ -266,6 +369,8 @@ public sealed class ClipPart : AppPart
         if (wrong != null) Tell(wrong, true);
         else if (_tell.Text == doing) Tell("");
         ShowButtons();
+        // One may have been finished meanwhile.
+        OpenRecorded();
         return wrong == null;
     }
 
@@ -343,7 +448,8 @@ public sealed class ClipPart : AppPart
             {
                 if (d.Sound.Length == 0) return (piece, piece.Length);
                 var fits = SoundFiles.ToRate(piece, d.Sound.Rate);
-                if ((long)d.Sound.Length - (to - from) + fits.Length > (long)SoundData.LongestSeconds * d.Sound.Rate) throw new InvalidOperationException($"A sound can be {SoundData.LongestSeconds / 60} minutes long.");
+                int channels = Math.Max(d.Sound.Channels.Length, fits.Channels.Length);
+                if (SoundData.TooLong((long)d.Sound.Length - (to - from) + fits.Length, channels, d.Sound.Rate)) throw new InvalidOperationException($"A sound can be {SoundData.LongestMinutes(channels)} minutes long.");
                 return (SoundEdit.Replace(d.Sound, from, to, fits), fits.Length);
             });
             await Change(d.Name.Length > 0 ? d : d with { Name = "New sound" }, sound);
@@ -474,21 +580,40 @@ public sealed class ClipPart : AppPart
                 Tell("A button or macro is recording a clip now. Stop that first.", true);
                 return;
             }
-            _playing?.Cancel();
-            _levels.Clear();
-            _recording = true;
-            (_name.Text, _about.Text, _about.Foreground) = ("Recording", "", Ui.Muted);
-            Tell("");
-            _view.ShowLive(_levels);
-            ShowButtons();
-            await clips.Do(Turn.On, default, new(_model.Config.ClipSource, _model.ClipFolder, null, SoundData.LongestSeconds));
+            _mine = true;
+            ShowRecording();
+            await clips.Do(Turn.On);
         }
         catch (Exception e)
         {
             Log.Write($"Recording failed: {e}");
+            _mine = false;
             EndRecording();
             Tell(e.Message, true);
         }
+    }
+
+    void ShowRecording()
+    {
+        _playing?.Cancel();
+        _levels.Clear();
+        _recording = true;
+        (_name.Text, _about.Text) = ("Recording", "Press Stop to end it");
+        Tell("");
+        _view.ShowLive(_levels);
+        ShowButtons();
+    }
+
+    /// <summary>
+    /// Opens the newest recording. While the page is not in sight it waits, so that recording clips all day does not fill the memory.
+    /// Edits that are not saved are not pushed aside by a recording that a button made.
+    /// </summary>
+    void OpenRecorded()
+    {
+        if (_recorded is not var (file, note, mine) || !_timer.IsEnabled || _busy || _recording) return;
+        _recorded = null;
+        if (mine || _doc is not { Saved: false, Sound.Length: > 0 }) _ = File.Exists(file) ? OpenSound(file, note) : Task.CompletedTask;
+        else Tell($"A new clip was recorded: {file}. It was not opened, because this sound has edits that are not saved. Open file opens it.");
     }
 
     void EndRecording()
@@ -510,7 +635,6 @@ public sealed class ClipPart : AppPart
         }
         if (_busy || _recording || _doc is not { Sound: { Length: > 0 } s }) return;
         var (from, to) = !part ? (0, s.Length) : _view.HasSelection ? (_view.From, _view.To) : (_view.From < s.Length ? _view.From : 0, s.Length);
-        _partPlays = part;
         var stop = _playing = new();
         ShowButtons();
         string file = Path.Combine(Path.GetTempPath(), $"devicemacro-{Guid.NewGuid():N}.wav");
@@ -536,7 +660,7 @@ public sealed class ClipPart : AppPart
             _view.Playing = null;
             _playing = null;
             stop.Dispose();
-            ShowButtons();
+            ShowPlace();
             _ = Task.Run(() =>
             {
                 try { File.Delete(file); }
@@ -666,6 +790,8 @@ public sealed class ClipPart : AppPart
         {
             (Key.Space, KeyModifiers.None) => () => Play(true),
             (Key.Delete, KeyModifiers.None) => Delete,
+            (Key.Home, KeyModifiers.None) => () => GoTo(0),
+            (Key.End, KeyModifiers.None) => () => GoTo(int.MaxValue),
             (Key.A, KeyModifiers.Control) => () => _view.Select(0, _doc?.Sound.Length ?? 0),
             (Key.C, KeyModifiers.Control) => Copy,
             (Key.X, KeyModifiers.Control) => Cut,

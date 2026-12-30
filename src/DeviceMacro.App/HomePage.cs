@@ -175,7 +175,7 @@ public sealed class HomePage : Page
         var (inputs, outputs) = _found;
         var cards = Ui.Column(Ui.Card(Ui.Column([Ui.Heading("Macros and Launchpad"), .. AudioSettings.Playing(_model, inputs, outputs, this)])));
         if (_model.Clips != null)
-            cards.Children.Add(Ui.Card(Ui.Column([Ui.Heading("Recording clips"), .. AudioSettings.Clips(_model, inputs ?? [], outputs ?? [], this, ShowSettings)])));
+            cards.Children.Add(Ui.Card(Ui.Column([Ui.Heading("ClipMacro"), .. AudioSettings.Clips(_model, inputs ?? [], outputs ?? [], this, ShowSettings)])));
         if (_model.Voice != null)
             cards.Children.Add(Ui.Card(Ui.Column(Ui.Heading("VoiceMacro"), AudioSettings.Form(("Microphone", AudioSettings.Microphone(_model, inputs ?? [], this), null)))));
         if (_model.Sound != null)

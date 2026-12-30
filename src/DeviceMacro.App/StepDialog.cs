@@ -113,7 +113,7 @@ public sealed class StepDialog : Dialog
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
             Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
         StepKind.Record => [Field("What to do", Pick<Turn>([("Start, and stop the next time", Turn.Toggle), ("Start", Turn.On), ("Stop and save", Turn.Off)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v)),
-            Hint("What is recorded, and the folder of the clips, are chosen in Settings > Sounds on the home page. The macro goes on while the recording runs.")],
+            Hint("What is recorded, and the folder of the clips, are chosen in ClipMacro, in Recording settings. The macro goes on while the recording runs, and the clip opens in ClipMacro.")],
         StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
             Hint("Plays the newest clip that \"Record sound\" has saved.")],
         StepKind.PadColor => PadColor(s),

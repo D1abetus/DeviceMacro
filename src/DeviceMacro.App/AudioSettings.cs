@@ -88,7 +88,7 @@ static class AudioSettings
     public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload)
     {
         var c = model.Config;
-        var device = RecordFrom(model, inputs, outputs, from, "Same as the audio input above");
+        var device = RecordFrom(model, inputs, outputs, from, "Same as the audio input");
         var length = Named(Ui.Choice<bool>([("Until the button is pressed again", false), ("A set time", true)], c.ClipTimed, v => { c.ClipTimed = v; model.SoundsChosen(from); reload(); }), "Length");
         var seconds = Ui.Number(c.ClipSeconds, 1, 3600, 1, v => { c.ClipSeconds = v; model.Touch(); });
         Avalonia.Automation.AutomationProperties.SetName(seconds, "Seconds");
@@ -113,7 +113,7 @@ static class AudioSettings
             catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
         }
         return [Form(("Record from", device, null), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open)))),
-            Ui.Hint("Choose \"Record sound\" in the menu of a button, or as a step of a macro. The first press starts recording. "
+            Ui.Hint("The same settings are used by Record in ClipMacro, and by \"Record sound\" in the menu of a button or as a step of a macro. The first press starts recording. "
                 + (c.ClipTimed ? "The clip is saved when the time is up, or at once with another press. " : "The next one stops and saves the clip. ") + "\"Play the latest clip\" plays it from another button. "
                 + "When the audio input is None, the microphone that Windows uses is recorded.")];
     }

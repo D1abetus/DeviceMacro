@@ -238,6 +238,56 @@ public class ClipMacroTests
 public partial class UiTests
 {
     [AvaloniaFact]
+    public async Task A_macro_starts_and_stops_a_recording_that_opens_in_ClipMacro()
+    {
+        File.Delete(Paths.Config);
+        var audio = new FakeAudio();
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: audio);
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        await Wait.Until(() => Showing(w), "the keyboard");
+        foreach (var (text, turn) in new[] { ("Start recording sound", Turn.On), ("Stop recording sound", Turn.Off) })
+        {
+            Choose(w.Keyboard.Buttons, "ClipMacro", text);
+            Assert.Equal((StepKind.Record, turn), (model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!.Kind, model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!.Turn));
+            Assert.Equal(text, MacroText.Describe(model.Config, DeviceIds.K95, "G1", ""));
+        }
+        var page = w.ClipMacro;
+        async Task Run(Turn turn)
+        {
+            model.Test(new Macro { Steps = [new() { Kind = StepKind.Record, Turn = turn }] });
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Clips!.Recording == (turn == Turn.On); }, $"{turn}");
+            await Task.Delay(100);
+            Dispatcher.UIThread.RunJobs();
+        }
+        async Task Opened(string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !page.Busy && page.OpenFile == model.Clips!.Latest(); }, what);
+
+        // Recorded while another part is open: it waits, and is there when ClipMacro is opened.
+        await Run(Turn.On);
+        await Run(Turn.Off);
+        Assert.Null(page.Sound);
+        OpenPart(w, "ClipMacro");
+        await Opened("the waiting clip");
+        // Recorded while the page is open.
+        await Run(Turn.On);
+        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Recording");
+        await Run(Turn.Off);
+        await Opened("the second clip");
+        // Edits are not pushed aside.
+        string before = page.OpenFile!;
+        page.View.Select(0, 2000);
+        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !page.Saved && !page.Busy; }, "the edit");
+        await Run(Turn.On);
+        await Run(Turn.Off);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Told.StartsWith("A new clip was recorded"); }, "the note");
+        Assert.Equal((before, false), (page.OpenFile, page.Saved));
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task ClipMacro_records_edits_and_saves()
     {
         File.Delete(Paths.Config);
@@ -250,11 +300,11 @@ public partial class UiTests
         OpenPart(w, "ClipMacro");
         var page = w.ClipMacro;
         async Task Ready() => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !page.Busy; }, "the work");
-        Button Find(string text) => page.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text);
+        Button Find(string text) => page.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text || Avalonia.Automation.AutomationProperties.GetName(b) == text);
         async Task Do(string text)
         {
             Assert.True(Find(text).IsEnabled, text);
-            Click(w, text);
+            Press(Find(text));
             await Ready();
         }
         async Task Key(Key key, PhysicalKey physical, RawInputModifiers with = RawInputModifiers.None)
@@ -265,15 +315,21 @@ public partial class UiTests
         }
         Shot(w, "120-clipmacro-empty");
         Assert.False(Find("Play").IsEnabled);
+        Click(w, "Recording settings");
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "128-clipmacro-settings");
+        foreach (var name in new[] { "Record from", "Length", "File format" }) Assert.Contains(w.GetVisualDescendants().OfType<ComboBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == name && !page.IsVisualAncestorOf(b));
+        w.KeyPress(Avalonia.Input.Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
 
         // Speech-like: tones with pauses and some hiss.
         var chance = new Random(2);
         audio.Play(Enumerable.Range(0, 5 * 48000).Select(i => (float)((chance.NextDouble() - 0.5) * 0.02 + 0.45 * Math.Sin(i / 48000.0 * 2 * Math.PI * 300) * Math.Pow(Math.Max(0, Math.Sin(i / 48000.0 * 4.4)), 2) * (0.6 + 0.4 * Math.Sin(i / 1700.0)))));
-        Click(w, "Record");
+        Press(Find("Record"));
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return audio.Left == 0; }, "the recording");
         await Task.Delay(120);
         Shot(w, "121-clipmacro-recording");
-        Click(w, "Stop");
+        Press(Find("Stop"));
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Sound != null && !page.Busy; }, "the recorded clip");
         Assert.True(page.Saved);
         Assert.StartsWith(model.ClipFolder, page.OpenFile);
@@ -337,14 +393,21 @@ public partial class UiTests
             sounds.Log.Clear();
             await Do(button);
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing != null; }, "playing");
+            if (button == "Play selection") Shot(w, "127-clipmacro-playing");
             double seconds = SoundFiles.Load(sounds.Log.First()[..^4]).Seconds;
-            Assert.Equal("Stop", (page.GetVisualDescendants().OfType<Button>().First(b => b.Content as string is "Stop").Content));
             await Do("Stop");
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing == null; }, "the end");
             return seconds;
         }
         Assert.False(Find("Play selection").IsEnabled);
-        page.View.Select(48000, 96000);
+        // The times at the bottom can be written too.
+        var (start, end) = (page.GetVisualDescendants().OfType<TextBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Selection start"), page.GetVisualDescendants().OfType<TextBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Selection end"));
+        (start.Text, end.Text) = ("1", "0:02,000");
+        end.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        Assert.Equal((48000, 96000, "0:01.000"), (page.View.From, page.View.To, start.Text));
+        start.Text = "what";
+        end.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        Assert.Equal((48000, "0:01.000"), (page.View.From, start.Text));
         Assert.Equal(1, await Heard("Play selection"), 3);
         Assert.Equal(page.Sound.Seconds, await Heard("Play"), 3);
         page.View.Select(0, 0);

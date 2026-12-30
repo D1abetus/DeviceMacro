@@ -181,9 +181,9 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         await Wait.Until(() => Showing(w), "the keyboard");
-        Choose(w.Keyboard.Buttons, "Record sound");
+        Choose(w.Keyboard.Buttons, "ClipMacro", "Record sound");
         Assert.Equal(StepKind.Record, model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step?.Kind);
-        Choose(w.Keyboard.Buttons, "Play the latest clip");
+        Choose(w.Keyboard.Buttons, "ClipMacro", "Play the latest clip");
         Assert.Equal("Play the latest clip", MacroText.Describe(model.Config, DeviceIds.K95, "G1", ""));
         var step = new MacroStep { Kind = StepKind.Record };
         Assert.True(StepCatalog.HasSettings(step));
