@@ -37,6 +37,8 @@ public sealed class HidppChannel(IHidppLink link, byte device, int timeoutMs = 1
     readonly Lock _one = new();
 
     public byte Device => device;
+    /// <summary>The USB id of what the messages go through, or 0 when it is not known.</summary>
+    public int Product => link.Product;
 
     /// <summary>Something the device reports by itself: feature index, event number and data.</summary>
     public event Action<byte, int, byte[]>? Event;

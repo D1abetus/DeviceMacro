@@ -60,7 +60,10 @@ public class LogitechTests
         await Up(s, s.Start);
         Assert.True(s.IsOld);
         Assert.Equal(65, s.Battery!.Percent);
-        Assert.Empty(m.Calls);
+        // It is tried whether the mouse can report its buttons, and put back.
+        Assert.Equal(["register 00 180000", "register 00 100000"], m.Calls);
+        Assert.False(s.IsSilent);
+        m.Calls.Clear();
 
         s.SetUp(Setup(("Thumb", Text("thumb"))));
         await Wait.Until(() => m.Calls.Count == 2, "buttons taken");
@@ -76,6 +79,55 @@ public class LogitechTests
         s.Dispose();
         Assert.Equal(["register 00 100000", "register 01 020000"], m.Calls.Skip(2));
     }
+
+    [Fact]
+    public async Task Old_M705_that_reports_nothing_gives_its_thumb_button_through_Windows()
+    {
+        // As an earlier version of the app left it: the sides of the wheel look like the thumb button.
+        var m = new FakeLogi("", Marathon.Old, place: 1, product: 0xC52B) { NoExtraButtons = true }.Register(0x00, 0x10, 0, 0).Register(0x01, 0, 0, 0).Register(0x0D, 0x41, 0, 0);
+        var input = new FakeInput();
+        var windows = new FakeNameless();
+        using var player = new MacroPlayer(input);
+        int longest = MarathonSession.LongestPress, deaf = MarathonSession.DeafMs;
+        (MarathonSession.LongestPress, MarathonSession.DeafMs) = (400, 0);
+        try
+        {
+            using var s = new MarathonSession(m, player, input, DeviceSetup.Empty, windows);
+            await Up(s, s.Start);
+            Assert.True(s.IsSilent);
+            Assert.Equal(["Thumb"], s.Controls.Where(c => !c.Locked).Select(c => c.Id));
+            Assert.Equal(["register 00 180000", "register 01 020000"], m.Calls);
+            Assert.False(windows.Watched);
+
+            s.SetUp(Setup(("Thumb", Macro.Holding(new() { Kind = StepKind.KeyDown, Key = "KeyA" }))));
+            await Wait.Until(() => windows.Watched, "listening");
+            Assert.Equal(0xC52B, windows.Product);
+            windows.Send();
+            await Wait.Until(() => input.Log.Count == 1, "down");
+            windows.Send();
+            await Wait.Until(() => input.Log.Count == 2, "up");
+            // The release was hidden by a movement.
+            windows.Send();
+            await Wait.Until(() => input.Log.Count == 4, "let go by itself");
+            windows.Send();
+            await Wait.Until(() => input.Log.Count == 5, "the next one is a press again");
+            string[] log = [.. input.Log];
+            Assert.Equal([log[0], log[1], log[0], log[1], log[0]], log);
+            Assert.NotEqual(log[0], log[1]);
+
+            // Nothing stays down when the button gets something else to do, and then nobody listens.
+            s.SetUp(DeviceSetup.Empty);
+            await Wait.Until(() => !windows.Watched && input.Log.Count == 6, "given back");
+            Assert.Equal(2, m.Calls.Count);
+        }
+        finally { (MarathonSession.LongestPress, MarathonSession.DeafMs) = (longest, deaf); }
+    }
+
+    [Theory]
+    [InlineData(@"\\?\HID#VID_046D&PID_C52B&MI_01&Col01#8&1a2b3c&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}", true)]
+    [InlineData(@"\\?\HID#VID_046D&PID_C53A&MI_01&Col01#8&1a2b3c&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}", false)]
+    [InlineData("", false)]
+    public void Empty_events_are_taken_only_from_the_receiver_of_the_M705(string name, bool ours) => Assert.Equal(ours, DeviceMacro.App.NamelessButtons.IsFrom(name, 0xC52B));
 
     [Fact]
     public async Task New_M705_gives_the_buttons_that_have_something_set()
