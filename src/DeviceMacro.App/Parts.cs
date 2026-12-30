@@ -304,10 +304,12 @@ public sealed class DevicesPart : AppPart
         foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? DeviceScan.Support(d.Tested) : "", d.Supported));
         if (found.Count == 0) list.Children.Add(Ui.Hint("No keyboards, mice or similar devices found."));
         list.Children.Add(Ui.Heading("Supported devices"));
-        foreach (var p in _pages.OrderByDescending(p => p.Status.Present)) list.Children.Add(DeviceRow(p.Title, p.Session.Off ? "Disabled" : p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", p.Status.Present && !p.Session.Off, p.Support));
+        foreach (var p in _pages.OrderByDescending(p => p.Status.Present))
+            foreach (var m in p.Models)
+                list.Children.Add(DeviceRow(m.Name, p.Session.Off ? "Disabled" : !m.Here ? "Not connected" : p.Status.Connected ? "Connected" : p.Status.Present ? p.Status.Text : "Not connected", m.Here && p.Status.Present && !p.Session.Off, m.Support, m.Works));
     }
 
-    static Control DeviceRow(string name, string state, bool good, string? support = null)
+    static Control DeviceRow(string name, string state, bool good, string? support = null, bool works = true)
     {
         var right = new TextBlock { Text = state, Foreground = good ? Brushes.LightGreen : Ui.Muted, MaxWidth = 200, TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(right, Dock.Right);
@@ -316,6 +318,7 @@ public sealed class DevicesPart : AppPart
         {
             var hint = Ui.Hint(support);
             hint.FontSize = 12;
+            if (!works) hint.Foreground = new SolidColorBrush(Color.Parse("#FF6B6B"));
             left.Children.Add(hint);
         }
         return new DockPanel { Children = { right, left } };

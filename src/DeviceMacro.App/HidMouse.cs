@@ -166,6 +166,9 @@ public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver
 
 public sealed record ConnectedDevice(string Name, string Code, bool Supported, bool Tested = false);
 
+/// <param name="Here">This is the model that the state of the page is about.</param>
+public sealed record SupportedModel(string Name, string Support, bool Works = true, bool Here = true);
+
 /// <summary>Lists the keyboards, mice and similar devices that Windows has connected.</summary>
 public static class DeviceScan
 {
@@ -187,6 +190,8 @@ public static class DeviceScan
         // The first Steam Controller, through its receiver.
         || vendor == Controllers.Valve && product == 0x1142;
 
+    /// <summary>The person tried it on a real device, and it did not do what it should.</summary>
+    public const string NotWorking = "Not working";
     public static string Support(bool tested) => tested ? "Supported, tested" : "Supported, not tested";
 
     /// <summary>A receiver is not a device of its own: what matters is the mouse behind it.</summary>
