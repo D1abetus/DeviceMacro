@@ -171,7 +171,12 @@ Works over Bluetooth and with a Logi Bolt or Unifying receiver. The cable only c
 - The haptic panel is only on the MX Master 4. On the 2S and the original, the thumb wheel can't be set.
 - Every button can be set except left and right click, which the mouse does not let programs change. The haptic panel, the gesture button, the wheel mode button and both directions of both wheels can be set too.
 - A button that has nothing set stays with the mouse and works as before. The haptic panel does nothing by itself without Logi Options+.
-- **Sensitivity** has the speed, from 200 DPI to the highest that the mouse has, for each profile.
+- **Sensitivity** has these settings for each profile. Anything you do not change stays as the mouse has it, and a setting that your mouse does not have is not shown.
+  - Scroll wheel: direction, force of the notches, smooth scrolling and SmartShift.
+  - Thumb wheel: speed and direction.
+  - Button press sensitivity of the haptic panel.
+  - Pointer speed, from 200 DPI to the highest that the mouse has.
+- With smooth scrolling, or a thumb wheel speed other than 50, the app does the scrolling. It then does not scroll windows that run as administrator, unless DeviceMacro does too.
 - Nothing is written to the mouse's memory. Quitting the app, or switching the mouse off and on, gives it back its own settings.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 - Quit Logi Options+, because it takes the same buttons.
