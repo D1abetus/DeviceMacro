@@ -20,7 +20,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | M705 (M-R0073) | Supported, not tested |
 | Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
-| Logitech | G27 wheel with its pedals and shifter | Supported, not tested |
+| Logitech | G27 wheel with its pedals and shifter | ✅ Supported, tested |
 | Razer | Naga Epic Chroma | Supported, not tested |
 | Microsoft | SideWinder X4 | ✅ Supported, tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
@@ -31,7 +31,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Microsoft | Xbox 360, One, Elite and Series controllers, and others that work like them | Supported, not tested |
 | Sony | DualShock 4, DualSense and DualSense Edge | Supported, not tested |
 | Nintendo | Switch Pro Controller | Supported, not tested |
-| Valve | Steam Controller (2015) with its receiver | Supported, tested |
+| Valve | Steam Controller (2015) with its receiver | ✅ Supported, tested |
 | Valve | Steam Controller (2015) with a cable, and Steam Controller (2026) with its puck, a cable or Bluetooth | Supported, not tested |
 
 **Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
