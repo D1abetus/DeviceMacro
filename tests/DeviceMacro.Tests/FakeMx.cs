@@ -7,7 +7,7 @@ namespace DeviceMacro.Tests;
 sealed class FakeMx(bool receiver = false) : IHidppLink, IMouseFinder
 {
     // The features and their places, as listed by a real MX Master 4.
-    static readonly Dictionary<int, byte> Features = new() { [0x0005] = 3, [0x1D4B] = 4, [0x1004] = 9, [0x1B04] = 13, [0x2121] = 18, [0x2150] = 19, [0x2201] = 20 };
+    static readonly Dictionary<int, byte> Features = new() { [0x0005] = 3, [0x1D4B] = 4, [0x1004] = 9, [0x1B04] = 13, [0x19C0] = 12, [0x2111] = 17, [0x2121] = 18, [0x2150] = 19, [0x2201] = 20 };
     static readonly (int Code, bool Divertable)[] Buttons = [(0x50, false), (0x51, false), (0x52, true), (0x53, true), (0x56, true), (0xC3, true), (0xC4, true), (0x1A0, true), (0xD7, true)];
 
     readonly byte _place = receiver ? (byte)3 : (byte)0xFF;
@@ -17,6 +17,8 @@ sealed class FakeMx(bool receiver = false) : IHidppLink, IMouseFinder
     public int Dpi = 1000;
     public byte WheelMode, ThumbInvert;
     public bool ThumbTaken;
+    /// <summary>The threshold where the wheel lets go, the force of its notches, and how hard the haptic panel is.</summary>
+    public int Threshold = 10, Force = 75, Press = 300;
     public readonly ConcurrentDictionary<int, bool> Taken = new();
     public readonly ConcurrentQueue<string> Calls = new();
     /// <summary>Another way to a mouse, listed before this one.</summary>
@@ -60,6 +62,13 @@ sealed class FakeMx(bool receiver = false) : IHidppLink, IMouseFinder
             (3, 0) => [(byte)Name.Length],
             (3, 1) => ReadName(a[0]),
             (9, 1) => [45, 4, 0, 0],
+            (12, 0) => [1],
+            (12, 1) => [0, 1, 1, 44, 2, 0, 0, 100], // can be changed, usually 300, from 100 to 512
+            (12, 2) => [(byte)(Press >> 8), (byte)Press],
+            (12, 3) when a[0] == 0 => Do($"press {Press = a[1] << 8 | a[2]}"),
+            (17, 0) => [1, 10, 75, 60],
+            (17, 1) => [2, (byte)Threshold, (byte)Force],
+            (17, 2) when a[0] == 2 => Do($"notches {Threshold = a[1]},{Force = a[2]}"),
             (13, 0) => [(byte)Buttons.Length],
             (13, 1) => [(byte)(Buttons[a[0]].Code >> 8), (byte)Buttons[a[0]].Code, 0, 0, Buttons[a[0]].Divertable ? (byte)0x31 : (byte)0x01],
             (13, 2) => [a[0], a[1], Taken.GetValueOrDefault(code) ? (byte)1 : (byte)0],
@@ -108,7 +117,7 @@ sealed class FakeMx(bool receiver = false) : IHidppLink, IMouseFinder
     public void TurnOffAndOn()
     {
         Taken.Clear();
-        (WheelMode, ThumbTaken, Dpi) = (0, false, 1000);
+        (WheelMode, ThumbTaken, ThumbInvert, Dpi, Threshold, Force, Press) = (0, false, 0, 1000, 10, 75, 300);
         Report?.Invoke(Long([0x11, _place, 4, 0, 1, 1, 1]));
     }
 

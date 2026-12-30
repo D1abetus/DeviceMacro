@@ -8,7 +8,8 @@ namespace DeviceMacro.Core;
 /// </summary>
 public sealed class MxSession : IDeviceSession, IDisposable
 {
-    const ushort ButtonControl = 0x1B04, Dpi = 0x2201, Wheel = 0x2121, ThumbWheel = 0x2150, WirelessStatus = 0x1D4B, BatteryState = 0x1004, OldBattery = 0x1000;
+    const ushort ButtonControl = 0x1B04, Dpi = 0x2201, Wheel = 0x2121, ThumbWheel = 0x2150, WirelessStatus = 0x1D4B, BatteryState = 0x1004, OldBattery = 0x1000,
+        SmartShift = 0x2111, OldSmartShift = 0x2110, ForceButton = 0x19C0;
     const int Divertable = 0x20;
     const string NotFound = "MX Master not found. Check its Bluetooth connection or receiver.", Asleep = "The mouse is asleep, off or used by another computer. Move it to wake it up.";
 
@@ -25,8 +26,41 @@ public sealed class MxSession : IDeviceSession, IDisposable
         public bool Reversed;
         /// <summary>The mouse scrolls the other way around by its own setting.</summary>
         public bool ScrollsReversed;
-        public int Counts;
+        /// <summary>How fast it scrolls, as a setting where MxTuning.OwnSpeed is the mouse's own.</summary>
+        public int Speed = MxTuning.OwnSpeed;
+        /// <summary>Scrolls a part of a notch for every count.</summary>
+        public bool Smooth;
+        public double Counts;
         public volatile bool Taken;
+        public readonly Kept Mode = new();
+    }
+
+    /// <summary>One setting of the mouse, and what the mouse had before this app changed it.</summary>
+    sealed class Kept
+    {
+        int? _given, _now;
+        bool _changed;
+        public int? Own { get; private set; }
+
+        public void Read(int now, int own)
+        {
+            // What this app gave may still be there after a lost connection, and is not the mouse's own.
+            _changed = now == _given;
+            if (!_changed) Own = own;
+            _now = now;
+        }
+
+        /// <summary>Something else, or a new start, may have changed the mouse.</summary>
+        public void Forget() => (_now, _changed) = (null, false);
+        public void Clear() => (Own, _given, _now, _changed) = (null, null, null, false);
+
+        /// <summary>Gives the mouse a chosen value, or its own back if it had been changed. Without either, nothing is sent.</summary>
+        public void Set(int? chosen, bool stale, Action<int> write)
+        {
+            if (chosen == null && !_changed && !stale || (chosen ?? Own) is not { } want || want == _now) return;
+            write(want);
+            (_given, _now, _changed) = (want, want, true);
+        }
     }
 
     readonly IMouseFinder _finder;
@@ -49,7 +83,16 @@ public sealed class MxSession : IDeviceSession, IDisposable
 
     // State of the connected mouse. Set up on the session's thread, read when reports arrive.
     HidppChannel _mouse = null!;
-    byte _buttons, _dpi, _wireless, _battery, _oldBattery, _wheelMode, _thumbInvert;
+    byte _buttons, _dpi, _wireless, _battery, _oldBattery, _shift, _force;
+    /// <summary>The older kind of the wheel's notch settings, which has no force.</summary>
+    bool _oldShift;
+    /// <summary>The threshold where the wheel lets go in the high byte, and the force of its notches in the low one.</summary>
+    readonly Kept _notches = new();
+    readonly Kept _press = new();
+    int _shiftDefault, _leastPress, _mostPress;
+    /// <summary>A wheel was left to this app when the app was ended by force.</summary>
+    bool _mainLeft, _thumbLeft;
+    string _known = "";
     /// <summary>The buttons that this mouse lets programs take.</summary>
     HashSet<ushort> _codes = [];
     /// <summary>Which buttons report to this app instead of Windows. A button that is missing has not been looked at.</summary>
@@ -77,6 +120,8 @@ public sealed class MxSession : IDeviceSession, IDisposable
 
     /// <summary>The mouse that was seen last.</summary>
     public MxModel Model { get; private set; } = MxMaster4.Four;
+    /// <summary>What the mouse itself has. A setting that it can't change is null. Null as a whole until the mouse has been seen.</summary>
+    public MxTuning? Own { get; private set; }
     /// <summary>The highest speed of the mouse.</summary>
     public int MostDpi { get; private set; } = MxMaster4.MostDpi;
 
@@ -236,6 +281,16 @@ public sealed class MxSession : IDeviceSession, IDisposable
         _thumb.Feature = mouse.FeatureIndex(ThumbWheel);
         _wireless = mouse.FeatureIndex(WirelessStatus);
         _battery = mouse.FeatureIndex(BatteryState);
+        _shift = mouse.FeatureIndex(SmartShift);
+        _oldShift = _shift == 0;
+        if (_oldShift) _shift = mouse.FeatureIndex(OldSmartShift);
+        _force = mouse.FeatureIndex(ForceButton);
+        if (_known != name)
+        {
+            // Another mouse has settings of its own.
+            _known = name;
+            foreach (var k in Settings) k.Clear();
+        }
         _oldBattery = _battery == 0 ? mouse.FeatureIndex(OldBattery) : (byte)0;
         if (_buttons == 0) throw new HidppException($"{name} does not let programs use its buttons.", false);
         ReadAbilities();
@@ -288,12 +343,16 @@ public sealed class MxSession : IDeviceSession, IDisposable
         _player.StopAll(DeviceIds.MxMaster4);
     }
 
+    Kept[] Settings => [_main.Mode, _thumb.Mode, _notches, _press];
+
     /// <summary>After this the mouse is set up from the start.</summary>
     void Forget()
     {
         _taken.Clear();
         (_main.Taken, _thumb.Taken, _main.Counts, _thumb.Counts) = (false, false, 0, 0);
         _givenDpi = null;
+        (_mainLeft, _thumbLeft) = (false, false);
+        foreach (var k in Settings) k.Forget();
     }
 
     void ReadAbilities()
@@ -311,7 +370,9 @@ public sealed class MxSession : IDeviceSession, IDisposable
             if (_main.Feature == 0) return;
             _main.PerNotch = Math.Max((int)_mouse.Call(_main.Feature, 0)[0], 1);
             // The lowest bit is this app's own, left over if it was ended by force.
-            _wheelMode = (byte)(_mouse.Call(_main.Feature, 1)[0] & ~1);
+            int mode = _mouse.Call(_main.Feature, 1)[0];
+            _mainLeft = (mode & 1) != 0;
+            _main.Mode.Read(mode, mode & ~1);
         });
         Try("reading the thumb wheel", () =>
         {
@@ -320,8 +381,10 @@ public sealed class MxSession : IDeviceSession, IDisposable
             int native = about[0] << 8 | about[1], own = about[2] << 8 | about[3];
             _thumb.PerNotch = native > 0 ? Math.Max(own / native, 1) : 1;
             _thumb.Reversed = (about[4] & 1) == 0;
-            _thumbInvert = (byte)(_mouse.Call(_thumb.Feature, 1)[1] & 1);
-            _thumb.ScrollsReversed = _thumbInvert != 0;
+            var status = _mouse.Call(_thumb.Feature, 1);
+            int invert = status[1] & 1;
+            _thumbLeft = (status[0] & 1) != 0;
+            _thumb.Mode.Read((status[0] & 1) << 8 | invert, invert);
         });
         Try("reading the speed", () =>
         {
@@ -332,8 +395,43 @@ public sealed class MxSession : IDeviceSession, IDisposable
             _ownDpi ??= now > 0 ? now : d[3] << 8 | d[4];
             MostDpi = Math.Min(_mouse.MostDpi(_dpi) ?? MxMaster4.MostDpi, MxMaster4.MostDpi);
         });
-        Detail?.Invoke($"{Model.Name} buttons {string.Join(",", codes.Select(c => $"{c:X4}"))}; wheel {_main.PerNotch}, mode {_wheelMode}; "
-            + $"thumb wheel {_thumb.PerNotch}, reversed {_thumb.Reversed}, inverted {_thumbInvert}; DPI {_ownDpi}, up to {MostDpi}");
+        bool force = false;
+        Try("reading the notches", () =>
+        {
+            if (_shift == 0) return;
+            _shiftDefault = 0;
+            if (!_oldShift)
+            {
+                var about = _mouse.Call(_shift, 0);
+                (force, _shiftDefault) = ((about[0] & 1) != 0, about[1]);
+            }
+            var now = _mouse.Call(_shift, _oldShift ? (byte)0 : (byte)1);
+            if (_oldShift) _shiftDefault = now[2];
+            int value = now[1] << 8 | (force ? now[2] : 0);
+            _notches.Read(value, value);
+        });
+        Try("reading the haptic panel", () =>
+        {
+            if (_force == 0 || _mouse.Call(_force, 0)[0] == 0) return;
+            var about = _mouse.Call(_force, 1, 0);
+            int most = about[4] << 8 | about[5], least = about[6] << 8 | about[7];
+            if ((about[1] & 1) == 0 || most <= least) return;
+            (_leastPress, _mostPress) = (least, most);
+            var now = _mouse.Call(_force, 2, 0);
+            _press.Read(now[0] << 8 | now[1], now[0] << 8 | now[1]);
+        });
+        Own = new()
+        {
+            WheelInverted = _main.Mode.Own is { } w ? (w & 4) != 0 : null,
+            Smooth = _main.Mode.Own is { } m ? (m & 2) != 0 : null,
+            SmartShift = _notches.Own is { } n ? n >> 8 < AlwaysNotched : null,
+            Force = force && _notches.Own is { } f ? f & 0xFF : null,
+            ThumbInverted = _thumb.Mode.Own is { } t ? t != 0 : null,
+            ThumbSpeed = _thumb.Mode.Own != null ? MxTuning.OwnSpeed : null,
+            Press = _press.Own is { } p ? Math.Clamp((int)Math.Round((p - _leastPress) * 100.0 / (_mostPress - _leastPress)), 0, 100) : null
+        };
+        Detail?.Invoke($"{Model.Name} buttons {string.Join(",", codes.Select(c => $"{c:X4}"))}; wheel {_main.PerNotch}, mode {_main.Mode.Own}; "
+            + $"thumb wheel {_thumb.PerNotch}, reversed {_thumb.Reversed}, inverted {_thumb.Mode.Own}; notches {_notches.Own:X4}, usually {_shiftDefault}; press {_press.Own} of {_leastPress} to {_mostPress}; DPI {_ownDpi}, up to {MostDpi}");
     }
 
     /// <summary>Asked only at the start, because the mouse tells about every change and asking could keep it awake.</summary>
@@ -360,23 +458,67 @@ public sealed class MxSession : IDeviceSession, IDisposable
             if (want != have) Try(c.Name, () => Take(c.Code, want));
             _taken[c.Code] = want;
         }
-        // Taken, the main wheel must count whole notches (bit 1 off).
-        Turn(_main, setup, take => _mouse.Call(_main.Feature, 2, take ? (byte)(_wheelMode & ~2 | 1) : _wheelMode));
-        // Taken, the thumb wheel counts in its own direction, so that forward is always forward.
-        Turn(_thumb, setup, take => _mouse.Call(_thumb.Feature, 2, take ? (byte)1 : (byte)0, take ? (byte)0 : _thumbInvert));
+        var tuning = setup.Mx ?? new();
+        bool any = setup.Buttons.Count > 0 || setup.Mx != null;
+        ApplyWheel(setup, tuning, any);
+        ApplyThumb(setup, tuning, any);
+        Try("notches", () => _notches.Set(Notches(tuning), false, WriteNotches));
+        int? press = tuning.Press is { } hard && _press.Own != null ? _leastPress + (int)Math.Round((_mostPress - _leastPress) * hard / 100.0) : null;
+        Try("haptic panel", () => _press.Set(press, false, v => _mouse.Call(_force, 3, 0, (byte)(v >> 8), (byte)v)));
         if (setup.Dpi != _givenDpi && (setup.Dpi ?? _ownDpi) is { } dpi) Try("speed", () => SetDpi(dpi));
         _givenDpi = setup.Dpi;
     }
 
     void Take(ushort code, bool take) => _mouse.Call(_buttons, 3, (byte)(code >> 8), (byte)code, take ? (byte)3 : (byte)2);
 
-    void Turn(Turning w, DeviceSetup setup, Action<bool> set)
+    static bool HasMacro(Turning w, DeviceSetup setup) => setup.Buttons.ContainsKey(w.Plus) || setup.Buttons.ContainsKey(w.Minus);
+
+    void ApplyWheel(DeviceSetup setup, MxTuning tuning, bool any)
     {
-        bool want = setup.Buttons.ContainsKey(w.Plus) || setup.Buttons.ContainsKey(w.Minus);
-        if (w.Feature == 0 || want == w.Taken) return;
+        if (_main.Mode.Own is not { } own) return;
+        // Windows is not told that the parts of a notch are small, so smooth scrolling goes through this app.
+        bool smooth = tuning.Smooth == true, take = smooth || HasMacro(_main, setup), inverted = tuning.WheelInverted ?? (own & 4) != 0;
+        int mode = take ? own & ~7 | (smooth ? 3 : 1) : own & ~6 | (inverted ? 4 : 0) | (tuning.Smooth ?? (own & 2) != 0 ? 2 : 0);
+        // Taken, the mouse does not turn the direction around.
+        (_main.ScrollsReversed, _main.Smooth) = (inverted, smooth);
+        Give(_main, take, take || tuning.WheelInverted != null || tuning.Smooth != null ? mode : null, any && _mainLeft, v => _mouse.Call(_main.Feature, 2, (byte)v));
+    }
+
+    void ApplyThumb(DeviceSetup setup, MxTuning tuning, bool any)
+    {
+        if (_thumb.Mode.Own is not { } own) return;
+        bool take = tuning.ThumbSpeed is not (null or MxTuning.OwnSpeed) || HasMacro(_thumb, setup), inverted = tuning.ThumbInverted ?? own != 0;
+        (_thumb.ScrollsReversed, _thumb.Speed) = (inverted, tuning.ThumbSpeed ?? MxTuning.OwnSpeed);
+        // Taken, it counts in its own direction, so that forward is always forward.
+        int mode = take ? 0x100 : inverted ? 1 : 0;
+        Give(_thumb, take, take || tuning.ThumbInverted != null ? mode : null, any && _thumbLeft, v => _mouse.Call(_thumb.Feature, 2, (byte)(v >> 8), (byte)v));
+    }
+
+    void Give(Turning w, bool take, int? mode, bool stale, Action<int> write)
+    {
         // Set before the call, because the first counts can arrive before its answer.
-        (w.Counts, w.Taken) = (0, want);
-        Try("wheel", () => set(want));
+        if (take != w.Taken) (w.Counts, w.Taken) = (0, take);
+        Try("wheel", () => w.Mode.Set(mode, stale, write));
+    }
+
+    /// <summary>With this threshold the wheel never lets go of its notches.</summary>
+    const int AlwaysNotched = 0xFF;
+
+    int? Notches(MxTuning tuning)
+    {
+        if (_notches.Own is not { } own || tuning.SmartShift == null && tuning.Force == null) return null;
+        int threshold = own >> 8, force = own & 0xFF;
+        if (tuning.SmartShift == false) threshold = AlwaysNotched;
+        else if (tuning.SmartShift == true && threshold is 0 or AlwaysNotched) threshold = _shiftDefault is > 0 and < AlwaysNotched ? _shiftDefault : 16;
+        if (tuning.Force is { } f && Own?.Force != null) force = f;
+        return threshold << 8 | force;
+    }
+
+    void WriteNotches(int value)
+    {
+        // The MX Master 4 takes a new force only together with the mode, so the mode it has now is sent along.
+        byte mode = _mouse.Call(_shift, _oldShift ? (byte)0 : (byte)1)[0];
+        _mouse.Call(_shift, _oldShift ? (byte)1 : (byte)2, mode, (byte)(value >> 8), (byte)value);
     }
 
     void SetDpi(int dpi)
@@ -447,20 +589,24 @@ public sealed class MxSession : IDeviceSession, IDisposable
         // Turning back starts a new notch.
         if (Math.Sign(counts) != Math.Sign(w.Counts)) w.Counts = 0;
         w.Counts += counts;
-        for (; Math.Abs(w.Counts) >= perNotch; w.Counts -= perNotch * Math.Sign(w.Counts))
+        while (true)
         {
             bool plus = w.Counts > 0;
             string id = plus ? w.Plus : w.Minus;
-            if (_setup.Buttons.TryGetValue(id, out var macro))
+            bool set = _setup.Buttons.TryGetValue(id, out var macro), fine = !set && w.Smooth && perNotch > 1;
+            double step = set ? perNotch : fine ? 1 : (double)perNotch * MxTuning.OwnSpeed / w.Speed;
+            int steps = (int)(Math.Abs(w.Counts) / step);
+            if (steps == 0) return;
+            if (!fine) steps = 1;
+            w.Counts -= step * steps * (plus ? 1 : -1);
+            if (set)
             {
                 if (macro != null) _player.Press(MacroPlayer.Slot(DeviceIds.MxMaster4, id), macro.ForNotch());
+                continue;
             }
-            else
-            {
-                // Only the other direction is set, so this one scrolls as before.
-                try { w.Scroll(plus != w.ScrollsReversed ? 120 : -120); }
-                catch (Exception e) { Detail?.Invoke($"Scrolling failed: {e.Message}"); }
-            }
+            int by = fine ? 120 / perNotch * steps : 120;
+            try { w.Scroll(plus != w.ScrollsReversed ? by : -by); }
+            catch (Exception e) { Detail?.Invoke($"Scrolling failed: {e.Message}"); }
         }
     }
 

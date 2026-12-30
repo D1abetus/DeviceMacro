@@ -246,6 +246,7 @@ public sealed partial class Profile
         Mouse?.Repair();
         MatLight?.Repair();
         Headset?.Repair();
+        MxTuning?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
         RepairPrograms();
         RepairPads();

@@ -144,6 +144,82 @@ public class MxTests
         Assert.Equal(MxMaster4.MostDpi, Config.Parse(c.ToJson()).Current.MxDpi);
     }
 
+    static (bool, int, byte, byte, int, int, int) State(FakeMx m) => (m.ThumbTaken, m.Dpi, m.WheelMode, m.ThumbInvert, m.Threshold, m.Force, m.Press);
+
+    [Fact]
+    public async Task Wheel_and_panel_settings_follow_the_profile_and_go_back()
+    {
+        var mouse = new FakeMx();
+        var before = State(mouse);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        var c = new Config();
+        c.Current.MxTuning = new() { WheelInverted = true, Force = 100, SmartShift = false, ThumbInverted = true, Press = 100 };
+        c = Config.Parse(c.ToJson());
+        var s = await Connect(mouse, player, input, c.SetupFor(DeviceIds.MxMaster4));
+        Assert.Equal(new MxTuning { WheelInverted = false, Smooth = false, SmartShift = true, Force = 75, ThumbInverted = false, ThumbSpeed = 50, Press = 49 }, s.Own);
+        Assert.Equal((false, 1000, 4, 1, 255, 100, 512), State(mouse));
+        mouse.TurnOffAndOn();
+        await Wait.Until(() => State(mouse) == (false, 1000, (byte)4, (byte)1, 255, 100, 512), "settings after power off");
+
+        c.Current.MxTuning = new() { SmartShift = true, Press = 0 };
+        s.SetUp(c.SetupFor(DeviceIds.MxMaster4));
+        await Wait.Until(() => State(mouse) == (false, 1000, (byte)0, (byte)0, 10, 75, 100), "other profile");
+        s.Reconnect(); // what this app gave is not taken for the mouse's own
+        await Task.Delay(200);
+        await Wait.Until(() => s.Status.Connected, "reconnected");
+        Assert.Equal(49, s.Own!.Press);
+        s.Dispose();
+        Assert.Equal(before, State(mouse));
+        Assert.DoesNotContain(mouse.Calls, x => x.StartsWith("refused"));
+    }
+
+    [Fact]
+    public async Task SmartShift_can_be_turned_on_when_the_mouse_has_it_off()
+    {
+        var mouse = new FakeMx { Threshold = 255 };
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        var s = await Connect(mouse, player, input, DeviceSetup.Empty with { Mx = new() { SmartShift = true } });
+        Assert.Equal((10, 75), (mouse.Threshold, mouse.Force));
+        s.Dispose();
+        Assert.Equal((255, 75), (mouse.Threshold, mouse.Force));
+    }
+
+    [Fact]
+    public async Task Smooth_scrolling_and_thumb_wheel_speed_go_through_the_app()
+    {
+        var mouse = new FakeMx();
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        var tuning = new MxTuning { Smooth = true, ThumbSpeed = 30, ThumbInverted = true };
+        var s = await Connect(mouse, player, input, DeviceSetup.Empty with { Mx = tuning });
+        Assert.Equal((3, true, 0), (mouse.WheelMode, mouse.ThumbTaken, mouse.ThumbInvert));
+        mouse.TurnFine(1);
+        mouse.TurnFine(-15);
+        Assert.Equal(["scroll:8,0", "scroll:-120,0"], input.Log);
+        input.Log.Clear();
+        mouse.TurnThumb(9);
+        Assert.Empty(input.Log);
+        mouse.TurnThumb(1); // ten counts instead of six
+        Assert.Equal(["scroll:0,120"], input.Log);
+        input.Log.Clear();
+
+        s.SetUp(Setup((MxMaster4.WheelUp, Text("up"))) with { Mx = tuning with { WheelInverted = true, ThumbSpeed = 100 } });
+        await Task.Delay(200);
+        mouse.TurnThumb(-6);
+        Assert.Equal(["scroll:0,-120", "scroll:0,-120"], input.Log);
+        input.Log.Clear();
+        mouse.TurnFine(-2);
+        Assert.Equal(["scroll:16,0"], input.Log);
+        mouse.TurnFine(14);
+        mouse.TurnFine(1); // a macro still needs a whole notch
+        await Wait.Until(() => input.Log.Count == 2, "macro");
+        Assert.Equal("text:up", input.Log.Last());
+        s.Dispose();
+        Assert.Equal((0, false, 0), (mouse.WheelMode, mouse.ThumbTaken, mouse.ThumbInvert));
+    }
+
     [Fact]
     public async Task Setup_returns_after_power_off_sleep_and_a_forced_end()
     {
