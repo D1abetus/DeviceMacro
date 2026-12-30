@@ -25,7 +25,9 @@ public static class VigemGamepad
             throw new InvalidOperationException(e.GetType().Name is "VigemBusNotFoundException"
                 ? "The game controller needs the ViGEmBus driver. Get it in Settings > Connections on the home page."
                 // Some of the driver's refusals come without a reason, and Windows then calls them a success.
-                : e is System.ComponentModel.Win32Exception { NativeErrorCode: 0 } ? "The ViGEmBus driver did not make the game controller. Restart the computer and try again."
+                : e is System.ComponentModel.Win32Exception { NativeErrorCode: 0 } ? look == GamepadLook.Xbox
+                    ? "The Xbox 360 controller did not start. Windows may be missing its own driver for it. Choose PlayStation 4 in Settings > Connections on the home page."
+                    : "The ViGEmBus driver did not make the game controller. Restart the computer and try again."
                 : $"The game controller could not be connected: {(e.GetBaseException() is var b && b.Message.Length > 0 ? b.Message : b.GetType().Name)}", e);
         }
     }
