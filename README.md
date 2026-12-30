@@ -34,7 +34,7 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 1. Quit iCUE, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
-3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds and **VoiceMacro** for spoken words. The arrow on top shrinks it to pictures.
+3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds, **VoiceMacro** for spoken words and **[ClipMacro](#clipmacro)** for making sound clips. The arrow on top shrinks it to pictures.
    The row at the bottom of **Home** shows which macros are running and which devices are connected, with the battery of the wireless ones. The big red emergency button beside the logo stops every running macro and sound at once, and lets go of their keys and mouse buttons. The macros can be started again right after.
    The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
 4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Drag the tabs with the mouse to put them in the order you like. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [table above](#supported-devices).
@@ -244,14 +244,6 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 - The OBS password, the client secret and Discord's permission are in `%APPDATA%\DeviceMacro\connections.dat`, which only your Windows user on this computer can read. They are not in the settings file.
 - Without the connection, a **Shortcut** step can mute and start things too, if you choose that shortcut in the Keybinds settings of Discord or the Hotkeys of OBS.
 
-## Recording clips
-
-**Record sound** is in the menu of every button and among the steps of macros. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. In a macro you can also choose only to start or only to stop.
-
-- **Settings > Sounds** on the home page chooses what is recorded: the same device as the audio input, another microphone, or what an output plays. The length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
-- **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
-- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long, and it has one channel.
-
 ## VoiceMacro
 
 Say a word, and its macro runs. Speech is recognized on your computer and is not sent anywhere.
@@ -262,12 +254,56 @@ Say a word, and its macro runs. Speech is recognized on your computer and is not
 - English and Finnish have been tried most. **Accuracy** sets how exact the match must be, and **Cooldown** how soon the word can run its macro again.
 - The words of the separate VoiceMacro app can be brought in with one button, which shows when they are on this computer.
 
+## ClipMacro
+
+Records, edits and converts sound clips. Everything happens on this computer.
+
+- **Record** records the chosen microphone, or what an output plays, for up to an hour. It goes on while another window is in front. A device's button or a macro can start and stop it too, see [Recording clips](#recording-clips). **Audio settings** has the input, mono or stereo, the sample rate, the length, the format and the folder. The recording is saved there while it goes on, and stays as it is until you press Save.
+- The menus at the top have everything. The buttons below them have what is used most.
+- **File > Open** (Ctrl+O) opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
+- Or drag a file here from a folder. When a sound is open already, the file is added to it at the place where you drop it, and what comes after moves later. Several files go one after another.
+- **File > New window** (Ctrl+N) opens another ClipMacro with a sound of its own, as many as you want. What you copy or cut in one can be pasted in the others.
+- **File > Metadata** changes the title, artist, album, track, year, genre and comment that are saved in the file. If the sound has not been changed, only these are written, so an MP3 file loses no quality. Converting keeps them, and a cover picture too, except that WAV shows it only in some programs.
+- Drag over the curve to select a part. Ctrl and the mouse wheel zoom, and the wheel alone moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.
+- **Labels**: **Edit > Add label** (Ctrl+B) puts a text or a comment at the cursor or over the selection. They show below the curve and move along when the sound is edited. A click selects their place, and a double click changes or deletes one. They are saved beside the sound in a text file that Audacity can open too.
+- **View > Show clipping** shows in red where the sound is too loud and breaks up. It can be turned off.
+- **Play** plays everything from the start, and **Selection** only what is selected. **Space** plays the selection, or from the cursor when nothing is selected, and pauses. The next Space goes on from the same place. Only you hear it: the second output, which others in a call may hear, is left out. **ClipMacro plays on** in the audio settings chooses another output for it.
+- **Cut** (Ctrl+X), **Copy** (Ctrl+C), **Paste** (Ctrl+V) and **Delete** work also from one sound to another. **Keep only selection** takes the rest away. **Undo** is Ctrl+Z and **Redo** Ctrl+Y.
+- **Add silence** puts as many seconds of silence as you want before the start, after the end or at the cursor.
+- The tools in the **Effect** menu change the selection, or everything when nothing is selected:
+  - **Fade in** and **Fade out**. Without a selection they are one second long.
+  - **Volume boost** makes a quiet clip louder without breaking it up. **Auto normalize** sets a clip to a good loudness by itself (-14 LUFS, as in music services), so clips done with it sound equally loud. **Normalize** makes it as loud as it goes, and **Change volume** changes it by a number.
+  - **Bass boost** and **Equalizer**, with five bands and ready-made choices.
+  - **Reduce noise** takes away steady noise such as a fan, hum or hiss. If the quietest moments are not only noise, select a spot that is and use it as the sample.
+  - **Remove hum** takes away the low hum of the mains (50 or 60 Hz and its multiples). It finds the frequency by itself and hardly touches anything else.
+  - **Remove reverb** makes the echo of a room quieter. It works best on speech, and it does not take all of the echo away.
+  - **Remove breaths** makes the breaths between the words as quiet as the room. The length stays the same.
+  - **Remove silence** shortens the silent parts that are longer than you choose.
+  - **Remove clicks and crackle** takes away clicks and pops, and crackle such as on an old record.
+- **Effect > Separate vocals** takes the singing out of a song. Keep the vocals or the background, or save both as files. The first time it downloads a network of 67 MB from GitHub, and after that it works without the internet. The song is not sent anywhere. A whole song can take a few minutes, and **Stop** ends it. Some of the music can still be heard in the vocals.
+- The **Envelope tool** (F2) changes the volume over time. Click the curve to make points, and drag them up for louder, at most +6 dB, or down to silence. A right click takes a point away, and **Clear envelope** all of them. The points can be moved until you make another edit. The **Selection tool** (F1) goes back to selecting.
+- The sound is in a box that shows where it starts and ends. With the **Stretch tool** (F3), drag the end of the box: longer makes the sound slower, shorter makes it faster. **Effect > Change speed** does it with a number, also for only the selection. The pitch stays the same, unless **Keep the pitch** is turned off there.
+- **File > Save** (Ctrl+S) saves over the open file, and **Export as** makes a new WAV, MP3, M4A or FLAC file. **Convert files to** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
+- **Make a macro** makes a macro that plays the clip. Choose it for any button.
+- One channel can be 60 minutes and two channels 30 minutes long.
+- Edits that are not saved are lost when DeviceMacro quits.
+
+### Recording clips
+
+**Record sound** is in the menu of every button and among the steps of macros, under **ClipMacro**. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. **Start recording sound** and **Stop recording sound** do only the one, for two buttons or for the start and the end of a macro.
+The finished clip is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open.
+
+- **Audio settings** in ClipMacro, and **Settings > Sounds** on the home page, choose what is recorded: the same device as the audio input, another microphone, or what an output plays. Mono or stereo, the quality (sample rate, 16000 to 96000 Hz), the length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
+- **Sound activated** records only while it is louder than the level you set, from -60 to 0 dB, and leaves the quiet moments out. A little is kept before and after each sound, so that words are not cut. A set length counts only what is recorded.
+- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long.
+
 ## SoundMacro
 
 Record a sound, and its macro runs when the sound plays again.
 
 - Listen to everything a device plays, to a microphone, or to one window only (Windows 10 version 2004 or newer).
-- Press **Record** and play the sound when the countdown ends, or add a sound file. Silence is cut off.
+- Press **Record**, and ClipMacro opens. Record the sound there with **Record** and **Stop**, cut and edit it, and press **Done, to SoundMacro**. It records what SoundMacro listens to. You can also add a sound file. Silence at both ends is cut off, and 3 seconds are kept.
 - Press **Listen**, or F8 also inside a game. The monitor shows how well each sound matches, and the dashed line is the **Accuracy** it must reach.
 - To bring in the sounds of the separate SoundMacro app, press **Bring them in** and choose its `SoundMacro.exe`.
 
@@ -331,6 +367,6 @@ Settings of older versions are converted when they are first read, and the old f
 Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too.
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
 Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
-Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
+Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Separating vocals uses the UVR-MDX-NET-Voc_FT model of [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) by Anjok07 and its developers. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 Sounds are played with [NAudio](https://github.com/naudio/NAudio).
 Keyboard protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.

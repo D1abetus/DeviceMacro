@@ -187,9 +187,8 @@ public class ListenTests
         SoundSetup Setup(params ClipSetup[] clips) => new(new("", true), false, clips);
         using var s = new SoundListener(audio, player, folder, Setup());
         float[] rise = FakeAudio.Tone(800, 3000), low = FakeAudio.Tone(300, 250);
-        await Assert.ThrowsAsync<InvalidDataException>(() => Task.Run(() => s.Record(1, _ => { }, default, countdown: 0)));
-        audio.Play([.. new float[9600], .. rise, .. new float[40000]]);
-        string first = s.Record(1, _ => { }, default, countdown: 0), second = s.Save(low);
+        await Assert.ThrowsAsync<InvalidDataException>(() => Task.Run(() => s.Save(new float[48000])));
+        string first = s.Save([.. new float[9600], .. rise, .. new float[40000]]), second = s.Save(low);
         Assert.Equal(2, Directory.GetFiles(folder).Length);
 
         var notes = new ConcurrentQueue<string>();
@@ -213,7 +212,7 @@ public class ListenTests
         audio.Play([.. rise, .. new float[48000], .. low, .. new float[48000]]);
         await Wait.Until(() => input.Log.Count == 6, "low again");
         Assert.Equal("-KeyB", input.Log.Last());
-        Assert.Equal(2, audio.Opened.Count(o => o.Playing) - 1);
+        Assert.Equal(1, audio.Opened.Count(o => o.Playing));
         s.SetUp(Setup(b) with { Source = new("", true, "game.exe") });
         await Wait.Until(() => audio.Opened.Last().Program == "game.exe", "the other source");
         s.Stop();

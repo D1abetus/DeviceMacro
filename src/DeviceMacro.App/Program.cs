@@ -51,10 +51,18 @@ static class Program
             Log.Write($"Check: samples {Sounds.Measure(sound)}");
             string made = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.wav");
             DeviceMacro.Core.Wav.Write(made, new float[DeviceMacro.Core.ClipRecorder.Rate], DeviceMacro.Core.ClipRecorder.Rate);
-            Sounds.ToMp3(made, Path.ChangeExtension(made, ".mp3"));
+            SoundFiles.ToMp3(made, Path.ChangeExtension(made, ".mp3"));
             Log.Write($"Check: MP3 made with {Sounds.Measure(Path.ChangeExtension(made, ".mp3"))} samples, {new FileInfo(Path.ChangeExtension(made, ".mp3")).Length} bytes");
             File.Delete(made);
             File.Delete(Path.ChangeExtension(made, ".mp3"));
+            foreach (var format in SoundFiles.Formats)
+            {
+                string file = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.{format}");
+                SoundFiles.Save(new([new float[44100], new float[44100]], 44100), file);
+                Log.Write($"Check: {format} made with {SoundFiles.Load(file).Seconds:0.00} seconds");
+                File.Delete(file);
+            }
+            Log.Write("Check: sound formats work");
             using (var cutter = new DeviceMacro.Core.SpeechCutter()) cutter.Push(new float[DeviceMacro.Core.SpeechCutter.Block]);
             foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
                 if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");
@@ -146,7 +154,8 @@ public sealed class App : Application
             WindowsClock.Use();
             _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
                 new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
-                new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder());
+                new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder(),
+                new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel));
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);

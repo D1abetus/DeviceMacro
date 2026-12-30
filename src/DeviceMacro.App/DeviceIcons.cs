@@ -98,6 +98,21 @@ public sealed class SoundIcon : PartIcon
         dc.DrawGeometry(null, Pen, Geometry.Parse("M8,13 h6 l8,-7 v24 l-8,-7 h-6 z M27,13 a7,7 0 0 1 0,10 M31.5,8.5 a13.5,13.5 0 0 1 0,19"));
 }
 
+/// <summary>A green sound wave that scissors cut.</summary>
+public sealed class ClipIcon : PartIcon
+{
+    static readonly IPen Wave = Line("#3CCB7F", 2.8), Scissors = new Pen(Brushes.White, 2.2, lineCap: PenLineCap.Round);
+
+    public override void Render(DrawingContext dc)
+    {
+        foreach (var (x, half) in new[] { (3.5, 3.0), (9, 8), (14.5, 12) }) dc.DrawLine(Wave, new(x, 18 - half), new(x, 18 + half));
+        dc.DrawLine(Scissors, new(22, 5), new(33.4, 24.4));
+        dc.DrawLine(Scissors, new(36, 5), new(24.6, 24.4));
+        dc.DrawEllipse(null, Scissors, new Point(22.6, 28), 4, 4);
+        dc.DrawEllipse(null, Scissors, new Point(35.4, 28), 4, 4);
+    }
+}
+
 /// <summary>A plain keyboard: its outline, a few keys and the space bar.</summary>
 public sealed class KeyboardIcon : DeviceIcon
 {

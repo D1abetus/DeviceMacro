@@ -14,12 +14,11 @@ public sealed class SoundPage : ListenPage
     readonly SoundListener _listener;
     readonly ContentControl _source = new();
     readonly TextBlock _recordText = Ui.Hint("");
-    readonly Button _record = new(), _add, _play, _rename, _delete;
+    readonly Button _record, _add, _play, _rename, _delete;
     readonly ScoreView _view;
     IReadOnlyList<string> _inputs = [], _outputs = [];
-    CancellationTokenSource? _recording;
 
-    const string RecordHint = "Press Record and play the sound once when the countdown ends. Silence is cut off.";
+    const string RecordHint = "Record opens ClipMacro. Record the sound there, cut it to what should be heard and press Done.";
 
     protected override IReadOnlyList<Trigger> Items => Profile.Sound.Clips;
     protected override string EmptyText => "No sounds yet. Record one, or add a sound file.";
@@ -30,8 +29,8 @@ public sealed class SoundPage : ListenPage
         _listener = listener;
         _view = new ScoreView(listener);
         _view.ThresholdPicked += SetThreshold;
+        _record = Ui.Button("Record", () => RecordRequested?.Invoke(), "Opens ClipMacro, where the sound is recorded and edited");
         _record.Classes.Add("accent");
-        _record.Click += (_, _) => _ = Record();
         _add = Ui.Button("Add file", () => _ = AddFiles());
         _play = Ui.Button("Play", () => { if (Chosen is SoundClip c) model.PlayRecording(c); });
         _rename = new Button { Content = "Rename" };
@@ -42,13 +41,11 @@ public sealed class SoundPage : ListenPage
             Profile.Sound.Clips.Remove((SoundClip)t);
             model.DropRecordings([((SoundClip)t).File]);
         });
-        var seconds = Ui.Number(model.Config.RecordSeconds, 1, 20, 1, v => { model.Config.RecordSeconds = v; model.Touch(); });
-        seconds.Width = 110;
         _recordText.Text = RecordHint;
         AttachedToVisualTree += (_, _) => _ = FindDevices();
         model.SoundsChanged += from => { if (from != this) LoadSource(); };
         Build("Audio source", _source, "Sounds",
-            Ui.Column(Ui.Wrap(_record, _add, _play, _rename, _delete), Ui.Row(Ui.Hint("Recording length"), seconds, Ui.Hint("s")), _recordText), null, _view);
+            Ui.Column(Ui.Wrap(_record, _add, _play, _rename, _delete), _recordText), null, _view);
         model.Changed += () => _view.Follow(Chosen as SoundClip, Profile.Sound.Clips);
     }
 
@@ -84,11 +81,8 @@ public sealed class SoundPage : ListenPage
     protected override void OnState()
     {
         if (_play == null) return; // still being built
-        bool chosen = Chosen != null, recording = _recording != null;
-        _record.Content = recording ? "Cancel" : "Record";
-        _record.IsEnabled = recording || Listener.State == ListenState.Off;
-        _add.IsEnabled = !recording;
-        foreach (var b in new[] { _play, _rename, _delete }) b.IsEnabled = chosen && !recording;
+        _record.IsEnabled = Listener.State == ListenState.Off;
+        foreach (var b in new[] { _play, _rename, _delete }) b.IsEnabled = Chosen != null;
     }
 
     protected override Control MoreTuning(Trigger t)
@@ -108,42 +102,29 @@ public sealed class SoundPage : ListenPage
         Select(c.Id);
     }
 
-    async Task Record()
+    /// <summary>The person wants to record a sound, which is done in ClipMacro.</summary>
+    public event Action? RecordRequested;
+
+    /// <summary>What ClipMacro records for this page, and where the finished sound goes. The profile can change meanwhile, so it is the one of now.</summary>
+    public ClipOrder Order(Action back)
     {
-        if (_recording != null)
-        {
-            _recording.Cancel();
-            return;
-        }
-        var stop = _recording = new();
         var profile = Profile;
-        using var keep = Model.KeepProfile();
-        OnState();
-        _recordText.Foreground = Brushes.Orange;
-        void Tell(string text) => Dispatcher.UIThread.Post(() => { if (_recording == stop) _recordText.Text = text; });
-        string end = RecordHint;
-        try
-        {
-            string file = await Task.Run(() => _listener.Record(Model.Config.RecordSeconds, Tell, stop.Token));
-            if (Profile != profile) Model.DropRecordings([file]);
-            else
+        return new("SoundMacro", $"Record the sound that should run a macro, cut it to what should be heard, and press Done. SoundMacro keeps its first {SoundClips.LongestSaved:0} seconds, without the silence around it.",
+            () => profile.Sound.ToSource(), async sound =>
             {
+                string file = await Task.Run(() => _listener.Save(SoundFiles.ToOneChannel(sound, SoundFeatures.Rate)));
+                if (!Model.Config.Profiles.Contains(profile)) profile = Profile;
+                var clips = profile.Sound.Clips;
                 int n = 1;
-                while (Profile.Sound.Clips.Any(c => c.Name == $"Sound {n}")) n++;
-                AddClip(file, $"Sound {n}");
-                end = "Saved. Press Play to check it.";
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception e)
-        {
-            Log.Write($"Recording failed: {e}");
-            end = e.Message;
-        }
-        _recording = null;
-        _recordText.Foreground = Ui.Muted;
-        _recordText.Text = end;
-        OnState();
+                while (clips.Any(c => c.Name == $"Sound {n}")) n++;
+                if (profile == Profile) AddClip(file, $"Sound {n}");
+                else
+                {
+                    clips.Add(new SoundClip { Id = Macro.NewId(), File = file, Name = $"Sound {n}" });
+                    Model.Touch();
+                }
+                _recordText.Text = profile == Profile ? "Saved. Press Play to check it." : $"Saved in the profile {profile.Name}, which was open when you pressed Record.";
+            }, back);
     }
 
     async Task AddFiles()

@@ -63,9 +63,12 @@ public static class StepCatalog
         Sound = new("Sounds and media", "#8B7CF6", "M4,9.5 h3.5 l5,-4.5 v14 l-5,-4.5 h-3.5 Z M16,9 q2.5,3 0,6 M18.5,6.5 q5,5.5 0,11",
             new("Play a sound", () => new() { Kind = StepKind.Sound, Target = "", Volume = 100 }),
             Plain("Stop sounds", StepKind.StopSounds),
-            new("Record sound", () => new() { Kind = StepKind.Record }),
-            new("Play the latest clip", () => new() { Kind = StepKind.PlayClip, Volume = 100 }),
             new("Media button", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause })),
+        Clips = new("ClipMacro", "#3CCB7F", "M2,10 v4 M5,7 v10 M8,4 v16 M12,4 l7,11 M20,4 l-7,11 M14.5,17.5 a2,2 0 1 1 -4,0 a2,2 0 1 1 4,0 M21.5,17.5 a2,2 0 1 1 -4,0 a2,2 0 1 1 4,0",
+            new("Record sound", () => new() { Kind = StepKind.Record }),
+            new("Start recording sound", () => new() { Kind = StepKind.Record, Turn = Turn.On }),
+            new("Stop recording sound", () => new() { Kind = StepKind.Record, Turn = Turn.Off }),
+            new("Play the latest clip", () => new() { Kind = StepKind.PlayClip, Volume = 100 })),
         Pads = new("Launchpad", "#EC4899", "M4,4 h6 v6 h-6 Z M14,4 h6 v6 h-6 Z M4,14 h6 v6 h-6 Z M14,14 h6 v6 h-6 Z",
             new("Change pad color", () => new() { Kind = StepKind.PadColor, Color = "#EF4444", Effect = PadEffect.Steady }),
             new("Next page", () => new() { Kind = StepKind.PadPage, Page = PadPage.Next }),
@@ -96,7 +99,7 @@ public static class StepCatalog
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }),
             new("Shut down, restart, sleep or lock", () => new() { Kind = StepKind.Power, Power = PowerAction.Lock }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Pads, Deck, Headset, Obs, Discord, If, Repeat, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -106,7 +109,7 @@ public static class StepCatalog
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.FindImage] = Image, [StepKind.Url] = Web,
-        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Sound, [StepKind.PlayClip] = Sound, [StepKind.Media] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
+        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat
     };
 

@@ -1,5 +1,4 @@
 using System.Formats.Tar;
-using System.Security.Cryptography;
 using ICSharpCode.SharpZipLib.BZip2;
 
 namespace DeviceMacro.Core;
@@ -32,23 +31,7 @@ public sealed class SpeechModel(HttpClient web, string folder, string? other = n
         string archive = Path.Combine(folder, "model.tar.bz2.part");
         try
         {
-            using (var answer = await web.GetAsync(Address, HttpCompletionOption.ResponseHeadersRead, stop))
-            {
-                answer.EnsureSuccessStatusCode();
-                double total = answer.Content.Headers.ContentLength ?? 0;
-                await using var from = await answer.Content.ReadAsStreamAsync(stop);
-                await using var to = File.Create(archive);
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                var buffer = new byte[1 << 20];
-                long done = 0;
-                for (int n; (n = await ReadSoon(from, buffer, stop)) > 0; progress("Downloading the speech model, 490 MB, only this once", total > 0 ? done / total : 0))
-                {
-                    await to.WriteAsync(buffer.AsMemory(0, n), stop);
-                    hash.AppendData(buffer, 0, n);
-                    done += n;
-                }
-                if (!Convert.ToHexStringLower(hash.GetHashAndReset()).Equals(Sha256)) throw new InvalidDataException("The downloaded speech model is damaged. Try again.");
-            }
+            await ModelFile.Get(web, Address, Sha256, archive, "recognizing speech", part => progress("Downloading the speech model, 490 MB, only this once", part), stop);
             using var file = File.OpenRead(archive);
             using var tar = new TarReader(new BZip2InputStream(file));
             while (tar.GetNextEntry() is { } entry)
@@ -69,19 +52,9 @@ public sealed class SpeechModel(HttpClient web, string folder, string? other = n
             }
             if (!IsIn(folder)) throw new InvalidDataException("The speech model is not complete. Try again.");
         }
-        catch (HttpRequestException e) { throw new IOException($"The speech model could not be downloaded: {e.Message}", e); }
         finally
         {
             foreach (string f in Directory.GetFiles(folder, "*.part")) File.Delete(f);
         }
-    }
-
-    /// <summary>A connection that goes quiet would otherwise wait forever.</summary>
-    static async Task<int> ReadSoon(Stream from, byte[] buffer, CancellationToken stop)
-    {
-        using var late = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        late.CancelAfter(TimeSpan.FromSeconds(60));
-        try { return await from.ReadAsync(buffer, late.Token); }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { throw new IOException("The download of the speech model stopped. Try again."); }
     }
 }

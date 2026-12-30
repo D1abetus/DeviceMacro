@@ -12,6 +12,9 @@ NAudio            Copyright 2020 Mark Heath. Records and plays sound. MIT Licens
 Speech model      NVIDIA parakeet-tdt-0.6b-v3, ONNX export by the sherpa-onnx project. CC BY 4.0,
                   https://creativecommons.org/licenses/by/4.0/. Not a part of the program:
                   it is downloaded from https://github.com/k2-fsa/sherpa-onnx when it is first needed.
+Vocal model       UVR-MDX-NET-Voc_FT by Ultimate Vocal Remover, Anjok07 and its developers, built on MDX-Net by
+                  KUIELab and Woosung Choi. https://github.com/Anjok07/ultimatevocalremovergui. Not a part of
+                  the program: it is downloaded from https://github.com/k2-fsa/sherpa-onnx when it is first needed.
 prompt_fi.wav     Made with the Piper voice fi_FI-harri-medium, whose recordings are CC0.
 Visual C++ runtime  Copyright (c) Microsoft Corporation. Distributed under the terms of Microsoft Visual Studio.
 

@@ -69,22 +69,52 @@ static class AudioSettings
         return ([("Listen to", what, null), ("Window", window, null)], hint);
     }
 
-    /// <summary>What "Record sound" records, and where the clips go.</summary>
-    public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload)
+    /// <summary>The device that clips are recorded from, in the settings and in the sound editor.</summary>
+    /// <param name="follow">The text for following the audio input.</param>
+    public static ComboBox RecordFrom(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, string follow)
     {
         var c = model.Config;
         const string same = "\u0002";
-        var device = Devices([("Same as the audio input above", same), ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n)),
+        return Devices([(follow, same), ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n)),
             ("Computer sound (Windows default)", ""), .. outputs.Distinct().Select(n => ($"Computer sound: {n}", n))],
             c.ClipDevice == null ? same : c.ClipPlaying ? c.ClipDevice : Mic + c.ClipDevice, "Record from", v =>
             {
                 (c.ClipDevice, c.ClipPlaying) = v == same ? (null, false) : (v.TrimStart(Mic[0]), !v.StartsWith(Mic[0]));
                 model.SoundsChosen(from);
             });
+    }
+
+    /// <summary>What "Record sound" records, and where the clips go.</summary>
+    public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload)
+    {
+        var c = model.Config;
+        var device = RecordFrom(model, inputs, outputs, from, "Same as the audio input");
         var length = Named(Ui.Choice<bool>([("Until the button is pressed again", false), ("A set time", true)], c.ClipTimed, v => { c.ClipTimed = v; model.SoundsChosen(from); reload(); }), "Length");
         var seconds = Ui.Number(c.ClipSeconds, 1, 3600, 1, v => { c.ClipSeconds = v; model.Touch(); });
         Avalonia.Automation.AutomationProperties.SetName(seconds, "Seconds");
         var format = Named(Ui.Choice<bool>([("WAV (exact, larger file)", false), ("MP3 (small file)", true)], c.ClipMp3, v => { c.ClipMp3 = v; model.SoundsChosen(from); }), "File format");
+        var channels = Named(Ui.Choice<bool>([("Mono (one channel)", false), ("Stereo (two channels)", true)], c.ClipStereo, v => { c.ClipStereo = v; model.SoundsChosen(from); }), "Channels");
+        string About(int rate) => rate switch { 16000 => "speech, smallest file", 22050 => "low", 44100 => "CD", 48000 => "recommended", _ => "largest file" };
+        var quality = Named(Ui.Choice<int>(ClipRecorder.Rates.Select(r => ($"{r} Hz ({About(r)})", r)), c.ClipRate, v => { c.ClipRate = v; model.SoundsChosen(from); }), "Quality");
+        ToolTip.SetTip(quality, "The sample rate. A higher one keeps higher sounds, and makes a larger file.");
+        var level = new Slider { Minimum = -60, Maximum = 0, Value = c.ClipLevel, TickFrequency = 1, IsSnapToTickEnabled = true, IsEnabled = c.ClipActivated };
+        Avalonia.Automation.AutomationProperties.SetName(level, "Level");
+        var decibels = new TextBlock { Text = $"{c.ClipLevel} dB", Width = 50, VerticalAlignment = VerticalAlignment.Center };
+        level.ValueChanged += (_, e) =>
+        {
+            c.ClipLevel = (int)Math.Round(e.NewValue);
+            decibels.Text = $"{c.ClipLevel} dB";
+            model.Touch();
+        };
+        var activated = new CheckBox { Content = "Record only while there is sound", IsChecked = c.ClipActivated };
+        ToolTip.SetTip(activated, "Quiet moments are left out of the recording. A sound counts when it is louder than the level below.");
+        activated.IsCheckedChanged += (_, _) =>
+        {
+            level.IsEnabled = c.ClipActivated = activated.IsChecked == true;
+            model.SoundsChosen(from);
+        };
+        const string shared = "\u0002";
+        var output = Devices([("Same as other sounds", shared), .. WithDefault(outputs)], c.ClipOutput ?? shared, "ClipMacro plays on", v => { c.ClipOutput = v == shared ? null : v; model.SoundsChosen(from); });
         var folder = new TextBlock { Text = model.ClipFolder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(folder, model.ClipFolder);
         async Task Choose()
@@ -104,8 +134,8 @@ static class AudioSettings
             }
             catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
         }
-        return [Form(("Record from", device, null), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open)))),
-            Ui.Hint("Choose \"Record sound\" in the menu of a button, or as a step of a macro. The first press starts recording. "
+        return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Sound activated", activated, null), ("Level", level, decibels), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open))), ("ClipMacro plays on", output, null)),
+            Ui.Hint("The same settings are used by Record in ClipMacro, and by \"Record sound\" in the menu of a button or as a step of a macro. The first press starts recording. "
                 + (c.ClipTimed ? "The clip is saved when the time is up, or at once with another press. " : "The next one stops and saves the clip. ") + "\"Play the latest clip\" plays it from another button. "
                 + "When the audio input is None, the microphone that Windows uses is recorded.")];
     }
