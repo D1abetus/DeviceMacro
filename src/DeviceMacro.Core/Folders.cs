@@ -18,7 +18,7 @@ public sealed partial class Config
 
     static string? FolderName(string device) => device switch
     {
-        DeviceIds.K95 => "Keyboard", DeviceIds.OldK95 => "K95 RGB", DeviceIds.Scimitar => "Scimitar", DeviceIds.G502X => "Mouse", DeviceIds.MxMaster4 => "MX Master", DeviceIds.Marathon => "M705", DeviceIds.G27 => "G27", DeviceIds.SideWinder => "SideWinder X4", DeviceIds.LogiKeys => "G915", DeviceIds.Launchpad => "Launchpad", DeviceIds.StreamDeck => "Stream Deck", DeviceIds.Voice => "VoiceMacro", DeviceIds.Sound => "SoundMacro", _ => null
+        DeviceIds.K95 => "Keyboard", DeviceIds.OldK95 => "K95 RGB", DeviceIds.Scimitar => "Scimitar", DeviceIds.G502X => "Mouse", DeviceIds.MxMaster4 => "MX Master", DeviceIds.Marathon => "M705", DeviceIds.Naga => "Naga", DeviceIds.G27 => "G27", DeviceIds.SideWinder => "SideWinder X4", DeviceIds.LogiKeys => "G915", DeviceIds.Launchpad => "Launchpad", DeviceIds.StreamDeck => "Stream Deck", DeviceIds.Voice => "VoiceMacro", DeviceIds.Sound => "SoundMacro", _ => null
     };
 
     /// <summary>Makes the folder of a device when it is seen for the first time. True when one was made.</summary>

@@ -171,6 +171,7 @@ public static class DeviceScan
 {
     public static bool IsSupported(int vendor, int product) =>
         vendor == Protocol.VendorId && (product is Protocol.PlatinumPid or Protocol.PlatinumSePid or Protocol.OldK95Pid || Scimitar.Products.Contains(product)) || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product) || LogiKeys.IsCable(product) || product == Powerplay.Product)
+        || vendor == Naga.Vendor && (product is Naga.Cable or Naga.Wireless)
         || vendor == DeckModel.Vendor && DeckModel.Find(product) != null
         || vendor == G27.Vendor && product == G27.Full || vendor == SideWinder.Vendor && product == SideWinder.X4
         || vendor == NovaPro.VendorId && NovaPro.Is(product);

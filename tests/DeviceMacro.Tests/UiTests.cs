@@ -865,6 +865,45 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task Naga_has_its_own_tab_and_asks_before_it_writes()
+    {
+        File.Delete(Paths.Config);
+        if (File.Exists(Paths.NagaBackup)) File.Delete(Paths.NagaBackup);
+        var mouse = new FakeNaga();
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), watcher: new FakeWatcher(), naga: mouse);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        var page = w.Naga!;
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Naga!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
+        ClickAll(w, page.View, page.Buttons, Naga.Controls.Select(c => c.Id));
+        Button Take() => page.GetVisualDescendants().OfType<Button>().Single(b => (b.Content as string)?.Contains("side buttons") == true);
+        Shot(w, "120-naga");
+        Press(Take());
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "121-naga-question");
+        Assert.Equal(Naga.Factory(0), mouse.Buttons[0]);
+        Press(w.GetVisualDescendants().OfType<Button>().Last(b => b.Content as string == "Use the side buttons here" && b != Take()));
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Take().Content as string == "Give the side buttons back"; }, "taken");
+        Assert.Equal(Naga.Taken(11), mouse.Buttons[11]);
+        page.Show(MouseSection.Sensitivity);
+        Dispatcher.UIThread.RunJobs();
+        page.GetVisualDescendants().OfType<Slider>().Single().Value = 3000;
+        await Wait.Until(() => mouse.Dpi == 3000, "speed");
+        Shot(w, "122-naga-speed");
+        page.Show(MouseSection.Lights);
+        Dispatcher.UIThread.RunJobs();
+        page.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 }).SelectedIndex = 1;
+        await Wait.Until(() => mouse.Lights.Count > 0, "light");
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "123-naga-lights");
+        w.Close();
+        File.Delete(Paths.Config);
+        File.Delete(Paths.NagaBackup);
+    }
+
+    [AvaloniaFact]
     public async Task MX_Master_has_its_own_tab_buttons_and_speed()
     {
         var mouse = new FakeMx();

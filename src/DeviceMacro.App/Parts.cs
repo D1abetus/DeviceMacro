@@ -169,7 +169,7 @@ public sealed class DevicesPart : AppPart
         (_model, _pages) = (model, pages);
         _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
-            Ui.Hint("Connect a Corsair K95 RGB or Scimitar, a Logitech G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+            Ui.Hint("Connect a Corsair K95 RGB or Scimitar, a Logitech G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Razer Naga Epic Chroma, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
         var devices = new Button { Content = "Devices" };
         ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
         devices.Click += (_, _) => ShowDevices(devices);

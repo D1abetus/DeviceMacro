@@ -37,14 +37,14 @@ public sealed class ButtonAction
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
 public static class DeviceIds
 {
-    public const string K95 = "k95", OldK95 = "k95old", Scimitar = "scimitar", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", G27 = "g27", SideWinder = "sidewinder", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
+    public const string K95 = "k95", OldK95 = "k95old", Scimitar = "scimitar", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", Naga = "naga", G27 = "g27", SideWinder = "sidewinder", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
 }
 
 /// <summary>
 /// What a device plays, handed to its session. Nobody changes it afterwards.
 /// A button that is missing keeps its default, and one without a macro does nothing.
 /// </summary>
-public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null, int? Dpi = null, MxTuning? Mx = null)
+public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null, int? Dpi = null, MxTuning? Mx = null, MouseLight? Light = null)
 {
     public static readonly DeviceSetup Empty = new(new(), new Dictionary<string, Macro?>());
 }
@@ -93,7 +93,7 @@ public sealed partial class Config
             }
         }
         return new(profile.Copy(profile.Name).Lighting, buttons, device == DeviceIds.G502X && profile.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
-            device == DeviceIds.MxMaster4 ? profile.MxDpi : null, device == DeviceIds.MxMaster4 && profile.MxTuning is { } mx ? mx with { } : null);
+            device switch { DeviceIds.MxMaster4 => profile.MxDpi, DeviceIds.Naga => profile.NagaDpi, _ => null }, device == DeviceIds.MxMaster4 && profile.MxTuning is { } mx ? mx with { } : null, device == DeviceIds.Naga ? profile.NagaLight?.Copy() : null);
     }
 
     /// <summary>Up to version 0.6 each G-key held its own macro. They move to the shared list, and the G-keys point to them.</summary>

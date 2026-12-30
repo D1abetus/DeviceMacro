@@ -31,6 +31,7 @@ public sealed class AppModel : IDisposable
     public MouseSession? Mouse { get; }
     public MxSession? Mx { get; }
     public MarathonSession? Marathon { get; }
+    public NagaSession? Naga { get; }
     public KeyboardSession? OldK95 { get; }
     public ScimitarSession? Scimitar { get; }
     public G27Session? Wheel { get; }
@@ -43,7 +44,7 @@ public sealed class AppModel : IDisposable
     public HeadsetSession? Headset { get; }
     public BatteryWarnings Batteries { get; }
     /// <summary>The sessions of all devices.</summary>
-    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
+    public IEnumerable<IDeviceSession> Devices => new IDeviceSession?[] { Session, OldK95, LogiKeys, SideWinder, Mouse, Naga, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<IDeviceSession>();
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
     /// <summary>What OBS and Discord need for their connections.</summary>
@@ -97,7 +98,7 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null)
     {
         Vocals = vocals;
         Updater = updater;
@@ -185,6 +186,21 @@ public sealed class AppModel : IDisposable
                 if (!s.Connected || warned || !OtherSoftware.OptionsRunning()) return;
                 warned = true;
                 Post(() => Say("Logi Options is running and will fight over the buttons of the M705. Quit it."));
+            };
+        }
+        if (naga != null)
+        {
+            Naga = new NagaSession(naga, _player, watcher, Config.SetupFor(DeviceIds.Naga), Paths.NagaBackup);
+            Naga.Detail += Log.Write;
+            Naga.Problem += text => Post(() => Say(text));
+            Naga.StatusChanged += s => Found(DeviceIds.Naga, s);
+            bool warned = false;
+            Naga.StatusChanged += s =>
+            {
+                Log.Write($"Naga: {s.Text}");
+                if (!s.Connected || warned || !OtherSoftware.SynapseRunning()) return;
+                warned = true;
+                Post(() => Say("Razer Synapse is running and will fight over the side buttons and lights of the Naga. Quit it from its icon by the clock."));
             };
         }
         if (oldK95 != null)
@@ -411,6 +427,7 @@ public sealed class AppModel : IDisposable
         DeviceIds.G27 => $"G27 {MacroText.Lower(G27.Find(button).Name)}",
         DeviceIds.SideWinder => $"SideWinder X4 {MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)}",
         DeviceIds.Marathon => $"M705 {MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, true).Name)}",
+        DeviceIds.Naga => $"Naga {MacroText.Lower(DeviceMacro.Core.Naga.Find(button).Name)}",
         DeviceIds.LogiKeys => $"G915 {button}",
         DeviceIds.MxMaster4 => $"MX Master {MacroText.Lower(MxMaster4.Find(button).Name)}",
         DeviceIds.Launchpad when PadPlace.Parse(button) is { } p =>
@@ -604,6 +621,7 @@ public sealed class AppModel : IDisposable
         Mouse?.Start();
         Mx?.Start();
         Marathon?.Start();
+        Naga?.Start();
         OldK95?.Start();
         Scimitar?.Start();
         Wheel?.Start();
@@ -698,6 +716,7 @@ public sealed class AppModel : IDisposable
         Mouse?.SetUp(Config.SetupFor(DeviceIds.G502X));
         Mx?.SetUp(Config.SetupFor(DeviceIds.MxMaster4));
         Marathon?.SetUp(Config.SetupFor(DeviceIds.Marathon));
+        Naga?.SetUp(Config.SetupFor(DeviceIds.Naga));
         OldK95?.SetUp(Config.SetupFor(DeviceIds.OldK95));
         Scimitar?.SetUp(Config.SetupFor(DeviceIds.Scimitar));
         Wheel?.SetUp(Config.SetupFor(DeviceIds.G27));
@@ -1006,6 +1025,7 @@ public sealed class AppModel : IDisposable
         Mouse?.Dispose();
         Mx?.Dispose();
         Marathon?.Dispose();
+        Naga?.Dispose();
         OldK95?.Dispose();
         Scimitar?.Dispose();
         Wheel?.Dispose();

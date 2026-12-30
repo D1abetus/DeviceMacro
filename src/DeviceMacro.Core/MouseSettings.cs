@@ -68,6 +68,10 @@ public sealed partial class Profile
     public MouseSettings? Mouse { get; set; }
     /// <summary>The speed of the MX Master. Null leaves it as the mouse has it.</summary>
     public int? MxDpi { get; set; }
+    /// <summary>The speed of the Naga. Null leaves it as the mouse has it.</summary>
+    public int? NagaDpi { get; set; }
+    /// <summary>The light of the Naga. Null leaves it as the mouse has it.</summary>
+    public MouseLight? NagaLight { get; set; }
     /// <summary>The light of the Powerplay mat. Null leaves it as the mat has it.</summary>
     public MouseLight? MatLight { get; set; }
 }

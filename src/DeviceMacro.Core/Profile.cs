@@ -245,6 +245,8 @@ public sealed partial class Profile
         Lighting.RippleColor ??= "#FFFFFF";
         Mouse?.Repair();
         MatLight?.Repair();
+        NagaLight?.Repair();
+        if (NagaDpi is { } speed) NagaDpi = Naga.Speed(speed);
         Headset?.Repair();
         MxTuning?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);

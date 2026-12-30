@@ -1,6 +1,6 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, a Corsair Scimitar mouse and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad or an Elgato Stream Deck into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver.
 
@@ -20,6 +20,7 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 | Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
 | Logitech | G27 wheel with its pedals and shifter | Supported, not tested |
+| Razer | Naga Epic Chroma | Supported, not tested |
 | Microsoft | SideWinder X4 | Supported, not tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
 | Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
@@ -31,7 +32,7 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 
 ## Install it
 
-1. Quit iCUE, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
+1. Quit iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds, **VoiceMacro** for spoken words and **[ClipMacro](#clipmacro)** for making sound clips. The arrow on top shrinks it to pictures.
@@ -150,6 +151,14 @@ Works with its USB receiver. There are two versions, and the app shows which but
 - The twelve side buttons and the two behind the wheel can be set. The mouse is left alone until one of them has something set.
 - While one is set, DeviceMacro changes the speed when the buttons behind the wheel are pressed, with the speeds that are stored in the mouse.
 - The lights are not changed. Quit iCUE, because it takes the same buttons.
+
+## Razer Naga Epic Chroma
+
+- The speed, the lights of the wheel and the side buttons, and the battery work on the cable and with the receiver. The mouse stores the speed and the lights. Only changes are written.
+- The twelve side buttons type the number row like a keyboard, and Windows does not let a program take keys from one keyboard only. **Use the side buttons here** stores the keys F13 to F24 on them, in the mouse's memory, and DeviceMacro takes those. What they had is copied to `%APPDATA%\DeviceMacro\mouse-backup` first, and **Give the side buttons back** restores it.
+- It is not known whether this mouse has the command for that. The app asks the mouse and says so if it does not. The side buttons then go on typing numbers and can't have macros.
+- F13 to F24 of any other keyboard start the same macros. While DeviceMacro is not running, the side buttons type no numbers.
+- Quit Razer Synapse, because it writes the buttons again.
 
 ## G27
 
