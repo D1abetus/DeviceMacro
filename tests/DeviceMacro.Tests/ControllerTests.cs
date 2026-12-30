@@ -439,8 +439,8 @@ public partial class UiTests
         Assert.Equal(["B", "Y", "Arrow up", "Right stick pressed", "Nothing"], new[] { "Circle", "Triangle", "Up", "PadRight", "L4" }.Select(Does));
         var quiet = tab.GetVisualDescendants().OfType<CheckBox>().Single(c => (c.Content as string)!.StartsWith("Stop the Steam"));
         tab.Buttons.Pick("R4");
-        Choose(tab.Buttons, "Steam Controller", "Steam Controller's mouse and keyboard on or off");
-        Assert.Equal("Steam Controller's mouse and keyboard on or off", Does("R4"));
+        Choose(tab.Buttons, "Steam Controller", "Mouse and keys on or off");
+        Assert.Equal("Mouse and keys on or off", Does("R4"));
         foreach (bool on in new[] { true, false })
         {
             box.Hold(GamepadButton.R4);

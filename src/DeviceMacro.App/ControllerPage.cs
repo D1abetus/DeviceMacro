@@ -15,7 +15,7 @@ public sealed class ControllerPage : BoxPage
     public override string Support => $"Steam Controller (2015): {DeviceScan.Support(true)}. Others: {DeviceScan.Support(false)}";
 
     static readonly (string, MouseLook)[] Common = [("Controller", ControllerLook.Look), ("Back and pads", ControllerLook.Back)], Old = [("Controller", ControllerLook.Steam2015)];
-    const string Names = "Press a button on the controller to find it here. Games go on seeing the buttons too. ";
+    const string Names = "Press a button on the controller to find it here. ";
 
     public ControllerPage(AppModel model, ControllerSession session) : base(model, session, DeviceIds.Controller, Common)
     {
@@ -46,7 +46,7 @@ public sealed class ControllerPage : BoxPage
                 model.Touch();
             }
             bool old = model.Config.LastController == ControllerKind.Steam2015;
-            hint.Text = Names + (old ? "The left pad works as arrows: press it down at its edge."
+            hint.Text = Names + (model.Config.LastController is ControllerKind.Steam or ControllerKind.Steam2015 ? "" : "Games go on seeing the buttons too. ") + (old ? "The left pad works as arrows: press it down at its edge."
                 : "The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.");
             // A macro that is being edited stays open.
             if (!Buttons.IsOpen) Change(old ? Old : Common);
