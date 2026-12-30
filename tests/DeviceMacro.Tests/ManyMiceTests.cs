@@ -214,4 +214,26 @@ public class ManyMiceTests
         await Wait.Until(() => plus.Calls.Contains("dpi 1234"), "speed");
         Assert.DoesNotContain("dpi 1234", light.Calls);
     }
+
+    [AvaloniaFact]
+    public async Task Each_mouse_follows_the_profile_of_the_devices()
+    {
+        File.Delete(Paths.Config);
+        var (light, plus, input) = (Lightspeed(), Plus(), new FakeInput());
+        using var model = new AppModel(new FakeKeyboard { Present = false }, input, null, new FakePorts(light, plus));
+        model.Start();
+        await Here(model, 2);
+        var ids = model.Mice.Select(m => m.Device).ToArray();
+        model.AddProfile(null, ids[1]);
+        for (int i = 0; i < 2; i++) model.Profile.ButtonsOf(ids[i])["Back"] = new() { Kind = ActionKind.Key, Key = i == 0 ? "KeyA" : "KeyB" };
+        model.Touch();
+        await Wait.Until(() => light.Calls.Any(c => c.StartsWith("map 1,2,3,0")) && plus.Calls.Any(c => c.StartsWith("map 1,2,3,0")), "set up");
+        Press(light, 3);
+        Press(plus, 3);
+        await Wait.Until(() => input.Log.Count(l => l is "+KeyA" or "+KeyB") == 2, "own keys");
+        model.Select(0, ids[1]);
+        Assert.All(ids, id => Assert.Equal("Default", model.ProfileOf(id).Name));
+        model.Select(1, DeviceIds.Sound);
+        Assert.All(ids, id => Assert.Equal("Default", model.ProfileOf(id).Name));
+    }
 }
