@@ -10,7 +10,7 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.Tests;
 
-public class ClipMacroTests
+public class ClipMacroTests(Xunit.Abstractions.ITestOutputHelper log)
 {
     const int Rate = 48000;
     static readonly string Folder = Directory.CreateTempSubdirectory().FullName;
@@ -49,6 +49,119 @@ public class ClipMacroTests
         Assert.Equal([1, 0, .5f, 1, 1, 1], SoundEdit.Fade(ones, 1, 4, true).Channels[0]);
         Assert.Equal([1, 1, 1, 1, .5f, 0], SoundEdit.Fade(ones, 3, 6, false).Channels[0]);
         Assert.Equal(1, SoundEdit.Fade(ones, 2, 3, true).Length / 6);
+    }
+
+    [Theory]
+    [InlineData(50.03, 48000)]
+    [InlineData(59.96, 16000)]
+    public void Hum_goes_and_everything_else_stays(double hz, int rate)
+    {
+        float[] speech;
+        using (var file = Core.Assets.Open("prompt_fi.wav")) speech = SoundFiles.ToRate(new([Wav.Read(file, 16000)], 16000), rate).Channels[0];
+        var chance = new Random(3);
+        float[] clean = [.. new float[rate], .. speech, .. new float[rate], .. speech, .. new float[rate]];
+        for (int i = 0; i < clean.Length; i++) clean[i] += (float)(chance.NextDouble() - 0.5) * 0.002f;
+        // The mains drifts a little all the time.
+        float[] hum = [.. Enumerable.Range(0, clean.Length).Select(i =>
+        {
+            double phase = 2 * Math.PI * hz * i / rate + 0.1 * Math.Sin(2 * Math.PI * i / rate / 5);
+            return (float)(0.02 * Math.Sin(phase) + 0.015 * Math.Sin(2 * phase + 1) + 0.01 * Math.Sin(3 * phase + 2) + 0.004 * Math.Sin(7 * phase) + 0.003 * Math.Sin(20 * phase));
+        })];
+        float[] x = [.. clean.Zip(hum, (a, b) => a + b)];
+        static double Power(IEnumerable<float> v) => 10 * Math.Log10(v.Average(a => (double)a * a) + 1e-20);
+        var tones = Dehum.Find(x, rate);
+        log.WriteLine(string.Join(" ", tones.Select(t => t.ToString("0.00"))));
+        Assert.Equal(5, tones.Count);
+        var y = Dehum.Apply(new([x], rate), 0, x.Length).Channels[0];
+        double before = Power(hum), after = Power(y.Zip(clean, (a, b) => a - b)), quiet = Power(y.Take(rate / 2)), noise = Power(clean.Take(rate / 2));
+        log.WriteLine($"hum {before:0.0} -> {after:0.0} dB, speech {Power(speech):0.0} dB, start {quiet:0.0} dB with noise {noise:0.0} dB");
+        Assert.True(after < before - 20);
+        Assert.Equal(noise, quiet, 4.0);
+        // A short part is cleaned too, and only it changes.
+        int from = rate / 2, to = from + rate / 4;
+        var part = Dehum.Apply(new([x], rate), from, to).Channels[0];
+        Assert.True(Power(part[from..to]) < noise + 2);
+        Assert.Equal(x[..from], part[..from]);
+        Assert.Equal(x[to..], part[to..]);
+        // Without hum there is nothing to do, also with music that is near it.
+        foreach (float[] none in new[] { clean, [.. clean.Select((v, i) => v + (float)(0.05 * Math.Sin(2 * Math.PI * 440 * i / rate) + 0.05 * Math.Sin(2 * Math.PI * 55 * i / rate)))], new float[2 * rate] })
+            Assert.Contains("No hum", Assert.Throws<InvalidOperationException>(() => Dehum.Apply(new([none], rate), 0, none.Length)).Message);
+        Assert.Contains("too short", Assert.Throws<InvalidOperationException>(() => Dehum.Apply(new([x[..100]], rate), 0, 100)).Message);
+    }
+
+    [Fact]
+    public void Crackle_goes_and_the_music_stays()
+    {
+        var chance = new Random(4);
+        float[] music = [.. Enumerable.Range(0, 2 * Rate).Select(i => (float)(0.1 * Math.Sin(2 * Math.PI * 220 * i / Rate) + 0.08 * Math.Sin(2 * Math.PI * 660 * i / Rate) + 0.05 * Math.Sin(2 * Math.PI * 1500 * i / Rate) + (chance.NextDouble() - 0.5) * 0.001))];
+        Assert.Equal(0, SoundRepair.Repair(new([music], Rate), 0, music.Length).Count);
+        // 200 small clicks a second.
+        float[] x = [.. music];
+        for (int c = 0; c < 400; c++)
+        {
+            int at = chance.Next(100, x.Length - 10);
+            double loud = 0.02 * Math.Pow(10, chance.NextDouble()) * (chance.Next(2) * 2 - 1);
+            for (int k = 0; k < 6; k++) x[at + k] += (float)(loud * Math.Pow(-0.5, k));
+        }
+        var (y, count) = SoundRepair.Repair(new([x], Rate), 0, x.Length);
+        double Wrong(float[] v) => 10 * Math.Log10(v.Zip(music, (a, b) => Math.Pow(a - b, 2)).Average());
+        log.WriteLine($"{count} clicks, {Wrong(x):0.0} -> {Wrong(y.Channels[0]):0.0} dB");
+        Assert.InRange(count, 300, 600);
+        Assert.True(Wrong(y.Channels[0]) < Wrong(x) - 18);
+    }
+
+    [Theory]
+    [InlineData(16000, 0.4)]
+    [InlineData(32000, 0.8)]
+    public void The_echo_of_a_room_goes_and_the_voice_stays(int rate, double seconds)
+    {
+        float[] speech;
+        using (var file = Core.Assets.Open("prompt_fi.wav")) speech = SoundFiles.ToRate(new([Wav.Read(file, 16000)], 16000), rate).Channels[0];
+        float[] dry = [.. speech, .. speech, .. new float[rate]];
+        // A room: the sound itself, and noise after it that fades by 60 dB in the given time.
+        var chance = new Random(1);
+        int late = rate * 3 / 100;
+        var room = new float[(int)(rate * seconds)];
+        for (int i = rate / 200; i < room.Length; i++) room[i] = (float)((chance.NextDouble() - 0.5) * Math.Pow(10, -3.0 * i / room.Length));
+        float size = 1 / (float)Math.Sqrt(room.Sum(v => v * v));
+        for (int i = 0; i < room.Length; i++) room[i] *= size;
+        room[0] = 1;
+        float[] In(int length) => [.. Enumerable.Range(0, dry.Length).Select(i =>
+        {
+            int n = Math.Min(length, i + 1);
+            float sum = 0;
+            for (int k = 0; k < n; k++) sum += room[k] * dry[i - k];
+            return sum;
+        })];
+        float[] wet = In(room.Length), wanted = In(late);
+        // How far it is from the sound with no late echo, and how loud the end is after the last word.
+        double Wrong(float[] y)
+        {
+            double mix = y.Zip(wanted, (a, b) => (double)a * b).Sum() / wanted.Sum(v => (double)v * v);
+            return 10 * Math.Log10(y.Zip(wanted, (a, b) => Math.Pow(a - mix * b, 2)).Sum() / (mix * mix * wanted.Sum(v => (double)v * v)));
+        }
+        double Tail(float[] y) => 10 * Math.Log10(y.Skip(2 * speech.Length + rate / 20).Take(rate / 5).Sum(v => (double)v * v) + 1e-12);
+        double last = 3;
+        foreach (var strength in Enum.GetValues<NoiseStrength>())
+        {
+            var y = Dereverb.Apply(new([wet], rate), 0, wet.Length, strength).Channels[0];
+            log.WriteLine($"{rate} {seconds} {strength}: error {Wrong(wet):0.0} -> {Wrong(y):0.0} dB, tail {Tail(y) - Tail(wet):0.0} dB");
+            if (strength != NoiseStrength.Strong) Assert.True(Wrong(y) < Wrong(wet) - 0.5);
+            double tail = Tail(wet) - Tail(y);
+            Assert.True(tail > last);
+            last = tail + 2;
+        }
+        // Only the part changes.
+        int from = rate / 2, to = 3 * rate / 2;
+        var part = Dereverb.Apply(new([wet, new float[wet.Length]], rate), from, to, NoiseStrength.Normal);
+        Assert.Equal(wet[..from], part.Channels[0][..from]);
+        Assert.Equal(wet[to..], part.Channels[0][to..]);
+        Assert.NotEqual(wet[from..to], part.Channels[0][from..to]);
+        Assert.All(part.Channels[1], v => Assert.Equal(0, v));
+        Assert.Contains("too short", Assert.Throws<InvalidOperationException>(() => Dereverb.Apply(new([wet], rate), 0, 100, NoiseStrength.Light)).Message);
+        Assert.Contains("silence", Assert.Throws<InvalidOperationException>(() => Dereverb.Apply(new([new float[rate]], rate), 0, rate, NoiseStrength.Light)).Message);
+        // A long tone is not an echo.
+        Assert.Contains("No echo", Assert.Throws<InvalidOperationException>(() => Dereverb.Apply(new([[.. Enumerable.Range(0, 3 * rate).Select(i => (float)Math.Sin(0.05 * i))]], rate), 0, 3 * rate, NoiseStrength.Light)).Message);
     }
 
     [Fact]
@@ -564,7 +677,7 @@ public partial class UiTests
         Assert.Equal(4, w.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "High mid").Value);
         Click(w, "Apply");
         await Ready();
-        await Menu("Effect", "Repair clicks");
+        await Menu("Effect", "Remove clicks and crackle");
         Assert.Contains("clicks", page.Told);
         await Menu("Effect", "Reduce noise…");
         Dispatcher.UIThread.RunJobs();
@@ -572,6 +685,17 @@ public partial class UiTests
         Click(w, "Reduce");
         await Ready();
         Assert.Equal("", page.Told);
+
+        await Menu("Effect", "Remove hum");
+        Assert.Contains("No hum", page.Told);
+        await Menu("Effect", "Remove reverb…");
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "140-clipmacro-reverb");
+        var echo = page.Sound;
+        Click(w, "Remove");
+        await Ready();
+        Assert.Equal("", page.Told);
+        Assert.NotSame(echo, page.Sound);
 
         // The envelope: a click makes a point, dragging moves it, and a right click takes it away.
         {

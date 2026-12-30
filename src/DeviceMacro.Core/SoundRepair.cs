@@ -1,14 +1,14 @@
 namespace DeviceMacro.Core;
 
 /// <summary>
-/// Takes clicks and pops away. A sound can be guessed quite well from what is just before each sample. A click is where the
+/// Takes clicks, pops and crackle away. A sound can be guessed quite well from what is just before each sample. A click is where the
 /// guess goes wrong all at once, and it is replaced by what the sound around it leads to.
 /// </summary>
 public static class SoundRepair
 {
     /// <summary>A part that is this short is taken as the fault itself.</summary>
     public const double ShortestSearch = 0.02;
-    const int Order = 32, Block = 4096;
+    const int Order = 32, Block = 4096, Rounds = 5;
     /// <summary>How much worse than usual a guess must be, compared with its surroundings.</summary>
     const double Usual = 12, Near = 5;
 
@@ -19,30 +19,44 @@ public static class SoundRepair
         var channels = s.Channels.Select(old =>
         {
             float[] x = [.. old];
-            var faults = to - from <= ShortestSearch * s.Rate ? [(from, to)] : Find(x, from, to, s.Rate);
-            foreach (var (a, b) in faults) Fill(x, a, b);
-            count = Math.Max(count, faults.Count);
+            if (to - from <= ShortestSearch * s.Rate)
+            {
+                Fill(x, from, to);
+                count = 1;
+                return x;
+            }
+            // Crackle is many small clicks. They hide each other, so more of them are found when some are gone. The bigger clicks come last.
+            int found = 0;
+            bool crackle = Find(x, from, to, s.Rate, false).Count > 10.0 * (to - from) / s.Rate;
+            for (int round = crackle ? 0 : Rounds; round <= Rounds; round++)
+            {
+                var faults = Find(x, from, to, s.Rate, round < Rounds);
+                foreach (var (a, b) in faults) Fill(x, a, b);
+                found += faults.Count;
+                if (faults.Count == 0 && round < Rounds) round = Rounds - 1;
+            }
+            count = Math.Max(count, found);
             return x;
         }).ToArray();
         return (s with { Channels = channels }, count);
     }
 
-    static List<(int From, int To)> Find(float[] x, int from, int to, int rate)
+    static List<(int From, int To)> Find(float[] x, int from, int to, int rate, bool small)
     {
         var error = new double[to - from];
         for (int start = from; start < to; start += Block)
         {
             int end = Math.Min(start + Block, to), a = Math.Max(0, Math.Min(start, end - Block) - Order), b = Math.Min(x.Length, Math.Max(end, a + Block));
             var guess = Learn(x.AsSpan(a, b - a), Order);
-            for (int i = start; i < end; i++)
+            for (int i = Math.Max(start, Order); i < end; i++)
             {
                 double e = 0;
-                for (int k = 0; k <= Order && k <= i; k++) e += guess[k] * x[i - k];
+                for (int k = 0; k <= Order; k++) e += guess[k] * x[i - k];
                 error[i - from] = Math.Abs(e);
             }
         }
         var faults = new List<(int From, int To)>();
-        int around = rate / 40, apart = rate / 500, longest = rate / 200;
+        int around = rate / 40, apart = rate / (small ? 3000 : 500), longest = rate / (small ? 1000 : 200);
         // The usual error is looked at again for each short piece, because a sound gets louder and quieter.
         for (int piece = 0; piece < error.Length; piece += around)
         {

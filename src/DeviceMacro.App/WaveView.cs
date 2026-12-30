@@ -13,7 +13,8 @@ public enum WaveTool { Select, Envelope, Stretch }
 public sealed class WaveView : Control
 {
     /// <summary>The times on top, the name of the sound in its box, and the room below the box.</summary>
-    const double Ruler = 22, Head = 20, Top = Ruler + Head, Below = 5;
+    const double Ruler = 22, Head = 20, Top = Ruler + Head, LabelRow = 24;
+    double Below => _labels.Count > 0 ? 5 + LabelRow : 5;
     /// <summary>The part of the view that stays empty on both sides, so that the ends of the box can be seen.</summary>
     const double Side = 0.02;
     static readonly IBrush Back = new SolidColorBrush(Color.Parse("#111316")), Wave = new SolidColorBrush(Color.Parse("#3CCB7F")), Loud = new SolidColorBrush(Color.Parse("#EF5350")),
@@ -90,6 +91,25 @@ public sealed class WaveView : Control
     /// <summary>Shows in red where the sound is too loud.</summary>
     public bool ShowClipping { get => _clipping; set { _clipping = value; InvalidateVisual(); } }
 
+    IReadOnlyList<SoundLabel> _labels = [];
+    /// <summary>In order of place.</summary>
+    public IReadOnlyList<SoundLabel> Labels { get => _labels; set { _labels = value; InvalidateVisual(); } }
+    /// <summary>A label was clicked twice, or with the right button.</summary>
+    public event Action<SoundLabel>? LabelOpened;
+
+    /// <summary>Where the labels are drawn. Each one ends at the latest where the next one starts, so all of them can be clicked.</summary>
+    public IEnumerable<(SoundLabel Label, Rect Place)> LabelPlaces()
+    {
+        for (int i = 0; i < _labels.Count; i++)
+        {
+            double x = XOf(_labels[i].From), next = i + 1 < _labels.Count ? XOf(_labels[i + 1].From) : double.MaxValue;
+            double wide = Math.Min(Math.Max(Text(_labels[i].Text).Width + 14, XOf(_labels[i].To) - x), Math.Max(6, next - x - 2));
+            if (x + wide < 0 || x > Bounds.Width) continue;
+            double left = Math.Max(0, x);
+            yield return (_labels[i], new Rect(left, Bounds.Height - LabelRow + 1, Math.Max(6, Math.Min(x + wide, Bounds.Width) - left), LabelRow - 4));
+        }
+    }
+
     string _title = "";
     public string Title { get => _title; set { _title = value; InvalidateVisual(); } }
     /// <summary>False while something else is being done with the sound.</summary>
@@ -106,6 +126,13 @@ public sealed class WaveView : Control
         {
             if (Length == 0 || _live != null) return;
             var (mouse, where) = (e.GetCurrentPoint(this).Properties, e.GetPosition(this));
+            if (_labels.Count > 0 && where.Y >= Bounds.Height - LabelRow)
+            {
+                if (LabelPlaces().LastOrDefault(l => l.Place.Contains(where)).Label is not { } label) return;
+                Select(label.From, label.To);
+                if (CanChange && (mouse.IsRightButtonPressed || e.ClickCount == 2)) LabelOpened?.Invoke(label);
+                return;
+            }
             if (_envelope && where.Y > Top)
             {
                 if (!CanChange || _held >= 0) return;
@@ -328,12 +355,30 @@ public sealed class WaveView : Control
         }
         if (_envelope) DrawEnvelope(dc, sound, width);
         DrawBox(dc, sound, box, start, stop, width);
+        if (_times == 1) DrawLabels(dc);
         if (_times != 1) return;
         if (HasSelection)
             foreach (int end in new[] { From, To }) dc.DrawLine(Edge, new(In(end), Ruler), new(In(end), height));
         else dc.DrawLine(CursorLine, new(In(From), Ruler), new(In(From), height));
         if (Drop is { } drop) dc.DrawLine(BoxHeld, new(In(drop), Ruler), new(In(drop), height));
         if (Playing is { } now) dc.DrawLine(PlayLine, new(XOf(now), 0), new(XOf(now), height));
+    }
+
+    static readonly IBrush LabelBack = new SolidColorBrush(Color.Parse("#4A3A66"));
+    static readonly IPen LabelLine = new Pen(new SolidColorBrush(Color.Parse("#B794F6")), 1);
+
+    void DrawLabels(DrawingContext dc)
+    {
+        foreach (var (label, place) in LabelPlaces())
+        {
+            double a = XOf(label.From), b = XOf(label.To);
+            foreach (double x in a == b ? [a] : new[] { a, b })
+                if (x >= 0 && x <= Bounds.Width) dc.DrawLine(LabelLine, new(x, Ruler), new(x, place.Bottom));
+            dc.DrawRectangle(LabelBack, LabelLine, place, 3, 3);
+            if (place.Width < 20) continue;
+            var text = new FormattedText(label.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.White) { MaxTextWidth = place.Width - 10, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
+            dc.DrawText(text, new(place.X + 6, place.Y + (place.Height - text.Height) / 2));
+        }
     }
 
     /// <summary>The name on top, the edges, and the handle of the stretch tool.</summary>
