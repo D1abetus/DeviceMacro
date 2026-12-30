@@ -29,8 +29,15 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
 
     public bool Recording => !_work.IsCompleted;
 
+    /// <summary>How loud the last moment of the recording was, 0 to 1, and how long the recording is.</summary>
+    public float Level => _level;
+    public double Seconds => _seconds;
+    volatile float _level;
+    double _seconds;
+
     /// <summary>Returns when the recording runs, or when its file is ready. Throws when the device can't be used.</summary>
-    public async Task Do(Turn turn, CancellationToken cancel = default)
+    /// <param name="own">Used instead of the settings, when this starts a recording.</param>
+    public async Task Do(Turn turn, CancellationToken cancel = default, RecordingSetup? own = null)
     {
         await _one.WaitAsync(cancel);
         try
@@ -41,14 +48,14 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
                 _stop!.Cancel();
                 await _work;
             }
-            else if (turn != Turn.Off && !_disposed) await Task.Run(Start, CancellationToken.None);
+            else if (turn != Turn.Off && !_disposed) await Task.Run(() => Start(own ?? setup()), CancellationToken.None);
         }
         finally { _one.Release(); }
     }
 
-    void Start()
+    void Start(RecordingSetup how)
     {
-        var (source, folder, toMp3, seconds) = setup();
+        var (source, folder, toMp3, seconds) = how;
         var input = audio.Open(source, Rate);
         WavWriter? file = null;
         string path;
@@ -64,6 +71,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             throw;
         }
         _unfinished = path;
+        (_level, _seconds) = (0, 0);
         _stop?.Dispose();
         var stop = (_stop = new()).Token;
         Started?.Invoke(input.Name);
@@ -86,6 +94,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
                     {
                         input.Read(block, stop);
                         file.Add(block);
+                        (_level, _seconds) = (block.Max(Math.Abs), (double)file.Samples / Rate);
                     }
                     if (seconds == null) why = "A clip can be one hour long.";
                 }

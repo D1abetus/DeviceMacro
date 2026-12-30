@@ -287,6 +287,9 @@ public sealed class AppModel : IDisposable
 
     public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
 
+    /// <summary>Plays a file for the person at this computer only.</summary>
+    public Task Preview(string file, CancellationToken stop) => _sounds?.Preview(file, stop) ?? Task.CompletedTask;
+
     void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? Sounds.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null);
 
     DeckSetup DeckSetup() => Config.DeckSetup(id => MacroText.Describe(Config, DeviceIds.StreamDeck, id, ""));

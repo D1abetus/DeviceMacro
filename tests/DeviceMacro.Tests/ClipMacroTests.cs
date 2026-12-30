@@ -1,0 +1,386 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeviceMacro.App;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.Tests;
+
+public class ClipMacroTests
+{
+    const int Rate = 48000;
+    static readonly string Folder = Directory.CreateTempSubdirectory().FullName;
+    static string Asset(string name) => Path.Combine(AppContext.BaseDirectory, "Assets", name);
+
+    internal static float[] Sine(double hz, double seconds, double loud = 0.5) => [.. Enumerable.Range(0, (int)(seconds * Rate)).Select(i => (float)(loud * Math.Sin(2 * Math.PI * hz * i / Rate)))];
+    static double Loud(IEnumerable<float> x) => Math.Sqrt(x.Average(v => (double)v * v));
+    static SoundData Count(int n) => new([[.. Enumerable.Range(0, n).Select(i => i / 100f)]], Rate);
+
+    [Fact]
+    public void Parts_are_cut_kept_silenced_and_pasted_without_changing_the_old_sound()
+    {
+        var s = Count(10);
+        Assert.Equal([0, .01f, .02f, .07f, .08f, .09f], SoundEdit.Delete(s, 3, 7).Channels[0]);
+        Assert.Equal([.03f, .04f], SoundEdit.Keep(s, 3, 5).Channels[0]);
+        Assert.Equal([0, .01f, 0, 0, .04f], SoundEdit.Silence(Count(5), 2, 4).Channels[0]);
+        Assert.Equal([0, .5f, .04f], SoundEdit.Replace(Count(5), 1, 4, new([[.5f]], Rate)).Channels[0]);
+        // One channel and two make two.
+        var both = SoundEdit.Replace(new([[.1f, .2f], [.3f, .4f]], Rate), 1, 1, new([[.9f]], Rate));
+        Assert.Equal([.1f, .9f, .2f], both.Channels[0]);
+        Assert.Equal([.3f, .9f, .4f], both.Channels[1]);
+        Assert.Equal(2, SoundEdit.Replace(new([[.9f]], Rate), 1, 1, both).Channels.Length);
+        Assert.Equal(Count(10).Channels[0], s.Channels[0]);
+    }
+
+    [Fact]
+    public void Volume_normalize_and_fades_change_only_the_part()
+    {
+        var s = new SoundData([Sine(440, 1, 0.1)], Rate);
+        var louder = SoundEdit.Volume(s, 0, Rate / 2, 20 * Math.Log10(2));
+        Assert.Equal(0.2, SoundEdit.Peak(louder, 0, Rate / 2), 3);
+        Assert.Equal(0.1, SoundEdit.Peak(louder, Rate / 2, Rate), 3);
+        Assert.Equal(0.891, SoundEdit.Peak(SoundEdit.Normalize(s, 0, s.Length), 0, s.Length), 3);
+        Assert.Throws<InvalidOperationException>(() => SoundEdit.Normalize(new([new float[100]], Rate), 0, 100));
+        var ones = new SoundData([[1, 1, 1, 1, 1, 1]], Rate);
+        Assert.Equal([1, 0, .5f, 1, 1, 1], SoundEdit.Fade(ones, 1, 4, true).Channels[0]);
+        Assert.Equal([1, 1, 1, 1, .5f, 0], SoundEdit.Fade(ones, 3, 6, false).Channels[0]);
+        Assert.Equal(1, SoundEdit.Fade(ones, 2, 3, true).Length / 6);
+    }
+
+    [Fact]
+    public void A_boost_makes_louder_but_never_breaks_up()
+    {
+        // Quiet, with one loud moment in the middle.
+        float[] x = [.. Sine(300, 1, 0.1), .. Sine(300, 0.2, 0.9), .. Sine(300, 1, 0.1)];
+        var s = new SoundData([x, [.. x.Select(v => v / 2)]], Rate);
+        var b = SoundEdit.Boost(s, 0, s.Length, 6);
+        Assert.InRange(SoundEdit.Peak(b, 0, s.Length), 0.8f, 0.892f);
+        Assert.Equal(2, Loud(b.Channels[0][..40000]) / Loud(x[..40000]), 2);
+        Assert.Equal(2, Loud(b.Channels[0][^20000..]) / Loud(x[^20000..]), 1);
+        // The balance of the channels stays.
+        for (int i = 0; i < x.Length; i += 97) Assert.Equal(b.Channels[0][i] / 2, b.Channels[1][i], 0.0001f);
+        foreach (int n in new[] { 1, 3, 200, 500 }) Assert.InRange(SoundEdit.Peak(SoundEdit.Boost(new([Sine(300, 1, 1)[..n]], Rate), 0, n, 30), 0, n), 0, 0.892f);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Noise_goes_and_the_sound_stays(bool sample)
+    {
+        var chance = new Random(1);
+        float[] noise = [.. Enumerable.Range(0, 3 * Rate).Select(_ => (float)(chance.NextDouble() - 0.5) * 0.04f)];
+        var tone = Sine(700, 1);
+        float[] x = [.. noise];
+        for (int i = 0; i < Rate; i++) x[Rate + i] += tone[i];
+        var s = new SoundData([x], Rate);
+        double last = double.MaxValue;
+        foreach (var strength in Enum.GetValues<NoiseStrength>())
+        {
+            var y = SoundEdit.ReduceNoise(s, 0, s.Length, sample ? (0, Rate / 2) : null, strength).Channels[0];
+            Assert.Equal(x.Length, y.Length);
+            double left = Loud(y[4000..40000]);
+            Assert.True(left < Loud(x[4000..40000]) * 0.4 && left < last, $"{strength} leaves {left}");
+            last = left;
+            // The tone is what it was, at the same time.
+            double off = Loud(Enumerable.Range(0, 30000).Select(i => y[Rate + 9000 + i] - tone[9000 + i]));
+            Assert.True(off < 0.012, $"{strength} changes the tone by {off}");
+        }
+        // Outside the part nothing changes.
+        var part = SoundEdit.ReduceNoise(s, 10000, 20000, (0, Rate / 2), NoiseStrength.Strong).Channels[0];
+        Assert.Equal(x[..10000], part[..10000]);
+        Assert.Equal(x[20000..], part[20000..]);
+    }
+
+    [Fact]
+    public void Music_without_a_quiet_moment_is_not_taken_for_noise()
+    {
+        var s = new SoundData([Sine(440, 2)], Rate);
+        Assert.Contains("noise sample", Assert.Throws<InvalidOperationException>(() => SoundEdit.ReduceNoise(s, 0, s.Length, null, NoiseStrength.Normal)).Message);
+        var silent = new SoundData([new float[Rate]], Rate);
+        Assert.Equal(silent.Channels[0], SoundEdit.ReduceNoise(silent, 0, Rate, null, NoiseStrength.Normal).Channels[0]);
+        Assert.Throws<InvalidOperationException>(() => SoundEdit.ReduceNoise(s, 0, 100, null, NoiseStrength.Normal));
+    }
+
+    [Fact]
+    public void Clicks_are_repaired_and_clean_speech_is_left_alone()
+    {
+        float[] speech;
+        using (var file = Core.Assets.Open("prompt_fi.wav")) speech = Wav.Read(file, 16000);
+        var clean = new SoundData([speech], 16000);
+        var (same, found) = SoundRepair.Repair(clean, 0, speech.Length);
+        Assert.True(found <= 2, $"{found} clicks in clean speech");
+
+        foreach (var (name, x, rate) in new[] { ("speech", speech, 16000), ("tone", Sine(440, 3, 0.4), Rate) })
+        {
+            float[] broken = [.. x];
+            var places = Enumerable.Range(1, 8).Select(i => i * x.Length / 9).ToArray();
+            foreach (int at in places)
+                for (int i = 0; i < 6; i++) broken[at + i] = Math.Clamp(broken[at + i] + (i % 2 == 0 ? 0.6f : -0.5f), -1, 1);
+            var (done, count) = SoundRepair.Repair(new([broken], rate), 0, x.Length);
+            double Off(float[] y) => Math.Sqrt(places.SelectMany(p => Enumerable.Range(p - 10, 30)).Average(i => Math.Pow(y[i] - x[i], 2)));
+            // What a click leaves behind can count as another one.
+            Assert.InRange(count, 8, 10);
+            Assert.True(Off(done.Channels[0]) < Off(broken) * 0.15, $"{name}: {Off(broken)} became {Off(done.Channels[0])}");
+        }
+        // A short selection is the fault itself, however it looks.
+        var tone = Sine(440, 1, 0.4);
+        float[] gap = [.. tone];
+        Array.Clear(gap, 20000, 480);
+        var filled = SoundRepair.Repair(new([gap], Rate), 20000, 20480).Sound.Channels[0];
+        Assert.True(Loud(Enumerable.Range(20000, 480).Select(i => filled[i] - tone[i])) < 0.03);
+        Assert.Equal(gap[..20000], filled[..20000]);
+        foreach (int n in new[] { 1, 5, 40 }) Assert.Equal(n, SoundRepair.Repair(new([Sine(440, 1)[..n]], Rate), 0, n).Sound.Length);
+    }
+
+    [Fact]
+    public void The_equalizer_changes_each_band_by_its_number()
+    {
+        double Change(double hz, double[] bands)
+        {
+            var s = new SoundData([Sine(hz, 1, 0.05)], Rate);
+            var y = Equalizer.Apply(s, 0, s.Length, bands).Channels[0];
+            return 20 * Math.Log10(Loud(y[10000..40000]) / Loud(s.Channels[0][10000..40000]));
+        }
+        Assert.InRange(Change(30, [8, 0, 0, 0, 0]), 7.5, 8.1);
+        Assert.InRange(Change(3000, [8, 0, 0, 0, 0]), -0.1, 0.1);
+        Assert.InRange(Change(18000, [0, 0, 0, 0, -8]), -8.1, -7.5);
+        Assert.InRange(Change(100, [0, 0, 0, 0, -8]), -0.1, 0.1);
+        for (int b = 1; b < 4; b++)
+        {
+            double[] bands = [0, 0, 0, 0, 0];
+            bands[b] = 6;
+            Assert.InRange(Change(Equalizer.Bands[b].Hz, bands), 5.9, 6.1);
+        }
+        // It never breaks up, the rest stays as it was, and the ends of the part do not click.
+        var loud = new SoundData([Sine(60, 1, 0.8)], Rate);
+        var part = Equalizer.Apply(loud, 10000, 30000, Equalizer.Presets[1].Decibels).Channels[0];
+        Assert.InRange(part.Max(Math.Abs), 0.8f, 0.892f);
+        Assert.Equal(loud.Channels[0][..10000], part[..10000]);
+        Assert.Equal(loud.Channels[0][30000..], part[30000..]);
+        Assert.True(Enumerable.Range(1, part.Length - 1).Max(i => Math.Abs(part[i] - part[i - 1])) < 0.03);
+        Assert.Equal(50, Equalizer.Apply(new([Sine(60, 1)[..50]], 8000), 0, 50, Equalizer.Presets[4].Decibels).Length);
+    }
+
+    [Fact]
+    public void The_curve_shows_every_peak()
+    {
+        var x = new float[10000];
+        (x[5000], x[9999]) = (0.9f, -0.7f);
+        var p = new SoundPeaks(new([x], Rate));
+        Assert.Equal(0.9f, p.Loudest);
+        Assert.Equal((0, 0.9f), p.Between(0, 4000, 6000));
+        Assert.Equal((0.9f, 0.9f), p.Between(0, 5000, 5001));
+        Assert.Equal((-0.7f, 0), p.Between(0, 9000, 20000));
+    }
+
+    [Fact]
+    public void Wav_files_keep_both_channels_and_are_never_replaced_by_converting()
+    {
+        var s = new SoundData([Sine(440, 0.5), Sine(880, 0.5, 0.2)], 44100);
+        string file = Path.Combine(Folder, "two.wav");
+        SoundFiles.Save(s, file);
+        var back = SoundFiles.Load(file);
+        Assert.Equal((2, 44100, s.Length), (back.Channels.Length, back.Rate, back.Length));
+        for (int i = 0; i < s.Length; i += 7) Assert.Equal(s.Channels[1][i], back.Channels[1][i], 0.0002f);
+        string preview = Path.Combine(Folder, "preview.wav");
+        Wav.Write(preview, s);
+        Assert.Equal(s.Length, SoundFiles.Load(preview).Length);
+        string made = SoundFiles.Convert(file, "wav");
+        Assert.Equal("two (2).wav", Path.GetFileName(made));
+        Assert.Equal(s.Length, SoundFiles.Load(made).Length);
+        Assert.InRange(SoundFiles.ToRate(s, 48000).Seconds, s.Seconds - 0.01, s.Seconds + 0.01);
+        Assert.Throws<NotSupportedException>(() => SoundFiles.Save(s, Path.Combine(Folder, "x.ogg")));
+        Assert.DoesNotContain(Directory.GetFiles(Folder), f => f.Contains(".part."));
+    }
+
+    /// <summary>The other formats are done by Windows, so these run only there.</summary>
+    [Fact]
+    public void Windows_makes_and_reads_the_other_formats()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        foreach (int rate in new[] { 44100, 48000, 22050 })
+            foreach (int channels in new[] { 1, 2 })
+                foreach (string kind in SoundFiles.Formats)
+                {
+                    string file = Path.Combine(Folder, $"{rate}-{channels}.{kind}");
+                    var s = new SoundData([.. Enumerable.Range(0, channels).Select(_ => Sine(440, 2)[..(2 * rate)])], rate);
+                    SoundFiles.Save(s, file);
+                    var back = SoundFiles.Load(file);
+                    Assert.Equal((kind, channels), (kind, back.Channels.Length));
+                    Assert.InRange(back.Seconds, 1.9, 2.25);
+                    Assert.InRange(Loud(back.Channels[0][(back.Length / 4)..(back.Length / 2)]), 0.3, 0.4);
+                }
+    }
+
+    [Fact]
+    public void Windows_takes_the_sound_out_of_videos()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        foreach (string name in new[] { "tone.mp4", "tone.mkv" })
+        {
+            string video = Path.Combine(Folder, name);
+            File.Copy(Asset(name), video, true);
+            var s = SoundFiles.Load(video);
+            Assert.Equal((2, 48000), (s.Channels.Length, s.Rate));
+            Assert.InRange(s.Seconds, 0.9, 1.2);
+            Assert.True(SoundEdit.Peak(s, 0, s.Length) > 0.05);
+            foreach (string kind in new[] { "mp3", "wav" }) Assert.InRange(SoundFiles.Load(SoundFiles.Convert(video, kind)).Seconds, 0.9, 1.2);
+            Assert.Equal(File.ReadAllBytes(Asset(name)), File.ReadAllBytes(video));
+        }
+        Assert.Contains("No sound", Assert.Throws<InvalidDataException>(() => SoundFiles.Load(Asset("silent.mp4"))).Message);
+    }
+}
+
+public partial class UiTests
+{
+    [AvaloniaFact]
+    public async Task ClipMacro_records_edits_and_saves()
+    {
+        File.Delete(Paths.Config);
+        var audio = new FakeAudio();
+        var sounds = new FakeSounds { Long = true };
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), sounds: sounds, audio: audio);
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        OpenPart(w, "ClipMacro");
+        var page = w.ClipMacro;
+        async Task Ready() => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !page.Busy; }, "the work");
+        Button Find(string text) => page.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text);
+        async Task Do(string text)
+        {
+            Assert.True(Find(text).IsEnabled, text);
+            Click(w, text);
+            await Ready();
+        }
+        async Task Key(Key key, PhysicalKey physical, RawInputModifiers with = RawInputModifiers.None)
+        {
+            w.KeyPress(key, with, physical, null);
+            w.KeyRelease(key, with, physical, null);
+            await Ready();
+        }
+        Shot(w, "120-clipmacro-empty");
+        Assert.False(Find("Play").IsEnabled);
+
+        // Speech-like: tones with pauses and some hiss.
+        var chance = new Random(2);
+        audio.Play(Enumerable.Range(0, 5 * 48000).Select(i => (float)((chance.NextDouble() - 0.5) * 0.02 + 0.45 * Math.Sin(i / 48000.0 * 2 * Math.PI * 300) * Math.Pow(Math.Max(0, Math.Sin(i / 48000.0 * 4.4)), 2) * (0.6 + 0.4 * Math.Sin(i / 1700.0)))));
+        Click(w, "Record");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return audio.Left == 0; }, "the recording");
+        await Task.Delay(120);
+        Shot(w, "121-clipmacro-recording");
+        Click(w, "Stop");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Sound != null && !page.Busy; }, "the recorded clip");
+        Assert.True(page.Saved);
+        Assert.StartsWith(model.ClipFolder, page.OpenFile);
+        string recorded = page.OpenFile!;
+        int length = page.Sound!.Length;
+        Assert.True(length >= 5 * 48000);
+
+        // Dragging over the curve selects.
+        Point At(double part) => page.View.TranslatePoint(new(page.View.Bounds.Width * part, 80), w)!.Value;
+        w.MouseDown(At(0.25), Avalonia.Input.MouseButton.Left);
+        w.MouseMove(At(0.5));
+        w.MouseUp(At(0.5), Avalonia.Input.MouseButton.Left);
+        Assert.InRange(page.View.From, length * 0.24, length * 0.26);
+        Assert.InRange(page.View.To, length * 0.49, length * 0.51);
+        Shot(w, "122-clipmacro");
+        int part = page.View.To - page.View.From, from = page.View.From;
+
+        await Key(Avalonia.Input.Key.X, PhysicalKey.X, RawInputModifiers.Control);
+        Assert.Equal(length - part, page.Sound.Length);
+        Assert.False(page.Saved);
+        await Key(Avalonia.Input.Key.V, PhysicalKey.V, RawInputModifiers.Control);
+        Assert.Equal((length, from, from + part), (page.Sound.Length, page.View.From, page.View.To));
+        await Key(Avalonia.Input.Key.C, PhysicalKey.C, RawInputModifiers.Control);
+        await Key(Avalonia.Input.Key.Delete, PhysicalKey.Delete);
+        Assert.Equal(length - part, page.Sound.Length);
+        await Key(Avalonia.Input.Key.V, PhysicalKey.V, RawInputModifiers.Control);
+        await Key(Avalonia.Input.Key.V, PhysicalKey.V, RawInputModifiers.Control);
+        Assert.Equal(length, page.Sound.Length);
+        for (int i = 0; i < 5; i++) await Key(Avalonia.Input.Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.True(page.Saved);
+        Assert.Equal(length, page.Sound.Length);
+        await Key(Avalonia.Input.Key.Y, PhysicalKey.Y, RawInputModifiers.Control);
+        Assert.Equal(length - part, page.Sound.Length);
+        await Do("Undo");
+
+        page.View.Select(0, 0);
+        foreach (string tool in new[] { "Fade in", "Fade out", "Volume boost", "Normalize", "Change volume" }) await Do(tool);
+        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("too loud") == true);
+        Shot(w, "123-clipmacro-too-loud");
+        await Do("Undo");
+        await Do("Bass boost");
+        Click(w, "Equalizer");
+        Dispatcher.UIThread.RunJobs();
+        Click(w, "Clear voice");
+        Shot(w, "126-clipmacro-equalizer");
+        Assert.Equal(4, w.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "High mid").Value);
+        Click(w, "Apply");
+        await Ready();
+        await Do("Repair clicks");
+        Assert.Contains("clicks", page.Told);
+        Click(w, "Reduce noise");
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "124-clipmacro-noise");
+        Click(w, "Reduce");
+        await Ready();
+        Assert.Equal("", page.Told);
+
+        // One button plays everything and the other what is selected.
+        async Task<double> Heard(string button)
+        {
+            sounds.Log.Clear();
+            await Do(button);
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing != null; }, "playing");
+            double seconds = SoundFiles.Load(sounds.Log.First()[..^4]).Seconds;
+            Assert.Equal("Stop", (page.GetVisualDescendants().OfType<Button>().First(b => b.Content as string is "Stop").Content));
+            await Do("Stop");
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing == null; }, "the end");
+            return seconds;
+        }
+        Assert.False(Find("Play selection").IsEnabled);
+        page.View.Select(48000, 96000);
+        Assert.Equal(1, await Heard("Play selection"), 3);
+        Assert.Equal(page.Sound.Seconds, await Heard("Play"), 3);
+        page.View.Select(0, 0);
+        sounds.Log.Clear();
+
+        // Playing goes only to the person, and can be stopped.
+        await Key(Avalonia.Input.Key.Space, PhysicalKey.Space);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return sounds.Log.Any(l => l.Contains("devicemacro-")); }, "playing");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing > 0; }, "the line");
+        await Key(Avalonia.Input.Key.Space, PhysicalKey.Space);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.View.Playing == null; }, "the end");
+
+        // The recording itself is as it was.
+        Assert.Equal(length, SoundFiles.Load(recorded).Length);
+        string folder = Directory.CreateTempSubdirectory().FullName, saved = Path.Combine(folder, "Horn.wav");
+        Assert.True(await page.SaveTo(saved));
+        Assert.Equal((true, saved), (page.Saved, page.OpenFile));
+        await Do("Make a macro");
+        await Do("Make a macro");
+        var macro = Assert.Single(model.Config.Macros, m => m.Steps is [{ Kind: StepKind.Sound }]);
+        Assert.Equal(("Horn", saved), (macro.Name, macro.Steps[0].Target));
+        await page.Convert([saved, Path.Combine(folder, "missing.wav")], "wav");
+        Assert.True(File.Exists(Path.Combine(folder, "Horn (2).wav")));
+        Assert.Contains("Not converted: missing.wav", page.Told);
+
+        // Opening another sound can be undone, so nothing is lost by it.
+        SoundFiles.Save(new([ClipMacroTests.Sine(440, 2), ClipMacroTests.Sine(5, 2)], 48000), Path.Combine(folder, "Two.wav"));
+        await page.OpenSound(Path.Combine(folder, "Two.wav"));
+        page.View.Zoom(0.05);
+        Assert.True(page.View.Shown < 10000);
+        Shot(w, "125-clipmacro-stereo");
+        await Do("Undo");
+        Assert.Equal(saved, page.OpenFile);
+        await page.OpenSound(Path.Combine(folder, "missing.wav"));
+        Assert.Equal(saved, page.OpenFile);
+        Assert.NotEqual("", page.Told);
+        w.Close();
+    }
+}

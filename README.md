@@ -34,7 +34,7 @@ It uses the USB and MIDI support built into Windows and installs no driver.
 1. Quit iCUE, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
-3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds and **VoiceMacro** for spoken words. The arrow on top shrinks it to pictures.
+3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds, **VoiceMacro** for spoken words and **[ClipMacro](#clipmacro)** for making sound clips. The arrow on top shrinks it to pictures.
    The row at the bottom of **Home** shows which macros are running and which devices are connected, with the battery of the wireless ones. The big red emergency button beside the logo stops every running macro and sound at once, and lets go of their keys and mouse buttons. The macros can be started again right after.
    The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
 4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Drag the tabs with the mouse to put them in the order you like. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [table above](#supported-devices).
@@ -261,6 +261,25 @@ Say a word, and its macro runs. Speech is recognized on your computer and is not
 - **Play sounds on** is where the sounds of macros are heard. SoundMacro and the Launchpad's settings have the same setting.
 - English and Finnish have been tried most. **Accuracy** sets how exact the match must be, and **Cooldown** how soon the word can run its macro again.
 - The words of the separate VoiceMacro app can be brought in with one button, which shows when they are on this computer.
+
+## ClipMacro
+
+Records, edits and converts sound clips. Everything happens on this computer.
+
+- **Record** records the chosen microphone, or what an output plays, for up to 30 minutes. It goes on while another window is in front. The recording is saved as a WAV file in the folder of the [clips](#recording-clips) while it goes on, and stays there as it is when you edit it.
+- **Open file** opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
+- Drag over the curve to select a part. The mouse wheel zooms, and Shift with the wheel moves sideways. Shift and a click moves an end of the selection.
+- **Play** plays everything from the start, and **Play selection** only what is selected. Only you hear it: the second output, which others in a call may hear, is left out.
+- **Cut** (Ctrl+X), **Copy** (Ctrl+C), **Paste** (Ctrl+V) and **Delete** work also from one sound to another. **Keep only selection** takes the rest away. **Undo** is Ctrl+Z and **Redo** Ctrl+Y.
+- The other tools change the selection, or everything when nothing is selected:
+  - **Fade in** and **Fade out**. Without a selection they are one second long.
+  - **Volume boost** makes a quiet clip louder without breaking it up. **Normalize** makes it as loud as it goes, and **Change volume** changes it by a number.
+  - **Bass boost** and **Equalizer**, with five bands and ready-made choices.
+  - **Reduce noise** takes away steady noise such as a fan, hum or hiss. If the quietest moments are not only noise, select a spot that is and use it as the sample.
+  - **Repair clicks** takes away clicks and pops.
+- **Save as** makes a WAV, MP3, M4A, FLAC or WMA file. **Convert files** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
+- **Make a macro** makes a macro that plays the clip. Choose it for any button.
+- Edits that are not saved are lost when DeviceMacro quits.
 
 ## SoundMacro
 

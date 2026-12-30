@@ -13,6 +13,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <PackageReference Include="Avalonia.Headless.XUnit" Version="11.3.24" />
     <PackageReference Include="Avalonia.Skia" Version="11.3.24" />
+    <None Include="Assets/*" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/DeviceMacro.App/DeviceMacro.App.csproj" />
   </ItemGroup>

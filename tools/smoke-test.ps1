@@ -41,6 +41,7 @@ Write-Host "Statistics written by the speech library: $($written.Count)"
 if ($written.Count -gt 0) { throw "The speech library wrote statistics: $($written | Select-Object -First 5 | ForEach-Object { $_.ToXml() })" }
 $checked = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
 if ($checked -notmatch 'samples 48000') { throw 'The sound was not read in full' }
+if ($checked -notmatch 'sound formats work') { throw 'The sound formats were not tried' }
 if ($checked -notmatch 'speech library works') { throw 'The speech library was not tried' }
 if ($checked -notmatch 'screen, clipboard and files work') { throw "The screen, clipboard or files did not work: $checked" }
 # This machine has a Visual C++ runtime of its own. The program must bring one too, for computers that have none.

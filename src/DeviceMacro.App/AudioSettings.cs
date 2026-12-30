@@ -69,18 +69,26 @@ static class AudioSettings
         return ([("Listen to", what, null), ("Window", window, null)], hint);
     }
 
-    /// <summary>What "Record sound" records, and where the clips go.</summary>
-    public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload)
+    /// <summary>The device that clips are recorded from, in the settings and in the sound editor.</summary>
+    /// <param name="follow">The text for following the audio input.</param>
+    public static ComboBox RecordFrom(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, string follow)
     {
         var c = model.Config;
         const string same = "\u0002";
-        var device = Devices([("Same as the audio input above", same), ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n)),
+        return Devices([(follow, same), ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n)),
             ("Computer sound (Windows default)", ""), .. outputs.Distinct().Select(n => ($"Computer sound: {n}", n))],
             c.ClipDevice == null ? same : c.ClipPlaying ? c.ClipDevice : Mic + c.ClipDevice, "Record from", v =>
             {
                 (c.ClipDevice, c.ClipPlaying) = v == same ? (null, false) : (v.TrimStart(Mic[0]), !v.StartsWith(Mic[0]));
                 model.SoundsChosen(from);
             });
+    }
+
+    /// <summary>What "Record sound" records, and where the clips go.</summary>
+    public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload)
+    {
+        var c = model.Config;
+        var device = RecordFrom(model, inputs, outputs, from, "Same as the audio input above");
         var length = Named(Ui.Choice<bool>([("Until the button is pressed again", false), ("A set time", true)], c.ClipTimed, v => { c.ClipTimed = v; model.SoundsChosen(from); reload(); }), "Length");
         var seconds = Ui.Number(c.ClipSeconds, 1, 3600, 1, v => { c.ClipSeconds = v; model.Touch(); });
         Avalonia.Automation.AutomationProperties.SetName(seconds, "Seconds");

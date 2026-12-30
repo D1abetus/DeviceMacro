@@ -77,8 +77,10 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return _second is { } second && second != output ? Task.WhenAll(first, Start(file, volume, second, stop)) : first;
     }
 
+    public Task Preview(string file, CancellationToken stop = default) => Start(file, 100, _output, stop);
+
     /// <summary>WAV files are read directly. Windows itself decodes the others.</summary>
-    static WaveStream Read(string file)
+    internal static WaveStream Read(string file)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         return Path.GetExtension(file).Equals(".wav", StringComparison.OrdinalIgnoreCase) ? new WaveFileReader(file) : new MediaFoundationReader(file);

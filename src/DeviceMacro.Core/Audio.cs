@@ -40,6 +40,26 @@ sealed class Fft
     public void Power(ReadOnlySpan<float> samples, double[] window, Span<double> power)
     {
         for (int i = 0; i < _n; i++) (_re[_swap[i]], _im[i]) = (samples[i] * window[i], 0);
+        Turn();
+        for (int i = 0; i <= _n / 2; i++) power[i] = _re[i] * _re[i] + _im[i] * _im[i];
+    }
+
+    /// <summary>The samples back from the last <see cref="Power"/>, with each frequency from 0 to n/2 made louder or quieter.</summary>
+    public void Filtered(double[] gain, Span<double> samples)
+    {
+        for (int i = 0; i < _n; i++)
+        {
+            double g = gain[Math.Min(i, _n - i)] / _n;
+            (_re[i], _im[i]) = (_re[i] * g, -_im[i] * g);
+        }
+        for (int i = 0; i < _n; i++)
+            if (_swap[i] is var j && j > i) (_re[i], _re[j], _im[i], _im[j]) = (_re[j], _re[i], _im[j], _im[i]);
+        Turn();
+        for (int i = 0; i < _n; i++) samples[i] = _re[i];
+    }
+
+    void Turn()
+    {
         for (int half = 1; half < _n; half *= 2)
             for (int start = 0; start < _n; start += 2 * half)
                 for (int k = 0, a = start, turn = 0; k < half; k++, a++, turn += _n / 2 / half)
@@ -50,7 +70,6 @@ sealed class Fft
                     _re[a] += re;
                     _im[a] += im;
                 }
-        for (int i = 0; i <= _n / 2; i++) power[i] = _re[i] * _re[i] + _im[i] * _im[i];
     }
 
     public static double[] Hann(int n) => [.. Enumerable.Range(0, n).Select(i => 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (n - 1)))];
@@ -85,7 +104,7 @@ sealed class WavWriter : IDisposable
     }
 }
 
-/// <summary>WAV files with one channel of 16-bit samples, the only kind the app writes.</summary>
+/// <summary>WAV files with 16-bit samples, the only kind the app writes. They have one channel, except from the sound editor.</summary>
 public static class Wav
 {
     public static void Write(string path, ReadOnlySpan<float> samples, int rate)
@@ -95,10 +114,25 @@ public static class Wav
         Samples(w, samples);
     }
 
-    internal static void Header(BinaryWriter w, int samples, int rate)
+    public static void Write(string path, SoundData sound)
+    {
+        using var w = new BinaryWriter(File.Create(path));
+        int channels = sound.Channels.Length;
+        Header(w, sound.Length * channels, sound.Rate, channels);
+        var part = new float[4096 * channels];
+        for (int at = 0; at < sound.Length; at += 4096)
+        {
+            int n = Math.Min(4096, sound.Length - at);
+            for (int c = 0; c < channels; c++)
+                for (int i = 0; i < n; i++) part[i * channels + c] = sound.Channels[c][at + i];
+            Samples(w, part.AsSpan(0, n * channels));
+        }
+    }
+
+    internal static void Header(BinaryWriter w, int samples, int rate, int channels = 1)
     {
         w.Write("RIFF"u8); w.Write(36 + samples * 2); w.Write("WAVEfmt "u8);
-        w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write(16); w.Write((short)1); w.Write((short)channels); w.Write(rate); w.Write(rate * 2 * channels); w.Write((short)(2 * channels)); w.Write((short)16);
         w.Write("data"u8); w.Write(samples * 2);
     }
 

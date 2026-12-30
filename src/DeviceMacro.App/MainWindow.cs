@@ -54,6 +54,7 @@ public sealed class MainWindow : Window
     public VoicePage? Voice { get; }
     public SoundPage? Sound { get; }
     public RecorderPart Recorder { get; }
+    public ClipPart ClipMacro { get; }
     Page Shown => (Page?)_open.Part ?? _home;
 
     public MainWindow(AppModel model)
@@ -79,6 +80,7 @@ public sealed class MainWindow : Window
         Voice = model.Voice is { } voice ? new VoicePage(model, voice) : null;
         Sound = model.Sound is { } sound ? new SoundPage(model, sound) : null;
         Recorder = new RecorderPart(model);
+        ClipMacro = new ClipPart(model);
         DevicePage[] pages = [.. new DevicePage?[] { Keyboard, OldK95, LogiKeys, SideWinder, Mouse, Scimitar, Mx, Marathon, Powerplay, Wheel, Launchpad, StreamDeck, Headset }.OfType<DevicePage>()];
         model.TitleOf = id => pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
         _home = new HomePage(model, pages);
@@ -97,6 +99,7 @@ public sealed class MainWindow : Window
         Add(list, Recorder, null);
         if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
         if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);
+        Add(list, ClipMacro, null);
         _edge.Child = new ScrollViewer { Content = list };
 
         _notice = new NoticeBar(model, () => _ = UpdateNow());
