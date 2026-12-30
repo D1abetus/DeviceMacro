@@ -195,8 +195,8 @@ public sealed class ActionPanel : UserControl
         MenuItem Do(string name, MacroStep step, bool asks)
         {
             bool now = a is { Kind: ActionKind.Step, Step: { } s } && (s.Kind, s.Obs, s.Discord) == (step.Kind, step.Obs, step.Discord)
-                // Recording has a line for each of its three ways.
-                && (s.Kind != StepKind.Record || (s.Turn ?? Turn.Toggle) == (step.Turn ?? Turn.Toggle));
+                // These have a line for each of their three ways.
+                && (s.Kind is not (StepKind.Record or StepKind.SteamMouse) || (s.Turn ?? Turn.Toggle) == (step.Turn ?? Turn.Toggle));
             return Item(asks ? $"{name}…" : MacroText.LinkText(now ? a!.Step! : step), now, () => _ = SetStep(now ? a!.Step! : step, name, asks));
         }
         menu.Items.Add(Sub("OBS", a?.Step?.Kind == StepKind.Obs, MacroText.ObsActions.Select(o => Do(o.Name, new() { Kind = StepKind.Obs, Obs = o.Value }, o.Value is ObsAction.Scene or ObsAction.Sound or ObsAction.Source))));
@@ -206,6 +206,9 @@ public sealed class ActionPanel : UserControl
             Do("Record sound", new() { Kind = StepKind.Record }, false), Do("Start recording sound", new() { Kind = StepKind.Record, Turn = Turn.On }, false),
             Do("Stop recording sound", new() { Kind = StepKind.Record, Turn = Turn.Off }, false), Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
         ]));
+        if (a?.Step?.Kind == StepKind.SteamMouse || _model.Config.LastController is ControllerKind.Steam or ControllerKind.Steam2015)
+            menu.Items.Add(Sub("Steam Controller", a?.Step?.Kind == StepKind.SteamMouse, new Turn[] { Turn.Toggle, Turn.On, Turn.Off }.Select(t =>
+                Do("", new() { Kind = StepKind.SteamMouse, Turn = t == Turn.Toggle ? null : t }, false))));
         if (Pages != null)
         {
             string? open = a?.Kind == ActionKind.Page ? a.Page ?? DeckPage.Next : null;

@@ -266,16 +266,18 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 
 - Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. One is used at a time.
 - The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.
-- Games go on seeing the buttons too, because hiding them would need a driver. The sticks can't start macros.
+- A button that you have not changed works as itself: B is B and Y is Y. **Default** in its menu brings that back.
+- Games go on seeing the buttons of these controllers also when they have a macro, because hiding them would need a driver. The sticks can't start macros.
+- Games don't see a Steam Controller without Steam. DeviceMacro passes its buttons, sticks and triggers on to them, except the buttons that you have given something else to do. This needs the driver that is told about below. Without it, those buttons do nothing in games, but macros work. On the first Steam Controller the right pad is the right stick. When you play through Steam, switch **Let games see the Steam Controller as a game controller** off on its page, or games get every press twice.
 - The first Steam Controller (2015) has its own picture, with its two round pads, one stick and grips. Its left pad works as arrows.
 - **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers and the DualSense Edge, and the quick access button and pressed pads of the Steam Controllers.
-- Without Steam, a Steam Controller works as a mouse and keyboard, so its buttons also click and type. A choice on its page stops that while DeviceMacro uses it. Steam can change the same setting, so close Steam if the choice does not hold.
+- Without Steam, a Steam Controller works as a mouse and keyboard, so its buttons also click and type. A choice on its page stops that while DeviceMacro uses it. A button of any device can turn the same choice on and off while you play (**Steam Controller** in its menu), and so can a step of a macro (**Game controller**). Steam can change the same setting, so close Steam if the choice does not hold.
 
 **Macros can press a controller.** In the Macro Recorder, **Game controller** has steps for the buttons, such as Circle, Cross, R1 and R2, and for the sticks. Games on this computer see a controller of their own. It does not reach a console.
 
 - Windows needs the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) driver for this. **Settings > Connections** on the home page has a button for getting it. Its maker ended the work on it in 2023, so it gets no fixes. Everything else works without it.
 - Games see a PlayStation 4 controller, or an Xbox 360 one if you choose that in the same place. If a game does not react to one, try the other.
-- The controller connects when a macro first needs it, and stays until DeviceMacro closes. The first press waits a moment for that. If a game looks for controllers only when it starts, press **Connect** before you start it.
+- The controller connects when a macro first needs it, or when a Steam Controller is connected, and stays until DeviceMacro closes. The first press waits a moment for that. If a game looks for controllers only when it starts, press **Connect** before you start it.
 - Some online games ban controllers that are not real, and some anti-cheat programs notice the driver.
 
 ## OBS and Discord

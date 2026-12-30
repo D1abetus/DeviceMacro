@@ -46,14 +46,19 @@ sealed class FakeController(ControllerKind kind) : IBoxFinder
         return _link = new((int)kind, Written);
     }
     public void Hold(params GamepadButton[] down) => _link!.Say(Controllers.Values(down.ToHashSet()));
+    public void Move(PadMotion to) => _link!.Move(to);
+    public void Lose() => _link!.Lose();
 
-    sealed class Link(int product, ConcurrentQueue<string> written) : IBoxLink
+    sealed class Link(int product, ConcurrentQueue<string> written) : IMotionLink
     {
         public int Product => product;
         public event Action<IReadOnlyList<BoxValue>>? Report;
-        public event Action? Lost { add { } remove { } }
+        public event Action<PadMotion>? Moved;
+        public event Action? Lost;
         public void Start() { }
         public void Say(IReadOnlyList<BoxValue> v) => Report?.Invoke(v);
+        public void Move(PadMotion to) => Moved?.Invoke(to);
+        public void Lose() => Lost?.Invoke();
         public void Write(byte[] report) => written.Enqueue(Convert.ToHexString(report));
         public void Dispose() { }
     }
@@ -242,6 +247,130 @@ public class ControllerTests
         Assert.Equal((1, 0.8, (-1, 1)), (both.LeftTrigger, both.RightTrigger, both.RightStick));
     }
 
+    [Fact]
+    public async Task A_step_turns_the_mouse_of_the_Steam_Controller_on_and_off()
+    {
+        var box = new FakeController(ControllerKind.Steam);
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new ControllerSession(box, player, DeviceSetup.Empty);
+        player.SteamMouse = s.TurnMouse;
+        string? failed = null;
+        int turned = 0;
+        player.Failed += (_, why) => failed = why;
+        s.QuietTurned += () => turned++;
+        async Task Run(Turn? turn)
+        {
+            player.Press("a", new Macro { Steps = [new() { Kind = StepKind.SteamMouse, Turn = turn }] });
+            await Wait.Until(() => !player.IsRunning("a"), "the macro");
+        }
+        await Run(null);
+        Assert.Equal(("No Steam Controller is connected.", false), (failed, s.Quiet));
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "controller");
+        foreach (var (turn, quiet) in new (Turn?, bool)[] { (null, true), (null, false), (Turn.Off, true), (Turn.Off, true), (Turn.On, false) })
+        {
+            await Run(turn);
+            Assert.Equal(quiet, s.Quiet);
+        }
+        Assert.Equal(5, turned);
+    }
+
+    [Fact]
+    public async Task Buttons_of_a_Steam_Controller_are_themselves_in_games_until_something_else_is_chosen()
+    {
+        var box = new FakeController(ControllerKind.Steam2015);
+        var fake = new FakeGamepad();
+        var input = new FakeInput();
+        using var pad = new Gamepad(fake.Open) { SettleMs = 0 };
+        using var player = new MacroPlayer(input) { Gamepad = pad };
+        using var s = new ControllerSession(box, player, new(new(), new Dictionary<string, Macro?> { ["Square"] = new() { Steps = [new() { Kind = StepKind.Text, Text = "x" }] }, ["L1"] = null, ["R2"] = null }));
+        s.Start();
+        await Wait.Until(() => pad.Connected, "the game's controller");
+        await Task.Delay(50);
+        void Now(string expected) => Assert.Equal(expected, fake.Log.Last());
+        box.Hold(GamepadButton.Ps);
+        Now("[]"); // It switched the controller on.
+        box.Hold();
+        box.Hold(GamepadButton.Ps, GamepadButton.Circle);
+        Now("[Circle+Ps]");
+        box.Hold(GamepadButton.Square, GamepadButton.L1, GamepadButton.L4, GamepadButton.PadRight);
+        Now("[R3]");
+        await Wait.Until(() => input.Log.Count == 1, "the macro");
+        box.Hold(GamepadButton.L2, GamepadButton.R2);
+        Now("[L2]");
+        box.Move(new(-0.5, 1, 0.25, 0, 0.75, 1));
+        Now("[ L2=0.75 LeftStickUp=1 LeftStickLeft=0.5 RightStickRight=0.25]");
+        // A macro does not let go of what the person holds.
+        pad.Press(GamepadButton.L2, true);
+        pad.Press(GamepadButton.L2, false);
+        Now("[ L2=0.75 LeftStickUp=1 LeftStickLeft=0.5 RightStickRight=0.25]");
+        s.SetUp(DeviceSetup.Empty);
+        await Wait.Until(() => fake.Log.Last().Contains("R2=1"), "the new choice");
+        box.Lose();
+        await Wait.Until(() => fake.Log.Last() == "[]", "let go");
+        Assert.True(pad.Connected);
+        await Wait.Until(() => s.Status.Connected, "again");
+        s.PassOn = false;
+        await Wait.Until(() => fake.Log.Last() == "unplug", "off");
+        box.Hold();
+        box.Hold(GamepadButton.Circle);
+        Assert.Equal("unplug", fake.Log.Last());
+    }
+
+    [Fact]
+    public async Task Only_a_Steam_Controller_is_shown_to_games_and_a_missing_driver_does_not_stop_macros()
+    {
+        var fake = new FakeGamepad();
+        using var pad = new Gamepad(fake.Open) { SettleMs = 0 };
+        using var player = new MacroPlayer(new FakeInput()) { Gamepad = pad };
+        using (var other = new ControllerSession(new FakeController(ControllerKind.PlayStation4), player, DeviceSetup.Empty))
+        {
+            other.Start();
+            await Wait.Until(() => other.Status.Connected, "controller");
+            await Task.Delay(100);
+            Assert.Empty(fake.Log);
+        }
+        fake.Problem = "No driver.";
+        var box = new FakeController(ControllerKind.Steam);
+        using var s = new ControllerSession(box, player, DeviceSetup.Empty);
+        int changes = 0;
+        s.PassChanged += () => changes++;
+        s.Start();
+        await Wait.Until(() => s.PassProblem == "No driver.", "the reason");
+        box.Hold();
+        box.Hold(GamepadButton.Circle);
+        s.SetUp(DeviceSetup.Empty);
+        await Task.Delay(100);
+        Assert.Equal((1, true), (changes, s.Status.Connected));
+        // The other kind is tried at once.
+        fake.Problem = null;
+        pad.Look = GamepadLook.Xbox;
+        s.SetUp(DeviceSetup.Empty);
+        await Wait.Until(() => s.PassProblem == null && fake.Log.Last() == "[Circle]", "seen");
+        // The person takes it out, and it stays out. Another kind comes in its place.
+        pad.Disconnect();
+        s.SetUp(DeviceSetup.Empty);
+        await Task.Delay(100);
+        Assert.False(pad.Connected);
+        pad.Look = GamepadLook.PlayStation;
+        s.SetUp(DeviceSetup.Empty);
+        await Wait.Until(() => pad.Connected, "the other kind");
+    }
+
+    [Fact]
+    public void Sticks_pads_and_triggers_of_Steam_Controllers_are_read()
+    {
+        byte[] Old(int third, params byte[] sticks) => [0, 1, 0, 1, 0x3C, 0, 0, 0, 0, 0, 0, (byte)third, 128, 255, 0, 0, 0, .. sticks, .. new byte[40]];
+        var stick = Controllers.ReadMotion(ControllerKind.Steam2015, Old(0, 0xFF, 0x7F, 0, 0x80, 0, 0x40, 0, 0), default);
+        Assert.Equal((1, -1, 0), (stick.LeftX, stick.LeftY, stick.RightY));
+        Assert.Equal((0.5, 0.5, 1), (Math.Round(stick.RightX, 2), Math.Round(stick.LeftPull, 2), stick.RightPull));
+        // The same numbers are of the left pad while it is touched.
+        Assert.Equal((0, 0), Controllers.ReadMotion(ControllerKind.Steam2015, Old(0x08, 0xFF, 0x7F, 0, 0x80, 0, 0, 0, 0), stick) is var a ? (a.LeftX, a.LeftY) : default);
+        Assert.Equal((1, -1), Controllers.ReadMotion(ControllerKind.Steam2015, Old(0x88, 0, 0, 0, 0, 0, 0, 0, 0), stick) is var b ? (b.LeftX, b.LeftY) : default);
+        Assert.Equal(stick, Controllers.ReadMotion(ControllerKind.Steam2015, [0, 1, 0, 4, 11, .. new byte[60]], stick));
+        Assert.Equal(new(1, 0, 0, -1, 1, 0), Controllers.ReadMotion(ControllerKind.Steam, [0x45, 0, 0, 0, 0, 0, 0xFF, 0x7F, 0, 0, 0xFF, 0x7F, 0, 0, 0, 0, 0, 0x80, 0, 0], default));
+    }
+
     /// <summary>Does nothing off Windows, or without the driver. The GitHub build runs it on Windows.</summary>
     [Fact]
     public async Task Windows_sees_the_controller_and_it_starts_no_macros()
@@ -304,6 +433,25 @@ public partial class UiTests
         box.Hold(GamepadButton.Cross);
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return w.Controller.View.Selected == "Cross"; }, "A");
         Shot(w, "115-steam-controller-2015");
+
+        var tab = w.Controller;
+        string Does(string id) => tab.View.Describe!(id);
+        Assert.Equal(["B", "Y", "Arrow up", "Right stick pressed", "Nothing"], new[] { "Circle", "Triangle", "Up", "PadRight", "L4" }.Select(Does));
+        var quiet = tab.GetVisualDescendants().OfType<CheckBox>().Single(c => (c.Content as string)!.StartsWith("Stop the Steam"));
+        tab.Buttons.Pick("R4");
+        Choose(tab.Buttons, "Steam Controller", "Steam Controller's mouse and keyboard on or off");
+        Assert.Equal("Steam Controller's mouse and keyboard on or off", Does("R4"));
+        foreach (bool on in new[] { true, false })
+        {
+            box.Hold(GamepadButton.R4);
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return quiet.IsChecked == on && model.Config.SteamQuiet == on; }, $"{on}");
+            box.Hold();
+        }
+        Shot(w, "116-steam-controller-mouse-button");
+        var step = new StepDialog(model, new() { Kind = StepKind.SteamMouse }, "Steam Controller's mouse and keyboard");
+        step.Show();
+        Shot(step, "117-steam-mouse-step");
+        step.Close();
         w.Close();
 
         // A new start, before the controller is switched on.
@@ -389,7 +537,8 @@ public partial class UiTests
         Press(connect);
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "The controller is connected."); }, "connected");
         Shot(w, "113-controller-settings");
-        Assert.Equal(["plug Xbox"], fake.Log);
+        // The Steam Controller brought in the first one.
+        Assert.Equal(["plug PlayStation", "unplug", "plug Xbox"], fake.Log.Where(l => l[0] != '['));
         w.Close();
     }
 }

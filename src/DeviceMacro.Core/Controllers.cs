@@ -130,6 +130,30 @@ public static class Controllers
     }
 
     /// <summary>
+    /// The sticks and triggers of a Steam Controller, or what they were before when the report tells something else. The first one has a pad for its right stick.
+    /// </summary>
+    public static PadMotion ReadMotion(ControllerKind kind, ReadOnlySpan<byte> r, PadMotion before)
+    {
+        static double At(ReadOnlySpan<byte> r, int at) => Math.Max(-1, (short)(r[at] | r[at + 1] << 8) / 32767.0);
+        if (kind == ControllerKind.Steam)
+            return r.Length < 18 || r[0] is not (0x42 or 0x45 or 0x47) ? before : new(At(r, 10), At(r, 12), At(r, 14), At(r, 16), Math.Max(0, At(r, 6)), Math.Max(0, At(r, 8)));
+        if (r.Length > 64) r = r[1..];
+        if (kind != ControllerKind.Steam2015 || r.Length < 24 || r[0] != 1 || r[2] != 1) return before;
+        // The stick and the left pad share a place. With both in use they take turns.
+        bool pad = (r[10] & 0x08) != 0, both = (r[10] & 0x80) != 0;
+        var (x, y) = !pad ? (At(r, 16), At(r, 18)) : both ? (before.LeftX, before.LeftY) : (0, 0);
+        return new(x, y, At(r, 20), At(r, 22), r[11] / 255.0, r[12] / 255.0);
+    }
+
+    /// <summary>What a button is in games when nothing else is chosen for it, or null when games have no such button.</summary>
+    public static GamepadButton? OwnButton(ControllerKind? kind, GamepadButton b) => b switch
+    {
+        // The first Steam Controller has a pad for its right stick, which is pressed the same way.
+        GamepadButton.PadRight when kind == ControllerKind.Steam2015 => GamepadButton.R3,
+        _ => Names.Any(n => n.Button == b) ? b : null
+    };
+
+    /// <summary>
     /// Whether a receiver's report comes from a controller that is on. One lying on the table may tell only about its battery.
     /// </summary>
     public static bool IsHere(ControllerKind kind, ReadOnlySpan<byte> r)
@@ -179,12 +203,23 @@ public static class Controllers
     public static IReadOnlyList<BoxValue> Values(IReadOnlySet<GamepadButton> down) => [.. Enum.GetValues<GamepadButton>().Select(b => new BoxValue((uint)b, down.Contains(b) ? 1 : 0, 0, 1))];
 }
 
+/// <summary>Where the sticks are, from -1 to 1 with right and up positive, and how deep the triggers are, from 0 to 1.</summary>
+public readonly record struct PadMotion(double LeftX, double LeftY, double RightX, double RightY, double LeftPull, double RightPull);
+
+/// <summary>A link that also tells about the sticks and triggers.</summary>
+public interface IMotionLink : IBoxLink
+{
+    /// <summary>Arrives on a background thread, up to hundreds of times a second.</summary>
+    event Action<PadMotion>? Moved;
+}
+
 /// <summary>Keeps one game controller connected and turns its buttons into macros. Games go on seeing the buttons too.</summary>
-public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool quiet = false)
+public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool quiet = false, bool passOn = true)
     : BoxSession(finder, player, setup, DeviceIds.Controller, "game controller", "Game controller not found. Connect it with a cable or over Bluetooth.")
 {
     /// <summary>The Steam Controller turns its mouse and keyboard on again by itself, so it is told in turns.</summary>
     const int Again = 2500;
+    readonly Lock _turning = new();
     volatile bool _quiet = quiet;
     bool _told;
     long _toldAt;
@@ -198,11 +233,140 @@ public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, Dev
         get => _quiet;
         set { _quiet = value; Wake(); }
     }
+    /// <summary>A button or a macro has changed <see cref="Quiet"/>.</summary>
+    public event Action? QuietTurned;
 
-    protected override void Begin(IBoxLink link) => (_told, Kind) = (false, (ControllerKind)link.Product);
+    /// <summary>On means that the Steam Controller works as a mouse and keyboard.</summary>
+    public void TurnMouse(Turn turn)
+    {
+        if (!Status.Connected || !IsSteam) throw new InvalidOperationException("No Steam Controller is connected.");
+        lock (_turning) Quiet = turn switch { Turn.On => false, Turn.Off => true, _ => !_quiet };
+        QuietTurned?.Invoke();
+    }
+
+    // Games see other controllers themselves, but not this one without Steam. So its buttons, sticks and triggers go on to the controller that macros press.
+    const int TryAgain = 15_000;
+    readonly Lock _passing = new();
+    volatile bool _passOn = passOn;
+    IReadOnlySet<GamepadButton> _held = new HashSet<GamepadButton>();
+    /// <summary>What was held when the controller connected, such as the button that switches it on. Null before the first report.</summary>
+    HashSet<GamepadButton>? _resting;
+    PadMotion _motion;
+    bool _passes, _plugged;
+    long _triedAt;
+    GamepadLook _pluggedLook;
+
+    /// <summary>Whether games see a Steam Controller as a game controller, with the buttons that nothing else is chosen for.</summary>
+    public bool PassOn
+    {
+        get => _passOn;
+        set { _passOn = value; Wake(); }
+    }
+    /// <summary>Why games can't see the Steam Controller, or null.</summary>
+    public string? PassProblem { get; private set; }
+    public event Action? PassChanged;
+
+    protected override void Begin(IBoxLink link)
+    {
+        (_told, Kind) = (false, (ControllerKind)link.Product);
+        lock (_passing) (_resting, _motion, _plugged, _triedAt) = (null, default, false, 0);
+        if (link is IMotionLink m)
+            m.Moved += now =>
+            {
+                lock (_passing)
+                {
+                    _motion = now;
+                    Pass();
+                }
+            };
+    }
+
+    protected override void Look(IReadOnlyList<BoxValue> report)
+    {
+        var down = report.Where(v => v.Value != 0).Select(v => (GamepadButton)v.Usage).ToHashSet();
+        lock (_passing)
+        {
+            if (_resting == null) _resting = [.. down];
+            else _resting.IntersectWith(down);
+            _held = down;
+            Pass();
+        }
+    }
+
+    protected override void Released()
+    {
+        lock (_passing)
+        {
+            (_held, _motion) = (new HashSet<GamepadButton>(), default);
+            if (_passes) Player.Gamepad?.Follow(null);
+        }
+    }
+
+    /// <summary>A button with a macro, or one that is disabled, is not passed on.</summary>
+    void Pass()
+    {
+        if (!_passes) return;
+        var setup = Setup.Buttons;
+        bool Own(GamepadButton b) => !setup.ContainsKey(b.ToString());
+        var down = _held.Where(b => Own(b) && _resting?.Contains(b) != true).Select(b => Controllers.OwnButton(Kind, b)).OfType<GamepadButton>().ToHashSet();
+        var depths = new Dictionary<GamepadAxis, double>();
+        void Tilt(double at, GamepadAxis more, GamepadAxis less)
+        {
+            if (at != 0) depths[at > 0 ? more : less] = Math.Abs(at);
+        }
+        void Pull(double depth, GamepadAxis axis, GamepadButton button)
+        {
+            if (!Own(button) || depth <= 0) return;
+            depths[axis] = depth;
+            down.Remove(button);
+        }
+        Tilt(_motion.LeftX, GamepadAxis.LeftStickRight, GamepadAxis.LeftStickLeft);
+        Tilt(_motion.LeftY, GamepadAxis.LeftStickUp, GamepadAxis.LeftStickDown);
+        Tilt(_motion.RightX, GamepadAxis.RightStickRight, GamepadAxis.RightStickLeft);
+        Tilt(_motion.RightY, GamepadAxis.RightStickUp, GamepadAxis.RightStickDown);
+        Pull(_motion.LeftPull, GamepadAxis.L2, GamepadButton.L2);
+        Pull(_motion.RightPull, GamepadAxis.R2, GamepadButton.R2);
+        Player.Gamepad?.Follow(new(down, depths));
+    }
+
+    /// <summary>Runs on the session's thread, because plugging a controller in takes a moment.</summary>
+    void PlugIn()
+    {
+        if (Player.Gamepad is not { } pad) return;
+        bool wanted = IsSteam && _passOn, was;
+        lock (_passing) (was, _passes) = (_passes, wanted);
+        string? problem = null;
+        if (!wanted)
+        {
+            if (was) pad.ReleaseOwn();
+            _plugged = false;
+        }
+        // Once it has been there, only the person takes it out. The other kind comes in its place.
+        else if (!_plugged || _pluggedLook != pad.Look)
+        {
+            problem = PassProblem;
+            if (_triedAt == 0 || _pluggedLook != pad.Look || Environment.TickCount64 - _triedAt >= TryAgain)
+            {
+                (_triedAt, _pluggedLook) = (Environment.TickCount64, pad.Look);
+                try
+                {
+                    pad.PlugOwn();
+                    (_plugged, problem) = (true, null);
+                }
+                catch (InvalidOperationException e) { problem = e.Message; }
+            }
+        }
+        lock (_passing) Pass();
+        if (problem == PassProblem) return;
+        PassProblem = problem;
+        if (problem != null) Say($"game controller: games can't see it: {problem}");
+        PassChanged?.Invoke();
+    }
+
 
     protected override void Work(IBoxLink link)
     {
+        PlugIn();
         if (!IsSteam || !_quiet && !_told || _quiet && _told && Environment.TickCount64 - _toldAt < Again) return;
         foreach (var command in Controllers.SteamMouse((ControllerKind)link.Product, !_quiet)) link.Write(command);
         (_told, _toldAt) = (_quiet, Environment.TickCount64);

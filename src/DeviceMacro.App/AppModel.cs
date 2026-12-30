@@ -230,8 +230,14 @@ public sealed class AppModel : IDisposable
         }
         if (controller != null)
         {
-            Controller = new ControllerSession(controller, _player, Config.SetupFor(DeviceIds.Controller), Config.SteamQuiet);
+            Controller = new ControllerSession(controller, _player, Config.SetupFor(DeviceIds.Controller), Config.SteamQuiet, Config.SteamInGames);
             Listen(Controller);
+            _player.SteamMouse = Controller.TurnMouse;
+            Controller.QuietTurned += () => Post(() =>
+            {
+                Config.SteamQuiet = Controller.Quiet;
+                SaveSoon();
+            });
         }
         void Listen(BoxSession s)
         {
@@ -398,6 +404,7 @@ public sealed class AppModel : IDisposable
         var kinds = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.Steps : []).Select(s => s.Kind).ToHashSet();
         bool Ready() => (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
             && (!kinds.Contains(StepKind.Headset) || Headset?.Status.Connected == true)
+            && (!kinds.Contains(StepKind.SteamMouse) || Controller?.Status.Connected == true)
             && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth]) || Launchpad?.Status.Connected == true)
             && (!kinds.Overlaps([StepKind.DeckPage, StepKind.DeckStealth]) || StreamDeck?.Status.Connected == true);
         for (var since = System.Diagnostics.Stopwatch.StartNew(); !Ready() && since.Elapsed < StartWait;) await Task.Delay(50);

@@ -25,11 +25,21 @@ public sealed class ControllerPage : BoxPage
             model.Config.SteamQuiet = session.Quiet = quiet.IsChecked == true;
             model.Touch();
         };
+        var games = new CheckBox { Content = "Let games see the Steam Controller as a game controller", IsChecked = model.Config.SteamInGames };
+        games.IsCheckedChanged += (_, _) =>
+        {
+            model.Config.SteamInGames = session.PassOn = games.IsChecked == true;
+            model.Touch();
+        };
         var hint = Ui.Hint("");
-        Info.Children.AddRange([hint, quiet]);
+        var inGames = Ui.Hint("");
+        Info.Children.AddRange([hint, games, inGames, quiet]);
         void Update()
         {
-            quiet.IsVisible = session.Status.Connected && session.IsSteam;
+            quiet.IsVisible = games.IsVisible = inGames.IsVisible = session.Status.Connected && session.IsSteam;
+            inGames.Text = !session.PassOn ? "Its buttons only start what you have chosen for them."
+                : session.PassProblem is { } problem ? $"Games can't see it yet. {problem}"
+                : "Buttons, sticks and triggers work as themselves in games. If you play through Steam, switch this off, or games get every press twice.";
             if (session.Kind is { } kind && kind != model.Config.LastController)
             {
                 model.Config.LastController = kind;
@@ -41,6 +51,10 @@ public sealed class ControllerPage : BoxPage
             // A macro that is being edited stays open.
             if (!Buttons.IsOpen) Change(old ? Old : Common);
         }
+        // A button or a macro can turn it too.
+        session.QuietTurned += () => Dispatcher.UIThread.Post(() => quiet.IsChecked = session.Quiet);
+        games.IsCheckedChanged += (_, _) => Update();
+        session.PassChanged += () => Dispatcher.UIThread.Post(Update);
         Buttons.OpenChanged += Update;
         session.StatusChanged += _ => Dispatcher.UIThread.Post(Update);
         Update();
@@ -70,7 +84,7 @@ public static class ControllerLook
         yield return new(Ellipse(570, 250, 13, 13), Small, Edge);
     }
 
-    static IReadOnlyList<DeviceButton> Buttons(IEnumerable<(GamepadButton Button, string Name)> which) => [.. which.Select(b => new DeviceButton(b.Button.ToString(), b.Name, "Nothing"))];
+    static IReadOnlyList<DeviceButton> Buttons(IEnumerable<(GamepadButton Button, string Name)> which, Func<GamepadButton, string?>? own = null) => [.. which.Select(b => new DeviceButton(b.Button.ToString(), b.Name, own?.Invoke(b.Button) ?? (Controllers.OwnButton(null, b.Button) == null ? "Nothing" : b.Name)))];
 
     static MouseSpot Spot(GamepadButton b, double x, double y, LabelSide side, double lineY, double labelX) => new(b.ToString(), new(x, y), side, lineY, labelX);
     static MouseSpot Left(GamepadButton b, double x, double y, int row) => Spot(b, x, y, LabelSide.Left, 44 + row * 44, 60);
@@ -116,7 +130,9 @@ public static class ControllerLook
         (GamepadButton.L2, "Left trigger"), (GamepadButton.L1, "Left bumper"), (GamepadButton.Up, "Left pad, up"), (GamepadButton.Left, "Left pad, left"), (GamepadButton.Right, "Left pad, right"),
         (GamepadButton.Down, "Left pad, down"), (GamepadButton.L3, "Stick pressed"), (GamepadButton.L4, "Left grip"), (GamepadButton.Share, "Back"), (GamepadButton.Ps, "Steam button"),
         (GamepadButton.Options, "Start"), (GamepadButton.R2, "Right trigger"), (GamepadButton.R1, "Right bumper"), (GamepadButton.PadRight, "Right pad pressed"), (GamepadButton.Triangle, "Y"),
-        (GamepadButton.Circle, "B"), (GamepadButton.Square, "X"), (GamepadButton.Cross, "A"), (GamepadButton.R4, "Right grip")]),
+        (GamepadButton.Circle, "B"), (GamepadButton.Square, "X"), (GamepadButton.Cross, "A"), (GamepadButton.R4, "Right grip")],
+        // In games the left pad is the arrows, and the right one is the right stick.
+        b => b switch { GamepadButton.Up => "Arrow up", GamepadButton.Down => "Arrow down", GamepadButton.Left => "Arrow left", GamepadButton.Right => "Arrow right", GamepadButton.PadRight => "Right stick pressed", _ => null }),
     [
         Left(GamepadButton.L2, 426, 52, 0), Left(GamepadButton.L1, 426, 80, 1), Left(GamepadButton.Share, 530, 124, 2), Left(GamepadButton.Up, 440, 136, 3), Left(GamepadButton.Left, 412, 164, 4),
         Left(GamepadButton.Right, 468, 164, 5), Left(GamepadButton.Down, 440, 192, 6), Left(GamepadButton.L3, 508, 252, 7), Left(GamepadButton.L4, 334, 292, 8),

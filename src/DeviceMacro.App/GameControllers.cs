@@ -169,7 +169,7 @@ static class OwnController
     }
 }
 
-sealed class HidControllerLink(ControllerKind kind, HidStream stream) : IBoxLink
+sealed class HidControllerLink(ControllerKind kind, HidStream stream) : IMotionLink
 {
     volatile bool _closed;
     readonly HidStream _stream = stream;
@@ -179,6 +179,7 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream) : IBoxLink
 
     public int Product => (int)kind;
     public event Action<IReadOnlyList<BoxValue>>? Report;
+    public event Action<PadMotion>? Moved;
     public event Action? Lost;
 
     public void Start()
@@ -194,6 +195,7 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream) : IBoxLink
     void ReadLoop()
     {
         IReadOnlySet<GamepadButton>? before = null;
+        PadMotion motion = default;
         while (!_closed)
         {
             byte[] report;
@@ -210,6 +212,12 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream) : IBoxLink
             {
                 Lost?.Invoke();
                 return;
+            }
+            if (IsSteam && Controllers.ReadMotion(kind, report, motion) is var moved && moved != motion)
+            {
+                motion = moved;
+                try { Moved?.Invoke(motion); }
+                catch (Exception e) { Log.Write($"Controller stick handling failed: {e}"); }
             }
             // They come up to a thousand times in a second, and mostly only the sticks have moved.
             if (Controllers.Read(kind, report, _bluetooth) is not { } down || before?.SetEquals(down) == true) continue;

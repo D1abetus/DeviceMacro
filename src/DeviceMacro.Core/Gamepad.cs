@@ -24,6 +24,9 @@ public readonly record struct StickSpot(int X, int Y)
 /// <summary>What on a controller has a depth: the triggers, and each stick one way from its middle. Never change the names, because settings use them.</summary>
 public enum GamepadAxis { L2, R2, LeftStickUp, LeftStickDown, LeftStickLeft, LeftStickRight, RightStickUp, RightStickDown, RightStickLeft, RightStickRight }
 
+/// <summary>What the person's own controller holds.</summary>
+public sealed record OwnPad(IReadOnlySet<GamepadButton> Down, IReadOnlyDictionary<GamepadAxis, double> Depths);
+
 /// <summary>Everything that is pressed and tilted at one moment.</summary>
 /// <param name="Depths">What a pedal holds, from 0 to 1. It is added to what macros do.</param>
 public sealed record GamepadState(IReadOnlySet<GamepadButton> Down, StickSpot Left, StickSpot Right, IReadOnlyDictionary<GamepadAxis, double>? Depths = null)
@@ -62,6 +65,10 @@ public sealed class Gamepad(Func<GamepadLook, IGamepadLink> open) : IDisposable
     IGamepadLink? _link;
     long _ready;
     bool _disposed;
+    /// <summary>A macro, a pedal or the person has asked for this controller.</summary>
+    bool _wanted;
+    volatile OwnPad? _own;
+    volatile bool _plugging;
 
     /// <summary>How long Windows and a running game get for noticing a new controller.</summary>
     public int SettleMs { get; init; } = 1500;
@@ -100,18 +107,57 @@ public sealed class Gamepad(Func<GamepadLook, IGamepadLink> open) : IDisposable
     {
         lock (_lock)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_link != null) return;
-            _link = open(Look);
-            _ready = Environment.TickCount64 + SettleMs;
-            // A pedal may be down already.
-            if (_depths.Values.Any(d => d > 0)) Send(false);
+            _wanted = true;
+            PlugIn();
         }
+    }
+
+    /// <summary>Plugs the controller in for <see cref="Follow"/>.</summary>
+    public void PlugOwn()
+    {
+        lock (_lock) PlugIn();
+    }
+
+    /// <summary>The person's own controller does not need this one any more. It stays when something else has asked for it.</summary>
+    public void ReleaseOwn()
+    {
+        Follow(null);
+        lock (_lock) if (!_wanted) Unplug();
+    }
+
+    /// <summary>What the person's own controller holds now, on top of everything else. Never waits for the plugging in.</summary>
+    public void Follow(OwnPad? own)
+    {
+        _own = own;
+        // Either this sees that the controller is being plugged in, or that sees what was put here.
+        Interlocked.MemoryBarrier();
+        if (_plugging) return;
+        lock (_lock) Send(false);
+    }
+
+    void PlugIn()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_link != null) return;
+        _plugging = true;
+        try { _link = open(Look); }
+        finally
+        {
+            _plugging = false;
+            Interlocked.MemoryBarrier();
+        }
+        _ready = Environment.TickCount64 + SettleMs;
+        // A pedal or a button may be down already.
+        if (_depths.Values.Any(d => d > 0) || _own is { } own && (own.Down.Count > 0 || own.Depths.Values.Any(d => d > 0))) Send(false);
     }
 
     public void Disconnect()
     {
-        lock (_lock) Unplug();
+        lock (_lock)
+        {
+            _wanted = false;
+            Unplug();
+        }
     }
 
     void Unplug()
@@ -153,13 +199,22 @@ public sealed class Gamepad(Func<GamepadLook, IGamepadLink> open) : IDisposable
         }
     }
 
+    GamepadState Together()
+    {
+        if (_own is not { } own) return new(_down.ToHashSet(), _left, _right, _depths);
+        // The same thing can be held in two places, and the deeper one wins.
+        var depths = new Dictionary<GamepadAxis, double>(_depths);
+        foreach (var (axis, depth) in own.Depths) depths[axis] = Math.Max(depths.GetValueOrDefault(axis), depth);
+        return new(_down.Union(own.Down).ToHashSet(), _left, _right, depths);
+    }
+
     /// <summary>Letting go never fails: without a controller nothing is held.</summary>
     void Send(bool must)
     {
         try
         {
             if (_link == null) { if (must) throw new InvalidOperationException("The game controller is not connected any more."); }
-            else _link.Send(new(_down.ToHashSet(), _left, _right, _depths));
+            else _link.Send(Together());
         }
         catch (Exception e)
         {
