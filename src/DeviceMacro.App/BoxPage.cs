@@ -111,6 +111,7 @@ public sealed class G27Page : BoxPage
     readonly WheelForcePanel _force;
     readonly WheelMeters _meters;
 
+    public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new WheelIcon();
 
     public G27Page(AppModel model, G27Session session) : this(model, session, new WheelForcePanel(model, session)) { }

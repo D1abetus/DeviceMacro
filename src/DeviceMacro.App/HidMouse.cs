@@ -194,6 +194,8 @@ public static class DeviceScan
     public static bool IsTested(int vendor, int product) =>
         vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == LightspeedFinder.Logitech && product == G502X.PlusCable
         || vendor == DeckModel.Vendor && DeckModel.Find(product) == DeckModel.Xl || vendor == SideWinder.Vendor && product == SideWinder.X4
+        // Not the number of the simple mode, because other old wheels have it too.
+        || vendor == G27.Vendor && product == G27.Full
         // The first Steam Controller, through its receiver.
         || vendor == Controllers.Valve && product == 0x1142;
 

@@ -563,6 +563,8 @@ public partial class UiTests
         Assert.True(DeviceScan.IsTested(0x046D, 0xC095));
         Assert.True(DeviceScan.IsTested(0x28DE, 0x1142)); // The first Steam Controller
         Assert.False(DeviceScan.IsTested(0x28DE, 0x1304));
+        Assert.True(DeviceScan.IsTested(0x046D, 0xC29B)); // G27
+        Assert.False(DeviceScan.IsTested(0x046D, 0xC294)); // Any old wheel in its simple mode
         Assert.False(DeviceScan.IsTested(0x046D, 0xC099));
         Assert.True(DeviceScan.IsTested(0x045E, 0x0768)); // SideWinder X4
         mouse.Unplug();
