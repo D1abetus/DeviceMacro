@@ -54,7 +54,7 @@ public sealed class MarathonPage : DevicePage
     void ShowVersion()
     {
         View.Show(MarathonLook.Of(_session.Controls));
-        _hint.Text = _session.IsSilent ? "This version of the M705 gives programs only the thumb button. Windows tells little about it: hold the mouse still while you press it, and it counts as let go after a second."
+        _hint.Text = _session.IsSilent ? "This version of the M705 gives programs only the thumb button. The other buttons stay as they are."
             : _session.IsOld ? "This version of the M705 gives programs only the thumb button and the sides of the wheel. The other buttons stay as they are."
             : "The left and right buttons can't be changed. This version has no thumb button.";
         Buttons.Reload();
