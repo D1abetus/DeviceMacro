@@ -1,7 +1,9 @@
 namespace DeviceMacro.Core;
 
 /// <summary>The buttons of a game controller, by their PlayStation names.</summary>
-public enum GamepadButton { Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, Up, Down, Left, Right, Options, Share, Ps, Touchpad }
+public enum GamepadButton { Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, Up, Down, Left, Right, Options, Share, Ps, Touchpad,
+    // Only on some of the person's own controllers. Macros can't press these.
+    L4, R4, L5, R5, Quick, PadLeft, PadRight }
 public enum GamepadStick { Left, Right }
 public enum StickWay { Up, UpRight, Right, DownRight, Down, DownLeft, Left, UpLeft, Center }
 /// <summary>What kind of controller Windows and the games see.</summary>

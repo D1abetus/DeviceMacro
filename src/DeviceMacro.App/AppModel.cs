@@ -214,7 +214,7 @@ public sealed class AppModel : IDisposable
         }
         if (controller != null)
         {
-            Controller = new ControllerSession(controller, _player, Config.SetupFor(DeviceIds.Controller));
+            Controller = new ControllerSession(controller, _player, Config.SetupFor(DeviceIds.Controller), Config.SteamQuiet);
             Listen(Controller);
         }
         void Listen(BoxSession s)

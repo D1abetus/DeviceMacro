@@ -1,15 +1,15 @@
 namespace DeviceMacro.Core;
 
 /// <summary>The kinds of game controllers that can start macros.</summary>
-public enum ControllerKind { Xbox, PlayStation4, PlayStation5, SwitchPro }
+public enum ControllerKind { Xbox, PlayStation4, PlayStation5, SwitchPro, Steam2015, Steam }
 
 /// <summary>
 /// Reads the reports of common game controllers. The layouts are from the Linux kernel (hid-playstation, hid-nintendo) and
-/// https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering. Buttons go by their place, so the lowest of the four is always Cross.
+/// https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering. The Steam Controllers are from the kernel's hid-steam and from SDL. Buttons go by their place, so the lowest of the four is always Cross.
 /// </summary>
 public static class Controllers
 {
-    public const int Sony = 0x054C, Nintendo = 0x057E, Microsoft = 0x045E;
+    public const int Sony = 0x054C, Nintendo = 0x057E, Microsoft = 0x045E, Valve = 0x28DE;
 
     public static readonly IReadOnlyList<(GamepadButton Button, string Name)> Names =
     [
@@ -21,7 +21,14 @@ public static class Controllers
     ];
     public static string NameOf(GamepadButton b) => Names.First(n => n.Button == b).Name;
 
-    public static readonly IReadOnlyList<BoxControl> Controls = [.. Names.Select(n => new BoxControl(n.Button.ToString(), n.Name))];
+    /// <summary>What only some controllers have: the Steam Controllers, and the back buttons also the DualSense Edge.</summary>
+    public static readonly IReadOnlyList<(GamepadButton Button, string Name)> Extras =
+    [
+        (GamepadButton.L4, "L4, back left"), (GamepadButton.R4, "R4, back right"), (GamepadButton.L5, "L5, back left, lower"), (GamepadButton.R5, "R5, back right, lower"),
+        (GamepadButton.Quick, "Quick access"), (GamepadButton.PadLeft, "Left pad pressed"), (GamepadButton.PadRight, "Right pad pressed")
+    ];
+
+    public static readonly IReadOnlyList<BoxControl> Controls = [.. Names.Concat(Extras).Select(n => new BoxControl(n.Button.ToString(), n.Name))];
     public static BoxControl Find(string id) => Controls.First(c => c.Id == id);
 
     public static ControllerKind? KindOf(int vendor, int product) => (vendor, product) switch
@@ -30,12 +37,15 @@ public static class Controllers
         (Sony, 0x05C4 or 0x09CC or 0x0BA0) => ControllerKind.PlayStation4,
         (Sony, 0x0CE6 or 0x0DF2) => ControllerKind.PlayStation5,
         (Nintendo, 0x2009) => ControllerKind.SwitchPro,
+        // The cable and the receiver of the first Steam Controller, then the cable, Bluetooth, the puck and the receiver in a Steam Machine.
+        (Valve, 0x1102 or 0x1142) => ControllerKind.Steam2015,
+        (Valve, 0x1302 or 0x1303 or 0x1304 or 0x1305) => ControllerKind.Steam,
         _ => null
     };
 
     public static string TitleOf(ControllerKind kind) => kind switch
     {
-        ControllerKind.PlayStation4 => "PlayStation 4 controller", ControllerKind.PlayStation5 => "PlayStation 5 controller", ControllerKind.SwitchPro => "Switch Pro controller", _ => "Xbox controller"
+        ControllerKind.PlayStation4 => "PlayStation 4 controller", ControllerKind.PlayStation5 => "PlayStation 5 controller", ControllerKind.SwitchPro => "Switch Pro controller", ControllerKind.Steam2015 => "Steam Controller (2015)", ControllerKind.Steam => "Steam Controller", _ => "Xbox controller"
     };
 
     static void Add(HashSet<GamepadButton> to, int bits, params (int Bit, GamepadButton Button)[] map)
@@ -57,6 +67,7 @@ public static class Controllers
     public static IReadOnlySet<GamepadButton>? Read(ControllerKind kind, ReadOnlySpan<byte> r, bool bluetooth)
     {
         if (r.Length == 0) return null;
+        if (kind is ControllerKind.Steam or ControllerKind.Steam2015) return ReadSteam(kind, r);
         int at = (kind, r[0], bluetooth) switch
         {
             (ControllerKind.PlayStation4, 0x01, _) => 5, (ControllerKind.PlayStation4, 0x11, _) => 7,
@@ -74,7 +85,7 @@ public static class Controllers
             Add(down, a, (0x10, GamepadButton.Square), (0x20, GamepadButton.Cross), (0x40, GamepadButton.Circle), (0x80, GamepadButton.Triangle));
             Add(down, b, (0x01, GamepadButton.L1), (0x02, GamepadButton.R1), (0x04, GamepadButton.L2), (0x08, GamepadButton.R2),
                 (0x10, GamepadButton.Share), (0x20, GamepadButton.Options), (0x40, GamepadButton.L3), (0x80, GamepadButton.R3));
-            Add(down, c, (0x01, GamepadButton.Ps), (0x02, GamepadButton.Touchpad));
+            Add(down, c, (0x01, GamepadButton.Ps), (0x02, GamepadButton.Touchpad), (0x40, GamepadButton.L4), (0x80, GamepadButton.R4));
         }
         else if (r[0] == 0x3F)
         {
@@ -91,6 +102,66 @@ public static class Controllers
         }
         return down;
     }
+
+    static HashSet<GamepadButton>? ReadSteam(ControllerKind kind, ReadOnlySpan<byte> r)
+    {
+        var down = new HashSet<GamepadButton>();
+        if (kind == ControllerKind.Steam)
+        {
+            if (r[0] is not (0x42 or 0x45 or 0x47) || r.Length < 10) return null;
+            int b = r[2] | r[3] << 8 | r[4] << 16 | r[5] << 24;
+            Add(down, b, (0x1, GamepadButton.Cross), (0x2, GamepadButton.Circle), (0x4, GamepadButton.Square), (0x8, GamepadButton.Triangle), (0x10, GamepadButton.Quick),
+                (0x20, GamepadButton.R3), (0x40, GamepadButton.Share), (0x80, GamepadButton.R4), (0x100, GamepadButton.R5), (0x200, GamepadButton.R1),
+                (0x400, GamepadButton.Down), (0x800, GamepadButton.Right), (0x1000, GamepadButton.Left), (0x2000, GamepadButton.Up), (0x4000, GamepadButton.Options), (0x8000, GamepadButton.L3),
+                (0x10000, GamepadButton.Ps), (0x20000, GamepadButton.L4), (0x40000, GamepadButton.L5), (0x80000, GamepadButton.L1),
+                (0x400000, GamepadButton.PadRight), (0x800000, GamepadButton.R2), (0x4000000, GamepadButton.PadLeft), (0x8000000, GamepadButton.L2));
+            return down;
+        }
+        // Windows puts a zero in front, for the number that these reports don't have.
+        if (r.Length > 64) r = r[1..];
+        if (r.Length < 13 || r[0] != 1 || r[2] != 1) return null;
+        // The left pad has no arrows printed on it, but works as them. The levers on the back are L4 and R4.
+        Add(down, r[8] | r[9] << 8 | r[10] << 16, (0x1, GamepadButton.R2), (0x2, GamepadButton.L2), (0x4, GamepadButton.R1), (0x8, GamepadButton.L1),
+            (0x10, GamepadButton.Triangle), (0x20, GamepadButton.Circle), (0x40, GamepadButton.Square), (0x80, GamepadButton.Cross),
+            (0x100, GamepadButton.Up), (0x200, GamepadButton.Right), (0x400, GamepadButton.Left), (0x800, GamepadButton.Down),
+            (0x1000, GamepadButton.Share), (0x2000, GamepadButton.Ps), (0x4000, GamepadButton.Options), (0x8000, GamepadButton.L4),
+            (0x10000, GamepadButton.R4), (0x40000, GamepadButton.PadRight), (0x400000, GamepadButton.L3));
+        return down;
+    }
+
+    /// <summary>
+    /// Whether a receiver's report comes from a controller that is on. One lying on the table may tell only about its battery.
+    /// </summary>
+    public static bool IsHere(ControllerKind kind, ReadOnlySpan<byte> r)
+    {
+        if (Read(kind, r, false) != null) return true;
+        if (kind == ControllerKind.Steam) return r.Length > 1 && (r[0] == 0x43 || r[0] is 0x46 or 0x79 && r[1] == 2);
+        if (r.Length > 64) r = r[1..];
+        return kind == ControllerKind.Steam2015 && r.Length > 4 && r[0] == 1 && (r[2] == 4 || r[2] == 3 && r[4] == 2);
+    }
+
+    /// <summary>Asks a receiver if its controller is on. The answer is read back from the same feature report.</summary>
+    public static byte[] SteamAsk(ControllerKind kind) => [(byte)(kind == ControllerKind.Steam ? 2 : 0), 0xB4];
+
+    /// <summary>Null when the answer is to something else.</summary>
+    public static bool? SteamAnswer(ReadOnlySpan<byte> r) => r.Length > 3 && r[1] == 0xB4 && r[2] >= 1 ? r[3] == 2 : null;
+
+    /// <summary>A receiver tells that its controller was switched off.</summary>
+    public static bool IsGoodbye(ControllerKind kind, ReadOnlySpan<byte> r)
+    {
+        if (kind == ControllerKind.Steam) return r.Length > 1 && r[0] is 0x46 or 0x79 && r[1] == 1;
+        if (r.Length > 64) r = r[1..];
+        return kind == ControllerKind.Steam2015 && r.Length > 4 && r[0] == 1 && r[2] == 3 && r[4] == 1;
+    }
+
+    /// <summary>Without Steam, a Steam Controller works as a mouse and keyboard. These feature reports turn that off or back on.</summary>
+    public static IReadOnlyList<byte[]> SteamMouse(ControllerKind kind, bool on) => (kind, on) switch
+    {
+        (ControllerKind.Steam, _) => [[1, 0x87, 3, 9, (byte)(on ? 1 : 0), 0]],
+        (ControllerKind.Steam2015, true) => [[0, 0x85], [0, 0x8E]],
+        (ControllerKind.Steam2015, false) => [[0, 0x81], [0, 0x87, 6, 7, 7, 0, 8, 7, 0]],
+        _ => []
+    };
 
     /// <summary>The buttons and triggers as the XInput functions of Windows give them. A trigger counts as pressed past half way, and as let go a little higher up.</summary>
     public static IReadOnlySet<GamepadButton> ReadXbox(int buttons, byte leftTrigger, byte rightTrigger, IReadOnlySet<GamepadButton> before)
@@ -109,9 +180,38 @@ public static class Controllers
 }
 
 /// <summary>Keeps one game controller connected and turns its buttons into macros. Games go on seeing the buttons too.</summary>
-public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup)
+public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, DeviceSetup setup, bool quiet = false)
     : BoxSession(finder, player, setup, DeviceIds.Controller, "game controller", "Game controller not found. Connect it with a cable or over Bluetooth.")
 {
+    /// <summary>The Steam Controller turns its mouse and keyboard on again by itself, so it is told in turns.</summary>
+    const int Again = 2500;
+    volatile bool _quiet = quiet;
+    bool _told;
+    long _toldAt;
+
+    public bool IsSteam { get; private set; }
+    /// <summary>A Steam Controller stops working as a mouse and keyboard while it is used here.</summary>
+    public bool Quiet
+    {
+        get => _quiet;
+        set { _quiet = value; Wake(); }
+    }
+
+    protected override void Begin(IBoxLink link) => (_told, IsSteam) = (false, (ControllerKind)link.Product is ControllerKind.Steam or ControllerKind.Steam2015);
+
+    protected override void Work(IBoxLink link)
+    {
+        if (!IsSteam || !_quiet && !_told || _quiet && _told && Environment.TickCount64 - _toldAt < Again) return;
+        foreach (var command in Controllers.SteamMouse((ControllerKind)link.Product, !_quiet)) link.Write(command);
+        (_told, _toldAt) = (_quiet, Environment.TickCount64);
+    }
+
+    protected override void End(IBoxLink link)
+    {
+        if (!_told) return;
+        foreach (var command in Controllers.SteamMouse((ControllerKind)link.Product, true)) link.Write(command);
+    }
+
     protected override string Title(int product) => Controllers.TitleOf((ControllerKind)product);
     /// <summary>What is held while the controller connects, such as the button that switches it on, is not a press.</summary>
     protected override bool CanRestDown(string id) => true;

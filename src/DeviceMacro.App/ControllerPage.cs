@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using DeviceMacro.Core;
 using static DeviceMacro.App.MouseLook;
 
@@ -11,8 +13,19 @@ public sealed class ControllerPage : BoxPage
     public override string Title => "Game controller";
     public override DeviceIcon Icon { get; } = new ControllerIcon();
 
-    public ControllerPage(AppModel model, ControllerSession session) : base(model, session, DeviceIds.Controller, ("Controller", ControllerLook.Look)) =>
-        Info.Children.Add(Ui.Hint("Press a button on the controller to find it here. Games go on seeing the buttons too. The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A."));
+    public ControllerPage(AppModel model, ControllerSession session) : base(model, session, DeviceIds.Controller, ("Controller", ControllerLook.Look), ("Back and pads", ControllerLook.Back))
+    {
+        var quiet = new CheckBox { Content = "Stop the Steam Controller from working as a mouse and keyboard while DeviceMacro uses it", IsChecked = model.Config.SteamQuiet };
+        quiet.IsCheckedChanged += (_, _) =>
+        {
+            model.Config.SteamQuiet = session.Quiet = quiet.IsChecked == true;
+            model.Touch();
+        };
+        Info.Children.AddRange([Ui.Hint("Press a button on the controller to find it here. Games go on seeing the buttons too. The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A."), quiet]);
+        void Update() => quiet.IsVisible = session.Status.Connected && session.IsSteam;
+        session.StatusChanged += _ => Dispatcher.UIThread.Post(Update);
+        Update();
+    }
 }
 
 /// <summary>How a game controller looks from above. The same picture is for all of them.</summary>
@@ -38,11 +51,13 @@ public static class ControllerLook
         yield return new(Ellipse(570, 250, 13, 13), Small, Edge);
     }
 
+    static IReadOnlyList<DeviceButton> Buttons(IEnumerable<(GamepadButton Button, string Name)> which) => [.. which.Select(b => new DeviceButton(b.Button.ToString(), b.Name, "Nothing"))];
+
     static MouseSpot Spot(GamepadButton b, double x, double y, LabelSide side, double lineY, double labelX) => new(b.ToString(), new(x, y), side, lineY, labelX);
     static MouseSpot Left(GamepadButton b, double x, double y, int row) => Spot(b, x, y, LabelSide.Left, 44 + row * 44, 60);
     static MouseSpot Right(GamepadButton b, double x, double y, int row) => Spot(b, x, y, LabelSide.Right, 44 + row * 44, 900);
 
-    public static readonly MouseLook Look = new([.. Controllers.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default))],
+    public static readonly MouseLook Look = new(Buttons(Controllers.Names),
     [
         // In an order that keeps the lines apart.
         Left(GamepadButton.L2, 440, 60, 0), Left(GamepadButton.L1, 440, 82, 1), Left(GamepadButton.Share, 492, 129, 2), Left(GamepadButton.Up, 430, 156, 3),
@@ -52,6 +67,19 @@ public static class ControllerLook
         Right(GamepadButton.Circle, 738, 180, 4), Right(GamepadButton.Square, 682, 180, 5), Right(GamepadButton.Cross, 710, 208, 6), Right(GamepadButton.R3, 638, 250, 7),
         Right(GamepadButton.Ps, 570, 250, 8)
     ], [.. Shapes()], [], [], new Rect(310, 46, 520, 330));
+
+    /// <summary>What only some controllers have. The back buttons are drawn where the fingers are, as if seen through the controller.</summary>
+    public static readonly MouseLook Back = new(Buttons(Controllers.Extras),
+    [
+        Left(GamepadButton.L4, 372, 226, 2), Left(GamepadButton.L5, 362, 282, 4), Left(GamepadButton.PadLeft, 500, 232, 6),
+        Right(GamepadButton.R4, 768, 226, 2), Right(GamepadButton.R5, 778, 282, 4), Right(GamepadButton.PadRight, 640, 232, 6),
+        Spot(GamepadButton.Quick, 570, 140, LabelSide.Top, 40, 480)
+    ],
+    [
+        new(Body, Shell, Edge),
+        new(R(360, 204, 24, 44, 8), Small, Edge), new(R(350, 260, 24, 44, 8), Small, Edge), new(R(756, 204, 24, 44, 8), Small, Edge), new(R(766, 260, 24, 44, 8), Small, Edge),
+        new(R(458, 190, 84, 84, 14), Dark, Edge), new(R(598, 190, 84, 84, 14), Dark, Edge), new(R(554, 131, 32, 18, 8), Small, Edge)
+    ], [], [], new Rect(310, 46, 520, 330));
 }
 
 /// <summary>A game controller in small: its outline, the arrows and the four buttons.</summary>

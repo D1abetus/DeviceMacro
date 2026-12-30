@@ -285,6 +285,8 @@ public sealed partial class Config
     public bool WheelFull { get; set; }
     /// <summary>What games take the controller for that macros press.</summary>
     public GamepadLook GamepadLook { get; set; }
+    /// <summary>A Steam Controller stops working as a mouse and keyboard while the app uses it.</summary>
+    public bool SteamQuiet { get; set; }
 
     /// <summary>Devices that the person has disabled, so that other programs can use them.</summary>
     public List<string> DevicesOff { get; set; } = [];

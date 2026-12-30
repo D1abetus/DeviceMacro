@@ -38,21 +38,22 @@ sealed class FakeGamepad
 sealed class FakeController(ControllerKind kind) : IBoxFinder
 {
     Link? _link;
+    public readonly ConcurrentQueue<string> Written = new();
     public IBoxLink? Open(out string problem)
     {
         problem = "";
-        return _link = new((int)kind);
+        return _link = new((int)kind, Written);
     }
     public void Hold(params GamepadButton[] down) => _link!.Say(Controllers.Values(down.ToHashSet()));
 
-    sealed class Link(int product) : IBoxLink
+    sealed class Link(int product, ConcurrentQueue<string> written) : IBoxLink
     {
         public int Product => product;
         public event Action<IReadOnlyList<BoxValue>>? Report;
         public event Action? Lost { add { } remove { } }
         public void Start() { }
         public void Say(IReadOnlyList<BoxValue> v) => Report?.Invoke(v);
-        public void Write(byte[] report) { }
+        public void Write(byte[] report) => written.Enqueue(Convert.ToHexString(report));
         public void Dispose() { }
     }
 }
@@ -142,6 +143,12 @@ public class ControllerTests
     [InlineData(ControllerKind.SwitchPro, false, "30 05 91 48 09 C2 00 08", "Circle+L1+R1+L2+L3+Up+Share")]
     [InlineData(ControllerKind.SwitchPro, false, "81 01 00 03", null)]
     [InlineData(ControllerKind.PlayStation4, false, "01 80", null)]
+    [InlineData(ControllerKind.PlayStation5, false, "01 80 80 80 80 00 00 07 08 00 C0 00", "L4+R4")]
+    [InlineData(ControllerKind.Steam, false, "42 07 12 01 02 08 00 00 00 00", "Circle+L2+L4+R5+Quick")]
+    [InlineData(ControllerKind.Steam, true, "45 07 00 60 41 00 00 00 00 00", "Up+Options+Ps+PadRight")]
+    [InlineData(ControllerKind.Steam, false, "43 07 00 60 41 00 00 00 00 00", null)]
+    [InlineData(ControllerKind.Steam2015, false, "01 00 01 3C 05 00 00 00 A0 81 41 00 00", "Cross+Circle+L3+Up+L4+R4")]
+    [InlineData(ControllerKind.Steam2015, false, "01 00 04 0B 05 00 00 00 A0 81 41 00 00", null)]
     public void Reports_are_read(ControllerKind kind, bool bluetooth, string hex, string? expected) =>
         Assert.Equal(expected, Controllers.Read(kind, Convert.FromHexString(hex.Replace(" ", "")), bluetooth) is { } down ? string.Join("+", down.Order()) : null);
 
@@ -174,13 +181,62 @@ public class ControllerTests
         Assert.Equal(["text:Circle", "text:Ps"], input.Log);
     }
 
+    [Fact]
+    public void The_first_Steam_Controller_has_a_zero_in_front_on_Windows_and_receivers_say_goodbye()
+    {
+        byte[] report = [0, 1, 0, 1, 0x3C, 0, 0, 0, 0, 0x80, .. new byte[55]];
+        Assert.Equal([GamepadButton.Cross], Controllers.Read(ControllerKind.Steam2015, report, false)!);
+        Assert.False(Controllers.IsGoodbye(ControllerKind.Steam2015, report));
+        Assert.True(Controllers.IsGoodbye(ControllerKind.Steam2015, [0, 1, 0, 3, 1, 1, .. new byte[59]]));
+        Assert.True(Controllers.IsGoodbye(ControllerKind.Steam, [0x79, 1]));
+        Assert.False(Controllers.IsGoodbye(ControllerKind.Steam, [0x79, 2]));
+        Assert.False(Controllers.IsGoodbye(ControllerKind.PlayStation4, [0x79, 1]));
+    }
+
+    [Fact]
+    public void A_receiver_tells_if_its_controller_is_on_also_when_it_lies_still()
+    {
+        byte[] Old(params byte[] start) => [0, .. start, .. new byte[64 - start.Length]];
+        Assert.True(Controllers.IsHere(ControllerKind.Steam2015, Old(1, 0, 1, 0x3C)));
+        Assert.True(Controllers.IsHere(ControllerKind.Steam2015, Old(1, 0, 4, 11)));
+        Assert.True(Controllers.IsHere(ControllerKind.Steam2015, Old(1, 0, 3, 1, 2)));
+        Assert.False(Controllers.IsHere(ControllerKind.Steam2015, Old(1, 0, 3, 1, 1)));
+        Assert.True(Controllers.IsHere(ControllerKind.Steam, [0x43, 1]));
+        Assert.False(Controllers.IsHere(ControllerKind.Steam, [0x79, 1]));
+        Assert.Equal([0, 0xB4], Controllers.SteamAsk(ControllerKind.Steam2015));
+        Assert.Equal(true, Controllers.SteamAnswer([0, 0xB4, 1, 2]));
+        Assert.Equal(false, Controllers.SteamAnswer([0, 0xB4, 1, 1]));
+        Assert.Null(Controllers.SteamAnswer([0, 0x83, 1, 2]));
+    }
+
+    [Fact]
+    public async Task Steam_Controller_stops_being_a_mouse_only_when_asked_and_gets_it_back()
+    {
+        var box = new FakeController(ControllerKind.Steam);
+        using var player = new MacroPlayer(new FakeInput());
+        using var s = new ControllerSession(box, player, DeviceSetup.Empty);
+        s.Start();
+        await Wait.Until(() => s.Status.Connected, "controller");
+        await Task.Delay(100);
+        Assert.Empty(box.Written);
+        s.Quiet = true;
+        await Wait.Until(() => box.Written.Count == 1, "off");
+        s.Quiet = false;
+        await Wait.Until(() => box.Written.Count == 2, "on");
+        s.Quiet = true;
+        await Wait.Until(() => box.Written.Count == 3, "off again");
+        s.Off = true;
+        await Wait.Until(() => box.Written.Count == 4, "let go");
+        Assert.Equal(["018703090000", "018703090100", "018703090000", "018703090100"], box.Written);
+    }
+
     /// <summary>Does nothing off Windows, or without the driver. The GitHub build runs it on Windows.</summary>
     [Fact]
     public async Task Windows_sees_the_controller_and_it_starts_no_macros()
     {
         if (!OperatingSystem.IsWindows()) return;
         bool wanted = Environment.GetEnvironmentVariable("GAMEPAD_DRIVER") == "1";
-        foreach (var look in Enum.GetValues<GamepadLook>())
+        foreach (var look in new[] { GamepadLook.Xbox, GamepadLook.PlayStation })
         {
             IGamepadLink link;
             try { link = VigemGamepad.Open(look); }
@@ -219,15 +275,20 @@ public partial class UiTests
     {
         File.Delete(Paths.Config);
         var fake = new FakeGamepad();
-        var box = new FakeController(ControllerKind.Xbox);
+        var box = new FakeController(ControllerKind.Steam);
         using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), gamepad: fake.Open, controller: box);
         var w = new MainWindow(model) { Width = 1280, Height = 860 };
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs(w, "Game controller") && model.Controller!.Status.Connected; }, "controller");
-        ClickAll(w, w.Controller!.View, w.Controller.Buttons, Controllers.Controls.Select(c => c.Id));
+        ClickAll(w, w.Controller!.View, w.Controller.Buttons, ControllerLook.Look.Buttons.Select(b => b.Id));
         Shot(w, "110-game-controller");
+        w.Controller.Show(1);
+        Dispatcher.UIThread.RunJobs();
+        ClickAll(w, w.Controller.View, w.Controller.Buttons, ControllerLook.Back.Buttons.Select(b => b.Id));
+        Shot(w, "114-steam-controller-back");
+        Assert.Equal(Controllers.Controls.Count, ControllerLook.Look.Buttons.Count + ControllerLook.Back.Buttons.Count);
         box.Hold();
         box.Hold(GamepadButton.Square);
 
