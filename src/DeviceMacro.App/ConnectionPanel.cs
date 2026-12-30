@@ -74,7 +74,7 @@ public sealed class ConnectionPanel : UserControl
             bool was = _model.Gamepad.Connected;
             _model.Gamepad.Look = _model.Config.GamepadLook = v;
             _model.Touch();
-            if (was) _padResult.Text = "The controller was disconnected. The new kind connects when a macro needs it, or with Connect.";
+            if (was) _padResult.Text = "The controller was disconnected. The new kind connects when it is needed, or with Connect.";
         });
         look.HorizontalAlignment = HorizontalAlignment.Left;
         Avalonia.Automation.AutomationProperties.SetName(look, "Kind of controller");
@@ -93,7 +93,7 @@ public sealed class ConnectionPanel : UserControl
                 _model.Gamepad.Disconnect();
                 _padResult.Text = "The controller is disconnected.";
             })),
-            Ui.Hint("The controller connects by itself when a macro first needs it, and stays until DeviceMacro closes. Some games find it only if it is connected before the game starts, so press Connect first."),
+            Ui.Hint("The controller connects by itself when a macro first needs it, or when a Steam Controller is connected, and stays until DeviceMacro closes. Some games find it only if it is connected before the game starts, so press Connect first."),
             _padResult);
     }
 

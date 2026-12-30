@@ -390,6 +390,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 }
                 break;
             case StepKind.MouseDpi: (player.ChangeDpi ?? throw new InvalidOperationException("No supported mouse is connected."))(s.Count ?? 800); break;
+            case StepKind.SteamMouse: (player.SteamMouse ?? throw new InvalidOperationException("No Steam Controller is connected."))(s.Turn ?? Turn.Toggle); break;
             case StepKind.Headset: (player.Headset ?? throw new InvalidOperationException("The headset is not connected.")).Change(s.Headset ?? HeadsetChange.Noise, s.Count ?? HeadsetSession.Next); break;
             case StepKind.Obs: await (player.Obs ?? throw new InvalidOperationException("OBS can't be used here.")).Do(s, stop); break;
             case StepKind.Discord: await (player.Discord ?? throw new InvalidOperationException("Discord can't be used here.")).Do(s, stop); break;

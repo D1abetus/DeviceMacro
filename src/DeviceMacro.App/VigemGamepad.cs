@@ -45,6 +45,8 @@ public static class VigemGamepad
         }
     }
 
+    static byte Depth(double share) => (byte)Math.Round(Math.Clamp(share, 0, 1) * byte.MaxValue);
+
     sealed class PlayStation : IGamepadLink
     {
         readonly ViGEmClient _client;
@@ -68,10 +70,10 @@ public static class VigemGamepad
             _pad.SetButtonState(DualShock4Button.ShoulderLeft, On(GamepadButton.L1));
             _pad.SetButtonState(DualShock4Button.ShoulderRight, On(GamepadButton.R1));
             // The triggers have a button and a depth, and games look at either.
-            _pad.SetButtonState(DualShock4Button.TriggerLeft, On(GamepadButton.L2));
-            _pad.SetButtonState(DualShock4Button.TriggerRight, On(GamepadButton.R2));
-            _pad.SetSliderValue(DualShock4Slider.LeftTrigger, On(GamepadButton.L2) ? byte.MaxValue : (byte)0);
-            _pad.SetSliderValue(DualShock4Slider.RightTrigger, On(GamepadButton.R2) ? byte.MaxValue : (byte)0);
+            _pad.SetButtonState(DualShock4Button.TriggerLeft, s.LeftTrigger > 0);
+            _pad.SetButtonState(DualShock4Button.TriggerRight, s.RightTrigger > 0);
+            _pad.SetSliderValue(DualShock4Slider.LeftTrigger, Depth(s.LeftTrigger));
+            _pad.SetSliderValue(DualShock4Slider.RightTrigger, Depth(s.RightTrigger));
             _pad.SetButtonState(DualShock4Button.ThumbLeft, On(GamepadButton.L3));
             _pad.SetButtonState(DualShock4Button.ThumbRight, On(GamepadButton.R3));
             _pad.SetButtonState(DualShock4Button.Options, On(GamepadButton.Options));
@@ -87,11 +89,11 @@ public static class VigemGamepad
                 _ => DualShock4DPadDirection.None
             });
             // 128 is the middle, and up is the small end.
-            static byte Axis(int percent) => (byte)Math.Clamp(128 + (int)Math.Round(percent * 1.28), 0, 255);
-            _pad.SetAxisValue(DualShock4Axis.LeftThumbX, Axis(s.Left.X));
-            _pad.SetAxisValue(DualShock4Axis.LeftThumbY, Axis(-s.Left.Y));
-            _pad.SetAxisValue(DualShock4Axis.RightThumbX, Axis(s.Right.X));
-            _pad.SetAxisValue(DualShock4Axis.RightThumbY, Axis(-s.Right.Y));
+            static byte Axis(double share) => (byte)Math.Clamp(128 + (int)Math.Round(share * 128), 0, 255);
+            _pad.SetAxisValue(DualShock4Axis.LeftThumbX, Axis(s.LeftStick.X));
+            _pad.SetAxisValue(DualShock4Axis.LeftThumbY, Axis(-s.LeftStick.Y));
+            _pad.SetAxisValue(DualShock4Axis.RightThumbX, Axis(s.RightStick.X));
+            _pad.SetAxisValue(DualShock4Axis.RightThumbY, Axis(-s.RightStick.Y));
             _pad.SubmitReport();
         }
 
@@ -124,8 +126,8 @@ public static class VigemGamepad
             _pad.SetButtonState(Xbox360Button.Y, On(GamepadButton.Triangle));
             _pad.SetButtonState(Xbox360Button.LeftShoulder, On(GamepadButton.L1));
             _pad.SetButtonState(Xbox360Button.RightShoulder, On(GamepadButton.R1));
-            _pad.SetSliderValue(Xbox360Slider.LeftTrigger, On(GamepadButton.L2) ? byte.MaxValue : (byte)0);
-            _pad.SetSliderValue(Xbox360Slider.RightTrigger, On(GamepadButton.R2) ? byte.MaxValue : (byte)0);
+            _pad.SetSliderValue(Xbox360Slider.LeftTrigger, Depth(s.LeftTrigger));
+            _pad.SetSliderValue(Xbox360Slider.RightTrigger, Depth(s.RightTrigger));
             _pad.SetButtonState(Xbox360Button.LeftThumb, On(GamepadButton.L3));
             _pad.SetButtonState(Xbox360Button.RightThumb, On(GamepadButton.R3));
             _pad.SetButtonState(Xbox360Button.Up, On(GamepadButton.Up));
@@ -136,11 +138,11 @@ public static class VigemGamepad
             // The touchpad is mostly the map or the menu, which Xbox controllers have on Back.
             _pad.SetButtonState(Xbox360Button.Back, On(GamepadButton.Share) || On(GamepadButton.Touchpad));
             _pad.SetButtonState(Xbox360Button.Guide, On(GamepadButton.Ps));
-            static short Axis(int percent) => (short)(percent * short.MaxValue / 100);
-            _pad.SetAxisValue(Xbox360Axis.LeftThumbX, Axis(s.Left.X));
-            _pad.SetAxisValue(Xbox360Axis.LeftThumbY, Axis(s.Left.Y));
-            _pad.SetAxisValue(Xbox360Axis.RightThumbX, Axis(s.Right.X));
-            _pad.SetAxisValue(Xbox360Axis.RightThumbY, Axis(s.Right.Y));
+            static short Axis(double share) => (short)Math.Round(share * short.MaxValue);
+            _pad.SetAxisValue(Xbox360Axis.LeftThumbX, Axis(s.LeftStick.X));
+            _pad.SetAxisValue(Xbox360Axis.LeftThumbY, Axis(s.LeftStick.Y));
+            _pad.SetAxisValue(Xbox360Axis.RightThumbX, Axis(s.RightStick.X));
+            _pad.SetAxisValue(Xbox360Axis.RightThumbY, Axis(s.RightStick.Y));
             _pad.SubmitReport();
         }
 

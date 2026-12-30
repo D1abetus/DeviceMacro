@@ -166,6 +166,9 @@ public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver
 
 public sealed record ConnectedDevice(string Name, string Code, bool Supported, bool Tested = false);
 
+/// <param name="Here">This is the model that the state of the page is about.</param>
+public sealed record SupportedModel(string Name, string Support, bool Here = true);
+
 /// <summary>Lists the keyboards, mice and similar devices that Windows has connected.</summary>
 public static class DeviceScan
 {

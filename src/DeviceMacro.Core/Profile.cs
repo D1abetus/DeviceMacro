@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -255,6 +255,7 @@ public sealed partial class Profile
         Headset?.Repair();
         MxTuning?.Repair();
         WheelTuning?.Repair();
+        PedalPoints?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
         RepairPrograms();
         RepairPads();
@@ -290,6 +291,8 @@ public sealed partial class Config
     public GamepadLook GamepadLook { get; set; }
     /// <summary>A Steam Controller stops working as a mouse and keyboard while the app uses it.</summary>
     public bool SteamQuiet { get; set; }
+    /// <summary>Games see a Steam Controller as a game controller.</summary>
+    public bool SteamInGames { get; set; } = true;
     /// <summary>The page shows this controller also while it is off.</summary>
     public ControllerKind? LastController { get; set; }
 

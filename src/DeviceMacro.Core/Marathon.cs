@@ -53,16 +53,20 @@ public sealed class MarathonSession : HidppSession
     readonly INamelessButtons? _nameless;
     readonly Lock _thumb = new();
     readonly Timer _thumbUp;
-    bool _thumbDown, _tiltsRight;
+    bool _tiltsRight;
+    /// <summary>Until this time the next event is taken as the release of the last press.</summary>
+    long _releaseUntil;
     /// <summary>Null until the mouse has been tried.</summary>
     bool? _silent;
     IDisposable? _watch;
     long _deafUntil;
 
     /// <summary>
-    /// A press or release that comes while the mouse moves can't be seen. So that a macro never stays on because of that, the thumb button
-    /// is let go after this many milliseconds, and what comes next is a press again.
+    /// A press or release that comes while the mouse moves can't be seen. So each press is made a short one of this many milliseconds,
+    /// and nothing can stay down because the release was missed.
     /// </summary>
+    internal static int PressMs { get; set; } = 80;
+    /// <summary>An event that comes later than this after a press is a new press and not its release.</summary>
     internal static int LongestPress { get; set; } = 1000;
     /// <summary>The mouse also sends an empty event when its settings change.</summary>
     internal static int DeafMs { get; set; } = 500;
@@ -72,7 +76,7 @@ public sealed class MarathonSession : HidppSession
     {
         _sender = sender;
         _nameless = nameless;
-        _thumbUp = new Timer(_ => { lock (_thumb) if (_thumbDown) PressThumb(false); });
+        _thumbUp = new Timer(_ => { lock (_thumb) Hold(Marathon.Thumb, false); });
         _tilt = new Timer(_ =>
         {
             try { _sender.Scroll(0, _tiltBy); }
@@ -209,8 +213,9 @@ public sealed class MarathonSession : HidppSession
         lock (_thumb)
         {
             _watch = null;
-            _thumbDown = false;
+            _releaseUntil = 0;
             _thumbUp.Change(Timeout.Infinite, Timeout.Infinite);
+            Hold(Marathon.Thumb, false);
         }
     }
 
@@ -219,16 +224,15 @@ public sealed class MarathonSession : HidppSession
         if (Environment.TickCount64 < Volatile.Read(ref _deafUntil)) return;
         lock (_thumb)
         {
-            if (Interlocked.Increment(ref _heard) <= 6) Say($"M705 thumb button {(_thumbDown ? "up" : "down")}");
-            PressThumb(!_thumbDown);
+            long now = Environment.TickCount64;
+            bool release = now < _releaseUntil;
+            if (Interlocked.Increment(ref _heard) <= 6) Say($"M705 thumb button {(release ? "up" : "down")}");
+            _releaseUntil = release ? 0 : now + LongestPress;
+            // When a release was missed, the next press is taken for it. The release after that then makes the press, so none is lost.
+            if (release || _watch == null) return;
+            Hold(Marathon.Thumb, true);
+            _thumbUp.Change(PressMs, Timeout.Infinite);
         }
-    }
-
-    void PressThumb(bool down)
-    {
-        _thumbDown = down;
-        _thumbUp.Change(down ? LongestPress : Timeout.Infinite, Timeout.Infinite);
-        Hold(Marathon.Thumb, down);
     }
 
     void OnExtra(int bits)

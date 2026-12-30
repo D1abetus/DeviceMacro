@@ -33,7 +33,8 @@ public static class StepCatalog
             new("Shortcut", () => new() { Kind = StepKind.Shortcut, Shortcut = [] })),
         Controller = new("Game controller", "#5B8DEF", "M7,7 h10 a5,5 0 0 1 5,5 l-1,5 a2,2 0 0 1 -3.5,1 l-2.5,-3 h-6 l-2.5,3 a2,2 0 0 1 -3.5,-1 l-1,-5 a5,5 0 0 1 5,-5 Z M8,9 v4 M6,11 h4 M15.5,12 h.5 M17.5,10 h.5",
             new("Press a controller button", () => new() { Kind = StepKind.GamepadPress, Gamepad = GamepadButton.Cross }),
-            new("Move a stick", () => new() { Kind = StepKind.GamepadStick, Stick = GamepadStick.Left, Way = StickWay.Up, Count = 100, Ms = 500 })),
+            new("Move a stick", () => new() { Kind = StepKind.GamepadStick, Stick = GamepadStick.Left, Way = StickWay.Up, Count = 100, Ms = 500 }),
+            new("Steam Controller's mouse and keyboard", () => new() { Kind = StepKind.SteamMouse })),
         Wait = new("Wait", "#A9B2BD", "M7,3 h10 M7,21 h10 M8,3 v4 l4,5 l-4,5 v4 M16,3 v4 l-4,5 l4,5 v4",
             new("Wait", () => new() { Kind = StepKind.Wait, Ms = 1000 }),
             new("Wait for a window", () => new() { Kind = StepKind.WaitWindow, Target = "", Title = "", TimeoutMs = 0 }),
@@ -108,7 +109,7 @@ public static class StepCatalog
     {
         [StepKind.Click] = Mouse, [StepKind.MouseDown] = Mouse, [StepKind.MouseUp] = Mouse, [StepKind.MouseMove] = Mouse, [StepKind.MousePath] = Mouse, [StepKind.MouseDpi] = Mouse, [StepKind.Scroll] = Mouse,
         [StepKind.KeyPress] = Keyboard, [StepKind.KeyDown] = Keyboard, [StepKind.KeyUp] = Keyboard, [StepKind.Shortcut] = Keyboard,
-        [StepKind.GamepadPress] = Controller, [StepKind.GamepadDown] = Controller, [StepKind.GamepadUp] = Controller, [StepKind.GamepadStick] = Controller,
+        [StepKind.GamepadPress] = Controller, [StepKind.GamepadDown] = Controller, [StepKind.GamepadUp] = Controller, [StepKind.GamepadStick] = Controller, [StepKind.SteamMouse] = Controller,
         [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Wait, [StepKind.WaitProcess] = Wait,
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,

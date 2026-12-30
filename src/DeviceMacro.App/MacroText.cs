@@ -102,6 +102,16 @@ public static class MacroText
         return string.Join(" ", parts);
     }
 
+    /// <summary>What a button does without a macro, in as few words as possible.</summary>
+    public static string Short(MacroStep s) => s.Kind switch
+    {
+        StepKind.KeyDown => KeyLabels.InMacro(s.Key),
+        StepKind.MouseDown => Click(s.Button),
+        StepKind.Shortcut => Shortcuts.FirstOrDefault(k => k.Keys.SequenceEqual(s.Shortcut ?? [])).Name ?? Keys(s.Shortcut),
+        StepKind.DeckPage => DeckPageText(s.Page),
+        _ => Describe(s)
+    };
+
     public static string Describe(MacroStep s) => s.Kind switch
     {
         StepKind.KeyPress => $"Press {With(s, KeyLabels.InMacro(s.Key))}",
@@ -163,6 +173,7 @@ public static class MacroText
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.StopSounds => "Stop sounds",
         StepKind.Record or StepKind.PlayClip => LinkText(s),
+        StepKind.SteamMouse => $"Steam Controller: {Lower(LinkText(s))}",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
         StepKind.PadPage when s.Page is PadPage.Next or PadPage.Previous => $"Launchpad: {(s.Page == PadPage.Next ? "next" : "previous")} page",
         StepKind.PadPage => $"Go to Launchpad page {PageName(s.Page) ?? "(not in this profile)"}",
@@ -211,13 +222,15 @@ public static class MacroText
         ("Push to talk", DiscordAction.PushToTalk, "Push to talk", "Voice activity"), ("Leave the call", DiscordAction.Leave, null, null)
     ];
 
-    /// <summary>What an OBS, Discord or recording step does, short enough for a key of the Stream Deck.</summary>
+    /// <summary>What an OBS, Discord, recording or Steam Controller step does, short enough for a key of the Stream Deck.</summary>
     public static string LinkText(MacroStep s)
     {
         string name = string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target;
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
         if (s.Kind == StepKind.Record) return By("Start recording sound", "Stop recording sound", "Record sound");
+        if (s.Kind == StepKind.SteamMouse)
+            return By("Mouse and keys on", "Mouse and keys off", "Mouse and keys on or off");
         if (s.Kind == StepKind.Discord)
             return s.Discord switch
             {
@@ -245,6 +258,20 @@ public static class MacroText
         ("Up", StickWay.Up), ("Up and right", StickWay.UpRight), ("Right", StickWay.Right), ("Down and right", StickWay.DownRight), ("Down", StickWay.Down),
         ("Down and left", StickWay.DownLeft), ("Left", StickWay.Left), ("Up and left", StickWay.UpLeft), ("Back to the middle", StickWay.Center)
     ];
+
+    /// <summary>What a pedal can move on the game controller. The first two are where games have the throttle and the brake.</summary>
+    public static readonly (string Name, GamepadAxis Value)[] Axes =
+    [
+        ("R2 / RT, the usual throttle", GamepadAxis.R2), ("L2 / LT, the usual brake", GamepadAxis.L2),
+        .. new[] { GamepadAxis.RightStickUp, GamepadAxis.RightStickDown, GamepadAxis.RightStickLeft, GamepadAxis.RightStickRight, GamepadAxis.LeftStickUp, GamepadAxis.LeftStickDown, GamepadAxis.LeftStickLeft, GamepadAxis.LeftStickRight }.Select(a => (AxisName(a), a))
+    ];
+
+    public static string AxisName(GamepadAxis? axis) => axis switch
+    {
+        GamepadAxis.L2 => "L2 / LT",
+        null or GamepadAxis.R2 => "R2 / RT",
+        { } a => a.ToString().Replace("Stick", " stick ") is var t ? t[0] + t[1..].ToLowerInvariant() : ""
+    };
 
     static string GamepadName(GamepadButton? b) => Controllers.NameOf(b ?? GamepadButton.Cross) is var name && name.StartsWith("Arrow") ? Lower(name) : name;
 
@@ -307,6 +334,7 @@ public static class MacroText
             ActionKind.Shortcut => Shortcuts.FirstOrDefault(s => s.Keys.SequenceEqual(a.Shortcut ?? [])).Name ?? Keys(a.Shortcut),
             ActionKind.Page => DeckPageText(a.Page),
             ActionKind.Step when a.Step is { } step => LinkText(step),
+            ActionKind.Axis => $"Controller: {Lower(AxisName(a.Axis))}",
             ActionKind.Stealth => "Stealth",
             ActionKind.Load => $"{(a.Load ?? Load.Cpu).Name()} {(a.Load == Load.GpuTemperature ? "temperature" : "load")}",
             ActionKind.Counter => "Counter",

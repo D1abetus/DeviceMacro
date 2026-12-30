@@ -635,6 +635,15 @@ public partial class UiTests
         Tab("M705");
         ClickAll(w, w.Marathon!.View, w.Marathon.Buttons, Marathon.OfOld.Select(c => c.Id));
         Shot(w, "94-m705");
+        Click(w, "Devices");
+        TextBlock[] Texts(string text) => [.. w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text == text)];
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Texts("Logitech M705 (M-R0009)").Length == 1; }, "the list of devices", 20);
+        Assert.Equal([("Supported, tested", true), ("Supported, not tested", false)], w.Marathon.Models.Select(m => (m.Support, m.Here)));
+        Texts("Logitech M705 (M-R0073)").Single().BringIntoView();
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "94-m705-devices");
+        w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
         Tab("Powerplay");
         Shot(w, "95-powerplay");
         w.Powerplay!.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 }).SelectedIndex = 1;
@@ -805,7 +814,7 @@ public partial class UiTests
         File.Delete(Paths.Config);
         var wheel = new FakeBox(G27.Simple, BoxTests.Describe(BoxTests.Wheel));
         var x4 = new FakeBox(SideWinder.X4, BoxTests.Describe(BoxTests.Keys));
-        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), wheel: wheel, sideWinder: x4);
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), wheel: wheel, sideWinder: x4, gamepad: new FakeGamepad().Open);
         var w = new MainWindow(model);
         w.Show();
         model.Start();
@@ -858,9 +867,52 @@ public partial class UiTests
         page.Show(0);
         Dispatcher.UIThread.RunJobs();
         Shot(w, "98-g27-meters-wheel");
+        var meters = page.GetVisualDescendants().OfType<WheelMeters>().Single();
+        Point Knob(int pedal) => meters.TranslatePoint(meters.Knob(pedal), w)!.Value;
+        void Drag(int pedal, double by)
+        {
+            var from = Knob(pedal);
+            w.MouseDown(from, Avalonia.Input.MouseButton.Left);
+            w.MouseMove(from + new Point(0, by));
+            w.MouseUp(from + new Point(0, by), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.Null(model.Profile.PedalPoints);
+        Drag(0, 26);
+        Drag(1, -500);
+        Drag(2, -17);
+        Assert.Equal(new PedalPoints { Clutch = 20, Brake = 95, Throttle = 70 }, model.Profile.PedalPoints);
+        // A move without the button does nothing.
+        w.MouseMove(Knob(0) + new Point(0, 10));
+        Assert.Equal(20, model.Profile.PedalPoints!.Clutch);
+        Shot(w, "98-g27-points");
         page.Show(2);
         Dispatcher.UIThread.RunJobs();
         Shot(w, "98-g27-meters-pedals");
+        List<string> Menu(string button)
+        {
+            page.Buttons.Pick(button);
+            return page.Buttons.BuildMenu().Items.OfType<MenuItem>().Select(i => i.Header as string ?? (i.Header as TextBlock)?.Text ?? "").ToList();
+        }
+        Assert.DoesNotContain("Game controller", Menu("Gear1"));
+        // Every button is itself until something else is chosen, and Default brings that back.
+        Assert.All(G27.Controls, b => Assert.Equal($"Default ({MacroText.Lower(b.Name)})", Menu(b.Id)[0]));
+        Assert.Equal("Red button 1", MacroText.Describe(model.Config, DeviceIds.G27, "Red1", G27Look.Shifter.Find("Red1").Default));
+        foreach (var (pedal, axis) in new[] { ("Clutch", GamepadAxis.RightStickUp), ("Brake", GamepadAxis.L2), ("Throttle", GamepadAxis.R2) })
+        {
+            Assert.Equal("Game controller", Menu(pedal)[3]);
+            var choice = page.Buttons.BuildMenu().Items.OfType<MenuItem>().ElementAt(3).Items.OfType<MenuItem>().ElementAt(Array.FindIndex(MacroText.Axes, a => a.Value == axis));
+            choice.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            if (pedal == "Clutch") Shot(w, "98-g27-controller-one");
+        }
+        Assert.Equal(GamepadAxis.L2, model.Config.SetupFor(DeviceIds.G27).Axes!["Brake"]);
+        // The slider is away with the macro.
+        Drag(1, 30);
+        Assert.Equal(95, model.Profile.PedalPoints!.Brake);
+        Shot(w, "98-g27-controller");
+        foreach (string pedal in new[] { "Clutch", "Brake", "Throttle" }) model.Profile.ButtonsOf(DeviceIds.G27).Remove(pedal);
+        model.Touch();
         page.Show(3);
         Dispatcher.UIThread.RunJobs();
         Click(b => b.Content as string == "Use the wheel's own settings");

@@ -16,7 +16,8 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | G502 X, G502 X LIGHTSPEED, G502 LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
 | Logitech | G900, G PRO Wireless | Supported, not tested |
 | Logitech | MX Master 4, 3S, 3, 2S and the original | Supported, not tested |
-| Logitech | M705 | Supported, not tested |
+| Logitech | M705 (M-R0009) | ✅ Supported, tested |
+| Logitech | M705 (M-R0073) | Supported, not tested |
 | Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
 | Logitech | G27 wheel with its pedals and shifter | Supported, not tested |
@@ -86,7 +87,7 @@ Press **Automatic** on the profile row, add a program and choose its profile. Wh
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
 - Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it. While the macro runs or a sound that it started plays, Play is **Stop**, also when a shortcut or a device's button started it. After a click on Play the window stays in sight and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, and then only the Stop button stays.
-- While a macro runs or its sound plays, a small bar at the top of the screen shows its name, which round is going on, such as **Round 3 / 10**, and a **Stop** button. Macros that end within 3 seconds do not bring it up. It leaves the keyboard to the program in front, moves to a corner when the macro uses the middle of the top edge, and can be dragged. A game that uses exclusive full screen covers it.
+- While a macro runs or its sound plays, a small bar at the top of the screen shows what started it and its name, such as **SoundMacro Sound fish1: fish** or **DeviceMacro M705 thumb button: A**, which round is going on, such as **Round 3 / 10**, and a **Stop** button. Macros that end within 3 seconds do not bring it up. It leaves the keyboard to the program in front, moves to a corner when the macro uses the middle of the top edge, and can be dragged. A game that uses exclusive full screen covers it.
   The keys work while a macro is open, also inside another program.
 - The pictures on the left add steps: keys, text, mouse, waiting, windows, programs, files, clipboard, finding a color or an image on the screen, IF and REPEAT blocks, sounds and more.
 - Double-click a step to change it and drag over many to select them. Drag the selected ones to move them. Ctrl+A chooses all, and Ctrl+C, Ctrl+V and Delete work too, also between macros.
@@ -143,7 +144,7 @@ The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only c
 Works with its USB receiver. There are two versions, and the app shows which buttons yours lets programs use.
 
 - The old one (M-R0009 on the label) gives the thumb button and the sides of the wheel. Its other buttons can't be changed.
-- Some of the old ones, such as those with firmware 17.01, give only the thumb button. Windows does not tell programs whether it went down or up, and says nothing if the mouse moves at that moment. So hold the mouse still while you press it. A press counts as let go after a second at the latest.
+- Some of the old ones, such as those with firmware 17.01, give only the thumb button. Windows does not tell programs whether it went down or up, and says nothing if the mouse moves at that moment. So hold the mouse still while you press it. Each press is made a short one, so that nothing stays down when the release is missed. Because of that, this button can't be held down.
 - The newer one (M-R0073) gives the middle, back and forward buttons and the sides of the wheel. It has no thumb button.
 - Quit Logi Options and SetPoint, because they take the same buttons.
 
@@ -170,10 +171,12 @@ Works with its USB receiver. There are two versions, and the app shows which but
 
 The wheel, the shifter and the pedals each have a picture. Press a button on the real wheel, and it is chosen in the app.
 
-- The buttons, paddles, gears, D-pad and pedals can be set. A pedal counts as pressed past half way.
+- The buttons, paddles, gears, D-pad and pedals can be set. A pedal starts its macro half way down, until you choose another point.
 - Without Logitech's software the wheel starts in a simple mode, where the shifter and the clutch do nothing. **Turn on the shifter and clutch** changes that, and the app then does it every time the wheel is connected. Nothing is stored in the wheel.
-- Games go on seeing the same buttons, because hiding them would need a driver.
-- Under every picture, a small wheel turns with yours, and a bar for each pedal rises as you press it. The line on a bar is where a macro starts.
+- By default each button and pedal is itself: games see the wheel's own button, and DeviceMacro adds nothing. **Default** in the menu brings that back. Games go on seeing the button also when it has a macro, because hiding it would need a driver.
+- Under every picture, a small wheel turns with yours, and a bar for each pedal rises as you press it. The line on a bar is where the pedal's macro starts. Drag the red knob beside the bar to move it between 5% and 95%. Each profile has its own points.
+- Games that know the wheel read the pedals from it themselves, each with its own depth. That needs no driver from Logitech, but the clutch works only when the shifter and clutch are turned on.
+- For other games, the menu of a pedal has **Game controller**: the pedal then moves a trigger or a stick of the [controller that macros press](#game-controllers), as deep as you press it. R2 is usually the throttle and L2 the brake. Choose a stick for the clutch. This needs the ViGEmBus driver. A game that also reads the wheel gets the pedal twice, so set only one of them in the game.
 - **Force** has these settings for each profile. The wheel keeps its own until you change one of them.
   - Overall strength: makes all of the forces weaker together.
   - Stiffness: how heavy the wheel is to turn.
@@ -264,16 +267,18 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 
 - Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. One is used at a time.
 - The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.
-- Games go on seeing the buttons too, because hiding them would need a driver. The sticks can't start macros.
+- A button that you have not changed works as itself: B is B and Y is Y. **Default** in its menu brings that back.
+- Games go on seeing the buttons of these controllers also when they have a macro, because hiding them would need a driver. The sticks can't start macros.
+- Games don't see a Steam Controller without Steam. DeviceMacro passes its buttons, sticks and triggers on to them, except the buttons that you have given something else to do. This needs the driver that is told about below. Without it, those buttons do nothing in games, but macros work. On the first Steam Controller the right pad is the right stick. When you play through Steam, switch **Let games see the Steam Controller as a game controller** off on its page, or games get every press twice.
 - The first Steam Controller (2015) has its own picture, with its two round pads, one stick and grips. Its left pad works as arrows.
 - **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers and the DualSense Edge, and the quick access button and pressed pads of the Steam Controllers.
-- Without Steam, a Steam Controller works as a mouse and keyboard, so its buttons also click and type. A choice on its page stops that while DeviceMacro uses it. Steam can change the same setting, so close Steam if the choice does not hold.
+- Without Steam, a Steam Controller works as a mouse and keyboard, so its buttons also click and type. A choice on its page stops that while DeviceMacro uses it. A button of any device can turn the same choice on and off while you play (**Steam Controller** in its menu), and so can a step of a macro (**Game controller**). Steam can change the same setting, so close Steam if the choice does not hold.
 
 **Macros can press a controller.** In the Macro Recorder, **Game controller** has steps for the buttons, such as Circle, Cross, R1 and R2, and for the sticks. Games on this computer see a controller of their own. It does not reach a console.
 
 - Windows needs the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) driver for this. **Settings > Connections** on the home page has a button for getting it. Its maker ended the work on it in 2023, so it gets no fixes. Everything else works without it.
 - Games see a PlayStation 4 controller, or an Xbox 360 one if you choose that in the same place. If a game does not react to one, try the other.
-- The controller connects when a macro first needs it, and stays until DeviceMacro closes. The first press waits a moment for that. If a game looks for controllers only when it starts, press **Connect** before you start it.
+- The controller connects when a macro first needs it, or when a Steam Controller is connected, and stays until DeviceMacro closes. The first press waits a moment for that. If a game looks for controllers only when it starts, press **Connect** before you start it.
 - Some online games ban controllers that are not real, and some anti-cheat programs notice the driver.
 
 ## OBS and Discord
@@ -305,6 +310,7 @@ Records, edits and converts sound clips. Everything happens on this computer.
 - The menus at the top have everything. The buttons below them have what is used most.
 - **File > Open** (Ctrl+O) opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
 - Or drag a file here from a folder. When a sound is open already, the file is added to it at the place where you drop it, and what comes after moves later. Several files go one after another.
+- **Close** in the top right corner (Ctrl+W) closes the sound that is open. If it has changes that are not saved, it asks whether to save them. Undo brings the sound back.
 - **File > New window** (Ctrl+N) opens another ClipMacro with a sound of its own, as many as you want. What you copy or cut in one can be pasted in the others.
 - **File > Metadata** changes the title, artist, album, track, year, genre and comment that are saved in the file. If the sound has not been changed, only these are written, so an MP3 file loses no quality. Converting keeps them, and a cover picture too, except that WAV shows it only in some programs.
 - Drag over the curve to select a part. Ctrl and the mouse wheel zoom, and the wheel alone moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.

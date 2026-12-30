@@ -30,7 +30,7 @@ public abstract class BoxPage : DevicePage
         _extra = extra?.Content;
         (_session, _parts) = (session, parts);
         View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, Find(id).Default) };
-        Buttons = new ActionPanel(model, device, Find, parts[0].Look.Buttons[0].Id) { IsVisible = false };
+        Buttons = new ActionPanel(model, device, Find, parts[0].Look.Buttons[0].Id) { IsVisible = false, HasDepth = id => device == DeviceIds.G27 && G27.IsPedal(id) };
         var top = new StackPanel { Spacing = 10 };
         if (parts.Length > 1)
         {
@@ -103,6 +103,7 @@ public abstract class BoxPage : DevicePage
 public sealed class G27Page : BoxPage
 {
     readonly WheelForcePanel _force;
+    readonly WheelMeters _meters;
 
     public override string Title => "G27";
     public override DeviceIcon Icon { get; } = new WheelIcon();
@@ -112,8 +113,9 @@ public sealed class G27Page : BoxPage
     G27Page(AppModel model, G27Session session, WheelForcePanel force) : base(model, session, DeviceIds.G27, ("Force", force), ("Wheel", G27Look.Wheel), ("Shifter", G27Look.Shifter), ("Pedals", G27Look.Pedals))
     {
         _force = force;
-        Below.Child = new WheelMeters(session);
-        var hint = Ui.Hint("Press a button on the wheel or the shifter to find it here. Games go on seeing the buttons too. A pedal counts as pressed past half way.");
+        model.Changed += () => _meters?.InvalidateVisual();
+        Below.Child = _meters = new WheelMeters(model, session);
+        var hint = Ui.Hint("Press a button on the wheel or the shifter to find it here. By default each button and pedal is itself in games. Games go on seeing it also when it has a macro. Drag the red knob beside a pedal's bar to choose how deep the pedal has to be before its macro starts. A pedal can also move a trigger or stick of a game controller, for games that do not know the wheel.");
         Info.Children.AddRange([hint, WheelForcePanel.FullMode(model, session, "")]);
     }
 
@@ -121,6 +123,7 @@ public sealed class G27Page : BoxPage
     {
         base.Reload();
         _force.Load();
+        _meters.InvalidateVisual();
     }
 }
 
