@@ -79,6 +79,8 @@ public sealed class AppModel : IDisposable
     public IReadOnlyList<RunningMacro> Running => _player.Running;
     /// <summary>Stops one macro and its sounds.</summary>
     public void StopMacro(RunningMacro macro) => _player.Stop(macro);
+    /// <summary>Takes the vocals out of songs. Null in tests that do not need it.</summary>
+    public IVocalSplitter? Vocals { get; }
     public event Action<Update>? UpdateFound;
     public event Action? UpdateStateChanged;
     public bool UpdateBusy { get; private set; }
@@ -86,8 +88,9 @@ public sealed class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null)
     {
+        Vocals = vocals;
         Updater = updater;
         _input = input;
         Config = Config.Load(Paths.Config, out var problem);

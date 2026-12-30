@@ -49,6 +49,10 @@ public sealed class ClipPart : AppPart
     Doc? _doc;
     SoundData? _copied;
     SoundData? _noiseSample;
+    /// <summary>Cancels a long work that can be stopped.</summary>
+    CancellationTokenSource? _job;
+    /// <summary>The last separated part and its vocals. The other half of it is ready at once.</summary>
+    (SoundData Of, int From, int To, SoundData All, SoundData Vocals)? _separated;
     NoiseStrength _strength = NoiseStrength.Normal;
     double[] _bands = [.. Equalizer.Presets[0].Decibels];
     double _decibels = 3, _speed = 100, _quiet = 1;
@@ -146,6 +150,8 @@ public sealed class ClipPart : AppPart
             Item("Repair clicks", Repair, null, "Takes clicks and pops away. If one stays, zoom in, select only the click and choose this again.")
         ];
         var speed = Item("Change speed…", AskSpeed, null, "Slower or faster by a number, also only the selection");
+        var vocals = Item("Separate vocals…", AskVocals, null, "Takes the singing apart from the music");
+        if (model.Vocals == null) vocals.IsVisible = false;
         foreach (var menu in new[]
         {
             Sub("File", open, save, export, new Separator(), convert, macro),
@@ -153,14 +159,14 @@ public sealed class ClipPart : AppPart
             Sub("Select", all, none, new Separator(), before, after),
             Sub("View", closer, farther, new Separator(), lookPart, lookAll),
             Sub("Transport", _menuPlay, _menuPlayPart, _menuPause, _menuStop, new Separator(), toStart, toEnd, new Separator(), _menuRecord, _menuSettings),
-            Sub("Effect", [.. effects[..5], new Separator(), .. effects[5..7], new Separator(), .. effects[7..], new Separator(), Item("Envelope tool", () => Use(WaveTool.Envelope), "F2", "Changes the volume over time with points on the curve"), _clearEnvelope, new Separator(),
+            Sub("Effect", [.. effects[..5], new Separator(), .. effects[5..7], new Separator(), .. effects[7..], vocals, new Separator(), Item("Envelope tool", () => Use(WaveTool.Envelope), "F2", "Changes the volume over time with points on the curve"), _clearEnvelope, new Separator(),
                 Item("Stretch tool", () => Use(WaveTool.Stretch), "F3", "Makes the sound slower or faster by dragging the end of its box"), speed])
         }) _menu.Items.Add(menu);
         // Or the next Space would open the menu again instead of playing.
         _menu.Closed += (_, _) => _view.Focus();
 
         _needSelection = [cut, copy, delete, keep, silence, _zoomPart, menuCut, menuCopy, menuDelete, menuKeep, menuSilence, none, lookPart];
-        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, addSilence, menuAddSilence, .. effects];
+        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, addSilence, menuAddSilence, .. effects];
         _needRest = [open, convert];
         _view.EnvelopeChanged += ChangeEnvelope;
         _view.Stretched += Stretch;
@@ -396,6 +402,7 @@ public sealed class ClipPart : AppPart
     void Stop()
     {
         if (_recording) _ = Record();
+        else if (_job != null) _job.Cancel();
         else
         {
             EndPause();
@@ -429,7 +436,7 @@ public sealed class ClipPart : AppPart
         bool plays = _playing != null;
         _play.IsEnabled = _menuPlay.IsEnabled = sound && !plays;
         _playPart.IsEnabled = _menuPlayPart.IsEnabled = sound && !plays && _view.HasSelection;
-        _stop.IsEnabled = _menuStop.IsEnabled = _recording || plays || _paused != null;
+        _stop.IsEnabled = _menuStop.IsEnabled = _recording || plays || _paused != null || _job != null;
         _menuPause.IsEnabled = sound;
     }
 
@@ -770,6 +777,79 @@ public sealed class ClipPart : AppPart
         return (SoundEdit.Replace(s, at, at, new([new float[n]], s.Rate)), at, at + n);
     }, true, true);
 
+    enum Half { Vocals, Background, Files }
+
+    void AskVocals()
+    {
+        if (_model.Vocals is not { } splitter) return;
+        var fly = new Flyout();
+        var hint = Ui.Hint("Takes the singing or speaking apart from the music, in the selection or in everything. This can take a few minutes for a whole song. The sound does not leave this computer."
+            + (splitter.Ready ? "" : " The first time, the network that does it is downloaded from GitHub (67 MB)."));
+        hint.MaxWidth = 400;
+        Button To(string text, Half half, string tip) => Ui.Button(text, () => { fly.Hide(); _ = Separate(splitter, half); }, tip);
+        fly.Content = Ui.Column(hint, Ui.Row(To("Vocals only", Half.Vocals, "Takes the music away"), To("Background only", Half.Background, "Takes the vocals away, for karaoke for example"),
+            To("Both as files", Half.Files, "Makes two WAV files, and this sound stays as it is")));
+        ShowInMiddle(fly);
+    }
+
+    async Task Separate(IVocalSplitter splitter, Half half)
+    {
+        if (_busy || _recording || _doc is not { Sound: { Length: > 0 } s } d) return;
+        bool selected = _view.HasSelection;
+        var (from, to) = selected ? (_view.From, _view.To) : (0, s.Length);
+        using var job = _job = new();
+        string? end = null;
+        int shown = -1;
+        void Progress(string text, double part)
+        {
+            int percent = (int)(part * 100);
+            if (Interlocked.Exchange(ref shown, percent) == percent) return;
+            Dispatcher.UIThread.Post(() => { if (_job == job) Tell($"{text}: {percent} %. Stop ends it."); });
+        }
+        await Work("Separating the vocals", async () =>
+        {
+            try
+            {
+                if (_separated is not { } known || known.Of != s || (known.From, known.To) != (from, to))
+                {
+                    known = await Task.Run(() =>
+                    {
+                        var all = SoundFiles.ToRate(SoundEdit.Keep(s, from, to), VocalSplitter.Rate);
+                        return (s, from, to, all, splitter.Vocals(all, Progress, job.Token));
+                    });
+                    _separated = known;
+                }
+                // The two halves together are the sound as it was.
+                SoundData Made(bool vocals) => SoundEdit.WithLength(SoundFiles.ToRate(vocals ? known.Vocals : SoundEdit.Minus(known.All, known.Vocals), s.Rate), to - from);
+                if (half == Half.Files)
+                {
+                    string folder = Path.GetDirectoryName(d.File) ?? _model.ClipFolder;
+                    var files = await Task.Run(() =>
+                    {
+                        Directory.CreateDirectory(folder);
+                        return new[] { true, false }.Select(vocals =>
+                        {
+                            string start = Path.Combine(folder, $"{d.Name} {(vocals ? "vocals" : "background")}"), file = $"{start}.wav";
+                            for (int i = 2; File.Exists(file); i++) file = $"{start} ({i}).wav";
+                            SoundFiles.Save(Made(vocals), file);
+                            return file;
+                        }).ToArray();
+                    });
+                    end = $"Made {files[0]} and {Path.GetFileName(files[1])}";
+                    return;
+                }
+                await Change(d, await Task.Run(() => SoundEdit.Replace(s, from, to, Made(half == Half.Vocals))));
+                ShowDoc(false, _view.From, _view.To);
+                end = "";
+            }
+            catch (OperationCanceledException) when (job.IsCancellationRequested) { end = "The separation was stopped. Nothing was changed."; }
+            finally { _job = null; }
+        });
+        // A warning about the volume stays.
+        if (end != null && _tell.Text != TooLoud) Tell(end);
+        ShowButtons();
+    }
+
     void ShowInMiddle(Flyout fly)
     {
         fly.Placement = PlacementMode.Center;
@@ -1004,6 +1084,7 @@ public sealed class ClipPart : AppPart
         var (sound, peaks) = await Task.Run(() => SoundFiles.Load(file) is var s ? (s, new SoundPeaks(s)) : default);
         bool video = SoundFiles.IsVideo(file);
         // The sound of a video has no file of its own yet.
+        _separated = null;
         Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), video ? null : file, !video));
         ShowDoc(true);
         if (note != null) Tell(note);

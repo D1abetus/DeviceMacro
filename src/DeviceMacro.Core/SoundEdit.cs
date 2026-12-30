@@ -52,6 +52,21 @@ public static class SoundEdit
         };
     }
 
+    /// <summary>What is left when a sound of the same length is taken out of another.</summary>
+    public static SoundData Minus(SoundData s, SoundData other) => s with { Channels = [.. s.Channels.Zip(other.Channels, (x, y) =>
+    {
+        var left = new float[x.Length];
+        for (int i = 0; i < left.Length; i++) left[i] = x[i] - y[i];
+        return left;
+    })] };
+
+    /// <summary>Cuts the end or adds silence to it. Changing the rate of a sound can leave it some samples off.</summary>
+    public static SoundData WithLength(SoundData s, int length) => s.Length == length ? s : Each(s, x =>
+    {
+        Array.Resize(ref x, length);
+        return x;
+    });
+
     /// <summary>The loudest sample of a part.</summary>
     public static float Peak(SoundData s, int from, int to)
     {
