@@ -9,8 +9,9 @@ public static class G27Look
 {
     static readonly Point Hub = new(570, 218);
 
+    /// <summary>By itself each button and pedal is what it is for games, so its default is its own name.</summary>
     static MouseLook Make(IReadOnlyList<MouseSpot> spots, IReadOnlyList<MouseShape> shapes, Rect area) =>
-        new([.. spots.Select(s => new DeviceButton(s.Id, G27.Find(s.Id).Name, "Nothing"))], spots, shapes, [], [], area);
+        new([.. spots.Select(s => G27.Find(s.Id).Name is var name ? new DeviceButton(s.Id, name, name) : null!)], spots, shapes, [], [], area);
 
     public static readonly MouseLook Wheel = Make(
     [

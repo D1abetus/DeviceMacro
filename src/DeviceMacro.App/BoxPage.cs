@@ -115,7 +115,7 @@ public sealed class G27Page : BoxPage
         _force = force;
         model.Changed += () => _meters?.InvalidateVisual();
         Below.Child = _meters = new WheelMeters(model, session);
-        var hint = Ui.Hint("Press a button on the wheel or the shifter to find it here. Games go on seeing the buttons too. Drag the red knob beside a pedal's bar to choose how deep the pedal has to be before its macro starts. A pedal can also move a trigger or stick of a game controller, for games that do not know the wheel.");
+        var hint = Ui.Hint("Press a button on the wheel or the shifter to find it here. By default each button and pedal is itself in games. Games go on seeing it also when it has a macro. Drag the red knob beside a pedal's bar to choose how deep the pedal has to be before its macro starts. A pedal can also move a trigger or stick of a game controller, for games that do not know the wheel.");
         Info.Children.AddRange([hint, WheelForcePanel.FullMode(model, session, "")]);
     }
 

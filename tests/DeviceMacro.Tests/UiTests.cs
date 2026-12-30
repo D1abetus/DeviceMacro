@@ -886,6 +886,9 @@ public partial class UiTests
             return page.Buttons.BuildMenu().Items.OfType<MenuItem>().Select(i => i.Header as string ?? (i.Header as TextBlock)?.Text ?? "").ToList();
         }
         Assert.DoesNotContain("Game controller", Menu("Gear1"));
+        // Every button is itself until something else is chosen, and Default brings that back.
+        Assert.All(G27.Controls, b => Assert.Equal($"Default ({MacroText.Lower(b.Name)})", Menu(b.Id)[0]));
+        Assert.Equal("Red button 1", MacroText.Describe(model.Config, DeviceIds.G27, "Red1", G27Look.Shifter.Find("Red1").Default));
         foreach (var (pedal, axis) in new[] { ("Clutch", GamepadAxis.RightStickUp), ("Brake", GamepadAxis.L2), ("Throttle", GamepadAxis.R2) })
         {
             Assert.Equal("Game controller", Menu(pedal)[3]);
