@@ -31,6 +31,9 @@ public static class StepCatalog
         Keyboard = new("Keyboard", "#3D9BE9", "M3,6 h18 v12 h-18 Z M6.5,10 h1 M10.5,10 h1 M14.5,10 h1 M17,10 h1 M8,14.5 h8",
             new("Press key", () => new() { Kind = StepKind.KeyPress, Key = "KeyA" }),
             new("Shortcut", () => new() { Kind = StepKind.Shortcut, Shortcut = [] })),
+        Controller = new("Game controller", "#5B8DEF", "M7,7 h10 a5,5 0 0 1 5,5 l-1,5 a2,2 0 0 1 -3.5,1 l-2.5,-3 h-6 l-2.5,3 a2,2 0 0 1 -3.5,-1 l-1,-5 a5,5 0 0 1 5,-5 Z M8,9 v4 M6,11 h4 M15.5,12 h.5 M17.5,10 h.5",
+            new("Press a controller button", () => new() { Kind = StepKind.GamepadPress, Gamepad = GamepadButton.Cross }),
+            new("Move a stick", () => new() { Kind = StepKind.GamepadStick, Stick = GamepadStick.Left, Way = StickWay.Up, Count = 100, Ms = 500 })),
         Wait = new("Wait", "#A9B2BD", "M7,3 h10 M7,21 h10 M8,3 v4 l4,5 l-4,5 v4 M16,3 v4 l-4,5 l4,5 v4",
             new("Wait", () => new() { Kind = StepKind.Wait, Ms = 1000 }),
             new("Wait for a window", () => new() { Kind = StepKind.WaitWindow, Target = "", Title = "", TimeoutMs = 0 }),
@@ -99,12 +102,13 @@ public static class StepCatalog
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }),
             new("Shut down, restart, sleep or lock", () => new() { Kind = StepKind.Power, Power = PowerAction.Lock }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
         [StepKind.Click] = Mouse, [StepKind.MouseDown] = Mouse, [StepKind.MouseUp] = Mouse, [StepKind.MouseMove] = Mouse, [StepKind.MousePath] = Mouse, [StepKind.MouseDpi] = Mouse, [StepKind.Scroll] = Mouse,
         [StepKind.KeyPress] = Keyboard, [StepKind.KeyDown] = Keyboard, [StepKind.KeyUp] = Keyboard, [StepKind.Shortcut] = Keyboard,
+        [StepKind.GamepadPress] = Controller, [StepKind.GamepadDown] = Controller, [StepKind.GamepadUp] = Controller, [StepKind.GamepadStick] = Controller,
         [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Wait, [StepKind.WaitProcess] = Wait,
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,

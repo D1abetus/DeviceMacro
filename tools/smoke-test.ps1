@@ -43,6 +43,7 @@ $checked = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
 if ($checked -notmatch 'samples 48000') { throw 'The sound was not read in full' }
 if ($checked -notmatch 'sound formats work') { throw 'The sound formats were not tried' }
 if ($checked -notmatch 'speech library works') { throw 'The speech library was not tried' }
+if ($checked -notmatch 'game controller (works|has no driver)') { throw "The game controller library was not tried: $checked" }
 if ($checked -notmatch 'screen, clipboard and files work') { throw "The screen, clipboard or files did not work: $checked" }
 # This machine has a Visual C++ runtime of its own. The program must bring one too, for computers that have none.
 foreach ($dll in 'msvcp140', 'msvcp140_1', 'vcruntime140', 'vcruntime140_1') {

@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -103,6 +103,11 @@ public sealed class MacroStep
     public DiscordAction? Discord { get; set; }
     /// <summary>For OBS, Discord and recording sound. Null is the other way than now.</summary>
     public Turn? Turn { get; set; }
+    /// <summary>The button of the game controller that is pressed. Ms is how long it is held, like for keys.</summary>
+    public GamepadButton? Gamepad { get; set; }
+    /// <summary>Which stick moves. Count is how far, in percent, and Ms how long, or null until another step moves it.</summary>
+    public GamepadStick? Stick { get; set; }
+    public StickWay? Way { get; set; }
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage;
@@ -281,6 +286,10 @@ public sealed partial class Config
     public bool SmallEdge { get; set; }
     /// <summary>A G27 is switched from its simple mode to the one with a shifter and clutch.</summary>
     public bool WheelFull { get; set; }
+    /// <summary>What games take the controller for that macros press.</summary>
+    public GamepadLook GamepadLook { get; set; }
+    /// <summary>A Steam Controller stops working as a mouse and keyboard while the app uses it.</summary>
+    public bool SteamQuiet { get; set; }
 
     /// <summary>Id of the macro that plays when Windows has opened the app, or null for none.</summary>
     public string? StartMacro { get; set; }
