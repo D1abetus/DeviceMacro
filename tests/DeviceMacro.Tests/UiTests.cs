@@ -833,6 +833,34 @@ public partial class UiTests
         ClickAll(w, page.View, page.Buttons, G27Look.Pedals.Buttons.Select(b => b.Id));
         Shot(w, "98-g27-pedals");
         Assert.Equal(G27.Controls.Count, new[] { G27Look.Wheel, G27Look.Shifter, G27Look.Pedals }.Sum(l => l.Buttons.Count));
+        page.Show(3);
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "98-g27-force-simple");
+        wheel.Product = G27.Full;
+        wheel.Leave();
+        model.Wheel!.Reconnect();
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return wheel.Written.Count == 3; }, "full mode");
+        Assert.Null(model.Profile.WheelTuning);
+        var numbers = page.GetVisualDescendants().OfType<NumericUpDown>().Where(n => n.IsEffectivelyVisible).ToList();
+        Assert.Equal([100, 0, 0, 30, 0, 900], numbers.Select(n => (int)n.Value!));
+        (numbers[1].Value, numbers[2].Value, numbers[3].Value, numbers[4].Value) = (60, 20, 45, 10);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new WheelTuning { Stiffness = 60, Damping = 20, Centering = 45, Play = 10 }, model.Profile.WheelTuning);
+        await Wait.Until(() => wheel.Written.Contains(Convert.ToHexString(WheelForce.Stiffness(60))), "stiffness");
+        wheel.Say([0, 8, 0, 0, 0, 148, 60, 190, 128]);
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "98-g27-force");
+        page.Show(0);
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "98-g27-meters-wheel");
+        page.Show(2);
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "98-g27-meters-pedals");
+        page.Show(3);
+        Dispatcher.UIThread.RunJobs();
+        Click(b => b.Content as string == "Use the wheel's own settings");
+        Assert.Null(model.Profile.WheelTuning);
+        await Wait.Until(() => wheel.Written.Contains("0014000000000000"), "own spring");
         w.Close();
     }
 

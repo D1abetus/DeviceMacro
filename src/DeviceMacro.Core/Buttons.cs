@@ -44,7 +44,7 @@ public static class DeviceIds
 /// What a device plays, handed to its session. Nobody changes it afterwards.
 /// A button that is missing keeps its default, and one without a macro does nothing.
 /// </summary>
-public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null, int? Dpi = null, MxTuning? Mx = null)
+public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null, int? Dpi = null, MxTuning? Mx = null, WheelTuning? Wheel = null)
 {
     public static readonly DeviceSetup Empty = new(new(), new Dictionary<string, Macro?>());
 }
@@ -93,7 +93,8 @@ public sealed partial class Config
             }
         }
         return new(profile.Copy(profile.Name).Lighting, buttons, device == DeviceIds.G502X && profile.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
-            device == DeviceIds.MxMaster4 ? profile.MxDpi : null, device == DeviceIds.MxMaster4 && profile.MxTuning is { } mx ? mx with { } : null);
+            device == DeviceIds.MxMaster4 ? profile.MxDpi : null, device == DeviceIds.MxMaster4 && profile.MxTuning is { } mx ? mx with { } : null,
+            device == DeviceIds.G27 && profile.WheelTuning is { } wheel ? wheel with { } : null);
     }
 
     /// <summary>Up to version 0.6 each G-key held its own macro. They move to the shared list, and the G-keys point to them.</summary>

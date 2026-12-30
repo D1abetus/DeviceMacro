@@ -67,6 +67,24 @@ static class Ui
         return n;
     }
 
+    /// <summary>A number with a slider beside it.</summary>
+    public static StackPanel Slide(int now, int least, int most, int step, string unit, Action<int> changed)
+    {
+        var bar = new Slider { Minimum = least, Maximum = most, Value = now, Width = 230, TickFrequency = step };
+        var number = Number(now, least, most, step, v =>
+        {
+            if (v == now) return;
+            changed(now = v);
+            bar.Value = v;
+        });
+        bar.ValueChanged += (_, e) =>
+        {
+            // Rounded here, because the slider would count its steps from the lowest value.
+            if (bar.IsKeyboardFocusWithin || bar.IsPointerOver) number.Value = Math.Clamp((int)Math.Round(e.NewValue / step) * step, least, most);
+        };
+        return Row(number, Hint(unit), bar);
+    }
+
     public static Avalonia.Controls.ColorPicker PickColor(string hex, Action<string> changed)
     {
         Color.TryParse(hex, out var start);
