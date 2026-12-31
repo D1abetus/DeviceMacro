@@ -118,6 +118,7 @@ public static class MacroText
         StepKind.KeyDown => s.Ms > 0 ? $"Hold {With(s, KeyLabels.InMacro(s.Key))} for {Time(s.Ms.Value)}" : $"Press {With(s, KeyLabels.InMacro(s.Key))} down",
         StepKind.KeyUp => $"Let {With(s, KeyLabels.InMacro(s.Key))} up",
         StepKind.Shortcut => $"Shortcut {Keys(s.Shortcut)}",
+        StepKind.Office => $"{OfficeCatalog.Find(s.Target)?.Name ?? s.Target}: {(string.IsNullOrWhiteSpace(s.Text) ? "(nothing chosen)" : s.Text)}",
         StepKind.GamepadPress => $"Press {GamepadName(s.Gamepad)} on the controller",
         StepKind.GamepadDown => s.Ms > 0 ? $"Hold {GamepadName(s.Gamepad)} on the controller for {Time(s.Ms.Value)}" : $"Press {GamepadName(s.Gamepad)} down on the controller",
         StepKind.GamepadUp => $"Let {GamepadName(s.Gamepad)} up on the controller",
@@ -365,6 +366,8 @@ public static class MacroText
         Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && v != 100, $"volume {s.Volume}%");
         Add(s.Kind == StepKind.Print, s.Printer == null ? "on the default printer" : $"on {s.Printer}");
+        Add(s.Kind == StepKind.Office, Keys(s.Shortcut));
+        Add(s.Kind == StepKind.Office && s.ToFront != true, "to the window in front");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
         return string.Join(", ", all);
     }

@@ -113,6 +113,8 @@ public static class StepCatalog
             new("REPEAT IF", () => new() { Kind = StepKind.Repeat, Count = 2, If = Conditions[0].Make() }),
             Plain("END REPEAT", StepKind.EndRepeat),
             Plain("Leave the REPEAT", StepKind.LeaveRepeat)),
+        Office = new("Office", "#E8743B", "M5,3 h9 l5,5 v13 h-14 Z M14,3 v5 h5 M8,12 h8 M8,15 h8 M8,18 h5",
+            [.. OfficeCatalog.Apps.Select(a => new StepChoice(a.Name, () => new() { Kind = StepKind.Office, Target = a.Program, Text = "", Shortcut = [], ToFront = true }))]),
         Labels = new("Labels", "#A3C644", "M6,21 v-17 M6,4.5 h12 l-3.5,4 l3.5,4 h-12",
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" })),
@@ -128,7 +130,7 @@ public static class StepCatalog
             new("Show a message", () => new() { Kind = StepKind.Message, Text = "" }),
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Computer, Clipboard, Text, Variables, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Computer, Office, Clipboard, Text, Variables, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -141,6 +143,7 @@ public static class StepCatalog
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.FindText] = Image, [StepKind.ScanCode] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
         [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
+        [StepKind.Office] = Office,
         [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels,
         [StepKind.CreateVariable] = Variables, [StepKind.SetVariable] = Variables, [StepKind.Calculate] = Variables, [StepKind.SaveVariable] = Variables, [StepKind.DataList] = Variables
     };
