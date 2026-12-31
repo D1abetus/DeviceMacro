@@ -21,7 +21,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public Profile ProfileOf(string part) => Config.CurrentOf(part);
 
     readonly Dictionary<ChangeWarning, DateTime> _accepted = [];
-    public void Accept(ChangeWarning warning) => _accepted[warning] = DateTime.UtcNow;
+    public void Accept(ChangeWarning warning, DateTime? now = null) => _accepted[warning] = now ?? DateTime.UtcNow;
     /// <summary>Whether this warning was accepted so short a while ago that it need not be shown again.</summary>
     public bool Accepted(ChangeWarning warning, DateTime? now = null) => _accepted.TryGetValue(warning, out var at) && (now ?? DateTime.UtcNow) - at < ChangeWarning.Rest;
     /// <summary>What the window calls a device.</summary>
@@ -669,6 +669,10 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         UpdateText = text;
         UpdateStateChanged?.Invoke();
     }
+
+    /// <summary>Buttons copied from a device, to be pasted on any device with a picture of its buttons.</summary>
+    public sealed record ButtonCopy(string Kind, IReadOnlyList<(string Id, ButtonAction? Action)> Buttons);
+    public ButtonCopy? CopiedButtons { get; set; }
 
     public void Say(string text)
     {

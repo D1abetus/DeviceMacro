@@ -21,6 +21,7 @@ public sealed class StreamDeckPage : DevicePage
         ("Green", "#15803D"), ("Cyan", "#0891B2"), ("Blue", "#2563EB"), ("Purple", "#7C3AED"), ("Pink", "#DB2777"), ("White", "#F4F4F5")
     ];
     const int MostUndo = 100, MostShown = 12;
+    readonly KeyMenu _menu;
 
     readonly AppModel _model;
     readonly DeckSession _session;
@@ -105,12 +106,15 @@ public sealed class StreamDeckPage : DevicePage
         Grid.SetRow(body, 1);
         Content = new Panel { Children = { grid, Buttons } };
 
+        _menu = new(Copy, Cut, Paste, Undo, SelectAll, Clear);
+        _menu.KeyPressed += e => OnKey(e, true);
+        Buttons.MenuKeyPressed += e => OnKey(e, true);
         View.SelectionChanged += Follow;
         View.Clicked += at => Buttons.ShowMenu(View, at, this);
         View.MenuAsked += at =>
         {
             Buttons.CloseMenu();
-            KeyMenu.Show(View, at, View.Group.Any(View.IsUsed), _copied.Count > 0, Copy, Cut, Paste, Clear);
+            _menu.Show(View, at, View.Group.Any(View.IsUsed), _copied.Count > 0, _undo.Count > 0);
         };
         View.Dropped += (a, b) =>
         {
@@ -255,7 +259,7 @@ public sealed class StreamDeckPage : DevicePage
         paste.IsEnabled = _copied.Count > 0;
         var undo = Ui.Button("Undo", Undo, "Ctrl+Z");
         undo.IsEnabled = _undo.Count > 0;
-        all.Children.Add(Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo));
+        all.Children.Add(Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo, Ui.Button("Select all", SelectAll, "Ctrl+A")));
 
         if (places.Count > 1)
         {
@@ -384,6 +388,8 @@ public sealed class StreamDeckPage : DevicePage
         _last = now;
     }
 
+    void SelectAll() => View.SelectMany(View.Keys);
+
     void Undo()
     {
         if (_undo.Count == 0) return;
@@ -422,19 +428,16 @@ public sealed class StreamDeckPage : DevicePage
     {
         Buttons.OnKey(e, down);
         if (!down || e.Handled || Buttons.IsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
-        Action? act = (e.Key, e.KeyModifiers) switch
-        {
-            (Key.C, KeyModifiers.Control) => Copy,
-            (Key.X, KeyModifiers.Control) => Cut,
-            (Key.V, KeyModifiers.Control) => Paste,
-            (Key.Z, KeyModifiers.Control) => Undo,
-            (Key.Delete, KeyModifiers.None) => Clear,
-            _ => null
-        };
-        if (act == null) return;
+        if (_menu.For(e) is not { } act) return;
+        Buttons.CloseMenu();
+        _menu.Close();
         act();
         e.Handled = true;
     }
 
-    public override void StopCapture() => Buttons.StopCapture();
+    public override void StopCapture()
+    {
+        _menu.Close();
+        Buttons.StopCapture();
+    }
 }

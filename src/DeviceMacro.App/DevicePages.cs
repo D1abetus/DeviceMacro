@@ -38,10 +38,15 @@ public abstract class PicturePage : DevicePage
     public abstract MouseView View { get; }
     /// <summary>False while some other settings of the device are open.</summary>
     protected virtual bool Picking => true;
+    ButtonEdit? _edit;
 
     /// <summary>Joins the picture and the settings of its buttons, which take the place of everything else while they are open.</summary>
-    protected void Fill(AppModel model, Control rest)
+    /// <param name="keys">The picture of the ordinary keys, for a keyboard where they can be set.</param>
+    protected void Fill(AppModel model, Control rest, OrdinaryKeys? keys = null)
     {
+        _edit = new(model, Session.Device, Buttons);
+        _edit.Add(View);
+        if (keys != null) _edit.Add(keys.View);
         Content = new Panel { Children = { rest, Buttons } };
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
@@ -65,9 +70,15 @@ public abstract class PicturePage : DevicePage
     public override void Refresh() => Buttons.Refresh();
     public override void OnKey(KeyEventArgs e, bool down)
     {
-        if (Picking) Buttons.OnKey(e, down);
+        if (!Picking) return;
+        Buttons.OnKey(e, down);
+        if (down) _edit?.OnKey(e);
     }
-    public override void StopCapture() => Buttons.StopCapture();
+    public override void StopCapture()
+    {
+        _edit?.Close();
+        Buttons.StopCapture();
+    }
 }
 
 /// <summary>A small battery with its percentage. Hidden while the level is not known, so also for devices without a battery.</summary>
@@ -158,6 +169,7 @@ public sealed class KeyboardPage : DevicePage
 
     readonly AppModel _model;
     readonly KeyboardSession _session;
+    readonly ButtonEdit _edit;
     readonly LightsPanel _lights;
     readonly ScrollViewer _lightsPlace;
     readonly SectionBar<KeyboardSection> _sections;
@@ -182,6 +194,8 @@ public sealed class KeyboardPage : DevicePage
         _lights = new LightsPanel(model, session, View);
         _lightsPlace = new ScrollViewer { Content = _lights };
         Buttons = new ActionPanel(model, session.Device, id => KeyMap.IsKey(id) ? OrdinaryKeys.Button(id) : new(id, id, "Nothing"), "G1");
+        _edit = new(model, session.Device, Buttons);
+        _edit.Add(View);
         // The button of the open section closes it again.
         _sections = new(s => Show(s == Section ? KeyboardSection.None : s), ("Lights", KeyboardSection.Lights), ("Macro", KeyboardSection.Macro));
         var top = Ui.Row(_sections, _hint);
@@ -245,7 +259,11 @@ public sealed class KeyboardPage : DevicePage
 
     public override void OnKey(KeyEventArgs e, bool down)
     {
-        if (Section == KeyboardSection.Macro) Buttons.OnKey(e, down);
+        if (Section == KeyboardSection.Macro)
+        {
+            Buttons.OnKey(e, down);
+            if (down) _edit.OnKey(e);
+        }
         // Ctrl+A selects every light, unless the person is in a text.
         else if (Section == KeyboardSection.Lights && down && !e.Handled && e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control
             && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not (TextBox or SelectableTextBlock))
@@ -255,7 +273,11 @@ public sealed class KeyboardPage : DevicePage
         }
     }
 
-    public override void StopCapture() => Buttons.StopCapture();
+    public override void StopCapture()
+    {
+        _edit.Close();
+        Buttons.StopCapture();
+    }
 }
 
 public enum MouseSection { Macro, Sensitivity, Lights }

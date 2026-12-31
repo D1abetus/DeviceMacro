@@ -175,6 +175,7 @@ public sealed class DeckView : Control
     }
 
     /// <summary>Whether the picture has this place.</summary>
+    public IEnumerable<string> Keys => _places.Keys;
     public bool Has(string key) => _places.ContainsKey(key);
 
     /// <summary>Chooses these places, or keeps the choice when there are none.</summary>
