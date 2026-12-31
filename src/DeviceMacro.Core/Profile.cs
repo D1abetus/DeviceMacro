@@ -8,10 +8,11 @@ public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
-    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, ReadText }
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, IfVariable, ReadText }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
-public enum TextTest { Equals, Contains, Empty }
+/// <summary>The last four compare numbers and are only for variables.</summary>
+public enum TextTest { Equals, Contains, Empty, More, Less, AtLeast, AtMost }
 public enum PowerAction { ShutDown, Restart, Sleep, Lock, LogOut }
 /// <summary>What happens with the virtual desktops of Windows. For GoTo, Count is the number of the desktop, from 1.</summary>
 public enum DesktopAction { Next, Previous, GoTo, New, Close, TaskView }
@@ -35,7 +36,7 @@ public sealed class MacroStep
     public int? Ms { get; set; }
     /// <summary>For waiting: up to this many milliseconds more, by chance.</summary>
     public int? RandomMs { get; set; }
-    /// <summary>Screen position in pixels, for moving the mouse. For the wheel, Y is the number of notches, up being positive.</summary>
+    /// <summary>Screen position in pixels, for moving the mouse. For a wheel step without a Count, Y is the number of notches.</summary>
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
@@ -105,6 +106,8 @@ public sealed class MacroStep
     public bool? AnySpot { get; set; }
     /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
     public int? Count { get; set; }
+    /// <summary>How many notches a wheel step turns: up and right are positive. Up to version 0.36 they were in Y, also when that was the place where the mouse goes first.</summary>
+    [JsonIgnore] public int Notches => Count ?? Y ?? 1;
     /// <summary>For REPEAT: the condition that is checked before every round. The rounds end when it is not so. Null repeats without a condition.</summary>
     public MacroStep? If { get; set; }
     /// <summary>The condition of a REPEAT is checked only before the first round.</summary>
@@ -139,6 +142,10 @@ public sealed class MacroStep
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
     /// <summary>The name of the variable that the step makes, changes or saves.</summary>
     public string? Variable { get; set; }
+    /// <summary>Steps that find something on the screen put its place in two variables, which are this name with _x and _y after it. Null does not save the place.</summary>
+    public string? SpotVariable { get; set; }
+    /// <summary>Calculations with variables that take the place of numbers when the step is played, by the name of the property, such as X. See <see cref="StepNumbers"/>.</summary>
+    public Dictionary<string, string>? Numbers { get; set; }
     /// <summary>The value comes from the clipboard instead of from Text.</summary>
     public bool? FromClipboard { get; set; }
     /// <summary>For a new variable: one that exists keeps its value. For a data list: it goes on from the next line when the macro is played again.</summary>
@@ -158,7 +165,7 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText or StepKind.IfPing;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing;
 
     public MacroStep Copy()
     {
@@ -167,6 +174,7 @@ public sealed class MacroStep
         if (Modifiers != null) s.Modifiers = [.. Modifiers];
         if (Region != null) s.Region = [.. Region];
         if (Texts != null) s.Texts = [.. Texts];
+        if (Numbers != null) s.Numbers = new(Numbers);
         s.If = If?.Copy();
         if (Frame != null) s.Frame = [.. Frame];
         return s;

@@ -337,6 +337,7 @@ public class CoreTests
             p.SetValue(made, type == typeof(string) ? p.Name : type == typeof(int) ? 7 : type == typeof(bool) ? true
                 : type.IsEnum ? Enum.GetValues(type).GetValue(1) : type == typeof(List<string>) ? new List<string> { "KeyA" } : type == typeof(List<int>) ? new List<int> { 1, 2, 3, 4 }
                 : type == typeof(List<MacroStep>) ? new List<MacroStep> { Filled<MacroStep>() } : type == typeof(MacroHotKey) ? Filled<MacroHotKey>()
+                : type == typeof(Dictionary<string, string>) ? new Dictionary<string, string> { ["X"] = "{a}" }
                 : type == typeof(MacroStep) ? new MacroStep { Kind = StepKind.IfFile } : throw new NotSupportedException($"{p.Name} is new: copy it in Copy(), and fill it here"));
         }
         return made;
