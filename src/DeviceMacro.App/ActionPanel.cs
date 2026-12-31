@@ -217,7 +217,7 @@ public sealed class ActionPanel : UserControl
         menu.Items.Add(Sub("ClipMacro", a?.Step?.Kind is StepKind.Record or StepKind.PlayClip,
         [
             .. new (Turn? Turn, bool? Pauses)[] { (null, null), (null, true), (Turn.On, null), (Turn.On, true), (Turn.Off, null) }
-                .Select(r => Do("", new() { Kind = StepKind.Record, Turn = r.Turn, Pauses = r.Pauses }, false)),
+                .Select(r => new MacroStep { Kind = StepKind.Record, Turn = r.Turn, Pauses = r.Pauses }).Select(s => Do(MacroText.LinkText(s), s, true)),
             Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
         ]));
         if (a?.Step?.Kind == StepKind.SteamMouse || _model.Config.LastController is ControllerKind.Steam or ControllerKind.Steam2015)

@@ -69,7 +69,8 @@ public class ClipTests
         await clips.Do(Turn.Toggle);
         await Task.Delay(50);
         _audio.Problem = "Desk microphone stopped sending sound.";
-        await Wait.Until(() => !clips.Recording, "the end");
+        // The recording is over a moment before its end is told.
+        await Wait.Until(() => !clips.Recording && why != null, "the end");
         Assert.Equal(_audio.Problem, why);
         Assert.NotEmpty(Wav.Read(Assert.Single(Files()), ClipRecorder.Rate));
 
@@ -422,7 +423,10 @@ public partial class UiTests
         Go("Stop");
         Assert.True(d.Step is { Turn: Turn.Off, Pauses: null, After: ClipAfter.Open });
         Shot(d, "200-record-open");
-        Assert.Equal(5, Fixes().Count());
+        Assert.Equal(6, Fixes().Count());
+        Assert.Equal("Open as minimized", Fixes().First().Content);
+        Fixes().First().IsChecked = true;
+        Assert.True(d.Step.OpensMinimized);
         // What is chosen stays when the other way is looked at.
         Fixes().Last().IsChecked = true;
         Go("Save");
@@ -472,13 +476,24 @@ public partial class UiTests
         await Task.Delay(100);
         for (int i = 0; i < 2; i++)
         {
-            model.Test(Of(devices[i]));
+            // The second one waits on the taskbar.
+            var end = Of(devices[i]);
+            end.Steps[0].OpensMinimized = i == 1;
+            model.Test(end);
             await Until(() => made.Count == i + 1 && made[i].Part is ClipPart { Busy: false, Sound: not null }, "the window");
             // The other one goes on, and what was open stays open.
             Assert.Equal(1 - i, model.Clips!.Takes.Count);
         }
         Assert.All(made, m => Assert.False(((ClipPart)m.Part).Saved));
         Assert.True(made.All(m => m.IsVisible));
+        Assert.Equal([(WindowState.Normal, true), (WindowState.Minimized, false)], made.Select(m => (m.WindowState, m.ShowActivated)));
+        // The next one follows a window that has a place on the screen.
+        var next = w.NewClipWindow();
+        Assert.Equal(made[0].Position + new Avalonia.PixelPoint(40, 40), next.Position);
+        next.Close();
+        made.Remove(next);
+        made[1].BringForward();
+        Assert.Equal(WindowState.Normal, made[1].WindowState);
         Assert.Null(w.ClipMacro.Sound);
         foreach (var m in made)
         {
@@ -546,7 +561,15 @@ public partial class UiTests
         await Wait.Until(() => Showing(w), "the keyboard");
         foreach (var (text, turn, pauses) in new (string, Turn?, bool?)[] { ("Start / stop recording", null, null), ("Start / pause recording", null, true), ("Start recording", Turn.On, null), ("Pause recording", Turn.On, true), ("Stop recording", Turn.Off, null) })
         {
-            Choose(w.Keyboard.Buttons, "ClipMacro", text);
+            Choose(w.Keyboard.Buttons, "ClipMacro", text + "…");
+            var d = w.OwnedWindows.OfType<StepDialog>().Single();
+            bool Has(string t) => d.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == t);
+            // The way was chosen in the menu, so only the device and what happens at the end are asked.
+            Assert.False(Has("Start") || Has("Pause") || Has("Stop"));
+            Assert.Equal(turn != Turn.On && pauses != true, Has("Open ClipMacro") && Has("Save"));
+            Shot(d, $"205-quick-{text.Replace(" / ", "-").Replace(' ', '-').ToLowerInvariant()}");
+            Click(d, "OK");
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !d.IsVisible; }, "the button");
             var given = model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!;
             Assert.Equal((StepKind.Record, turn, pauses), (given.Kind, given.Turn, given.Pauses));
             Assert.Equal(text, MacroText.Describe(model.Config, DeviceIds.K95, "G1", ""));
@@ -555,7 +578,7 @@ public partial class UiTests
         menu.ShowAt(w.Keyboard.Buttons);
         Dispatcher.UIThread.RunJobs();
         var group = menu.Items.OfType<MenuItem>().Single(i => HeaderOf(i) == "ClipMacro");
-        Assert.Equal(["Start / stop recording", "Start / pause recording", "Start recording", "Pause recording", "Stop recording", "Play the latest clip"], group.Items.OfType<MenuItem>().Select(HeaderOf));
+        Assert.Equal(["Start / stop recording…", "Start / pause recording…", "Start recording…", "Pause recording…", "Stop recording…", "Play the latest clip"], group.Items.OfType<MenuItem>().Select(HeaderOf));
         group.IsSubMenuOpen = true;
         Shot(w, "204-clipmacro-quick-menu");
         menu.Hide();

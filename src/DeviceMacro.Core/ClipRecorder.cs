@@ -22,7 +22,8 @@ public enum SoundFormat { Wav, Mp3, M4a, Flac }
 
 /// <summary>What a macro step does with the recording that it ends.</summary>
 /// <param name="Folder">Where it is saved. Null is the folder of the clips.</param>
-public sealed record ClipEnd(ClipAfter After, string? Folder = null, SoundFormat Format = SoundFormat.Wav, IReadOnlyList<SoundFix>? Fixes = null);
+/// <param name="Minimized">The window that opens waits on the taskbar.</param>
+public sealed record ClipEnd(ClipAfter After, string? Folder = null, SoundFormat Format = SoundFormat.Wav, IReadOnlyList<SoundFix>? Fixes = null, bool Minimized = false);
 
 /// <summary>One recording, from its start until its file is ready.</summary>
 public sealed class ClipTake
@@ -99,7 +100,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     public Task Do(MacroStep s, CancellationToken cancel = default) => Do(s.Turn ?? Turn.Toggle, s.Pauses == true, s.Device is { } device ? new(device, s.Playing == true) : null,
         s.After switch
         {
-            ClipAfter.Open => new(ClipAfter.Open, Fixes: s.Fixes),
+            ClipAfter.Open => new(ClipAfter.Open, Fixes: s.Fixes, Minimized: s.OpensMinimized == true),
             ClipAfter.Save => new(ClipAfter.Save, MacroRunner.FilePath(s.To) is { Length: > 0 } folder ? folder : null, s.SoundAs ?? SoundFormat.Wav, s.Fixes),
             _ => null
         }, null, null, cancel);

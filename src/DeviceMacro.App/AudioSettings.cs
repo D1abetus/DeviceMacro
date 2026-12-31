@@ -147,9 +147,9 @@ static class AudioSettings
             catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
         }
         return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Sound activated", activated, null), ("Level", level, decibels), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open))), ("ClipMacro plays on", output, null)),
-            Ui.Hint("The same settings are used by Record in ClipMacro, and by the recording lines of ClipMacro in the menu of a button. The first press of \"Start / stop recording\" starts recording. "
-                + (c.ClipTimed ? "The clip is saved when the time is up, or at once with another press. " : "The next one stops and saves the clip. ") + "\"Play the latest clip\" plays it from another button. "
-                + "A \"Record sound\" step of a macro can also have a device, a folder and a file format of its own. When the audio input is None, the microphone that Windows uses is recorded.")];
+            Ui.Hint("The same settings are used by Record in ClipMacro, and by the recording lines of ClipMacro in the menu of a button. The first press of \"Start / stop recording\" starts recording, and the next one stops it. "
+                + (c.ClipTimed ? "It also ends when the time is up. " : "") + "\"Play the latest clip\" plays it from another button. "
+                + "Each button and each \"Record sound\" step of a macro can also have a device, a folder and a file format of its own. When the audio input is None, the microphone that Windows uses is recorded.")];
     }
 
     static void PickWindow(Button from, Action<OpenWindow> picked)

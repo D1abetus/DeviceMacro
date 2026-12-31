@@ -152,6 +152,8 @@ public sealed class MacroStep
     public bool? Pauses { get; set; }
     /// <summary>What happens to the recording that the step stops. Null, as in the steps of version 0.36 and older, keeps it in the folder of the clips, and it is open in ClipMacro when the person goes there.</summary>
     public ClipAfter? After { get; set; }
+    /// <summary>The ClipMacro window that opens waits on the taskbar, so that it does not come in front of a game.</summary>
+    public bool? OpensMinimized { get; set; }
     public SoundFormat? SoundAs { get; set; }
     /// <summary>What is cleaned before the recording is saved, or when it opens in ClipMacro.</summary>
     public List<SoundFix>? Fixes { get; set; }

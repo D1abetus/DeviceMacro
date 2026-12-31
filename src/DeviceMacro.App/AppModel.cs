@@ -137,7 +137,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
             SetClips();
             Clips.Started += take => Post(() => Say(Clips.Takes.Count is > 1 and var n ? $"Recording {take.Name}, {n} recordings at the same time" : $"Recording {take.Name}"));
             Clips.PauseChanged += take => Post(() => Say(take.Paused ? $"The recording is paused: {take.Name}" : $"The recording goes on: {take.Name}"));
-            Clips.Saved += (take, file, why) => Post(() => Say($"{(take.End?.After == ClipAfter.Open ? "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
+            Clips.Saved += (take, file, why) => Post(() => Say($"{(take.End?.After == ClipAfter.Open ? take.End.Minimized ? "The recording waits in a ClipMacro window on the taskbar. It is not saved yet." : "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
             Clips.Failed += (_, why) => Post(() => Say($"No clip was saved. {why}"));
         }
         if (audio != null && speech != null)

@@ -1372,11 +1372,22 @@ public sealed class StepDialog : Dialog
         // These two are for the buttons of the devices. A step from version 0.38 or older can have them, and keeps its own until another is chosen.
         if (now == Recording.StartStop) ways.Insert(0, ("Start / Stop", now));
         if (now == Recording.StartPause) ways.Insert(0, ("Start / Pause", now));
-        List<Control> all =
+        // A button has got its way from the menu already.
+        List<Control> all = !_inMacro ? [] :
         [
             Field("What to do", Pick<Recording>([.. ways], now, v => Redraw(() =>
-                (s.Turn, s.Pauses) = (v switch { Recording.Start or Recording.Pause => Turn.On, Recording.Stop => Turn.Off, _ => null }, v is Recording.Pause or Recording.StartPause ? true : null)))),
-            Hint(now switch
+                (s.Turn, s.Pauses) = (v switch { Recording.Start or Recording.Pause => Turn.On, Recording.Stop => Turn.Off, _ => null }, v is Recording.Pause or Recording.StartPause ? true : null))))
+        ];
+        all.AddRange(
+        [
+            Hint(!_inMacro ? now switch
+            {
+                Recording.StartStop => "The first press starts the recording, and the next one stops it.",
+                Recording.StartPause => "The first press starts the recording, the next one pauses it, and the one after that goes on with the same recording. A button with Stop recording ends it.",
+                Recording.Start => "Starts the recording, or goes on with a paused one. A button with Stop recording ends it.",
+                Recording.Pause => "Pauses the recording. A button with Start recording goes on with the same recording, and one with Stop recording ends it.",
+                _ => "Ends the recording, also a paused one."
+            } : now switch
             {
                 Recording.StartStop => "The first time starts the recording, and the next time stops it.",
                 Recording.StartPause => "The first time starts the recording, the next one pauses it, and the one after that goes on with the same recording. A Stop step ends it.",
@@ -1385,8 +1396,8 @@ public sealed class StepDialog : Dialog
                 _ => "Ends the recording, also a paused one."
             }),
             Field(now switch { Recording.Stop => "Stop the recording of", Recording.Pause => "Pause the recording of", _ => "Record from" }, place)
-        ];
-        if (now is not (Recording.Stop or Recording.Pause)) all.Add(Hint("Many devices can be recorded at the same time, each with a step of its own."));
+        ]);
+        if (now is not (Recording.Stop or Recording.Pause)) all.Add(Hint($"Many devices can be recorded at the same time, each with a {(_inMacro ? "step" : "button")} of its own."));
         if (s.EndsRecording)
         {
             // A step from an older version is shown as what it is closest to.
@@ -1399,7 +1410,8 @@ public sealed class StepDialog : Dialog
             }))]);
             fixes.Spacing = 2;
             if (after == ClipAfter.Open)
-                all.AddRange([Field("Do these when it opens", fixes), Hint("The recording is not saved until you save it in ClipMacro, and Undo brings it back as it was before these. Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open.")]);
+                all.AddRange([Ui.Column(Check("Open as minimized", s.OpensMinimized, v => s.OpensMinimized = v), Hint("The window waits on the taskbar and does not come in front of a game.")),
+                    Field("Do these when it opens", fixes), Hint("The recording is not saved until you save it in ClipMacro, and Undo brings it back as it was before these. Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open.")]);
             else
                 all.AddRange([Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)),
                     Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)), Field("Before saving", fixes),

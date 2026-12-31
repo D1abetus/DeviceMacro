@@ -409,7 +409,7 @@ public static class MacroText
         {
             Add(s.Device != null, $"{(s.Playing == true ? "computer sound" : "microphone")}: {(s.Device is { Length: > 0 } device ? device : "Windows default")}");
             Add(s is { Turn: Turn.Off, Device: null } or { Turn: Turn.On, Pauses: true, Device: null }, "every recording");
-            if (s.EndsRecording && s.After == ClipAfter.Open) all.Add("opens ClipMacro");
+            if (s.EndsRecording && s.After == ClipAfter.Open) all.Add(s.OpensMinimized == true ? "opens ClipMacro minimized" : "opens ClipMacro");
             if (s.EndsRecording && s.After == ClipAfter.Save)
             {
                 all.Add($"saves as {SoundFormats.First(f => f.Value == (s.SoundAs ?? SoundFormat.Wav)).Name}{(string.IsNullOrWhiteSpace(s.To) ? "" : $" to {s.To.Trim()}")}");
