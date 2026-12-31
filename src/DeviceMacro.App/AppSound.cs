@@ -48,7 +48,8 @@ static class AppSound
         return [.. names];
     }
 
-    public static void Change(string program, int? volume, Turn turn)
+    /// <summary>False when the program has no volume in Windows.</summary>
+    public static bool Change(string program, int? volume, Turn turn)
     {
         string wanted = ProgramRule.NameOf(program);
         if (wanted.Length == 0) throw new InvalidOperationException("No app is chosen.");
@@ -56,7 +57,7 @@ static class AppSound
         bool heard = false;
         void Its(Action<SimpleAudioVolume> change) => Each((name, v) => { if (name.Equals(wanted, StringComparison.OrdinalIgnoreCase)) change(v); });
         Its(v => (count, heard) = (count + 1, heard || !v.Mute));
-        if (count == 0) throw new InvalidOperationException($"{wanted} has no volume in Windows now. It must be open and have played something.");
+        if (count == 0) return false;
         // All of them go the same way, also when only some were muted.
         bool mute = volume == null && (turn == Turn.Toggle ? heard : turn == Turn.Off);
         Its(v =>
@@ -64,5 +65,6 @@ static class AppSound
             if (volume is { } percent) v.Volume = Math.Clamp(percent, 0, 100) / 100f;
             v.Mute = mute;
         });
+        return true;
     }
 }

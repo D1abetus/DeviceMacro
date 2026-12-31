@@ -26,6 +26,49 @@ public partial class UiTests
         Assert.Equal(["sound spotify 40", "sound spotify Toggle", "sound spotify Off", "sound spotify On"], desk.Done);
     }
 
+    [Theory]
+    [InlineData(null, null, "")]
+    [InlineData(true, null, "text:next text:there")]
+    [InlineData(null, "gone", "text:there")]
+    public async Task A_macro_stops_goes_on_or_jumps_when_the_app_is_not_open(bool? goOn, string? label, string typed)
+    {
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input) { Desktop = new FakeDesktop() };
+        var (ended, problems) = (new TaskCompletionSource(), new List<string>());
+        player.Ended += _ => ended.TrySetResult();
+        player.Failed += (_, e) => problems.Add(e);
+        var step = Volume("discord", 40);
+        (step.GoOn, step.Label) = (goOn, label);
+        player.Press("x", new Macro { Steps = [step, new() { Kind = StepKind.Text, Text = "next" }, new() { Kind = StepKind.Label, Label = "gone" }, new() { Kind = StepKind.Text, Text = "there" }] });
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(typed, string.Join(" ", input.Log));
+        Assert.Equal(typed.Length == 0 ? 1 : 0, problems.Count);
+        Assert.Equal(goOn == true ? "goes on if the app is not open" : label != null ? "goes to label \"gone\" if the app is not open" : "", MacroText.Details(step));
+    }
+
+    [AvaloniaFact]
+    public void The_step_asks_what_to_do_when_the_app_is_not_open()
+    {
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: new FakeDesktop());
+        ComboBox? Then(StepDialog d) { d.Show(); Dispatcher.UIThread.RunJobs(); return d.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(); }
+        // A button without a macro has no next step and no labels.
+        var alone = new StepDialog(model, Volume("discord", 40), "App volume");
+        Assert.Null(Then(alone));
+        alone.Close();
+        var d = new StepDialog(model, Volume("discord", 40), "App volume", ["Start", "No Discord"]);
+        var then = Then(d)!;
+        then.SelectedIndex = 1;
+        Assert.Equal((true, null), (d.Step.GoOn, d.Step.Label));
+        then.SelectedIndex = 2;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((null, "Start"), (d.Step.GoOn, d.Step.Label));
+        d.GetVisualDescendants().OfType<ComboBox>().Last().SelectedIndex = 1;
+        Assert.Equal("No Discord", d.Step.Label);
+        Click(d, "Test");
+        Shot(d, "152-app-not-open");
+        d.Close();
+    }
+
     [Fact]
     public void App_volume_steps_have_words()
     {
@@ -80,7 +123,7 @@ public partial class UiTests
     {
         if (!OperatingSystem.IsWindows()) return;
         var desk = new WindowsDesktop();
-        Assert.Contains("no volume", Assert.Throws<InvalidOperationException>(() => desk.ChangeSound("no-such-program.exe", 50, Turn.Toggle)).Message);
+        Assert.False(desk.ChangeSound("no-such-program.exe", 50, Turn.Toggle));
         Assert.Contains("No app", Assert.Throws<InvalidOperationException>(() => desk.ChangeSound(" ", 50, Turn.Toggle)).Message);
         Console.WriteLine($"Sound outputs: {Sounds.Outputs().Count}");
         if (Sounds.Outputs().Count == 0) return;

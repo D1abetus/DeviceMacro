@@ -3,7 +3,7 @@ namespace DeviceMacro.Core;
 /// <summary>How long one round of a macro takes, in milliseconds and at its own speed.</summary>
 /// <param name="Least">With the shortest random waits.</param>
 /// <param name="Most">With the longest random waits.</param>
-/// <param name="Open">Something in it takes a time that nobody can know, such as waiting for a window. That is not counted.</param>
+/// <param name="Open">Something in it takes a time that nobody can know, such as waiting for a window or going to a label. That is not counted.</param>
 /// <param name="Endless">It goes on until it is stopped.</param>
 public readonly record struct MacroTime(double Least, double Most, bool Open, bool Endless)
 {
@@ -79,6 +79,12 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 }
                 else if (s.Kind == StepKind.LeaveRepeat && inRepeat) return sum + new Part(0, 0, Then: Then.Leave);
                 else if (s.Kind == StepKind.StopMacro) return sum + new Part(0, 0, Then: Then.Stop);
+                else if (s.Kind == StepKind.GoToLabel)
+                {
+                    // Back to an earlier line without any other way out goes round for ever. Otherwise nobody knows what is still played.
+                    bool round = from == 0 && to == steps.Count && !sum.MayStop && MacroBlocks.FindLabel(steps, s.Label) is >= 0 and var at && at < i;
+                    return sum + new Part(0, 0, Open: !round, Endless: round, Then: Then.Stop);
+                }
                 else sum += s.Kind == StepKind.RunMacro ? Other(s.MacroId) : Step(s);
                 if (sum.Then != Then.Next) return sum;
             }
@@ -138,7 +144,8 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Text when ms > 0:
                     double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
-                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.FindPixel or StepKind.FindImage: return new(0, 0, Open: true);
+                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.AppVolume when s.Label != null: return new(0, 0, Open: true, MayStop: true);
                 case StepKind.Launch or StepKind.CopyFile or StepKind.MoveFile: return new(0, 0, Open: s.Finish == true);
                 default: return default;
             }

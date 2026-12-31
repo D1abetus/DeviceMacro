@@ -61,7 +61,9 @@ public static class StepCatalog
             new("IF pixel has a color", () => new() { Kind = StepKind.IfPixel, Color = "#FF0000", X = 0, Y = 0 })),
         Image = new("Image", "#B48CF2", "M3,5 h18 v14 h-18 Z M3,16 l5,-5 l4,4 l3,-3 l6,5 M16,9 h.5",
             new("Find an image", () => new() { Kind = StepKind.FindImage, Tolerance = 0, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
-            new("IF image is found", () => new() { Kind = StepKind.IfImage, Tolerance = 0, Area = SearchArea.Place })),
+            new("IF image is found", () => new() { Kind = StepKind.IfImage, Tolerance = 0, Area = SearchArea.Place }),
+            new("Find a text", () => new() { Kind = StepKind.FindText, Texts = [], WholeWords = true, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
+            new("IF text is found", () => new() { Kind = StepKind.IfText, Texts = [], WholeWords = true, Area = SearchArea.Screen })),
         Web = new("Web", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18",
             new StepChoice("Open a web address", () => new() { Kind = StepKind.Url, Target = "" })),
         Sound = new("Sounds and media", "#8B7CF6", "M4,9.5 h3.5 l5,-4.5 v14 l-5,-4.5 h-3.5 Z M16,9 q2.5,3 0,6 M18.5,6.5 q5,5.5 0,11",
@@ -97,6 +99,9 @@ public static class StepCatalog
             new("REPEAT", () => new() { Kind = StepKind.Repeat, Count = 2 }),
             Plain("END REPEAT", StepKind.EndRepeat),
             Plain("Leave the REPEAT", StepKind.LeaveRepeat)),
+        Labels = new("Labels", "#A3C644", "M6,21 v-17 M6,4.5 h12 l-3.5,4 l3.5,4 h-12",
+            new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
+            new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" })),
         Other = new("Other", "#D0B354", "M12,3 a9,9 0 1 0 .01,0 Z M12,8 v.5 M12,11.5 v5.5",
             new("Run another macro", () => new() { Kind = StepKind.RunMacro }),
             Plain("Stop this macro", StepKind.StopMacro),
@@ -104,7 +109,7 @@ public static class StepCatalog
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }),
             new("Shut down, restart, sleep or lock", () => new() { Kind = StepKind.Power, Power = PowerAction.Lock }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -114,9 +119,10 @@ public static class StepCatalog
         [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Wait, [StepKind.WaitProcess] = Wait,
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
-        [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.FindImage] = Image, [StepKind.Url] = Web,
+        [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.FindImage] = Image, [StepKind.FindText] = Image, [StepKind.Url] = Web,
         [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
-        [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat
+        [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
+        [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels
     };
 
     public static StepGroup GroupOf(MacroStep s) => ByKind.GetValueOrDefault(s.Kind) ?? (s.IsCondition || s.Kind is StepKind.Else or StepKind.EndIf ? If : Other);

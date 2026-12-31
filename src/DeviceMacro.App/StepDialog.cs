@@ -21,9 +21,14 @@ public sealed class StepDialog : Dialog
     /// <summary>The step with its new settings.</summary>
     public MacroStep Step { get; }
 
-    public StepDialog(AppModel model, MacroStep step, string title) : base(title)
+    /// <summary>The labels of the macro that the step is in.</summary>
+    readonly IReadOnlyList<string> _labels;
+    /// <summary>False when a button does the step without a macro.</summary>
+    readonly bool _inMacro;
+
+    public StepDialog(AppModel model, MacroStep step, string title, IReadOnlyList<string>? labels = null) : base(title)
     {
-        _model = model;
+        (_model, _labels, _inMacro) = (model, labels ?? [], labels != null);
         Step = step.Copy();
         var aside = model.Recorder.StepAside();
         IDisposable? capture = null;
@@ -110,7 +115,11 @@ public sealed class StepDialog : Dialog
             Test("Test", () => Behind(d => d.PixelMatches(s), "The pixel has the color.", "The pixel has another color."))],
         StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
         StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Opposite(s, "when it is not found"), Test("Test", FindNow)],
+        StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
+        StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Opposite(s, "when none of them is found"), Test("Test", FindTextNow)],
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
+        StepKind.Label => [Field("Name of the label", Box(s.Label, "", v => s.Label = v)), Hint("A place in the macro that \"Go to label\" jumps to. It does nothing by itself.")],
+        StepKind.GoToLabel => [Field("Go to", LabelChoice(s)), Hint("The macro goes on from the label, which can be above or below this step.")],
         StepKind.RunMacro => [Field("Macro", Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v)), Hint("The next step waits until that macro has ended.")],
         StepKind.Message => [Field("Message", Lines(s.Text, v => s.Text = v)), Hint("The macro goes on when the message is closed.")],
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
@@ -246,11 +255,41 @@ public sealed class StepDialog : Dialog
     }
 
     /// <summary>How long to try, and what happens after that.</summary>
-    static Control Limit(MacroStep s)
+    Control Limit(MacroStep s) =>
+        Ui.Column(Ui.Row(new TextBlock { Text = "Time limit" }, Ui.Number(s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)")), Otherwise(s, "When the time runs out"));
+
+    /// <summary>What the macro does when the step did not work out: it stops, goes on or goes to a label.</summary>
+    Control Otherwise(MacroStep s, string when)
     {
-        var then = Ui.Choice<bool>([("stop the macro", false), ("go on with the next step", true)], s.GoOn == true, v => s.GoOn = v ? true : null);
-        return Ui.Column(Ui.Row(new TextBlock { Text = "Time limit" }, Ui.Number(s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)")),
-            Ui.Row(new TextBlock { Text = "When the time runs out" }, then));
+        var where = new ContentControl();
+        void ShowLabels() => where.Content = s.Label != null ? LabelChoice(s) : null;
+        var then = Ui.Choice([("stop the macro", AfterTime.Stop), ("go on with the next step", AfterTime.GoOn), ("go to label", AfterTime.Label)],
+            s.Label != null ? AfterTime.Label : s.GoOn == true ? AfterTime.GoOn : AfterTime.Stop, v =>
+            {
+                (s.GoOn, s.Label) = (v == AfterTime.GoOn ? true : null, v == AfterTime.Label ? "" : null);
+                ShowLabels();
+            });
+        ShowLabels();
+        return Ui.Row(new TextBlock { Text = when }, then, where);
+    }
+
+    enum AfterTime { Stop, GoOn, Label }
+
+    /// <summary>The labels of this macro. The first one is chosen until the person picks another.</summary>
+    Control LabelChoice(MacroStep s)
+    {
+        if (string.IsNullOrWhiteSpace(s.Label))
+        {
+            if (_labels.Count == 0) return Hint("This macro has no labels yet. Add one from Labels > Label, and choose it here after that.");
+            s.Label = _labels[0];
+        }
+        string now = _labels.FirstOrDefault(l => MacroBlocks.SameLabel(l, s.Label)) ?? s.Label.Trim();
+        var all = _labels.Select(l => (l, l));
+        // One that has been deleted stays in sight.
+        if (!_labels.Contains(now)) all = all.Prepend(($"{now} (not in this macro)", now));
+        var choice = Ui.Choice(all, now, v => s.Label = v);
+        Avalonia.Automation.AutomationProperties.SetName(choice, "Label");
+        return choice;
     }
 
     // --- keys and mouse ----------------------------------------------------------------
@@ -540,11 +579,11 @@ public sealed class StepDialog : Dialog
         [
             Field("App", Ui.Row(program, choose)), Field("Volume", Ui.Row(slider, percent, mute)),
             .. mutes ? [Field("What Mute does", Pick<Turn>([("Mute or unmute", Turn.Toggle), ("Mute", Turn.Off), ("Unmute", Turn.On)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v))] : Array.Empty<Control>(),
-            Hint("This is the app's own volume in the volume mixer of Windows. The app must be open and have played something, or the macro stops at this step."),
+            .. _inMacro ? [Otherwise(s, "If the app is not open")] : Array.Empty<Control>(),
+            Hint("This is the app's own volume in the volume mixer of Windows. An app that has not played anything yet has none, so it counts as not open."),
             Test("Test", () =>
             {
-                _model.Desktop?.ChangeSound(s.Target ?? "", s.Volume, s.Turn ?? Turn.Toggle);
-                _result.Text = "Done.";
+                if (_model.Desktop is { } d) Say(d.ChangeSound(s.Target ?? "", s.Volume, s.Turn ?? Turn.Toggle), "Done.", "The app is not open, or it has not played anything yet.");
             })
         ];
     }
@@ -745,9 +784,19 @@ public sealed class StepDialog : Dialog
         return Ui.Row(preview, Ui.Column(capture, hint));
     }
 
-    static Control[] ToImage(MacroStep s)
+    static Control[] TextChoice(MacroStep s) =>
+    [
+        Field("Texts to look for", new TextList(s.Texts, v => s.Texts = v)),
+        Hint("One of them is enough. If many are on the screen, the one that is highest in this list counts. Move a text with the arrows or by dragging. Capital letters make no difference."),
+        Check("Whole words only, so that \"OK\" is not found in \"Book\"", s.WholeWords, v => s.WholeWords = v)
+    ];
+
+    static Control[] ToText(MacroStep s) =>
+        [.. ToImage(s, "text"), Ui.Row(new TextBlock { Text = "If the text is in many places, go to" }, Ui.Choice(MacroText.Places, s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v))];
+
+    static Control[] ToImage(MacroStep s, string what = "image")
     {
-        var where = Ui.Choice<bool>([("to the middle of the image", false), ("to a random spot on the image", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null);
+        var where = Ui.Choice<bool>([($"to the middle of the {what}", false), ($"to a random spot on the {what}", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null);
         return [Ui.Row(Check("Move the mouse", s.MoveThere, v => s.MoveThere = v), where), Wander(s)];
     }
 
@@ -795,6 +844,27 @@ public sealed class StepDialog : Dialog
     {
         if (_model.Desktop is not { } d) return;
         try { Say(await ScreenPick.Behind(this, () => Task.Run(() => question(d))), yes, no); }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    async void FindTextNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        var s = Step.Copy();
+        try
+        {
+            _result.Text = await ScreenPick.Behind(this, () => Task.Run(() =>
+            {
+                if (d.FindText(s) is { } found)
+                {
+                    var place = ScreenText.Choose(found.Places, s.Which ?? WhichPlace.Top, d.AreaOf(s), d.MousePosition()) ?? found.Places[0];
+                    return $"Found \"{found.Text}\" {(found.Places.Count > 1 ? $"in {found.Places.Count} places, such as" : "at")} {place.Middle.X}, {place.Middle.Y}.";
+                }
+                // Tells whether the text was misread or is somewhere else.
+                string read = string.Join(" / ", d.ReadText(d.AreaOf(s)).Select(l => string.Join(" ", l.Select(w => w.Text))));
+                return read.Length == 0 ? "Not found. No text could be read there." : $"Not found. This was read there: {(read.Length > 300 ? read[..300] + "..." : read)}";
+            }));
+        }
         catch (Exception e) { _result.Text = e.Message; }
     }
 

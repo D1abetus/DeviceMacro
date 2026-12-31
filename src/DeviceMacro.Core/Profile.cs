@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, AppVolume }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -69,8 +69,10 @@ public sealed class MacroStep
     public bool? Not { get; set; }
     /// <summary>How long to wait or look. 0 is without an end.</summary>
     public int? TimeoutMs { get; set; }
-    /// <summary>The macro goes on when the time runs out or nothing is found. Otherwise it stops.</summary>
+    /// <summary>The macro goes on when the time runs out, nothing is found or the app is not open. Otherwise it stops.</summary>
     public bool? GoOn { get; set; }
+    /// <summary>The name of a <see cref="StepKind.Label"/> step, or the label to go to. For steps with a time limit, where the macro goes on when the time runs out, and for the volume of an app that is not open, and null when it does not go to a label.</summary>
+    public string? Label { get; set; }
     public bool? AsAdmin { get; set; }
     /// <summary>Waits until the program is open, the file is copied or the text is typed.</summary>
     public bool? Finish { get; set; }
@@ -88,7 +90,13 @@ public sealed class MacroStep
     public int? Width { get; set; }
     public int? Height { get; set; }
     public bool? MoveThere { get; set; }
-    /// <summary>Goes to any spot of the image instead of its middle.</summary>
+    /// <summary>The texts to look for on the screen, the most important first.</summary>
+    public List<string>? Texts { get; set; }
+    /// <summary>A text that is only a part of a longer word does not count.</summary>
+    public bool? WholeWords { get; set; }
+    /// <summary>Where the mouse goes when the text is in many places. Null is the topmost.</summary>
+    public WhichPlace? Which { get; set; }
+    /// <summary>Goes to any spot of the image or text instead of its middle.</summary>
     public bool? AnySpot { get; set; }
     /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
     public int? Count { get; set; }
@@ -110,7 +118,7 @@ public sealed class MacroStep
     public StickWay? Way { get; set; }
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText;
 
     public MacroStep Copy()
     {
@@ -118,6 +126,7 @@ public sealed class MacroStep
         if (Shortcut != null) s.Shortcut = [.. Shortcut];
         if (Modifiers != null) s.Modifiers = [.. Modifiers];
         if (Region != null) s.Region = [.. Region];
+        if (Texts != null) s.Texts = [.. Texts];
         return s;
     }
 }

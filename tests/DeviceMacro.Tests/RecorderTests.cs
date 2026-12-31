@@ -53,6 +53,63 @@ public class RecorderTests
         Assert.Equal(["a", "e", "f", "r", "r", "r", "once", "other"], input.Log.Select(l => l[5..]));
     }
 
+    static MacroStep Label(string name) => new() { Kind = StepKind.Label, Label = name };
+    static MacroStep GoTo(string name) => new() { Kind = StepKind.GoToLabel, Label = name };
+
+    [Fact]
+    public async Task Labels_are_gone_to_up_down_and_out_of_loops()
+    {
+        MacroStep If(string program) => new() { Kind = StepKind.IfWindow, Target = program };
+        MacroStep Twice() => new() { Kind = StepKind.Repeat, Count = 2 };
+        // Down over a step, and into a loop, which then plays all its rounds.
+        var (input, _, failed) = await Play([GoTo(" IN "), Say("never"), Twice(), Say("skipped"), Label("in"), Say("a"), Only(StepKind.EndRepeat), Say("b")]);
+        Assert.Empty(failed);
+        Assert.Equal(["a", "skipped", "a", "b"], input.Log.Select(l => l[5..]));
+
+        // Out of the inner loop only: the outer one keeps its count.
+        (input, _, failed) = await Play([Twice(), Say("o"), new() { Kind = StepKind.Repeat }, Say("i"), If("here"), GoTo("next"), Only(StepKind.EndIf), Only(StepKind.EndRepeat), Label("next"), Only(StepKind.EndRepeat), Say("end")], d => d.Open.Add("here"));
+        Assert.Empty(failed);
+        Assert.Equal(["o", "i", "o", "i", "end"], input.Log.Select(l => l[5..]));
+
+        (input, _, failed) = await Play([Say("a"), GoTo("gone"), Say("never")]);
+        Assert.Contains("\"gone\" is not in this macro", Assert.Single(failed));
+        Assert.Single(input.Log);
+    }
+
+    [Fact]
+    public async Task Every_step_with_a_time_limit_can_go_to_a_label()
+    {
+        MacroStep[] limited =
+        [
+            new() { Kind = StepKind.WaitWindow, Target = "gone" }, new() { Kind = StepKind.WaitProcess, Target = "gone" }, new() { Kind = StepKind.WaitInput },
+            new() { Kind = StepKind.FindPixel, Color = "#123456" }, new() { Kind = StepKind.FindImage, Image = new FakeDesktop().Look(new(0, 0, 4, 4)).ToText(), Area = SearchArea.Region, Region = [0, 0, 2, 2] },
+            new() { Kind = StepKind.FindText, Texts = ["gone"] }
+        ];
+        foreach (var s in limited)
+        {
+            (s.TimeoutMs, s.Label) = (10, "late");
+            var (input, _, failed) = await Play([s, Say("never"), Label("late"), Say("late")]);
+            Assert.Empty(failed);
+            Assert.Equal(["late"], input.Log.Select(l => l[5..]));
+            Assert.Contains("then goes to label \"late\"", MacroText.Details(s));
+        }
+        // Found in time, so the next step follows.
+        var (found, _, _) = await Play([new() { Kind = StepKind.WaitWindow, Target = "here", TimeoutMs = 1000, Label = "late" }, Say("next"), Label("late")], d => d.Open.Add("here"));
+        Assert.Equal(["next"], found.Log.Select(l => l[5..]));
+    }
+
+    [Fact]
+    public void Labels_are_checked_and_can_be_renamed()
+    {
+        Assert.Null(MacroBlocks.Problem([Label("a"), GoTo("A")]));
+        Assert.Contains("Line 1 goes to the label \"a\"", MacroBlocks.Problem([GoTo("a")]));
+        Assert.Contains("none is chosen", MacroBlocks.Problem([GoTo("")]));
+        Assert.Contains("lines 1 and 2", MacroBlocks.Problem([Label("a"), Label("a")]));
+        MacroStep[] steps = [Label("a"), GoTo("a"), new() { Kind = StepKind.WaitWindow, Label = "a" }, GoTo("b"), Label("b")];
+        Assert.Equal(["c", "c", "c", "b", "b"], MacroBlocks.Replace(steps, steps[0], Label("c")).Select(s => s.Label));
+        Assert.Equal("a", steps[1].Label); // undo keeps the old steps
+    }
+
     [Fact]
     public void Blocks_are_found_and_indented()
     {
@@ -326,6 +383,88 @@ public partial class UiTests
         Assert.Equal([StepKind.IfPixel, StepKind.TypeDate, StepKind.EndIf], macro.Steps.TakeLast(3).Select(s => s.Kind)); // inside the IF
         AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
         AddStep(w, "Repeat", "REPEAT");
+        AddStep(w, "Image", "Find a text", d =>
+        {
+            var list = d.GetVisualDescendants().OfType<TextList>().Single();
+            void Now(params string[] texts)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(texts, d.Step.Texts!);
+            }
+            void Write(string text, PhysicalKey? end)
+            {
+                Dispatcher.UIThread.RunJobs();
+                var box = list.GetVisualDescendants().OfType<TextBox>().Single();
+                Assert.True(box.IsFocused);
+                box.Text = text;
+                Dispatcher.UIThread.RunJobs();
+                if (end is { } key) d.KeyPressQwerty(key, RawInputModifiers.None);
+            }
+            Point Row(int i) => ((Control)list.GetVisualDescendants().OfType<ScrollViewer>().First().Content!).TranslatePoint(new(100, 32 * i + 16), d)!.Value;
+            void Drag(int from, int to)
+            {
+                d.MouseDown(Row(from), Avalonia.Input.MouseButton.Left);
+                d.MouseMove(Row(to), RawInputModifiers.LeftMouseButton);
+                d.MouseUp(Row(to), Avalonia.Input.MouseButton.Left);
+            }
+            foreach (string text in new[] { "up", " fish ", "stop" })
+            {
+                Click(d, "Add");
+                Write(text, PhysicalKey.Enter);
+            }
+            Now("up", "fish", "stop");
+            // An empty one goes away, and Escape takes a change back without closing the window.
+            Click(d, "Add");
+            Write("", PhysicalKey.Enter);
+            Click(d, "Edit");
+            Write("wrong", PhysicalKey.Escape);
+            Now("up", "fish", "stop");
+            Click(d, "↑");
+            Now("up", "stop", "fish");
+            Drag(0, 2);
+            Now("stop", "fish", "up");
+            Drag(2, 0);
+            Now("up", "stop", "fish");
+            Click(d, "↓");
+            Now("stop", "up", "fish");
+            Click(d, "Delete");
+            Now("stop", "fish");
+            d.MouseDown(Row(1), Avalonia.Input.MouseButton.Left);
+            d.MouseUp(Row(1), Avalonia.Input.MouseButton.Left);
+            Click(d, "Edit");
+            // What is being written counts already.
+            Write("big fish", null);
+            Now("stop", "big fish");
+            Click(d, "Add");
+            Write("up", PhysicalKey.Enter);
+            Now("stop", "big fish", "up");
+            Shot(d, "45-text");
+        });
+        AddStep(w, "Labels", "Go to label", d =>
+        {
+            Assert.Equal("", d.Step.Label);
+            Assert.Contains(d.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith("This macro has no labels yet") == true);
+        });
+        AddStep(w, "Labels", "Label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "47-label"); });
+        AddStep(w, "Labels", "Label", d => d.Step.Label = "Not found");
+        AddStep(w, "Labels", "Go to label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "48-go-to-label"); });
+        AddStep(w, "Wait", "Wait for a window", d =>
+        {
+            var then = d.GetVisualDescendants().OfType<ComboBox>().Last();
+            then.SelectedItem = "go to label";
+            Dispatcher.UIThread.RunJobs();
+            var labels = d.GetVisualDescendants().OfType<ComboBox>().Last();
+            Assert.Equal(["Label 1", "Not found"], labels.Items.Cast<string>());
+            labels.SelectedItem = "Not found";
+            Assert.Equal((null, "Not found"), (d.Step.GoOn, d.Step.Label));
+            Shot(d, "49-time-runs-out");
+            then.SelectedItem = "go on with the next step";
+            Assert.Equal((true, null), (d.Step.GoOn, d.Step.Label));
+            then.SelectedItem = "go to label";
+            Dispatcher.UIThread.RunJobs();
+            d.GetVisualDescendants().OfType<ComboBox>().Last().SelectedItem = "Not found";
+        });
+        Shot(w, "50-labels");
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
         AddStep(w, "Mouse", "Mouse click", d =>
         {

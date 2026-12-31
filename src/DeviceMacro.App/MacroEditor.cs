@@ -273,7 +273,7 @@ public sealed class MacroEditor : UserControl
     {
         var g = StepCatalog.GroupOf(l.Step);
         var command = Ui.Row(new Icon(g.Shape, g.Brush, 18), new TextBlock { Text = g.Name, Foreground = g.Brush, FontSize = 13 });
-        bool block = l.Step.IsCondition || l.Step.Kind is StepKind.Else or StepKind.EndIf or StepKind.Repeat or StepKind.EndRepeat;
+        bool block = l.Step.IsCondition || l.Step.Kind is StepKind.Else or StepKind.EndIf or StepKind.Repeat or StepKind.EndRepeat or StepKind.Label;
         var what = new TextBlock
         {
             Text = MacroText.Describe(l.Step), Margin = new Thickness(l.Depth * 24, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = block ? FontWeight.SemiBold : FontWeight.Normal,
@@ -366,7 +366,7 @@ public sealed class MacroEditor : UserControl
     {
         _time = MacroTime.Of(Macro, _model.Config.FindMacro);
         ToolTip.SetTip(_note, "How long one round takes at the macro's own speed. Random is the longest that it can take with its random times. "
-            + (_time.Open ? "\"At least\" is there because some steps wait for something, and nobody knows how long. " : "") + "Of an IF, the longer way is counted.");
+            + (_time.Open ? "\"At least\" is there because some steps wait for something or go to a label, and nobody knows how long that takes. " : "") + "Of an IF, the longer way is counted.");
     }
 
     void Select(IReadOnlyCollection<int> steps)
@@ -448,9 +448,11 @@ public sealed class MacroEditor : UserControl
     async Task Add(StepChoice c)
     {
         var step = c.Make();
+        var labels = MacroBlocks.Labels(Macro.Steps);
+        if (step.Kind == StepKind.Label) step.Label = Enumerable.Range(1, labels.Count + 1).Select(n => $"Label {n}").First(n => !labels.Contains(n, StringComparer.OrdinalIgnoreCase));
         if (c.HasSettings)
         {
-            var dialog = new StepDialog(_model, step, c.Name);
+            var dialog = new StepDialog(_model, step, c.Name, labels);
             if (!await dialog.Open(this)) return;
             step = dialog.Step;
         }
@@ -464,11 +466,11 @@ public sealed class MacroEditor : UserControl
     {
         if (Selected is not [var i] || !StepCatalog.HasSettings(Macro.Steps[i])) return;
         var old = Macro.Steps[i];
-        var dialog = new StepDialog(_model, old, $"Step {i + 1}: {StepCatalog.GroupOf(old).Name}");
+        var dialog = new StepDialog(_model, old, $"Step {i + 1}: {StepCatalog.GroupOf(old).Name}", MacroBlocks.Labels(Macro.Steps));
         if (!await dialog.Open(this)) return;
         // It may have moved meanwhile, when a recording ended.
         int at = Macro.Steps.IndexOf(old);
-        if (at >= 0) Change(Macro.Steps.Select(s => s == old ? dialog.Step : s), [at]);
+        if (at >= 0) Change(MacroBlocks.Replace(Macro.Steps, old, dialog.Step), [at]);
     }
 
     async void EditDelays()
@@ -668,7 +670,7 @@ public sealed class MacroEditor : UserControl
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
     static bool CanStay(Macro m) => m.Steps.All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
-        or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.RunMacro or StepKind.Message));
+        or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.RunMacro or StepKind.Message));
 
     /// <summary>Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.</summary>
     async Task<bool> PlayHere()

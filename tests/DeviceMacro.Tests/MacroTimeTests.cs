@@ -63,6 +63,17 @@ public class MacroTimeTests
     }
 
     [Fact]
+    public void Going_to_a_label_is_counted_as_far_as_it_is_known()
+    {
+        MacroStep Label(string name) => new() { Kind = StepKind.Label, Label = name };
+        MacroStep GoTo(string name) => new() { Kind = StepKind.GoToLabel, Label = name };
+        Assert.Equal("until stopped", Time(Label("a"), Wait(1000), GoTo("a")));
+        Assert.Equal("at least 1sec", Time(Label("a"), Wait(1000), Of(StepKind.IfWindow), GoTo("b"), Of(StepKind.EndIf), GoTo("a"), Label("b")));
+        Assert.Equal("at least 1sec", Time(Label("a"), Wait(1000), new() { Kind = StepKind.WaitWindow, TimeoutMs = 10, Label = "b" }, GoTo("a"), Label("b")));
+        Assert.Equal("at least 1sec", Time(Wait(1000), GoTo("b"), Wait(1000), Label("b")));
+    }
+
+    [Fact]
     public void Macros_that_it_runs_are_counted()
     {
         MacroStep Run(string id) => new() { Kind = StepKind.RunMacro, MacroId = id };

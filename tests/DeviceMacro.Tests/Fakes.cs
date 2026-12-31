@@ -97,6 +97,8 @@ sealed class FakeDesktop : IDesktop
     public FrontProgram? Program;
     public FrontProgram? ProgramInFront() => Program;
     public Picture Look(Area area) => Screen.Cut(area);
+    public readonly List<ScreenWord[]> Lines = [];
+    public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default) => [.. Lines.Select(l => l.Where(w => w.Area.Within(area) == w.Area).ToArray())];
     public bool IsWindowOpen(string program, string title) => Open.Contains(program);
     public bool IsWindowInFront(string program, string title) => InFront == program;
     public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
@@ -110,7 +112,12 @@ sealed class FakeDesktop : IDesktop
     }
     public bool IsRunning(string program) => Running.Contains(program);
     public IReadOnlyList<string> SoundPrograms() => ["chrome", "spotify"];
-    public void ChangeSound(string program, int? volume, Turn turn) => Done.Add($"sound {program} {(volume is { } v ? v : turn)}");
+    public bool ChangeSound(string program, int? volume, Turn turn)
+    {
+        if (!SoundPrograms().Contains(program)) return false;
+        Done.Add($"sound {program} {(volume is { } v ? v : turn)}");
+        return true;
+    }
     public void Recycle(string path) => Done.Add("recycle " + path);
     public string ClipboardText() => Clipboard;
     public void SetClipboard(string? text) => Clipboard = text ?? "";

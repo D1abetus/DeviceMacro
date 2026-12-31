@@ -12,6 +12,8 @@ public interface IDesktop
     FrontProgram? ProgramInFront();
     /// <summary>A copy of what shows in an area of the screen.</summary>
     Picture Look(Area area);
+    /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
+    IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default);
     bool IsWindowOpen(string program, string title);
     bool IsWindowInFront(string program, string title);
     void CloseWindow(string program, string title);
@@ -24,8 +26,8 @@ public interface IDesktop
     bool IsRunning(string program);
     /// <summary>The programs that have a volume in Windows now, by name.</summary>
     IReadOnlyList<string> SoundPrograms();
-    /// <summary>Sets the volume of a program, 0 to 100, and lets it be heard. Without a volume it is muted or unmuted: On is heard, like in OBS.</summary>
-    void ChangeSound(string program, int? volume, Turn turn);
+    /// <summary>Sets the volume of a program, 0 to 100, and lets it be heard. Without a volume it is muted or unmuted: On is heard, like in OBS. False when Windows has no volume for it, because it is not open or has played nothing.</summary>
+    bool ChangeSound(string program, int? volume, Turn turn);
     /// <summary>Moves a file or folder to the Recycle Bin.</summary>
     void Recycle(string path);
     /// <summary>The text on the clipboard. Empty when there is none.</summary>
@@ -107,6 +109,14 @@ public static class DesktopQuestions
         var area = desk.AreaOf(s, image.Width, image.Height);
         if (area.Width < image.Width || area.Height < image.Height) return null;
         return desk.Look(area).Find(image, s.Tolerance ?? 0, stop) is var (x, y) ? new(area.X + x, area.Y + y, image.Width, image.Height) : null;
+    }
+
+    /// <summary>The first text of the step's list that is on the screen.</summary>
+    public static FoundText? FindText(this IDesktop desk, MacroStep s, CancellationToken stop = default)
+    {
+        if (s.Texts?.Any(t => !string.IsNullOrWhiteSpace(t)) != true) throw new InvalidOperationException("No text to look for is given.");
+        var area = desk.AreaOf(s);
+        return area.IsEmpty ? null : ScreenText.Find(desk.ReadText(area, stop), s.Texts, s.WholeWords == true);
     }
 
     /// <summary>Whether the pixel at the step's own spot has its color.</summary>
