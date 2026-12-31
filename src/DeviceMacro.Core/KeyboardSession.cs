@@ -111,6 +111,9 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
         _wake.Set();
     }
 
+    /// <summary>Only ends the wait for the device. One that is just connecting would have to start again after a reconnect.</summary>
+    public void LookNow() => _wake.Set();
+
     public void SetUp(DeviceSetup setup)
     {
         _setup = setup;

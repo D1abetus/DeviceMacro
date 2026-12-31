@@ -70,6 +70,7 @@ public class ManyMiceTests
             Assert.Equal(["G502 LIGHTSPEED", "G502 X PLUS"], w.Mice.Select(m => m.Title));
             var tabs = w.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && w.Mice.Any(m => m.Title == ToolTip.GetTip(b) as string)).ToList();
             Assert.Equal(2, tabs.Count);
+            Assert.All(tabs, t => Assert.Empty(t.GetVisualDescendants().OfType<TextBlock>())); // the name is only in the tooltip
             (lightId, plusId) = (Of(model, "G502 LIGHTSPEED").Device, Of(model, "G502 X PLUS").Device);
             Assert.NotEqual(lightId, plusId);
 
