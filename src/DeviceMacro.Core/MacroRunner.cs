@@ -555,6 +555,13 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await Expect(s, () => (text = Desk.FindText(s, stop)) != null, $"The text {string.Join(" or ", (s.Texts ?? []).Where(t => t.Trim().Length > 0).Select(t => $"\"{t.Trim()}\""))} was not found on the screen.");
                 if (text != null) await GoToText(s, text);
                 break;
+            case StepKind.ScanCode:
+                ScreenCode? code = null;
+                await Expect(s, () => (code = Desk.FindCode(s)) != null, "No barcode or QR code was found on the screen.");
+                if (code == null) break;
+                Desk.SetClipboard(code.Text);
+                await GoToFound(s, code.Area);
+                break;
             case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;

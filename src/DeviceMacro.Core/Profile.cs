@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell, ScanCode }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -96,7 +96,7 @@ public sealed class MacroStep
     public List<string>? Texts { get; set; }
     /// <summary>A text that is only a part of a longer word does not count.</summary>
     public bool? WholeWords { get; set; }
-    /// <summary>Where the mouse goes when the text is in many places. Null is the topmost.</summary>
+    /// <summary>Where the mouse goes when the text is in many places, or which one of many codes is read. Null is the topmost.</summary>
     public WhichPlace? Which { get; set; }
     /// <summary>Goes to any spot of the image or text instead of its middle.</summary>
     public bool? AnySpot { get; set; }
@@ -125,6 +125,8 @@ public sealed class MacroStep
     /// <summary>For a screenshot. To is the folder, Text the start of the file's name, and Count the quality of the file.</summary>
     public ShotFormat? SaveAs { get; set; }
     public ShotName? Naming { get; set; }
+    /// <summary>Where the content of a scanned code goes. Null is the clipboard.</summary>
+    public SaveTo? SaveTo { get; set; }
 
     /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
     public bool? Folded { get; set; }

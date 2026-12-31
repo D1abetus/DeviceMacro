@@ -191,7 +191,7 @@ public class RecorderTests
         [
             new() { Kind = StepKind.WaitWindow, Target = "gone" }, new() { Kind = StepKind.WaitProcess, Target = "gone" }, new() { Kind = StepKind.WaitInput },
             new() { Kind = StepKind.FindPixel, Color = "#123456" }, new() { Kind = StepKind.FindImage, Image = new FakeDesktop().Look(new(0, 0, 4, 4)).ToText(), Area = SearchArea.Region, Region = [0, 0, 2, 2] },
-            new() { Kind = StepKind.FindText, Texts = ["gone"] }, new() { Kind = StepKind.WaitPixel, Color = "#123456", X = 5, Y = 5 }
+            new() { Kind = StepKind.FindText, Texts = ["gone"] }, new() { Kind = StepKind.WaitPixel, Color = "#123456", X = 5, Y = 5 }, new() { Kind = StepKind.ScanCode }
         ];
         foreach (var s in limited)
         {
@@ -742,7 +742,7 @@ public partial class UiTests
             Shot(d, "151-screenshot-area");
         });
         AddStep(w, "Repeat", "REPEAT");
-        AddStep(w, "Image", "Find a text", d =>
+        AddStep(w, "Image", "Find a text (OCR)", d =>
         {
             var list = d.GetVisualDescendants().OfType<TextList>().Single();
             void Now(params string[] texts)

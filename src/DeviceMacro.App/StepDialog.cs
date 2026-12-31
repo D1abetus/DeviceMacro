@@ -122,6 +122,7 @@ public sealed class StepDialog : Dialog
         StepKind.Screenshot => ScreenshotParts(s),
         StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
+        StepKind.ScanCode => ScanParts(s),
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
         StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
@@ -904,6 +905,13 @@ public sealed class StepDialog : Dialog
     static Control[] ToText(MacroStep s) =>
         [.. ToImage(s, "text"), Ui.Row(new TextBlock { Text = "If the text is in many places, go to" }, Ui.Choice(MacroText.Places, s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v))];
 
+    Control[] ScanParts(MacroStep s) =>
+    [
+        .. AreaChoice(s, false), .. ToImage(s, "code"),
+        Ui.Row(new TextBlock { Text = "If there are many codes, take" }, Ui.Choice(MacroText.Places.Where(p => p.Value != WhichPlace.None), s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v)),
+        Limit(s), Test("Test", ScanNow)
+    ];
+
     Control[] ScreenshotParts(MacroStep s)
     {
         var format = s.SaveAs ?? ShotFormat.Png;
@@ -988,6 +996,18 @@ public sealed class StepDialog : Dialog
                 string read = string.Join(" / ", d.ReadText(d.AreaOf(s)).Select(l => string.Join(" ", l.Select(w => w.Text))));
                 return read.Length == 0 ? "Not found. No text could be read there." : $"Not found. This was read there: {(read.Length > 300 ? read[..300] + "..." : read)}";
             }));
+        }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    async void ScanNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        var s = Step.Copy();
+        try
+        {
+            _result.Text = await ScreenPick.Behind(this, () => Task.Run(() => d.FindCode(s) is { } c
+                ? $"Found {c.Kind} at {c.Area.Middle.X}, {c.Area.Middle.Y}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found."));
         }
         catch (Exception e) { _result.Text = e.Message; }
     }
