@@ -134,8 +134,9 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
         link.Report += Hear;
         try
         {
-            link.Start();
+            // First, because the first report can come at once.
             Begin(link);
+            link.Start();
             SetStatus(new(true, Title(link.Product), true));
             while (!_quit && !_lost && !_off && !_again)
             {

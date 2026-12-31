@@ -115,9 +115,11 @@ public sealed partial class Config
         if (id != kind && kind is (DeviceIds.Launchpad or DeviceIds.StreamDeck)) made.Brightness = BrightnessOf(kind);
         Devices.Add(made);
         if (id == kind) return made;
+        // A flight stick has no use for the buttons of a wheel, so these copy only from the same model.
+        string? from = kind != DeviceIds.Stick ? kind : kin.FirstOrDefault(d => d.Model == model)?.Id;
         foreach (var p in Profiles)
         {
-            p.Share(kind, id);
+            if (from != null) p.Share(from, id);
             foreach (var r in p.Programs) if (r.Parts?.Contains(kind) == true) r.Parts.Add(id);
         }
         if (OtherProgramsParts?.Contains(kind) == true) OtherProgramsParts.Add(id);

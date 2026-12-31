@@ -4,7 +4,7 @@ using HidSharp;
 
 namespace DeviceMacro.App;
 
-/// <summary>Finds the game controllers of the person: PlayStation and Switch Pro ones by their own reports, and all others through XInput, which Windows has for Xbox controllers.</summary>
+/// <summary>Finds the game controllers of the person: PlayStation, Switch Pro, 8BitDo and Logitech ones by their own reports, and all others through XInput, which Windows has for Xbox controllers.</summary>
 public sealed partial class ControllerFinder : IBoxFinder
 {
     readonly Seen _described = new();
@@ -52,7 +52,7 @@ public sealed partial class ControllerFinder : IBoxFinder
             if (Others().FirstOrDefault(f => f.Key == key) is { } other)
             {
                 foreach (var d in other.Parts)
-                    try { if (d.TryOpen(out HidStream s)) return new HidControllerLink(other.Kind, s); }
+                    try { if (ReaderOf(d) is var read && d.TryOpen(out HidStream s)) return new HidControllerLink(other.Kind, s, read: read); }
                     catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
                 problem = $"The {Controllers.TitleOf(other.Kind)} is there, but it can't be opened. Close other programs that use it, such as DS4Windows.";
                 return null;
@@ -66,8 +66,19 @@ public sealed partial class ControllerFinder : IBoxFinder
             .Select(g => new Found(g.Key, Controllers.KindOf(Controllers.Valve, g.First().ProductID)!.Value, [.. g])).OrderBy(f => IsReceiver(f.Parts[0].ProductID))];
 
     List<Found> Others() =>
-        [.. DeviceList.Local.GetHidDevices().Where(d => d.VendorID != Controllers.Valve && Controllers.KindOf(d.VendorID, d.ProductID) != null && !OwnController.IsOwn(d.DevicePath) && Length(d) >= 10)
+        [.. DeviceList.Local.GetHidDevices().Where(d => d.VendorID != Controllers.Valve && Controllers.KindOf(d.VendorID, d.ProductID) != null && !HidUsage.IsXbox(d) && !OwnController.IsOwn(d.DevicePath) && IsMain(d))
             .GroupBy(KeyOf).Select(g => new Found(g.Key, Controllers.KindOf(g.First().VendorID, g.First().ProductID)!.Value, [.. g]))];
+
+    /// <summary>The part of a controller that has its buttons.</summary>
+    static bool IsMain(HidDevice d) => PadMap.Find(d.VendorID, d.ProductID) == null ? Length(d) >= 10 : HidUsage.Of(d) is { } usage && Sticks.IsStick(usage);
+
+    /// <summary>How the reports of this controller are read when their layout is not fixed.</summary>
+    static Func<byte[], IReadOnlySet<GamepadButton>?>? ReaderOf(HidDevice d)
+    {
+        if (PadMap.Find(d.VendorID, d.ProductID) is not { } map) return null;
+        var reader = new BoxReader(d.GetReportDescriptor());
+        return report => map.Read(reader.Read(report));
+    }
 
     static bool CanOpen(HidDevice d)
     {
@@ -252,7 +263,7 @@ static class OwnController
     }
 }
 
-sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? closed = null) : IMotionLink
+sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? closed = null, Func<byte[], IReadOnlySet<GamepadButton>?>? read = null) : IMotionLink
 {
     volatile bool _closed;
     readonly HidStream _stream = stream;
@@ -303,7 +314,7 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? cl
                 catch (Exception e) { Log.Write($"Controller stick handling failed: {e}"); }
             }
             // They come up to a thousand times in a second, and mostly only the sticks have moved.
-            if (Controllers.Read(kind, report, _bluetooth) is not { } down || before?.SetEquals(down) == true) continue;
+            if ((read != null ? read(report) : Controllers.Read(kind, report, _bluetooth)) is not { } down || before?.SetEquals(down) == true) continue;
             before = down;
             // Each button once. Helps to find one that is in another place than expected.
             if (IsSteam && down.Any(b => !_seen.Contains(b)))

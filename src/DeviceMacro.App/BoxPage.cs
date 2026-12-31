@@ -9,8 +9,10 @@ public abstract class BoxPage : PicturePage
 {
     readonly IDeviceSession _session;
     (string Name, MouseLook Look)[] _parts;
-    readonly SectionBar<int>? _bar;
-    Control? _extra;
+    SectionBar<int>? _bar;
+    readonly StackPanel _top = new() { Spacing = 10 };
+    readonly string? _extraName;
+    readonly Control? _extra;
     readonly Border _place = new();
 
     public override ActionPanel Buttons { get; }
@@ -33,22 +35,16 @@ public abstract class BoxPage : PicturePage
     /// <param name="keys">For a keyboard whose ordinary keys can be set too: makes their picture, which is one more choice at the top.</param>
     protected BoxPage(AppModel model, IDeviceSession session, string title, (string Name, Control Content)? extra, Func<ActionPanel, OrdinaryKeys>? keys, params (string Name, MouseLook Look)[] parts)
     {
-        _extra = extra?.Content;
+        (_extra, _extraName) = (extra?.Content, extra?.Name);
         string device = session.Device;
         (Model, _usual) = (model, title);
         (_session, _parts) = (session, parts);
         View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, Find(id).Default) };
         Buttons = new ActionPanel(model, device, Find, parts[0].Look.Buttons[0].Id) { IsVisible = false, HasDepth = id => DeviceIds.KindOf(device) == DeviceIds.G27 && G27.IsPedal(id) };
-        var top = new StackPanel { Spacing = 10 };
-        if (keys != null) extra = ("All keys", _extra = Keys = keys(Buttons));
-        if (parts.Length > 1 || extra != null)
-        {
-            _bar = new(Show, [.. parts.Select((p, i) => (p.Name, i)), .. extra is { } e ? [(e.Name, parts.Length)] : Array.Empty<(string, int)>()]);
-            top.Children.Add(_bar);
-            _bar.Mark(0);
-        }
-        top.Children.Add(Info);
-        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { top, _place, Below } };
+        if (keys != null) (_extraName, _extra) = ("All keys", Keys = keys(Buttons));
+        _top.Children.Add(Info);
+        MakeBar();
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { _top, _place, Below } };
         _place.Child = View;
         Grid.SetRow(_place, 1);
         Grid.SetRow(Below, 2);
@@ -81,8 +77,18 @@ public abstract class BoxPage : PicturePage
         Show(0);
         Buttons.Pick(View.Selected, true);
         _parts = parts;
-        if (_bar != null) _bar.IsVisible = parts.Length > 1 || _extra != null;
+        MakeBar();
         Buttons.Reload();
+    }
+
+    /// <summary>The names of the parts at the top. With one part and nothing more there is nothing to choose.</summary>
+    void MakeBar()
+    {
+        if (_bar != null) _top.Children.Remove(_bar);
+        _bar = _parts.Length < 2 && _extraName == null ? null : new(Show, [.. _parts.Select((p, i) => (p.Name, i)), .. _extraName is { } e ? [(e, _parts.Length)] : Array.Empty<(string, int)>()]);
+        if (_bar == null) return;
+        _top.Children.Insert(0, _bar);
+        _bar.Mark(0);
     }
 
     public void Show(int part)

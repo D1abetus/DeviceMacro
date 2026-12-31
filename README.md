@@ -1,6 +1,6 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, the macro keys of newer Corsair keyboards, a Razer BlackWidow V4 Pro and keyboards of Keychron and Lemokey, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck or a game controller into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, the macro keys of newer Corsair keyboards, a Razer BlackWidow V4 Pro and keyboards of Keychron and Lemokey, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck, a game controller, a steering wheel or a flight stick into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver. Only macros that press a [game controller](#game-controllers) need one, which you install yourself.
 
@@ -23,6 +23,16 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | G915, G913, G815 and their X models (not the TKL ones) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
 | Logitech | G27 wheel with its pedals and shifter | ✅ Supported, tested |
+| Logitech | G29, G920 and G923 wheels (G920 and G923 need G HUB) | Supported, not tested |
+| Logitech | F310 and F710 gamepads, with the switch on X or D | Supported, not tested |
+| Thrustmaster | T248 and T248R, T98 (without its pedals), TH8S shifter with a USB cable, all in PC mode | Supported, not tested |
+| Thrustmaster | T.Flight Hotas X, Sol-R sticks and throttles | Supported, not tested |
+| Moza | R5 | Supported, not tested |
+| 8BitDo | Pro 2, Pro 3, SN30 Pro, Ultimate 2, Ultimate 3C+, 64 | Supported, not tested |
+| Razer | Wolverine V3 Pro | Supported, not tested |
+| GameSir | T4n Pro Super Nova, with a cable or its receiver | Supported, not tested |
+| Nacon | Revolution X Unlimited | Supported, not tested |
+| Turtle Beach | Stealth Ultra | Supported, not tested |
 | Razer | Naga Epic Chroma | Supported, not tested |
 | Razer | BlackWidow V4 Pro (not the 75% one) | Supported, not tested |
 | Keychron, Lemokey | Keyboards that work with [VIA](https://www.caniusevia.com) or Keychron Launcher: Q, V, K Pro, K Max, K QMK, C Pro, B0 Max, Q Ultra, F and L series and others | Supported, not tested |
@@ -44,12 +54,12 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 ## Many devices at once
 
 You can use many devices at the same time, also of the same make and the same model. Each has its own tab, buttons and settings, and the macros are shared. Hold the mouse pointer on a tab to see the name of the model. The second one of the same model is called "2".
-A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
+A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. A wheel or a flight stick copies only from one of the same model. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
 
 Some devices don't tell a number of their own, or can't be used many at once:
 
-- Some devices without a serial number are known by their USB port, such as a G27, a SideWinder X4 and a Switch Pro controller on its cable. Two of the same model can swap settings if you swap their ports.
-- Two Xbox controllers are known by the order in which Windows lists them, which can change when they are switched off and on. An Xbox controller is not used while a PlayStation, Switch Pro or Steam controller is, because other programs show those as Xbox controllers too.
+- Some devices without a serial number are known by their USB port, such as a G27 and other wheels, a SideWinder X4 and a Switch Pro controller on its cable. Two of the same model can swap settings if you swap their ports.
+- Two Xbox controllers are known by the order in which Windows lists them, which can change when they are switched off and on. An Xbox controller is not used while a PlayStation, Switch Pro, 8BitDo (in its D mode), Logitech (switch on D) or Steam controller is, because other programs show those as Xbox controllers too.
 - Of two old M705 (M-R0009) mice behind the same receiver, Windows does not tell whose thumb button was pressed. Give each its own receiver.
 - One Keychron or Lemokey keyboard, Naga, Powerplay mat, Arctis base station and one Steam Controller for each receiver is used at a time.
 
@@ -260,6 +270,18 @@ These have no macro keys of their own, so you pick up to twelve keys that start 
 - It works with a cable, and also with the receiver if the receiver lets VIA through. Bluetooth does not work.
 - Models without VIA, such as the first K and C series, can't be used this way. A GMMK Numpad with its first firmware can't either.
 - F13 to F24 are shared with the side buttons of a [Naga](#razer-naga-epic-chroma) and the G-keys of a [G915 X](#g915-x). The app does not let you choose a key for a place that one of them uses.
+## Other wheels and flight sticks
+
+The wheels, shifters and flight sticks of the [table](#supported-devices) share a kind of tab. Their buttons are in a plain box by their numbers, with a name when it is known, and the D-pad and the pedals have a page of their own. Press a button on the device, and it is chosen in the app.
+
+- A pedal starts its macro half way down. Steering, sticks and levers can't start macros.
+- By default each button is itself, and games go on seeing it also when it has a macro.
+- DeviceMacro only listens to these devices. It never sends them anything, so their forces, lights and screens stay with the maker's own software.
+- **Logitech G920 and G923** start in a console mode, and G HUB switches them to the PC mode that DeviceMacro reads. Set the switch of a G29 to PS3.
+- **Thrustmaster** wheels must be in their PC mode, not PlayStation or Xbox. The TH8S needs a USB cable of its own. The pedals of the T98 are left out, because it is not known how it tells about them.
+- **Sol-R** sticks and throttles are also known by the name that they tell.
+- A **Moza R5** has room for 128 buttons, and which of them do something depends on the rim.
+- If a name is on the wrong button, go by the number. `log.txt` tells what the device has.
 
 ## SideWinder X4
 
@@ -340,12 +362,14 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 **Your own controller starts macros.** Its tab has a picture of it, and every button, arrow and trigger can have a macro.
 
 - Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. Many can be used at once, each with [macros of its own](#many-devices-at-once).
-- The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.
+- The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A. The same goes for 8BitDo controllers with Nintendo's names.
+- 8BitDo controllers work in their X and D modes, and the S mode shows them as a Switch Pro controller. In the D mode their back buttons have macros of their own. In the X mode, and on the Razer, GameSir, Nacon and Turtle Beach controllers, Windows does not tell about the back buttons: they press what the controller itself has been set to press.
+- A GameSir T4n Pro Super Nova works with a cable or its receiver, not over Bluetooth.
 - A button that you have not changed works as itself: B is B and Y is Y. **Default** in its menu brings that back.
 - Games go on seeing the buttons of these controllers also when they have a macro, because hiding them would need a driver. The sticks can't start macros.
 - Games don't see a Steam Controller without Steam. DeviceMacro passes its buttons, sticks and triggers on to them, except the buttons that you have given something else to do. This needs the driver that is told about below. Without it, those buttons do nothing in games, but macros work. On the first Steam Controller the right pad is the right stick. When you play through Steam, switch **Let games see the Steam Controller as a game controller** off on its page, or games get every press twice.
 - The first Steam Controller (2015) has its own picture, with its two round pads, one stick and grips. Its left pad works as arrows.
-- **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers and the DualSense Edge, and the quick access button and pressed pads of the Steam Controllers.
+- **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers, the DualSense Edge and 8BitDo controllers, the C buttons of the 8BitDo 64, and the quick access button and pressed pads of the Steam Controllers.
 - Without Steam, a Steam Controller works as a mouse and keyboard, so its buttons also click and type. A choice on its page stops that while DeviceMacro uses it. A button of any device can turn the same choice on and off while you play (**Steam Controller** in its menu), and so can a step of a macro (**Game controller**). Steam can change the same setting, so close Steam if the choice does not hold.
 
 **Macros can press a controller.** In the Macro Recorder, **Game controller** has steps for the buttons, such as Circle, Cross, R1 and R2, and for the sticks. Games on this computer see a controller of their own. It does not reach a console.
@@ -487,7 +511,7 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The order of the G27's axes and buttons comes from [ps5-wheel-adapter](https://github.com/Meudo31/ps5-wheel-adapter). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The keys of the G915 X come from the OpenGHub-g915-910 project. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The order of the G27's axes and buttons comes from [ps5-wheel-adapter](https://github.com/Meudo31/ps5-wheel-adapter). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The keys of the G915 X come from the OpenGHub-g915-910 project. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code. The numbers and buttons of the game controllers from other makers, and of the wheels and flight sticks, come from [SDL](https://github.com/libsdl-org/SDL), [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB), the Linux kernel, [these notes about wheels](https://docs.librecorsa.org/porting/wheel-hardware/), [hid-tmff2](https://github.com/Kimplul/hid-tmff2) and [Oversteer](https://github.com/berarma/oversteer).
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
 Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project, and for the Galleon 100 SD from [node-elgato-stream-deck](https://github.com/Julusian/node-elgato-stream-deck).
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Separating vocals uses the UVR-MDX-NET-Voc_FT model of [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) by Anjok07 and its developers. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).

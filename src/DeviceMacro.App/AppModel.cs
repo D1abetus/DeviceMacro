@@ -94,7 +94,7 @@ public sealed partial class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null)
     {
         Vocals = vocals;
         Updater = updater;
@@ -117,7 +117,7 @@ public sealed partial class AppModel : IDisposable
         _player.Ended += _ => MacrosRunningChanged?.Invoke();
         _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
-        MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, scimitar, mx, marathon, nameless, powerplay, wheel, controller, launchpad, deck, headset, bragi, blackWidow, via);
+        MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via);
         Batteries = new(this);
         if (audio != null)
         {
@@ -329,6 +329,7 @@ public sealed partial class AppModel : IDisposable
         DeviceIds.OldK95 => ("K95 RGB", button),
         DeviceIds.Scimitar => ("Scimitar", MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)),
         DeviceIds.G27 => ("G27", MacroText.Lower(G27.Find(button).Name)),
+        DeviceIds.Stick => ("Wheel or flight stick", MacroText.Lower(Sticks.NameOf(button))),
         DeviceIds.Controller => ("Game controller", Controllers.Find(button).Name),
         DeviceIds.SideWinder => ("SideWinder X4", MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)),
         DeviceIds.Marathon => ("M705", MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, DeviceMacro.Core.Marathon.OfOld).Name)),
