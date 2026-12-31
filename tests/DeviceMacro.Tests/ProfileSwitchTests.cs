@@ -163,9 +163,14 @@ public partial class UiTests
         model.Start();
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && model.Launchpad!.Status.Connected; }, "connect");
         Dispatcher.UIThread.RunJobs();
-        void Listed(params string[] lines) => Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == string.Join("\n", lines));
+        // The page hears of a device a moment after its status has changed.
+        Task Listed(params string[] lines) => Wait.Until(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            return w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == string.Join("\n", lines));
+        }, string.Join(", ", lines));
         // Also while all have the same one.
-        Listed("K95 RGB Platinum: Default", "Launchpad: Default", "SoundMacro: Default", "VoiceMacro: Default");
+        await Listed("K95 RGB Platinum: Default", "Launchpad: Default", "SoundMacro: Default", "VoiceMacro: Default");
         ComboBox Chooser() => w.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible && (ToolTip.GetTip(c) as string)?.StartsWith("Changes the profile ") == true);
         Click(w, "New");
         model.RenameProfile("Game");
@@ -207,7 +212,7 @@ public partial class UiTests
         Shot(w, "35-voice-own-profile");
         Shows("DeviceMacro", 1);
         Shows("Home", -1);
-        Listed("K95 RGB Platinum: Game", "Launchpad: Default", "SoundMacro: Default", "VoiceMacro: New profile");
+        await Listed("K95 RGB Platinum: Game", "Launchpad: Default", "SoundMacro: Default", "VoiceMacro: New profile");
         Shot(w, "35-home-own-profiles");
         // Deleting asks first, because the profile goes from every part.
         OpenPart(w, "VoiceMacro");
