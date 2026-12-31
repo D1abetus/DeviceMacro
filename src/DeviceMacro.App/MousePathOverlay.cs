@@ -28,35 +28,44 @@ public sealed partial class MousePathOverlay : Window
     {
         const string Blue = "#3D9BE9";
         static readonly Color Orange = Color.Parse("#F59E42");
-        static readonly IBrush Fill = new SolidColorBrush(Orange), Inside = new SolidColorBrush(Orange, 0.35), InsideAhead = new SolidColorBrush(Color.Parse(Blue), 0.25);
+        static readonly IBrush Fill = new SolidColorBrush(Orange), Inside = new SolidColorBrush(Orange, 0.35), InsideAhead = new SolidColorBrush(Color.Parse(Blue), 0.25), Random = new SolidColorBrush(Color.Parse(Blue), 0.3);
         // The dark edge keeps the path in sight on light and orange backgrounds too.
         static readonly IPen Edge = Round("#A0000000", 6), Line = Round("#F59E42", 3), LineAhead = Round(Blue, 3);
 
         static Pen Round(string color, double width) => new(new SolidColorBrush(Color.Parse(color)), width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
         public PathPoint[] Points = [];
-        public PathPoint[][] Ahead = [];
+        public PathAhead Ahead = PathAhead.None;
 
         public override void Render(DrawingContext dc)
         {
-            Way(dc, Ahead, LineAhead, InsideAhead);
+            dc.DrawGeometry(Random, null, Shape(Ahead.Areas, true));
+            Way(dc, Ahead.Lines, LineAhead, InsideAhead);
             Way(dc, [Points], Line, Inside);
             if (Points.Length > 0) dc.DrawEllipse(Fill, null, At(Points[^1]), 5, 5);
         }
 
         Point At(PathPoint p) => window.PointToClient(new PixelPoint(p.X, p.Y));
 
+        StreamGeometry Shape(PathPoint[][] lines, bool filled)
+        {
+            var shape = new StreamGeometry();
+            using var g = shape.Open();
+            // Areas on top of each other are one area.
+            g.SetFillRule(FillRule.NonZero);
+            foreach (var line in lines)
+            {
+                if (line.Length == 0) continue;
+                g.BeginFigure(At(line[0]), filled);
+                foreach (var p in line.AsSpan(1)) g.LineTo(At(p));
+                g.EndFigure(filled);
+            }
+            return shape;
+        }
+
         void Way(DrawingContext dc, PathPoint[][] lines, IPen pen, IBrush inside)
         {
-            var way = new StreamGeometry();
-            using (var g = way.Open())
-                foreach (var line in lines)
-                {
-                    if (line.Length == 0) continue;
-                    g.BeginFigure(At(line[0]), false);
-                    foreach (var p in line.AsSpan(1)) g.LineTo(At(p));
-                    g.EndFigure(false);
-                }
+            var way = Shape(lines, false);
             dc.DrawGeometry(null, Edge, way);
             dc.DrawGeometry(null, pen, way);
             foreach (var p in lines.SelectMany(l => l))
@@ -107,9 +116,9 @@ public sealed partial class MousePathOverlay : Window
 
     internal PathPoint[] Drawn => _sheet.Points;
 
-    internal PathPoint[][] DrawnAhead => _sheet.Ahead;
+    internal PathAhead DrawnAhead => _sheet.Ahead;
 
-    void Draw(PathPoint[] points, PathPoint[][] ahead)
+    void Draw(PathPoint[] points, PathAhead ahead)
     {
         (_sheet.Points, _sheet.Ahead) = (points, ahead);
         _sheet.InvalidateVisual();
@@ -125,13 +134,13 @@ public sealed partial class MousePathOverlay : Window
     }
 
     /// <summary>Draws on every screen where the path has been or is going to go. False when this computer can't show it.</summary>
-    static bool Draw(List<MousePathOverlay> open, List<Screen> screens, PathPoint[] points, PathPoint[][] ahead, Action<MousePathOverlay>? shown = null)
+    static bool Draw(List<MousePathOverlay> open, List<Screen> screens, PathPoint[] points, PathAhead ahead, Action<MousePathOverlay>? shown = null)
     {
         foreach (var w in open) w.Draw(points, ahead);
         foreach (var s in screens)
         {
             bool On(PathPoint p) => s.Bounds.Contains(new PixelPoint(p.X, p.Y));
-            if (open.Any(w => w._screen == s.Bounds) || !points.Any(On) && !ahead.Any(l => l.Any(On))) continue;
+            if (open.Any(w => w._screen == s.Bounds) || !points.Any(On) && !ahead.Lines.Concat(ahead.Areas).Any(l => l.Any(On))) continue;
             var w = new MousePathOverlay(s.Bounds, s.Scaling);
             if (!w.Prepare())
             {
@@ -158,7 +167,7 @@ public sealed partial class MousePathOverlay : Window
         {
             // Nothing is played, so it is not known which window would be in front or where the mouse would begin.
             var ahead = PathPlan.Of(macro, model.Config.Macros.Append(macro).DistinctBy(m => m.Id).ToDictionary(m => m.Id), null, null);
-            if (ahead.Length == 0)
+            if (ahead.Lines.Length == 0)
             {
                 Hide();
                 return "This macro has no mouse movements that are known before it plays.";
@@ -234,7 +243,7 @@ public sealed partial class MousePathOverlay : Window
         behind.Show();
         await Task.Delay(1000);
         var open = new List<MousePathOverlay>();
-        Must(Draw(open, AllScreens(), [new(120, 200), new(400, 200), new(400, 300, true)], [[new(120, 200), new(400, 200)], [new(120, 260), new(390, 260)]]), "it can't be shown");
+        Must(Draw(open, AllScreens(), [new(120, 200), new(400, 200), new(400, 300, true)], new([[new(120, 200), new(400, 200)], [new(120, 260), new(390, 260)]], [])), "it can't be shown");
         await Task.Delay(1500);
         Must(open.Count == 1, "no window");
         var area = new Area(110, 110, 300, 200);

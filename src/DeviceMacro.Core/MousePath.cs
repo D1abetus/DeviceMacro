@@ -16,19 +16,19 @@ public sealed class MousePath
     readonly List<PathPoint> _points = [];
     (int X, int Y)? _start;
     bool _begins;
-    PathPoint[][] _ahead = [];
+    PathAhead _ahead = PathAhead.None;
     int _version;
 
     /// <summary>Changes whenever the way does.</summary>
     public int Version => Volatile.Read(ref _version);
     public PathPoint[] Points { get { lock (_lock) return [.. _points]; } }
     /// <summary>The whole way that this round is going to take, as far as it can be known, see <see cref="PathPlan"/>.</summary>
-    public PathPoint[][] Ahead { get { lock (_lock) return _ahead; } }
+    public PathAhead Ahead { get { lock (_lock) return _ahead; } }
 
     internal static bool Near(PathPoint p, int x, int y) => Math.Abs(p.X - x) + Math.Abs(p.Y - y) < Step;
 
     /// <summary>A new round begins. The way of the one before stays until the mouse is used, so that short rounds do not flicker.</summary>
-    internal void Begin((int X, int Y)? mouse, PathPoint[][] ahead)
+    internal void Begin((int X, int Y)? mouse, PathAhead ahead)
     {
         lock (_lock)
         {
