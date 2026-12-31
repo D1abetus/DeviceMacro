@@ -33,6 +33,8 @@ public static class ScreenText
         if (wanted.Length == 0) yield break;
         var words = line.Select(w => (Text: Plain(w.Text), w.Area)).Where(w => w.Text.Length > 0).ToList();
         string all = string.Concat(words.Select(w => w.Text));
+        // Alone, 1 and I are too often something else.
+        if (wanted.Length > 1) (wanted, all) = (Alike(wanted), Alike(all));
         // Which word each letter is in, and the how manieth of it.
         var at = words.SelectMany((w, i) => Enumerable.Range(0, w.Text.Length).Select(j => (Word: i, Letter: j))).ToArray();
         for (int start = 0; (start = all.IndexOf(wanted, start, StringComparison.Ordinal)) >= 0;)
@@ -58,6 +60,9 @@ public static class ScreenText
     }
 
     static string Plain(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)).Select(c => Bare(char.ToUpperInvariant(c))));
+
+    /// <summary>Letters and numbers that a reader takes for each other: it often reads "OK" as "0K".</summary>
+    static string Alike(string plain) => plain.Replace('0', 'O').Replace('1', 'I').Replace('L', 'I').Replace('|', 'I');
 
     static char Bare(char c) => c switch
     {

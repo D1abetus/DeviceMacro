@@ -38,6 +38,9 @@ public class ScreenTextTests
         Assert.Equal([new(20, 0, 20, 12), new(60, 0, 20, 12)], Find("Book tokens", "ok", false)!.Places);
         // A reader without the letter gives it without the dots.
         Assert.NotNull(Find("Hyvaksy", "hyväksy"));
+        Assert.NotNull(Find("0K Cancel", "ok"));
+        Assert.NotNull(Find("Leve1 lO", "level 10"));
+        Assert.Null(Find("I am", "1"));
         Assert.Null(Find("Save", "  "));
         Assert.Equal(2, Find("no no nono", "no")!.Places.Count);
         // The order of the list decides, not the place.
@@ -161,10 +164,15 @@ public class ScreenTextTests
         await Wait.Until(() => (window = FindWindowW(null, title)) != 0, "the message");
         try
         {
-            await Task.Delay(500);
             var desk = new WindowsDesktop();
             var all = desk.Screens();
-            var lines = WindowsText.Read(desk.Look(all), default);
+            // A busy computer takes a while to draw the window.
+            IReadOnlyList<IReadOnlyList<ScreenWord>> lines = [];
+            for (int i = 0; i < 20 && ScreenText.Find(lines, ["Pineapple marmalade"], true) == null; i++)
+            {
+                await Task.Delay(500);
+                lines = WindowsText.Read(desk.Look(all), default);
+            }
             Assert.True(ScreenText.Find(lines, ["Pineapple marmalade"], true) != null, "Read: " + string.Join(" / ", lines.Select(l => string.Join(" ", l.Select(w => w.Text)))));
             Assert.Null(ScreenText.Find(desk.ReadText(all), ["Pineapple"], false));
         }
