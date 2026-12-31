@@ -96,7 +96,7 @@ static class AudioSettings
             });
     }
 
-    /// <summary>What "Record sound" records, and where the clips go.</summary>
+    /// <summary>What a button or a macro records, and where the clips go.</summary>
     public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload)
     {
         var c = model.Config;
@@ -147,9 +147,9 @@ static class AudioSettings
             catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
         }
         return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Sound activated", activated, null), ("Level", level, decibels), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open))), ("ClipMacro plays on", output, null)),
-            Ui.Hint("The same settings are used by Record in ClipMacro, and by \"Record sound\" in the menu of a button or as a step of a macro. The first press starts recording. "
+            Ui.Hint("The same settings are used by Record in ClipMacro, and by the recording lines of ClipMacro in the menu of a button. The first press of \"Start / stop recording\" starts recording. "
                 + (c.ClipTimed ? "The clip is saved when the time is up, or at once with another press. " : "The next one stops and saves the clip. ") + "\"Play the latest clip\" plays it from another button. "
-                + "A \"Record sound\" step can also have a device, a folder and a file format of its own. When the audio input is None, the microphone that Windows uses is recorded.")];
+                + "A \"Record sound\" step of a macro can also have a device, a folder and a file format of its own. When the audio input is None, the microphone that Windows uses is recorded.")];
     }
 
     static void PickWindow(Button from, Action<OpenWindow> picked)

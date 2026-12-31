@@ -81,12 +81,16 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 ## Recording clips
 
-**Record sound** is in the menu of every button and among the steps of macros, under **ClipMacro**. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. In the menu of a button, **Start recording sound** and **Stop recording sound** do only the one, for two buttons.
+The menu of every button has these under **ClipMacro**:
 
-In a macro, **ClipMacro > Record sound** has all of this in one step:
+- **Start / stop recording**: the first press starts, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds.
+- **Start / pause recording**: the first press starts, the next one pauses, and the one after that goes on with the same recording.
+- **Start recording**, **Pause recording** and **Stop recording** do only the one, for buttons of their own. Start goes on with a paused recording, and Pause and Stop are for every recording that is running.
 
-- **Start / Stop**, **Start / Pause**, **Start** or **Stop**. A paused recording goes on in the same file. **Start** goes on with a paused one too, and **Stop** also ends a paused one.
-- **Record from** chooses the device: a microphone, or what an output plays. Many devices can be recorded at the same time, each with a step of its own. **Stop** ends the recording of one device, or every recording that is running.
+In a macro, **ClipMacro > Record sound** has its own settings in each step:
+
+- **Start**, **Pause** or **Stop**. **Start** goes on with a paused recording in the same file, and **Stop** also ends a paused one. Steps with **Start / Stop** or **Start / Pause** from an older version still work.
+- **Record from** chooses the device: a microphone, or what an output plays. Many devices can be recorded at the same time, each with a step of its own. **Pause** and **Stop** are for the recording of one device, or for every recording that is running.
 - **Open ClipMacro** opens the finished recording in a new ClipMacro window, so you can start another one while the earlier ones stay open. It can also normalize the recording and remove hum, breaths, silence, and clicks and crackles when it opens. **Undo** brings the recording back as it was. It is not saved until you save it, and closing the window asks about that first.
 - **Save** saves it ready in the folder that you choose, as WAV, MP3, M4A or FLAC. Before that it can normalize it and remove hum, breaths, silence, and clicks and crackles. If the file can't be made, the recording stays as a WAV file in the folder of the clips.
 

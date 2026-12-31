@@ -208,16 +208,17 @@ public sealed class ActionPanel : UserControl
         MenuItem Do(string name, MacroStep step, bool asks)
         {
             bool now = a is { Kind: ActionKind.Step, Step: { } s } && (s.Kind, s.Obs, s.Discord) == (step.Kind, step.Obs, step.Discord)
-                // These have a line for each of their three ways.
-                && (s.Kind is not (StepKind.Record or StepKind.SteamMouse) || (s.Turn ?? Turn.Toggle) == (step.Turn ?? Turn.Toggle));
+                // These have a line for each of their ways.
+                && (s.Kind is not (StepKind.Record or StepKind.SteamMouse) || (s.Turn ?? Turn.Toggle, s.Pauses == true) == (step.Turn ?? Turn.Toggle, step.Pauses == true));
             return Item(asks ? $"{name}…" : MacroText.LinkText(now ? a!.Step! : step), now, () => _ = SetStep(now ? a!.Step! : step, name, asks));
         }
         menu.Items.Add(Sub("OBS", a?.Step?.Kind == StepKind.Obs, MacroText.ObsActions.Select(o => Do(o.Name, new() { Kind = StepKind.Obs, Obs = o.Value }, o.Value is ObsAction.Scene or ObsAction.Sound or ObsAction.Source))));
         menu.Items.Add(Sub("Discord", a?.Step?.Kind == StepKind.Discord, MacroText.DiscordActions.Select(d => Do(d.Name, new() { Kind = StepKind.Discord, Discord = d.Value }, false))));
         menu.Items.Add(Sub("ClipMacro", a?.Step?.Kind is StepKind.Record or StepKind.PlayClip,
         [
-            Do("Record sound", new() { Kind = StepKind.Record }, false), Do("Start recording sound", new() { Kind = StepKind.Record, Turn = Turn.On }, false),
-            Do("Stop recording sound", new() { Kind = StepKind.Record, Turn = Turn.Off }, false), Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
+            .. new (Turn? Turn, bool? Pauses)[] { (null, null), (null, true), (Turn.On, null), (Turn.On, true), (Turn.Off, null) }
+                .Select(r => Do("", new() { Kind = StepKind.Record, Turn = r.Turn, Pauses = r.Pauses }, false)),
+            Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
         ]));
         if (a?.Step?.Kind == StepKind.SteamMouse || _model.Config.LastController is ControllerKind.Steam or ControllerKind.Steam2015)
             menu.Items.Add(Sub("Steam Controller", a?.Step?.Kind == StepKind.SteamMouse, new Turn[] { Turn.Toggle, Turn.On, Turn.Off }.Select(t =>

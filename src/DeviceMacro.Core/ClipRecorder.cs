@@ -119,18 +119,26 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         {
             var now = Takes;
             var found = by != null ? now.FirstOrDefault(t => t.By == by) : Find(now, source);
+            // A button that has no settings of its own can also stop and pause what a window records.
+            if (by == null && source == null && end == null && turn == Turn.Toggle) found ??= now.FirstOrDefault(t => t.By != null);
             if (turn == Turn.Off)
             {
                 if (by == null && source == null) foreach (var t in now) Stop(t);
                 else if (found != null) Stop(found);
             }
+            // Without a device, Pause is for every recording, and Start goes on with all that are paused.
+            else if (turn == Turn.On && by == null && source == null && (pauses || now.Any(t => t.Paused)))
+                foreach (var t in now.Where(t => t.Paused != pauses)) SetPaused(t, pauses);
+            else if (pauses && turn == Turn.On)
+            {
+                if (found is { Paused: false }) SetPaused(found, true);
+            }
             else if (pauses || turn == Turn.On)
             {
                 if (found == null) await Begin(null);
-                else if (pauses || found.Paused) Pause(found, !found.Paused);
+                else if (pauses || found.Paused) SetPaused(found, !found.Paused);
             }
-            // Record sound of a button, which has no settings of its own, can also stop what a window records.
-            else if ((found ?? (by == null && source == null && end == null ? now.FirstOrDefault(t => t.By != null) : null)) is { } running) Stop(running);
+            else if (found is { } running) Stop(running);
             else await Begin(end);
         }
         finally { _one.Release(); }
@@ -165,7 +173,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         return ours.Find(t => t.Source == source);
     }
 
-    void Pause(ClipTake take, bool paused)
+    void SetPaused(ClipTake take, bool paused)
     {
         take._paused = paused;
         PauseChanged?.Invoke(take);

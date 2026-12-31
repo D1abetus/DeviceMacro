@@ -230,8 +230,8 @@ public static class MacroText
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {volume}%" : LinkText(s),
         StepKind.StopSounds => "Stop sounds",
-        StepKind.Record when s.Pauses != true && s.Turn is null or Turn.Toggle => "Start or stop recording sound",
-        StepKind.Record or StepKind.PlayClip => LinkText(s),
+        StepKind.Record => LinkText(s) + " sound",
+        StepKind.PlayClip => LinkText(s),
         StepKind.SteamMouse => $"Steam Controller: {Lower(LinkText(s))}",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
         StepKind.PadPage when s.Page is PadPage.Next or PadPage.Previous => $"Launchpad: {(s.Page == PadPage.Next ? "next" : "previous")} page",
@@ -301,8 +301,8 @@ public static class MacroText
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
         if (s.Kind == StepKind.AppVolume) return s.Volume is { } volume ? $"{AppName(s)} volume {volume}%" : By($"Unmute {AppName(s)}", $"Mute {AppName(s)}", $"Mute or unmute {AppName(s)}");
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
-        if (s is { Kind: StepKind.Record, Pauses: true }) return "Start or pause recording sound";
-        if (s.Kind == StepKind.Record) return By("Start recording sound", "Stop recording sound", "Record sound");
+        if (s is { Kind: StepKind.Record, Pauses: true }) return s.Turn == Turn.On ? "Pause recording" : "Start / pause recording";
+        if (s.Kind == StepKind.Record) return By("Start recording", "Stop recording", "Start / stop recording");
         if (s.Kind == StepKind.SteamMouse)
             return By("Mouse and keys on", "Mouse and keys off", "Mouse and keys on or off");
         if (s.Kind == StepKind.Discord)
@@ -408,7 +408,7 @@ public static class MacroText
         if (s.Kind == StepKind.Record)
         {
             Add(s.Device != null, $"{(s.Playing == true ? "computer sound" : "microphone")}: {(s.Device is { Length: > 0 } device ? device : "Windows default")}");
-            Add(s is { Turn: Turn.Off, Device: null }, "every recording");
+            Add(s is { Turn: Turn.Off, Device: null } or { Turn: Turn.On, Pauses: true, Device: null }, "every recording");
             if (s.EndsRecording && s.After == ClipAfter.Open) all.Add("opens ClipMacro");
             if (s.EndsRecording && s.After == ClipAfter.Save)
             {

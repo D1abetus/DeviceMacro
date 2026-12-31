@@ -93,7 +93,7 @@ public static class StepCatalog
             new("Media button", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause }),
             new("App volume", () => new() { Kind = StepKind.AppVolume, Target = "", Volume = 100 })),
         Clips = new("ClipMacro", "#3CCB7F", "M2,10 v4 M5,7 v10 M8,4 v16 M12,4 l7,11 M20,4 l-7,11 M14.5,17.5 a2,2 0 1 1 -4,0 a2,2 0 1 1 4,0 M21.5,17.5 a2,2 0 1 1 -4,0 a2,2 0 1 1 4,0",
-            new("Record sound", () => new() { Kind = StepKind.Record, After = ClipAfter.Open }),
+            new("Record sound", () => new() { Kind = StepKind.Record, Turn = Turn.On }),
             new("Play the latest clip", () => new() { Kind = StepKind.PlayClip, Volume = 100 })),
         Pads = new("Launchpad", "#EC4899", "M4,4 h6 v6 h-6 Z M14,4 h6 v6 h-6 Z M4,14 h6 v6 h-6 Z M14,14 h6 v6 h-6 Z",
             new("Change pad color", () => new() { Kind = StepKind.PadColor, Color = "#EF4444", Effect = PadEffect.Steady }),
