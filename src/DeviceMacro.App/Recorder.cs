@@ -19,6 +19,7 @@ public sealed class Recorder
     MacroRecorder? _recording;
     IDisposable? _watch;
     TaskCompletionSource<bool>? _test;
+    List<string> _testKeys = [];
     bool _shown = true;
     int _captures, _asides;
     string _played = "";
@@ -78,7 +79,7 @@ public sealed class Recorder
     {
         bool on = (_editor != null && _shown || State != RecorderState.Idle) && _asides == 0;
         _keys.Set(HotKeys.Use.Record, on && CanRecord ? Settings.RecordKeys : null);
-        _keys.Set(HotKeys.Use.Play, on || _test != null ? Settings.PlayKeys : null);
+        _keys.Set(HotKeys.Use.Play, _test != null ? _testKeys : on ? Settings.PlayKeys : null);
         _keys.Set(HotKeys.Use.StopAll, _asides == 0 ? Settings.StopAllKeys : null);
         _keys.Set(HotKeys.Use.Capture, _captures > 0 ? ["F2"] : null);
     }
@@ -199,11 +200,15 @@ public sealed class Recorder
     /// <summary>Stops the macro, whatever started it.</summary>
     public void Stop(Macro macro) => _player.StopMacro(macro.Id);
 
-    /// <summary>True when the person presses the shortcut that stops playing within the time.</summary>
-    public async Task<bool> TestStopKey(TimeSpan time)
+    /// <summary>Ends the test that is waiting for a key, as not passed.</summary>
+    public void EndStopKeyTest() => _test?.TrySetResult(false);
+
+    /// <summary>True when the person presses these keys, which are to stop playing, within the time.</summary>
+    public async Task<bool> TestStopKey(List<string> keys, TimeSpan time)
     {
-        if (Settings.PlayKeys.Count == 0) return false;
-        _test?.TrySetResult(false);
+        if (keys.Count == 0) return false;
+        EndStopKeyTest();
+        _testKeys = keys;
         var test = _test = new(TaskCreationOptions.RunContinuationsAsynchronously);
         SetKeys();
         await Task.WhenAny(test.Task, Task.Delay(time));

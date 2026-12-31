@@ -1158,15 +1158,66 @@ public partial class UiTests
         var block = settings.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content as string == "Block the keyboard while playing");
         Press(block);
         Assert.False(model.Config.Recorder.BlockKeyboard);
-        block.IsChecked = true;
-        block.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        model.OnHotKey(HotKeys.Use.Play);
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Recorder.BlockKeyboard; }, "tested shortcut");
+        BlockWindow AskBlock()
+        {
+            block.IsChecked = true;
+            block.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            return Asked<BlockWindow>(settings)!;
+        }
+        void PressIn(Avalonia.Controls.Window d, Avalonia.Input.PhysicalKey key)
+        {
+            Click(d, "Set by pressing keys");
+            d.KeyPressQwerty(key, Avalonia.Input.RawInputModifiers.None);
+            d.KeyReleaseQwerty(key, Avalonia.Input.RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Button In(Avalonia.Controls.Window d, string text) => d.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == text);
+        async Task Tested(Avalonia.Controls.Window d)
+        {
+            Click(d, "Test the shortcut");
+            Assert.False(In(d, "Block the keyboard").IsEnabled);
+            model.OnHotKey(HotKeys.Use.Play);
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return In(d, "Block the keyboard").IsEnabled; }, "tested shortcut");
+        }
+
+        // Cancel changes nothing, not even the shortcut that was chosen and tested.
+        var ask = AskBlock();
+        Assert.False(In(ask, "Block the keyboard").IsEnabled);
+        Shot(ask, "53-block-keyboard");
+        PressIn(ask, Avalonia.Input.PhysicalKey.F4);
+        await Tested(ask);
+        Click(ask, "Cancel");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(model.Config.Recorder.BlockKeyboard || block.IsChecked == true);
+        Assert.Equal(["F10"], model.Config.Recorder.PlayKeys);
+
+        // A shortcut that is missing or in use can't be tested, and a new one needs a new test, also when a test is going on.
+        ask = AskBlock();
+        Click(ask, "Clear");
+        Assert.False(In(ask, "Test the shortcut").IsEnabled);
+        PressIn(ask, Avalonia.Input.PhysicalKey.F7);
+        Assert.False(In(ask, "Test the shortcut").IsEnabled);
+        PressIn(ask, Avalonia.Input.PhysicalKey.F4);
+        await Tested(ask);
+        PressIn(ask, Avalonia.Input.PhysicalKey.F5);
+        Assert.False(In(ask, "Block the keyboard").IsEnabled);
+        Click(ask, "Test the shortcut");
+        PressIn(ask, Avalonia.Input.PhysicalKey.F6);
+        Assert.True(In(ask, "Test the shortcut").IsEnabled);
+        Assert.False(In(ask, "Block the keyboard").IsEnabled);
+        await Tested(ask);
+        Shot(ask, "54-block-tested");
+        Click(ask, "Block the keyboard");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Recorder.BlockKeyboard; }, "blocking");
+        Assert.True(block.IsChecked);
+        Assert.Equal(["F6"], model.Config.Recorder.PlayKeys);
         var tabs = settings.GetVisualDescendants().OfType<TabControl>().Single();
         tabs.SelectedIndex = 1;
         Shot(settings, "51-record");
         tabs.SelectedIndex = 2;
         Shot(settings, "52-shortcuts");
+        Assert.Contains(settings.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "F6");
         Click(settings, "Close");
         File.Delete(Paths.Config);
         Click(w, "Save");
