@@ -153,6 +153,7 @@ public static class MacroText
         StepKind.PasteClipboard => "Paste from the clipboard",
         StepKind.FindPixel => $"Find the color {s.Color ?? "(none chosen)"}{Then(s)}",
         StepKind.FindImage => $"Find {Image(s)} on the screen{Then(s)}",
+        StepKind.Screenshot => $"Take a screenshot of {s.Area switch { SearchArea.Window => "the active window", SearchArea.Region => "an area", _ => "the whole screen" }} as {ShotFormats.First(f => f.Value == (s.SaveAs ?? ShotFormat.Png)).Name}",
         StepKind.IfWindow => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} open",
         StepKind.IfWindowActive => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} in front",
         StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
@@ -185,6 +186,11 @@ public static class MacroText
         StepKind.PadStealth => "Launchpad stealth on or off",
         _ => Media(s.Media)
     };
+
+    public static readonly (string Name, ShotFormat Value)[] ShotFormats = [("PNG", ShotFormat.Png), ("JPG", ShotFormat.Jpg), ("WebP", ShotFormat.WebP), ("BMP", ShotFormat.Bmp)];
+
+    public static readonly (string Name, ShotName Value)[] ShotNames =
+        [("Name, date and time", ShotName.NameTime), ("Date and time", ShotName.DateTime), ("Only time", ShotName.Time), ("Number: 1, 2, 3", ShotName.Number), ("Alphabet: A, B, C", ShotName.Letters), ("Random letters and numbers", ShotName.Random)];
 
     public static readonly (string Name, HeadsetChange Value)[] HeadsetChanges =
         [("Noise control", HeadsetChange.Noise), ("Equalizer", HeadsetChange.Equalizer), ("Your own voice in the headset", HeadsetChange.Sidetone), ("Microphone volume", HeadsetChange.Microphone)];

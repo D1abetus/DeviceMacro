@@ -84,6 +84,52 @@ public class RecorderTests
     }
 
     [Fact]
+    public async Task Screenshots_are_saved()
+    {
+        string home = Directory.CreateTempSubdirectory().FullName, sub = Path.Combine(home, "sub");
+        var shots = new Screenshots(home, PictureFile.Encode);
+        var desk = new FakeDesktop();
+        desk.Fill(new(100, 50, 200, 200), new(200, 30, 10));
+        desk.Open.Add("");
+        string Take(ShotName name, ShotFormat format = ShotFormat.Png, SearchArea area = SearchArea.Screen, string text = "", string to = "", List<int>? region = null) =>
+            Path.GetRelativePath(home, shots.Take(desk, new() { Kind = StepKind.Screenshot, Naming = name, SaveAs = format, Area = area, Text = text, To = to, Region = region }));
+
+        // Names. No picture is replaced, also not one of another type.
+        Assert.Equal(["1.png", "2.jpg", "3.png"], new[] { Take(ShotName.Number), Take(ShotName.Number, ShotFormat.Jpg), Take(ShotName.Number) });
+        File.WriteAllText(Path.Combine(home, "20261231.jpg"), "");
+        File.WriteAllText(Path.Combine(home, "Z.jpeg"), "");
+        Assert.Equal(["4.png", "AA.png", "AB.png"], new[] { Take(ShotName.Number), Take(ShotName.Letters), Take(ShotName.Letters) });
+        Assert.Matches("^[a-z0-9]{10}[.]png$", Take(ShotName.Random));
+        Assert.Matches(@"^a_b \d{4}-\d\d-\d\d \d\d-\d\d-\d\d[.]png$", Take(ShotName.NameTime, text: " a:b "));
+        Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d-\d\d-\d\d[.]png$", Take(ShotName.DateTime));
+        var times = Enumerable.Range(0, 5).Select(_ => Take(ShotName.Time)).ToList();
+        Assert.Equal(5, times.Distinct().Count());
+        Assert.All(times, n => Assert.Matches(@"^\d\d-\d\d-\d\d( [(]\d[)])?[.]png$", n));
+
+        // What is in the pictures, in every type.
+        foreach (var format in Enum.GetValues<ShotFormat>())
+        {
+            using var window = SkiaSharp.SKBitmap.Decode(Path.Combine(home, Take(ShotName.Number, format, SearchArea.Window, to: "sub")));
+            Assert.Equal((200, 200), (window.Width, window.Height));
+            var c = window.GetPixel(100, 100);
+            Assert.True(Picture.Near(new(c.Red, c.Green, c.Blue), new(200, 30, 10), 6) && c.Alpha == 255, $"{format}: {c}");
+        }
+        Assert.Equal(4, Directory.GetFiles(sub).Length);
+        using var region = SkiaSharp.SKBitmap.Decode(Path.Combine(home, Take(ShotName.Number, area: SearchArea.Region, region: [390, 10, 40, 30])));
+        Assert.Equal((10, 30), (region.Width, region.Height)); // the rest is off the screen
+        Assert.Contains("not on the screen", Assert.Throws<InvalidOperationException>(() => Take(ShotName.Number, area: SearchArea.Region, region: [900, 10, 40, 30])).Message);
+
+        // As a step of a macro.
+        var failed = new List<string>();
+        using var player = new MacroPlayer(new FakeInput()) { Desktop = desk, Screenshots = shots };
+        player.Failed += (_, why) => failed.Add(why);
+        player.Press("x", new Macro { Steps = [new() { Kind = StepKind.Screenshot, To = Path.Combine(home, "macro") }] });
+        await Wait.Until(() => !player.IsRunning("x"), "the macro");
+        Assert.Empty(failed);
+        Assert.Single(Directory.GetFiles(Path.Combine(home, "macro"), "*.png"));
+    }
+
+    [Fact]
     public async Task Files_clipboard_and_windows()
     {
         string folder = Directory.CreateTempSubdirectory().FullName, a = Path.Combine(folder, "a.txt"), b = Path.Combine(folder, "sub", "b.txt");
@@ -325,6 +371,19 @@ public partial class UiTests
         AddStep(w, "Text", "Type date or time", d => Shot(d, "44-date"));
         Assert.Equal([StepKind.IfPixel, StepKind.TypeDate, StepKind.EndIf], macro.Steps.TakeLast(3).Select(s => s.Kind)); // inside the IF
         AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
+        string shots = Directory.CreateTempSubdirectory().FullName;
+        AddStep(w, "Image", "Take a screenshot", d =>
+        {
+            Assert.Equal("Take a screenshot of the whole screen as PNG", MacroText.Describe(d.Step));
+            Shot(d, "150-screenshot");
+            d.Step.To = shots;
+            Click(d, "JPG");
+            Assert.Equal(ShotFormat.Jpg, d.Step.SaveAs);
+            d.Step.Area = SearchArea.Region;
+            d.Step.Region = [10, 10, 40, 30];
+            Click(d, "WebP");
+            Shot(d, "151-screenshot-area");
+        });
         AddStep(w, "Repeat", "REPEAT");
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
         AddStep(w, "Mouse", "Mouse click", d =>
@@ -374,6 +433,14 @@ public partial class UiTests
         AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
         Shot(w, "42-editor");
+
+        var shoot = new StepDialog(model, macro.Steps.Single(s => s.Kind == StepKind.Screenshot), "Take a screenshot");
+        shoot.Show();
+        Dispatcher.UIThread.RunJobs();
+        Click(shoot, "Test");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return shoot.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text?.StartsWith("Saved ") == true); }, "a screenshot");
+        Assert.EndsWith(".webp", Assert.Single(Directory.GetFiles(shots, "Screenshot *")));
+        shoot.Close();
 
         // Every kind of step has a settings window that opens.
         foreach (var c in StepCatalog.Groups.SelectMany(g => g.Choices)) if (c.HasSettings) { var d = new StepDialog(model, c.Make(), c.Name); d.Show(); Dispatcher.UIThread.RunJobs(); d.Close(); }

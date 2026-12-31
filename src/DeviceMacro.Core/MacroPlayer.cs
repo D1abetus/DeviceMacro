@@ -82,6 +82,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IObsControl? Obs { get; set; }
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
+    public Screenshots? Screenshots { get; set; }
     /// <summary>The game controller that macros press.</summary>
     public Gamepad? Gamepad { get; set; }
     /// <summary>The macros that "Run macro" steps can start. Replaced as a whole, never changed.</summary>

@@ -455,6 +455,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await Expect(s, () => (image = Desk.FindImage(s, stop)) != null, "The image was not found on the screen.");
                 if (image is { } found) await GoToFound(s, found);
                 break;
+            case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
             case StepKind.StopSounds: player.Sounds?.Stop(); break;
