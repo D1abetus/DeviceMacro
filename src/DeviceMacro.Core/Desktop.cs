@@ -40,6 +40,8 @@ public interface IDesktop
     /// Stopping ends the command too, unless it runs as administrator: this app has no right to end that.
     /// </summary>
     Task<string?> PowerShell(string command, bool admin, CancellationToken stop);
+    /// <summary>Whether a server, by its name or IP address, answers a ping in this many milliseconds.</summary>
+    Task<bool> Ping(string host, int timeout, CancellationToken stop);
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
 }
@@ -122,6 +124,15 @@ public static class DesktopQuestions
         var area = desk.AreaOf(s, image.Width, image.Height);
         if (area.Width < image.Width || area.Height < image.Height) return null;
         return desk.Look(area).Find(image, s.Tolerance ?? 0, stop) is var (x, y) ? new(area.X + x, area.Y + y, image.Width, image.Height) : null;
+    }
+
+    /// <summary>Whether the step's server answers.</summary>
+    public static Task<bool> ServerAnswers(this IDesktop desk, MacroStep s, CancellationToken stop)
+    {
+        if (string.IsNullOrWhiteSpace(s.Target)) throw new InvalidOperationException("No server to ping is given.");
+        string host = ServerPing.HostOf(s.Target);
+        if (host.Length == 0) throw new InvalidOperationException($"{s.Target.Trim()} is not the address of a server.");
+        return desk.Ping(host, MacroRunner.Clamp(s.TimeoutMs) is > 0 and var ms ? ms : ServerPing.UsualTime, stop);
     }
 
     /// <summary>The first text of the step's list that is on the screen.</summary>

@@ -415,6 +415,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfWindowActive: return Desk.IsWindowInFront(s.Target ?? "", s.Title ?? "");
             case StepKind.IfFile: return FileExists(s.Target);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
+            case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
             case StepKind.IfPixel:
                 if (!Desk.PixelMatches(s)) return false;
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);

@@ -49,7 +49,7 @@ public sealed class StepDialog : Dialog
     {
         _onCapture.Clear();
         _shortcut = null;
-        var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step), .. Parts(Step)] : Parts(Step));
+        var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step, Step.Kind == StepKind.IfPing ? "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both." : null), .. Parts(Step)] : Parts(Step));
         body.Spacing = 14;
         body.MinWidth = 420;
         SetBody(body);
@@ -93,6 +93,9 @@ public sealed class StepDialog : Dialog
             Check("Run as administrator", s.AsAdmin, v => s.AsAdmin = v), Check("Wait until it is open", s.Finish, v => s.Finish = v), Test("Test", OpenNow)],
         StepKind.PowerShell => PowerShell(s),
         StepKind.Url => [Field("Web address", Box(s.Target, "Such as youtube.com", v => s.Target = v))],
+        StepKind.IfPing => [Field("Server", Box(s.Target, "Such as google.com or 192.168.1.1", v => s.Target = v)),
+            Ui.Row(new TextBlock { Text = "Wait for the answer" }, Ui.Number(s.TimeoutMs ?? ServerPing.UsualTime, 500, 60_000, 500, v => s.TimeoutMs = v), Ui.Hint("ms at most")),
+            Hint("Some servers never answer a ping, although they work. Try yours with Test."), Test("Test", () => PingNow(s))],
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
         StepKind.DeleteFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
@@ -624,7 +627,7 @@ public sealed class StepDialog : Dialog
 
     // --- PowerShell --------------------------------------------------------------------
 
-    /// <summary>Ends the command that the Test button started.</summary>
+    /// <summary>Ends the command or ping that the Test button started.</summary>
     CancellationTokenSource? _command;
 
     Control[] PowerShell(MacroStep s) =>
@@ -642,6 +645,19 @@ public sealed class StepDialog : Dialog
         Hint("The command runs without a window and can have many lines. It is saved as plain text, so don't put passwords here."),
         Test("Test", CommandNow)
     ];
+
+    async void PingNow(MacroStep s)
+    {
+        if (_model.Desktop is not { } d) return;
+        _command?.Cancel();
+        var mine = _command = new();
+        _result.Text = "Pinging…";
+        string said;
+        try { said = await d.ServerAnswers(s.Copy(), mine.Token) ? "The server answers." : "The server does not answer."; }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) { said = e.Message; }
+        if (_command == mine) _result.Text = said;
+    }
 
     async void CommandNow()
     {
