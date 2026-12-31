@@ -245,7 +245,7 @@ public sealed class DeckPainter : IDeckPainter
     }
 
     /// <summary>A plain 24-bit bitmap file, whose rows start from the bottom.</summary>
-    static byte[] Bitmap(SKBitmap b)
+    internal static byte[] Bitmap(SKBitmap b)
     {
         const int head = 54;
         int row = (b.Width * 3 + 3) / 4 * 4;

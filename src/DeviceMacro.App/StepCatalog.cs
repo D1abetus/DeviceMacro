@@ -63,7 +63,8 @@ public static class StepCatalog
             new("Find an image", () => new() { Kind = StepKind.FindImage, Tolerance = 0, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
             new("IF image is found", () => new() { Kind = StepKind.IfImage, Tolerance = 0, Area = SearchArea.Place }),
             new("Find a text", () => new() { Kind = StepKind.FindText, Texts = [], WholeWords = true, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
-            new("IF text is found", () => new() { Kind = StepKind.IfText, Texts = [], WholeWords = true, Area = SearchArea.Screen })),
+            new("IF text is found", () => new() { Kind = StepKind.IfText, Texts = [], WholeWords = true, Area = SearchArea.Screen }),
+            new("Take a screenshot", () => new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, SaveAs = ShotFormat.Png, Naming = ShotName.DateTime, Text = Screenshots.FirstName, To = "" })),
         Web = new("Web", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18",
             new StepChoice("Open a web address", () => new() { Kind = StepKind.Url, Target = "" })),
         Sound = new("Sounds and media", "#8B7CF6", "M4,9.5 h3.5 l5,-4.5 v14 l-5,-4.5 h-3.5 Z M16,9 q2.5,3 0,6 M18.5,6.5 q5,5.5 0,11",
@@ -120,7 +121,7 @@ public static class StepCatalog
         [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Wait, [StepKind.WaitProcess] = Wait,
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
-        [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.FindImage] = Image, [StepKind.FindText] = Image, [StepKind.Url] = Web,
+        [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.FindImage] = Image, [StepKind.FindText] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
         [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
         [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels

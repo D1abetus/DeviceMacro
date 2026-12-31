@@ -114,6 +114,7 @@ public sealed class StepDialog : Dialog
         StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s),
             Test("Test", () => Behind(d => d.PixelMatches(s), "The pixel has the color.", "The pixel has another color."))],
         StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
+        StepKind.Screenshot => ScreenshotParts(s),
         StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
@@ -221,9 +222,9 @@ public sealed class StepDialog : Dialog
         if (path != null) into.Text = path;
     }
 
-    Control Path(string? now, Action<string> set, string title, bool folder = false, FilePickerFileType? types = null)
+    Control Path(string? now, Action<string> set, string title, bool folder = false, FilePickerFileType? types = null, string watermark = "")
     {
-        var box = Box(now, "", set, 380);
+        var box = Box(now, watermark, set, 380);
         return Ui.Row(box, Ui.Button("Browse", () => _ = Browse(box, title, folder, types)));
     }
 
@@ -761,11 +762,11 @@ public sealed class StepDialog : Dialog
     static Control Accuracy(MacroStep s) =>
         Ui.Row(new TextBlock { Text = "Accuracy" }, Ui.Number(s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
 
-    Control[] AreaChoice(MacroStep s, bool withPlace)
+    Control[] AreaChoice(MacroStep s, bool withPlace, string label = "Search in")
     {
         var now = s.Area ?? SearchArea.Screen;
         (string, SearchArea)[] all = [("The whole screen", SearchArea.Screen), ("The active window", SearchArea.Window), ("A chosen area", SearchArea.Region), .. withPlace ? [("Only the coordinate", SearchArea.Place)] : Array.Empty<(string, SearchArea)>()];
-        var list = Field("Search in", Ui.Choice<SearchArea>(all, now, v => Redraw(() =>
+        var list = Field(label, Ui.Choice<SearchArea>(all, now, v => Redraw(() =>
         {
             s.Area = v;
             if (v == SearchArea.Region) s.Region ??= [0, 0, 400, 300];
@@ -821,6 +822,20 @@ public sealed class StepDialog : Dialog
 
     static Control[] ToText(MacroStep s) =>
         [.. ToImage(s, "text"), Ui.Row(new TextBlock { Text = "If the text is in many places, go to" }, Ui.Choice(MacroText.Places, s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v))];
+
+    Control[] ScreenshotParts(MacroStep s)
+    {
+        var format = s.SaveAs ?? ShotFormat.Png;
+        List<Control> all = [.. AreaChoice(s, false, "Take a picture of"),
+            Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.Screenshots.Home)),
+            Field("File type", Pick(MacroText.ShotFormats, format, v => Redraw(() => s.SaveAs = v)))];
+        if (Screenshots.HasQuality(format)) all.Add(Ui.Row(new TextBlock { Text = "Quality" }, Ui.Number(s.Count ?? Screenshots.Quality, 1, 100, 5, v => s.Count = v), Ui.Hint("% (smaller makes a smaller file)")));
+        all.Add(Field("File name", Box(s.Text, "", v => s.Text = v, 300)));
+        all.Add(Field("Add to file name", Ui.Choice(MacroText.ShotNames, s.Naming ?? ShotName.DateTime, v => s.Naming = v)));
+        all.Add(Hint("A file that is there already is never replaced."));
+        all.Add(Test("Test", ShootNow));
+        return [.. all];
+    }
 
     static Control[] ToImage(MacroStep s, string what = "image")
     {
@@ -893,6 +908,14 @@ public sealed class StepDialog : Dialog
                 return read.Length == 0 ? "Not found. No text could be read there." : $"Not found. This was read there: {(read.Length > 300 ? read[..300] + "..." : read)}";
             }));
         }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    async void ShootNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        var s = Step.Copy();
+        try { _result.Text = $"Saved {await ScreenPick.Behind(this, () => Task.Run(() => _model.Screenshots.Take(d, s)))}"; }
         catch (Exception e) { _result.Text = e.Message; }
     }
 

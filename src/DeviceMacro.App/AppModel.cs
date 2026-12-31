@@ -95,7 +95,7 @@ public sealed partial class AppModel : IDisposable
         _input = input;
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
-        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher };
+        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Screenshots = Screenshots };
         Connections.Problem += text => Post(() => Say(text));
         _player.Obs = Obs = new ObsLink(Connections);
         _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
@@ -138,6 +138,7 @@ public sealed partial class AppModel : IDisposable
     /// <summary>Read by the recorder on its own thread, so replaced as a whole.</summary>
     volatile RecordingSetup _clipSetup = new(new(""), Paths.Clips);
 
+    public Screenshots Screenshots { get; } = new(Paths.Screenshots, PictureFile.Encode);
     public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
 
     /// <summary>Plays a file for the person at this computer only.</summary>
