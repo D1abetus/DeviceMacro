@@ -102,10 +102,18 @@ public static class DesktopQuestions
         return desk.Look(area).Find(color, s.Tolerance ?? 0) is var (x, y) ? (area.X + x, area.Y + y) : null;
     }
 
-    /// <summary>The place of the image on the screen.</summary>
+    /// <summary>The place of the image, or of the part of it inside the frame, on the screen.</summary>
     public static Area? FindImage(this IDesktop desk, MacroStep s, CancellationToken stop = default)
     {
         var image = Picture.Parse(s.Image) ?? throw new InvalidOperationException("No image is chosen.");
+        var frame = image.FrameOf(s.Frame);
+        image = image.Cut(frame);
+        // The step's coordinate is that of the whole image.
+        if (s.Area == SearchArea.Place && (frame.X, frame.Y) != (0, 0))
+        {
+            s = s.Copy();
+            (s.X, s.Y) = ((s.X ?? 0) + frame.X, (s.Y ?? 0) + frame.Y);
+        }
         var area = desk.AreaOf(s, image.Width, image.Height);
         if (area.Width < image.Width || area.Height < image.Height) return null;
         return desk.Look(area).Find(image, s.Tolerance ?? 0, stop) is var (x, y) ? new(area.X + x, area.Y + y, image.Width, image.Height) : null;

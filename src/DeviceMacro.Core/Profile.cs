@@ -83,6 +83,8 @@ public sealed class MacroStep
     public int? Tolerance { get; set; }
     /// <summary>The image to look for, see <see cref="Picture"/>.</summary>
     public string? Image { get; set; }
+    /// <summary>Left, top, width and height of the part of <see cref="Image"/> to look for. All of it without this.</summary>
+    public List<int>? Frame { get; set; }
     public SearchArea? Area { get; set; }
     /// <summary>Left, top, width and height in pixels, for <see cref="SearchArea.Region"/>.</summary>
     public List<int>? Region { get; set; }
@@ -135,6 +137,7 @@ public sealed class MacroStep
         if (Region != null) s.Region = [.. Region];
         if (Texts != null) s.Texts = [.. Texts];
         s.If = If?.Copy();
+        if (Frame != null) s.Frame = [.. Frame];
         return s;
     }
 }

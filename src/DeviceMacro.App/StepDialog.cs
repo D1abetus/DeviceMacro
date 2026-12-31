@@ -788,12 +788,30 @@ public sealed class StepDialog : Dialog
     Control ImageChoice(MacroStep s)
     {
         var picture = Picture.Parse(s.Image);
-        var preview = new Border
+        Control preview;
+        if (picture == null) preview = new Border
         {
-            Width = 200, Height = 130, Background = Ui.Line, CornerRadius = new CornerRadius(4), ClipToBounds = true,
-            Child = picture == null ? new TextBlock { Text = "No image yet", Foreground = Ui.Muted, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-                : new Image { Source = ScreenPick.ToBitmap(picture), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly }
+            Width = 280, Height = 190, Background = Ui.Line, CornerRadius = new CornerRadius(4),
+            Child = new TextBlock { Text = "No image yet", Foreground = Ui.Muted, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
         };
+        else
+        {
+            var view = new FrameView(picture, picture.FrameOf(s.Frame));
+            var size = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center };
+            var whole = Ui.Button("Whole image", () => view.Set(view.Whole), "Puts the frame around all of the image");
+            void Show()
+            {
+                size.Text = $"Looks for {view.Frame.Width} x {view.Frame.Height} pixels";
+                whole.IsEnabled = view.Frame != view.Whole;
+            }
+            view.Changed += f =>
+            {
+                s.Frame = f == view.Whole ? null : [f.X, f.Y, f.Width, f.Height];
+                Show();
+            };
+            Show();
+            preview = Ui.Column(view, Ui.Row(whole, size));
+        }
         var capture = Ui.Button("Capture", async () =>
         {
             if (await ScreenPick.Area(this, _model) is not var (a, p)) return;
@@ -804,13 +822,37 @@ public sealed class StepDialog : Dialog
             }
             Redraw(() =>
             {
-                s.Image = p.ToText();
+                (s.Image, s.Frame) = (p.ToText(), null);
                 if (s.Kind == StepKind.IfImage) (s.X, s.Y, s.InWindow) = (a.X, a.Y, null);
             });
         });
-        var hint = Hint("Press Capture, then hold the left mouse button and drag over the area on the screen. Small images are found fastest.");
+        var file = Ui.Button("Choose a file", async () =>
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new() { Title = "Choose an image", FileTypeFilter = [new("Images") { Patterns = DeckPainter.Types }] });
+            if (files is [var f, ..]) UseImage(f.TryGetLocalPath() ?? f.Name);
+        }, "PNG, JPG, BMP, GIF, WebP or ICO");
+        var hint = Hint("Press Capture, then hold the left mouse button and drag over the area on the screen, or choose an image file. The image must be the same size as on the screen. Small images are found fastest. Only the part inside the red frame is looked for: drag its edges, or drag it to move it.");
         hint.MaxWidth = 240;
-        return Ui.Row(preview, Ui.Column(capture, hint));
+        return Ui.Row(preview, Ui.Column(Ui.Row(capture, file), hint));
+    }
+
+    /// <summary>Takes a copy of the image in the file into the step.</summary>
+    public void UseImage(string path)
+    {
+        try
+        {
+            var picture = ImageFile.Read(path);
+            Redraw(() =>
+            {
+                // The image of a REPEAT IF belongs to its condition.
+                var s = Step.If ?? Step;
+                (s.Image, s.Frame) = (picture.ToText(), null);
+                // A file does not tell where the image is, as a capture does.
+                if (s is { Area: SearchArea.Place, X: null, Y: null }) s.Area = SearchArea.Screen;
+            });
+            _result.Text = System.IO.Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" ? "JPG changes the colors a little. If the image is not found, make Accuracy bigger." : "";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { _result.Text = e.Message; }
     }
 
     static Control[] TextChoice(MacroStep s) =>
