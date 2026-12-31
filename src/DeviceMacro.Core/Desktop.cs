@@ -18,6 +18,8 @@ public interface IDesktop
     Picture Look(Area area);
     /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
     IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default);
+    /// <summary>Lets the person draw an area on the screen, and returns when the screen looks as it did before. Null when they gave up or did not begin in this many milliseconds. 0 is without a limit.</summary>
+    Task<Area?> DrawArea(int timeout, CancellationToken stop);
     /// <summary>The barcodes and QR codes in an area of the screen. The windows of this app are left out.</summary>
     IReadOnlyList<ScreenCode> ReadCodes(Area area);
     bool IsWindowOpen(string program, string title);

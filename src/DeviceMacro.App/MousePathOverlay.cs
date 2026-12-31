@@ -117,7 +117,7 @@ public sealed partial class MousePathOverlay : Window
         _sheet.InvalidateVisual();
     }
 
-    static List<Screen> AllScreens()
+    internal static List<Screen> AllScreens()
     {
         // Only a window can tell which screens there are.
         var asks = new Window();

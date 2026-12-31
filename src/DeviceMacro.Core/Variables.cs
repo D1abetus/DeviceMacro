@@ -158,6 +158,10 @@ public sealed partial class MacroVariables
         if (s.If != null) Follow(s.If, old, now);
     }
 
+    /// <summary>The name, or the first one after it that is not taken: text, text2 and so on.</summary>
+    public static string Free(string name, IReadOnlyCollection<string> taken) =>
+        Enumerable.Range(1, taken.Count + 1).Select(n => n == 1 ? name : $"{name}{n}").First(n => !taken.Contains(n, StringComparer.OrdinalIgnoreCase));
+
     /// <summary>Where a data list goes on the next time that its macro is played.</summary>
     internal int this[string list]
     {

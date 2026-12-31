@@ -183,7 +183,8 @@ public static class MacroText
         StepKind.IfVariable => $"IF {VariableName(s)} {(Tests[(int)(s.Test ?? TextTest.Equals)] is var (so, not) && s.Not == true ? not : so)}{(s.Test == TextTest.Empty ? "" : s.Test is null or TextTest.Equals or TextTest.Contains ? $" \"{Short(s.Text)}\"" : $" {Short(s.Text)}")}",
         StepKind.IfPixel => $"IF the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
         StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",
-        StepKind.ScanCode => $"Scan a barcode or QR code to {s.SaveTo switch { SaveTo.Variable => VariableName(s), SaveTo.File => string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To), _ => "the clipboard" }}{Then(s)}",
+        StepKind.ScanCode => $"Scan a barcode or QR code to {SavedTo(s)}{Then(s)}",
+        StepKind.ReadText => $"Read the text of {s.Area switch { SearchArea.Window => "the active window", SearchArea.Region => "an area", SearchArea.Drawn => "the area you draw", _ => "the whole screen" }} to {SavedTo(s)}",
         StepKind.IfText => $"IF {Texts(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.Else => "ELSE",
@@ -341,6 +342,7 @@ public static class MacroText
         return Lower(StickWays.First(w => w.Value == way).Name) + (s.Count < 100 || StepNumbers.Any(s, StepNumbers.Count) ? $" {Number(s, StepNumbers.Count, s.Count)} %" : "") + (s.Ms > 0 ? $" for {Time(s, StepNumbers.Ms, s.Ms)}" : "");
     }
 
+    static string SavedTo(MacroStep s) => s.SaveTo switch { SaveTo.Variable => VariableName(s), SaveTo.File => string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To), _ => "the clipboard" };
     static string AppName(MacroStep s) => ProgramRule.NameOf(s.Target ?? "") is { Length: > 0 } name ? name : "(no app chosen)";
     static string Front(MacroStep s) => string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) ? "in front" : Window(s);
     static string Notches(MacroStep s) => StepNumbers.Any(s, StepNumbers.Count) || Math.Abs(s.Notches) != 1 ? $" {Number(s, StepNumbers.Count, Math.Abs(s.Notches))} notches" : "";
@@ -395,12 +397,14 @@ public static class MacroText
         }
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
-        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode;
+        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode || s is { Kind: StepKind.ReadText, Area: SearchArea.Drawn };
         Add(waits, s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs) ? $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {Otherwise(s)}" : "without a time limit");
+        Add(s.Kind == StepKind.ReadText && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there is no text");
+        Add(s is { Kind: StepKind.ReadText, CleanText: true }, "clean text");
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
         Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
-        Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
+        Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode or StepKind.ReadText, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
         Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");
         Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && (v != 100 || StepNumbers.Any(s, StepNumbers.Volume)), $"volume {Number(s, StepNumbers.Volume, s.Volume)}%");

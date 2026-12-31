@@ -1,9 +1,12 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using DeviceMacro.App;
 using DeviceMacro.Core;
 
@@ -154,5 +157,209 @@ public class ScreenTextTests
         DeviceMacro.App.Windows.HideOurs(area, pixels, [(false, new(100, 50, 2, 2)), (true, new(101, 50, 3, 3)), (false, new(100, 50, 6, 4))]);
         Assert.Equal(["99..99", "99..99", "9...99", "999999"], Enumerable.Range(0, 4).Select(y => string.Concat(Enumerable.Range(0, 6).Select(x => pixels[(y * 6 + x) * 4] == 9 ? '9' : '.'))));
         DeviceMacro.App.Windows.HideOurs(area, pixels, []);
+    }
+
+    static string Of(bool clean, params string[] lines) => ScreenText.Of([.. lines.Select(l => (ScreenWord[])[new(l, default)])], clean).ReplaceLineEndings("\n");
+
+    [Fact]
+    public void The_text_is_saved_as_it_was_read_or_cleaned()
+    {
+        Assert.Equal("Total  :\n| 12,50 €", Of(false, "Total  :", " ", "| 12,50 €").Replace("\n ", "\n"));
+        Assert.Equal("Total:\n12,50 €", Of(true, " Total  :", " ", "| 12,50  € |"));
+        Assert.Equal("Hello (all of you), world!", Of(true, "• Hello  ( all of you ) , world !"));
+        // Sentences and words that the edge of a page cut.
+        Assert.Equal("This sentence goes on here. It ends.", Of(true, "This sentence goes", "on here. It ends."));
+        Assert.Equal("An example of it\nNext", Of(true, "An exam-", "ple of it", "Next"));
+        Assert.Equal("Wait - then go", Of(true, "Wait -", "then go"));
+        // Lists and what has ended stay on lines of their own.
+        Assert.Equal("Open\nSave as\nExit", Of(true, "Open", "Save as", "Exit"));
+        Assert.Equal("It ends.\nsmall", Of(true, "It ends.", "small"));
+        // What means something stays: addresses, minus signs, paths and prices.
+        const string kept = "C:\\my_files\\a|b.txt a-b -5 % ~/home https://a.fi/?x=1 .NET #3 *";
+        Assert.Equal(kept, Of(true, kept));
+        Assert.Equal("", Of(true, "| •", "__"));
+    }
+
+    static async Task<(FakeDesktop Desk, List<string> Log, List<string> Failed)> Read(FakeDesktop desk, params MacroStep[] steps)
+    {
+        var (input, failed) = (new FakeInput(), new List<string>());
+        desk.Lines.AddRange([Line(10, 10, "Play | Quit"), Line(110, 60, "big city")]);
+        using var player = new MacroPlayer(input) { Desktop = desk };
+        player.Failed += (_, why) => failed.Add(why);
+        var ended = new TaskCompletionSource();
+        player.Ended += _ => ended.TrySetResult();
+        player.Press("x", new Macro { Steps = [.. steps] });
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        return (desk, [.. input.Log], failed);
+    }
+
+    [Fact]
+    public async Task Macros_read_all_the_text_and_save_it()
+    {
+        MacroStep Ocr(Action<MacroStep>? change = null) => With(new() { Kind = StepKind.ReadText }, change ?? (_ => { }));
+        async Task<string> Clip(Action<MacroStep>? change = null)
+        {
+            var (desk, _, failed) = await Read(new(), Ocr(change));
+            Assert.Empty(failed);
+            return desk.Clipboard.ReplaceLineEndings("\n");
+        }
+        Assert.Equal("Play | Quit\nbig city", await Clip());
+        Assert.Equal("Play Quit big city", await Clip(s => s.CleanText = true));
+        Assert.Equal("big city", await Clip(s => s.Area = SearchArea.Window));
+        Assert.Equal("big city", await Clip(s => (s.Area, s.Region) = (SearchArea.Region, [100, 50, 200, 100])));
+
+        var (variable, log, _) = await Read(new() { Clipboard = "old" }, Ocr(s => (s.Area, s.SaveTo, s.Variable) = (SearchArea.Window, SaveTo.Variable, "ocr_text")), Say("got {ocr_text}"));
+        Assert.Equal(["text:got big city"], log);
+        Assert.Equal("old", variable.Clipboard);
+        string file = Path.Combine(Directory.CreateTempSubdirectory().FullName, "new", "read.txt");
+        var toFile = Ocr(s => (s.Area, s.SaveTo, s.To, s.Append, s.CreateMissing) = (SearchArea.Window, SaveTo.File, file, true, true));
+        await Read(new(), toFile, toFile);
+        Assert.Equal(["big city", "big city"], File.ReadAllLines(file));
+
+        // Nothing there: what was saved before stays.
+        Action<MacroStep> empty = s => (s.Area, s.Region) = (SearchArea.Region, [0, 200, 100, 100]);
+        var (desk, _, failed) = await Read(new() { Clipboard = "old" }, Ocr(empty));
+        Assert.Equal("No text was found on the screen.", Assert.Single(failed));
+        Assert.Equal("old", desk.Clipboard);
+        (_, log, failed) = await Read(new(), Ocr(empty + (s => s.GoOn = true)), Say("next"));
+        Assert.Empty(failed);
+        Assert.Equal(["text:next"], log);
+        Assert.Contains("No variable is chosen on line 1", MacroBlocks.Problem([Ocr(s => s.SaveTo = SaveTo.Variable)]));
+    }
+
+    [Fact]
+    public async Task The_person_draws_the_area_while_the_macro_waits()
+    {
+        MacroStep Ocr(Action<MacroStep>? change = null) => With(new() { Kind = StepKind.ReadText, Area = SearchArea.Drawn, TimeoutMs = 700 }, change ?? (_ => { }));
+        int limit = 0;
+        var (desk, _, failed) = await Read(new() { Draws = (ms, _) => { limit = ms; return Task.FromResult<Area?>(new(100, 50, 5000, 100)); } }, Ocr());
+        Assert.Empty(failed);
+        Assert.Equal((700, "big city"), (limit, desk.Clipboard));
+        // Nobody drew.
+        (_, _, failed) = await Read(new(), Ocr());
+        Assert.Equal("No area was drawn on the screen.", Assert.Single(failed));
+        (_, var log, failed) = await Read(new(), Ocr(s => s.GoOn = true), Say("next"));
+        Assert.Empty(failed);
+        Assert.Equal(["text:next"], log);
+        (_, log, failed) = await Read(new(), Ocr(s => s.Label = "end"), Say("skipped"), new() { Kind = StepKind.Label, Label = "end" }, Say("end"));
+        Assert.Empty(failed);
+        Assert.Equal(["text:end"], log);
+    }
+
+    [Fact]
+    public async Task The_person_can_draw_while_the_macro_blocks_the_mouse()
+    {
+        var watcher = new FakeWatcher();
+        using var player = new MacroPlayer(new FakeInput());
+        var drawing = new TaskCompletionSource();
+        var drawn = new TaskCompletionSource<Area?>();
+        player.Desktop = new FakeDesktop { Draws = (_, _) => { drawing.TrySetResult(); return drawn.Task; } };
+        player.Watcher = watcher;
+        var ended = new TaskCompletionSource();
+        player.Ended += _ => ended.TrySetResult();
+        player.Press("x", new Macro { Steps = [new() { Kind = StepKind.ReadText, Area = SearchArea.Drawn, GoOn = true }, new() { Kind = StepKind.Wait, Ms = 300 }] },
+            options: new(1, 1, true, true, false, false, ["F10"]));
+        await drawing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(watcher.Send(Down()));
+        drawn.SetResult(null);
+        await Task.Delay(100);
+        Assert.True(watcher.Send(Down()));
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        static SeenInput Down() => new(SeenKind.Button, null, Core.MouseButton.Left, true, 5, 5, 0, false, false, false, 0);
+    }
+
+    [AvaloniaFact]
+    public async Task An_area_is_drawn_on_the_dark_sheet()
+    {
+        var settle = ScreenPick.Settle;
+        ScreenPick.Settle = TimeSpan.Zero;
+        try
+        {
+            var desk = new FakeDesktop();
+            async Task<AreaCover> Sheet()
+            {
+                for (int i = 0; i < 100 && AreaCover.Shown.Count == 0; i++) await Task.Delay(10);
+                Dispatcher.UIThread.RunJobs();
+                return AreaCover.Shown[0];
+            }
+            void Drag(Window w, (int X, int Y) from, (int X, int Y) to)
+            {
+                desk.Mouse = from;
+                w.MouseDown(new(from.X, from.Y), Avalonia.Input.MouseButton.Left);
+                desk.Mouse = to;
+                w.MouseMove(new(to.X, to.Y));
+                if (to.X == 60) UiTests.Shot(w, "210-user-capture");
+                w.MouseUp(new(to.X, to.Y), Avalonia.Input.MouseButton.Left);
+            }
+            var area = AreaCover.Draw(desk, 20_000, default);
+            var sheet = await Sheet();
+            // A click is not an area.
+            Drag(sheet, (30, 40), (31, 40));
+            Assert.False(area.IsCompleted);
+            Drag(sheet, (300, 200), (60, 80));
+            Assert.Equal(new Area(60, 80, 240, 120), await area);
+            Assert.Empty(AreaCover.Shown);
+
+            area = AreaCover.Draw(desk, 0, default);
+            (await Sheet()).KeyPressQwerty(Avalonia.Input.PhysicalKey.Escape, Avalonia.Input.RawInputModifiers.None);
+            Assert.Null(await area);
+            Assert.Null(await AreaCover.Draw(desk, 150, default));
+
+            // What was begun in time can be finished.
+            area = AreaCover.Draw(desk, 300, default);
+            sheet = await Sheet();
+            desk.Mouse = (10, 10);
+            sheet.MouseDown(new(10, 10), Avalonia.Input.MouseButton.Left);
+            await Task.Delay(500);
+            Assert.False(area.IsCompleted);
+            desk.Mouse = (50, 50);
+            sheet.MouseUp(new(50, 50), Avalonia.Input.MouseButton.Left);
+            Assert.Equal(new Area(10, 10, 40, 40), await area);
+
+            using var stop = new CancellationTokenSource(100);
+            Assert.Null(await AreaCover.Draw(desk, 0, stop.Token));
+        }
+        finally { ScreenPick.Settle = settle; }
+    }
+
+    [AvaloniaFact]
+    public void The_settings_of_reading_follow_the_choices()
+    {
+        using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        model.Config.Macros.Add(new() { Id = "m", Name = "m", Steps = [new() { Kind = StepKind.CreateVariable, Variable = "order" }, new() { Kind = StepKind.ReadText, SaveTo = SaveTo.Variable, Variable = "ocr_text" }] });
+        var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Image").Choices.Single(c => c.Name == "OCR").Make(), "OCR", ["Not found"]);
+        d.Show();
+        void Choose(string what)
+        {
+            Dispatcher.UIThread.RunJobs();
+            // Variables tell after their name where they come from.
+            var (list, item) = d.GetVisualDescendants().OfType<ComboBox>().SelectMany(c => c.Items.Select(i => (c, i))).First(x => x.i as string is { } i && (i == what || i.StartsWith(what + "  (")));
+            list.SelectedItem = item;
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.Equal((SearchArea.Drawn, SaveTo.Clipboard, true, 30_000), (d.Step.Area, d.Step.SaveTo, d.Step.CleanText, d.Step.TimeoutMs));
+        Assert.Equal("Read the text of the area you draw to the clipboard", MacroText.Describe(d.Step));
+        UiTests.Shot(d, "211-ocr");
+        Choose("The whole screen");
+        Assert.Null(d.Step.TimeoutMs);
+        UiTests.Shot(d, "214-ocr-screen");
+        Choose("User capture");
+        Assert.Equal((SearchArea.Drawn, 30_000), (d.Step.Area, d.Step.TimeoutMs));
+        Choose("go to label");
+        Assert.Equal("Not found", d.Step.Label);
+        // A variable of its own, not that of another step.
+        Choose("Variable");
+        Assert.Equal((SaveTo.Variable, "ocr_text2"), (d.Step.SaveTo, d.Step.Variable));
+        Assert.Equal("Read the text of the area you draw to ocr_text2", MacroText.Describe(d.Step));
+        UiTests.Shot(d, "212-ocr-user-capture");
+        Choose("order");
+        Assert.Equal("order", d.Step.Variable);
+        Choose("File");
+        Assert.Equal((SaveTo.File, null, "", true), (d.Step.SaveTo, d.Step.Variable, d.Step.To, d.Step.CreateMissing));
+        UiTests.Shot(d, "213-ocr-file");
+        Choose("The active window");
+        Assert.Null(d.Step.TimeoutMs);
+        d.Close();
     }
 }

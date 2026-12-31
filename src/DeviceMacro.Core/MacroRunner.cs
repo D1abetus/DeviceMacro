@@ -109,7 +109,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -148,6 +148,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     readonly List<Task> _background = [];
     readonly double _factor = options?.PauseFactor ?? 1;
     long _mouseMoved = long.MinValue;
+    /// <summary>The person draws an area now, so nothing of theirs is blocked and their mouse does not pause the macro.</summary>
+    volatile bool _drawing;
 
     IDesktop Desk => player.Desktop ?? throw new InvalidOperationException("This step needs Windows.");
 
@@ -164,7 +166,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         (int X, int Y)? at = null;
         return watcher.Watch(keys, mouse || o.PauseOnMouse, e =>
         {
-            if (e.Made || e.Ours) return false;
+            if (e.Made || e.Ours || _drawing) return false;
             // A paused macro leaves the computer to the person. Only what went down before that and was kept must not come up now.
             if (gate.On && (e.Down || e.Kind is not (SeenKind.Key or SeenKind.Button))) return false;
             if (e.Kind == SeenKind.Move && o.PauseOnMouse)
@@ -481,6 +483,14 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     /// <summary>Every step that gives a variable a value does it through this.</summary>
     void SetVariable(string? name, string value) => player.Variables.Set(name, value);
 
+    /// <summary>Puts what was read from the screen where the step wants it.</summary>
+    void SaveFound(MacroStep s, string text)
+    {
+        if (s.SaveTo == SaveTo.Variable) SetVariable(s.Variable, text);
+        else if (s.SaveTo == SaveTo.File) SaveToFile(s, text);
+        else Desk.SetClipboard(text);
+    }
+
     /// <summary>Writes a text to the file of a step, as its settings ask.</summary>
     static void SaveToFile(MacroStep s, string content) => MacroVariables.Save(content, FilePath(s.To), s.Append == true, s.CreateMissing == true);
 
@@ -676,11 +686,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 ScreenCode? code = null;
                 await Expect(s, () => (code = Desk.FindCode(s)) != null, "No barcode or QR code was found on the screen.");
                 if (code == null) break;
-                if (s.SaveTo == SaveTo.Variable) SetVariable(s.Variable, code.Text);
-                else if (s.SaveTo == SaveTo.File) SaveToFile(s, code.Text);
-                else Desk.SetClipboard(code.Text);
+                SaveFound(s, code.Text);
                 await GoToFound(s, code.Area);
                 break;
+            case StepKind.ReadText: await ReadText(s); break;
             case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
@@ -761,6 +770,29 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     }
 
     (int X, int Y) Spot(MacroStep s) => s.InWindow == true ? Desk.SpotOf(s) : (s.X ?? 0, s.Y ?? 0);
+
+    /// <summary>The part of the screen that a step reads, which the person draws first if the step asks for it. Null when they did not, and then the step's choice for that has been followed.</summary>
+    async Task<Area?> AreaToRead(MacroStep s)
+    {
+        if (s.Area != SearchArea.Drawn) return Desk.AreaOf(s);
+        _drawing = true;
+        Area? drawn;
+        try { drawn = await Desk.DrawArea(Clamp(s.TimeoutMs), stop); }
+        finally { _drawing = false; }
+        stop.ThrowIfCancellationRequested();
+        if (drawn is { } a) return a.Within(Desk.Screens());
+        TimeRanOut(s, "No area was drawn on the screen.");
+        return null;
+    }
+
+    /// <summary>Saves all the text of an area. What was saved before stays when there is none.</summary>
+    async Task ReadText(MacroStep s)
+    {
+        if (await AreaToRead(s) is not { } area) return;
+        string text = area.IsEmpty ? "" : ScreenText.Of(Desk.ReadText(area, stop), s.CleanText == true);
+        if (text.Length == 0) TimeRanOut(s, "No text was found on the screen.");
+        else SaveFound(s, text);
+    }
 
     async Task WaitInput(MacroStep s)
     {

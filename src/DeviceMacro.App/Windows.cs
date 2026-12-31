@@ -282,6 +282,23 @@ public static unsafe partial class Windows
         return SetWindowDisplayAffinity(window, hide ? leaveOut : 0);
     }
 
+    public static nint Front() => OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;
+
+    /// <summary>Gives the keyboard to a window, if it is still there.</summary>
+    public static void GiveFront(nint window)
+    {
+        if (!OperatingSystem.IsWindows() || window == 0) return;
+        for (int i = 0; i < 25 && GetForegroundWindow() != window; i++)
+        {
+            if (i % 5 == 0)
+            {
+                WindowsInput.EmptyInput();
+                SetForegroundWindow(window);
+            }
+            Thread.Sleep(20);
+        }
+    }
+
     public static void BringToFront(string program, string title)
     {
         if (program.Trim().Length == 0 && title.Trim().Length == 0) throw new InvalidOperationException("No window is chosen.");
