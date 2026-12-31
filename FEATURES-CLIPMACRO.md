@@ -87,7 +87,7 @@ In a macro, **ClipMacro > Record sound** has all of this in one step:
 
 - **Start / Stop**, **Start / Pause**, **Start** or **Stop**. A paused recording goes on in the same file. **Start** goes on with a paused one too, and **Stop** also ends a paused one.
 - **Record from** chooses the device: a microphone, or what an output plays. Many devices can be recorded at the same time, each with a step of its own. **Stop** ends the recording of one device, or every recording that is running.
-- **Open ClipMacro** opens the finished recording in a new ClipMacro window, so you can start another one while the earlier ones stay open. It can also normalize the recording and remove hum, breaths, silence, and clicks and crackles when it opens. **Undo** brings the recording back as it was.
+- **Open ClipMacro** opens the finished recording in a new ClipMacro window, so you can start another one while the earlier ones stay open. It can also normalize the recording and remove hum, breaths, silence, and clicks and crackles when it opens. **Undo** brings the recording back as it was. It is not saved until you save it, and closing the window asks about that first.
 - **Save** saves it ready in the folder that you choose, as WAV, MP3, M4A or FLAC. Before that it can normalize it and remove hum, breaths, silence, and clicks and crackles. If the file can't be made, the recording stays as a WAV file in the folder of the clips.
 
 A clip that a button records is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open. While it is recorded, a sound that is open in ClipMacro stays in sight.

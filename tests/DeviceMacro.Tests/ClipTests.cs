@@ -427,10 +427,14 @@ public partial class UiTests
             // The other one goes on, and what was open stays open.
             Assert.Equal(1 - i, model.Clips!.Takes.Count);
         }
-        Assert.NotEqual(((ClipPart)made[0].Part).OpenFile, ((ClipPart)made[1].Part).OpenFile);
+        Assert.All(made, m => Assert.False(((ClipPart)m.Part).Saved));
         Assert.True(made.All(m => m.IsVisible));
         Assert.Null(w.ClipMacro.Sound);
-        foreach (var m in made) m.Close();
+        foreach (var m in made)
+        {
+            m.Close();
+            Click(m, "Don't save");
+        }
         w.Close();
     }
 
@@ -444,6 +448,8 @@ public partial class UiTests
         w.Show();
         model.Start();
         PartWindow? made = null;
+        string place = Directory.CreateTempSubdirectory().FullName;
+        if (Directory.Exists(model.ClipFolder)) foreach (string old in Directory.GetFiles(model.ClipFolder)) File.Delete(old);
         w.ClipWindowOpened += x => made = x;
         async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
         var step = new MacroStep { Kind = StepKind.Record, After = ClipAfter.Open, Fixes = [SoundFix.Normalize, SoundFix.Silence] };
@@ -454,14 +460,24 @@ public partial class UiTests
         await model.Clips.Do(step);
         await Until(() => made?.Part is ClipPart { Busy: false, Sound: not null }, "the window");
         var page = (ClipPart)made!.Part;
-        var raw = SoundFiles.Load(page.OpenFile!);
-        Assert.False(page.Saved);
-        Assert.InRange(page.Sound!.Seconds, 2, raw.Seconds - 1.5);
+        // Nothing is left in the folder until the person saves it.
+        await Until(() => !Directory.Exists(model.ClipFolder) || Directory.GetFiles(model.ClipFolder).Length == 0, "the empty folder");
+        Assert.Equal((null, false), (page.OpenFile, page.Saved));
+        Assert.InRange(page.Sound!.Seconds, 2, 2.6);
         Assert.InRange(SoundEdit.Peak(page.Sound, 0, page.Sound.Length), 0.85f, 1);
         Press(made.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Undo"));
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal((raw.Length, true), (page.Sound.Length, page.Saved));
+        Assert.InRange(page.Sound.Seconds, 4, 6);
+        Assert.InRange(SoundEdit.Peak(page.Sound, 0, page.Sound.Length), 0.09f, 0.11f);
+        Assert.False(page.Saved);
+        // Closing asks first, and saving asks for a place.
         made.Close();
+        Assert.True(made.IsVisible);
+        string wanted = Path.Combine(place, "Mine.wav");
+        page.AskPlace = _ => Task.FromResult<string?>(wanted);
+        Click(made, "Save");
+        await Until(() => !made.IsVisible, "the save");
+        Assert.True(File.Exists(wanted));
         w.Close();
     }
 

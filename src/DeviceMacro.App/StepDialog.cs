@@ -1394,7 +1394,7 @@ public sealed class StepDialog : Dialog
             }))]);
             fixes.Spacing = 2;
             if (after == ClipAfter.Open)
-                all.AddRange([Field("Do these when it opens", fixes), Hint("Undo in ClipMacro brings the recording back as it was. Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open.")]);
+                all.AddRange([Field("Do these when it opens", fixes), Hint("The recording is not saved until you save it in ClipMacro, and Undo brings it back as it was before these. Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open.")]);
             else
                 all.AddRange([Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)),
                     Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)), Field("Before saving", fixes),

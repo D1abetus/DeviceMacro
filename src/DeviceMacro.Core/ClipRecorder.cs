@@ -16,7 +16,7 @@ public sealed record RecordingSetup(AudioSource Source, string Folder, Action<st
     public Func<string, ClipEnd, string>? Finish { get; init; }
 }
 
-/// <summary>What happens to a recording when it is stopped: it opens in ClipMacro, or it is saved ready.</summary>
+/// <summary>What happens to a recording when it is stopped: it opens in ClipMacro without being saved, or it is saved ready.</summary>
 public enum ClipAfter { Open, Save }
 public enum SoundFormat { Wav, Mp3, M4a, Flac }
 
@@ -265,7 +265,8 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             try { _elsewhere = path = finish(path, end with { Folder = end.Folder ?? how.Folder }); }
             // The WAV file is still there, so nothing is lost.
             catch (Exception e) { why = $"{why} It stayed as it was recorded, because it could not be saved as the step wants: {e.Message}".Trim(); }
-        else if (how.ToMp3 is { } toMp3)
+        // What opens in ClipMacro is not saved yet, so there it stays exact.
+        else if (take.End?.After != ClipAfter.Open && how.ToMp3 is { } toMp3)
             try { path = Convert(path, toMp3); }
             catch (Exception e) { why = $"{why} It stayed a WAV file, because the MP3 file could not be made: {e.Message}".Trim(); }
         return () => Saved?.Invoke(take, path, why);

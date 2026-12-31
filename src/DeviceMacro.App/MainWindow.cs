@@ -125,7 +125,7 @@ public sealed class MainWindow : Window
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
-                if (take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => ShowClip(file, why, take.End.Fixes));
+                if (take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => _ = ShowClip(file, why, take.End.Fixes));
             };
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
@@ -379,12 +379,15 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>A recording that a macro made gets a ClipMacro window of its own, so what was open before stays open.</summary>
-    void ShowClip(string file, string? note, IReadOnlyList<SoundFix>? fixes)
+    async Task ShowClip(string file, string? note, IReadOnlyList<SoundFix>? fixes)
     {
         if (!File.Exists(file)) return;
         var w = NewClipWindow();
         w.Activate();
-        _ = ((ClipPart)w.Part).OpenSound(file, note, fixes);
+        // Only the person saves it. The file was there so that nothing is lost while it is recorded, and it stays if it can't be opened.
+        if (!await ((ClipPart)w.Part).OpenSound(file, note, fixes, true)) return;
+        try { File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"The recording {file} was not removed: {e.Message}"); }
     }
 
     async Task UpdateNow()
