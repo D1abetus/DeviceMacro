@@ -124,7 +124,7 @@ public sealed class NagaTests : IDisposable
         Assert.Equal(NagaButtons.Ready, s.Buttons);
         _mouse.NoButtonReads = false;
         s.Take(true);
-        await Wait.Until(() => s.Buttons == NagaButtons.Taken, "taken");
+        await Wait.Until(() => s is { Buttons: NagaButtons.Taken, Busy: false }, "taken");
         _mouse.NoButtonReads = true;
         s.Take(false);
         await Wait.Until(() => _problems.Count == 2 && !s.Busy, "second problem");
