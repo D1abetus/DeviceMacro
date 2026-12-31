@@ -30,6 +30,11 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
     public string RunTitle(RunningMacro r) => _macro.Name;
     public void StopMacro(RunningMacro macro) => _player.Stop(macro);
     public IReadOnlyCollection<string>? StopKeys(RunningMacro r) => _stopKeys;
+    public IReadOnlyCollection<string>? PauseKeys(RunningMacro r) => Shortcuts.First(_config, [.. PauseUses.Where(_free.Contains)]);
+    public void PauseMacro(RunningMacro macro, bool on) => _player.Pause(macro, on);
+    static readonly HotKeys.Use[] PauseUses = [HotKeys.Use.OnlyPause, HotKeys.Use.PlayPause];
+    /// <summary>The shortcuts that no other program has.</summary>
+    readonly HashSet<HotKeys.Use> _free = [];
 
     internal CompiledMacro(Config config, IInputSender input, ISoundPlayer? sounds, IDesktop? desktop, IInputWatcher? watcher)
     {
@@ -50,22 +55,37 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
         _player.Failed += (_, why) => _failure = why;
         _player.Ended += _ => Changed();
         _player.SoundEnded += Changed;
+        _player.PauseChanged += () => MacrosRunningChanged?.Invoke();
         _player.Started += _ => MacrosRunningChanged?.Invoke();
         if (sounds is Sounds real) real.Problem += text => _failure ??= text;
-        _keys.Pressed += _ => _player.StopMacro(_macro.Id);
-        _keys.Taken += _ => _stopKeys = [];
+        _keys.Pressed += use =>
+        {
+            if (PauseUses.Contains(use)) _player.Pause(Slot, !_player.IsPaused(Slot));
+            else _player.StopMacro(_macro.Id);
+        };
+        _keys.Taken += use =>
+        {
+            _free.Remove(use);
+            if (use == HotKeys.Use.Play) _stopKeys = [];
+        };
     }
 
     /// <summary>Plays the macro, tells if it could not go on, and ends the program.</summary>
     public async Task Play(Action<int> end)
     {
         var s = _config.Recorder;
-        _stopKeys = s.PlayKeys;
-        _keys.Set(HotKeys.Use.Play, s.PlayKeys);
+        _stopKeys = s.BlockStopKeys();
+        _keys.Set(HotKeys.Use.Play, _stopKeys);
+        if (s.PlayKeys.Count > 0) _keys.Set(HotKeys.Use.OnlyStop, s.OnlyStopKeys);
+        foreach (var use in PauseUses)
+        {
+            _free.Add(use);
+            _keys.Set(use, Shortcuts.Keys(_config, use));
+        }
         // Another program may have the shortcut. Then it must not count as a way to stop, or a macro could block the keyboard for good.
         if (OperatingSystem.IsWindows()) _keys.WaitForChanges();
         PlayingBar.Watch(this);
-        _player.Press(Slot, _macro, options: new(s.Repeat, RecorderSettings.PauseFactor(s.Speed), s.BlockKeyboard, s.BlockMouse, s.PauseOnMouse, s.RestoreMouse, [.. _stopKeys]));
+        _player.Press(Slot, _macro, options: s.Options(_stopKeys));
         await _over.Task;
         if (_failure != null)
         {

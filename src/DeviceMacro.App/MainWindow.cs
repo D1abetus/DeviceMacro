@@ -25,7 +25,20 @@ public sealed class MainWindow : Window
         public Button? PopOut { get; init; }
         /// <summary>The window of its own, while it has one.</summary>
         public PartWindow? Window { get; set; }
+        /// <summary>Shows that some window of the part listens.</summary>
+        public required Control On { get; init; }
+        public List<Listener> Listeners { get; } = [];
+        /// <summary>The second and later windows. The part of a closed one waits for the next.</summary>
+        public List<Extra> More { get; } = [];
     }
+
+    sealed class Extra(AppPart part)
+    {
+        public AppPart Part => part;
+        public PartWindow? Window { get; set; }
+    }
+
+    readonly List<DevicesPart> _deviceParts = [];
 
     readonly AppModel _model;
     readonly HomePage _home;
@@ -79,8 +92,8 @@ public sealed class MainWindow : Window
         KeyLabels.Layout = model.Config.KeyboardNow;
 
         _pages = [.. model.Devices.Select(PageOf)];
-        Voice = model.Voice is { } voice ? new VoicePage(model, voice) : null;
-        Sound = model.Sound is { } sound ? new SoundPage(model, sound) : null;
+        Voice = model.Voice != null ? new VoicePage(model) : null;
+        Sound = model.Sound != null ? new SoundPage(model) : null;
         Recorder = new RecorderPart(model);
         ClipMacro = new ClipPart(model);
         model.TitleOf = id => _pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
@@ -95,27 +108,21 @@ public sealed class MainWindow : Window
         };
         var list = new StackPanel { Spacing = 6, Margin = new Thickness(8, 10) };
         list.Children.Add(_shrink);
-        _open = Add(list, "Home", new AppLogo(36), null, null);
-        var devices = new DevicesPart(model, [.. _pages]);
-        Add(list, devices, null);
+        _open = Add(list, "Home", new AppLogo(36), null);
+        Add(list, new DevicesPart(model, _deviceParts, _pages));
         model.DeviceAdded += session =>
         {
             var (page, last) = (PageOf(session), _pages.Last(p => DeviceIds.KindOf(p.Session.Device) == DeviceIds.KindOf(session.Device)));
             _pages.Insert(_pages.IndexOf(last) + 1, page);
-            devices.Add(page, last);
+            foreach (var devices in _deviceParts) devices.Add(page, last);
             _home.Add(page, last);
         };
-        Add(list, Recorder, null);
-        if (Sound != null) Add(list, new ListenPart(model, Sound), model.Sound);
-        if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);
-        Add(list, ClipMacro, null);
+        Add(list, Recorder);
+        if (Sound != null) Follow(Add(list, new ListenPart(model, Sound)), Sound.Listener);
+        if (Voice != null) Follow(Add(list, new ListenPart(model, Voice)), Voice.Listener);
+        Add(list, ClipMacro);
         ClipMacro.NewWindow += () => NewClipWindow();
-        if (Sound != null)
-            Sound.RecordRequested += () =>
-            {
-                ClipMacro.Take(Sound.Order(() => Open("SoundMacro")));
-                Open("ClipMacro");
-            };
+        if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
 
         _notice = new NoticeBar(model, () => _ = UpdateNow());
@@ -163,11 +170,28 @@ public sealed class MainWindow : Window
         _ => throw new NotSupportedException(session.GetType().Name)
     };
 
-    IEnumerable<AppPart> Parts => _entries.Select(e => e.Part).OfType<AppPart>();
+    IEnumerable<AppPart> Parts => _entries.SelectMany(e => e.More.Select(m => m.Part).Prepend(e.Part)).OfType<AppPart>();
 
-    void Add(StackPanel list, AppPart part, Listener? listener) => Add(list, part.Title, part.NewIcon(), part, listener);
+    /// <param name="back">Goes back to the page when the sound is ready.</param>
+    void RecordFor(SoundPage page, Action back) => page.RecordRequested += () =>
+    {
+        ClipMacro.Take(page.Order(back));
+        Open("ClipMacro");
+        // The main window can be behind the one where Record was pressed, or in the tray.
+        if (TopLevel.GetTopLevel(ClipMacro) is not Window w) return;
+        w.Show();
+        PartWindow.BringForward(w);
+    };
 
-    Entry Add(StackPanel list, string name, Control icon, AppPart? part, Listener? listener)
+    static void Follow(Entry entry, Listener listener)
+    {
+        entry.Listeners.Add(listener);
+        listener.StateChanged += () => Dispatcher.UIThread.Post(() => entry.On.IsVisible = entry.Listeners.Any(l => l.State is ListenState.On or ListenState.Starting));
+    }
+
+    Entry Add(StackPanel list, AppPart part) => Add(list, part.Title, part.NewIcon(), part);
+
+    Entry Add(StackPanel list, string name, Control icon, AppPart? part)
     {
         var on = new Ellipse
         {
@@ -175,7 +199,6 @@ public sealed class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
         };
         ToolTip.SetTip(on, "Listening");
-        if (listener != null) listener.StateChanged += () => Dispatcher.UIThread.Post(() => on.IsVisible = listener.State is ListenState.On or ListenState.Starting);
         var picture = new Panel { Width = 44, Height = 40, Children = { icon, on } };
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         icon.VerticalAlignment = VerticalAlignment.Center;
@@ -196,9 +219,8 @@ public sealed class MainWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Right, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
             };
             AutomationProperties.SetName(out_, $"{name} in its own window");
-            ToolTip.SetTip(out_, "Open in its own window");
         }
-        var entry = new Entry { Name = name, Part = part, Button = button, Label = label, PopOut = out_ };
+        var entry = new Entry { Name = name, Part = part, Button = button, Label = label, PopOut = out_, On = on };
         button.Click += (_, _) => Open(entry);
         var line = new Panel { Children = { button } };
         if (out_ != null)
@@ -227,7 +249,11 @@ public sealed class MainWindow : Window
         {
             bool away = e.Window != null;
             e.Label.IsVisible = !small;
-            if (e.PopOut != null) e.PopOut.IsVisible = !small && !away;
+            if (e.PopOut != null)
+            {
+                e.PopOut.IsVisible = !small;
+                ToolTip.SetTip(e.PopOut, away ? "Open one more window" : "Open in its own window");
+            }
             e.Button.BorderBrush = e == _open ? Ui.Accent : away ? Brushes.Transparent : Ui.Edge;
             e.Button.Background = away ? Away : Ui.Panel;
             ((Control)e.Button.Content!).Opacity = away ? 0.35 : 1;
@@ -253,20 +279,12 @@ public sealed class MainWindow : Window
         _main.Child = Shown;
     }
 
-    public PartWindow PopOut(string name)
-    {
-        var e = _entries.First(e => e.Name == name);
-        PopOut(e);
-        return e.Window!;
-    }
+    /// <summary>Opens a part in a window of its own, or one more window when it already has one.</summary>
+    public PartWindow PopOut(string name) => PopOut(_entries.First(e => e.Name == name));
 
-    void PopOut(Entry entry)
+    PartWindow PopOut(Entry entry)
     {
-        if (entry.Window != null)
-        {
-            entry.Window.BringForward();
-            return;
-        }
+        if (entry.Window != null) return entry.Part == ClipMacro ? NewClipWindow() : OpenMore(entry);
         if (_open == entry) Open(_entries[0]);
         var w = new PartWindow(_model, entry.Part!, () => _ = UpdateNow()) { Icon = Icon };
         entry.Window = w;
@@ -278,7 +296,47 @@ public sealed class MainWindow : Window
         ShowEdge();
         entry.Part!.Refresh();
         w.Show();
+        return w;
     }
+
+    PartWindow OpenMore(Entry entry)
+    {
+        var last = entry.More.LastOrDefault(m => m.Window != null)?.Window ?? entry.Window!;
+        var extra = entry.More.FirstOrDefault(m => m.Window == null);
+        if (extra == null)
+        {
+            entry.More.Add(extra = new(NewPart(entry, entry.More.Count + 2)));
+            if (extra.Part is ListenPart { Page: var page })
+            {
+                Follow(entry, page.Listener);
+                if (page is SoundPage sound) RecordFor(sound, () => extra.Window?.BringForward());
+            }
+            extra.Part.Reload();
+        }
+        var w = extra.Window = new PartWindow(_model, extra.Part, () => _ = UpdateNow()) { Icon = Icon, WindowStartupLocation = WindowStartupLocation.Manual, Position = Below(last) };
+        w.Closed += (_, _) =>
+        {
+            extra.Window = null;
+            extra.Part.Left();
+        };
+        extra.Part.Refresh();
+        w.Show();
+        extra.Part.Entered();
+        return w;
+    }
+
+    /// <param name="number">Which window of the part it is for, counted from 1.</param>
+    AppPart NewPart(Entry entry, int number) => entry.Part switch
+    {
+        DevicesPart => new DevicesPart(_model, _deviceParts, _pages),
+        RecorderPart => new RecorderPart(_model),
+        ListenPart { Page: VoicePage } => new ListenPart(_model, new VoicePage(_model, number)),
+        ListenPart { Page: SoundPage } => new ListenPart(_model, new SoundPage(_model, number)),
+        _ => throw new NotSupportedException(entry.Name)
+    };
+
+    /// <summary>A little lower than the last window, so that both can be seen.</summary>
+    static PixelPoint Below(Window last) => last.Position + new PixelPoint(40, 40);
 
     readonly List<PartWindow> _clipWindows = [];
 
@@ -287,10 +345,9 @@ public sealed class MainWindow : Window
     {
         var part = new ClipPart(_model, false);
         var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon };
-        // A little lower than the last one, so that both can be seen.
         var last = _clipWindows.LastOrDefault() ?? _entries.First(e => e.Part == ClipMacro).Window ?? (Window)this;
         w.WindowStartupLocation = WindowStartupLocation.Manual;
-        w.Position = last.Position + new PixelPoint(40, 40);
+        w.Position = Below(last);
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         part.NewWindow += () => NewClipWindow();
         bool sure = false;

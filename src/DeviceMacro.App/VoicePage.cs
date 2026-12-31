@@ -18,9 +18,9 @@ public sealed class VoicePage : ListenPage
     protected override IReadOnlyList<Trigger> Items => Profile.Voice.Words;
     protected override string EmptyText => "No words yet. Press Add word, and then choose what the word does.";
 
-    public VoicePage(AppModel model, VoiceListener listener) : base(model, listener, DeviceIds.Voice, "word")
+    public VoicePage(AppModel model, int window = 1) : base(model, model.VoiceOf(window), DeviceIds.Voice, "word", window)
     {
-        _listener = listener;
+        _listener = model.VoiceOf(window);
         var add = new Button { Content = "Add word" };
         add.Classes.Add("accent");
         add.Click += (_, _) => AddWord(add);
@@ -49,10 +49,10 @@ public sealed class VoicePage : ListenPage
     protected override void LoadSource()
     {
         var voice = Profile.Voice;
-        var language = Ui.Choice<VoiceLanguage>([("English", VoiceLanguage.English), ("Finnish", VoiceLanguage.Finnish)], voice.Language, v => { voice.Language = v; Model.Touch(); });
+        var language = Ui.Choice<VoiceLanguage>([("English", VoiceLanguage.English), ("Finnish", VoiceLanguage.Finnish)], voice.Language, v => { voice.Language = v; Model.SoundsChosen(this); });
         var sentences = new CheckBox { Content = "Also react when a word is part of a longer sentence", IsChecked = voice.Sentences };
-        sentences.IsCheckedChanged += (_, _) => { voice.Sentences = sentences.IsChecked == true; Model.Touch(); };
-        _source.Content = Ui.Column(AudioSettings.Form(("Microphone", AudioSettings.Microphone(Model, _inputs, this), Ui.Button("Refresh", () => _ = FindDevices())), ("Play sounds on", AudioSettings.Output(Model, _outputs, this), null), ("Language", language, null)), sentences,
+        sentences.IsCheckedChanged += (_, _) => { voice.Sentences = sentences.IsChecked == true; Model.SoundsChosen(this); };
+        _source.Content = Ui.Column(AudioSettings.Form(("Microphone", AudioSettings.Microphone(Model, _inputs, this, Number), Ui.Button("Refresh", () => _ = FindDevices())), ("Play sounds on", AudioSettings.Output(Model, _outputs, this), null), ("Language", language, null)), sentences,
             Ui.Hint("Your speech stays on this computer. The first start downloads the speech model, 490 MB, unless VoiceMacro has it already."));
         ShowOffer(File.Exists(Paths.OldVoice) && Model.Config.Profiles.All(p => p.Voice.Words.Count == 0),
             "Your words from VoiceMacro were found on this computer. Bringing them in leaves that app as it is.", () => Model.ImportVoice(Paths.OldVoice));

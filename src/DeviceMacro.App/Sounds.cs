@@ -67,14 +67,14 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return names;
     }
 
-    public Task Play(string file, int volume, CancellationToken stop = default)
+    public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null)
     {
         if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
         file = Environment.ExpandEnvironmentVariables(file.Trim().Trim('"'));
         if (!File.Exists(file)) throw new FileNotFoundException($"The sound file {file} was not found.");
         string output = _output;
-        var first = Start(file, volume, output, stop);
-        return _second is { } second && second != output ? Task.WhenAll(first, Start(file, volume, second, stop)) : first;
+        var first = Start(file, volume, output, stop, pause);
+        return _second is { } second && second != output ? Task.WhenAll(first, Start(file, volume, second, stop, pause)) : first;
     }
 
     public Task Preview(string file, string? output = null, CancellationToken stop = default) => Start(file, 100, output ?? _output, stop);
@@ -116,7 +116,7 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return [.. all];
     }
 
-    Task Start(string file, int volume, string output, CancellationToken stop)
+    Task Start(string file, int volume, string output, CancellationToken stop, PauseGate? pause = null)
     {
         if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
         MMDevice? device = null;
@@ -147,7 +147,18 @@ public sealed class Sounds : ISoundPlayer, IDisposable
             player.Play();
             // Closing waits for the sound's thread, so not on the thread that stops it.
             var asked = stop.Register(() => Task.Run(() => End(p)));
-            p.Over.Task.ContinueWith(_ => asked.Dispose(), TaskScheduler.Default);
+            // Pausing waits for Windows as well. Whichever comes last reads what is wanted now.
+            void Follow() => Task.Run(() => Hold(p, pause!));
+            if (pause != null)
+            {
+                pause.Changed += Follow;
+                if (pause.On) Follow();
+            }
+            p.Over.Task.ContinueWith(_ =>
+            {
+                asked.Dispose();
+                if (pause != null) pause.Changed -= Follow;
+            }, TaskScheduler.Default);
             return p.Over.Task;
         }
         catch
@@ -160,6 +171,22 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         }
     }
 
+    /// <summary>Makes a sound stand still or go on, as the gate says now.</summary>
+    void Hold(Playing p, PauseGate gate)
+    {
+        lock (p)
+        {
+            lock (_lock) if (!_playing.Contains(p)) return;
+            if (!OperatingSystem.IsWindows()) return;
+            try
+            {
+                if (gate.On && p.Out.PlaybackState == PlaybackState.Playing) p.Out.Pause();
+                else if (!gate.On && p.Out.PlaybackState == PlaybackState.Paused) p.Out.Play();
+            }
+            catch (Exception e) { Log.Write($"Pausing a sound failed: {e.Message}"); }
+        }
+    }
+
     void End(Playing p)
     {
         lock (_lock)
@@ -167,7 +194,8 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         try
         {
             if (!OperatingSystem.IsWindows()) return;
-            p.Out.Dispose();
+            // Not in the middle of pausing it.
+            lock (p) p.Out.Dispose();
             p.File.Dispose();
             p.Device.Dispose();
         }

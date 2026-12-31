@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace DeviceMacro.Core;
 
 /// <summary>Finds which steps belong together: IF with its ELSE and END IF, and REPEAT with its END.</summary>
@@ -135,7 +137,7 @@ public static class MacroFiles
 }
 
 /// <summary>Plays the steps of one macro.</summary>
-sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, CancellationToken stop)
+sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, PauseGate gate, CancellationToken stop)
 {
     /// <summary>A "Stop macro" step was reached.</summary>
     public sealed class EndException : Exception;
@@ -157,11 +159,14 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (options is not { } o || player.Watcher is not { } watcher || !(o.BlockKeyboard || o.BlockMouse || o.PauseOnMouse)) return null;
         // Without a way to stop, nothing may be blocked.
         bool keys = o.BlockKeyboard && o.StopKeys.Count > 0, mouse = o.BlockMouse && o.StopKeys.Count > 0;
+        HashSet<string> through = [.. o.StopKeys, .. o.OtherKeys ?? []];
         var swallowed = new HashSet<object>();
         (int X, int Y)? at = null;
         return watcher.Watch(keys, mouse || o.PauseOnMouse, e =>
         {
             if (e.Made || e.Ours) return false;
+            // A paused macro leaves the computer to the person. Only what went down before that and was kept must not come up now.
+            if (gate.On && (e.Down || e.Kind is not (SeenKind.Key or SeenKind.Button))) return false;
             if (e.Kind == SeenKind.Move && o.PauseOnMouse)
             {
                 // A desk that shakes is not a hand.
@@ -174,18 +179,50 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             }
             if (e.Kind == SeenKind.Key)
             {
-                if (!keys || e.Key != null && o.StopKeys.Contains(e.Key)) return false;
+                if (!keys || e.Key != null && through.Contains(e.Key)) return false;
                 // A key that was down before must be allowed to come up.
-                return e.Key == null || (e.Down ? swallowed.Add(e.Key) || true : swallowed.Remove(e.Key));
+                return e.Key == null ? !gate.On : (e.Down ? swallowed.Add(e.Key) || true : swallowed.Remove(e.Key));
             }
             if (!mouse) return false;
             return e.Kind != SeenKind.Button || (e.Down ? swallowed.Add(e.Button) || true : swallowed.Remove(e.Button));
         });
     }
 
-    /// <summary>Waits while the person moves the mouse, and a little longer.</summary>
-    async Task WhileMouseMoves()
+    /// <summary>Waits while the macro is paused, with its keys up. The answer is how many milliseconds that took.</summary>
+    async Task<long> WhilePaused(CancellationToken until)
     {
+        if (!gate.On) return 0;
+        long since = Environment.TickCount64;
+        held.Rest();
+        while (gate.On) await gate.Going.WaitAsync(until);
+        held.GoOn();
+        return Environment.TickCount64 - since;
+    }
+
+    /// <summary>Waits this long, or without an end. A pause of the macro comes on top of it.</summary>
+    public async Task Rest(double ms, CancellationToken until)
+    {
+        bool endless = ms < 0;
+        while (true)
+        {
+            await WhilePaused(until);
+            long since = Stopwatch.GetTimestamp();
+            using var over = CancellationTokenSource.CreateLinkedTokenSource(until);
+            var wait = Task.Delay(endless ? Timeout.Infinite : (int)Math.Round(ms), over.Token);
+            if (wait.IsCompleted || await Task.WhenAny(wait, gate.Pausing) == wait)
+            {
+                await wait;
+                return;
+            }
+            over.Cancel();
+            if (!endless) ms = Math.Max(0, ms - Stopwatch.GetElapsedTime(since).TotalMilliseconds);
+        }
+    }
+
+    /// <summary>Waits while the macro is paused, and while the person moves the mouse and a little longer. The answer is how long the pause was.</summary>
+    async Task<long> Halt()
+    {
+        long paused = await WhilePaused(stop);
         while (Volatile.Read(ref _mouseMoved) is var last && last != long.MinValue)
         {
             if (Environment.TickCount64 - last >= StillTime.TotalMilliseconds)
@@ -195,6 +232,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             }
             await Task.Delay(50, stop);
         }
+        return paused;
     }
 
     // --- time --------------------------------------------------------------------------
@@ -203,9 +241,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     async Task Pause(int ms)
     {
         double left = Math.Min(ms * _factor, int.MaxValue / 2);
-        await WhileMouseMoves();
-        await Task.Delay((int)Math.Round(left), stop);
-        await WhileMouseMoves();
+        await Halt();
+        await Rest(left, stop);
+        await Halt();
     }
 
     internal static int Clamp(int? ms) => Math.Clamp(ms ?? 0, 0, 86_400_000);
@@ -220,7 +258,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             if (done()) return true;
             if (timeout > 0 && Environment.TickCount64 - start >= timeout) return false;
             await Task.Delay(Look, stop);
-            await WhileMouseMoves();
+            // The time limit stands still too.
+            start += await Halt();
         }
     }
 
@@ -375,7 +414,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         for (int i = 0; i < steps.Count; i++)
         {
             stop.ThrowIfCancellationRequested();
-            await WhileMouseMoves();
+            await Halt();
             var s = steps[i];
             switch (s.Kind)
             {
@@ -716,14 +755,18 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     {
         if (player.Watcher is not { } watcher) throw new InvalidOperationException("This step needs Windows.");
         var came = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Pausing the macro is not what it waits for.
+        HashSet<string> own = s.Key == null ? [.. options?.StopKeys ?? [], .. options?.OtherKeys ?? []] : [];
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
         using (watcher.Watch(s.Button == null, s.Key == null, e =>
         {
-            if (!e.Ours && e.Down && (e.Kind == SeenKind.Key && (s.Key == null ? s.Button == null : e.Key == s.Key) || e.Kind == SeenKind.Button && (s.Button == null ? s.Key == null : e.Button == s.Button))) came.TrySetResult();
+            if (!e.Ours && !gate.On && !(e.Key != null && own.Contains(e.Key)) && e.Down && (e.Kind == SeenKind.Key && (s.Key == null ? s.Button == null : e.Key == s.Key) || e.Kind == SeenKind.Button && (s.Button == null ? s.Key == null : e.Button == s.Button))) came.TrySetResult();
             return false;
         }))
         {
             int timeout = Clamp(s.TimeoutMs);
-            var first = await Task.WhenAny(came.Task, Task.Delay(timeout > 0 ? timeout : Timeout.Infinite, stop));
+            var first = await Task.WhenAny(came.Task, Rest(timeout > 0 ? timeout : Timeout.Infinite, over.Token));
+            over.Cancel();
             stop.ThrowIfCancellationRequested();
             if (first != came.Task) TimeRanOut(s, "Nothing was pressed in time.");
         }
