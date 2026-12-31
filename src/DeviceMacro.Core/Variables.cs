@@ -42,7 +42,7 @@ public sealed partial class MacroVariables
     {
         // A calculation reads its variables itself, and the lines of a data list are taken as they are.
         // A value that came from outside, such as from the clipboard, must never become a part of a command.
-        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell);
+        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell) && s.Each != true;
         static bool Has(string? t) => t?.Contains('{') == true;
         if (s.Numbers == null && !(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
         string? Put(string? t) => t == null ? null : Fill(t);
@@ -107,13 +107,14 @@ public sealed partial class MacroVariables
         string? place = s.Kind switch
         {
             StepKind.FindPixel => "pixel",
-            StepKind.FindImage or StepKind.IfImage => "image",
+            StepKind.FindImage or StepKind.IfImage or StepKind.WaitImage => "image",
             StepKind.FindText or StepKind.IfText => "text",
             StepKind.ScanCode => "code",
             _ => null
         };
         if (place != null) s.SpotVariable ??= Free(place, "_x", "_y");
         if (s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
+        if (s.Each == true) s.Variable ??= Free("line", "");
     }
 
     /// <summary>
@@ -127,7 +128,7 @@ public sealed partial class MacroVariables
         var taken = Of(all).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var s in pasted.Select(p => p.If ?? p))
         {
-            if (s.Kind == StepKind.IfDns && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
+            if ((s.Kind == StepKind.IfDns || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
             {
                 s.Variable = null;
                 GiveNames(s, all.Concat(pasted));

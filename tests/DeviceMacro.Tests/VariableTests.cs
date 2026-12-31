@@ -169,6 +169,59 @@ public partial class UiTests
     }
 
     [Fact]
+    public async Task A_repeat_goes_through_the_lines_of_a_file()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, "yksi\n\nkäksi {x}\n\n");
+            MacroStep Each(string name = "line") => new() { Kind = StepKind.Repeat, Each = true, Variable = name, Target = "{file}" };
+            MacroStep end = new() { Kind = StepKind.EndRepeat }, path = Var(StepKind.CreateVariable, "file", file), after = Says("end");
+            // The steps inside add to the same file, which does not make more rounds.
+            MacroStep more = new() { Kind = StepKind.SaveVariable, Variable = "line", To = "{file}", Append = true };
+            Assert.Equal(("[yksi] [] [käksi {x}] end", 0), (await PlayVars(new(), 1, path, Each(), Says("[{line}]"), more, end, after)) is var (typed, problems) ? (typed, problems.Count) : default);
+            // One inside another, and a jump that stays inside goes on from its line.
+            File.WriteAllText(file, "a\nb");
+            Assert.Equal("aa ab ba bb end", (await PlayVars(new(), 1, path, Each(), Each("other"), Says("{line}{other}"), end, end, after)).Typed);
+            MacroStep label = new() { Kind = StepKind.Label, Label = "in" }, go = new() { Kind = StepKind.GoToLabel, Label = "in" };
+            Assert.Equal("a b end", (await PlayVars(new(), 1, path, Each(), go, Says("never"), label, Says("{line}"), end, after)).Typed);
+            // A jump from outside begins with the first line.
+            Assert.Equal("a b end", (await PlayVars(new(), 1, path, go, Each(), label, Says("{line}"), end, after)).Typed);
+            File.WriteAllText(file, " \n");
+            Assert.Equal("end", (await PlayVars(new(), 1, path, Each(), Says("never"), end, after)).Typed);
+        }
+        finally { File.Delete(file); }
+        var lost = await PlayVars(new(), 1, new() { Kind = StepKind.Repeat, Each = true, Variable = "line", Target = file }, Says("never"));
+        Assert.Equal("", lost.Typed);
+        Assert.Contains("was not found", Assert.Single(lost.Problems));
+        var written = new MacroStep { Kind = StepKind.Repeat, Each = true, Variable = "line", Text = "a\r\nb" };
+        Assert.Equal("a b", (await PlayVars(new(), 1, written, Says("{line}"), new() { Kind = StepKind.EndRepeat })).Typed);
+    }
+
+    [Fact]
+    public void A_repeat_for_each_line_has_words_a_variable_and_a_time()
+    {
+        MacroStep each = new() { Kind = StepKind.Repeat, Each = true, Target = @"C:\Lists\names.txt" }, end = new() { Kind = StepKind.EndRepeat }, wait = new() { Kind = StepKind.Wait, Ms = 1000 };
+        Assert.Equal("No variable is chosen on line 1.", MacroBlocks.Problem([each, end]));
+        MacroVariables.GiveNames(each, []);
+        Assert.Equal("REPEAT for each line of names.txt to line", MacroText.Describe(each));
+        Assert.Equal(["line"], MacroVariables.Of([each]));
+        // A pasted copy has a variable of its own, which the steps inside follow.
+        List<MacroStep> pasted = [each.Copy(), Says("{line}")];
+        MacroVariables.Renew(pasted, [each]);
+        Assert.Equal(("line2", "{line2}"), (pasted[0].Variable, pasted[1].Text));
+        string Time(params MacroStep[] steps) => MacroTime.Of(new() { Steps = [.. steps] }, _ => null).ToString();
+        Assert.Equal("at least 2sec", Time(each, wait, end, wait));
+        MacroStep Written(string text) => new() { Kind = StepKind.Repeat, Each = true, Variable = "v", Text = text };
+        Assert.Equal(("4sec", "1sec"), (Time(Written("a\nb\nc"), wait, end, wait), Time(Written(""), wait, end, wait)));
+        MacroStep Until(int count) => new() { Kind = StepKind.Repeat, Until = true, Count = count, If = new() { Kind = StepKind.IfWindow } };
+        Assert.Equal(("at least 2sec", "4sec"), (Time(Until(0), wait, end, wait), Time(Until(3), wait, end, wait)));
+        var m = new Macro { Steps = [each, Until(3)] };
+        var back = System.Text.Json.JsonSerializer.Deserialize(System.Text.Json.JsonSerializer.Serialize(m, ConfigJson.Default.Macro), ConfigJson.Default.Macro)!.Steps;
+        Assert.Equal((true, "line", true, StepKind.IfWindow), (back[0].Each, back[0].Variable, back[1].Until, back[1].If!.Kind));
+    }
+
+    [Fact]
     public void Variable_steps_have_words_and_are_kept_in_the_settings()
     {
         Assert.Equal("Create the variable count = \"1\"", MacroText.Describe(Var(StepKind.CreateVariable, "count", "1")));

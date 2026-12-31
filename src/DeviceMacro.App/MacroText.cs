@@ -172,6 +172,7 @@ public static class MacroText
         StepKind.PasteClipboard => "Paste from the clipboard",
         StepKind.WaitPixel => $"Wait until the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
         StepKind.FindPixel => $"Find the color {s.Color ?? "(none chosen)"}{Then(s)}",
+        StepKind.WaitImage => $"Wait until {Image(s)} {(s.Not == true ? "is gone from" : "is on")} the screen{(s.Not == true ? "" : Then(s))}",
         StepKind.FindImage => $"Find {Image(s)} on the screen{Then(s)}",
         StepKind.Screenshot => $"Take a screenshot of {s.Area switch { SearchArea.Window => "the active window", SearchArea.Region => "an area", _ => "the whole screen" }} as {ShotFormats.First(f => f.Value == (s.SaveAs ?? ShotFormat.Png)).Name}",
         StepKind.IfWindow => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} open",
@@ -190,6 +191,8 @@ public static class MacroText
         StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.Else => "ELSE",
         StepKind.EndIf => "END IF",
+        StepKind.Repeat when s.Each == true => $"REPEAT for each line of {ListName(s)} to {VariableName(s)}",
+        StepKind.Repeat when s is { If: { } wanted, Until: true } => $"REPEAT {(s.Count > 0 || StepNumbers.Any(s, StepNumbers.Count) ? $"up to {Rounds(s)} " : "")}UNTIL{Describe(wanted)[2..]}",
         StepKind.Repeat when s.If != null => $"REPEAT {(s.Count > 0 || StepNumbers.Any(s, StepNumbers.Count) ? $"{(s.IfOnce == true ? "" : "up to ")}{Rounds(s)} " : "")}{Describe(s.If)}",
         StepKind.Repeat => s.Count > 0 || StepNumbers.Any(s, StepNumbers.Count) ? $"REPEAT {Rounds(s)}" : "REPEAT until stopped",
         StepKind.EndRepeat => "END REPEAT",
@@ -202,7 +205,7 @@ public static class MacroText
         StepKind.SetVariable => $"Set {VariableName(s)} to {(s.FromClipboard == true ? "what is on the clipboard" : $"\"{Short(s.Text)}\"")}",
         StepKind.Calculate => $"Calculate {VariableName(s)} = {(string.IsNullOrWhiteSpace(s.Text) ? "(nothing yet)" : Short(s.Text.Trim()))}",
         StepKind.SaveVariable => s.To == null ? $"Put {VariableName(s)} on the clipboard" : $"Save {VariableName(s)} to {(string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To))}",
-        StepKind.DataList => $"Next line of {(s.Target == null ? "the list" : string.IsNullOrWhiteSpace(s.Target) ? "a file (none chosen)" : FileName(s.Target))} to {VariableName(s)}",
+        StepKind.DataList => $"Next line of {ListName(s)} to {VariableName(s)}",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
         StepKind.Comment => Short(s.Text),
         StepKind.VirtualDesktop => (s.Desktop ?? DesktopAction.Next) switch
@@ -358,6 +361,9 @@ public static class MacroText
 
     static string LabelName(MacroStep s) => string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"";
 
+    /// <summary>Where the lines of a data list are.</summary>
+    static string ListName(MacroStep s) => s.Target == null ? "the list" : string.IsNullOrWhiteSpace(s.Target) ? "a file (none chosen)" : FileName(s.Target);
+
     static string Texts(MacroStep s) => s.Texts is { Count: > 0 } all ? $"the text {string.Join(" or ", all.Select(t => $"\"{t}\""))}" : "a text (none given)";
 
     public static readonly (string Name, WhichPlace Value)[] Places =
@@ -399,7 +405,7 @@ public static class MacroText
         }
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
-        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode || s is { Kind: StepKind.ReadText or StepKind.ReadCode, Area: SearchArea.Drawn };
+        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode || s is { Kind: StepKind.ReadText or StepKind.ReadCode, Area: SearchArea.Drawn };
         Add(waits, s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs) ? $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind is StepKind.ReadText or StepKind.ReadCode && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there is no {(s.Kind == StepKind.ReadCode ? "code" : "text")}");
         Add(s is { Kind: StepKind.ReadText, CleanText: true }, "clean text");

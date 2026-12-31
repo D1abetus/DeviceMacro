@@ -136,6 +136,7 @@ public sealed class StepDialog : Dialog
             Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
         StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s),
             Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
+        StepKind.WaitImage => WaitImageParts(s),
         StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
         StepKind.Screenshot => ScreenshotParts(s),
         StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
@@ -144,6 +145,7 @@ public sealed class StepDialog : Dialog
         StepKind.ReadText => ReadParts(s),
         StepKind.ReadCode => [.. AreaToRead(s, "Read the code of", "code"), .. SaveChoice(s, "Save the content to", "code_text"), Test("Test", ReadCodeNow)],
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
+        StepKind.Repeat when s.Each == true => EachLineParts(s),
         StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
         StepKind.Label => [Field("Name of the label", Box(s.Label, "", v => s.Label = v)), Hint("A place in the macro that \"Go to label\" jumps to. It does nothing by itself.")],
@@ -259,6 +261,13 @@ public sealed class StepDialog : Dialog
             MacroVariables.GiveNames(s.If, _steps);
             _result.Text = "";
         }));
+        if (s.Until == true) return
+        [
+            Field("Repeat until", menu),
+            TrueOrFalse(condition, "IF True repeats until this is so, IF False until it is not. It is checked at END REPEAT after every round, so the steps inside are always played at least once."),
+            .. Parts(condition),
+            Ui.Row(new TextBlock { Text = "At most" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = no limit)"))
+        ];
         return
         [
             Ui.Row(new TextBlock { Text = "Repeat" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint(s.IfOnce == true ? "times (0 = until stopped)" : "times at most (0 = no limit)")),
@@ -813,12 +822,35 @@ public sealed class StepDialog : Dialog
 
     enum AfterList { Stop, StartOver, GoOn, Label }
 
-    Control[] DataListParts(MacroStep s)
+    /// <summary>The lines that the person writes, or the file that they are in.</summary>
+    Control[] ListLines(MacroStep s)
     {
         // Only one of the two is kept in the step. The other one stays here while the window is open.
         Control source = s.Target == null ? Lines(s.Text, v => s.Text = v)
             : Path(s.Target, v => s.Target = v, "Choose a text file", types: new FilePickerFileType("Text files") { Patterns = ["*.txt", "*.csv"] });
         if (source is TextBox lines) lines.TextWrapping = TextWrapping.NoWrap;
+        return
+        [
+            Field("Lines", Pick<bool>([("Write them here", false), ("From a text file", true)], s.Target != null, v => Redraw(() =>
+            {
+                if (v == (s.Target != null)) return;
+                (_listFile, _listText) = v ? (_listFile, s.Text) : (s.Target, _listText);
+                s.Target = v ? _listFile ?? "" : null;
+                s.Text = v ? null : _listText ?? "";
+            }))),
+            source
+        ];
+    }
+
+    Control[] EachLineParts(MacroStep s) =>
+    [
+        .. ListLines(s), VariableChoice(s, "Put the line in"),
+        Hint("Everything between REPEAT and END REPEAT is played once for each line, from the first to the last. In the steps inside, write the name of the variable in braces, or choose it with Insert a variable."),
+        Hint("The file is read when the repeating begins. Empty lines at its end do not count, and without any lines the steps inside are not played.")
+    ];
+
+    Control[] DataListParts(MacroStep s)
+    {
         var where = new ContentControl();
         void ShowLabels() => where.Content = s.Label != null ? LabelChoice(s) : null;
         ShowLabels();
@@ -830,15 +862,7 @@ public sealed class StepDialog : Dialog
             });
         return
         [
-            VariableChoice(s, "Put the line in"),
-            Field("Lines", Pick<bool>([("Write them here", false), ("From a text file", true)], s.Target != null, v => Redraw(() =>
-            {
-                if (v == (s.Target != null)) return;
-                (_listFile, _listText) = v ? (_listFile, s.Text) : (s.Target, _listText);
-                s.Target = v ? _listFile ?? "" : null;
-                s.Text = v ? null : _listText ?? "";
-            }))),
-            source,
+            VariableChoice(s, "Put the line in"), .. ListLines(s),
             Hint("Every time the macro comes to this step, the variable gets the next line. Put the step inside a REPEAT to go through the list."),
             Ui.Row(new TextBlock { Text = "After the last line" }, after, where),
             Check("When the macro is played again, go on from the next line", s.Keep, v => s.Keep = v),
@@ -1163,7 +1187,7 @@ public sealed class StepDialog : Dialog
             Redraw(() =>
             {
                 (s.Image, s.Frame) = (p.ToText(), null);
-                if (s.Kind != StepKind.IfImage) return;
+                if (s.Kind is not (StepKind.IfImage or StepKind.WaitImage)) return;
                 SetSpot(s, a.X, a.Y);
                 s.InWindow = null;
             });
@@ -1340,6 +1364,17 @@ public sealed class StepDialog : Dialog
     {
         var where = Ui.Choice<bool>([($"to the middle of the {what}", false), ($"to a random spot on the {what}", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null);
         return [Ui.Row(Check("Move the mouse", s.MoveThere, v => s.MoveThere = v), where), Wander(s), SpotVariables(s)];
+    }
+
+    Control[] WaitImageParts(MacroStep s)
+    {
+        var until = Field("Wait until", Ui.Choice<bool>([("The image appears", false), ("The image is gone", true)], s.Not == true, v => Redraw(() =>
+        {
+            // What has gone has no place.
+            (s.Not, s.MoveThere, s.SpotVariable) = (v ? true : null, null, null);
+            if (!v) MacroVariables.GiveNames(s, _steps);
+        })));
+        return [until, ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. s.Not == true ? [] : ToImage(s), Limit(s), Test("Test", FindNow)];
     }
 
     /// <summary>The variables that get the place of what was found.</summary>
