@@ -688,8 +688,8 @@ public sealed class StepDialog : Dialog
             Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.Screenshots.Home)),
             Field("File type", Pick(MacroText.ShotFormats, format, v => Redraw(() => s.SaveAs = v)))];
         if (Screenshots.HasQuality(format)) all.Add(Ui.Row(new TextBlock { Text = "Quality" }, Ui.Number(s.Count ?? Screenshots.Quality, 1, 100, 5, v => s.Count = v), Ui.Hint("% (smaller makes a smaller file)")));
-        all.Add(Field("File name", Ui.Choice(MacroText.ShotNames, s.Naming ?? ShotName.NameTime, v => Redraw(() => s.Naming = v))));
-        if (s.Naming is null or ShotName.NameTime) all.Add(Field("Name", Box(s.Text, "", v => s.Text = v, 300)));
+        all.Add(Field("File name", Box(s.Text, "", v => s.Text = v, 300)));
+        all.Add(Field("Add to file name", Ui.Choice(MacroText.ShotNames, s.Naming ?? ShotName.DateTime, v => s.Naming = v)));
         all.Add(Hint("A file that is there already is never replaced."));
         all.Add(Test("Test", ShootNow));
         return [.. all];

@@ -190,7 +190,7 @@ public static class MacroText
     public static readonly (string Name, ShotFormat Value)[] ShotFormats = [("PNG", ShotFormat.Png), ("JPG", ShotFormat.Jpg), ("WebP", ShotFormat.WebP), ("BMP", ShotFormat.Bmp)];
 
     public static readonly (string Name, ShotName Value)[] ShotNames =
-        [("Name, date and time", ShotName.NameTime), ("Date and time", ShotName.DateTime), ("Only time", ShotName.Time), ("Number: 1, 2, 3", ShotName.Number), ("Alphabet: A, B, C", ShotName.Letters), ("Random letters and numbers", ShotName.Random)];
+        [("Date and time", ShotName.DateTime), ("Only time", ShotName.Time), ("Number: 1, 2, 3", ShotName.Number), ("Alphabet: A, B, C", ShotName.Letters), ("Random letters and numbers", ShotName.Random)];
 
     public static readonly (string Name, HeadsetChange Value)[] HeadsetChanges =
         [("Noise control", HeadsetChange.Noise), ("Equalizer", HeadsetChange.Equalizer), ("Your own voice in the headset", HeadsetChange.Sidetone), ("Microphone volume", HeadsetChange.Microphone)];

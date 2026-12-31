@@ -100,11 +100,12 @@ public class RecorderTests
         File.WriteAllText(Path.Combine(home, "Z.jpeg"), "");
         Assert.Equal(["4.png", "AA.png", "AB.png"], new[] { Take(ShotName.Number), Take(ShotName.Letters), Take(ShotName.Letters) });
         Assert.Matches("^[a-z0-9]{10}[.]png$", Take(ShotName.Random));
-        Assert.Matches(@"^a_b \d{4}-\d\d-\d\d \d\d-\d\d-\d\d[.]png$", Take(ShotName.NameTime, text: " a:b "));
-        Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d-\d\d-\d\d[.]png$", Take(ShotName.DateTime));
+        Assert.Equal(["Screenshot_1.png", "Screenshot_2.png", "Screenshot_A.png", "Other_1.png"], new[] { Take(ShotName.Number, text: "Screenshot"), Take(ShotName.Number, text: "Screenshot"), Take(ShotName.Letters, text: "Screenshot"), Take(ShotName.Number, text: "Other") });
+        Assert.Matches(@"^a_b_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d[.]png$", Take(ShotName.DateTime, text: " a:b "));
+        Assert.Matches(@"^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d[.]png$", Take(ShotName.DateTime));
         var times = Enumerable.Range(0, 5).Select(_ => Take(ShotName.Time)).ToList();
         Assert.Equal(5, times.Distinct().Count());
-        Assert.All(times, n => Assert.Matches(@"^\d\d-\d\d-\d\d( [(]\d[)])?[.]png$", n));
+        Assert.All(times, n => Assert.Matches(@"^\d\d-\d\d-\d\d(_[(]\d[)])?[.]png$", n));
 
         // What is in the pictures, in every type.
         foreach (var format in Enum.GetValues<ShotFormat>())
@@ -439,7 +440,7 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Click(shoot, "Test");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return shoot.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text?.StartsWith("Saved ") == true); }, "a screenshot");
-        Assert.EndsWith(".webp", Assert.Single(Directory.GetFiles(shots, "Screenshot *")));
+        Assert.EndsWith(".webp", Assert.Single(Directory.GetFiles(shots, "Screenshot_*")));
         shoot.Close();
 
         // Every kind of step has a settings window that opens.

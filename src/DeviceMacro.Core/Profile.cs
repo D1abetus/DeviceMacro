@@ -108,7 +108,7 @@ public sealed class MacroStep
     /// <summary>Which stick moves. Count is how far, in percent, and Ms how long, or null until another step moves it.</summary>
     public GamepadStick? Stick { get; set; }
     public StickWay? Way { get; set; }
-    /// <summary>For a screenshot. To is the folder, Text the name in front of the time, and Count the quality of the file.</summary>
+    /// <summary>For a screenshot. To is the folder, Text the start of the file's name, and Count the quality of the file.</summary>
     public ShotFormat? SaveAs { get; set; }
     public ShotName? Naming { get; set; }
 

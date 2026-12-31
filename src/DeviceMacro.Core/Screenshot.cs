@@ -4,8 +4,8 @@ namespace DeviceMacro.Core;
 
 /// <summary>The kinds of file a screenshot can be saved as.</summary>
 public enum ShotFormat { Png, Jpg, WebP, Bmp }
-/// <summary>How the files of screenshots get their names. DateTime and Time have no name in front.</summary>
-public enum ShotName { NameTime, DateTime, Time, Number, Letters, Random }
+/// <summary>What comes after the name in the files of screenshots, such as Screenshot_1.</summary>
+public enum ShotName { DateTime, Time, Number, Letters, Random }
 
 /// <summary>Takes screenshots for macros and saves them.</summary>
 /// <param name="home">Where they go when the step has no folder.</param>
@@ -63,27 +63,24 @@ public sealed class Screenshots(string home, Func<Picture, ShotFormat, int, byte
 
     static IEnumerable<string> All(MacroStep s, DateTime now, HashSet<string> taken)
     {
-        string Now(string format) => now.ToString(format, CultureInfo.InvariantCulture);
-        switch (s.Naming ?? ShotName.NameTime)
+        string start = Clean(s.Text) is { Length: > 0 } name ? name + "_" : "";
+        // What the pictures of the same name have after it.
+        var ends = taken.Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)).Select(n => n[start.Length..]).Where(n => n.Length > 0).ToList();
+        IEnumerable<string> Timed(string format)
         {
-            // Longer ones are dates or numbers of a camera, and words, which would make the count jump.
-            case ShotName.Number:
-                int last = taken.Where(n => n.Length <= 6 && n.All(char.IsAsciiDigit)).Select(int.Parse).DefaultIfEmpty(0).Max();
-                return Enumerable.Range(last + 1, 1_000_000).Select(n => n.ToString(CultureInfo.InvariantCulture));
-            case ShotName.Letters:
-                int letter = taken.Where(n => n.Length <= 2 && n.All(char.IsAsciiLetterUpper)).Select(Count).DefaultIfEmpty(0).Max();
-                return Enumerable.Range(letter + 1, 1_000_000).Select(Letters);
-            case ShotName.Random:
-                return Enumerable.Range(0, 100).Select(_ => System.Security.Cryptography.RandomNumberGenerator.GetString("abcdefghijklmnopqrstuvwxyz0123456789", 10));
-            case var way:
-                string first = way switch
-                {
-                    ShotName.Time => Now("HH-mm-ss"),
-                    ShotName.NameTime when Clean(s.Text) is { Length: > 0 } name => $"{name} {Now("yyyy-MM-dd HH-mm-ss")}",
-                    _ => Now("yyyy-MM-dd HH-mm-ss")
-                };
-                return Enumerable.Range(1, 1_000_000).Select(n => n == 1 ? first : $"{first} ({n})");
+            string time = now.ToString(format, CultureInfo.InvariantCulture);
+            return Enumerable.Range(1, 1_000_000).Select(n => n == 1 ? time : $"{time}_({n})");
         }
+        var all = (s.Naming ?? ShotName.DateTime) switch
+        {
+            ShotName.Time => Timed("HH-mm-ss"),
+            // Longer ones are dates or numbers of a camera, and words, which would make the count jump.
+            ShotName.Number => Enumerable.Range(1 + ends.Where(n => n.Length <= 6 && n.All(char.IsAsciiDigit)).Select(int.Parse).DefaultIfEmpty(0).Max(), 1_000_000).Select(n => n.ToString(CultureInfo.InvariantCulture)),
+            ShotName.Letters => Enumerable.Range(1 + ends.Where(n => n.Length <= 2 && n.All(char.IsAsciiLetterUpper)).Select(Count).DefaultIfEmpty(0).Max(), 1_000_000).Select(Letters),
+            ShotName.Random => Enumerable.Range(0, 100).Select(_ => System.Security.Cryptography.RandomNumberGenerator.GetString("abcdefghijklmnopqrstuvwxyz0123456789", 10)),
+            _ => Timed("yyyy-MM-dd_HH-mm-ss")
+        };
+        return all.Select(n => start + n);
     }
 
     /// <summary>Without the signs that Windows does not allow in the name of a file.</summary>
