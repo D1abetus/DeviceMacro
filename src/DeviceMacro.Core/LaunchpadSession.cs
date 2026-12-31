@@ -13,6 +13,8 @@ public interface ILaunchpadLink : IDisposable
     event Action<byte, byte, byte>? Message;
     void Start();
     void Send(byte[] message);
+    /// <summary>The next long message from the device, or null when none comes in this many milliseconds.</summary>
+    byte[]? Receive(int milliseconds);
 }
 
 /// <summary>What macro steps can do to the Launchpad.</summary>
@@ -65,6 +67,10 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
     public event Action? ViewChanged;
     /// <summary>Technical details for the log.</summary>
     public event Action<string>? Detail;
+
+    /// <summary>The connected Launchpad, or the last one that was.</summary>
+    public LaunchpadModel? Model { get; private set; }
+    readonly ConcurrentQueue<(Action<PadMemory> Run, TaskCompletionSource Done)> _jobs = new();
 
     public SessionStatus Status { get; private set; } = new(false, "Looking for the Launchpad", false);
     public bool Stealth => _stealth;
@@ -181,6 +187,38 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
         }
     }
 
+    /// <summary>Runs work on the Launchpad's own memory. The pads and lights rest meanwhile.</summary>
+    public Task UseMemory(Action<PadMemory> work)
+    {
+        if (!Status.Connected) return Task.FromException(new PadMemoryException("Connect the Launchpad first."));
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _jobs.Enqueue((work, done));
+        _wake.Set();
+        return done.Task;
+    }
+
+    void RunJobs(ILaunchpadLink link)
+    {
+        foreach (string slot in _held.Values) _player.Release(slot);
+        _held.Clear();
+        // Custom modes are not there while programs light the pads.
+        link.Send(link.Model.Leave());
+        Thread.Sleep(50);
+        while (_jobs.TryDequeue(out var job))
+        {
+            try
+            {
+                job.Run(new PadMemory(link.Model, link.Send, link.Receive, text => Detail?.Invoke(text)));
+                job.Done.SetResult();
+            }
+            catch (Exception e) { job.Done.SetException(e); }
+        }
+        link.Send(link.Model.Enter());
+        Thread.Sleep(50);
+        // Pads pressed meanwhile sent what the custom mode says.
+        _messages.Clear();
+    }
+
     void SetStatus(bool connected, string text, bool present)
     {
         var s = new SessionStatus(connected, text, present);
@@ -221,6 +259,7 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
             {
                 _held.Clear();
                 _player.StopAll(Device);
+                while (_jobs.TryDequeue(out var job)) job.Done.SetException(new PadMemoryException("The Launchpad was disconnected."));
                 try { link?.Dispose(); }
                 catch (Exception e) { Detail?.Invoke($"Closing the Launchpad failed: {e.Message}"); }
             }
@@ -243,6 +282,7 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
             link.Start();
             link.Send(model.Enter());
             Thread.Sleep(50);
+            Model = model;
             SetStatus(true, model.Name, true);
             var shown = new Dictionary<(int, int), Rgb>();
             long seen = Environment.TickCount64, check = seen;
@@ -256,6 +296,12 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
                 {
                     check = now;
                     if (!link.Present) return;
+                }
+                if (!_jobs.IsEmpty)
+                {
+                    RunJobs(link);
+                    shown.Clear();
+                    seen = Environment.TickCount64;
                 }
                 while (_messages.TryDequeue(out var m))
                     if (model.Decode(m.Status, m.Number, m.Value) is var (x, y, down)) OnPad(x, y, down);
