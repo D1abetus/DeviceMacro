@@ -207,6 +207,31 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         }
     }
 
+    public (int Current, int Count)? VirtualDesktops()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        const string explorer = @"Software\Microsoft\Windows\CurrentVersion\Explorer\";
+        using var here = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(explorer + "VirtualDesktops");
+        var current = here?.GetValue("CurrentVirtualDesktop") as byte[];
+        if (current == null)
+        {
+            // Windows 10 keeps it apart for each sign-in.
+            using var me = Process.GetCurrentProcess();
+            using var session = Microsoft.Win32.Registry.CurrentUser.OpenSubKey($@"{explorer}SessionInfo\{me.SessionId}\VirtualDesktops");
+            current = session?.GetValue("CurrentVirtualDesktop") as byte[];
+        }
+        return DesktopOf(here?.GetValue("VirtualDesktopIDs") as byte[], current);
+    }
+
+    /// <summary>Windows keeps the ids of all desktops in a row, 16 bytes each, and none at all before the second desktop is made.</summary>
+    internal static (int Current, int Count)? DesktopOf(byte[]? all, byte[]? current)
+    {
+        int count = (all?.Length ?? 0) / 16;
+        if (count <= 1) return (1, 1);
+        for (int i = 0; i < count; i++) if (current != null && all.AsSpan(i * 16, 16).SequenceEqual(current)) return (i + 1, count);
+        return null;
+    }
+
     public IReadOnlyList<string> Printers() => WindowsPrinter.Names();
     // The macro can stop while Windows asks something, such as where the printer of PDF files saves. Pages not sent yet are left out then.
     public Task Print(string file, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(file, printer, stop), stop).WaitAsync(stop);

@@ -16,20 +16,84 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task The_Computer_menu_has_every_step_and_macros_do_them()
     {
-        Assert.Equal(["Shut down", "Restart", "Sleep", "Lock", "Log out", "Print a file"], ComputerGroup.Choices.Select(c => c.Name));
+        Assert.Equal(["Shut down", "Restart", "Sleep", "Lock", "Log out", "Virtual desktop", "Print a file"], ComputerGroup.Choices.Select(c => c.Name));
         var steps = ComputerGroup.Choices.Select(c => c.Make()).ToArray();
         Assert.All(steps, s => Assert.Same(ComputerGroup, StepCatalog.GroupOf(s)));
-        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Print (none chosen)"], steps.Select(MacroText.Describe));
+        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Go to the next virtual desktop", "Print (none chosen)"], steps.Select(MacroText.Describe));
 
         string file = Path.Combine(Directory.CreateTempSubdirectory().FullName, "bill.pdf");
         File.WriteAllText(file, "");
-        (steps[5].Target, steps[5].Printer) = (file, "HP LaserJet");
+        (steps[6].Target, steps[6].Printer) = (file, "HP LaserJet");
         var desk = new FakeDesktop();
         var (_, problems) = await PlayCommand(desk, [.. steps, new() { Kind = StepKind.Print, Target = $"\"{file}\"" }]);
         Assert.Empty(problems);
         Assert.Equal(["ShutDown", "Restart", "Sleep", "Lock", "LogOut", "print bill.pdf on HP LaserJet", "print bill.pdf on the default"], desk.Done);
-        Assert.Equal("on HP LaserJet", MacroText.Details(steps[5]));
-        Assert.False(new Macro { Steps = [steps[5]] }.CanRepeat);
+        Assert.Equal("on HP LaserJet", MacroText.Details(steps[6]));
+        Assert.False(new Macro { Steps = [steps[6]] }.CanRepeat);
+    }
+
+    [Theory]
+    [InlineData(DesktopAction.Next, "+MetaLeft +ControlLeft +ArrowRight -ArrowRight -ControlLeft -MetaLeft")]
+    [InlineData(DesktopAction.Previous, "+MetaLeft +ControlLeft +ArrowLeft -ArrowLeft -ControlLeft -MetaLeft")]
+    [InlineData(DesktopAction.New, "+MetaLeft +ControlLeft +KeyD -KeyD -ControlLeft -MetaLeft")]
+    [InlineData(DesktopAction.Close, "+MetaLeft +ControlLeft +F4 -F4 -ControlLeft -MetaLeft")]
+    [InlineData(DesktopAction.TaskView, "+MetaLeft +Tab -Tab -MetaLeft")]
+    public async Task Virtual_desktops_change_with_the_shortcuts_of_Windows(DesktopAction action, string keys)
+    {
+        var step = new MacroStep { Kind = StepKind.VirtualDesktop, Desktop = action };
+        Assert.Equal((keys, 0), await PlayCommand(new FakeDesktop(), step) is var (typed, problems) ? (typed, problems.Count) : default);
+        Assert.Equal(action is not (DesktopAction.New or DesktopAction.Close), new Macro { Steps = [step] }.CanRepeat);
+    }
+
+    [Theory]
+    [InlineData(1, 3, 2, 0, "")]
+    [InlineData(3, 1, 0, 2, "")]
+    [InlineData(2, 2, 0, 0, "")]
+    [InlineData(1, 5, 0, 0, "There is no virtual desktop 5. 4 are open.")]
+    public async Task A_macro_goes_to_a_virtual_desktop_by_its_number(int from, int to, int right, int left, string problem)
+    {
+        var input = new FakeInput();
+        int Pressed(string key) => input.Log.Count(k => k == "+" + key);
+        var desk = new FakeDesktop { Desktops = () => (from + Pressed("ArrowRight") - Pressed("ArrowLeft"), 4) };
+        using var player = new MacroPlayer(input) { Desktop = desk };
+        var (ended, said) = (new TaskCompletionSource(), "");
+        player.Failed += (_, e) => said = e;
+        player.Ended += _ => ended.TrySetResult();
+        player.Press("x", new Macro { Steps = [new() { Kind = StepKind.VirtualDesktop, Desktop = DesktopAction.GoTo, Count = to }] });
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal((right, left, problem), (Pressed("ArrowRight"), Pressed("ArrowLeft"), said));
+    }
+
+    [Fact]
+    public void Virtual_desktops_are_counted_from_what_Windows_keeps()
+    {
+        byte[] a = Guid.NewGuid().ToByteArray(), b = Guid.NewGuid().ToByteArray();
+        Assert.Equal((1, 1), WindowsDesktop.DesktopOf(null, null));
+        Assert.Equal((1, 1), WindowsDesktop.DesktopOf(a, a));
+        Assert.Equal((2, 2), WindowsDesktop.DesktopOf([.. a, .. b], b));
+        Assert.Null(WindowsDesktop.DesktopOf([.. a, .. b], null));
+        // Off Windows there are none to ask about.
+        Assert.Equal(OperatingSystem.IsWindows(), new WindowsDesktop().VirtualDesktops() != null);
+    }
+
+    [AvaloniaFact]
+    public void The_virtual_desktop_step_has_its_choices()
+    {
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: new FakeDesktop());
+        var d = new StepDialog(model, ComputerGroup.Choices.Single(c => c.Name == "Virtual desktop").Make(), "Virtual desktop", []);
+        d.Show();
+        Dispatcher.UIThread.RunJobs();
+        ComboBox What() => d.GetVisualDescendants().OfType<ComboBox>().Single();
+        Assert.Empty(d.GetVisualDescendants().OfType<NumericUpDown>());
+        What().SelectedIndex = 2;
+        Dispatcher.UIThread.RunJobs();
+        d.GetVisualDescendants().OfType<NumericUpDown>().Single().Value = 3;
+        Assert.Equal("Go to virtual desktop 3", MacroText.Describe(d.Step));
+        Shot(d, "192-virtual-desktop");
+        What().SelectedIndex = 3;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((DesktopAction.New, null), (d.Step.Desktop, d.Step.Count));
+        d.Close();
     }
 
     [Theory]

@@ -578,9 +578,44 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.PadStealth: foreach (var p in player.Pads.For(slot)) p.ToggleStealth(); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
+            case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
             case StepKind.Print: await Desk.Print(MacroFiles.ToPrint(s.Target), s.Printer, stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
+    }
+
+    /// <summary>Uses the shortcuts of Windows, because programs have no lasting way to change the desktop.</summary>
+    async Task ChangeDesktop(MacroStep s)
+    {
+        Task Next() => Together("MetaLeft", "ControlLeft", "ArrowRight");
+        Task Previous() => Together("MetaLeft", "ControlLeft", "ArrowLeft");
+        switch (s.Desktop ?? DesktopAction.Next)
+        {
+            case DesktopAction.Next: await Next(); break;
+            case DesktopAction.Previous: await Previous(); break;
+            case DesktopAction.New: await Together("MetaLeft", "ControlLeft", "KeyD"); break;
+            case DesktopAction.Close: await Together("MetaLeft", "ControlLeft", "F4"); break;
+            case DesktopAction.TaskView: await Together("MetaLeft", "Tab"); break;
+            case DesktopAction.GoTo:
+                int to = Math.Max(1, s.Count ?? 1);
+                while (true)
+                {
+                    var (now, count) = Desk.VirtualDesktops() ?? throw new InvalidOperationException("Windows did not tell which virtual desktop is open.");
+                    if (now == to) break;
+                    if (to > count) throw new InvalidOperationException($"There is no virtual desktop {to}. {(count == 1 ? "Only one is" : $"{count} are")} open.");
+                    await (now < to ? Next() : Previous());
+                    if (!await Until(() => Desk.VirtualDesktops()?.Current != now, 3000)) throw new InvalidOperationException("Windows did not change the virtual desktop.");
+                }
+                break;
+        }
+    }
+
+    async Task Together(params string[] ids)
+    {
+        var keys = ids.Select(id => InputKeys.Find(id)!).ToList();
+        foreach (var k in keys) held.Down(k);
+        await Task.Delay(MacroPlayer.Tap, stop);
+        foreach (var k in Enumerable.Reverse(keys)) held.Up(k);
     }
 
     async Task RunCommand(MacroStep s)

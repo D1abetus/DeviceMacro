@@ -133,6 +133,7 @@ public sealed class StepDialog : Dialog
         StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v),
             Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],
         StepKind.Print => Print(s),
+        StepKind.VirtualDesktop => VirtualDesktop(s),
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
             Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
         StepKind.Record => [Field("What to do", Pick<Turn>([("Start, and stop the next time", Turn.Toggle), ("Start", Turn.On), ("Stop and save", Turn.Off)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v)),
@@ -655,6 +656,25 @@ public sealed class StepDialog : Dialog
         catch (OperationCanceledException) { return; }
         catch (Exception e) { said = e.Message; }
         if (_command == mine) _result.Text = said;
+    }
+
+    Control[] VirtualDesktop(MacroStep s)
+    {
+        var action = s.Desktop ?? DesktopAction.Next;
+        return
+        [
+            Field("What to do", Ui.Choice(MacroText.DesktopActions, action, v => Redraw(() => (s.Desktop, s.Count) = (v, v == DesktopAction.GoTo ? s.Count ?? 1 : null)))),
+            .. action == DesktopAction.GoTo ? [Ui.Row(new TextBlock { Text = "Desktop" }, Ui.Number(s.Count ?? 1, 1, 50, 1, v => s.Count = v))] : Array.Empty<Control>(),
+            Hint(action switch
+            {
+                DesktopAction.GoTo => "Desktops are counted from the left in Task View. The macro stops at this step when there are not that many.",
+                DesktopAction.New => "Windows makes it last in the row and goes there.",
+                DesktopAction.Close => "The windows on it move to the desktop beside it. The last desktop does not close.",
+                DesktopAction.TaskView => "Shows all windows and desktops, like Win + Tab.",
+                _ => "Nothing happens when there are no more desktops in that direction."
+            }),
+            Hint("Add a short Wait after this step if the next one uses a window there.")
+        ];
     }
 
     Control[] Print(MacroStep s)

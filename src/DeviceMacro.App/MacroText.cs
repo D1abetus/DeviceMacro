@@ -176,6 +176,11 @@ public static class MacroText
         StepKind.RunMacro => $"Run the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
         StepKind.Comment => Short(s.Text),
+        StepKind.VirtualDesktop => (s.Desktop ?? DesktopAction.Next) switch
+        {
+            DesktopAction.GoTo => $"Go to virtual desktop {s.Count ?? 1}",
+            var d => DesktopActions.First(a => a.Value == d).Name
+        },
         StepKind.Print => $"Print {FileName(s.Target)}",
         StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", PowerAction.LogOut => "Log out of Windows", _ => "Lock the computer" },
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Y < 0 ? "left" : "right")}{Notches(s)}" : $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{Notches(s)}",
@@ -195,6 +200,9 @@ public static class MacroText
         StepKind.PadStealth => "Launchpad stealth on or off",
         _ => Media(s.Media)
     };
+
+    public static readonly (string Name, DesktopAction Value)[] DesktopActions = [("Go to the next virtual desktop", DesktopAction.Next), ("Go to the previous virtual desktop", DesktopAction.Previous),
+        ("Go to a virtual desktop by number", DesktopAction.GoTo), ("Make a new virtual desktop", DesktopAction.New), ("Close this virtual desktop", DesktopAction.Close), ("Open Task View", DesktopAction.TaskView)];
 
     public static readonly (string Name, ShotFormat Value)[] ShotFormats = [("PNG", ShotFormat.Png), ("JPG", ShotFormat.Jpg), ("WebP", ShotFormat.WebP), ("BMP", ShotFormat.Bmp)];
 

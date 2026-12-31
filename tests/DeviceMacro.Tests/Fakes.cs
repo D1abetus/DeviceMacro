@@ -122,6 +122,8 @@ sealed class FakeDesktop : IDesktop
     public string ClipboardText() => Clipboard;
     public void SetClipboard(string? text) => Clipboard = text ?? "";
     public void Power(PowerAction action) => Done.Add(action.ToString());
+    public Func<(int, int)?> Desktops = () => (1, 1);
+    public (int Current, int Count)? VirtualDesktops() => Desktops();
     public IReadOnlyList<string> Printers() => ["HP LaserJet", "Microsoft Print to PDF"];
     public Task Print(string file, string? printer, CancellationToken stop)
     {

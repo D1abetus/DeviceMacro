@@ -7,11 +7,13 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell, Print }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell, Print, VirtualDesktop }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
 public enum PowerAction { ShutDown, Restart, Sleep, Lock, LogOut }
+/// <summary>What happens with the virtual desktops of Windows. For GoTo, Count is the number of the desktop, from 1.</summary>
+public enum DesktopAction { Next, Previous, GoTo, New, Close, TaskView }
 public enum MouseButton { Left, Right, Middle, Forward, Back }
 /// <summary>What is printed on the keys of the keyboard.</summary>
 public enum Keyboards { Nordic, UnitedStates, UnitedKingdom, German, French, Spanish }
@@ -110,6 +112,7 @@ public sealed class MacroStep
     /// <summary>A date format of .NET.</summary>
     public string? Format { get; set; }
     public PowerAction? Power { get; set; }
+    public DesktopAction? Desktop { get; set; }
     /// <summary>The name of the printer in Windows. Null is the default printer.</summary>
     public string? Printer { get; set; }
     /// <summary>What changes on the headset. Count is the new value, or <see cref="HeadsetSession.Next"/>.</summary>
@@ -188,8 +191,8 @@ public sealed class Macro
     [JsonInclude] internal string? Arguments { get; set; }
     [JsonInclude] internal MediaAction? Media { get; set; }
 
-    /// <summary>Opening a program, printing a file, or Windows asking for administrator rights, over and over is never what someone wants.</summary>
-    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url or StepKind.Print) && s is not { Kind: StepKind.PowerShell, AsAdmin: true });
+    /// <summary>Opening a program, printing a file, making or closing desktops, or Windows asking for administrator rights, over and over is never what someone wants.</summary>
+    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url or StepKind.Print) && s is not ({ Kind: StepKind.PowerShell, AsAdmin: true } or { Kind: StepKind.VirtualDesktop, Desktop: DesktopAction.New or DesktopAction.Close }));
 
     /// <summary>The button stands in for a key or mouse button: down together, up together.</summary>
     [JsonIgnore] public bool HoldsUntilRelease { get; private set; }
