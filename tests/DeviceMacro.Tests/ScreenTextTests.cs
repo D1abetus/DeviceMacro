@@ -333,7 +333,9 @@ public class ScreenTextTests
         void Choose(string what)
         {
             Dispatcher.UIThread.RunJobs();
-            d.GetVisualDescendants().OfType<ComboBox>().First(c => c.Items.Contains(what)).SelectedItem = what;
+            // Variables tell after their name where they come from.
+            var (list, item) = d.GetVisualDescendants().OfType<ComboBox>().SelectMany(c => c.Items.Select(i => (c, i))).First(x => x.i as string is { } i && (i == what || i.StartsWith(what + "  (")));
+            list.SelectedItem = item;
             Dispatcher.UIThread.RunJobs();
         }
         Assert.Equal((SearchArea.Drawn, SaveTo.Clipboard, true, 30_000), (d.Step.Area, d.Step.SaveTo, d.Step.CleanText, d.Step.TimeoutMs));
