@@ -143,6 +143,9 @@ sealed class FakeDesktop : IDesktop
     /// <summary>The servers that answer.</summary>
     public readonly HashSet<string> Servers = [];
     public Task<bool> Ping(string host, int timeout, CancellationToken stop) { Done.Add($"ping {host} {timeout}"); return Task.FromResult(Servers.Contains(host)); }
+    /// <summary>What DNS knows.</summary>
+    public readonly Dictionary<string, string> Names = [];
+    public Task<System.Net.IPAddress?> Lookup(string name, int timeout, CancellationToken stop) { Done.Add($"dns {name} {timeout}"); return Task.FromResult(Names.TryGetValue(name, out var ip) ? System.Net.IPAddress.Parse(ip) : null); }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 

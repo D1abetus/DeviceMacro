@@ -162,6 +162,7 @@ public static class MacroText
         StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
         StepKind.IfPing => $"IF the server {(string.IsNullOrWhiteSpace(s.Target) ? "(none given)" : s.Target.Trim())} {(s.Not == true ? "does not answer" : "answers")}",
+        StepKind.IfDns => $"IF DNS {(s.Not == true ? "gives no IP address" : "gives an IP address")} for {(string.IsNullOrWhiteSpace(s.Target) ? "(no name given)" : s.Target.Trim())}",
         StepKind.IfPixel => $"IF the pixel at {s.X ?? 0}, {s.Y ?? 0} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
         StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",
         StepKind.ScanCode => $"Scan a barcode or QR code to {s.SaveTo switch { SaveTo.Variable => VariableName(s), SaveTo.File => string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To), _ => "the clipboard" }}{Then(s)}",

@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace DeviceMacro.Core;
 
 /// <summary>What macros can see and do on the computer, apart from pressing keys and buttons.</summary>
@@ -52,6 +54,8 @@ public interface IDesktop
     Task<string?> PowerShell(string command, bool admin, CancellationToken stop);
     /// <summary>Whether a server, by its name or IP address, answers a ping in this many milliseconds.</summary>
     Task<bool> Ping(string host, int timeout, CancellationToken stop);
+    /// <summary>The first IP address that DNS gives for a name, asked anew every time. Null when it gives none in this many milliseconds.</summary>
+    Task<IPAddress?> Lookup(string name, int timeout, CancellationToken stop);
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
 }
@@ -149,6 +153,16 @@ public static class DesktopQuestions
         string host = ServerPing.HostOf(s.Target);
         if (host.Length == 0) throw new InvalidOperationException($"{s.Target.Trim()} is not the address of a server.");
         return desk.Ping(host, MacroRunner.Clamp(s.TimeoutMs) is > 0 and var ms ? ms : ServerPing.UsualTime, stop);
+    }
+
+    /// <summary>The IP address that DNS gives for the step's name, or null.</summary>
+    public static Task<IPAddress?> AddressFromDns(this IDesktop desk, MacroStep s, CancellationToken stop)
+    {
+        if (string.IsNullOrWhiteSpace(s.Target)) throw new InvalidOperationException("No name to ask from DNS is given.");
+        string host = ServerPing.HostOf(s.Target);
+        if (host.Length == 0) throw new InvalidOperationException($"{s.Target.Trim()} is not the name of a server.");
+        if (IPAddress.TryParse(host, out _)) throw new InvalidOperationException($"{host} is an IP address already. DNS check needs a name, such as google.com.");
+        return desk.Lookup(host, MacroRunner.Clamp(s.TimeoutMs) is > 0 and var ms ? ms : ServerPing.UsualTime, stop);
     }
 
     /// <summary>The first text of the step's list that is on the screen.</summary>
