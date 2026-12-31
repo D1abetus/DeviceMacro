@@ -32,6 +32,8 @@ public sealed class MacroEditor : UserControl
     readonly Stack<MacroStep[]> _undo = new(), _redo = new();
     readonly Border _top = new();
     readonly BigButton _record, _play, _stop;
+    /// <summary>Plays the macro one step at a time.</summary>
+    readonly Button _debug = new() { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = "Debug" };
     readonly Button _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all;
     readonly Grid _tools;
     /// <summary>Shows all the mouse movements of the macro on the screen without playing it.</summary>
@@ -89,6 +91,9 @@ public sealed class MacroEditor : UserControl
             else r.PausePlaying(Macro.Id);
         };
 
+        ToolTip.SetTip(_debug, "Plays the macro one step at a time and shows the values of the variables");
+        _debug.Click += (_, _) => Debug();
+
         Avalonia.Automation.AutomationProperties.SetName(_paths, "Mouse Path Overlay All");
         _preview = new(model, w => PreviewShown?.Invoke(w));
         ToolTip.SetTip(_paths, "Shows all the mouse movements of this macro on the screen without playing it. Press again to hide them.");
@@ -123,7 +128,11 @@ public sealed class MacroEditor : UserControl
         };
         _paint = new PaintSelect(_list, () => _list.Scroll as ScrollViewer, () => _list.GetRealizedContainers().Select(r => (_list.IndexFromContainer(r), r)), () => _lines.Count, SelectRows);
         // The points of a movement are only there to be seen.
-        _list.ContainerPrepared += (_, e) => e.Container.IsEnabled = e.Index >= _lines.Count || _lines[e.Index].Point == 0;
+        _list.ContainerPrepared += (_, e) =>
+        {
+            e.Container.IsEnabled = e.Index >= _lines.Count || _lines[e.Index].Point == 0;
+            MarkRow(e.Container, e.Index);
+        };
         _list.AddHandler(PointerPressedEvent, ListPressed, RoutingStrategies.Tunnel);
         _list.AddHandler(PointerMovedEvent, ListMoved, RoutingStrategies.Tunnel, true);
         _list.AddHandler(PointerReleasedEvent, ListReleased, RoutingStrategies.Tunnel, true);
@@ -179,6 +188,7 @@ public sealed class MacroEditor : UserControl
             CopiedChanged -= ShowTools;
             _bar?.Close();
             _bar = null;
+            _debugging?.Close();
             ShowUnsaved();
         };
         // Two macros can be open in two windows. The shortcuts belong to the one that was used last.
@@ -364,7 +374,7 @@ public sealed class MacroEditor : UserControl
         };
         var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
         (_record.Parent as Panel)?.Children.Clear();
-        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, _stop, settings, right, _save, _tools, _paths);
+        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, _stop, _debug, settings, right, _save, _tools, _paths);
         wrap.ItemSpacing = 10;
         foreach (var c in wrap.Children) c.VerticalAlignment = VerticalAlignment.Center;
         _top.Child = wrap;
@@ -447,6 +457,7 @@ public sealed class MacroEditor : UserControl
         CountTime();
         if (scroll && selected.Count > 0) _list.ScrollIntoView(Math.Max(0, RowOf(selected.Last())));
         else if (place is { } p && _list.Scroll is ScrollViewer v) v.Offset = p;
+        if (_debugging is { } d) ShowMark(d.Debugger);
         ShowTools();
     }
 
@@ -776,6 +787,7 @@ public sealed class MacroEditor : UserControl
         if (runs && !paused) _play.Show(BigSign.Pause, "PAUSE", Shortcuts.ForPause(_model.Config, false), "Pauses the macro and its sounds. It can go on from there.");
         else _play.Show(BigSign.Play, paused ? "RESUME" : "PLAY", Shortcuts.ForPlay(_model.Config, paused), paused ? "Goes on from where the macro was" : "Plays this macro as the recorder's settings say");
         _play.IsEnabled = r.State != RecorderState.Recording;
+        _debug.IsEnabled = _play.IsEnabled && !runs;
         _stop.Show(BigSign.Stop, "STOP", Shortcuts.ForStop(_model.Config, records), records ? "Stops the recording" : "Stops this macro when it was started here");
         _stop.IsEnabled = runs || records;
         // A paused macro does not need to see or click through the window.
@@ -785,6 +797,7 @@ public sealed class MacroEditor : UserControl
     /// <summary>Before a paused macro goes on: the window goes back to where it was while the macro played, and the keyboard to the program behind it.</summary>
     internal async Task MakeWay()
     {
+        if (_debugging is { } d) await d.Hide(true);
         if (TopLevel.GetTopLevel(this) is not Window w) return;
         if (_stays && _through) LetThrough(w, true);
         if (_plays && _wentAway && w.WindowState != WindowState.Minimized)
@@ -818,7 +831,7 @@ public sealed class MacroEditor : UserControl
     /// Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.
     /// When the settings keep the window for a macro that uses the mouse or looks at the screen, that goes through the window, and a Stop of its own comes to Play's place.
     /// </summary>
-    async Task<bool> PlayHere(bool pressed)
+    async Task<bool> PlayHere(bool pressed, MacroDebugger? debug)
     {
         var r = _model.Recorder;
         bool through = !CanStay(Macro);
@@ -834,9 +847,9 @@ public sealed class MacroEditor : UserControl
         if (left && through)
         {
             LetThrough(w, true);
-            if (onTop) ShowBar(false, () => r.StopPlaying(Macro.Id), PlaySpot());
+            if (onTop && debug == null) ShowBar(false, () => r.StopPlaying(Macro.Id), PlaySpot());
         }
-        if (left) r.StartPlaying(Macro);
+        if (left) r.StartPlaying(Macro, debug);
         if (r.Plays(Macro.Id))
         {
             _started = Environment.TickCount64;
@@ -922,16 +935,76 @@ public sealed class MacroEditor : UserControl
         OnRecorder();
     }
 
-    async Task Start(bool pressed)
+    DebugWindow? _debugging;
+    /// <summary>The steps as they were when debugging began. They are replaced when they are edited, so an edited one is not found.</summary>
+    MacroStep[] _debugged = [];
+    /// <summary>The line of the step that a debugged macro does next, or -1.</summary>
+    int _marked = -1;
+
+    /// <summary>Plays the macro one step at a time, with a window that shows where it is and what the variables are.</summary>
+    public async void Debug()
+    {
+        var r = _model.Recorder;
+        if (r.State == RecorderState.Recording || r.Runs(Macro.Id) || r.Plays(Macro.Id) || Macro.Steps.Count == 0 || _starting) return;
+        _debugging?.Close();
+        if (_away != null) ComeBack();
+        _starting = true;
+        var debug = new MacroDebugger();
+        _debugged = [.. Macro.Steps];
+        try { await Start(true, debug); }
+        finally { _starting = false; }
+        // Something kept it from starting.
+        if (r.Debugs(Macro.Id) || debug.Now.Ended)
+        {
+            var window = _debugging = new DebugWindow(_model, Macro, debug);
+            void Mark() => Dispatcher.UIThread.Post(() => { if (_debugging == window) ShowMark(debug); });
+            debug.Changed += Mark;
+            window.Closed += (_, _) =>
+            {
+                debug.Changed -= Mark;
+                if (_debugging != window) return;
+                _debugging = null;
+                ShowMark(null);
+            };
+            window.Show();
+            ShowMark(debug);
+        }
+        OnRecorder();
+    }
+
+    internal DebugWindow? Debugging => _debugging;
+
+    /// <summary>Marks the step that comes next. While a macro that this one runs is played, that is the step that runs it.</summary>
+    void ShowMark(MacroDebugger? debug)
+    {
+        int old = _marked;
+        if (debug == null || debug.Now is { Ended: true, Error: null }) _marked = -1;
+        else if (debug.Now.At is { } at && at.Macro == Macro.Id && at.Index < _debugged.Length) _marked = RowOf(Macro.Steps.IndexOf(_debugged[at.Index]));
+        if (_marked >= 0 && _marked != old) _list.ScrollIntoView(_marked);
+        foreach (var row in _list.GetRealizedContainers()) MarkRow(row, _list.IndexFromContainer(row));
+    }
+
+    void MarkRow(Control row, int index)
+    {
+        if (row is not ListBoxItem item) return;
+        if (index == _marked && index >= 0) (item.BorderBrush, item.BorderThickness) = (BigButton.Orange, new Thickness(4, 0, 0, 0));
+        else
+        {
+            item.ClearValue(BorderBrushProperty);
+            item.ClearValue(BorderThicknessProperty);
+        }
+    }
+
+    async Task Start(bool pressed, MacroDebugger? debug = null)
     {
         var r = _model.Recorder;
         var keys = Shortcuts.ForStop(_model.Config, false);
-        if ((pressed || r.Settings.KeepWindow) && await PlayHere(pressed)) return;
+        if ((pressed || r.Settings.KeepWindow) && await PlayHere(pressed, debug)) return;
         bool stopped = false;
         // Without a shortcut the window stays with its own buttons. Shown before the window goes, so that there is always something to press.
-        if (pressed && keys != null) ShowBar(false, () => { stopped = true; r.StopPlaying(Macro.Id); }, PlaySpot());
+        if (pressed && keys != null && debug == null) ShowBar(false, () => { stopped = true; r.StopPlaying(Macro.Id); }, PlaySpot());
         await GoAway(keys);
-        if (!stopped) r.StartPlaying(Macro);
+        if (!stopped) r.StartPlaying(Macro, debug);
         if (r.Plays(Macro.Id))
         {
             // The bar at the top of the screen, PlayingBar, has Pause and Stop too.
@@ -996,13 +1069,14 @@ public sealed class MacroEditor : UserControl
     }
 }
 
-enum BigSign { Record, Play, Pause, Stop }
+enum BigSign { Record, Play, Pause, Stop, Step }
 
 /// <summary>A large button of the recorder with its sign, its text and the shortcut that does the same.</summary>
 sealed class BigButton : Button
 {
-    static readonly IBrush Red = new SolidColorBrush(Color.Parse("#F05D5E")), Orange = new SolidColorBrush(Color.Parse("#F59E42"));
+    internal static readonly IBrush Red = new SolidColorBrush(Color.Parse("#F05D5E")), Orange = new SolidColorBrush(Color.Parse("#F59E42"));
     static readonly Geometry PlayShape = Geometry.Parse("M0,0 L16,10 L0,20 Z"), PauseShape = Geometry.Parse("M0,1 L5,1 L5,19 L0,19 Z M11,1 L16,1 L16,19 L11,19 Z"), StopShape = Geometry.Parse("M0,2 L16,2 L16,18 L0,18 Z"),
+        StepShape = Geometry.Parse("M0,1 L12,10 L0,19 Z M13,1 L17,1 L17,19 L13,19 Z"),
         RecordShape = new EllipseGeometry(new Rect(0, 0, 20, 20));
 
     readonly Avalonia.Controls.Shapes.Path _sign = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -1025,7 +1099,7 @@ sealed class BigButton : Button
     /// <param name="keys">Null when there is no shortcut.</param>
     public void Show(BigSign sign, string text, List<string>? keys, string tip)
     {
-        (_sign.Data, _sign.Fill) = (sign switch { BigSign.Record => RecordShape, BigSign.Play => PlayShape, BigSign.Pause => PauseShape, _ => StopShape }, sign == BigSign.Record ? Red : Orange);
+        (_sign.Data, _sign.Fill) = (sign switch { BigSign.Record => RecordShape, BigSign.Play => PlayShape, BigSign.Step => StepShape, BigSign.Pause => PauseShape, _ => StopShape }, sign == BigSign.Record ? Red : Orange);
         (_text.Text, _keys.Text, _cap.IsVisible) = (text, keys == null ? "" : MacroText.Keys(keys), keys != null);
         Avalonia.Automation.AutomationProperties.SetName(this, text);
         ToolTip.SetTip(this, tip);

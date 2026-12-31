@@ -25,6 +25,8 @@ public interface IRunningMacros
     void PauseMacro(RunningMacro macro, bool on);
     /// <summary>It is known to go on for long, so it is shown at once.</summary>
     bool Lasts(RunningMacro r) => false;
+    /// <summary>It is debugged, and that window has its buttons.</summary>
+    bool HasWindow(RunningMacro r) => false;
 }
 
 /// <summary>A small bar at the top of the screen while macros run or their sounds play, with what started them, their rounds, and Pause and Stop for each. It never takes the keyboard from the program in front.</summary>
@@ -56,7 +58,7 @@ public sealed class PlayingBar : Window
             var all = model.Running;
             timer.IsEnabled = all.Count > 0;
             long now = Environment.TickCount64;
-            List<RunningMacro> lasting = [.. all.Where(r => now - r.Since >= Wait || model.Lasts(r))];
+            List<RunningMacro> lasting = [.. all.Where(r => !model.HasWindow(r)).Where(r => now - r.Since >= Wait || model.Lasts(r))];
             Tell(model, told, lasting);
             if (lasting.Count == 0)
             {
