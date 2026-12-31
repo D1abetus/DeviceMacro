@@ -77,6 +77,12 @@ public static unsafe partial class Windows
             if (!ours && (GetWindowLong(w, ExtendedStyle) & seeThrough) != 0 || Measure(w)?.Seen.Within(area) is not { IsEmpty: false } seen) continue;
             shown.Add((ours, seen));
         }
+        HideOurs(area, pixels, shown);
+    }
+
+    /// <param name="shown">Front to back. All of them are inside the area.</param>
+    internal static void HideOurs(DeviceMacro.Core.Area area, byte[] pixels, IReadOnlyList<(bool Ours, DeviceMacro.Core.Area Area)> shown)
+    {
         if (!shown.Any(s => s.Ours)) return;
         // From back to front, so that a window on top of ours stays.
         var hide = new bool[area.Width * area.Height];

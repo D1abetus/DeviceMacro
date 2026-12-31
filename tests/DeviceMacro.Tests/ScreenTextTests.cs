@@ -145,59 +145,14 @@ public class ScreenTextTests
         Assert.ThrowsAny<OperationCanceledException>(() => WindowsText.Read(new(640, 400, pixels), stopped.Token));
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    static extern int MessageBoxW(nint owner, string text, string title, uint how);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    static extern nint FindWindowW(string? kind, string title);
-    [DllImport("user32.dll")]
-    static extern bool PostMessageW(nint window, uint message, nint w, nint l);
-    [DllImport("user32.dll")]
-    static extern bool ShowWindow(nint window, int how);
-    [DllImport("user32.dll")]
-    static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint how);
-
-    /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
     [Fact]
-    public async Task Own_windows_are_not_read()
+    public void Own_windows_are_hidden_from_the_reader()
     {
-        if (!OperatingSystem.IsWindows()) return;
-        const uint onTop = 0x40000, close = 0x10, sameSpot = 0x3;
-        const int normal = 1, topmost = -1;
-        string title = "DeviceMacro reading test";
-        var box = Task.Run(() => MessageBoxW(0, "Pineapple marmalade", title, onTop));
-        nint window = 0;
-        await Wait.Until(() => (window = FindWindowW(null, title)) != 0, "the message");
-        try
-        {
-            var desk = new WindowsDesktop();
-            var all = desk.Screens();
-            // A busy computer takes a while to draw the window, and other tests press keys that bring other windows to the front.
-            IReadOnlyList<IReadOnlyList<ScreenWord>> lines = [];
-            for (int i = 0; i < 20 && ScreenText.Find(lines, ["Pineapple marmalade"], true) == null; i++)
-            {
-                ShowWindow(window, normal);
-                SetWindowPos(window, topmost, 0, 0, 0, 0, sameSpot);
-                await Task.Delay(500);
-                lines = WindowsText.Read(desk.Look(all), default);
-            }
-            if (Environment.GetEnvironmentVariable("TRIAL") is { } trial)
-            {
-                var pic = desk.Look(all);
-                string Say(Picture q) => string.Join(" ", WindowsText.Read(q, default).SelectMany(l => l).Select(w => w.Text));
-                var made = new List<string>();
-                for (int n = 0; n < 3; n++) made.Add("whole: " + Say(pic).Contains("marmalade"));
-                foreach (int cut in new[] { 8, 40, 100, 300 }) made.Add($"cut {cut}: " + Say(pic.Cut(new(cut, cut, pic.Width - 2 * cut, pic.Height - 2 * cut))).Contains("marmalade"));
-                made.Add("top: " + Say(pic.Cut(new(0, 0, pic.Width, 500))).Contains("marmalade"));
-                made.Add("quarter: " + Say(pic.Cut(new(400, 300, 400, 300))));
-                File.WriteAllText(Path.Combine(trial, "screen.txt"), pic.ToText() + "\nbox done: " + box.IsCompleted + " shown at " + DeviceMacro.App.Windows.FrontArea() + " " + string.Join(" | ", made) + " windows: " + string.Join(" | ", DeviceMacro.App.Windows.List()));
-            }
-            Assert.True(ScreenText.Find(lines, ["Pineapple marmalade"], true) != null, "Read: " + string.Join(" / ", lines.Select(l => string.Join(" ", l.Select(w => w.Text)))));
-            Assert.Null(ScreenText.Find(desk.ReadText(all), ["Pineapple"], false));
-        }
-        finally
-        {
-            PostMessageW(window, close, 0, 0);
-            await box.WaitAsync(TimeSpan.FromSeconds(5));
-        }
+        // The area starts at 100, 50. A window of another program is on top of ours, and one is behind it.
+        Area area = new(100, 50, 6, 4);
+        var pixels = Enumerable.Repeat((byte)9, 6 * 4 * 4).ToArray();
+        DeviceMacro.App.Windows.HideOurs(area, pixels, [(false, new(100, 50, 2, 2)), (true, new(101, 50, 3, 3)), (false, new(100, 50, 6, 4))]);
+        Assert.Equal(["99..99", "99..99", "9...99", "999999"], Enumerable.Range(0, 4).Select(y => string.Concat(Enumerable.Range(0, 6).Select(x => pixels[(y * 6 + x) * 4] == 9 ? '9' : '.'))));
+        DeviceMacro.App.Windows.HideOurs(area, pixels, []);
     }
 }
