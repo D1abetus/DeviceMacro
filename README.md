@@ -69,7 +69,8 @@ The keyboard then goes back to the lights stored in its own memory.
 
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle, Ripple from pressed keys, or Off.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
-- **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
+- **Buttons:** click a key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
+- **All keys:** every key of a K95, SideWinder X4 or G915 can be set, not only the G-keys. See [Ordinary keys](#ordinary-keys).
 - **App volume**, under **Media buttons** in that menu and under **Sounds and media** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
 - **Macros:** shared by all devices and kept in folders, which can be sorted by date or name. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
@@ -80,7 +81,7 @@ The keyboard then goes back to the lights stored in its own memory.
 **Settings** on the home page has six tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup). **Windows** has the choice to open DeviceMacro when Windows starts. It is off until you turn it on. When it is on, you can also choose a macro that plays once right after that.
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
-Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
+Normally only the G-keys, the profile, brightness and lock keys and the keys you have set on a K95 report to the app. It follows all keys only while an ordinary key is set on a SideWinder X4 or G915, while you record, while the Ripple effect is on, and while a macro that
 waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
 
 ## Automatic profiles
@@ -157,6 +158,17 @@ The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only c
 - A mouse that is paired with the mat works as it does with its own receiver, and has its own tab.
 - **Pair a mouse** opens pairing for 30 seconds. Switch the mouse off and on close to the mat. The mat has room for one mouse, so the new one probably replaces the old one.
 - **Light** has the effect, color and brightness of the mat's light, for each profile. Nothing is written to the mat's memory.
+
+## Ordinary keys
+
+Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB, SideWinder X4 and G915, any key can have a macro or be disabled: letters, Enter, Ctrl, the numpad and the media keys. Keys with something set are bright.
+
+- DeviceMacro warns before a key loses its own work. After you accept the warning, it stays away for 10 minutes. **Default** in the key's menu brings the key back, and needs only the mouse.
+- On a K95, only that keyboard's key changes. On the SideWinder X4 and G915 the key changes on every keyboard you type with, because Windows does not tell which one a key came from.
+- On the lock screen, and when Windows asks for administrator rights, the keys type as usual. A K95 needs a moment for it. They also type as usual while a macro is recorded and while a window of DeviceMacro asks for a key.
+- Macros can press a key that has something set. It then works as usual.
+- If the app is ended by force, the set keys of a K95 stay silent until you start the app again or unplug the keyboard and plug it back in. Other keyboards type as usual at once.
+- The volume roller of the K95 can't be set.
 
 ## G915, G913 and G815
 

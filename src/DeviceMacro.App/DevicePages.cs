@@ -154,7 +154,6 @@ public enum KeyboardSection { None, Lights, Macro }
 
 public sealed class KeyboardPage : DevicePage
 {
-    static readonly DeviceButton[] GKeys = [.. Enumerable.Range(1, KeyMap.GKeyCount).Select(i => new DeviceButton($"G{i}", $"G{i}", "Nothing"))];
     const double LeastKeyboard = 220;
 
     readonly AppModel _model;
@@ -162,7 +161,7 @@ public sealed class KeyboardPage : DevicePage
     readonly LightsPanel _lights;
     readonly ScrollViewer _lightsPlace;
     readonly SectionBar<KeyboardSection> _sections;
-    readonly TextBlock _hint = Ui.Hint("Click a G-key on the keyboard to choose what it does.");
+    readonly TextBlock _hint = Ui.Hint("Click any key on the keyboard to choose what it does. Bright keys have something set.");
 
     /// <summary>The settings stay hidden until one of the two buttons is pressed.</summary>
     public KeyboardSection Section { get; private set; }
@@ -179,10 +178,10 @@ public sealed class KeyboardPage : DevicePage
         (_model, _session) = (model, session);
         View.Lighting = () => _model.SettingsOf(session.Device).Lighting;
         View.Ripples = session.Ripples;
-        View.DescribeGKey = i => MacroText.Describe(_model.Config, session.Device, $"G{i + 1}", "Nothing set");
+        View.Follow(model, session.Device);
         _lights = new LightsPanel(model, session, View);
         _lightsPlace = new ScrollViewer { Content = _lights };
-        Buttons = new ActionPanel(model, session.Device, GKeys);
+        Buttons = new ActionPanel(model, session.Device, id => KeyMap.IsKey(id) ? OrdinaryKeys.Button(id) : new(id, id, "Nothing"), "G1");
         // The button of the open section closes it again.
         _sections = new(s => Show(s == Section ? KeyboardSection.None : s), ("Lights", KeyboardSection.Lights), ("Macro", KeyboardSection.Macro));
         var top = Ui.Row(_sections, _hint);
@@ -205,12 +204,11 @@ public sealed class KeyboardPage : DevicePage
         };
         Buttons.ButtonChanged += Mark;
         Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
-        View.GKeyClicked += (_, at) => Buttons.ShowMenu(View, at);
-        _model.Changed += View.InvalidateVisual;
+        View.KeyClicked += (_, at) => Buttons.ShowMenu(View, at);
         session.GKeyPressed += id => Dispatcher.UIThread.Post(() =>
         {
-            // Pressing a real G-key while setting it up jumps to it.
-            if (IsEffectivelyVisible && View.GKeysOnly && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
+            // Pressing a real key while setting it up jumps to it.
+            if (IsEffectivelyVisible && View.OneKey && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
         });
         Show(KeyboardSection.None);
     }
@@ -221,15 +219,15 @@ public sealed class KeyboardPage : DevicePage
         Section = section;
         _sections.Mark(section);
         _lightsPlace.IsVisible = section == KeyboardSection.Lights;
-        _hint.IsVisible = View.GKeysOnly = section == KeyboardSection.Macro;
+        _hint.IsVisible = View.OneKey = section == KeyboardSection.Macro;
         View.Locked = section == KeyboardSection.None;
-        if (View.GKeysOnly) Mark(Buttons.Button);
+        if (View.OneKey) Mark(Buttons.Button);
         else View.Select([]);
     }
 
     void Mark(string id)
     {
-        if (View.GKeysOnly && !View.Selected.Contains(id)) View.Select([id]);
+        if (View.OneKey && !View.Selected.Contains(id)) View.Select([id]);
     }
 
     public override void Reload()

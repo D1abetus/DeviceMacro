@@ -9,6 +9,8 @@ public sealed record KeyboardModel(string Device, Func<int, string?> Button, Fun
     public static readonly KeyboardModel Platinum = new(DeviceIds.K95, k => KeyMap.IsGKey(k) ? $"G{k - KeyMap.FirstGKey + 1}" : null, leds => Protocol.Colors(leds), 0, 33);
     public static readonly KeyboardModel Old = new(DeviceIds.OldK95, OldK95.Button, leds => Protocol.OldColors(leds), 3, 50);
 
+    /// <summary>Any key that can have a macro.</summary>
+    public string? Key(int k) => Button(k) ?? KeyMap.KeyAt(k);
     public bool IsAppKey(int k) => Button(k) != null || KeyMap.IsAppKey(k);
 }
 

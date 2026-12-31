@@ -30,17 +30,33 @@ public sealed class KeyboardView : Control
 
     public HashSet<string> Selected { get; } = [];
     public Func<Lighting>? Lighting { get; set; }
-    /// <summary>When true, only G-keys can be picked, one at a time.</summary>
-    public bool GKeysOnly { get; set; }
+    /// <summary>When true, keys are picked one at a time to choose what they do, and those with something set stand out.</summary>
+    public bool OneKey { get; set; }
+    /// <summary>Which keys the keyboard has, when it is not a K95 Platinum.</summary>
+    public Func<KeyInfo, bool> Shows { get => _shows; init { _shows = value; SetLayout(true); } }
+    readonly Func<KeyInfo, bool> _shows = _ => true;
     /// <summary>Only a picture: nothing can be picked.</summary>
     public bool Locked { get; set; }
     /// <summary>The rings of the ripple effect, which the keyboard shows too.</summary>
     public Ripples? Ripples { get; set; }
     public event Action? SelectionChanged;
-    /// <summary>A G-key was clicked, also when it was chosen already. Carries the point beside it.</summary>
-    public event Action<string, Point>? GKeyClicked;
-    /// <summary>What to show when the mouse rests on a G-key.</summary>
-    public Func<int, string>? DescribeGKey { get; set; }
+    /// <summary>A key was clicked to choose what it does, also when it was chosen already. Carries the point beside it.</summary>
+    public event Action<string, Point>? KeyClicked;
+    /// <summary>What to show when the mouse rests on a key.</summary>
+    Func<string, string>? _describe;
+    Func<string, bool>? _isSet;
+
+    /// <summary>Shows what the keys of a device do.</summary>
+    public void Follow(AppModel model, string device)
+    {
+        _describe = id => KeyMap.IsKey(id) ? OrdinaryKeys.Button(id) is var k && MacroText.Describe(model.Config, device, id, k.Default) is var does && does != k.Name ? $"{k.Name}: {does}" : k.Name
+            : $"{id}: {MacroText.Describe(model.Config, device, id, "Nothing set")}";
+        _isSet = id => model.ProfileOf(device).ActionOf(device, id) != null;
+        model.Changed += InvalidateVisual;
+        model.Reloaded += InvalidateVisual;
+    }
+
+    KeyInfo? KeyUnder(Point p) => _keys.FirstOrDefault(k => (OneKey && !k.IsLightBar || k.GNumber > 0) && KeyRect(k).Contains(p));
 
     public KeyboardView()
     {
@@ -55,7 +71,7 @@ public sealed class KeyboardView : Control
 
     public void SetLayout(bool iso)
     {
-        _keys = KeyMap.ForLayout(iso);
+        _keys = [.. KeyMap.ForLayout(iso).Where(_shows)];
         _labels.Clear();
         foreach (var k in _keys)
             if (k.W == 1 && k.Label.Length == 1 && !k.Id.StartsWith("NumPad"))
@@ -113,9 +129,9 @@ public sealed class KeyboardView : Control
                 dc.DrawRectangle(new ImmutableSolidColorBrush(color), Selected.Contains(k.Id) ? SelectedPen : null, r.Deflate(new Thickness(0.5, 1)));
                 continue;
             }
-            bool dim = GKeysOnly && k.GNumber == 0;
+            bool dim = OneKey && k.GNumber == 0 && _isSet?.Invoke(k.Id) != true;
             double corner = u * 0.1;
-            dc.DrawRectangle(new ImmutableSolidColorBrush(color, dim ? 0.25 : 0.9), null, r, corner, corner);
+            dc.DrawRectangle(new ImmutableSolidColorBrush(color, dim ? 0.3 : 0.9), null, r, corner, corner);
             dc.DrawRectangle(Cap, null, r.Deflate(u * 0.05), corner * 0.8, corner * 0.8);
 
             string label = _labels.GetValueOrDefault(k.Id, k.Label);
@@ -124,10 +140,10 @@ public sealed class KeyboardView : Control
             double seen = (0.3 * c.R + 0.59 * c.G + 0.11 * c.B) / 255, lift = Math.Max(0, 0.42 - seen);
             byte Lift(byte v) => (byte)(v + (255 - v) * lift);
             var ink = Color.FromRgb(Lift(c.R), Lift(c.G), Lift(c.B));
-            DrawLabel(dc, label, size, r.Center, new ImmutableSolidColorBrush(ink, dim ? 0.4 : 1));
+            DrawLabel(dc, label, size, r.Center, new ImmutableSolidColorBrush(ink, dim ? 0.6 : 1));
             if (Selected.Contains(k.Id)) dc.DrawRectangle(null, SelectedPen, r, corner, corner);
         }
-        if (_dragStart is { } s && !GKeysOnly) dc.DrawRectangle(MarqueeFill, MarqueePen, new Rect(s, _dragNow).Normalize());
+        if (_dragStart is { } s && !OneKey) dc.DrawRectangle(MarqueeFill, MarqueePen, new Rect(s, _dragNow).Normalize());
     }
 
     /// <summary>A moving effect draws every key 25 times a second. Only the colors change, so the letters are formed once for each size.</summary>
@@ -158,9 +174,9 @@ public sealed class KeyboardView : Control
     {
         if (Locked) return;
         var p = e.GetPosition(this);
-        if (GKeysOnly)
+        if (OneKey)
         {
-            if (_keys.FirstOrDefault(k => k.GNumber > 0 && KeyRect(k).Contains(p)) is { } g) Select([g.Id]);
+            if (KeyUnder(p) is { } one) Select([one.Id]);
             return;
         }
         _dragStart = _dragNow = p;
@@ -171,8 +187,7 @@ public sealed class KeyboardView : Control
     {
         if (_dragStart == null)
         {
-            var over = _keys.FirstOrDefault(k => k.GNumber > 0 && KeyRect(k).Contains(e.GetPosition(this)));
-            string? tip = over == null ? null : $"{over.Id}: {DescribeGKey?.Invoke(over.GNumber - 1)}";
+            string? tip = KeyUnder(e.GetPosition(this)) is { } over ? _describe?.Invoke(over.Id) : null;
             if (ToolTip.GetTip(this) as string != tip) ToolTip.SetTip(this, tip);
             return;
         }
@@ -182,8 +197,7 @@ public sealed class KeyboardView : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (GKeysOnly && _keys.FirstOrDefault(k => k.GNumber > 0 && KeyRect(k).Contains(e.GetPosition(this))) is { } g)
-            GKeyClicked?.Invoke(g.Id, KeyRect(g).TopRight + new Point(6, 0));
+        if (!Locked && OneKey && KeyUnder(e.GetPosition(this)) is { } one && Selected.Contains(one.Id)) KeyClicked?.Invoke(one.Id, KeyRect(one).TopRight + new Point(6, 0));
         if (_dragStart is not { } start) return;
         _dragStart = null;
         e.Pointer.Capture(null);
