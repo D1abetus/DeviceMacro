@@ -578,6 +578,15 @@ public class StreamDeckTests
         Assert.Single(Config.Parse("""{"Profiles":[{"Name":"x","DeckPages":null}]}""").Current.DeckPages);
     }
 
+    [Theory]
+    [InlineData("0,0", "2,1 d1", "2,1<0 d1<0")] // one for each
+    [InlineData("1,1 2,1 1,2", "3,0", "3,0<0 4,0<1 3,1<2")]
+    [InlineData("1,1 2,2", "4,3 0,3", "0,3<0 1,4<1")]
+    [InlineData("0,0 d1", "1,0", "1,0<0 d1<1")] // a dial has only its own place
+    [InlineData("d1 d2", "0,0", "d1<0 d2<1")]
+    public void Copied_keys_keep_their_places_beside_each_other(string copied, string chosen, string places) =>
+        Assert.Equal(places, string.Join(" ", KeyCopy.Places(copied.Split(' '), chosen.Split(' ')).Select(p => $"{p.To}<{p.Copied}")));
+
     [Fact]
     public void Keys_are_black_until_a_color_is_chosen()
     {
@@ -759,6 +768,65 @@ public partial class UiTests
         Click(w, "Undo");
         Assert.Equal(image, model.Profile.DeckLookOf(new("1", "0,0"))!.Image);
         Assert.Null(model.Profile.DeckLookOf(new("1", "2,1")));
+
+        // Many keys with Ctrl, or with a box that begins beside them.
+        void Press2(string key, Avalonia.Input.MouseButton button, Avalonia.Input.RawInputModifiers with = Avalonia.Input.RawInputModifiers.None)
+        {
+            w.MouseDown(At(key), button, with);
+            w.MouseUp(At(key), button, with);
+            Dispatcher.UIThread.RunJobs();
+        }
+        DeckLook? LookAt(string key) => model.Profile.DeckLookOf(new("1", key));
+        page.View.Select("0,0");
+        Press2("1,1", Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Control);
+        Assert.Equal(["0,0", "1,1"], page.View.Group.Order());
+        Press2("1,1", Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Control);
+        Assert.Equal(["0,0"], page.View.Group);
+        var (a, b2) = (At("0,0"), At("1,1"));
+        var start = a - (At("1,0") - a) * 0.5 - (At("0,1") - a) * 0.5;
+        w.MouseDown(start, Avalonia.Input.MouseButton.Left);
+        w.MouseMove(a);
+        w.MouseMove(b2);
+        w.MouseUp(b2, Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["0,0", "0,1", "1,0", "1,1"], page.View.Group.Order());
+        string looks = model.Config.ToJson();
+        Press(page.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == "Green" && b.IsEffectivelyVisible));
+        Assert.All(page.View.Group, k => Assert.Equal("#15803D", LookAt(k)!.Color));
+        Assert.Equal(image, LookAt("0,0")!.Image);
+        Shot(w, $"76-streamdeck-{shot}-many");
+        Click(w, "Undo");
+        Assert.NotEqual("#15803D", LookAt("1,1")!.Color);
+
+        // The right mouse button has the same choices as on the Launchpad, and keeps the chosen keys.
+        void Right(string key, string choice)
+        {
+            Press2(key, Avalonia.Input.MouseButton.Right);
+            var items = w.GetVisualDescendants().OfType<MenuItem>().Where(i => i.IsEffectivelyVisible).ToList();
+            Assert.Equal(["Copy", "Cut", "Paste", "Clear"], items.Select(i => i.Header as string));
+            if (choice == "Cut") Shot(w, $"77-streamdeck-{shot}-right-click");
+            items.Single(i => i.Header as string == choice).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            w.KeyPress(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        var tally = model.Profile.ButtonsOf(DeviceIds.StreamDeck)["1/3,0"].Tool;
+        page.View.SelectMany(["2,0", "3,0"]);
+        Right("3,0", "Cut");
+        Assert.False(model.Profile.ButtonsOf(DeviceIds.StreamDeck).ContainsKey("1/3,0"));
+        Right("0,1", "Paste");
+        // Moved, not copied, so the counter goes on.
+        Assert.Equal(tally, model.Profile.ButtonsOf(DeviceIds.StreamDeck)["1/1,1"].Tool);
+        page.View.SelectMany(["0,1", "1,1"]);
+        Right("1,1", "Clear");
+        Assert.Equal((null, null), (LookAt("0,1"), LookAt("1,1")));
+        for (int i = 0; i < 3; i++) Click(w, "Undo");
+        Assert.Equal("Mikrofoni", LookAt("1,1")!.Label);
+        Assert.Equal(tally, model.Profile.ButtonsOf(DeviceIds.StreamDeck)["1/3,0"].Tool);
+        // Another page has nothing to do with the keys chosen on this one.
+        page.View.SelectMany(["0,1", "1,1"]);
+        model.StreamDeck.GoToPage("2");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Single(page.View.Group);
         w.Close();
     }
 }

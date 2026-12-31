@@ -39,7 +39,7 @@ public sealed class LaunchpadPage : DevicePage
     Profile? _tracked;
     string _last = "";
     bool _merge;
-    (ButtonAction? Action, PadLook? Look)? _copied;
+    List<(string Key, ButtonAction? Action, PadLook? Look)> _copied = [];
 
     public ActionPanel Buttons { get; }
     public LaunchpadView View { get; } = new();
@@ -108,6 +108,11 @@ public sealed class LaunchpadPage : DevicePage
         View.SelectionChanged += Follow;
         // One click is enough to go on to another pad or to its colors.
         View.Clicked += at => Buttons.ShowMenu(View, at, this);
+        View.MenuAsked += at =>
+        {
+            Buttons.CloseMenu();
+            KeyMenu.Show(View, at, Chosen.Any(p => ActionOf(p) != null || Profile.LookOf(p) != null), _copied.Count > 0, Copy, Cut, Paste, Clear);
+        };
         View.Dropped += (a, b) =>
         {
             Profile.SwapPads(new(_session.Page, a.X, a.Y), new(_session.Page, b.X, b.Y));
@@ -281,6 +286,7 @@ public sealed class LaunchpadPage : DevicePage
         // Nothing is shown as chosen while the pads differ.
         var effect = Ui.Choice(MacroText.PadEffects.Select(e => (e.Name, (PadEffect?)e.Value)), looks.All(l => l.Effect == look.Effect) ? look.Effect : null, v => SetLook(l => l with { Effect = v!.Value }));
         effect.PlaceholderText = "Different";
+        ToolTip.SetTip(effect, "When you press the pad, Ripple sends a ring of light from it, and the Lines effects send lines of light. With the ones that end in Off, the pad itself stays dark.");
         var own = Ui.PickColor(look.Color, v => { if (Chosen.SequenceEqual(pads)) SetLook(Lit(v), typing: true); });
 
         var bright = new Slider { Minimum = Config.LeastPadBrightness, Maximum = 100, Width = 240, Value = _model.Config.BrightnessOf(_session.Device) };
@@ -304,13 +310,16 @@ public sealed class LaunchpadPage : DevicePage
         ];
         var undo = Ui.Button("Undo", Undo, "Ctrl+Z");
         undo.IsEnabled = _undo.Count > 0;
+        var paste = Ui.Button("Paste", Paste, "Ctrl+V");
+        paste.IsEnabled = _copied.Count > 0;
+        var edit = Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo);
         if (pads.Count > 1)
         {
             var all = pads.Select(p => MacroText.Describe(_model.Config, _session.Device, p.Id, "Nothing")).Distinct().ToList();
-            _pad.Content = Ui.Column([Ui.Heading($"{pads.Count} pads"), .. light, Ui.Row(Ui.Button("Clear", Clear, "Delete"), undo),
+            _pad.Content = Ui.Column([Ui.Heading($"{pads.Count} pads"), .. light, edit,
                 Ui.Field("When pressed", new TextBlock { Text = all.Count == 1 ? all[0] : "Different on each", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
                 Ui.Button("Macro", () => Buttons.OpenMacros([.. pads.Select(p => p.Id)], $"{pads.Count} pads"), "Opens the macro folder, where one macro is chosen or made for all chosen pads"),
-                Ui.Hint("A color or light changes on all chosen pads, and their macros, sounds and labels stay. Macro gives them all the same macro. Clear or the Delete key empties all chosen pads, and Undo brings them back. Click one pad to choose only it.")]);
+                Ui.Hint("A color or light changes on all chosen pads, and their macros, sounds and labels stay. Macro gives them all the same macro. Copy, Cut and Clear are for all chosen pads, also with the right mouse button, and Undo brings them back. Click one pad to choose only it.")]);
             return;
         }
 
@@ -325,40 +334,47 @@ public sealed class LaunchpadPage : DevicePage
         else if (macro.Steps.Count == 0) does.Children.Add(Ui.Hint("The macro has no steps yet."));
         else if (macro.Steps.Count > MostShown) does.Children.Add(Ui.Hint($"and {macro.Steps.Count - MostShown} more"));
 
-        var paste = Ui.Button("Paste", Paste, "Ctrl+V");
-        paste.IsEnabled = _copied != null;
         _pad.Content = Ui.Column([
             Ui.Heading(pad.Name),
             Ui.Field("Label", label),
             .. light,
-            Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo),
+            edit,
             Ui.Field("When pressed", new TextBlock { Text = MacroText.Describe(_model.Config, _session.Device, pad.Id, "Nothing"), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
             new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = does },
             Ui.Button("Macro", Buttons.OpenMacros, "Opens the macro folder, where a macro is chosen or made for this pad"),
-            Ui.Hint("Click a pad to choose what it does. Drag a pad onto another to swap them, or drop a sound file on a pad. To color many pads at once, draw a box over them from beside the pads or from a grey pad, or hold Ctrl or Shift. Pads turn white while their macro runs. Grey pads do nothing.")]);
+            Ui.Hint("Click a pad to choose what it does. The right mouse button copies, cuts, pastes and clears. Drag a pad onto another to swap them, or drop a sound file on a pad. To color many pads at once, draw a box over them from beside the pads or from a grey pad, or hold Ctrl or Shift. Pads turn white while their macro runs. Grey pads do nothing.")]);
     }
 
     void Copy()
     {
-        _copied = (Profile.ButtonsOf(DeviceIds.Launchpad).GetValueOrDefault(Pad.Id), Profile.LookOf(Pad));
+        _copied = [.. Chosen.Select(p => (p.Key, ActionOf(p), Profile.LookOf(p)))];
         ShowPad();
     }
 
-    void Put(ButtonAction? action, PadLook? look)
+    /// <summary>Puts what was copied on the chosen pads, as one change. See <see cref="KeyCopy"/>.</summary>
+    void Paste()
     {
+        if (_copied.Count == 0) return;
         var buttons = Profile.ButtonsOf(DeviceIds.Launchpad);
-        // Actions are replaced and never changed, so two pads can hold the same one. A macro deleted meanwhile leaves nothing to do.
-        if (action == null || action.Kind == ActionKind.Macro && _model.Config.FindMacro(action.MacroId) == null) buttons.Remove(Pad.Id);
-        else buttons[Pad.Id] = action;
-        Profile.SetLook(Pad, look);
+        int left = 0;
+        foreach (var (to, i) in KeyCopy.Places([.. _copied.Select(c => c.Key)], [.. Chosen.Select(p => p.Key)]))
+        {
+            if (PadPlace.ParseKey(to) is not var (x, y) || !PadPlace.Exists(x, y))
+            {
+                left++;
+                continue;
+            }
+            var pad = new PadPlace(_session.Page, x, y);
+            var (_, action, look) = _copied[i];
+            // Actions are replaced and never changed, so two pads can hold the same one. A macro deleted meanwhile leaves nothing to do.
+            if (action == null || action.Kind == ActionKind.Macro && _model.Config.FindMacro(action.MacroId) == null) buttons.Remove(pad.Id);
+            else buttons[pad.Id] = action;
+            Profile.SetLook(pad, look);
+        }
         _model.Touch();
         Buttons.Reload();
         View.Update();
-    }
-
-    void Paste()
-    {
-        if (_copied is var (action, look)) Put(action, look);
+        if (left > 0) _model.Say($"{AppModel.Count(left, "pad")} did not fit, because the edge came before.");
     }
 
     /// <summary>Takes away what the chosen pads do and how they look, as one change. Macros stay in their folder.</summary>
@@ -568,8 +584,6 @@ public sealed class LaunchpadPage : DevicePage
         if (!down || e.Handled || IsOpen || SettingsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {
-            // These work on one pad.
-            (Key.C or Key.X or Key.V, KeyModifiers.Control) when View.Group.Count > 1 => null,
             (Key.C, KeyModifiers.Control) => Copy,
             (Key.X, KeyModifiers.Control) => Cut,
             (Key.V, KeyModifiers.Control) => Paste,

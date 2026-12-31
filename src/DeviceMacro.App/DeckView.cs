@@ -9,11 +9,13 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>Draws one page of the Stream Deck. A key can be clicked, or dragged onto another one, and a picture can be dropped on it.</summary>
+/// <summary>Draws one page of the Stream Deck. A key can be clicked, or dragged onto another one, a picture can be dropped on it, and a box drawn over several chooses them all.</summary>
 public sealed class DeckView : Control
 {
     static readonly IBrush Back = Brush("#0E1012"), Empty = Brush("#1B1E23"), Knob = Brush("#30343B");
     static readonly IPen Edge = new Pen(Brush("#3A4049"), 1), Chosen = new Pen(Brushes.White, 2.5), Target = new Pen(Brush("#F0A63A"), 2.5);
+    static readonly IPen BoxEdge = new Pen(Brush("#AAFFFFFF"), 1, DashStyle.Dash);
+    static readonly IBrush BoxFill = Brush("#22FFFFFF");
     const double DragStart = 8, Gap = 0.12, MostCell = 150;
 
     static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color)).ToImmutable();
@@ -29,6 +31,11 @@ public sealed class DeckView : Control
     string? _pressed, _over, _fileOver;
     Point _from;
     bool _dragging;
+    /// <summary>The box may start here: beside the keys, on one with nothing to drag, or anywhere with Ctrl or Shift.</summary>
+    bool _mayBox, _adding;
+    /// <summary>The other corner of the box, while one is drawn.</summary>
+    Point? _boxTo;
+    HashSet<string> _group = [];
 
     public DeckModel Model { get; private set; } = DeckModel.Standard;
     public Func<string, DeckFace> FaceOf { get; set; } = _ => DeckFace.Empty;
@@ -36,7 +43,11 @@ public sealed class DeckView : Control
     /// <summary>Whether something is chosen for the place.</summary>
     public Func<string, bool> IsUsed { get; set; } = _ => false;
     public string Selected { get; private set; } = "0,0";
+    /// <summary>All chosen places. The selected one is always among them.</summary>
+    public IReadOnlyList<string> Group => _group.Count > 1 ? [.. _places.Keys.Where(_group.Contains)] : [Selected];
     public event Action? SelectionChanged;
+    /// <summary>The right mouse button was pressed on a chosen place. Carries the place of the mouse.</summary>
+    public event Action<Point>? MenuAsked;
     /// <summary>Carries the point below the place that was clicked.</summary>
     public event Action<Point>? Clicked;
     public event Action<string, string>? Dropped;
@@ -85,7 +96,7 @@ public sealed class DeckView : Control
         Model = model;
         Arrange();
         _shown.Clear();
-        if (!_places.ContainsKey(Selected)) Select("0,0");
+        Select(_places.ContainsKey(Selected) ? Selected : "0,0");
         Update();
         InvalidateVisual();
     }
@@ -156,10 +167,33 @@ public sealed class DeckView : Control
 
     public void Select(string key)
     {
-        if (key == Selected || !_places.ContainsKey(key)) return;
+        if (key == Selected && _group.Count == 0 || !_places.ContainsKey(key)) return;
         Selected = key;
+        _group.Clear();
         SelectionChanged?.Invoke();
         InvalidateVisual();
+    }
+
+    /// <summary>Whether the picture has this place.</summary>
+    public bool Has(string key) => _places.ContainsKey(key);
+
+    /// <summary>Chooses these places, or keeps the choice when there are none.</summary>
+    public void SelectMany(IEnumerable<string> keys)
+    {
+        var all = keys.Where(_places.ContainsKey).ToHashSet();
+        if (all.Count == 0) return;
+        if (!all.Contains(Selected)) Selected = _places.Keys.First(all.Contains);
+        _group = all.Count > 1 ? all : [];
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    /// <summary>The places that the box touches, with the ones chosen before when Ctrl or Shift is down.</summary>
+    IEnumerable<string> Boxed(Point to)
+    {
+        var box = new Rect(_from, to).Normalize();
+        var touched = _places.Where(p => Real(p.Value).Intersects(box)).Select(p => p.Key);
+        return _adding ? Group.Union(touched) : touched;
     }
 
     /// <summary>Draws again if anything looks different now.</summary>
@@ -188,6 +222,7 @@ public sealed class DeckView : Control
     public override void Render(DrawingContext dc)
     {
         dc.DrawRectangle(Back, null, new Rect(Bounds.Size), 10, 10);
+        var chosen = (_boxTo is { } to ? Boxed(to) : Group).ToHashSet();
         // Twice the size of the real key, so that it is sharp here too.
         foreach (var (key, place) in _places)
         {
@@ -210,7 +245,7 @@ public sealed class DeckView : Control
                 using (dc.PushClip(new RoundedRect(area, round))) dc.DrawImage(ImageOf(face with { Color = "#30343B", Image = null }, 240, 240), area);
             }
             else dc.DrawRectangle(Empty, Edge, area, round, round);
-            if (key == Selected) dc.DrawRectangle(null, Chosen, area.Inflate(3), round + 3, round + 3);
+            if (chosen.Contains(key)) dc.DrawRectangle(null, Chosen, area.Inflate(3), round + 3, round + 3);
             if (_dragging && _over == key && _over != _pressed || _fileOver == key) dc.DrawRectangle(null, Target, area.Inflate(3), round + 3, round + 3);
         }
         if (_window.Width > 0)
@@ -218,6 +253,7 @@ public sealed class DeckView : Control
             var area = Real(_window);
             using (dc.PushClip(new RoundedRect(area, 8))) dc.DrawImage(ImageOf(FaceOf("window"), 2 * Model.WindowWidth, 2 * Model.WindowHeight), area);
         }
+        if (_boxTo is { } corner) dc.DrawRectangle(BoxFill, BoxEdge, new Rect(_from, corner).Normalize());
     }
 
     void Dial(DrawingContext dc, string key, Rect area)
@@ -238,16 +274,28 @@ public sealed class DeckView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var buttons = e.GetCurrentPoint(this).Properties;
+        // A key outside the chosen ones is chosen first, and among them all of them stay.
+        if (buttons.IsRightButtonPressed && !buttons.IsLeftButtonPressed && Hit(e.GetPosition(this)) is { } asked && !Group.Contains(asked)) Select(asked);
+        if (!buttons.IsLeftButtonPressed) return;
         _from = e.GetPosition(this);
         _pressed = Hit(_from);
-        _dragging = false;
-        if (_pressed is { } key) Select(key);
+        (_dragging, _boxTo) = (false, null);
+        _adding = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Shift)) != 0;
+        _mayBox = _adding || _pressed is not { } p || !IsUsed(p);
+        if (_pressed is { } key && !_adding) Select(key);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         var at = e.GetPosition(this);
+        if (_mayBox)
+        {
+            if (_boxTo == null && Point.Distance(at, _from) <= DragStart) return;
+            _boxTo = at;
+            InvalidateVisual();
+            return;
+        }
         string? over = Hit(at);
         if (_pressed is { } p && !_dragging && Point.Distance(at, _from) > DragStart && IsUsed(p)) _dragging = true;
         // Something that shows nothing can't take a picture and a text.
@@ -260,7 +308,26 @@ public sealed class DeckView : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Right)
+        {
+            if (_pressed == null && !_mayBox && Hit(e.GetPosition(this)) is { } on && Group.Contains(on)) MenuAsked?.Invoke(e.GetPosition(this));
+            return;
+        }
+        if (_boxTo is { } corner)
+        {
+            var boxed = Boxed(corner).ToList();
+            Forget();
+            SelectMany(boxed);
+            return;
+        }
+        _mayBox = false;
         if (_pressed is not { } from) return;
+        if (_adding)
+        {
+            Forget();
+            if (Hit(e.GetPosition(this)) == from) SelectMany(Group.Contains(from) ? Group.Where(k => k != from) : Group.Append(from));
+            return;
+        }
         bool dragged = _dragging;
         (_pressed, _dragging) = (null, false);
         InvalidateVisual();
@@ -274,9 +341,11 @@ public sealed class DeckView : Control
         else if (!dragged) Clicked?.Invoke(Below(to));
     }
 
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) => Forget();
+
+    void Forget()
     {
-        (_pressed, _dragging) = (null, false);
+        (_pressed, _dragging, _mayBox, _adding, _boxTo) = (null, false, false, false, null);
         InvalidateVisual();
     }
 }
