@@ -50,7 +50,36 @@ public static class MacroBlocks
         return depth;
     }
 
-    /// <summary>What is wrong with the blocks, or null.</summary>
+    /// <summary>Capitals and spaces around a name do not count.</summary>
+    public static bool SameLabel(string? a, string? b) => string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The names of the labels, in the order of the steps.</summary>
+    public static List<string> Labels(IEnumerable<MacroStep> steps) =>
+        [.. steps.Where(s => s.Kind == StepKind.Label && !string.IsNullOrWhiteSpace(s.Label)).Select(s => s.Label!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>The line of a label, or -1. Of many with the same name, the first one counts.</summary>
+    public static int FindLabel(IReadOnlyList<MacroStep> steps, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return -1;
+        for (int i = 0; i < steps.Count; i++) if (steps[i].Kind == StepKind.Label && SameLabel(steps[i].Label, name)) return i;
+        return -1;
+    }
+
+    /// <summary>The steps after one of them got new settings. What went to a label follows it to its new name.</summary>
+    public static List<MacroStep> Replace(IReadOnlyList<MacroStep> steps, MacroStep old, MacroStep now)
+    {
+        List<MacroStep> next = [.. steps.Select(s => s == old ? now : s)];
+        if (old.Kind != StepKind.Label || string.IsNullOrWhiteSpace(old.Label) || string.IsNullOrWhiteSpace(now.Label) || SameLabel(old.Label, now.Label) || FindLabel(next, old.Label) >= 0) return next;
+        for (int i = 0; i < next.Count; i++)
+        {
+            if (next[i].Kind == StepKind.Label || !SameLabel(next[i].Label, old.Label)) continue;
+            next[i] = next[i].Copy();
+            next[i].Label = now.Label;
+        }
+        return next;
+    }
+
+    /// <summary>What is wrong with the blocks and labels, or null.</summary>
     public static string? Problem(IReadOnlyList<MacroStep> steps)
     {
         var partner = Partners(steps);
@@ -66,6 +95,17 @@ public static class MacroBlocks
         {
             var kind = steps[i].Kind;
             if (kind is StepKind.Else or StepKind.EndRepeat && partner[i] < 0 || kind == StepKind.EndIf && !partner.Contains(i)) return $"Line {i + 1} ends something that never began, so it does nothing.";
+        }
+        for (int i = 0; i < steps.Count; i++)
+        {
+            if (steps[i].Label is not { } name) continue;
+            int at = FindLabel(steps, name);
+            if (steps[i].Kind == StepKind.Label)
+            {
+                if (at < 0) return $"The label on line {i + 1} has no name.";
+                if (at != i) return $"The label \"{name.Trim()}\" is on lines {at + 1} and {i + 1}. Only the first one is used.";
+            }
+            else if (at < 0) return string.IsNullOrWhiteSpace(name) ? $"Line {i + 1} goes to a label, but none is chosen." : $"Line {i + 1} goes to the label \"{name.Trim()}\", which is not in this macro.";
         }
         return null;
     }
@@ -169,7 +209,16 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     async Task Expect(MacroStep s, Func<bool> done, string failure)
     {
-        if (!await Until(done, Clamp(s.TimeoutMs)) && s.GoOn != true) throw new InvalidOperationException(failure);
+        if (!await Until(done, Clamp(s.TimeoutMs))) TimeRanOut(s, failure);
+    }
+
+    /// <summary>The label that the macro goes to after this step, because its time ran out or its app is not open.</summary>
+    string? _goTo;
+
+    void TimeRanOut(MacroStep s, string failure)
+    {
+        if (s.Label != null) _goTo = s.Label;
+        else if (s.GoOn != true) throw new InvalidOperationException(failure);
     }
 
     /// <summary>Work that goes on beside the next steps.</summary>
@@ -216,6 +265,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         var spot = s.AnySpot == true ? (found.X + Random.Shared.Next(found.Width), found.Y + Random.Shared.Next(found.Height)) : found.Middle;
         await Go(spot, s.Wander);
     }
+
+    Task GoToText(MacroStep s, FoundText found) =>
+        s.MoveThere == true && ScreenText.Choose(found.Places, s.Which ?? WhichPlace.Top, Desk.AreaOf(s), Desk.MousePosition()) is { } place ? GoToFound(s, place) : Task.CompletedTask;
 
     // --- keys --------------------------------------------------------------------------
 
@@ -290,6 +342,19 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         var steps = m.Steps;
         var partner = MacroBlocks.Partners(steps);
         var loops = new Stack<(int Start, int Left)>();
+        async Task<int> GoTo(string? label)
+        {
+            int to = MacroBlocks.FindLabel(steps, label);
+            if (to < 0) throw new InvalidOperationException(string.IsNullOrWhiteSpace(label) ? "No label is chosen to go to." : $"The label \"{label.Trim()}\" is not in this macro.");
+            // Loops around the label go on where they were, the others are left, and one that is entered from outside begins its first round.
+            var before = loops.ToDictionary(l => l.Start, l => l.Left);
+            loops.Clear();
+            for (int r = 0; r < to; r++)
+                if (steps[r].Kind == StepKind.Repeat && partner[r] > to) loops.Push((r, before.TryGetValue(r, out int left) ? left : steps[r].Count is > 0 and var n ? n : -1));
+            // Going round without any waits must not take all of the processor.
+            await Task.Delay(1, stop);
+            return to;
+        }
         for (int i = 0; i < steps.Count; i++)
         {
             stop.ThrowIfCancellationRequested();
@@ -298,16 +363,20 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             switch (s.Kind)
             {
                 case StepKind.Else when partner[i] > i: i = partner[i]; break;
+                case StepKind.Repeat when s.If != null && !await IsSo(s.If): i = partner[i]; break;
                 case StepKind.Repeat: loops.Push((i, s.Count is > 0 and var n ? n : -1)); break;
                 case StepKind.EndRepeat when loops.TryPeek(out var loop) && loop.Start == partner[i]:
                     loops.Pop();
                     if (loop.Left == 1) break;
-                    loops.Push((loop.Start, loop.Left < 0 ? -1 : loop.Left - 1));
-                    i = loop.Start;
                     // A loop without any waits must not take all of the processor.
                     await Task.Delay(1, stop);
+                    if (steps[loop.Start] is { If: { } asLongAs, IfOnce: not true } && !await IsSo(asLongAs)) break;
+                    loops.Push((loop.Start, loop.Left < 0 ? -1 : loop.Left - 1));
+                    i = loop.Start;
                     break;
                 case StepKind.LeaveRepeat when loops.TryPop(out var leave): i = partner[leave.Start]; break;
+                case StepKind.Label: break;
+                case StepKind.GoToLabel: i = await GoTo(s.Label); break;
                 case StepKind.StopMacro: throw new EndException();
                 case StepKind.RunMacro:
                     if (depth >= MostDepth) throw new InvalidOperationException("Macros run each other without an end.");
@@ -315,12 +384,19 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     await PlayOnce(other, false, depth + 1);
                     break;
                 default:
-                    if (!s.IsCondition) await Play(s, keep);
-                    else if (await Holds(s) == (s.Not == true)) i = partner[i];
+                    if (!s.IsCondition)
+                    {
+                        _goTo = null;
+                        await Play(s, keep);
+                        if (_goTo is { } label) i = await GoTo(label);
+                    }
+                    else if (!await IsSo(s)) i = partner[i];
                     break;
             }
         }
     }
+
+    async Task<bool> IsSo(MacroStep s) => await Holds(s) != (s.Not == true);
 
     async Task<bool> Holds(MacroStep s)
     {
@@ -333,6 +409,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfPixel:
                 if (!Desk.PixelMatches(s)) return false;
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
+                return true;
+            case StepKind.IfText:
+                if (Desk.FindText(s, stop) is not { } text) return false;
+                await GoToText(s, text);
                 return true;
             default:
                 if (Desk.FindImage(s, stop) is not { } found) return false;
@@ -455,8 +535,17 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await Expect(s, () => (image = Desk.FindImage(s, stop)) != null, "The image was not found on the screen.");
                 if (image is { } found) await GoToFound(s, found);
                 break;
+            case StepKind.FindText:
+                FoundText? text = null;
+                await Expect(s, () => (text = Desk.FindText(s, stop)) != null, $"The text {string.Join(" or ", (s.Texts ?? []).Where(t => t.Trim().Length > 0).Select(t => $"\"{t.Trim()}\""))} was not found on the screen.");
+                if (text != null) await GoToText(s, text);
+                break;
+            case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
+            case StepKind.AppVolume:
+                if (!Desk.ChangeSound(s.Target ?? "", s.Volume, s.Turn ?? Turn.Toggle)) TimeRanOut(s, $"{ProgramRule.NameOf(s.Target ?? "")} has no volume in Windows now. It must be open and have played something.");
+                break;
             case StepKind.StopSounds: player.Sounds?.Stop(); break;
             case StepKind.PadColor: foreach (var p in player.Pads.For(slot).Take(1)) p.Recolor(slot, s.Color, s.Effect ?? PadEffect.Steady); break;
             case StepKind.PadPage when s.Page != null: foreach (var p in player.Pads.For(slot, p => p.HasPage(s.Page))) p.GoToPage(s.Page); break;
@@ -486,7 +575,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             int timeout = Clamp(s.TimeoutMs);
             var first = await Task.WhenAny(came.Task, Task.Delay(timeout > 0 ? timeout : Timeout.Infinite, stop));
             stop.ThrowIfCancellationRequested();
-            if (first != came.Task && s.GoOn != true) throw new InvalidOperationException("Nothing was pressed in time.");
+            if (first != came.Task) TimeRanOut(s, "Nothing was pressed in time.");
         }
     }
 }

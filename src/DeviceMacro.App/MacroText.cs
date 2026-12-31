@@ -153,17 +153,23 @@ public static class MacroText
         StepKind.PasteClipboard => "Paste from the clipboard",
         StepKind.FindPixel => $"Find the color {s.Color ?? "(none chosen)"}{Then(s)}",
         StepKind.FindImage => $"Find {Image(s)} on the screen{Then(s)}",
+        StepKind.Screenshot => $"Take a screenshot of {s.Area switch { SearchArea.Window => "the active window", SearchArea.Region => "an area", _ => "the whole screen" }} as {ShotFormats.First(f => f.Value == (s.SaveAs ?? ShotFormat.Png)).Name}",
         StepKind.IfWindow => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} open",
         StepKind.IfWindowActive => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} in front",
         StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
         StepKind.IfPixel => $"IF the pixel at {s.X ?? 0}, {s.Y ?? 0} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
+        StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",
+        StepKind.IfText => $"IF {Texts(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.Else => "ELSE",
         StepKind.EndIf => "END IF",
+        StepKind.Repeat when s.If != null => $"REPEAT {(s.Count > 0 ? $"{(s.IfOnce == true ? "" : "up to ")}{s.Count} {(s.Count == 1 ? "time" : "times")} " : "")}{Describe(s.If)}",
         StepKind.Repeat => s.Count > 0 ? $"REPEAT {s.Count} {(s.Count == 1 ? "time" : "times")}" : "REPEAT until stopped",
         StepKind.EndRepeat => "END REPEAT",
         StepKind.LeaveRepeat => "Leave the REPEAT",
+        StepKind.Label => string.IsNullOrWhiteSpace(s.Label) ? "Label (no name)" : $"Label {LabelName(s)}",
+        StepKind.GoToLabel => $"Go to label {LabelName(s)}",
         StepKind.StopMacro => "Stop this macro",
         StepKind.RunMacro => $"Run the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
@@ -171,6 +177,7 @@ public static class MacroText
         StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", _ => "Lock the computer" },
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Y < 0 ? "left" : "right")}{Notches(s)}" : $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{Notches(s)}",
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
+        StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {volume}%" : LinkText(s),
         StepKind.StopSounds => "Stop sounds",
         StepKind.Record or StepKind.PlayClip => LinkText(s),
         StepKind.SteamMouse => $"Steam Controller: {Lower(LinkText(s))}",
@@ -185,6 +192,11 @@ public static class MacroText
         StepKind.PadStealth => "Launchpad stealth on or off",
         _ => Media(s.Media)
     };
+
+    public static readonly (string Name, ShotFormat Value)[] ShotFormats = [("PNG", ShotFormat.Png), ("JPG", ShotFormat.Jpg), ("WebP", ShotFormat.WebP), ("BMP", ShotFormat.Bmp)];
+
+    public static readonly (string Name, ShotName Value)[] ShotNames =
+        [("Date and time", ShotName.DateTime), ("Only time", ShotName.Time), ("Number: 1, 2, 3", ShotName.Number), ("Alphabet: A, B, C", ShotName.Letters), ("Random letters and numbers", ShotName.Random)];
 
     public static readonly (string Name, HeadsetChange Value)[] HeadsetChanges =
         [("Noise control", HeadsetChange.Noise), ("Equalizer", HeadsetChange.Equalizer), ("Your own voice in the headset", HeadsetChange.Sidetone), ("Microphone volume", HeadsetChange.Microphone)];
@@ -222,11 +234,12 @@ public static class MacroText
         ("Push to talk", DiscordAction.PushToTalk, "Push to talk", "Voice activity"), ("Leave the call", DiscordAction.Leave, null, null)
     ];
 
-    /// <summary>What an OBS, Discord, recording or Steam Controller step does, short enough for a key of the Stream Deck.</summary>
+    /// <summary>What an OBS, Discord, recording, app volume or Steam Controller step does, short enough for a key of the Stream Deck.</summary>
     public static string LinkText(MacroStep s)
     {
         string name = string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target;
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
+        if (s.Kind == StepKind.AppVolume) return s.Volume is { } volume ? $"{AppName(s)} volume {volume}%" : By($"Unmute {AppName(s)}", $"Mute {AppName(s)}", $"Mute or unmute {AppName(s)}");
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
         if (s.Kind == StepKind.Record) return By("Start recording sound", "Stop recording sound", "Record sound");
         if (s.Kind == StepKind.SteamMouse)
@@ -282,14 +295,29 @@ public static class MacroText
         return Lower(StickWays.First(w => w.Value == way).Name) + (s.Count is { } far && far < 100 ? $" {far} %" : "") + (s.Ms > 0 ? $" for {Time(s.Ms.Value)}" : "");
     }
 
+    static string AppName(MacroStep s) => ProgramRule.NameOf(s.Target ?? "") is { Length: > 0 } name ? name : "(no app chosen)";
     static string Front(MacroStep s) => string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) ? "in front" : Window(s);
     static string Notches(MacroStep s) => Math.Abs(s.Y ?? 1) > 1 ? $" {Math.Abs(s.Y!.Value)} notches" : "";
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
-    static string Image(MacroStep s) => s.Image?.Split(':')[0] is { Length: > 0 } size ? $"the image ({size})" : "an image (none chosen)";
+    static string Image(MacroStep s) => s.Image?.Split(':')[0].TrimEnd('a') is { Length: > 0 } size ? $"the image ({(s.Frame is [_, _, var w, var h] ? $"{w}x{h}" : size)})" : "an image (none chosen)";
+
+    /// <summary>What the macro does when the step did not work out.</summary>
+    static string Otherwise(MacroStep s) => s.Label != null ? $"goes to label {LabelName(s)}" : s.GoOn == true ? "goes on" : "stops";
+
+    static string LabelName(MacroStep s) => string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"";
+
+    static string Texts(MacroStep s) => s.Texts is { Count: > 0 } all ? $"the text {string.Join(" or ", all.Select(t => $"\"{t}\""))}" : "a text (none given)";
+
+    public static readonly (string Name, WhichPlace Value)[] Places =
+    [
+        ("the first from the top", WhichPlace.Top), ("the first from the bottom", WhichPlace.Bottom), ("the first from the left", WhichPlace.Left), ("the first from the right", WhichPlace.Right),
+        ("the one nearest to the center", WhichPlace.Center), ("the one nearest to the mouse", WhichPlace.Mouse), ("a random one", WhichPlace.Any), ("none: do not move", WhichPlace.None)
+    ];
 
     /// <summary>The settings that <see cref="Describe(MacroStep)"/> leaves out.</summary>
     public static string Details(MacroStep s)
     {
+        if (s.If != null) return string.Join(", ", new[] { s.IfOnce == true ? "checked only the first time" : "", Details(s.If) }.Where(t => t.Length > 0));
         var all = new List<string>();
         void Add(bool when, string text) { if (when) all.Add(text); }
         Add(s is { Kind: StepKind.Obs, Obs: ObsAction.Source } && !string.IsNullOrWhiteSpace(s.Title), $"in the scene {s.Title}");
@@ -307,9 +335,11 @@ public static class MacroText
         Add(s.Area == SearchArea.Region && s.Region is { Count: 4 }, s.Region is [var x, var y, var w, var h] ? $"area {x}, {y}, {w} x {h}" : "");
         Add(s.Area == SearchArea.Place, $"at {s.X}, {s.Y}");
         Add(s.AnySpot == true, "random spot");
-        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.FindPixel or StepKind.FindImage;
-        Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {(s.GoOn == true ? "goes on" : "stops")}" : "without a time limit");
-        Add(s.Volume is { } v && v != 100, $"volume {s.Volume}%");
+        Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
+        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText;
+        Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {Otherwise(s)}" : "without a time limit");
+        Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
+        Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && v != 100, $"volume {s.Volume}%");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
         return string.Join(", ", all);
     }

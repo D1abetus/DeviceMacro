@@ -15,7 +15,7 @@ public readonly record struct Area(int X, int Y, int Width, int Height)
     }
 }
 
-/// <summary>A piece of the screen: blue, green, red and an unused byte for each pixel, row by row from the top.</summary>
+/// <summary>A piece of the screen or an image to find there: blue, green, red and one more byte for each pixel, row by row from the top.</summary>
 public sealed class Picture
 {
     /// <summary>Bigger images make the settings file large and searching slow.</summary>
@@ -24,9 +24,12 @@ public sealed class Picture
     public int Width { get; }
     public int Height { get; }
     public byte[] Pixels { get; }
+    /// <summary>Whether the fourth byte tells which pixels are see-through: 0 matches anything on the screen. What is read from the screen has nothing useful in it.</summary>
+    public bool HasHoles { get; }
 
-    public Picture(int width, int height, byte[] pixels)
+    public Picture(int width, int height, byte[] pixels, bool hasHoles = false)
     {
+        HasHoles = hasHoles;
         if (width <= 0 || height <= 0 || pixels.Length != width * height * 4) throw new ArgumentException("The size of the picture does not match its pixels.");
         (Width, Height, Pixels) = (width, height, pixels);
     }
@@ -44,36 +47,40 @@ public sealed class Picture
     {
         var cut = new byte[a.Width * a.Height * 4];
         for (int y = 0; y < a.Height; y++) Pixels.AsSpan(((a.Y + y) * Width + a.X) * 4, a.Width * 4).CopyTo(cut.AsSpan(y * a.Width * 4));
-        return new(a.Width, a.Height, cut);
+        return new(a.Width, a.Height, cut, HasHoles);
     }
 
-    /// <summary>"width x height:" and the packed colors, for the settings file.</summary>
+    /// <summary>"width x height:" and the packed colors, for the settings file. An "a" after the size tells that the fourth bytes are there too.</summary>
     public string ToText()
     {
-        var colors = new byte[Width * Height * 3];
-        for (int i = 0; i < Width * Height; i++) Pixels.AsSpan(i * 4, 3).CopyTo(colors.AsSpan(i * 3));
+        int each = HasHoles ? 4 : 3;
+        var colors = new byte[Width * Height * each];
+        for (int i = 0; i < Width * Height; i++) Pixels.AsSpan(i * 4, each).CopyTo(colors.AsSpan(i * each));
         var packed = new MemoryStream();
         using (var z = new ZLibStream(packed, CompressionLevel.SmallestSize, true)) z.Write(colors);
-        return $"{Width}x{Height}:{Convert.ToBase64String(packed.GetBuffer(), 0, (int)packed.Length)}";
+        return $"{Width}x{Height}{(HasHoles ? "a" : "")}:{Convert.ToBase64String(packed.GetBuffer(), 0, (int)packed.Length)}";
     }
 
     /// <summary>Null when the text is not a picture.</summary>
     public static Picture? Parse(string? text)
     {
-        if (text?.Split(':', 2) is not [var size, var data] || size.Split('x') is not [var ws, var hs] || !int.TryParse(ws, out int w) || !int.TryParse(hs, out int h)) return null;
+        if (text?.Split(':', 2) is not [var size, var data]) return null;
+        bool holes = size.EndsWith('a');
+        if (size.TrimEnd('a').Split('x') is not [var ws, var hs] || !int.TryParse(ws, out int w) || !int.TryParse(hs, out int h)) return null;
         if (w is < 1 or > 4096 || h is < 1 or > 4096) return null;
         try
         {
             using var z = new ZLibStream(new MemoryStream(Convert.FromBase64String(data)), CompressionMode.Decompress);
-            var colors = new byte[w * h * 3];
+            int each = holes ? 4 : 3;
+            var colors = new byte[w * h * each];
             z.ReadExactly(colors);
             var pixels = new byte[w * h * 4];
             for (int i = 0; i < w * h; i++)
             {
-                colors.AsSpan(i * 3, 3).CopyTo(pixels.AsSpan(i * 4));
                 pixels[i * 4 + 3] = 255;
+                colors.AsSpan(i * each, each).CopyTo(pixels.AsSpan(i * 4));
             }
-            return new(w, h, pixels);
+            return new(w, h, pixels, holes);
         }
         catch (Exception e) when (e is FormatException or InvalidDataException or EndOfStreamException) { return null; }
     }
@@ -97,6 +104,7 @@ public sealed class Picture
     {
         if (small.Width > Width || small.Height > Height) return null;
         var order = small.TellingPixels();
+        if (order.Length == 0) return null;
         int best = int.MaxValue;
         var found = new int[Height - small.Height + 1];
         Array.Fill(found, -1);
@@ -123,19 +131,31 @@ public sealed class Picture
         {
             int at = ((y + row) * big.Width + x) * 4, own = row * Width * 4;
             for (int i = 0; i < Width * 4; i += 4)
-                if (!Near(big.Pixels, at + i, Pixels, own + i, tolerance)) return false;
+                if (!IsHole(own + i) && !Near(big.Pixels, at + i, Pixels, own + i, tolerance)) return false;
         }
         return true;
     }
+
+    /// <summary>The part inside the frame, given as left, top, width and height. All of the picture without a usable frame.</summary>
+    public Area FrameOf(List<int>? frame)
+    {
+        var all = new Area(0, 0, Width, Height);
+        var part = frame is [var x, var y, var w, var h] ? new Area(x, y, w, h).Within(all) : all;
+        return part.IsEmpty ? all : part;
+    }
+
+    bool IsHole(int at) => HasHoles && Pixels[at + 3] == 0;
 
     /// <summary>Pixels that differ most from the rest. Trying them first rules out nearly every wrong place at once.</summary>
     int[] TellingPixels()
     {
         long b = 0, g = 0, r = 0;
-        int n = Width * Height;
-        for (int i = 0; i < n; i++) (b, g, r) = (b + Pixels[i * 4], g + Pixels[i * 4 + 1], r + Pixels[i * 4 + 2]);
+        int[] solid = [.. Enumerable.Range(0, Width * Height).Where(i => !IsHole(i * 4))];
+        int n = solid.Length;
+        if (n == 0) return [];
+        foreach (int i in solid) (b, g, r) = (b + Pixels[i * 4], g + Pixels[i * 4 + 1], r + Pixels[i * 4 + 2]);
         int Odd(int i) => (int)(Math.Abs(Pixels[i * 4] - b / n) + Math.Abs(Pixels[i * 4 + 1] - g / n) + Math.Abs(Pixels[i * 4 + 2] - r / n));
-        var most = Enumerable.Range(0, n).OrderByDescending(Odd).Take(6);
-        return [.. most, 0, n - 1, n / 2, Width - 1, n - Width];
+        var most = solid.OrderByDescending(Odd).Take(6);
+        return [.. most, solid[0], solid[^1], solid[n / 2], solid[Math.Min(n, Width) - 1], solid[Math.Max(0, n - Width)]];
     }
 }

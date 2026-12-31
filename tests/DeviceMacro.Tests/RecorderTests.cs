@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeviceMacro.App;
 using DeviceMacro.Core;
+using SkiaSharp;
 using MouseButton = DeviceMacro.Core.MouseButton;
 
 namespace DeviceMacro.Tests;
@@ -54,6 +55,108 @@ public class RecorderTests
     }
 
     [Fact]
+    public async Task Repeat_if_checks_before_every_round()
+    {
+        MacroStep Rounds(int count, string program, bool not = false) => new() { Kind = StepKind.Repeat, Count = count, If = new() { Kind = StepKind.IfWindow, Target = program, Not = not ? true : null } };
+        var end = Only(StepKind.EndRepeat);
+        // At most so many rounds, none when it is not so, and nested ones start afresh.
+        var (input, _, failed) = await Play([
+            Rounds(2, "here"), Say("a"), end, Rounds(2, "gone"), Say("never"), end, Rounds(0, "gone"), Say("never"), end, Rounds(1, "gone", true), Say("b"), end,
+            Rounds(2, "here"), Say("o"), Rounds(2, "here"), Say("i"), end, end, Say("end")], d => d.Open.Add("here"));
+        Assert.Empty(failed);
+        Assert.Equal(["a", "a", "b", "o", "i", "i", "o", "i", "i", "end"], input.Log.Select(l => l[5..]));
+
+        // Ends when it is not so any more, with and without a limit.
+        foreach (var (count, once) in new[] { (0, false), (5, false), (3, true) })
+        {
+            string file = Path.GetTempFileName();
+            try
+            {
+                MacroStep there = new() { Kind = StepKind.Repeat, Count = count, IfOnce = once ? true : null, If = new() { Kind = StepKind.IfFile, Target = file } };
+                (input, _, failed) = await Play([there, Say("x"), new() { Kind = StepKind.IfFile, Target = file }, new() { Kind = StepKind.MoveFile, Target = file, To = file + ".moved", Finish = true }, Only(StepKind.EndIf), end, Say("end")]);
+                Assert.Empty(failed);
+                // Checked only the first time, all the rounds are played.
+                Assert.Equal(once ? ["x", "x", "x", "end"] : ["x", "end"], input.Log.Select(l => l[5..]));
+            }
+            finally { File.Delete(file + ".moved"); File.Delete(file); }
+        }
+    }
+
+    [Fact]
+    public void Repeat_if_is_told_saved_and_copied()
+    {
+        MacroStep s = new() { Kind = StepKind.Repeat, Count = 5, If = new() { Kind = StepKind.IfFile, Target = "a.txt", Not = true } };
+        Assert.Equal("REPEAT up to 5 times IF the file a.txt does not exist", MacroText.Describe(s));
+        string path = Path.GetTempFileName();
+        new Config { Macros = [new() { Id = "m", Name = "m", Steps = [s] }] }.Save(path);
+        var read = Config.Load(path, out _).Macros.Single(m => m.Id == "m").Steps.Single();
+        File.Delete(path);
+        s.Copy().If!.Target = "b.txt";
+        Assert.Equal(("a.txt", MacroText.Describe(s)), (s.If.Target, MacroText.Describe(read)));
+        s.IfOnce = true;
+        Assert.Equal(("REPEAT 5 times IF the file a.txt does not exist", "checked only the first time"), (MacroText.Describe(s), MacroText.Details(s)));
+        (s.Count, s.IfOnce) = (0, null);
+        Assert.Equal("REPEAT IF the file a.txt does not exist", MacroText.Describe(s));
+    }
+
+    static MacroStep Label(string name) => new() { Kind = StepKind.Label, Label = name };
+    static MacroStep GoTo(string name) => new() { Kind = StepKind.GoToLabel, Label = name };
+
+    [Fact]
+    public async Task Labels_are_gone_to_up_down_and_out_of_loops()
+    {
+        MacroStep If(string program) => new() { Kind = StepKind.IfWindow, Target = program };
+        MacroStep Twice() => new() { Kind = StepKind.Repeat, Count = 2 };
+        // Down over a step, and into a loop, which then plays all its rounds.
+        var (input, _, failed) = await Play([GoTo(" IN "), Say("never"), Twice(), Say("skipped"), Label("in"), Say("a"), Only(StepKind.EndRepeat), Say("b")]);
+        Assert.Empty(failed);
+        Assert.Equal(["a", "skipped", "a", "b"], input.Log.Select(l => l[5..]));
+
+        // Out of the inner loop only: the outer one keeps its count.
+        (input, _, failed) = await Play([Twice(), Say("o"), new() { Kind = StepKind.Repeat }, Say("i"), If("here"), GoTo("next"), Only(StepKind.EndIf), Only(StepKind.EndRepeat), Label("next"), Only(StepKind.EndRepeat), Say("end")], d => d.Open.Add("here"));
+        Assert.Empty(failed);
+        Assert.Equal(["o", "i", "o", "i", "end"], input.Log.Select(l => l[5..]));
+
+        (input, _, failed) = await Play([Say("a"), GoTo("gone"), Say("never")]);
+        Assert.Contains("\"gone\" is not in this macro", Assert.Single(failed));
+        Assert.Single(input.Log);
+    }
+
+    [Fact]
+    public async Task Every_step_with_a_time_limit_can_go_to_a_label()
+    {
+        MacroStep[] limited =
+        [
+            new() { Kind = StepKind.WaitWindow, Target = "gone" }, new() { Kind = StepKind.WaitProcess, Target = "gone" }, new() { Kind = StepKind.WaitInput },
+            new() { Kind = StepKind.FindPixel, Color = "#123456" }, new() { Kind = StepKind.FindImage, Image = new FakeDesktop().Look(new(0, 0, 4, 4)).ToText(), Area = SearchArea.Region, Region = [0, 0, 2, 2] },
+            new() { Kind = StepKind.FindText, Texts = ["gone"] }
+        ];
+        foreach (var s in limited)
+        {
+            (s.TimeoutMs, s.Label) = (10, "late");
+            var (input, _, failed) = await Play([s, Say("never"), Label("late"), Say("late")]);
+            Assert.Empty(failed);
+            Assert.Equal(["late"], input.Log.Select(l => l[5..]));
+            Assert.Contains("then goes to label \"late\"", MacroText.Details(s));
+        }
+        // Found in time, so the next step follows.
+        var (found, _, _) = await Play([new() { Kind = StepKind.WaitWindow, Target = "here", TimeoutMs = 1000, Label = "late" }, Say("next"), Label("late")], d => d.Open.Add("here"));
+        Assert.Equal(["next"], found.Log.Select(l => l[5..]));
+    }
+
+    [Fact]
+    public void Labels_are_checked_and_can_be_renamed()
+    {
+        Assert.Null(MacroBlocks.Problem([Label("a"), GoTo("A")]));
+        Assert.Contains("Line 1 goes to the label \"a\"", MacroBlocks.Problem([GoTo("a")]));
+        Assert.Contains("none is chosen", MacroBlocks.Problem([GoTo("")]));
+        Assert.Contains("lines 1 and 2", MacroBlocks.Problem([Label("a"), Label("a")]));
+        MacroStep[] steps = [Label("a"), GoTo("a"), new() { Kind = StepKind.WaitWindow, Label = "a" }, GoTo("b"), Label("b")];
+        Assert.Equal(["c", "c", "c", "b", "b"], MacroBlocks.Replace(steps, steps[0], Label("c")).Select(s => s.Label));
+        Assert.Equal("a", steps[1].Label); // undo keeps the old steps
+    }
+
+    [Fact]
     public void Blocks_are_found_and_indented()
     {
         MacroStep[] steps = [new() { Kind = StepKind.Repeat }, new() { Kind = StepKind.IfFile }, Say("x"), Only(StepKind.Else), Say("y"), Only(StepKind.EndIf), Only(StepKind.EndRepeat), Say("z")];
@@ -81,6 +184,69 @@ public class RecorderTests
             new() { Kind = StepKind.FindPixel, Color = "#123456", TimeoutMs = 10 }, Say("never")], Draw);
         Assert.Equal(["move:150,80", "move:160,85", "text:near", "text:there"], input.Log);
         Assert.Contains("#123456", Assert.Single(failed));
+    }
+
+    [Fact]
+    public async Task Screenshots_are_saved()
+    {
+        string home = Directory.CreateTempSubdirectory().FullName, sub = Path.Combine(home, "sub");
+        var shots = new Screenshots(home, PictureFile.Encode);
+        var desk = new FakeDesktop();
+        desk.Fill(new(100, 50, 200, 200), new(200, 30, 10));
+        desk.Open.Add("");
+        string Take(ShotName name, ShotFormat format = ShotFormat.Png, SearchArea area = SearchArea.Screen, string text = "", string to = "", List<int>? region = null) =>
+            Path.GetRelativePath(home, shots.Take(desk, new() { Kind = StepKind.Screenshot, Naming = name, SaveAs = format, Area = area, Text = text, To = to, Region = region }));
+
+        // Names. No picture is replaced, also not one of another type.
+        Assert.Equal(["1.png", "2.jpg", "3.png"], new[] { Take(ShotName.Number), Take(ShotName.Number, ShotFormat.Jpg), Take(ShotName.Number) });
+        File.WriteAllText(Path.Combine(home, "20261231.jpg"), "");
+        File.WriteAllText(Path.Combine(home, "Z.jpeg"), "");
+        Assert.Equal(["4.png", "AA.png", "AB.png"], new[] { Take(ShotName.Number), Take(ShotName.Letters), Take(ShotName.Letters) });
+        Assert.Matches("^[a-z0-9]{10}[.]png$", Take(ShotName.Random));
+        Assert.Equal(["Screenshot_1.png", "Screenshot_2.png", "Screenshot_A.png", "Other_1.png"], new[] { Take(ShotName.Number, text: "Screenshot"), Take(ShotName.Number, text: "Screenshot"), Take(ShotName.Letters, text: "Screenshot"), Take(ShotName.Number, text: "Other") });
+        Assert.Matches(@"^a_b_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d[.]png$", Take(ShotName.DateTime, text: " a:b "));
+        Assert.Matches(@"^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d[.]png$", Take(ShotName.DateTime));
+        var times = Enumerable.Range(0, 5).Select(_ => Take(ShotName.Time)).ToList();
+        Assert.Equal(5, times.Distinct().Count());
+        Assert.All(times, n => Assert.Matches(@"^\d\d-\d\d-\d\d(_[(]\d[)])?[.]png$", n));
+
+        // What is in the pictures, in every type.
+        foreach (var format in Enum.GetValues<ShotFormat>())
+        {
+            using var window = SkiaSharp.SKBitmap.Decode(Path.Combine(home, Take(ShotName.Number, format, SearchArea.Window, to: "sub")));
+            Assert.Equal((200, 200), (window.Width, window.Height));
+            var c = window.GetPixel(100, 100);
+            Assert.True(Picture.Near(new(c.Red, c.Green, c.Blue), new(200, 30, 10), 6) && c.Alpha == 255, $"{format}: {c}");
+        }
+        Assert.Equal(4, Directory.GetFiles(sub).Length);
+        using var region = SkiaSharp.SKBitmap.Decode(Path.Combine(home, Take(ShotName.Number, area: SearchArea.Region, region: [390, 10, 40, 30])));
+        Assert.Equal((10, 30), (region.Width, region.Height)); // the rest is off the screen
+        Assert.Contains("not on the screen", Assert.Throws<InvalidOperationException>(() => Take(ShotName.Number, area: SearchArea.Region, region: [900, 10, 40, 30])).Message);
+
+        // As a step of a macro.
+        var failed = new List<string>();
+        using var player = new MacroPlayer(new FakeInput()) { Desktop = desk, Screenshots = shots };
+        player.Failed += (_, why) => failed.Add(why);
+        player.Press("x", new Macro { Steps = [new() { Kind = StepKind.Screenshot, To = Path.Combine(home, "macro") }] });
+        await Wait.Until(() => !player.IsRunning("x"), "the macro");
+        Assert.Empty(failed);
+        Assert.Single(Directory.GetFiles(Path.Combine(home, "macro"), "*.png"));
+    }
+
+    [Fact]
+    public void See_through_pixels_match_anything()
+    {
+        var desk = new FakeDesktop();
+        desk.Fill(new(50, 40, 4, 4), new(200, 30, 30));
+        desk.Fill(new(51, 41, 2, 2), new(9, 99, 199));
+        var pixels = desk.Look(new(50, 40, 4, 4)).Pixels;
+        for (int i = 0; i < pixels.Length; i += 4) pixels[i + 3] = 255;
+        // The first corner and the middle, with colors that are not on the screen.
+        foreach (int i in new[] { 0, 5, 6, 9, 10 }) pixels.AsSpan(i * 4, 4).Clear();
+        var image = Picture.Parse(new Picture(4, 4, pixels, true).ToText())!;
+        Assert.True(image.HasHoles);
+        Assert.Equal((50, 40), desk.Look(desk.Screens()).Find(image));
+        Assert.Null(desk.Look(desk.Screens()).Find(new Picture(4, 4, pixels)));
     }
 
     [Fact]
@@ -217,6 +383,127 @@ public partial class UiTests
     static Button WithText(Window w, string text) => w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text));
 
     [AvaloniaFact]
+    public void An_image_to_find_can_come_from_a_file()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        string Make(string name, int w, int h, SKEncodedImageFormat format, Action<SKBitmap>? draw = null)
+        {
+            using var b = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Unpremul));
+            b.Erase(new SKColor(200, 30, 30));
+            draw?.Invoke(b);
+            using var data = b.Encode(format, 90);
+            string path = Path.Combine(folder, name);
+            File.WriteAllBytes(path, data.ToArray());
+            return path;
+        }
+        var desk = new FakeDesktop();
+        desk.Fill(new(150, 80, 20, 10), new(200, 30, 30));
+        using var model = Model(new FakeInput(), desk, new FakeWatcher());
+        string plain = Make("kännykkä.png", 20, 10, SKEncodedImageFormat.Png);
+
+        foreach (string name in new[] { "Find an image", "IF image is found" })
+        {
+            var d = new StepDialog(model, StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == name).Make(), name);
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(d.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Choose a file");
+            d.Step.Frame = [1, 1, 5, 5];
+            d.UseImage(plain);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(SearchArea.Screen, d.Step.Area);
+            Assert.Equal(new Area(150, 80, 20, 10), desk.FindImage(d.Step));
+            Shot(d, name == "Find an image" ? "45-image-file" : "45-if-image-file");
+
+            Assert.Null(d.Step.Frame);
+
+            // What can't be used leaves the image as it was, and says why.
+            string kept = d.Step.Image!, broken = Path.Combine(folder, "broken.png");
+            File.WriteAllText(broken, "not an image");
+            foreach (var (path, why) in new[] { (broken, "can't be read"), (Path.Combine(folder, "gone.png"), "gone.png"), (Make("big.png", 601, 5, SKEncodedImageFormat.Png), "at most 600"),
+                (Make("empty.png", 5, 5, SKEncodedImageFormat.Png, b => b.Erase(SKColors.Transparent)), "see-through") })
+            {
+                d.UseImage(path);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Contains(d.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains(why) == true);
+                Assert.Equal(kept, d.Step.Image);
+            }
+            d.UseImage(Make("photo.jpg", 20, 10, SKEncodedImageFormat.Jpeg));
+            d.Step.Tolerance = 5;
+            Assert.Equal(new Area(150, 80, 20, 10), desk.FindImage(d.Step));
+            d.Close();
+        }
+
+        // A coordinate that is chosen already stays.
+            // In a REPEAT IF the image goes to the condition inside.
+            var round = new StepDialog(model, new() { Kind = StepKind.Repeat, Count = 2, If = new() { Kind = StepKind.IfImage, Area = SearchArea.Place } }, "REPEAT IF", []);
+            round.UseImage(Make("round.png", 20, 10, SKEncodedImageFormat.Png));
+            Assert.Equal((null, SearchArea.Screen), (round.Step.Image, round.Step.If!.Area));
+            Assert.NotNull(round.Step.If.Image);
+        var place = new StepDialog(model, new() { Kind = StepKind.IfImage, Area = SearchArea.Place, X = 150, Y = 80 }, "IF");
+        place.UseImage(Make("hole.png", 20, 10, SKEncodedImageFormat.Png, b => { b.SetPixel(3, 3, SKColors.Transparent); b.SetPixel(4, 3, new SKColor(0, 255, 0, 128)); }));
+        Assert.Equal(SearchArea.Place, place.Step.Area);
+        Assert.Equal(new Area(150, 80, 20, 10), desk.FindImage(place.Step));
+        Directory.Delete(folder, true);
+    }
+
+    [AvaloniaFact]
+    public void The_frame_limits_the_image_to_find()
+    {
+        // A logo with a text below it, and on the screen now only the logo.
+        var before = new FakeDesktop();
+        before.Fill(new(110, 60, 40, 30), new(90, 120, 240));
+        before.Fill(new(120, 70, 10, 10), new(255, 255, 255));
+        before.Fill(new(112, 96, 36, 6), new(200, 200, 200));
+        var desk = new FakeDesktop();
+        desk.Fill(new(210, 160, 40, 30), new(90, 120, 240));
+        desk.Fill(new(220, 170, 10, 10), new(255, 255, 255));
+        using var model = Model(new FakeInput(), desk, new FakeWatcher());
+        var d = new StepDialog(model, new() { Kind = StepKind.IfImage, Area = SearchArea.Screen, Image = before.Look(new(100, 50, 60, 60)).ToText() }, "IF image is found");
+        d.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(desk.FindImage(d.Step));
+        var view = d.GetVisualDescendants().OfType<FrameView>().Single();
+        void Drag(Point from, Point to)
+        {
+            Point At(Point p) => view.TranslatePoint(p, d)!.Value;
+            d.MouseDown(At(from), Avalonia.Input.MouseButton.Left);
+            d.MouseMove(At(from + (to - from) / 2), RawInputModifiers.LeftMouseButton);
+            d.MouseMove(At(to), RawInputModifiers.LeftMouseButton);
+            d.MouseUp(At(to), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Point Spot(int x, int y) => view.Shown(new(x, y, 0, 0)).TopLeft;
+
+        // The corners.
+        Drag(Spot(60, 60), Spot(50, 40));
+        Assert.Equal([0, 0, 50, 40], d.Step.Frame);
+        Drag(Spot(0, 0), Spot(10, 10));
+        Assert.Equal([10, 10, 40, 30], d.Step.Frame);
+        Assert.Equal(new Area(210, 160, 40, 30), desk.FindImage(d.Step));
+        Assert.Contains("(40x30)", MacroText.Describe(d.Step));
+        Shot(d, "46-image-frame");
+        // The coordinate is still that of the whole image.
+        var place = d.Step.Copy();
+        (place.Area, place.X, place.Y) = (SearchArea.Place, 200, 150);
+        Assert.Equal(new Area(210, 160, 40, 30), desk.FindImage(place));
+
+        // Moving stops at the edges of the image, and one edge can go alone.
+        Drag(Spot(30, 25), Spot(60, 27));
+        Assert.Equal([20, 12, 40, 30], d.Step.Frame);
+        Drag(Spot(20, 27), Spot(25, 40));
+        Assert.Equal([25, 12, 35, 30], d.Step.Frame);
+        // Outside the frame a new one is drawn, and a click alone does nothing.
+        Drag(Spot(5, 55), Spot(5, 55));
+        Assert.Equal([25, 12, 35, 30], d.Step.Frame);
+        Drag(Spot(15, 58), Spot(3, 50));
+        Assert.Equal([3, 50, 12, 8], d.Step.Frame);
+
+        Click(d, "Whole image");
+        Assert.Null(d.Step.Frame);
+        d.Close();
+    }
+
+    [AvaloniaFact]
     public async Task How_a_macro_plays_is_chosen_for_the_button()
     {
         File.Delete(Paths.Config);
@@ -321,11 +608,156 @@ public partial class UiTests
         Assert.Equal(0, watcher.Count);
 
         w.GetVisualDescendants().OfType<ListBox>().Single().SelectAll();
-        AddStep(w, "IF and ELSE", "IF pixel has a color", d => Shot(d, "43-if-pixel"));
+        AddStep(w, "IF and ELSE", "IF pixel has a color", d =>
+        {
+            Shot(d, "43-if-pixel");
+            Click(d, "IF False");
+            Assert.Equal((true, true), (d.Step.Not, MacroText.Describe(d.Step).Contains("is not")));
+            Shot(d, "43-if-false");
+            Click(d, "IF True");
+            Assert.Null(d.Step.Not);
+        });
+        foreach (var c in StepCatalog.Groups.Single(g => g.Name == "IF and ELSE").Choices.Select(c => c.Make()).Where(s => s.IsCondition))
+        {
+            c.Not = true; // as saved by "The other way round" of earlier versions
+            var d = new StepDialog(model, c, "IF");
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            var buttons = d.GetVisualDescendants().OfType<Button>().Where(b => b.Content is "IF True" or "IF False").ToArray();
+            Assert.Equal([false, true], buttons.Select(b => b.Classes.Contains("accent")));
+            d.Close();
+        }
         AddStep(w, "Text", "Type date or time", d => Shot(d, "44-date"));
         Assert.Equal([StepKind.IfPixel, StepKind.TypeDate, StepKind.EndIf], macro.Steps.TakeLast(3).Select(s => s.Kind)); // inside the IF
         AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
+        string shots = Directory.CreateTempSubdirectory().FullName;
+        AddStep(w, "Image", "Take a screenshot", d =>
+        {
+            Assert.Equal("Take a screenshot of the whole screen as PNG", MacroText.Describe(d.Step));
+            Shot(d, "150-screenshot");
+            d.Step.To = shots;
+            Click(d, "JPG");
+            Assert.Equal(ShotFormat.Jpg, d.Step.SaveAs);
+            d.Step.Area = SearchArea.Region;
+            d.Step.Region = [10, 10, 40, 30];
+            Click(d, "WebP");
+            Shot(d, "151-screenshot-area");
+        });
         AddStep(w, "Repeat", "REPEAT");
+        AddStep(w, "Image", "Find a text", d =>
+        {
+            var list = d.GetVisualDescendants().OfType<TextList>().Single();
+            void Now(params string[] texts)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(texts, d.Step.Texts!);
+            }
+            void Write(string text, PhysicalKey? end)
+            {
+                Dispatcher.UIThread.RunJobs();
+                var box = list.GetVisualDescendants().OfType<TextBox>().Single();
+                Assert.True(box.IsFocused);
+                box.Text = text;
+                Dispatcher.UIThread.RunJobs();
+                if (end is { } key) d.KeyPressQwerty(key, RawInputModifiers.None);
+            }
+            Point Row(int i) => ((Control)list.GetVisualDescendants().OfType<ScrollViewer>().First().Content!).TranslatePoint(new(100, 32 * i + 16), d)!.Value;
+            void Drag(int from, int to)
+            {
+                d.MouseDown(Row(from), Avalonia.Input.MouseButton.Left);
+                d.MouseMove(Row(to), RawInputModifiers.LeftMouseButton);
+                d.MouseUp(Row(to), Avalonia.Input.MouseButton.Left);
+            }
+            foreach (string text in new[] { "up", " fish ", "stop" })
+            {
+                Click(d, "Add");
+                Write(text, PhysicalKey.Enter);
+            }
+            Now("up", "fish", "stop");
+            // An empty one goes away, and Escape takes a change back without closing the window.
+            Click(d, "Add");
+            Write("", PhysicalKey.Enter);
+            Click(d, "Edit");
+            Write("wrong", PhysicalKey.Escape);
+            Now("up", "fish", "stop");
+            Click(d, "↑");
+            Now("up", "stop", "fish");
+            Drag(0, 2);
+            Now("stop", "fish", "up");
+            Drag(2, 0);
+            Now("up", "stop", "fish");
+            Click(d, "↓");
+            Now("stop", "up", "fish");
+            Click(d, "Delete");
+            Now("stop", "fish");
+            d.MouseDown(Row(1), Avalonia.Input.MouseButton.Left);
+            d.MouseUp(Row(1), Avalonia.Input.MouseButton.Left);
+            Click(d, "Edit");
+            // What is being written counts already.
+            Write("big fish", null);
+            Now("stop", "big fish");
+            Click(d, "Add");
+            Write("up", PhysicalKey.Enter);
+            Now("stop", "big fish", "up");
+            Shot(d, "45-text");
+        });
+        AddStep(w, "Labels", "Go to label", d =>
+        {
+            Assert.Equal("", d.Step.Label);
+            Assert.Contains(d.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith("This macro has no labels yet") == true);
+        });
+        AddStep(w, "Labels", "Label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "47-label"); });
+        AddStep(w, "Labels", "Label", d => d.Step.Label = "Not found");
+        AddStep(w, "Labels", "Go to label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "48-go-to-label"); });
+        AddStep(w, "Wait", "Wait for a window", d =>
+        {
+            var then = d.GetVisualDescendants().OfType<ComboBox>().Last();
+            then.SelectedItem = "go to label";
+            Dispatcher.UIThread.RunJobs();
+            var labels = d.GetVisualDescendants().OfType<ComboBox>().Last();
+            Assert.Equal(["Label 1", "Not found"], labels.Items.Cast<string>());
+            labels.SelectedItem = "Not found";
+            Assert.Equal((null, "Not found"), (d.Step.GoOn, d.Step.Label));
+            Shot(d, "49-time-runs-out");
+            then.SelectedItem = "go on with the next step";
+            Assert.Equal((true, null), (d.Step.GoOn, d.Step.Label));
+            then.SelectedItem = "go to label";
+            Dispatcher.UIThread.RunJobs();
+            d.GetVisualDescendants().OfType<ComboBox>().Last().SelectedItem = "Not found";
+        });
+        Shot(w, "50-labels");
+        AddStep(w, "Repeat", "REPEAT IF", d =>
+        {
+            ComboBox Menu() => d.GetVisualDescendants().OfType<ComboBox>().First();
+            void Choose(string name) { Menu().SelectedItem = name; Dispatcher.UIThread.RunJobs(); }
+            Assert.Equal((StepKind.IfWindow, 2), (d.Step.If!.Kind, d.Step.Count));
+            foreach (var c in StepCatalog.Conditions)
+            {
+                Choose(c.Name);
+                Assert.Equal((c.Make().Kind, c.Name), (d.Step.If!.Kind, Menu().SelectedItem));
+                Assert.Single(d.GetVisualDescendants().OfType<Button>(), b => b.Content is "IF False");
+            }
+            Choose("IF window is open or active");
+            Click(d, "Active, in front");
+            Assert.Equal((StepKind.IfWindowActive, "IF window is open or active"), (d.Step.If!.Kind, Menu().SelectedItem));
+            Shot(d, "51-repeat-if-window");
+            Choose("IF pixel has a color");
+            d.Step.If!.X = 77;
+            Shot(d, "52-repeat-if-pixel");
+            Choose("IF file exists");
+            Choose("IF pixel has a color");
+            Assert.Equal(77, d.Step.If!.X); // the settings are still there
+            Click(d, "IF False");
+            Assert.Equal((null, true), (d.Step.Not, d.Step.If!.Not));
+            Click(d, "Only the first time");
+            Assert.Equal((true, true), (d.Step.IfOnce, d.Step.If!.Not));
+            Shot(d, "52-repeat-if-first-time");
+            Click(d, "On every repeat");
+            Assert.Null(d.Step.IfOnce);
+            d.Step.Count = 10;
+        });
+        Assert.Contains(macro.Steps.Index(), s => s.Item is { Kind: StepKind.Repeat, If.Kind: StepKind.IfPixel } && macro.Steps[s.Index + 1].Kind == StepKind.EndRepeat);
+        Shot(w, "53-repeat-if");
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
         AddStep(w, "Mouse", "Mouse click", d =>
         {
@@ -374,6 +806,14 @@ public partial class UiTests
         AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
         Shot(w, "42-editor");
+
+        var shoot = new StepDialog(model, macro.Steps.Single(s => s.Kind == StepKind.Screenshot), "Take a screenshot");
+        shoot.Show();
+        Dispatcher.UIThread.RunJobs();
+        Click(shoot, "Test");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return shoot.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text?.StartsWith("Saved ") == true); }, "a screenshot");
+        Assert.EndsWith(".webp", Assert.Single(Directory.GetFiles(shots, "Screenshot_*")));
+        shoot.Close();
 
         // Every kind of step has a settings window that opens.
         foreach (var c in StepCatalog.Groups.SelectMany(g => g.Choices)) if (c.HasSettings) { var d = new StepDialog(model, c.Make(), c.Name); d.Show(); Dispatcher.UIThread.RunJobs(); d.Close(); }

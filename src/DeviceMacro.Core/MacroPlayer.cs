@@ -82,6 +82,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IObsControl? Obs { get; set; }
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
+    public Screenshots? Screenshots { get; set; }
     /// <summary>The game controller that macros press.</summary>
     public Gamepad? Gamepad { get; set; }
     /// <summary>The macros that "Run macro" steps can start. Replaced as a whole, never changed.</summary>
@@ -190,7 +191,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         void Add(Macro m)
         {
             if (!seen.Add(m)) return;
-            foreach (var s in m.Steps)
+            foreach (var s in m.Steps.Select(s => s.If ?? s))
                 if (s.Kind == StepKind.RunMacro) { if (library.GetValueOrDefault(s.MacroId ?? "") is { } other) Add(other); }
                 else if (s is { X: { } x, Y: { } y } && s.Kind != StepKind.Scroll && s.InWindow != true) spots.Add((x, y));
         }
@@ -256,7 +257,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
                 bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
-                    or StepKind.FindPixel or StepKind.FindImage or StepKind.Repeat or StepKind.RunMacro or StepKind.Message) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
+                    or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.IfText or StepKind.Repeat or StepKind.RunMacro or StepKind.Message) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
                 if (quick) await new MacroRunner(this, sender, slot, down, options, CancellationToken.None).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);

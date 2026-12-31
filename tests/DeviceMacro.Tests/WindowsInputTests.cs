@@ -11,6 +11,18 @@ public class WindowsInputTests
 
     static bool Down(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
+    /// <summary>Does nothing off Windows, like the others here.</summary>
+    [Fact]
+    public void The_screen_of_Windows_is_saved_to_a_file()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var desk = new WindowsDesktop();
+        var all = desk.Screens();
+        string file = new Screenshots(Directory.CreateTempSubdirectory().FullName, PictureFile.Encode).Take(desk, new() { Kind = StepKind.Screenshot, Naming = ShotName.Number });
+        using var b = SkiaSharp.SKBitmap.Decode(file);
+        Assert.Equal((all.Width, all.Height), (b.Width, b.Height));
+    }
+
     /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
     [Fact]
     public async Task Windows_sees_the_keys_that_macros_press()

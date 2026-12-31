@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -36,13 +36,13 @@ public sealed class MacroStep
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
-    /// <summary>What to open, the sound file to play, or the program whose window to bring to the front.</summary>
+    /// <summary>What to open, the sound file to play, or the program whose window to bring to the front or whose volume to change.</summary>
     public string? Target { get; set; }
     public string? Arguments { get; set; }
     /// <summary>Part of the window title. Empty matches any window of the program.</summary>
     public string? Title { get; set; }
     public MediaAction? Media { get; set; }
-    /// <summary>0 to 100, for sounds.</summary>
+    /// <summary>0 to 100, for sounds and for the volume of a program. Null when a program is muted or unmuted instead.</summary>
     public int? Volume { get; set; }
     /// <summary>For a pad's look. No color means the pad's own look.</summary>
     public string? Color { get; set; }
@@ -69,8 +69,10 @@ public sealed class MacroStep
     public bool? Not { get; set; }
     /// <summary>How long to wait or look. 0 is without an end.</summary>
     public int? TimeoutMs { get; set; }
-    /// <summary>The macro goes on when the time runs out or nothing is found. Otherwise it stops.</summary>
+    /// <summary>The macro goes on when the time runs out, nothing is found or the app is not open. Otherwise it stops.</summary>
     public bool? GoOn { get; set; }
+    /// <summary>The name of a <see cref="StepKind.Label"/> step, or the label to go to. For steps with a time limit, where the macro goes on when the time runs out, and for the volume of an app that is not open, and null when it does not go to a label.</summary>
+    public string? Label { get; set; }
     public bool? AsAdmin { get; set; }
     /// <summary>Waits until the program is open, the file is copied or the text is typed.</summary>
     public bool? Finish { get; set; }
@@ -81,6 +83,8 @@ public sealed class MacroStep
     public int? Tolerance { get; set; }
     /// <summary>The image to look for, see <see cref="Picture"/>.</summary>
     public string? Image { get; set; }
+    /// <summary>Left, top, width and height of the part of <see cref="Image"/> to look for. All of it without this.</summary>
+    public List<int>? Frame { get; set; }
     public SearchArea? Area { get; set; }
     /// <summary>Left, top, width and height in pixels, for <see cref="SearchArea.Region"/>.</summary>
     public List<int>? Region { get; set; }
@@ -88,10 +92,20 @@ public sealed class MacroStep
     public int? Width { get; set; }
     public int? Height { get; set; }
     public bool? MoveThere { get; set; }
-    /// <summary>Goes to any spot of the image instead of its middle.</summary>
+    /// <summary>The texts to look for on the screen, the most important first.</summary>
+    public List<string>? Texts { get; set; }
+    /// <summary>A text that is only a part of a longer word does not count.</summary>
+    public bool? WholeWords { get; set; }
+    /// <summary>Where the mouse goes when the text is in many places. Null is the topmost.</summary>
+    public WhichPlace? Which { get; set; }
+    /// <summary>Goes to any spot of the image or text instead of its middle.</summary>
     public bool? AnySpot { get; set; }
     /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
     public int? Count { get; set; }
+    /// <summary>For REPEAT: the condition that is checked before every round. The rounds end when it is not so. Null repeats without a condition.</summary>
+    public MacroStep? If { get; set; }
+    /// <summary>The condition of a REPEAT is checked only before the first round.</summary>
+    public bool? IfOnce { get; set; }
     public string? MacroId { get; set; }
     /// <summary>A date format of .NET.</summary>
     public string? Format { get; set; }
@@ -101,16 +115,19 @@ public sealed class MacroStep
     /// <summary>What happens in OBS. Target is the scene, sound or source, and Title the scene that the source is in, or empty for the open one.</summary>
     public ObsAction? Obs { get; set; }
     public DiscordAction? Discord { get; set; }
-    /// <summary>For OBS, Discord and recording sound. Null is the other way than now.</summary>
+    /// <summary>For OBS, Discord, recording sound and muting a program. Null is the other way than now.</summary>
     public Turn? Turn { get; set; }
     /// <summary>The button of the game controller that is pressed. Ms is how long it is held, like for keys.</summary>
     public GamepadButton? Gamepad { get; set; }
     /// <summary>Which stick moves. Count is how far, in percent, and Ms how long, or null until another step moves it.</summary>
     public GamepadStick? Stick { get; set; }
     public StickWay? Way { get; set; }
+    /// <summary>For a screenshot. To is the folder, Text the start of the file's name, and Count the quality of the file.</summary>
+    public ShotFormat? SaveAs { get; set; }
+    public ShotName? Naming { get; set; }
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText;
 
     public MacroStep Copy()
     {
@@ -118,6 +135,9 @@ public sealed class MacroStep
         if (Shortcut != null) s.Shortcut = [.. Shortcut];
         if (Modifiers != null) s.Modifiers = [.. Modifiers];
         if (Region != null) s.Region = [.. Region];
+        if (Texts != null) s.Texts = [.. Texts];
+        s.If = If?.Copy();
+        if (Frame != null) s.Frame = [.. Frame];
         return s;
     }
 }

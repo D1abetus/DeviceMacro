@@ -57,9 +57,24 @@ public class MacroTimeTests
         Assert.Equal("at least 1sec", Time(Of(StepKind.Repeat, 0), check, leave, endIf, Wait(1000), end));
         Assert.Equal("at least 3sec", Time(Of(StepKind.Repeat, 0), repeat, check, stop, endIf, Wait(1000), end, end));
         Assert.Equal("at least 1sec", Time(Of(StepKind.WaitWindow), Wait(1000)));
+        MacroStep RepeatIf(int count) => new() { Kind = StepKind.Repeat, Count = count, If = check };
+        Assert.Equal("4sec", Time(RepeatIf(3), Wait(1000), end, Wait(1000)));
+        Assert.Equal("at least 2sec", Time(RepeatIf(0), Wait(1000), end, Wait(1000)));
+        Assert.Equal("2sec", Time(RepeatIf(3), Wait(1000), stop, end, Wait(1000)));
         // Blocks without an end or a beginning.
         Assert.Equal("1sec", Time(repeat, Wait(1000)));
         Assert.Equal("1sec", Time(end, other, endIf, leave, Wait(1000)));
+    }
+
+    [Fact]
+    public void Going_to_a_label_is_counted_as_far_as_it_is_known()
+    {
+        MacroStep Label(string name) => new() { Kind = StepKind.Label, Label = name };
+        MacroStep GoTo(string name) => new() { Kind = StepKind.GoToLabel, Label = name };
+        Assert.Equal("until stopped", Time(Label("a"), Wait(1000), GoTo("a")));
+        Assert.Equal("at least 1sec", Time(Label("a"), Wait(1000), Of(StepKind.IfWindow), GoTo("b"), Of(StepKind.EndIf), GoTo("a"), Label("b")));
+        Assert.Equal("at least 1sec", Time(Label("a"), Wait(1000), new() { Kind = StepKind.WaitWindow, TimeoutMs = 10, Label = "b" }, GoTo("a"), Label("b")));
+        Assert.Equal("at least 1sec", Time(Wait(1000), GoTo("b"), Wait(1000), Label("b")));
     }
 
     [Fact]
