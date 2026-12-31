@@ -28,7 +28,7 @@ public sealed class BlockWindow : Dialog
         OkButton.IsDefault = false;
         TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Width = 530 };
         var title = Line(mouse ? "⚠ Warning: your mouse won't work while the macro plays" : "⚠ Warning: your keyboard won't work while the macro plays");
-        (title.FontSize, title.FontWeight, title.Foreground) = (17, FontWeight.Bold, Brushes.Orange);
+        (title.FontSize, title.FontWeight, title.Foreground) = (17, FontWeight.Bold, Ui.Warning);
         var text = Line((mouse
             ? "You can't move the mouse, click or scroll in any program until the macro ends. That also means you can't click Stop."
             : "Nothing you type reaches Windows or any program until the macro ends. The only keys that get through are those of the shortcut below, which stops the macro.")
@@ -56,8 +56,8 @@ public sealed class BlockWindow : Dialog
         OkButton.IsEnabled = false;
         string problem = ListenShortcut.Problem(_model.Config, _keys, _model.Config.Recorder.PlayKeys);
         _test.IsEnabled = _keys.Count > 0 && problem == "";
-        if (_keys.Count == 0) Say("Set a shortcut first. Without it nothing could stop the macro.", Brushes.Orange);
-        else if (problem != "") Say(problem, Brushes.Orange);
+        if (_keys.Count == 0) Say("Set a shortcut first. Without it nothing could stop the macro.", Ui.Warning);
+        else if (problem != "") Say(problem, Ui.Warning);
         else Say("You can continue after the test.", Ui.Muted);
     }
 
@@ -67,13 +67,13 @@ public sealed class BlockWindow : Dialog
         int round = ++_round;
         string keys = MacroText.Keys(_keys);
         OkButton.IsEnabled = _test.IsEnabled = false;
-        Say($"Press {keys} now. You have {Time.TotalSeconds:0} seconds.", Brushes.Orange);
+        Say($"Press {keys} now. You have {Time.TotalSeconds:0} seconds.", Ui.Warning);
         bool works = await _model.Recorder.TestStopKey(_keys, Time);
         if (round != _round) return;
         _test.IsEnabled = true;
         OkButton.IsEnabled = works;
-        if (works) Say($"✓ {keys} works. Remember it: it stops the macro.", Brushes.LimeGreen);
-        else Say($"{keys} did not come through. Another program may be using it. Try again or choose another shortcut.", Brushes.Orange);
+        if (works) Say($"✓ {keys} works. Remember it: it stops the macro.", Ui.Good);
+        else Say($"{keys} did not come through. Another program may be using it. Try again or choose another shortcut.", Ui.Warning);
     }
 
     protected override bool Accept()

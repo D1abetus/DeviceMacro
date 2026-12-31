@@ -89,7 +89,7 @@ public sealed class ChangeWarningWindow : Dialog
         OkButton.IsDefault = false;
         TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 };
         var title = Line($"⚠ Warning: {MacroText.Lower(warning.Title)}");
-        (title.FontSize, title.FontWeight, title.Foreground) = (17, FontWeight.Bold, Brushes.Orange);
+        (title.FontSize, title.FontWeight, title.Foreground) = (17, FontWeight.Bold, Ui.Warning);
         SetBody(Ui.Column(title, Line(warning.Text), Ui.Hint($"This is not asked again for {ChangeWarning.Rest.TotalMinutes:0} minutes after you accept it.")));
     }
 }

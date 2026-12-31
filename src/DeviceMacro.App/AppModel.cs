@@ -362,13 +362,14 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     }
 
     /// <summary>
-    /// Decides which ordinary keys start what is set on them. None do while a window asks for keys or a macro is recorded.
+    /// Decides which ordinary keys start what is set on them. None do while a window asks for keys, a macro is recorded, or a macro that blocks the keyboard or mouse plays:
+    /// the shortcut that stops it must get through, also when its key has a macro of its own.
     /// A K95 also gives them back on the lock screen, because it keeps them from Windows itself. The other way never works there.
     /// </summary>
     internal void SetKeyboards()
     {
         if (_disposed) return;
-        bool aside = Recorder.Aside || Recorder.State == RecorderState.Recording;
+        bool aside = Recorder.Aside || Recorder.State == RecorderState.Recording || Recorder.Blocks;
         _taken.Use(aside ? [] : Devices.Where(d => d is SideWinderSession or LogiKeysSession or BragiSession or BlackWidowSession or ViaSession && d.Status.Connected).Select(d => (d.Device, Config.SetupFor(d.Device).Buttons)));
         var corsair = Devices.OfType<KeyboardSession>().ToList();
         bool any = corsair.Any(k => ProfileOf(k.Device).ButtonsOf(k.Device).Keys.Any(KeyMap.IsKey));

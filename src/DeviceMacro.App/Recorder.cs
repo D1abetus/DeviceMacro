@@ -38,6 +38,9 @@ public sealed class Recorder
     /// <summary>True for spots on the app's own bar, whose clicks are not part of a recording. Asked from the hook's thread.</summary>
     public Func<int, int, bool> OnOwnBar { get; set; } = (_, _) => false;
 
+    /// <summary>What plays keeps the person's keyboard or mouse from working, so its shortcut is the only way to stop it.</summary>
+    public bool Blocks { get; private set; }
+
     public RecorderSettings Settings => _model.Config.Recorder;
     public int Recorded { get { lock (_lock) return _recording?.Count ?? 0; } }
 
@@ -70,6 +73,7 @@ public sealed class Recorder
     {
         if (State == state) return;
         State = state;
+        Blocks = state == RecorderState.Playing && (Settings.BlockKeyboard || Settings.BlockMouse);
         _model.SetHotKeys();
         StateChanged?.Invoke();
     }

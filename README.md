@@ -6,54 +6,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 
 ## Supported devices
 
-| Maker | Device | Support |
-| --- | --- | --- |
-| Corsair | K95 RGB Platinum | ✅ Supported, tested |
-| Corsair | K95 RGB Platinum SE | Supported, not tested |
-| Corsair | K95 RGB (the older one with 18 G-keys) | Supported, not tested |
-| Corsair | K100 RGB, K55 RGB PRO, Vanguard Air 99 (with a cable) | Supported, not tested |
-| Corsair | Galleon 100 SD, its Stream Deck keys, display and dials | Supported, not tested |
-| Corsair | Scimitar RGB, PRO RGB and RGB Elite (with a cable) | Supported, not tested |
-| Logitech | G502 X PLUS, G502 LIGHTSPEED | ✅ Supported, tested |
-| Logitech | G502 X, G502 X LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
-| Logitech | G900, G PRO Wireless | Supported, not tested |
-| Logitech | G203, G305, G402, G403 (all versions) | Supported, not tested |
-| Logitech | MX Master 4, 3S, 3, 2S and the original | Supported, not tested |
-| Logitech | M705 (M-R0009) | ✅ Supported, tested |
-| Logitech | M705 (M-R0073) | Supported, not tested |
-| Logitech | G915, G913, G815 and their X models (not the TKL ones) | Supported, not tested |
-| Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
-| Logitech | G27 wheel with its pedals and shifter | ✅ Supported, tested |
-| Logitech | G29, G920 and G923 wheels (G920 and G923 need G HUB) | Supported, not tested |
-| Logitech | F310 and F710 gamepads, with the switch on X or D | Supported, not tested |
-| Thrustmaster | T248 and T248R, T98 (without its pedals), TH8S shifter with a USB cable, all in PC mode | Supported, not tested |
-| Thrustmaster | T.Flight Hotas X, Sol-R sticks and throttles | Supported, not tested |
-| Moza | R5 | Supported, not tested |
-| 8BitDo | Pro 2, Pro 3, SN30 Pro, Ultimate 2, Ultimate 3C+, 64 | Supported, not tested |
-| Razer | Wolverine V3 Pro | Supported, not tested |
-| GameSir | T4n Pro Super Nova, with a cable or its receiver | Supported, not tested |
-| Nacon | Revolution X Unlimited | Supported, not tested |
-| Turtle Beach | Stealth Ultra | Supported, not tested |
-| Razer | Naga Epic Chroma | Supported, not tested |
-| Razer | BlackWidow V4 Pro (not the 75% one) | Supported, not tested |
-| Keychron, Lemokey | Keyboards that work with [VIA](https://www.caniusevia.com) or Keychron Launcher: Q, V, K Pro, K Max, K QMK, C Pro, B0 Max, Q Ultra, F and L series and others | Supported, not tested |
-| Glorious | GMMK Numpad, only with QMK firmware | Supported, not tested |
-| Razer | Naga V2 HyperSpeed, Basilisk V3 35K, Basilisk V3 Pro 35K, Basilisk V4 Pro, Cobra Pro, DeathAdder V3, DeathAdder V3 HyperSpeed, DeathAdder V2 X HyperSpeed, Viper V3 HyperSpeed | Supported, not tested |
-| SteelSeries | Aerox 5, Aerox 5 Wireless, Rival 5 | Supported, not tested |
-| ASUS | ROG Spatha X (not the 65K) | Supported, not tested |
-| Microsoft | SideWinder X4 | ✅ Supported, tested |
-| Novation | Launchpad Mini MK3 | ✅ Supported, tested |
-| Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
-| Elgato | Stream Deck XL | ✅ Supported, tested |
-| Elgato | Stream Deck (15 keys), Mini, Neo, +, + XL, Studio, Pedal | Supported, not tested |
-| SteelSeries | Arctis Nova Pro Wireless | Supported, not tested |
-| Microsoft | Xbox 360, One, Elite and Series controllers, and others that work like them | Supported, not tested |
-| Sony | DualShock 4, DualSense and DualSense Edge | Supported, not tested |
-| Nintendo | Switch Pro Controller | Supported, not tested |
-| Valve | Steam Controller (2015) with its receiver | ✅ Supported, tested |
-| Valve | Steam Controller (2015) with a cable, and Steam Controller (2026) with its puck, a cable or Bluetooth | Supported, not tested |
-
-**Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
+Keyboards, mice, game controllers, wheels, flight sticks, Launchpads, Stream Decks and more: see the **[list of all supported devices](SUPPORTED-DEVICES.md)**.
 
 ## Many devices at once
 
@@ -76,7 +29,7 @@ Some devices don't tell a number of their own, or can't be used many at once:
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds, **VoiceMacro** for spoken words and **[ClipMacro](#clipmacro)** for making sound clips. The arrow on top shrinks it to pictures.
    The row at the bottom of **Home** shows which macros are running and which devices are connected, with the battery of the wireless ones. The big red emergency button beside the logo stops every running macro and sound at once, and lets go of their keys and mouse buttons. The macros can be started again right after.
    The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
-4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Drag the tabs with the mouse to put them in the order you like. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [table above](#supported-devices).
+4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Drag the tabs with the mouse to put them in the order you like. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [list of supported devices](SUPPORTED-DEVICES.md).
 5. **Disable**, at the top right, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
 
 To remove it, open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`; delete that folder to remove them too.
@@ -205,7 +158,7 @@ Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB
 
 - DeviceMacro warns before a key loses its own work. After you accept the warning, it stays away for 10 minutes. **Default** in the key's menu brings the key back, and needs only the mouse.
 - On a K95, only that keyboard's key changes. On the others the key changes on every keyboard you type with, because Windows does not tell which one a key came from.
-- On the lock screen, and when Windows asks for administrator rights, the keys type as usual. A K95 needs a moment for it. They also type as usual while a macro is recorded and while a window of DeviceMacro asks for a key.
+- On the lock screen, and when Windows asks for administrator rights, the keys type as usual. A K95 needs a moment for it. They also type as usual while a macro is recorded, while a window of DeviceMacro asks for a key, and while a macro played in the Macro Recorder blocks the keyboard or mouse, so that its shortcut always stops it.
 - Macros can press a key that has something set. It then works as usual.
 - If the app is ended by force, the set keys of a K95 stay silent until you start the app again or unplug the keyboard and plug it back in. Other keyboards type as usual at once.
 - The volume roller of the K95 can't be set.
@@ -307,7 +260,7 @@ These have no macro keys of their own, so you pick up to twelve keys that start 
 - F13 to F24 are shared with the side buttons of a [Naga](#razer-naga-epic-chroma), the [mice whose buttons send keys](#razer-steelseries-and-asus-mice) and the G-keys of a [G915 X](#g915-x). The app does not let you choose a key for a place that one of them uses.
 ## Other wheels and flight sticks
 
-The wheels, shifters and flight sticks of the [table](#supported-devices) share a kind of tab. Their buttons are in a plain box by their numbers, with a name when it is known, and the D-pad and the pedals have a page of their own. Press a button on the device, and it is chosen in the app.
+The wheels, shifters and flight sticks of the [list](SUPPORTED-DEVICES.md) share a kind of tab. Their buttons are in a plain box by their numbers, with a name when it is known, and the D-pad and the pedals have a page of their own. Press a button on the device, and it is chosen in the app.
 
 - A pedal starts its macro half way down. Steering, sticks and levers can't start macros.
 - By default each button is itself, and games go on seeing it also when it has a macro.

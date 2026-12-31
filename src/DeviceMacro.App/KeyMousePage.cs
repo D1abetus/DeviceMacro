@@ -73,7 +73,7 @@ public static class PlainLook
     static DeviceButton ButtonOf(KeyMouseButton b) => new(b.Id, b.Name, b.Default);
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, MouseLook> Made = new();
 
-    public static MouseLook Of(G502Model model) => Made.GetOrAdd(model.Name, _ => Make([.. model.Controls.Select(c => (new DeviceButton(c.Id, c.Name, c.Default, c.Id == G502X.Left), c.Id))]));
+    public static MouseLook Of(G502Model model) => Made.GetOrAdd(model.Name, _ => Make([.. model.Controls.Select(c => (new DeviceButton(c.Id, c.Name, c.Default), c.Id))]));
     public static MouseLook Of(KeyMouseModel model) => Made.GetOrAdd(model.Name, _ => model == KeyMouse.NagaV2 ? Twelve(model) : Make([.. model.Buttons.Select(b => (ButtonOf(b), b.Place))]));
 }
 

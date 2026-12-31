@@ -80,6 +80,9 @@ public class RecorderTests
         Assert.Equal("0 10 | 40", Ahead(Move(10), new() { Kind = StepKind.GoToLabel, Label = "a" }, Move(99), new() { Kind = StepKind.Label, Label = "a" }, Move(40)));
         // Found places are not known, and neither are those in a window that opens first.
         Assert.Equal("0 10 | 40", Ahead(Move(10), new() { Kind = StepKind.FindImage, MoveThere = true }, click, Move(40)));
+        Assert.Equal("0 10 | 40", Ahead(Move(10), new() { Kind = StepKind.ScanCode, MoveThere = true }, click, Move(40)));
+        foreach (var kind in new[] { StepKind.Office, StepKind.VirtualDesktop, StepKind.Print })
+            Assert.Equal("0 105 | 40", Ahead(new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, Only(kind), new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, Move(40)));
         Assert.Equal("0 105 | 40", Ahead(new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, new() { Kind = StepKind.Launch, Target = "a" }, new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, Move(40)));
 
         var far = PathPlan.Of(new() { Steps = [new() { Kind = StepKind.MousePath, Trail = MouseTrail.ToText(Enumerable.Range(1, 35_000).Select(i => new TrailPoint(i * 5, 0, 8))) }] }, new Dictionary<string, Macro>(), null, null);

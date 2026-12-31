@@ -223,6 +223,21 @@ public class AllKeysTests
         Assert.True(watcher.Key("KeyJ", true));
         Assert.True(watcher.Key("KeyJ", false));
         using (model.Recorder.StepAside()) Assert.False(watcher.Key("KeyJ", true)); // a window asks for keys
+        // A macro that blocks the keyboard has only its shortcut to stop it, so these keys are themselves while it plays.
+        var wait = new Macro { Id = "wait", Name = "Wait", Steps = [new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+        void Play(bool block, bool taken)
+        {
+            model.Config.Recorder.BlockKeyboard = block;
+            model.Recorder.StartPlaying(wait);
+            // The block itself keeps the key from others, so it is told by what the K95 does.
+            Assert.Equal(!taken, model.Devices.OfType<KeyboardSession>().First().KeysAside);
+            model.Recorder.StopPlaying();
+        }
+        Play(false, true);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle; }, "stopped");
+        Play(true, false);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle; }, "stopped again");
+        Assert.False(model.Devices.OfType<KeyboardSession>().First().KeysAside);
         await Task.Delay(100);
         Assert.DoesNotContain("take 1", g915.Calls); // the G-keys are left as they were
         w.Close();
