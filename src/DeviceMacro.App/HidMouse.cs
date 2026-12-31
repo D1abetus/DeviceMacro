@@ -192,7 +192,7 @@ public static class DeviceScan
 
     /// <summary>Tried on a real device. The others are made from their protocol and tested only against imitations.</summary>
     public static bool IsTested(int vendor, int product) =>
-        vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == LightspeedFinder.Logitech && product == G502X.PlusCable
+        vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == LightspeedFinder.Logitech && (product == G502X.PlusCable || product == G502X.Lightspeed.Cable)
         || vendor == DeckModel.Vendor && DeckModel.Find(product) == DeckModel.Xl || vendor == SideWinder.Vendor && product == SideWinder.X4
         // Not the number of the simple mode, because other old wheels have it too.
         || vendor == G27.Vendor && product == G27.Full

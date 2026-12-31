@@ -12,8 +12,8 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Corsair | K95 RGB Platinum SE | Supported, not tested |
 | Corsair | K95 RGB (the older one with 18 G-keys) | Supported, not tested |
 | Corsair | Scimitar RGB, PRO RGB and RGB Elite (with a cable) | Supported, not tested |
-| Logitech | G502 X PLUS | ✅ Supported, tested |
-| Logitech | G502 X, G502 X LIGHTSPEED, G502 LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
+| Logitech | G502 X PLUS, G502 LIGHTSPEED | ✅ Supported, tested |
+| Logitech | G502 X, G502 X LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
 | Logitech | G900, G PRO Wireless | Supported, not tested |
 | Logitech | MX Master 4, 3S, 3, 2S and the original | Supported, not tested |
 | Logitech | M705 (M-R0009) | ✅ Supported, tested |

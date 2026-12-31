@@ -71,14 +71,13 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
         _thread.Start();
     }
 
+    public void LookNow() => _wake.Set();
+
     public void Reconnect()
     {
         _again = true;
         _wake.Set();
     }
-
-    /// <summary>Only ends the wait for the device. One that is just connecting would have to start again after a reconnect.</summary>
-    public void LookNow() => _wake.Set();
 
     public void SetUp(DeviceSetup now)
     {

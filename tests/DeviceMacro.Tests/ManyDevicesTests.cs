@@ -155,6 +155,20 @@ public class ManyDevicesTests
         }
     }
 
+    [Fact]
+    public async Task Looking_for_a_device_that_is_just_connecting_does_not_connect_it_again()
+    {
+        var pad = new FakeLaunchpad();
+        using var player = new MacroPlayer(new FakeInput());
+        using var session = new LaunchpadSession(pad, player, Config.Fresh().LaunchpadSetup());
+        session.Start();
+        await Wait.Until(() => !pad.Sent.IsEmpty, "started");
+        ((IDeviceSession)session).LookNow();
+        await Wait.Until(() => session.Status.Connected && pad.Lights.Count > 0, "lights");
+        await Task.Delay(700);
+        Assert.Equal((1, 0), (pad.Opens, pad.Disposals));
+    }
+
     [AvaloniaFact]
     public async Task Two_controllers_and_two_keyboards_have_their_own_macros()
     {

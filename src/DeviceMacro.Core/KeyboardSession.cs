@@ -37,11 +37,8 @@ public interface IDeviceSession : IDisposable
     /// <summary>Lets go of the device, gives it back its own settings and leaves it to other programs until this is false again.</summary>
     bool Off { get; set; }
     void Reconnect();
-    /// <summary>The device may have come. One that is in use is not disturbed.</summary>
-    void LookNow()
-    {
-        if (!Status.Connected) Reconnect();
-    }
+    /// <summary>The device may have come. Only ends the wait for it: one that is in use or just connecting is not disturbed.</summary>
+    void LookNow();
 }
 
 /// <summary>Keeps the keyboard connected, plays its lights and turns G-key presses into macros.</summary>
@@ -104,15 +101,14 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
 
     public void Start() => _thread.Start();
 
+    public void LookNow() => _wake.Set();
+
     /// <summary>Closes the keyboard and sets it up again from the start.</summary>
     public void Reconnect()
     {
         _again = true;
         _wake.Set();
     }
-
-    /// <summary>Only ends the wait for the device. One that is just connecting would have to start again after a reconnect.</summary>
-    public void LookNow() => _wake.Set();
 
     public void SetUp(DeviceSetup setup)
     {

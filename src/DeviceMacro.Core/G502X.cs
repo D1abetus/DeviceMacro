@@ -69,13 +69,14 @@ public static class G502X
 
     public const int PlusCable = 0xC095;
     public static readonly G502Model Plus = new("G502 X PLUS", PlusCable, 0x4099, true, true);
+    public static readonly G502Model Lightspeed = new("G502 LIGHTSPEED", 0xC08D, 0x407F, Wheel: true);
     public static readonly G502Model[] Models =
     [
         Plus,
         new("G502 X LIGHTSPEED", 0xC098, 0x409F, true, true),
         new("G502 X", 0xC099, 0, true, true),
         new("G502 HERO", 0xC08B, 0),
-        new("G502 LIGHTSPEED", 0xC08D, 0x407F, Wheel: true),
+        Lightspeed,
         new("G502 Proteus Spectrum", 0xC332, 0),
         new("G502 Proteus Core", 0xC07D, 0),
         new("G900", 0xC081, 0x4053, Own: OfG900),
