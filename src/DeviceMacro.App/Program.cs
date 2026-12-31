@@ -72,6 +72,8 @@ static class Program
             foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
                 if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");
             Log.Write("Check: speech library works");
+            DeviceMacro.Core.CodeReader.Read(new(8, 8, new byte[8 * 8 * 4]));
+            Log.Write("Check: barcode library works");
             string secrets = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.dat");
             Secrets.Store(secrets).Change(s => s.ObsPassword = "check");
             if (Secrets.Store(secrets).Get().ObsPassword != "check" || System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(secrets)).Contains("check")) throw new InvalidOperationException("The passwords were not kept safely");

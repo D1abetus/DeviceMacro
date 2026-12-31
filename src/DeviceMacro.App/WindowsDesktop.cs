@@ -130,6 +130,13 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         return now;
     }
 
+    public IReadOnlyList<ScreenCode> ReadCodes(Area a)
+    {
+        var picture = Look(a);
+        Windows.HideOurs(a, picture.Pixels);
+        return [.. CodeReader.Read(picture).Select(c => c with { Area = c.Area with { X = c.Area.X + a.X, Y = c.Area.Y + a.Y } })];
+    }
+
     public bool IsWindowOpen(string program, string title) => Windows.Match(Windows.List(), program, title) != null;
     public bool IsWindowInFront(string program, string title) => Windows.IsInFront(program, title);
     public Area? WindowArea(string program, string title) => Windows.AreaOf(program, title);

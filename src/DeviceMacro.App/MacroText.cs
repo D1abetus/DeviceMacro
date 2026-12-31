@@ -162,6 +162,7 @@ public static class MacroText
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
         StepKind.IfPixel => $"IF the pixel at {s.X ?? 0}, {s.Y ?? 0} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
         StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",
+        StepKind.ScanCode => $"Scan a barcode or QR code to {s.SaveTo switch { SaveTo.Variable => VariableName(s), SaveTo.File => string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To), _ => "the clipboard" }}{Then(s)}",
         StepKind.IfText => $"IF {Texts(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.Else => "ELSE",
@@ -345,12 +346,12 @@ public static class MacroText
         Add(s.Area == SearchArea.Place, $"at {s.X}, {s.Y}");
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
-        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText;
+        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode;
         Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
         Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
-        Add(s is { Kind: StepKind.SaveVariable, To: not null }, s.Append == true ? "adds to the end" : "replaces what is in the file");
+        Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
         Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");
         Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && v != 100, $"volume {s.Volume}%");

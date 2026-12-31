@@ -107,7 +107,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if (steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList && MacroVariables.Clean(steps[i].Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList) && MacroVariables.Clean(steps[i].Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -610,6 +610,15 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 FoundText? text = null;
                 await Expect(s, () => (text = Desk.FindText(s, stop)) != null, $"The text {string.Join(" or ", (s.Texts ?? []).Where(t => t.Trim().Length > 0).Select(t => $"\"{t.Trim()}\""))} was not found on the screen.");
                 if (text != null) await GoToText(s, text);
+                break;
+            case StepKind.ScanCode:
+                ScreenCode? code = null;
+                await Expect(s, () => (code = Desk.FindCode(s)) != null, "No barcode or QR code was found on the screen.");
+                if (code == null) break;
+                if (s.SaveTo == SaveTo.Variable) SetVariable(s.Variable, code.Text);
+                else if (s.SaveTo == SaveTo.File) SaveToFile(s, code.Text);
+                else Desk.SetClipboard(code.Text);
+                await GoToFound(s, code.Area);
                 break;
             case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;

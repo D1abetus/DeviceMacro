@@ -9,6 +9,7 @@
     <EmbeddedResource Include="Assets/*" LogicalName="%(Filename)%(Extension)" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <PackageReference Include="SharpZipLib" Version="1.4.2" />
+    <PackageReference Include="ZXingCpp" Version="0.5.7" />
     <InternalsVisibleTo Include="DeviceMacro.Tests" />
   </ItemGroup>
 </Project>

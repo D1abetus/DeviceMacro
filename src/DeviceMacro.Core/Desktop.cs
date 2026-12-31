@@ -16,6 +16,8 @@ public interface IDesktop
     Picture Look(Area area);
     /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
     IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default);
+    /// <summary>The barcodes and QR codes in an area of the screen. The windows of this app are left out.</summary>
+    IReadOnlyList<ScreenCode> ReadCodes(Area area);
     bool IsWindowOpen(string program, string title);
     bool IsWindowInFront(string program, string title);
     void CloseWindow(string program, string title);
@@ -138,6 +140,15 @@ public static class DesktopQuestions
         if (s.Texts?.Any(t => !string.IsNullOrWhiteSpace(t)) != true) throw new InvalidOperationException("No text to look for is given.");
         var area = desk.AreaOf(s);
         return area.IsEmpty ? null : ScreenText.Find(desk.ReadText(area, stop), s.Texts, s.WholeWords == true);
+    }
+
+    /// <summary>The barcode or QR code that the step wants of those that are in its part of the screen.</summary>
+    public static ScreenCode? FindCode(this IDesktop desk, MacroStep s)
+    {
+        var area = desk.AreaOf(s);
+        if (area.IsEmpty) return null;
+        var codes = desk.ReadCodes(area);
+        return ScreenText.Choose([.. codes.Select(c => c.Area)], s.Which ?? WhichPlace.Top, area, desk.MousePosition()) is { } place ? codes.First(c => c.Area == place) : null;
     }
 
     /// <summary>Whether the pixel at the step's own spot has its color.</summary>
