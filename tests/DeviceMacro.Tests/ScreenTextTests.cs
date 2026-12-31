@@ -180,6 +180,17 @@ public class ScreenTextTests
                 await Task.Delay(500);
                 lines = WindowsText.Read(desk.Look(all), default);
             }
+            if (Environment.GetEnvironmentVariable("TRIAL") is { } trial)
+            {
+                var pic = desk.Look(all);
+                string Say(Picture q) => string.Join(" ", WindowsText.Read(q, default).SelectMany(l => l).Select(w => w.Text));
+                var made = new List<string>();
+                for (int n = 0; n < 3; n++) made.Add("whole: " + Say(pic).Contains("marmalade"));
+                foreach (int cut in new[] { 8, 40, 100, 300 }) made.Add($"cut {cut}: " + Say(pic.Cut(new(cut, cut, pic.Width - 2 * cut, pic.Height - 2 * cut))).Contains("marmalade"));
+                made.Add("top: " + Say(pic.Cut(new(0, 0, pic.Width, 500))).Contains("marmalade"));
+                made.Add("quarter: " + Say(pic.Cut(new(400, 300, 400, 300))));
+                File.WriteAllText(Path.Combine(trial, "screen.txt"), pic.ToText() + "\nbox done: " + box.IsCompleted + " shown at " + DeviceMacro.App.Windows.FrontArea() + " " + string.Join(" | ", made) + " windows: " + string.Join(" | ", DeviceMacro.App.Windows.List()));
+            }
             Assert.True(ScreenText.Find(lines, ["Pineapple marmalade"], true) != null, "Read: " + string.Join(" / ", lines.Select(l => string.Join(" ", l.Select(w => w.Text)))));
             Assert.Null(ScreenText.Find(desk.ReadText(all), ["Pineapple"], false));
         }
