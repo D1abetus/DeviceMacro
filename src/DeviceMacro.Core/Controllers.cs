@@ -1,7 +1,7 @@
 namespace DeviceMacro.Core;
 
 /// <summary>The kinds of game controllers that can start macros.</summary>
-public enum ControllerKind { Xbox, PlayStation4, PlayStation5, SwitchPro, Steam2015, Steam }
+public enum ControllerKind { Xbox, PlayStation4, PlayStation5, SwitchPro, Steam2015, Steam, EightBitDo, LogitechPad }
 
 /// <summary>
 /// Reads the reports of common game controllers. The layouts are from the Linux kernel (hid-playstation, hid-nintendo) and
@@ -21,11 +21,12 @@ public static class Controllers
     ];
     public static string NameOf(GamepadButton b) => Names.First(n => n.Button == b).Name;
 
-    /// <summary>What only some controllers have: the Steam Controllers, and the back buttons also the DualSense Edge.</summary>
+    /// <summary>What only some controllers have: the Steam Controllers, and the back buttons also the DualSense Edge and many from 8BitDo, whose 64 has the C buttons.</summary>
     public static readonly IReadOnlyList<(GamepadButton Button, string Name)> Extras =
     [
         (GamepadButton.L4, "L4, back left"), (GamepadButton.R4, "R4, back right"), (GamepadButton.L5, "L5, back left, lower"), (GamepadButton.R5, "R5, back right, lower"),
-        (GamepadButton.Quick, "Quick access"), (GamepadButton.PadLeft, "Left pad pressed"), (GamepadButton.PadRight, "Right pad pressed")
+        (GamepadButton.Quick, "Quick access"), (GamepadButton.PadLeft, "Left pad pressed"), (GamepadButton.PadRight, "Right pad pressed"),
+        (GamepadButton.CUp, "C up"), (GamepadButton.CDown, "C down"), (GamepadButton.CLeft, "C left"), (GamepadButton.CRight, "C right")
     ];
 
     public static readonly IReadOnlyList<BoxControl> Controls = [.. Names.Concat(Extras).Select(n => new BoxControl(n.Button.ToString(), n.Name))];
@@ -40,7 +41,7 @@ public static class Controllers
         // The cable and the receiver of the first Steam Controller, then the cable, Bluetooth, the puck and the receiver in a Steam Machine.
         (Valve, 0x1102 or 0x1142) => ControllerKind.Steam2015,
         (Valve, 0x1302 or 0x1303 or 0x1304 or 0x1305) => ControllerKind.Steam,
-        _ => null
+        _ => PadMap.Find(vendor, product)?.Kind
     };
 
     /// <summary>The report with the controller's own Bluetooth address, or null when it has none. Known from the Linux kernel (hid-playstation).</summary>
@@ -57,7 +58,7 @@ public static class Controllers
 
     public static string TitleOf(ControllerKind kind) => kind switch
     {
-        ControllerKind.PlayStation4 => "PlayStation 4 controller", ControllerKind.PlayStation5 => "PlayStation 5 controller", ControllerKind.SwitchPro => "Switch Pro controller", ControllerKind.Steam2015 => "Steam Controller (2015)", ControllerKind.Steam => "Steam Controller", _ => "Xbox controller"
+        ControllerKind.PlayStation4 => "PlayStation 4 controller", ControllerKind.PlayStation5 => "PlayStation 5 controller", ControllerKind.SwitchPro => "Switch Pro controller", ControllerKind.Steam2015 => "Steam Controller (2015)", ControllerKind.Steam => "Steam Controller", ControllerKind.EightBitDo => "8BitDo controller", ControllerKind.LogitechPad => "Logitech gamepad", _ => "Xbox controller"
     };
 
     static void Add(HashSet<GamepadButton> to, int bits, params (int Bit, GamepadButton Button)[] map)
@@ -66,7 +67,7 @@ public static class Controllers
     }
 
     /// <summary>Eight directions, clockwise from up. Between two, both are down.</summary>
-    static void AddHat(HashSet<GamepadButton> to, int hat)
+    internal static void AddHat(HashSet<GamepadButton> to, int hat)
     {
         if (hat is 7 or 0 or 1) to.Add(GamepadButton.Up);
         if (hat is >= 1 and <= 3) to.Add(GamepadButton.Right);
@@ -213,6 +214,60 @@ public static class Controllers
 
     /// <summary>All buttons as values, numbered in the order of <see cref="GamepadButton"/>.</summary>
     public static IReadOnlyList<BoxValue> Values(IReadOnlySet<GamepadButton> down) => [.. Enum.GetValues<GamepadButton>().Select(b => new BoxValue((uint)b, down.Contains(b) ? 1 : 0, 0, 1))];
+}
+
+/// <summary>
+/// The buttons of a controller that is read the way it describes itself, by their numbers from 1. These are the modes that Windows does not take for an Xbox
+/// controller: D on 8BitDo and Logitech. The numbers are from SDL and https://github.com/mdqinc/SDL_GameControllerDB.
+/// </summary>
+public sealed record PadMap(ControllerKind Kind, IReadOnlyList<(int Number, GamepadButton Button)> Buttons, bool HasC = false)
+{
+    const uint ButtonPage = 0x0009_0000, Hat = 0x0001_0039, Z = 0x0001_0032, Rz = 0x0001_0035;
+
+    static readonly (int, GamepadButton)[] Bitdo =
+        [(7, GamepadButton.L1), (8, GamepadButton.R1), (9, GamepadButton.L2), (10, GamepadButton.R2), (11, GamepadButton.Share), (12, GamepadButton.Options), (13, GamepadButton.Ps), (14, GamepadButton.L3), (15, GamepadButton.R3)],
+        // The names on the controller are either Nintendo's, with A on the right, or Xbox's, with A at the bottom.
+        AOnTheRight = [(1, GamepadButton.Circle), (2, GamepadButton.Cross), (4, GamepadButton.Triangle), (5, GamepadButton.Square)],
+        ABelow = [(1, GamepadButton.Cross), (2, GamepadButton.Circle), (4, GamepadButton.Square), (5, GamepadButton.Triangle)],
+        TwoBack = [(6, GamepadButton.L4), (3, GamepadButton.R4)],
+        FourBack = [(17, GamepadButton.L4), (18, GamepadButton.R4), (6, GamepadButton.L5), (3, GamepadButton.R5)];
+
+    static readonly PadMap Sn30Pro = new(ControllerKind.EightBitDo, [.. Bitdo, .. AOnTheRight, (3, GamepadButton.Ps)]), Pro2 = new(ControllerKind.EightBitDo, [.. Bitdo, .. AOnTheRight, .. TwoBack]),
+        Pro3 = new(ControllerKind.EightBitDo, [.. Bitdo, .. AOnTheRight, .. FourBack]), Ultimate = new(ControllerKind.EightBitDo, [.. Bitdo, .. ABelow, .. FourBack]),
+        SixtyFour = new(ControllerKind.EightBitDo, [.. Bitdo, .. ABelow], true),
+        Logitech = new(ControllerKind.LogitechPad, [(1, GamepadButton.Square), (2, GamepadButton.Cross), (3, GamepadButton.Circle), (4, GamepadButton.Triangle), (5, GamepadButton.L1), (6, GamepadButton.R1), (7, GamepadButton.L2), (8, GamepadButton.R2),
+            (9, GamepadButton.Share), (10, GamepadButton.Options), (11, GamepadButton.L3), (12, GamepadButton.R3)]);
+
+    public static PadMap? Find(int vendor, int product) => (vendor, product) switch
+    {
+        (0x2DC8, 0x6001 or 0x6101) => Sn30Pro,
+        (0x2DC8, 0x6003 or 0x6006) => Pro2,
+        (0x2DC8, 0x6009) => Pro3,
+        // Ultimate 2 over Bluetooth and with its receiver, then Ultimate 3C+.
+        (0x2DC8, 0x6011 or 0x6012 or 0x2067) => Ultimate,
+        (0x2DC8, 0x3019) => SixtyFour,
+        // F310 and F710.
+        (0x046D, 0xC216 or 0xC219) => Logitech,
+        _ => null
+    };
+
+    /// <summary>The buttons that are down, or null when the report tells something else.</summary>
+    public IReadOnlySet<GamepadButton>? Read(IReadOnlyList<BoxValue> report)
+    {
+        if (report.All(v => v.Usage >> 16 != ButtonPage >> 16)) return null;
+        var down = new HashSet<GamepadButton>();
+        foreach (var v in report)
+            if (v.Usage == Hat) Controllers.AddHat(down, v.Value - v.Least);
+            else if (v.Value != 0 && v.Usage >> 16 == ButtonPage >> 16) down.UnionWith(Buttons.Where(b => b.Number == (v.Usage & 0xFFFF)).Select(b => b.Button));
+            // The four C buttons are told as a stick that is pushed to its edge.
+            else if (HasC && v.Usage is (Z or Rz) && v.Most > v.Least)
+            {
+                double share = (double)(v.Value - v.Least) / (v.Most - v.Least);
+                if (share < 0.25) down.Add(v.Usage == Z ? GamepadButton.CLeft : GamepadButton.CUp);
+                else if (share > 0.75) down.Add(v.Usage == Z ? GamepadButton.CRight : GamepadButton.CDown);
+            }
+        return down;
+    }
 }
 
 /// <summary>Where the sticks are, from -1 to 1 with right and up positive, and how deep the triggers are, from 0 to 1.</summary>

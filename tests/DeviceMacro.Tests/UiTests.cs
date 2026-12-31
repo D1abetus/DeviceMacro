@@ -604,7 +604,7 @@ public partial class UiTests
     }
 
     /// <summary>Clicks every button of the picture, and checks that each opens itself.</summary>
-    static void ClickAll(Window w, MouseView view, ActionPanel buttons, IEnumerable<string> ids)
+    internal static void ClickAll(Window w, MouseView view, ActionPanel buttons, IEnumerable<string> ids)
     {
         foreach (string id in ids)
         {

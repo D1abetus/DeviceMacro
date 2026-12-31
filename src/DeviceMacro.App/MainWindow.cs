@@ -49,6 +49,7 @@ public sealed class MainWindow : Window
     public OldK95Page? OldK95 => First<OldK95Page>();
     public ScimitarPage? Scimitar => First<ScimitarPage>();
     public G27Page? Wheel => First<G27Page>();
+    public StickPage? Stick => First<StickPage>();
     public SideWinderPage? SideWinder => First<SideWinderPage>();
     public ControllerPage? Controller => First<ControllerPage>();
     public LogiKeysPage? LogiKeys => First<LogiKeysPage>();
@@ -145,6 +146,7 @@ public sealed class MainWindow : Window
         MarathonSession m705 => new MarathonPage(_model, m705),
         PowerplaySession mat => new PowerplayPage(_model, mat),
         G27Session wheel => new G27Page(_model, wheel),
+        StickSession stick => new StickPage(_model, stick),
         ControllerSession pad => new ControllerPage(_model, pad),
         LaunchpadSession launchpad => new LaunchpadPage(_model, launchpad),
         DeckSession deck => new StreamDeckPage(_model, deck),

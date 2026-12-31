@@ -9,7 +9,9 @@ public abstract class BoxPage : PicturePage
 {
     readonly IDeviceSession _session;
     (string Name, MouseLook Look)[] _parts;
-    readonly SectionBar<int>? _bar;
+    SectionBar<int>? _bar;
+    readonly StackPanel _top = new() { Spacing = 10 };
+    readonly string? _extraName;
     readonly Control? _extra;
     readonly Border _place = new();
 
@@ -30,21 +32,15 @@ public abstract class BoxPage : PicturePage
     /// <param name="extra">One more choice at the top, for settings instead of a picture.</param>
     protected BoxPage(AppModel model, IDeviceSession session, string title, (string Name, Control Content)? extra, params (string Name, MouseLook Look)[] parts)
     {
-        _extra = extra?.Content;
+        (_extra, _extraName) = (extra?.Content, extra?.Name);
         string device = session.Device;
         (Model, _usual) = (model, title);
         (_session, _parts) = (session, parts);
         View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, Find(id).Default) };
         Buttons = new ActionPanel(model, device, Find, parts[0].Look.Buttons[0].Id) { IsVisible = false, HasDepth = id => DeviceIds.KindOf(device) == DeviceIds.G27 && G27.IsPedal(id) };
-        var top = new StackPanel { Spacing = 10 };
-        if (parts.Length > 1)
-        {
-            _bar = new(Show, [.. parts.Select((p, i) => (p.Name, i)), .. extra is { } e ? [(e.Name, parts.Length)] : Array.Empty<(string, int)>()]);
-            top.Children.Add(_bar);
-            _bar.Mark(0);
-        }
-        top.Children.Add(Info);
-        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { top, _place, Below } };
+        _top.Children.Add(Info);
+        MakeBar();
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { _top, _place, Below } };
         _place.Child = View;
         Grid.SetRow(_place, 1);
         Grid.SetRow(Below, 2);
@@ -74,8 +70,18 @@ public abstract class BoxPage : PicturePage
         Show(0);
         Buttons.Pick(View.Selected, true);
         _parts = parts;
-        if (_bar != null) _bar.IsVisible = parts.Length > 1;
+        MakeBar();
         Buttons.Reload();
+    }
+
+    /// <summary>The names of the parts at the top. With one part there is nothing to choose.</summary>
+    void MakeBar()
+    {
+        if (_bar != null) _top.Children.Remove(_bar);
+        _bar = _parts.Length < 2 ? null : new(Show, [.. _parts.Select((p, i) => (p.Name, i)), .. _extraName is { } e ? [(e, _parts.Length)] : Array.Empty<(string, int)>()]);
+        if (_bar == null) return;
+        _top.Children.Insert(0, _bar);
+        _bar.Mark(0);
     }
 
     public void Show(int part)

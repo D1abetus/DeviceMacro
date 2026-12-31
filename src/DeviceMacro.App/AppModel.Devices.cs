@@ -42,6 +42,8 @@ public sealed partial class AppModel
     public MarathonSession? Marathon => First<MarathonSession>(DeviceIds.Marathon);
     public PowerplaySession? Powerplay => First<PowerplaySession>(DeviceIds.Powerplay);
     public G27Session? Wheel => First<G27Session>(DeviceIds.G27);
+    /// <summary>The first wheel, shifter or flight stick other than a G27.</summary>
+    public StickSession? Stick => First<StickSession>(DeviceIds.Stick);
     /// <summary>The person's own game controller, whose buttons start macros.</summary>
     public ControllerSession? Controller => First<ControllerSession>(DeviceIds.Controller);
     public LaunchpadSession? Launchpad => First<LaunchpadSession>(DeviceIds.Launchpad);
@@ -166,7 +168,7 @@ public sealed partial class AppModel
     };
 
     void MakeDevices(MacroPlayer player, IInputSender input, IInputWatcher? watcher, IKeyboardFinder keyboard, IKeyboardFinder? oldK95, IMouseFinder? logiKeys, IBoxFinder? sideWinder, IMouseFinder? mouse, IRazerFinder? naga,
-        IBoxFinder? scimitar, IMouseFinder? mx, IMouseFinder? marathon, INamelessButtons? nameless, IMouseFinder? powerplay, IBoxFinder? wheel, IBoxFinder? controller, ILaunchpadFinder? launchpad, IDeckFinder? deck, IHeadsetFinder? headset)
+        IBoxFinder? scimitar, IMouseFinder? mx, IMouseFinder? marathon, INamelessButtons? nameless, IMouseFinder? powerplay, IBoxFinder? wheel, IBoxFinder? stick, IBoxFinder? controller, ILaunchpadFinder? launchpad, IDeckFinder? deck, IHeadsetFinder? headset)
     {
         void AddKeyboard(IKeyboardFinder finder, KeyboardModel model)
         {
@@ -271,6 +273,7 @@ public sealed partial class AppModel
                 return s;
             });
         AddBox(DeviceIds.G27, wheel, (f, id) => new G27Session(f, player, Config.SetupFor(id), Config.WheelFull, id));
+        AddBox(DeviceIds.Stick, stick, (f, id) => new StickSession(f, player, Config.SetupFor(id), id));
         AddBox(DeviceIds.Controller, controller, (f, id) =>
         {
             var s = new ControllerSession(f, player, Config.SetupFor(id), Config.SteamQuiet, Config.SteamInGames, id);
