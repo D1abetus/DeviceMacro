@@ -548,6 +548,7 @@ public sealed class MacroEditor : UserControl
     async Task Add(StepChoice c)
     {
         var step = c.Make();
+        MacroVariables.GiveNames(step, Macro.Steps.Concat(_model.Config.Macros.SelectMany(m => m.Steps)));
         var labels = MacroBlocks.Labels(Macro.Steps);
         if (step.Kind == StepKind.Label) step.Label = Enumerable.Range(1, labels.Count + 1).Select(n => $"Label {n}").First(n => !labels.Contains(n, StringComparer.OrdinalIgnoreCase));
         if (c.HasSettings)

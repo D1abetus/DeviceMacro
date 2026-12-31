@@ -137,6 +137,8 @@ public sealed class MacroStep
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
     /// <summary>The name of the variable that the step makes, changes or saves.</summary>
     public string? Variable { get; set; }
+    /// <summary>Steps that find something on the screen put its place in two variables, which are this name with _x and _y after it. Null does not save the place.</summary>
+    public string? SpotVariable { get; set; }
     /// <summary>The value comes from the clipboard instead of from Text.</summary>
     public bool? FromClipboard { get; set; }
     /// <summary>For a new variable: one that exists keeps its value. For a data list: it goes on from the next line when the macro is played again.</summary>
