@@ -399,7 +399,8 @@ public partial class UiTests
         Box(w, "Microphone").SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("", model.Config.VoiceInput);
-        Assert.Equal(0, Box(voiceWindow, "Microphone").SelectedIndex);
+        // The other window started from the setting before the change, and keeps it.
+        Assert.Equal(1, Box(voiceWindow, "Microphone").SelectedIndex);
         Box(w, "Listen to").SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         Assert.True(model.Profile.Sound.OneWindow);

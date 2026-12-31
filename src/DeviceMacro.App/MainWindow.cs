@@ -13,7 +13,7 @@ namespace DeviceMacro.App;
 public sealed class MainWindow : Window
 {
     const double Wide = 212, Narrow = 72;
-    static readonly IBrush Away = Themes.Brush(t => t.Away), Side = Themes.Brush(t => t.Edge);
+    static readonly IBrush Side = Themes.Brush(t => t.Edge);
 
     /// <summary>A line on the left edge. Home has no part, because it stays in this window.</summary>
     sealed class Entry
@@ -23,12 +23,10 @@ public sealed class MainWindow : Window
         public required Button Button { get; init; }
         public required Control Label { get; init; }
         public Button? PopOut { get; init; }
-        /// <summary>The window of its own, while it has one.</summary>
-        public PartWindow? Window { get; set; }
         /// <summary>Shows that some window of the part listens.</summary>
         public required Control On { get; init; }
         public List<Listener> Listeners { get; } = [];
-        /// <summary>The second and later windows. The part of a closed one waits for the next.</summary>
+        /// <summary>The windows of their own. The part of a closed one waits for the next.</summary>
         public List<Extra> More { get; } = [];
     }
 
@@ -143,6 +141,7 @@ public sealed class MainWindow : Window
             KeyLabels.Layout = model.Config.KeyboardNow;
             foreach (var p in Parts) p.Refresh();
         };
+        model.InMainWindow = listener => _open.Part is ListenPart { Page: var page } && page.Listener == listener;
         PartWindow.Watch(this, () => Shown);
         ShowEdge();
         Open(_open);
@@ -224,6 +223,7 @@ public sealed class MainWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Right, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
             };
             AutomationProperties.SetName(out_, $"{name} in its own window");
+            ToolTip.SetTip(out_, "Open in its own window. Each press opens one more.");
         }
         var entry = new Entry { Name = name, Part = part, Button = button, Label = label, PopOut = out_, On = on };
         button.Click += (_, _) => Open(entry);
@@ -252,17 +252,11 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(_shrink, small ? "Show the names" : "Show only the logos");
         foreach (var e in _entries)
         {
-            bool away = e.Window != null;
             e.Label.IsVisible = !small;
-            if (e.PopOut != null)
-            {
-                e.PopOut.IsVisible = !small;
-                ToolTip.SetTip(e.PopOut, away ? "Open one more window" : "Open in its own window");
-            }
-            e.Button.BorderBrush = e == _open ? Ui.Accent : away ? Brushes.Transparent : Ui.Edge;
-            e.Button.Background = away ? Away : Ui.Panel;
-            ((Control)e.Button.Content!).Opacity = away ? 0.35 : 1;
-            ToolTip.SetTip(e.Button, away ? $"{e.Name} is in its own window. A click brings it to the front." : small ? e.Name : null);
+            if (e.PopOut != null) e.PopOut.IsVisible = !small;
+            e.Button.BorderBrush = e == _open ? Ui.Accent : Ui.Edge;
+            e.Button.Background = Ui.Panel;
+            ToolTip.SetTip(e.Button, small ? e.Name : null);
         }
     }
 
@@ -271,11 +265,6 @@ public sealed class MainWindow : Window
 
     void Open(Entry entry)
     {
-        if (entry.Window is { } own)
-        {
-            own.BringForward();
-            return;
-        }
         Shown.StopCapture();
         _open = entry;
         ShowEdge();
@@ -284,29 +273,13 @@ public sealed class MainWindow : Window
         _main.Child = Shown;
     }
 
-    /// <summary>Opens a part in a window of its own, or one more window when it already has one.</summary>
+    /// <summary>Opens one more window with a part. The main window keeps its own.</summary>
     public PartWindow PopOut(string name) => PopOut(_entries.First(e => e.Name == name));
 
     PartWindow PopOut(Entry entry)
     {
-        if (entry.Window != null) return entry.Part == ClipMacro ? NewClipWindow() : OpenMore(entry);
-        if (_open == entry) Open(_entries[0]);
-        var w = new PartWindow(_model, entry.Part!, () => _ = UpdateNow()) { Icon = Icon };
-        entry.Window = w;
-        w.Closed += (_, _) =>
-        {
-            entry.Window = null;
-            ShowEdge();
-        };
-        ShowEdge();
-        entry.Part!.Refresh();
-        w.Show();
-        return w;
-    }
-
-    PartWindow OpenMore(Entry entry)
-    {
-        var last = entry.More.LastOrDefault(m => m.Window != null)?.Window ?? entry.Window!;
+        if (entry.Part == ClipMacro) return NewClipWindow();
+        var last = entry.More.LastOrDefault(m => m.Window != null)?.Window ?? (Window)this;
         var extra = entry.More.FirstOrDefault(m => m.Window == null);
         if (extra == null)
         {
@@ -326,11 +299,13 @@ public sealed class MainWindow : Window
         };
         extra.Part.Refresh();
         w.Show();
+        // The device that shows here moves to the new window, and this one goes on to the next device.
+        if (extra.Part is DevicesPart devices && _open == entry) devices.TakeFrom((DevicesPart)entry.Part!);
         extra.Part.Entered();
         return w;
     }
 
-    /// <param name="number">Which window of the part it is for, counted from 1.</param>
+    /// <param name="number">Which window of the part it is for. The main window is 1.</param>
     AppPart NewPart(Entry entry, int number) => entry.Part switch
     {
         DevicesPart => new DevicesPart(_model, _deviceParts, _pages),
@@ -341,7 +316,7 @@ public sealed class MainWindow : Window
     };
 
     /// <summary>A little lower than the last window, so that both can be seen.</summary>
-    static PixelPoint Below(Window last) => last.Position + new PixelPoint(40, 40);
+    static PixelPoint Below(Window last) => last.WindowState == WindowState.Minimized ? new(80, 80) : last.Position + new PixelPoint(40, 40);
 
     readonly List<PartWindow> _clipWindows = [];
     public event Action<PartWindow>? ClipWindowOpened;
@@ -351,7 +326,7 @@ public sealed class MainWindow : Window
     {
         var part = new ClipPart(_model, false);
         var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon };
-        var last = _clipWindows.LastOrDefault() ?? _entries.First(e => e.Part == ClipMacro).Window ?? (Window)this;
+        var last = _clipWindows.LastOrDefault() ?? (Window)this;
         w.WindowStartupLocation = WindowStartupLocation.Manual;
         w.Position = Below(last);
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";

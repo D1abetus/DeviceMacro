@@ -236,14 +236,20 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         listener.Stop();
     }
 
-    /// <summary>Stops all windows of VoiceMacro or SoundMacro when any of them listens, and otherwise starts all of them.</summary>
-    void ToggleListening(IEnumerable<Listener> listeners)
+    /// <summary>Tells whether the main window shows the page of this listener.</summary>
+    internal Func<Listener, bool> InMainWindow { get; set; } = _ => true;
+
+    /// <summary>
+    /// Stops all windows of VoiceMacro or SoundMacro when any of them listens, and otherwise starts all of them.
+    /// The main window starts only when it shows the part, or when the part has no other window.
+    /// </summary>
+    void ToggleListening(IReadOnlyList<Listener> listeners)
     {
         var all = listeners.Where(l => !_resting.Contains(l)).ToList();
         bool stop = all.Any(l => l.State != ListenState.Off);
         foreach (var l in all)
             if (stop) l.Stop();
-            else l.Start();
+            else if (l != listeners[0] || all.Count == 1 || InMainWindow(l)) l.Start();
     }
 
     string ShortcutName(HotKeys.Use use) => use switch

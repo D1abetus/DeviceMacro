@@ -1939,7 +1939,7 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
-    public async Task Apps_open_in_their_own_windows_and_come_back()
+    public async Task Apps_open_in_their_own_windows_and_stay_in_the_main_one()
     {
         File.Delete(Paths.Config);
         var mouse = new FakeMouse { Full = true };
@@ -1959,12 +1959,15 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.Contains(w.Keyboard, own.GetVisualDescendants());
         Assert.DoesNotContain(w.Keyboard, w.GetVisualDescendants());
-        Assert.Contains("own window", ToolTip.GetTip(Named(w, "DeviceMacro")) as string);
-        Shot(w, "60-away");
+        // The main window goes on to the next device, and its left edge looks the same as before.
+        Assert.Contains(w.Mouse!, w.GetVisualDescendants());
+        var edge = Named(w, "DeviceMacro");
+        Assert.Equal((null, Ui.Panel, 1.0), (ToolTip.GetTip(edge), edge.Background, ((Control)edge.Content!).Opacity));
+        Shot(w, "60-main-window");
         Shot(own, "61-own-window");
-        Press(Named(w, "DeviceMacro")); // brings it to the front
-        Assert.DoesNotContain(w.Keyboard, w.GetVisualDescendants());
 
+        // The mouse is free for the other window when the main one shows something else.
+        OpenPart(w, "Home");
         Press(own.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "G502 X PLUS"));
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("77%", w.Mouse!.Battery.Text);
@@ -1984,8 +1987,9 @@ public partial class UiTests
         Shot(own, "63-mouse-lights");
         own.Close();
         Dispatcher.UIThread.RunJobs();
-        Assert.Null(ToolTip.GetTip(Named(w, "DeviceMacro")));
         Press(Named(w, "DeviceMacro"));
+        Dispatcher.UIThread.RunJobs();
+        Press(w.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "G502 X PLUS"));
         Assert.Contains(w.Mouse!, w.GetVisualDescendants());
 
         Press(Named(w, "Show only the logos"));
