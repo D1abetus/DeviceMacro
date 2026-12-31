@@ -552,7 +552,7 @@ public sealed class MacroEditor : UserControl
         if (step.Kind == StepKind.Label) step.Label = Enumerable.Range(1, labels.Count + 1).Select(n => $"Label {n}").First(n => !labels.Contains(n, StringComparer.OrdinalIgnoreCase));
         if (c.HasSettings)
         {
-            var dialog = new StepDialog(_model, step, c.Name, labels);
+            var dialog = new StepDialog(_model, step, c.Name, labels, Macro.Steps);
             if (!await dialog.Open(this)) return;
             step = dialog.Step;
         }
@@ -565,7 +565,7 @@ public sealed class MacroEditor : UserControl
     async void EditSelected()
     {
         if (SelectedRows is not [var row] || _lines[row] is not { Step: var old, Number: var i } || !StepCatalog.HasSettings(old)) return;
-        var dialog = new StepDialog(_model, old, $"Step {i + 1}: {StepCatalog.GroupOf(old).Name}", MacroBlocks.Labels(Macro.Steps));
+        var dialog = new StepDialog(_model, old, $"Step {i + 1}: {StepCatalog.GroupOf(old).Name}", MacroBlocks.Labels(Macro.Steps), Macro.Steps);
         if (!await dialog.Open(this)) return;
         // It may have moved meanwhile, when a recording ended.
         int at = Macro.Steps.IndexOf(old);

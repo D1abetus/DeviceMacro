@@ -107,6 +107,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
+            if (steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList && MacroVariables.Clean(steps[i].Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -395,8 +396,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 default:
                     if (!s.IsCondition)
                     {
-                        _goTo = null;
-                        await Play(s, keep);
+                        (_goTo, _macro) = (null, m.Id);
+                        await Play(Filled(s), keep);
                         if (_goTo is { } label) i = await GoTo(label);
                     }
                     else if (!await IsSo(s)) i = partner[i];
@@ -405,7 +406,62 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         }
     }
 
-    async Task<bool> IsSo(MacroStep s) => await Holds(s) != (s.Not == true);
+    // --- variables ---------------------------------------------------------------------
+
+    /// <summary>Id of the macro that the step is in, which can be one that another macro runs.</summary>
+    string _macro = "";
+    /// <summary>The next line of every data list that this run has used.</summary>
+    readonly Dictionary<string, int> _lines = [];
+
+    /// <summary>Every step that gives a variable a value does it through this.</summary>
+    void SetVariable(string? name, string value) => player.Variables.Set(name, value);
+
+    /// <summary>Writes a text to the file of a step, as its settings ask.</summary>
+    static void SaveToFile(MacroStep s, string content) => MacroVariables.Save(content, FilePath(s.To), s.Append == true, s.CreateMissing == true);
+
+    string ValueOf(string? name)
+    {
+        string clean = MacroVariables.Clean(name);
+        if (clean.Length == 0) throw new InvalidOperationException("No variable is chosen.");
+        return player.Variables.Get(clean) ?? throw new InvalidOperationException($"There is no variable \"{clean}\" yet.");
+    }
+
+    /// <summary>The step with values in the place of the {names} in its texts.</summary>
+    MacroStep Filled(MacroStep s)
+    {
+        // A calculation reads its variables itself, and the lines of a data list are taken as they are.
+        // A value that came from outside, such as from the clipboard, must never become a part of a command.
+        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell);
+        static bool Has(string? t) => t?.Contains('{') == true;
+        if (!(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
+        string? Fill(string? t) => t == null ? null : player.Variables.Fill(t);
+        s = s.Copy();
+        if (text) s.Text = Fill(s.Text);
+        (s.Target, s.Arguments, s.Title, s.To) = (Fill(s.Target), Fill(s.Arguments), Fill(s.Title), Fill(s.To));
+        s.Texts = s.Texts?.Select(t => player.Variables.Fill(t)).ToList();
+        return s;
+    }
+
+    void NextLine(MacroStep s)
+    {
+        string name = MacroVariables.Clean(s.Variable);
+        if (name.Length == 0) throw new InvalidOperationException("No variable is chosen.");
+        string? file = s.Target == null ? null : FilePath(s.Target);
+        var lines = MacroVariables.Lines(s, file);
+        if (lines.Count == 0) throw new InvalidOperationException("The data list is empty.");
+        // Steps are copied when settings change, so a list is known by what is in it.
+        string list = string.Join('\n', _macro, name.ToUpperInvariant(), file ?? s.Text);
+        if (!_lines.TryGetValue(list, out int next)) next = s.Keep == true ? player.Variables[list] : 0;
+        if (next >= lines.Count && s.StartOver == true) next = 0;
+        if (next < lines.Count) SetVariable(name, lines[next++]);
+        else if (s.Label != null) _goTo = s.Label;
+        else if (s.GoOn != true) throw new EndException();
+        _lines[list] = next;
+        // The next time begins from the top when this one got to the end.
+        if (s.Keep == true) player.Variables[list] = next >= lines.Count ? 0 : next;
+    }
+
+    async Task<bool> IsSo(MacroStep s) => await Holds(Filled(s)) != (s.Not == true);
 
     async Task<bool> Holds(MacroStep s)
     {
@@ -570,6 +626,20 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 foreach (var d in player.Decks.For(slot, d => d.HasPage(to))) d.GoToPage(to);
                 break;
             case StepKind.PadStealth: foreach (var p in player.Pads.For(slot)) p.ToggleStealth(); break;
+            case StepKind.CreateVariable:
+                if (s.Keep != true || player.Variables.Get(s.Variable) == null) SetVariable(s.Variable, s.Text ?? "");
+                break;
+            case StepKind.SetVariable:
+                if (s.CreateMissing != true) ValueOf(s.Variable);
+                SetVariable(s.Variable, s.FromClipboard == true ? Desk.ClipboardText() : s.Text ?? "");
+                break;
+            case StepKind.Calculate:
+                if (s.CreateMissing != true) ValueOf(s.Variable);
+                SetVariable(s.Variable, new Calculator(player.Variables.Get).Work(s.Text));
+                break;
+            case StepKind.SaveVariable when s.To == null: Desk.SetClipboard(ValueOf(s.Variable)); break;
+            case StepKind.SaveVariable: SaveToFile(s, ValueOf(s.Variable)); break;
+            case StepKind.DataList: NextLine(s); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
