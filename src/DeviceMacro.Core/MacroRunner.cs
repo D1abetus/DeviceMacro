@@ -212,7 +212,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (!await Until(done, Clamp(s.TimeoutMs))) TimeRanOut(s, failure);
     }
 
-    /// <summary>The label that the macro goes to after this step, because its time ran out or its app is not open.</summary>
+    /// <summary>The label that the macro goes to after this step, because its time ran out, its app is not open or its command failed.</summary>
     string? _goTo;
 
     void TimeRanOut(MacroStep s, string failure)
@@ -509,6 +509,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 var opened = sender.Launch(s.Target ?? "", s.Arguments ?? "", s.AsAdmin == true);
                 if (s.Finish == true && !await Until(opened, OpenTime)) throw new InvalidOperationException($"{s.Target} did not open in 30 seconds.");
                 break;
+            case StepKind.PowerShell: await Beside(s, () => RunCommand(s)); break;
             case StepKind.Url: sender.Launch(MacroPlayer.WebAddress(s.Target ?? ""), ""); break;
             case StepKind.CopyFile or StepKind.MoveFile: await Beside(s, () => Task.Run(() => Transfer(s), CancellationToken.None)); break;
             case StepKind.DeleteFile:
@@ -558,6 +559,14 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
+    }
+
+    async Task RunCommand(MacroStep s)
+    {
+        if (await Desk.PowerShell(s.Text ?? "", s.AsAdmin == true, stop) is not { } failure) return;
+        // The macro is already somewhere else when it did not wait, so only a step that waits can choose where it goes.
+        if (s.Finish == true) TimeRanOut(s, failure);
+        else throw new InvalidOperationException(failure);
     }
 
     (int X, int Y) Spot(MacroStep s) => s.InWindow == true ? Desk.SpotOf(s) : (s.X ?? 0, s.Y ?? 0);

@@ -135,6 +135,7 @@ public static class MacroText
         StepKind.MousePath => "Move the mouse as recorded",
         StepKind.MouseDpi => $"Change the mouse speed to {s.Count ?? 800} DPI",
         StepKind.Launch => string.IsNullOrWhiteSpace(s.Target) ? "Open a file (none chosen)" : $"Open {s.Target}",
+        StepKind.PowerShell => string.IsNullOrWhiteSpace(s.Text) ? "Run a PowerShell command (none given)" : $"Run PowerShell: {Short(s.Text.Trim())}",
         StepKind.Url => string.IsNullOrWhiteSpace(s.Target) ? "Open a web address (none set)" : $"Open {s.Target}",
         StepKind.CopyFile => $"Copy {FileName(s.Target)} to {(string.IsNullOrWhiteSpace(s.To) ? "(nowhere yet)" : s.To)}",
         StepKind.MoveFile => $"Move {FileName(s.Target)} to {(string.IsNullOrWhiteSpace(s.To) ? "(nowhere yet)" : s.To)}",
@@ -339,6 +340,7 @@ public static class MacroText
         bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText;
         Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
+        Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && v != 100, $"volume {s.Volume}%");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
         return string.Join(", ", all);
