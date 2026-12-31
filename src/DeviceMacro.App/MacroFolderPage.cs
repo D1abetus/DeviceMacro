@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -23,6 +24,8 @@ public sealed class MacroFolderPage : UserControl
     string? _current;
     Vector _offset;
     ScrollViewer? _scroll;
+    /// <summary>A macro that was just made and has to be in sight when the list is drawn.</summary>
+    string? _reveal;
 
     /// <summary>The person wants to see or change this macro. True for one that was just made.</summary>
     public event Action<Macro, bool>? OpenRequested;
@@ -87,30 +90,20 @@ public sealed class MacroFolderPage : UserControl
         // --- what can be done to the macros
         var create = Ui.Button("Create", Create, "Makes a new macro in this folder");
         create.Classes.Add("accent");
-        var edit = Ui.Button("Open", () => OpenRequested?.Invoke(Chosen[0], false), "Opens the macro for editing. A double click does the same.");
+        var edit = Ui.Button("Edit", () => OpenRequested?.Invoke(Chosen[0], false), "Opens the macro for editing. A double click does the same.");
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) => Ui.AskName(rename, Chosen[0].Name, name => { if (Chosen is [var m]) { m.Name = name; _model.Touch(); } });
+        var duplicate = Ui.Button("Duplicate", () => Duplicate(Chosen), "Makes a copy of the macro in the same folder, without its shortcut");
         var delete = new Button { Content = "Delete" };
-        delete.Click += (_, _) => ConfirmDelete(delete);
+        delete.Click += (_, _) => ConfirmDelete(delete, Chosen);
         var move = new Button { Content = "Move to" };
         move.Click += (_, _) =>
         {
             var menu = new MenuFlyout();
-            foreach (var f in Config.Folders)
-            {
-                if (f.Id == _folder) continue;
-                var item = new MenuItem { Header = new TextBlock { Text = f.Name } };
-                item.Click += (_, _) =>
-                {
-                    foreach (var m in Chosen) m.Folder = f.Id;
-                    _checked.Clear();
-                    _model.Touch();
-                };
-                menu.Items.Add(item);
-            }
+            foreach (var item in MoveItems(Chosen)) menu.Items.Add(item);
             menu.ShowAt(move);
         };
-        var export = Ui.Button("Export", () => _ = Export(), "Saves the checked macros to a file, for another computer or a friend");
+        var export = Ui.Button("Export", () => _ = Export(Chosen), "Saves the checked macros to a file, for another computer or a friend");
         var import = Ui.Button("Import", () => _ = Import(), "Adds the macros of an exported file or a backup. Only import files you trust, because macros can open programs and type.");
         // Where a macro is chosen for a button there is only what that needs.
         export.IsVisible = import.IsVisible = _used == null;
@@ -122,8 +115,8 @@ public sealed class MacroFolderPage : UserControl
         {
             int n = Chosen.Count;
             edit.IsEnabled = rename.IsEnabled = n == 1;
-            delete.IsEnabled = export.IsEnabled = n > 0;
-            move.IsEnabled = n > 0 && Config.Folders.Count > (_folder == null ? 0 : 1);
+            duplicate.IsEnabled = delete.IsEnabled = export.IsEnabled = n > 0;
+            move.IsEnabled = n > 0 && FoldersFor(Chosen).Any();
             count.Text = _checked.Count > 0 ? $"{_checked.Count} checked" : "";
         }
         all.Click += (_, _) =>
@@ -133,11 +126,13 @@ public sealed class MacroFolderPage : UserControl
             if (on) _checked.UnionWith(shown.Select(m => m.Id));
             Load();
         };
-        var tools = Ui.Row(all, create, edit, rename, delete, move, export, import, count);
+        var tools = Ui.Row(all, create, edit, rename, duplicate, delete, move, export, import, count);
 
         // --- the macros
         var list = new StackPanel { Spacing = 4 };
         var checks = new List<CheckBox>();
+        var buttons = new List<Button>();
+        Control? reveal = null;
         foreach (var m in shown)
         {
             var check = new CheckBox { MinWidth = 0, IsChecked = _checked.Contains(m.Id), Margin = new Thickness(12, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -173,6 +168,7 @@ public sealed class MacroFolderPage : UserControl
                 e.Handled = true;
                 OpenRequested?.Invoke(m, false);
             }, RoutingStrategies.Tunnel);
+            buttons.Add(row);
             DockPanel.SetDock(check, Dock.Left);
             var line = new DockPanel { Children = { check } };
             string? keys = m.HotKey is { } hot ? MacroText.Keys(hot.Keys) : null;
@@ -187,8 +183,27 @@ public sealed class MacroFolderPage : UserControl
                 line.Children.Add(shortcut);
             }
             line.Children.Add(row);
+            line.ContextRequested += (_, e) =>
+            {
+                e.Handled = true;
+                // As with files in Windows: on a checked macro the menu is for all the checked ones, on another for that one alone.
+                if (!_checked.Contains(m.Id))
+                {
+                    foreach (var c in checks) c.IsChecked = false;
+                    if (_used == null)
+                    {
+                        _current = m.Id;
+                        foreach (var b in buttons) b.Background = b == row ? Ui.Chosen : Ui.Line;
+                        ShowTools();
+                    }
+                }
+                List<Macro> macros = _checked.Count > 0 ? Chosen : [m];
+                MenuOf(macros, name, () => { foreach (var c in checks) c.IsChecked = true; }).ShowAt(line, e.TryGetPosition(line, out Point _));
+            };
+            if (m.Id == _reveal) reveal = line;
             list.Children.Add(line);
         }
+        _reveal = null;
         if (shown.Count == 0) list.Children.Add(Ui.Hint(Config.Macros.Count == 0 ? "No macros yet. Press Create to make the first one." : "This folder is empty. Press Create to make a macro in it."));
         ShowTools();
 
@@ -237,6 +252,7 @@ public sealed class MacroFolderPage : UserControl
         {
             scroll.LayoutUpdated -= Restore;
             scroll.Offset = _offset;
+            reveal?.BringIntoView();
         }
     }
 
@@ -248,9 +264,66 @@ public sealed class MacroFolderPage : UserControl
         OpenRequested?.Invoke(m, true);
     }
 
-    async Task Export()
+    /// <summary>The menu of the right mouse button.</summary>
+    /// <param name="from">Where the questions of the menu are shown.</param>
+    MenuFlyout MenuOf(List<Macro> macros, Control from, Action selectAll)
     {
-        var macros = Chosen;
+        // Later, because the closing menu would take the focus from a question that is already open.
+        MenuItem Item(string text, Action act, bool enabled = true)
+        {
+            var item = new MenuItem { Header = text, IsEnabled = enabled };
+            item.Click += (_, _) => Dispatcher.UIThread.Post(act);
+            return item;
+        }
+        bool one = macros.Count == 1;
+        var move = new MenuItem { Header = "Move to" };
+        foreach (var item in MoveItems(macros)) move.Items.Add(item);
+        move.IsEnabled = move.Items.Count > 0;
+        var menu = new MenuFlyout();
+        List<Control> items =
+        [
+            Item("Edit", () => OpenRequested?.Invoke(macros[0], false), one),
+            Item("Rename", () => Ui.AskName(from, macros[0].Name, name => { macros[0].Name = name; _model.Touch(); }), one),
+            Item("Duplicate", () => Duplicate(macros)), Item("Delete", () => ConfirmDelete(from, macros)), new Separator(),
+            move, Item("Select all", selectAll)
+        ];
+        // Where a macro is chosen for a button there is no export, as above the list.
+        if (_used == null) items.Add(Item("Export", () => _ = Export(macros)));
+        foreach (var i in items) menu.Items.Add(i);
+        return menu;
+    }
+
+    /// <summary>The folders that at least one of the macros is not in yet.</summary>
+    IEnumerable<MacroFolder> FoldersFor(List<Macro> macros) => Config.Folders.Where(f => macros.Any(m => m.Folder != f.Id));
+
+    IEnumerable<MenuItem> MoveItems(List<Macro> macros)
+    {
+        foreach (var f in FoldersFor(macros))
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = f.Name } };
+            item.Click += (_, _) =>
+            {
+                foreach (var m in macros) m.Folder = f.Id;
+                _checked.Clear();
+                _model.Touch();
+            };
+            yield return item;
+        }
+    }
+
+    /// <summary>The copies are marked after this, so that they can be moved or renamed at once.</summary>
+    void Duplicate(List<Macro> macros)
+    {
+        var copies = macros.Select(Config.Duplicate).ToList();
+        _checked.Clear();
+        if (copies.Count > 1) _checked.UnionWith(copies.Select(m => m.Id));
+        else _current = copies[0].Id;
+        _reveal = copies[0].Id;
+        _model.Touch();
+    }
+
+    async Task Export(List<Macro> macros)
+    {
         string name = macros is [var one] ? string.Concat(one.Name.Split(Path.GetInvalidFileNameChars())).Trim() : "";
         if (await BackupFiles.Save(this, "Export macros", name.Length > 0 ? name : "DeviceMacro-macros") is { } file) await _model.ExportMacros(file, macros);
     }
@@ -268,9 +341,8 @@ public sealed class MacroFolderPage : UserControl
         where b.Value.Kind == ActionKind.Macro && b.Value.MacroId == m.Id
         select $"{_model.ButtonTitle(p, d.Key, b.Key)} ({p.Name})";
 
-    void ConfirmDelete(Button from)
+    void ConfirmDelete(Control from, List<Macro> gone)
     {
-        var gone = Chosen;
         var users = gone.SelectMany(UsersOf).Distinct().ToList();
         string what = gone.Count == 1 ? $"\"{gone[0].Name}\"" : $"{gone.Count} macros";
         string where = users.Count > 12 ? $"{string.Join(", ", users.Take(12))} and {users.Count - 12} more" : string.Join(", ", users);

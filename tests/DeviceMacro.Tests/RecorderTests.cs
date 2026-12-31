@@ -653,6 +653,95 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public void Right_click_on_a_macro_opens_its_menu()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        foreach (string n in new[] { "One", "Two", "Three" }) model.Config.Macros.Add(new() { Id = n, Name = n, Folder = Config.General, Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }] });
+        var one = model.Config.Macros[0];
+        one.HotKey = new() { Keys = ["ControlLeft", "KeyJ"] };
+        var games = model.Config.AddFolder("Games");
+        model.Touch();
+        var w = new MainWindow(model);
+        w.Show();
+        OpenPart(w, "Macro Recorder");
+        void Draw() { Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); }
+        bool On(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check " + name).IsChecked == true;
+        Button Tool(string text) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content as string == text);
+        List<MenuItem> Lines() => [.. w.GetVisualDescendants().OfType<MenuItem>().Where(i => i.IsEffectivelyVisible)];
+        MenuItem Line(string text) => Lines().Single(i => (i.Header as TextBlock)?.Text == text || i.Header as string == text);
+        void Right(string name)
+        {
+            Draw();
+            var at = WithText(w, name).TranslatePoint(new Point(250, 20), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Right);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Right);
+            Draw();
+        }
+        void Pick(string text)
+        {
+            var at = Line(text).TranslatePoint(new Point(20, 12), w)!.Value;
+            w.MouseMove(at);
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Draw();
+        }
+        string[] Names() => [.. model.Config.Macros.Select(m => m.Name)];
+
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Open");
+        Assert.False(Tool("Duplicate").IsEnabled);
+        Right("One");
+        Assert.Equal(["Edit", "Rename", "Duplicate", "Delete", "Move to", "Select all", "Export"], Lines().Select(i => i.Header as string));
+        Assert.All(Lines(), i => Assert.True(i.IsEnabled));
+        Pick("Move to");
+        Assert.DoesNotContain(Lines(), i => (i.Header as TextBlock)?.Text == "General"); // it is there already
+        Shot(w, "42-macro-menu");
+        Pick("Games");
+        Assert.Equal((games.Id, Config.General), (one.Folder, model.Config.Macros[1].Folder));
+        Assert.Empty(Lines());
+        one.Folder = Config.General;
+        model.Touch();
+
+        // The name can be written at once.
+        Right("One");
+        Pick("Rename");
+        Assert.IsType<TextBox>(w.FocusManager!.GetFocusedElement());
+        w.KeyTextInput("First");
+        w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Assert.Equal("First", one.Name);
+
+        // The copy is its own macro, without the shortcut.
+        Right("First");
+        Pick("Duplicate");
+        var copy = model.Config.Macros[^1];
+        Assert.Equal(("First copy", Config.General, null), (copy.Name, copy.Folder, copy.HotKey));
+        Assert.NotEqual(one.Id, copy.Id);
+        Assert.NotSame(one.Steps[0], copy.Steps[0]);
+        Assert.NotNull(one.HotKey);
+        Press(Tool("Duplicate")); // the copy is marked
+        Assert.Equal(["First", "Two", "Three", "First copy", "First copy copy"], Names());
+
+        Right("Two");
+        Pick("Select all");
+        Assert.All(Names(), n => Assert.True(On(n)));
+        // On a checked macro the menu is for all of them, on another for that one alone.
+        Right("Two");
+        Assert.Equal((false, false, true), (Line("Edit").IsEnabled, Line("Rename").IsEnabled, Line("Delete").IsEnabled));
+        w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check Two").IsChecked = false;
+        Right("Two");
+        Assert.All(Names(), n => Assert.False(On(n)));
+        Pick("Delete");
+        Click(w, "Delete macro");
+        Assert.Equal(["First", "Three", "First copy", "First copy copy"], Names());
+
+        Right("Three");
+        Pick("Edit");
+        Assert.Contains(w.GetVisualDescendants().OfType<MacroEditor>(), e => e.IsEffectivelyVisible);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Macro_Recorder_has_folders_records_and_plays()
     {
         File.Delete(Paths.Config);
