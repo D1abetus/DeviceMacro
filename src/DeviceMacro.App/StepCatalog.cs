@@ -67,7 +67,8 @@ public static class StepCatalog
         Sound = new("Sounds and media", "#8B7CF6", "M4,9.5 h3.5 l5,-4.5 v14 l-5,-4.5 h-3.5 Z M16,9 q2.5,3 0,6 M18.5,6.5 q5,5.5 0,11",
             new("Play a sound", () => new() { Kind = StepKind.Sound, Target = "", Volume = 100 }),
             Plain("Stop sounds", StepKind.StopSounds),
-            new("Media button", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause })),
+            new("Media button", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause }),
+            new("App volume", () => new() { Kind = StepKind.AppVolume, Target = "", Volume = 100 })),
         Clips = new("ClipMacro", "#3CCB7F", "M2,10 v4 M5,7 v10 M8,4 v16 M12,4 l7,11 M20,4 l-7,11 M14.5,17.5 a2,2 0 1 1 -4,0 a2,2 0 1 1 4,0 M21.5,17.5 a2,2 0 1 1 -4,0 a2,2 0 1 1 4,0",
             new("Record sound", () => new() { Kind = StepKind.Record }),
             new("Start recording sound", () => new() { Kind = StepKind.Record, Turn = Turn.On }),
@@ -114,7 +115,7 @@ public static class StepCatalog
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.FindImage] = Image, [StepKind.Url] = Web,
-        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
+        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat
     };
 

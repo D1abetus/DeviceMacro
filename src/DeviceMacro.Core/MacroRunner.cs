@@ -457,6 +457,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
+            case StepKind.AppVolume: Desk.ChangeSound(s.Target ?? "", s.Volume, s.Turn ?? Turn.Toggle); break;
             case StepKind.StopSounds: player.Sounds?.Stop(); break;
             case StepKind.PadColor: foreach (var p in player.Pads.For(slot).Take(1)) p.Recolor(slot, s.Color, s.Effect ?? PadEffect.Steady); break;
             case StepKind.PadPage when s.Page != null: foreach (var p in player.Pads.For(slot, p => p.HasPage(s.Page))) p.GoToPage(s.Page); break;

@@ -109,6 +109,8 @@ sealed class FakeDesktop : IDesktop
         return Leaves;
     }
     public bool IsRunning(string program) => Running.Contains(program);
+    public IReadOnlyList<string> SoundPrograms() => ["chrome", "spotify"];
+    public void ChangeSound(string program, int? volume, Turn turn) => Done.Add($"sound {program} {(volume is { } v ? v : turn)}");
     public void Recycle(string path) => Done.Add("recycle " + path);
     public string ClipboardText() => Clipboard;
     public void SetClipboard(string? text) => Clipboard = text ?? "";

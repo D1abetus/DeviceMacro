@@ -124,6 +124,7 @@ public sealed class StepDialog : Dialog
             Hint("Without Steam, a Steam Controller moves the pointer, clicks and types. Off stops that while DeviceMacro uses the controller, and its buttons still start macros.")],
         StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
             Hint("Plays the newest clip that \"Record sound\" has saved.")],
+        StepKind.AppVolume => AppVolume(s),
         StepKind.PadColor => PadColor(s),
         StepKind.Headset => [Field("Setting", Ui.Choice(MacroText.HeadsetChanges, s.Headset ??= HeadsetChange.Noise, v => Redraw(() => (s.Headset, s.Count) = (v, HeadsetSession.Next)))),
             Field("Change it to", Ui.Choice([("The next one", HeadsetSession.Next), .. MacroText.HeadsetValues(s.Headset.Value)], s.Count ??= HeadsetSession.Next, v => s.Count = v)),
@@ -482,6 +483,70 @@ public sealed class StepDialog : Dialog
             _ => []
         };
         return [.. what, .. on == null ? Array.Empty<Control>() : [TurnTo(s, (on, off))], _result];
+    }
+
+    // --- the volume of a program -------------------------------------------------------
+
+    /// <summary>What the slider goes back to when the mute is taken off.</summary>
+    int _volume = 100;
+
+    Control[] AppVolume(MacroStep s)
+    {
+        if (s.Volume is { } now) _volume = Math.Clamp(now, 0, 100);
+        bool mutes = s.Volume == null;
+        var program = Box(s.Target, "Such as spotify", v => s.Target = v, 240);
+        var choose = new Button { Content = "Choose an app" };
+        choose.Click += async (_, _) =>
+        {
+            choose.IsEnabled = false;
+            _result.Text = "";
+            IReadOnlyList<string> heard = [];
+            List<string> open = [];
+            try
+            {
+                heard = await Task.Run(() => _model.Desktop?.SoundPrograms() ?? []);
+                open = [.. Windows.List().Select(w => w.Program).Except(heard, StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+            }
+            catch (Exception e) { _result.Text = e.Message; }
+            choose.IsEnabled = true;
+            var menu = new MenuFlyout();
+            void Add(string title, IReadOnlyList<string> names)
+            {
+                if (names.Count > 0) menu.Items.Add(new MenuItem { Header = title, IsEnabled = false });
+                foreach (string n in names)
+                {
+                    // A plain text block, because a menu header would swallow underscores.
+                    var item = new MenuItem { Header = new TextBlock { Text = n } };
+                    item.Click += (_, _) => program.Text = n;
+                    menu.Items.Add(item);
+                }
+            }
+            Add("Have sound now", heard);
+            Add("Other open apps", open);
+            if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "No open apps found", IsEnabled = false });
+            menu.ShowAt(choose);
+        };
+        var percent = new TextBlock { Text = $"{_volume}%", Width = 48, VerticalAlignment = VerticalAlignment.Center };
+        var slider = new Slider { Minimum = 0, Maximum = 100, Value = _volume, Width = 260, IsEnabled = !mutes, SmallChange = 1, LargeChange = 10, TickFrequency = 1, IsSnapToTickEnabled = true };
+        Avalonia.Automation.AutomationProperties.SetName(slider, "Volume");
+        slider.ValueChanged += (_, _) =>
+        {
+            s.Volume = _volume = (int)Math.Round(slider.Value);
+            percent.Text = $"{_volume}%";
+        };
+        var mute = Ui.Button("Mute", () => Redraw(() => (s.Volume, s.Turn, _result.Text) = (mutes ? _volume : null, null, "")), mutes ? "Set the volume instead" : "Mute the app instead of setting its volume");
+        mute.Classes.Set("accent", mutes);
+        return
+        [
+            Field("App", Ui.Row(program, choose)), Field("Volume", Ui.Row(slider, percent, mute)),
+            .. mutes ? [Field("What Mute does", Pick<Turn>([("Mute or unmute", Turn.Toggle), ("Mute", Turn.Off), ("Unmute", Turn.On)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v))] : Array.Empty<Control>(),
+            Hint("This is the app's own volume in the volume mixer of Windows. The app must be open and have played something, or the macro stops at this step."),
+            Test("Test", () =>
+            {
+                _model.Desktop?.ChangeSound(s.Target ?? "", s.Volume, s.Turn ?? Turn.Toggle);
+                _result.Text = "Done.";
+            })
+        ];
     }
 
     // --- windows and programs ----------------------------------------------------------

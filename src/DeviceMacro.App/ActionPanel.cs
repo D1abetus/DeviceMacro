@@ -168,8 +168,13 @@ public sealed class ActionPanel : UserControl
             Item($"Default ({MacroText.Lower(_button.Default)})", a == null, () => Set(null)),
             disable,
             macro,
-            Sub("Media buttons", a?.Kind == ActionKind.Media, MacroText.MediaActions.Select(m =>
-                Item(m.Name, a?.Kind == ActionKind.Media && (a.Media ?? MediaAction.PlayPause) == m.Value, () => Set(new() { Kind = ActionKind.Media, Media = m.Value })))),
+            Sub("Media buttons", a?.Kind == ActionKind.Media || a?.Step?.Kind == StepKind.AppVolume,
+            [
+                .. MacroText.MediaActions.Select(m =>
+                Item(m.Name, a?.Kind == ActionKind.Media && (a.Media ?? MediaAction.PlayPause) == m.Value, () => Set(new() { Kind = ActionKind.Media, Media = m.Value }))),
+                new Separator(),
+                Do("App volume", new() { Kind = StepKind.AppVolume, Target = "", Volume = 100 }, true)
+            ]),
             Sub("Shortcuts", a?.Kind == ActionKind.Shortcut,
             [
                 .. MacroText.Shortcuts.Select(s => Item($"{s.Name} ({MacroText.Keys(s.Keys)})", a?.Kind == ActionKind.Shortcut && s.Keys.SequenceEqual(a.Shortcut ?? []),

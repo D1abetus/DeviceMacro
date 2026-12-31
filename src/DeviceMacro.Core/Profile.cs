@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, AppVolume }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -36,13 +36,13 @@ public sealed class MacroStep
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
-    /// <summary>What to open, the sound file to play, or the program whose window to bring to the front.</summary>
+    /// <summary>What to open, the sound file to play, or the program whose window to bring to the front or whose volume to change.</summary>
     public string? Target { get; set; }
     public string? Arguments { get; set; }
     /// <summary>Part of the window title. Empty matches any window of the program.</summary>
     public string? Title { get; set; }
     public MediaAction? Media { get; set; }
-    /// <summary>0 to 100, for sounds.</summary>
+    /// <summary>0 to 100, for sounds and for the volume of a program. Null when a program is muted or unmuted instead.</summary>
     public int? Volume { get; set; }
     /// <summary>For a pad's look. No color means the pad's own look.</summary>
     public string? Color { get; set; }
@@ -101,7 +101,7 @@ public sealed class MacroStep
     /// <summary>What happens in OBS. Target is the scene, sound or source, and Title the scene that the source is in, or empty for the open one.</summary>
     public ObsAction? Obs { get; set; }
     public DiscordAction? Discord { get; set; }
-    /// <summary>For OBS, Discord and recording sound. Null is the other way than now.</summary>
+    /// <summary>For OBS, Discord, recording sound and muting a program. Null is the other way than now.</summary>
     public Turn? Turn { get; set; }
     /// <summary>The button of the game controller that is pressed. Ms is how long it is held, like for keys.</summary>
     public GamepadButton? Gamepad { get; set; }

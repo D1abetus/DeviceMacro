@@ -114,6 +114,9 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         return found.Length > 0;
     }
 
+    public IReadOnlyList<string> SoundPrograms() => AppSound.Programs();
+    public void ChangeSound(string program, int? volume, Turn turn) => AppSound.Change(program, volume, turn);
+
     public void Recycle(string path)
     {
         const uint delete = 3;

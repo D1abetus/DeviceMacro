@@ -171,6 +171,7 @@ public static class MacroText
         StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", _ => "Lock the computer" },
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Y < 0 ? "left" : "right")}{Notches(s)}" : $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{Notches(s)}",
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
+        StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {volume}%" : LinkText(s),
         StepKind.StopSounds => "Stop sounds",
         StepKind.Record or StepKind.PlayClip => LinkText(s),
         StepKind.SteamMouse => $"Steam Controller: {Lower(LinkText(s))}",
@@ -222,11 +223,12 @@ public static class MacroText
         ("Push to talk", DiscordAction.PushToTalk, "Push to talk", "Voice activity"), ("Leave the call", DiscordAction.Leave, null, null)
     ];
 
-    /// <summary>What an OBS, Discord, recording or Steam Controller step does, short enough for a key of the Stream Deck.</summary>
+    /// <summary>What an OBS, Discord, recording, app volume or Steam Controller step does, short enough for a key of the Stream Deck.</summary>
     public static string LinkText(MacroStep s)
     {
         string name = string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target;
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
+        if (s.Kind == StepKind.AppVolume) return s.Volume is { } volume ? $"{AppName(s)} volume {volume}%" : By($"Unmute {AppName(s)}", $"Mute {AppName(s)}", $"Mute or unmute {AppName(s)}");
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
         if (s.Kind == StepKind.Record) return By("Start recording sound", "Stop recording sound", "Record sound");
         if (s.Kind == StepKind.SteamMouse)
@@ -282,6 +284,7 @@ public static class MacroText
         return Lower(StickWays.First(w => w.Value == way).Name) + (s.Count is { } far && far < 100 ? $" {far} %" : "") + (s.Ms > 0 ? $" for {Time(s.Ms.Value)}" : "");
     }
 
+    static string AppName(MacroStep s) => ProgramRule.NameOf(s.Target ?? "") is { Length: > 0 } name ? name : "(no app chosen)";
     static string Front(MacroStep s) => string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) ? "in front" : Window(s);
     static string Notches(MacroStep s) => Math.Abs(s.Y ?? 1) > 1 ? $" {Math.Abs(s.Y!.Value)} notches" : "";
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
@@ -309,7 +312,7 @@ public static class MacroText
         Add(s.AnySpot == true, "random spot");
         bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.FindPixel or StepKind.FindImage;
         Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {(s.GoOn == true ? "goes on" : "stops")}" : "without a time limit");
-        Add(s.Volume is { } v && v != 100, $"volume {s.Volume}%");
+        Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && v != 100, $"volume {s.Volume}%");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
         return string.Join(", ", all);
     }

@@ -22,6 +22,10 @@ public interface IDesktop
     /// <summary>Gives the keyboard from this app to the window behind it, without hiding anything. False when it did not go.</summary>
     bool LeaveFront();
     bool IsRunning(string program);
+    /// <summary>The programs that have a volume in Windows now, by name.</summary>
+    IReadOnlyList<string> SoundPrograms();
+    /// <summary>Sets the volume of a program, 0 to 100, and lets it be heard. Without a volume it is muted or unmuted: On is heard, like in OBS.</summary>
+    void ChangeSound(string program, int? volume, Turn turn);
     /// <summary>Moves a file or folder to the Recycle Bin.</summary>
     void Recycle(string path);
     /// <summary>The text on the clipboard. Empty when there is none.</summary>

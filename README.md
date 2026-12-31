@@ -70,6 +70,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle, Ripple from pressed keys, or Off.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
 - **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
+- **App volume**, under **Media buttons** in that menu and under **Sounds and media** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. The app must be open and have played something.
 - **Macros:** shared by all devices and kept in folders, which can be sorted by date or name. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
 - **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. Every device, SoundMacro and VoiceMacro chooses its own: the profile row changes only the device whose tab is open. A profile made anywhere is in the list of all of them. Choosing on the home page changes all at once, and the list there shows every connected device with its profile. The keyboard's profile key switches only that keyboard to the next one.
