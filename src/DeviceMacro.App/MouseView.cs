@@ -118,6 +118,9 @@ public sealed class MouseView(MouseLook look) : Control
     /// <summary>What a button does now.</summary>
     public Func<string, string>? Describe { get; set; }
 
+    /// <summary>The model in the picture.</summary>
+    public MouseLook Look => look;
+
     /// <summary>Shows another model.</summary>
     public void Show(MouseLook other)
     {
