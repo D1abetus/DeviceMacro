@@ -35,6 +35,11 @@ public interface IDesktop
     /// <summary>Null empties the clipboard.</summary>
     void SetClipboard(string? text);
     void Power(PowerAction action);
+    /// <summary>
+    /// Runs a PowerShell command without a window and returns when it has ended. Null when it went well, and otherwise what went wrong.
+    /// Stopping ends the command too, unless it runs as administrator: this app has no right to end that.
+    /// </summary>
+    Task<string?> PowerShell(string command, bool admin, CancellationToken stop);
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
 }
@@ -128,12 +133,18 @@ public static class DesktopQuestions
     }
 
     /// <summary>Whether the pixel at the step's own spot has its color.</summary>
-    public static bool PixelMatches(this IDesktop desk, MacroStep s)
+    public static bool PixelMatches(this IDesktop desk, MacroStep s) => desk.PixelSeen(s) == true;
+
+    /// <summary>Whether the pixel that is waited for is as the step wants it. What can't be seen now, such as when no window is in front, is waited for too.</summary>
+    public static bool PixelReady(this IDesktop desk, MacroStep s) => !(s.InWindow == true && desk.FrontWindow() == null) && desk.PixelSeen(s) == (s.Not != true);
+
+    /// <summary>Null when the spot is not on the screen.</summary>
+    static bool? PixelSeen(this IDesktop desk, MacroStep s)
     {
         if (!Rgb.TryParse(s.Color, out var color)) throw new InvalidOperationException("No color is chosen.");
         var (x, y) = desk.SpotOf(s);
         var spot = new Area(x, y, 1, 1).Within(desk.Screens());
-        return !spot.IsEmpty && Picture.Near(desk.Look(spot)[0, 0], color, s.Tolerance ?? 0);
+        return spot.IsEmpty ? null : Picture.Near(desk.Look(spot)[0, 0], color, s.Tolerance ?? 0);
     }
 
     public static bool ClipboardMatches(this IDesktop desk, MacroStep s)

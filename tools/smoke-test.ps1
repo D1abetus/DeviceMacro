@@ -50,6 +50,12 @@ foreach ($dll in 'msvcp140', 'msvcp140_1', 'vcruntime140', 'vcruntime140_1') {
     if ($checked -notmatch "loaded .*\\\.net\\DeviceMacro\\.*\\$dll\.dll") { throw "$dll.dll did not come from the program itself: $checked" }
 }
 
+# The path of the mouse that the Macro Recorder can draw over the screen.
+$overlay = Start-Process $app -ArgumentList '--check-overlay' -PassThru
+if (-not $overlay.WaitForExit(60000)) { $overlay.Kill(); throw 'The mouse path check did not end' }
+$checked = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
+if ($checked -notmatch 'mouse path works') { throw "The mouse path did not work: $checked" }
+
 function Wait-Window($process) {
     for ($i = 0; $i -lt 60; $i++) {
         $process.Refresh()

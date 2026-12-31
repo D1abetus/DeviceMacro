@@ -40,6 +40,68 @@ public class RecorderTests
     }
 
     [Fact]
+    public async Task The_way_of_the_mouse_is_written_down()
+    {
+        var path = new MousePath();
+        MacroStep click = new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 100, Y = 50 };
+        var (input, _, failed) = await Play([new() { Kind = StepKind.RunMacro, MacroId = "m" }, click], d => d.Mouse = (100, 50), new(2, 1, false, false, false, true, [], path),
+            new Macro { Id = "m", Steps = [new() { Kind = StepKind.MousePath, Trail = MouseTrail.ToText([new(200, 80, 0), new(201, 80, 0), new(260, 90, 0)]) }] });
+        Assert.Empty(failed);
+        // Only the last of the two rounds, without a step too short to see and without bringing the mouse back at the end.
+        Assert.Equal([new(100, 50), new(200, 80), new(260, 90), new(100, 50), new(100, 50, true)], path.Points);
+        Assert.Equal("move:100,50", input.Log.Last());
+
+        for (int i = 0; i < MousePath.Most * 2; i++) path.Add(new(i * 5, 0));
+        Assert.InRange(path.Points.Length, MousePath.Most / 2, MousePath.Most);
+        Assert.Equal((MousePath.Most * 2 - 1) * 5, path.Points[^1].X);
+    }
+
+    [AvaloniaFact]
+    public async Task Mouse_path_is_shown_only_when_chosen()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: new FakeDesktop { Mouse = (900, 500) }, watcher: new FakeWatcher());
+            var open = new List<MousePathOverlay>();
+            int shown = 0;
+            MousePathOverlay.Linger = 300;
+            MousePathOverlay.Watch(model, o => { shown++; open.Add(o); o.Closed += (_, _) => open.Remove(o); });
+            var macro = new Macro { Id = "m", Name = "M", Steps = [
+                new() { Kind = StepKind.MouseMove, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 500, Y = 600 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 900, Y = 500 }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
+
+            Assert.False(model.Config.Recorder.ShowMousePath);
+            model.Recorder.StartPlaying(macro);
+            Assert.Null(model.Recorder.Path);
+            model.Recorder.StopPlaying();
+            await Until(() => model.Recorder.State == RecorderState.Idle, "the end");
+            Assert.Equal(0, shown);
+
+            var settings = new RecorderSettingsWindow(model);
+            settings.Show();
+            Dispatcher.UIThread.RunJobs();
+            var box = settings.GetVisualDescendants().OfType<CheckBox>().Single(c => (c.Content as string)?.StartsWith("Mouse Path Overlay") == true);
+            Assert.False(box.IsChecked);
+            box.IsChecked = true;
+            UiTests.Shot(settings, "160-mouse-path-setting");
+            settings.Close();
+            Assert.True(model.Config.Recorder.ShowMousePath);
+
+            model.Recorder.StartPlaying(macro);
+            await Until(() => open.Count == 1 && open[0].Drawn.Length > 0 && open[0].Drawn[^1].Click, "the path");
+            Assert.NotEqual("HWND", open[0].TryGetPlatformHandle()!.HandleDescriptor);
+            UiTests.Shot(open[0], "161-mouse-path");
+            model.Recorder.StopPlaying();
+            await Until(() => model.Recorder.State == RecorderState.Idle, "the end");
+            Assert.Single(open);
+            await Until(() => open.Count == 0, "the path to go");
+            Assert.Equal(1, shown);
+        }
+        finally { MousePathOverlay.Linger = 2000; File.Delete(Paths.Config); }
+    }
+
+    [Fact]
     public async Task Conditions_loops_and_other_macros()
     {
         MacroStep If(string program, bool not = false) => new() { Kind = StepKind.IfWindow, Target = program, Not = not ? true : null };
@@ -129,7 +191,7 @@ public class RecorderTests
         [
             new() { Kind = StepKind.WaitWindow, Target = "gone" }, new() { Kind = StepKind.WaitProcess, Target = "gone" }, new() { Kind = StepKind.WaitInput },
             new() { Kind = StepKind.FindPixel, Color = "#123456" }, new() { Kind = StepKind.FindImage, Image = new FakeDesktop().Look(new(0, 0, 4, 4)).ToText(), Area = SearchArea.Region, Region = [0, 0, 2, 2] },
-            new() { Kind = StepKind.FindText, Texts = ["gone"] }
+            new() { Kind = StepKind.FindText, Texts = ["gone"] }, new() { Kind = StepKind.WaitPixel, Color = "#123456", X = 5, Y = 5 }
         ];
         foreach (var s in limited)
         {
@@ -184,6 +246,42 @@ public class RecorderTests
             new() { Kind = StepKind.FindPixel, Color = "#123456", TimeoutMs = 10 }, Say("never")], Draw);
         Assert.Equal(["move:150,80", "move:160,85", "text:near", "text:there"], input.Log);
         Assert.Contains("#123456", Assert.Single(failed));
+    }
+
+    [Fact]
+    public async Task A_pixel_color_is_waited_for()
+    {
+        var (red, spot) = (new Rgb(200, 30, 30), new Area(150, 80, 20, 10));
+        MacroStep Wanted(bool not = false, int x = 156) => new() { Kind = StepKind.WaitPixel, Color = "#C81E1E", X = x, Y = 83, TimeoutMs = 5000, Not = not ? true : null };
+        var desk = new FakeDesktop();
+        var input = new FakeInput();
+        var failed = new List<string>();
+        using var player = new MacroPlayer(input) { Desktop = desk };
+        player.Failed += (_, why) => failed.Add(why);
+        var first = Wanted();
+        first.MoveThere = true;
+        player.Press("x", new Macro { Steps = [Say("start"), first, Say("red"), Wanted(not: true), Say("changed")] });
+        await Wait.Until(() => input.Log.Contains("text:start"), "the start");
+        await Task.Delay(150);
+        Assert.DoesNotContain("text:red", input.Log);
+        desk.Fill(spot, red);
+        await Wait.Until(() => input.Log.Contains("text:red"), "the color");
+        await Task.Delay(150);
+        Assert.DoesNotContain("text:changed", input.Log);
+        desk.Fill(spot, new(0, 0, 250));
+        await Wait.Until(() => !player.IsRunning("x"), "the macro");
+        Assert.Empty(failed);
+        Assert.Equal(["text:start", "move:156,83", "text:red", "text:changed"], input.Log);
+
+        // A place that is not on the screen has no color, so it has not changed either.
+        foreach (var never in new[] { Wanted(), Wanted(not: true, x: 9000) })
+        {
+            never.TimeoutMs = 10;
+            var (log, _, why) = await Play([never, Say("never")]);
+            Assert.Empty(log.Log);
+            Assert.Contains("#C81E1E in time", Assert.Single(why));
+        }
+        Assert.Equal("Wait until the pixel at 156, 83 is not #C81E1E", MacroText.Describe(Wanted(not: true)));
     }
 
     [Fact]
@@ -803,6 +901,12 @@ public partial class UiTests
             Assert.StartsWith("Move the window", MacroText.Describe(d.Step));
         });
         AddStep(w, "Pixel color", "Find a pixel color", d => Shot(d, "47-pixel"));
+        AddStep(w, "Pixel color", "Wait for pixel color", d =>
+        {
+            Shot(d, "47-wait-pixel");
+            Assert.Equal("Wait until the pixel at 0, 0 is #FF0000", MacroText.Describe(d.Step));
+            Assert.Equal("without a time limit", MacroText.Details(d.Step));
+        });
         AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
         Shot(w, "42-editor");
@@ -855,6 +959,110 @@ public partial class UiTests
         Click(w, "Save");
         Click(w, "← Back");
         Assert.Equal(before + 1, model.Config.Macros.Count);
+        w.Close();
+        File.Delete(Paths.Config);
+    }
+
+    [AvaloniaFact]
+    public void Blocks_and_recorded_movements_open_and_close()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        static MacroStep Key(string k) => new() { Kind = StepKind.KeyPress, Key = k };
+        static MacroStep Only(StepKind kind) => new() { Kind = kind };
+        MacroStep check = new() { Kind = StepKind.IfFile, Target = "a.txt" }, path = new() { Kind = StepKind.MousePath, Trail = "500,300,0 5,2,15 8,3,16 9,-4,15" }, repeat = new() { Kind = StepKind.Repeat, Count = 3 };
+        MacroStep[] all = [Key("KeyA"), check, Key("KeyB"), repeat, path, Only(StepKind.EndRepeat), Only(StepKind.Else), Key("KeyC"), Only(StepKind.EndIf), Key("KeyD")];
+        var macro = new Macro { Id = "m", Name = "Blocks", Steps = [.. all] };
+        model.Config.Macros.Add(macro);
+        model.Touch();
+        var editor = new MacroEditor(model, macro);
+        var w = new Window { Width = 1100, Height = 760, Content = editor };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        var list = w.GetVisualDescendants().OfType<ListBox>().Single();
+        Button? Arrow(string name) => w.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
+        void Hit(string name)
+        {
+            w.UpdateLayout();
+            var b = Arrow(name)!;
+            var at = b.TranslatePoint(new(b.Bounds.Width / 2, b.Bounds.Height / 2), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+        }
+        Point Row(int i, double part = 0.5)
+        {
+            var row = list.ContainerFromIndex(i)!;
+            return row.TranslatePoint(new(400, row.Bounds.Height * part), w)!.Value;
+        }
+        void Pick(int i)
+        {
+            w.MouseDown(Row(i), Avalonia.Input.MouseButton.Left);
+            w.MouseUp(Row(i), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Drag(int from, Point to)
+        {
+            Pick(from);
+            w.MouseDown(Row(from), Avalonia.Input.MouseButton.Left);
+            w.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            w.MouseUp(to, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+        }
+        bool Says(string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text) == true);
+
+        // Blocks are open and movements closed until the person says otherwise.
+        Assert.Equal(10, list.ItemCount);
+        Assert.Null(Arrow("Collapse step 1"));
+        Shot(w, "160-fold-open");
+        Hit("Expand step 5");
+        Assert.Equal(14, list.ItemCount);
+        Assert.True(Says("Move the mouse to 500, 300") && Says("Move the mouse to 522, 301") && Says("after 16 ms"));
+        Shot(w, "161-fold-movements");
+
+        // A movement's points are not steps: they can't be selected, and nothing lands between them.
+        Pick(6);
+        Assert.Empty(list.Selection.SelectedIndexes);
+        Drag(0, Row(6));
+        Assert.Equal([check, all[2], repeat, path, all[0], all[5]], macro.Steps.Take(6));
+        editor.OnKey(new() { Key = Avalonia.Input.Key.Z, KeyModifiers = KeyModifiers.Control }, true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(all, macro.Steps);
+        Hit("Collapse step 5");
+        Assert.Equal(10, list.ItemCount);
+
+        // Closing lets go of what was selected inside, so that Delete does not take the whole block.
+        Pick(2);
+        Hit("Collapse step 4");
+        Assert.Equal([2], list.Selection.SelectedIndexes);
+        Hit("Collapse step 2");
+        Assert.Empty(list.Selection.SelectedIndexes);
+        Assert.Equal(3, list.ItemCount);
+        Assert.True(Says("7 steps hidden"));
+        Shot(w, "162-fold-closed");
+
+        // It stays closed when saved, and it moves, is copied and is deleted as a whole.
+        Assert.Equal([true, true], Config.Parse(model.Config.ToJson()).Macros.Single(m => m.Id == "m").Steps.Where(s => s.Folded != null).Select(s => s.Folded!.Value));
+        Drag(1, Row(0, 0.1));
+        Assert.Equal([.. all[1..9], all[0], all[9]], macro.Steps);
+        Assert.Equal([0], list.Selection.SelectedIndexes);
+        void Ctrl(Key key, KeyModifiers with = KeyModifiers.Control) { editor.OnKey(new() { Key = key, KeyModifiers = with }, true); Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); }
+        Ctrl(Avalonia.Input.Key.C);
+        Ctrl(Avalonia.Input.Key.V);
+        Assert.Equal((18, 4), (macro.Steps.Count, list.ItemCount));
+        Assert.Equal(StepKind.IfFile, macro.Steps[8].Kind);
+        Ctrl(Avalonia.Input.Key.Delete, KeyModifiers.None);
+        Assert.Equal([.. all[1..9], all[0], all[9]], macro.Steps);
+
+        // Without its end a block can't be closed, so nothing is hidden by mistake.
+        Hit("Expand step 1");
+        macro.Steps = [check, all[2]];
+        model.Touch();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, list.ItemCount);
+        Assert.Null(Arrow("Collapse step 1"));
         w.Close();
         File.Delete(Paths.Config);
     }

@@ -580,7 +580,7 @@ public sealed partial class AppModel : IDisposable
         NoticeChanged?.Invoke(text);
     }
 
-    void SaveSoon()
+    internal void SaveSoon()
     {
         _dirty = true;
         _saveTimer.Stop();

@@ -7,7 +7,7 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -69,12 +69,12 @@ public sealed class MacroStep
     public bool? Not { get; set; }
     /// <summary>How long to wait or look. 0 is without an end.</summary>
     public int? TimeoutMs { get; set; }
-    /// <summary>The macro goes on when the time runs out, nothing is found or the app is not open. Otherwise it stops.</summary>
+    /// <summary>The macro goes on when the time runs out, nothing is found, the app is not open or the command failed. Otherwise it stops.</summary>
     public bool? GoOn { get; set; }
-    /// <summary>The name of a <see cref="StepKind.Label"/> step, or the label to go to. For steps with a time limit, where the macro goes on when the time runs out, and for the volume of an app that is not open, and null when it does not go to a label.</summary>
+    /// <summary>The name of a <see cref="StepKind.Label"/> step, or the label to go to. For steps with a time limit, where the macro goes on when the time runs out, for the volume of an app that is not open and for a command that failed, and null when it does not go to a label.</summary>
     public string? Label { get; set; }
     public bool? AsAdmin { get; set; }
-    /// <summary>Waits until the program is open, the file is copied or the text is typed.</summary>
+    /// <summary>Waits until the program is open, the file is copied, the text is typed or the command has ended.</summary>
     public bool? Finish { get; set; }
     /// <summary>Where a file is copied or moved to.</summary>
     public string? To { get; set; }
@@ -125,6 +125,11 @@ public sealed class MacroStep
     /// <summary>For a screenshot. To is the folder, Text the start of the file's name, and Count the quality of the file.</summary>
     public ShotFormat? SaveAs { get; set; }
     public ShotName? Naming { get; set; }
+
+    /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
+    public bool? Folded { get; set; }
+    /// <summary>A recorded movement can have thousands of points, so it is closed until the person opens it.</summary>
+    [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText;
@@ -181,8 +186,8 @@ public sealed class Macro
     [JsonInclude] internal string? Arguments { get; set; }
     [JsonInclude] internal MediaAction? Media { get; set; }
 
-    /// <summary>Opening a program over and over is never what someone wants.</summary>
-    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url));
+    /// <summary>Opening a program, or Windows asking for administrator rights, over and over is never what someone wants.</summary>
+    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url) && s is not { Kind: StepKind.PowerShell, AsAdmin: true });
 
     /// <summary>The button stands in for a key or mouse button: down together, up together.</summary>
     [JsonIgnore] public bool HoldsUntilRelease { get; private set; }

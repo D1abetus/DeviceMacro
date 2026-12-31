@@ -23,6 +23,9 @@ public sealed class Recorder
     int _captures, _asides;
     string _played = "";
 
+    /// <summary>The way of the mouse in what is played, or null when the settings do not ask for it.</summary>
+    public MousePath? Path { get; private set; }
+
     public RecorderState State { get; private set; }
     /// <summary>Recording needs Windows.</summary>
     public bool CanRecord => _watcher != null;
@@ -174,8 +177,9 @@ public sealed class Recorder
         var s = Settings;
         _model.LendMacros(macro);
         _played = macro.Id;
+        Path = s.ShowMousePath ? new() : null;
         Set(RecorderState.Playing);
-        _player.Press(Slot, macro.Copy(), options: new(s.Repeat, RecorderSettings.PauseFactor(s.Speed), s.BlockKeyboard, s.BlockMouse, s.PauseOnMouse, s.RestoreMouse, [.. s.PlayKeys]));
+        _player.Press(Slot, macro.Copy(), options: new(s.Repeat, RecorderSettings.PauseFactor(s.Speed), s.BlockKeyboard, s.BlockMouse, s.PauseOnMouse, s.RestoreMouse, [.. s.PlayKeys], Path));
     }
 
     public void StopPlaying()

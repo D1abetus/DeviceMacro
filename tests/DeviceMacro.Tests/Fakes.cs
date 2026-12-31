@@ -122,6 +122,13 @@ sealed class FakeDesktop : IDesktop
     public string ClipboardText() => Clipboard;
     public void SetClipboard(string? text) => Clipboard = text ?? "";
     public void Power(PowerAction action) => Done.Add(action.ToString());
+    /// <summary>What a PowerShell command does. Null is that it goes well.</summary>
+    public Func<CancellationToken, Task<string?>>? Command;
+    public Task<string?> PowerShell(string command, bool admin, CancellationToken stop)
+    {
+        Done.Add((admin ? "admin powershell " : "powershell ") + command);
+        return Command?.Invoke(stop) ?? Task.FromResult<string?>(null);
+    }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 

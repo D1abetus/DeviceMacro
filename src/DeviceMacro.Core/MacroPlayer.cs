@@ -243,22 +243,25 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     async Task Play(string slot, Macro m, Run run)
     {
-        var down = new HeldInput(sender, Gamepad);
-        var stop = run.Stop.Token;
         var options = run.Options;
-        var runner = new MacroRunner(this, sender, slot, down, options, stop);
+        var path = options?.Path;
+        IInputSender send = path == null ? sender : new PathSender(sender, path, Desktop);
+        var down = new HeldInput(send, Gamepad);
+        var stop = run.Stop.Token;
+        var runner = new MacroRunner(this, send, slot, down, options, stop);
         (int X, int Y)? start = null;
         IDisposable? guard = null;
         try
         {
             if (options?.RestoreMouse == true) start = Desktop?.MousePosition();
             guard = runner.Guard();
+            path?.Begin(Desktop?.MousePosition());
             if (run.HoldsKeys)
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
                 bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
-                    or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.IfText or StepKind.Repeat or StepKind.RunMacro or StepKind.Message) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
-                if (quick) await new MacroRunner(this, sender, slot, down, options, CancellationToken.None).PlayOnce(m, keep: true);
+                    or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.IfText or StepKind.Repeat or StepKind.RunMacro or StepKind.Message) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
+                if (quick) await new MacroRunner(this, send, slot, down, options, CancellationToken.None).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);
                 await Task.Delay(Timeout.Infinite, stop);
@@ -267,6 +270,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             for (int round = 1; ; round++)
             {
                 run.Round = round;
+                if (round > 1) path?.Begin(Desktop?.MousePosition());
                 await runner.PlayOnce(m);
                 await runner.Background();
                 down.ReleaseAll();
@@ -320,7 +324,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 /// <param name="Repeat">How many rounds, or 0 to go on until stopped.</param>
 /// <param name="PauseFactor">What every pause is multiplied by.</param>
 /// <param name="StopKeys">The shortcut that stops playing. It is never blocked.</param>
-public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeyboard, bool BlockMouse, bool PauseOnMouse, bool RestoreMouse, IReadOnlyCollection<string> StopKeys);
+/// <param name="Path">Where the way of the mouse is written down, if somebody wants to see it.</param>
+public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeyboard, bool BlockMouse, bool PauseOnMouse, bool RestoreMouse, IReadOnlyCollection<string> StopKeys, MousePath? Path = null);
 
 /// <summary>The keys (InputKey), mouse buttons (MouseButton) and controller buttons (GamepadButton) that a macro has down now, and the sticks (GamepadStick) that it has tilted.</summary>
 sealed class HeldInput(IInputSender sender, Gamepad? gamepad)
