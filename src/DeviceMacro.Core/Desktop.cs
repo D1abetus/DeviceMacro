@@ -186,13 +186,28 @@ public static class DesktopQuestions
         return area.IsEmpty ? null : ScreenText.Find(desk.ReadText(area, stop), s.Texts, s.WholeWords == true);
     }
 
+    /// <summary>One of the codes in an area.</summary>
+    static ScreenCode? CodeIn(this IDesktop desk, Area area, WhichPlace which)
+    {
+        var codes = desk.ReadCodes(area);
+        return ScreenText.Choose([.. codes.Select(c => c.Area)], which, area, desk.MousePosition()) is { } place ? codes.First(c => c.Area == place) : null;
+    }
+
+    /// <summary>The topmost code of an area that a step reads.</summary>
+    public static ScreenCode? CodeToRead(this IDesktop desk, MacroStep s, Area area)
+    {
+        if (area.IsEmpty) return null;
+        // A code needs some of the empty space around it, and people draw close to its edges.
+        const int edge = 20;
+        if (s.Area == SearchArea.Drawn) area = new Area(area.X - edge, area.Y - edge, area.Width + 2 * edge, area.Height + 2 * edge).Within(desk.Screens());
+        return desk.CodeIn(area, WhichPlace.Top);
+    }
+
     /// <summary>The barcode or QR code that the step wants of those that are in its part of the screen.</summary>
     public static ScreenCode? FindCode(this IDesktop desk, MacroStep s)
     {
         var area = desk.AreaOf(s);
-        if (area.IsEmpty) return null;
-        var codes = desk.ReadCodes(area);
-        return ScreenText.Choose([.. codes.Select(c => c.Area)], s.Which ?? WhichPlace.Top, area, desk.MousePosition()) is { } place ? codes.First(c => c.Area == place) : null;
+        return area.IsEmpty ? null : desk.CodeIn(area, s.Which ?? WhichPlace.Top);
     }
 
     /// <summary>Whether the pixel at the step's own spot has its color.</summary>

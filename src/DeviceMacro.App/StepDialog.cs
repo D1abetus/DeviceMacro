@@ -142,6 +142,7 @@ public sealed class StepDialog : Dialog
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.ScanCode => ScanParts(s),
         StepKind.ReadText => ReadParts(s),
+        StepKind.ReadCode => [.. AreaToRead(s, "Read the code of", "code"), .. SaveChoice(s, "Save the content to", "code_text"), Test("Test", ReadCodeNow)],
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
         StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
@@ -1438,6 +1439,21 @@ public sealed class StepDialog : Dialog
             var s = Now(Step).Copy();
             _result.Text = await ScreenPick.Behind(this, () => Task.Run(() => d.FindCode(s) is { } c
                 ? $"Found {c.Kind} at {c.Area.Middle.X}, {c.Area.Middle.Y}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found."));
+        }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    async void ReadCodeNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        try
+        {
+            var s = Now(Step);
+            _result.Text = await ScreenPick.Behind(this, async () =>
+            {
+                if (await AreaNow(d, s) is not { } area) return "No area was drawn.";
+                return await Task.Run(() => d.CodeToRead(s, area)) is { } c ? $"Found {c.Kind}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found.";
+            });
         }
         catch (Exception e) { _result.Text = e.Message; }
     }
