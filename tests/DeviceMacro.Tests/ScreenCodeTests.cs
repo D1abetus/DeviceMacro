@@ -1,4 +1,7 @@
-using System.Text;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using DeviceMacro.App;
 using DeviceMacro.Core;
 using ZXingCpp;
@@ -95,5 +98,58 @@ public class ScreenCodeTests
         Assert.Empty(failed);
         Assert.Equal(["text:next"], input.Log);
         Assert.Equal("old", desk.Clipboard);
+    }
+
+    [Fact]
+    public async Task The_content_goes_to_a_variable_or_a_file()
+    {
+        var desk = new FakeDesktop { Clipboard = "old" };
+        Draw(desk, 10, 10, BarcodeFormat.QRCode, "content");
+        var (input, failed) = await Play(desk, Scan(s => (s.SaveTo, s.Variable) = (SaveTo.Variable, "code")), new() { Kind = StepKind.Text, Text = "got {code}" });
+        Assert.Empty(failed);
+        Assert.Equal(["text:got content"], input.Log);
+
+        string file = Path.Combine(Directory.CreateTempSubdirectory().FullName, "new folder", "codes.txt");
+        MacroStep ToFile(bool? create, bool? append = true) => Scan(s => (s.SaveTo, s.To, s.CreateMissing, s.Append) = (SaveTo.File, file, create, append));
+        Assert.Single((await Play(desk, ToFile(null))).Failed);
+        Assert.False(File.Exists(file));
+        Assert.Empty((await Play(desk, ToFile(true), ToFile(null))).Failed);
+        Assert.Equal(["content", "content"], File.ReadAllLines(file));
+        Assert.Empty((await Play(desk, ToFile(null, null))).Failed);
+        Assert.Equal("content", File.ReadAllText(file).Trim());
+        Assert.Equal("old", desk.Clipboard);
+
+        var unnamed = Scan(s => (s.SaveTo, s.Variable) = (SaveTo.Variable, ""));
+        Assert.Contains("No variable is chosen on line 1", MacroBlocks.Problem([unnamed]));
+        Assert.Null(MacroBlocks.Problem([Scan()]));
+        Assert.Equal("Scan a barcode or QR code to codes.txt", MacroText.Describe(ToFile(true)));
+    }
+
+    [AvaloniaFact]
+    public void The_settings_follow_where_the_content_goes()
+    {
+        using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        model.Config.Macros.Add(new() { Id = "m", Name = "m", Steps = [new() { Kind = StepKind.CreateVariable, Variable = "order" }, new() { Kind = StepKind.CreateVariable, Variable = "ticket" }] });
+        const string name = "Scan Barcode / QR code";
+        var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Image").Choices.Single(c => c.Name == name).Make(), name);
+        d.Show();
+        void Choose(string what)
+        {
+            Dispatcher.UIThread.RunJobs();
+            d.GetVisualDescendants().OfType<ComboBox>().First(c => c.Items.Contains(what)).SelectedItem = what;
+            Dispatcher.UIThread.RunJobs();
+        }
+        UiTests.Shot(d, "200-scan");
+        Choose("Variable");
+        Assert.Equal((SaveTo.Variable, "order"), (d.Step.SaveTo, d.Step.Variable));
+        Choose("ticket");
+        Assert.Equal("ticket", d.Step.Variable);
+        UiTests.Shot(d, "201-scan-variable");
+        Choose("File");
+        Assert.Equal((SaveTo.File, null, "", true), (d.Step.SaveTo, d.Step.Variable, d.Step.To, d.Step.CreateMissing));
+        UiTests.Shot(d, "202-scan-file");
+        Choose("Clipboard");
+        Assert.Equal((SaveTo.Clipboard, null), (d.Step.SaveTo, d.Step.Variable));
+        d.Close();
     }
 }

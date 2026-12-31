@@ -7,7 +7,8 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell, ScanCode }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -125,8 +126,22 @@ public sealed class MacroStep
     /// <summary>For a screenshot. To is the folder, Text the start of the file's name, and Count the quality of the file.</summary>
     public ShotFormat? SaveAs { get; set; }
     public ShotName? Naming { get; set; }
-    /// <summary>Where the content of a scanned code goes. Null is the clipboard.</summary>
+    /// <summary>Where the content of a scanned code goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>.</summary>
     public SaveTo? SaveTo { get; set; }
+
+    // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
+    /// <summary>The name of the variable that the step makes, changes or saves.</summary>
+    public string? Variable { get; set; }
+    /// <summary>The value comes from the clipboard instead of from Text.</summary>
+    public bool? FromClipboard { get; set; }
+    /// <summary>For a new variable: one that exists keeps its value. For a data list: it goes on from the next line when the macro is played again.</summary>
+    public bool? Keep { get; set; }
+    /// <summary>Makes the variable, or the file that it is saved to, when it does not exist. Otherwise the macro stops.</summary>
+    public bool? CreateMissing { get; set; }
+    /// <summary>Adds to the end of the file instead of replacing what is in it.</summary>
+    public bool? Append { get; set; }
+    /// <summary>A data list starts again after its last line.</summary>
+    public bool? StartOver { get; set; }
 
     /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
     public bool? Folded { get; set; }

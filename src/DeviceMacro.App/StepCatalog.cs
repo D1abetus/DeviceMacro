@@ -107,6 +107,12 @@ public static class StepCatalog
         Labels = new("Labels", "#A3C644", "M6,21 v-17 M6,4.5 h12 l-3.5,4 l3.5,4 h-12",
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" })),
+        Variables = new("Variables", "#38BDF8", "M8,4 q-3,0 -3,3 v2.5 q0,2.5 -2,2.5 q2,0 2,2.5 v2.5 q0,3 3,3 M16,4 q3,0 3,3 v2.5 q0,2.5 2,2.5 q-2,0 -2,2.5 v2.5 q0,3 -3,3 M9.5,9 l5,6 M14.5,9 l-5,6",
+            new("Create a variable", () => new() { Kind = StepKind.CreateVariable, Variable = "", Text = "" }),
+            new("Set a variable", () => new() { Kind = StepKind.SetVariable, Variable = "", Text = "", CreateMissing = true }),
+            new("Calculate", () => new() { Kind = StepKind.Calculate, Variable = "", Text = "", CreateMissing = true }),
+            new("Save a variable to a file or the clipboard", () => new() { Kind = StepKind.SaveVariable, Variable = "", To = "", Append = true, CreateMissing = true }),
+            new("Data list", () => new() { Kind = StepKind.DataList, Variable = "", Text = "" })),
         Other = new("Other", "#D0B354", "M12,3 a9,9 0 1 0 .01,0 Z M12,8 v.5 M12,11.5 v5.5",
             new("Run another macro", () => new() { Kind = StepKind.RunMacro }),
             Plain("Stop this macro", StepKind.StopMacro),
@@ -114,7 +120,7 @@ public static class StepCatalog
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }),
             new("Shut down, restart, sleep or lock", () => new() { Kind = StepKind.Power, Power = PowerAction.Lock }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Variables, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -127,7 +133,8 @@ public static class StepCatalog
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.FindText] = Image, [StepKind.ScanCode] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
         [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
-        [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels
+        [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels,
+        [StepKind.CreateVariable] = Variables, [StepKind.SetVariable] = Variables, [StepKind.Calculate] = Variables, [StepKind.SaveVariable] = Variables, [StepKind.DataList] = Variables
     };
 
     /// <summary>Every IF, in the order of the IF menu.</summary>

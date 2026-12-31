@@ -138,6 +138,8 @@ public sealed partial class AppModel : IDisposable
     /// <summary>Read by the recorder on its own thread, so replaced as a whole.</summary>
     volatile RecordingSetup _clipSetup = new(new(""), Paths.Clips);
 
+    /// <summary>The variables of macros and their values now.</summary>
+    public MacroVariables Variables => _player.Variables;
     public Screenshots Screenshots { get; } = new(Paths.Screenshots, PictureFile.Encode);
     public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
 

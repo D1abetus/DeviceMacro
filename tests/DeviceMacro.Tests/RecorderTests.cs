@@ -474,7 +474,7 @@ public class RecorderTests
 
 public partial class UiTests
 {
-    static AppModel Model(FakeInput input, FakeDesktop desk, FakeWatcher watcher, FakeMouse? mouse = null) =>
+    internal static AppModel Model(FakeInput input, FakeDesktop desk, FakeWatcher watcher, FakeMouse? mouse = null) =>
         new(new FakeKeyboard(), input, null, mouse, null, new FakeSounds(), new FakeAudio(), new FakeSpeech(), desk, watcher);
 
     static Button Named(Window w, string name) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
