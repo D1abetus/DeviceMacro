@@ -40,6 +40,7 @@ public sealed class StepDialog : Dialog
             model.Recorder.CapturePressed -= Captured;
             capture?.Dispose();
             aside.Dispose();
+            _command?.Cancel();
         };
         Draw();
     }
@@ -90,6 +91,7 @@ public sealed class StepDialog : Dialog
         StepKind.WaitInput => [InputChoice(s), Limit(s)],
         StepKind.Launch => [Field("Program or file", Path(s.Target, v => s.Target = v, "Choose what to open")), Field("Parameters (optional)", Box(s.Arguments, "", v => s.Arguments = v)),
             Check("Run as administrator", s.AsAdmin, v => s.AsAdmin = v), Check("Wait until it is open", s.Finish, v => s.Finish = v), Test("Test", OpenNow)],
+        StepKind.PowerShell => PowerShell(s),
         StepKind.Url => [Field("Web address", Box(s.Target, "Such as youtube.com", v => s.Target = v))],
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
@@ -618,6 +620,40 @@ public sealed class StepDialog : Dialog
                 if (_model.Desktop is { } d) Say(d.ChangeSound(s.Target ?? "", s.Volume, s.Turn ?? Turn.Toggle), "Done.", "The app is not open, or it has not played anything yet.");
             })
         ];
+    }
+
+    // --- PowerShell --------------------------------------------------------------------
+
+    /// <summary>Ends the command that the Test button started.</summary>
+    CancellationTokenSource? _command;
+
+    Control[] PowerShell(MacroStep s) =>
+    [
+        Field("Command", Lines(s.Text, v => s.Text = v)),
+        Check("Run as administrator", s.AsAdmin, v => Redraw(() => s.AsAdmin = v)),
+        .. s.AsAdmin == true ? [Hint("Windows asks for permission every time. Stopping the macro does not end a command that runs as administrator.")] : Array.Empty<Control>(),
+        Check("Wait until it is done", s.Finish, v => Redraw(() =>
+        {
+            s.Finish = v;
+            // Without waiting, nobody knows yet whether it fails.
+            if (v != true) (s.GoOn, s.Label) = (null, null);
+        })),
+        .. s.Finish == true && _inMacro ? [Otherwise(s, "If the command fails")] : Array.Empty<Control>(),
+        Hint("The command runs without a window and can have many lines. It is saved as plain text, so don't put passwords here."),
+        Test("Test", CommandNow)
+    ];
+
+    async void CommandNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        _command?.Cancel();
+        var mine = _command = new();
+        _result.Text = "Running…";
+        string said;
+        try { said = await d.PowerShell(Step.Text ?? "", Step.AsAdmin == true, mine.Token) ?? "Done."; }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) { said = e.Message; }
+        if (_command == mine) _result.Text = said;
     }
 
     // --- windows and programs ----------------------------------------------------------

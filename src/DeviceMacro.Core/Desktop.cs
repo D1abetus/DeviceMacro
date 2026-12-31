@@ -35,6 +35,11 @@ public interface IDesktop
     /// <summary>Null empties the clipboard.</summary>
     void SetClipboard(string? text);
     void Power(PowerAction action);
+    /// <summary>
+    /// Runs a PowerShell command without a window and returns when it has ended. Null when it went well, and otherwise what went wrong.
+    /// Stopping ends the command too, unless it runs as administrator: this app has no right to end that.
+    /// </summary>
+    Task<string?> PowerShell(string command, bool admin, CancellationToken stop);
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
 }
