@@ -90,6 +90,7 @@ public class RecorderTests
 
             model.Recorder.StartPlaying(macro);
             await Until(() => open.Count == 1 && open[0].Drawn.Length > 0 && open[0].Drawn[^1].Click, "the path");
+            Assert.NotEqual("HWND", open[0].TryGetPlatformHandle()!.HandleDescriptor);
             UiTests.Shot(open[0], "161-mouse-path");
             model.Recorder.StopPlaying();
             await Until(() => model.Recorder.State == RecorderState.Idle, "the end");

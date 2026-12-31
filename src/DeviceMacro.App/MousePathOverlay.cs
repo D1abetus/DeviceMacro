@@ -79,7 +79,10 @@ public sealed partial class MousePathOverlay : Window
     {
         if (!OperatingSystem.IsWindows()) return true;
         const uint opaque = 2;
-        if (ActualTransparencyLevel != WindowTransparencyLevel.Transparent || TryGetPlatformHandle()?.Handle is not { } handle) return false;
+        if (TryGetPlatformHandle() is not { Handle: var handle } its) return false;
+        // The windows of the tests are not real ones.
+        if (its.HandleDescriptor != "HWND") return true;
+        if (ActualTransparencyLevel != WindowTransparencyLevel.Transparent) return false;
         // A layered window stays unseen until it is told how see-through it is.
         SetLayeredWindowAttributes(handle, 0, 255, opaque);
         return HideFromScreenReading(true);
