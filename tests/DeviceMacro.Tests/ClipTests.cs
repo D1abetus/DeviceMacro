@@ -413,7 +413,7 @@ public partial class UiTests
         for (int i = 0; i < 2; i++)
         {
             model.Test(Of(devices[i]));
-            await Until(() => model.Clips!.Takes.Count == i + 1, "the start");
+            await Until(() => model.Clips!.Takes.Count == i + 1 && model.Running.Count == 0, "the start");
         }
         await Task.Delay(100);
         for (int i = 0; i < 2; i++)
