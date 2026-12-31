@@ -85,7 +85,7 @@ static unsafe partial class WindowsText
     }
 
     /// <summary>The words of each line. Their places are counted from the corner of the picture.</summary>
-    public static IReadOnlyList<IReadOnlyList<ScreenWord>> Read(Picture picture, CancellationToken stop)
+    public static IReadOnlyList<IReadOnlyList<ScreenWord>> Read(Picture picture, CancellationToken stop, double bigger = Bigger)
     {
         // The answer does not matter: a thread that has been set up before is fine too.
         RoInitialize(1);
@@ -95,7 +95,7 @@ static unsafe partial class WindowsText
         if (reader == 0) throw new InvalidOperationException("Windows can't read text in any of your languages. Add a language with text recognition in the settings of Windows, in Time & language > Language & region.");
 
         int longest = Math.Max(picture.Width, picture.Height) + 2 * Edge;
-        double scale = Math.Min(Bigger, Number(readers, 6) / (double)longest);
+        double scale = Math.Min(bigger, Number(readers, 6) / (double)longest);
         int width = (int)((picture.Width + 2 * Edge) * scale), height = (int)((picture.Height + 2 * Edge) * scale);
         nint bitmap = things.Keep(Bitmap(picture, scale, width, height, things));
 
