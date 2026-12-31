@@ -30,7 +30,7 @@ public sealed class MacroShortcutWindow : Dialog
             Avalonia.Automation.AutomationProperties.SetName(choice, "How the shortcut plays it");
             how = Ui.Row(choice, pause);
         }
-        else how = Ui.Hint("Plays once per press, because it opens something.");
+        else how = Ui.Hint("Plays once per press, because it opens or prints something.");
         var hint = Ui.Hint("Works in every program and game while DeviceMacro is running, also from the tray. The other program does not get the keys. Clear removes the shortcut.");
         (hint.Width, _note.Width) = (530, 530);
         SetBody(Ui.Column(Ui.Field("Keys", _picker), _note, Ui.Field("When pressed", how), hint));

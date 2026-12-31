@@ -14,6 +14,8 @@ static unsafe partial class WindowsText
     [LibraryImport("combase.dll")]
     private static partial int RoGetActivationFactory(nint name, in Guid what, out nint factory);
     [LibraryImport("combase.dll")]
+    private static partial int RoActivateInstance(nint name, out nint made);
+    [LibraryImport("combase.dll")]
     private static partial int WindowsCreateString(char* text, int length, out nint made);
     [LibraryImport("combase.dll")]
     private static partial int WindowsDeleteString(nint text);
@@ -32,7 +34,7 @@ static unsafe partial class WindowsText
     struct Box { public float X, Y, Width, Height; }
 
     /// <summary>Things of Windows that are given back when the reading ends, the latest first.</summary>
-    sealed class Things : IDisposable
+    internal sealed class Things : IDisposable
     {
         readonly Stack<nint> _all = [];
         public nint Keep(nint thing)
@@ -43,22 +45,22 @@ static unsafe partial class WindowsText
         public void Dispose() { while (_all.TryPop(out nint t)) Marshal.Release(t); }
     }
 
-    static void Try(int result) => Marshal.ThrowExceptionForHR(result);
-    static void* Function(nint thing, int place) => (*(void***)thing)[place];
-    static nint Get(nint thing, int place)
+    internal static void Try(int result) => Marshal.ThrowExceptionForHR(result);
+    internal static void* Function(nint thing, int place) => (*(void***)thing)[place];
+    internal static nint Get(nint thing, int place)
     {
         nint value;
         Try(((delegate* unmanaged<nint, nint*, int>)Function(thing, place))(thing, &value));
         return value;
     }
-    static uint Number(nint thing, int place)
+    internal static uint Number(nint thing, int place)
     {
         uint value;
         Try(((delegate* unmanaged<nint, uint*, int>)Function(thing, place))(thing, &value));
         return value;
     }
 
-    static nint Factory(string name, in Guid what)
+    internal static nint Factory(string name, in Guid what)
     {
         nint text;
         fixed (char* p = name) Try(WindowsCreateString(p, name.Length, out text));
@@ -69,6 +71,24 @@ static unsafe partial class WindowsText
         }
         finally { WindowsDeleteString(text); }
     }
+
+    /// <summary>A new object of a kind that needs nothing to begin with, seen as one of its interfaces.</summary>
+    internal static nint Make(string name, in Guid what, Things things)
+    {
+        nint text;
+        fixed (char* p = name) Try(WindowsCreateString(p, name.Length, out text));
+        try { Try(RoActivateInstance(text, out nint made)); return As(things.Keep(made), in what, things); }
+        finally { WindowsDeleteString(text); }
+    }
+
+    internal static nint As(nint thing, in Guid what, Things things)
+    {
+        Try(Marshal.QueryInterface(thing, in what, out nint seen));
+        return things.Keep(seen);
+    }
+
+    /// <summary>The answer does not matter: a thread that has been set up before is fine too.</summary>
+    internal static void Ready() => RoInitialize(1);
 
     /// <summary>The members of a list. Each must be given back.</summary>
     static IEnumerable<nint> Members(nint list, Things things)
@@ -87,8 +107,7 @@ static unsafe partial class WindowsText
     /// <summary>The words of each line. Their places are counted from the corner of the picture.</summary>
     public static IReadOnlyList<IReadOnlyList<ScreenWord>> Read(Picture picture, CancellationToken stop)
     {
-        // The answer does not matter: a thread that has been set up before is fine too.
-        RoInitialize(1);
+        Ready();
         using var things = new Things();
         nint readers = things.Keep(Factory("Windows.Media.Ocr.OcrEngine", OcrStatics));
         nint reader = things.Keep(Get(readers, 10));
@@ -120,7 +139,7 @@ static unsafe partial class WindowsText
         return angle;
     }
 
-    static void Finish(nint work, Things things, CancellationToken stop)
+    internal static void Finish(nint work, Things things, CancellationToken stop)
     {
         const uint started = 0, completed = 1;
         Try(Marshal.QueryInterface(work, in AsyncInfo, out nint info));
@@ -137,7 +156,7 @@ static unsafe partial class WindowsText
         }
         if (state == completed) return;
         Try((int)Number(info, 8));
-        throw new InvalidOperationException("Windows stopped reading the text.");
+        throw new InvalidOperationException("Windows stopped before it was done.");
     }
 
     static string TextOf(nint word)

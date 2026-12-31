@@ -125,6 +125,14 @@ sealed class FakeDesktop : IDesktop
     public string ClipboardText() => Clipboard;
     public void SetClipboard(string? text) => Clipboard = text ?? "";
     public void Power(PowerAction action) => Done.Add(action.ToString());
+    public Func<(int, int)?> Desktops = () => (1, 1);
+    public (int Current, int Count)? VirtualDesktops() => Desktops();
+    public IReadOnlyList<string> Printers() => ["HP LaserJet", "Microsoft Print to PDF"];
+    public Task Print(string file, string? printer, CancellationToken stop)
+    {
+        Done.Add($"print {Path.GetFileName(file)} on {printer ?? "the default"}");
+        return Task.CompletedTask;
+    }
     /// <summary>What a PowerShell command does. Null is that it goes well.</summary>
     public Func<CancellationToken, Task<string?>>? Command;
     public Task<string?> PowerShell(string command, bool admin, CancellationToken stop)

@@ -39,6 +39,12 @@ public interface IDesktop
     /// <summary>Null empties the clipboard.</summary>
     void SetClipboard(string? text);
     void Power(PowerAction action);
+    /// <summary>Which virtual desktop is open, from 1, and how many there are. Null when Windows does not tell.</summary>
+    (int Current, int Count)? VirtualDesktops();
+    /// <summary>The names of the printers in Windows.</summary>
+    IReadOnlyList<string> Printers();
+    /// <summary>Prints a file and returns when Windows has it all, or when another program has been asked to print it. Without a printer it goes to the default one.</summary>
+    Task Print(string file, string? printer, CancellationToken stop);
     /// <summary>
     /// Runs a PowerShell command without a window and returns when it has ended. Null when it went well, and otherwise what went wrong.
     /// Stopping ends the command too, unless it runs as administrator: this app has no right to end that.

@@ -21,6 +21,7 @@ public sealed record StepGroup(string Name, string Color, string Picture, params
 public static class StepCatalog
 {
     static StepChoice Plain(string name, StepKind kind) => new(name, () => new() { Kind = kind }, false);
+    static StepChoice Power(string name, PowerAction action) => new(name, () => new() { Kind = StepKind.Power, Power = action }, false);
 
     static readonly StepGroup
         Mouse = new("Mouse", "#4CAF6A", "M12,3 a6,6 0 0 1 6,6 v6 a6,6 0 0 1 -12,0 v-6 a6,6 0 0 1 6,-6 Z M12,3 v7 M6,10 h12",
@@ -49,6 +50,14 @@ public static class StepCatalog
             new("Activate or close a window", () => new() { Kind = StepKind.Focus, Target = "", Title = "" }),
             new("Move or resize a window", () => new() { Kind = StepKind.PlaceWindow, Target = "", Title = "", X = 0, Y = 0, Width = 1280, Height = 720 }),
             new("IF window is open or active", () => new() { Kind = StepKind.IfWindow, Target = "", Title = "" })),
+        Computer = new("Computer", "#94A3F0", "M3,4 h18 v12 h-18 Z M12,16 v4 M8,20 h8",
+            Power("Shut down", PowerAction.ShutDown),
+            Power("Restart", PowerAction.Restart),
+            Power("Sleep", PowerAction.Sleep),
+            Power("Lock", PowerAction.Lock),
+            Power("Log out", PowerAction.LogOut),
+            new("Virtual desktop", () => new() { Kind = StepKind.VirtualDesktop, Desktop = DesktopAction.Next }),
+            new("Print a file", () => new() { Kind = StepKind.Print, Target = "" })),
         Clipboard = new("Clipboard", "#C08457", "M6,5 h12 v16 h-12 Z M9,3 h6 v4 h-6 Z M9,12 h6 M9,16 h6",
             new("Set the clipboard text", () => new() { Kind = StepKind.SetClipboard, Text = "" }),
             Plain("Paste", StepKind.PasteClipboard),
@@ -117,10 +126,9 @@ public static class StepCatalog
             new("Run another macro", () => new() { Kind = StepKind.RunMacro }),
             Plain("Stop this macro", StepKind.StopMacro),
             new("Show a message", () => new() { Kind = StepKind.Message, Text = "" }),
-            new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }),
-            new("Shut down, restart, sleep or lock", () => new() { Kind = StepKind.Power, Power = PowerAction.Lock }));
+            new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Clipboard, Text, Variables, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Computer, Clipboard, Text, Variables, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -129,7 +137,7 @@ public static class StepCatalog
         [StepKind.GamepadPress] = Controller, [StepKind.GamepadDown] = Controller, [StepKind.GamepadUp] = Controller, [StepKind.GamepadStick] = Controller, [StepKind.SteamMouse] = Controller,
         [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Wait, [StepKind.WaitProcess] = Wait,
         [StepKind.Launch] = Files, [StepKind.PowerShell] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
-        [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
+        [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.Power] = Computer, [StepKind.Print] = Computer, [StepKind.VirtualDesktop] = Computer, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.FindText] = Image, [StepKind.ScanCode] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
         [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,

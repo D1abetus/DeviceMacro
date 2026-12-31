@@ -134,6 +134,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                     return new((double)ms + least, (double)ms + Math.Max(least, MacroRunner.Clamp(s.RandomMs)));
                 case StepKind.KeyPress or StepKind.Shortcut or StepKind.PasteClipboard: return Just(MacroPlayer.Tap);
                 case StepKind.KeyDown or StepKind.GamepadDown or StepKind.GamepadStick: return Just(ms);
+                case StepKind.VirtualDesktop: return s.Desktop == DesktopAction.GoTo ? new(0, 0, Open: true) : Just(MacroPlayer.Tap);
                 case StepKind.GamepadPress: return Just(2 * MacroPlayer.GamepadTap);
                 case StepKind.Click: return ToSpot(s) + Just(s.Count == 2 ? 2 * MacroPlayer.Tap + MacroPlayer.DoubleClickGap : MacroPlayer.Tap);
                 case StepKind.MouseDown: return ToSpot(s) + Just(ms);
@@ -146,7 +147,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Text when ms > 0:
                     double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
-                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.AppVolume when s.Label != null: return new(0, 0, Open: true, MayStop: true);
                 // Nobody knows in which round the list ends.
                 case StepKind.DataList when s.StartOver != true && s.GoOn != true: return new(0, 0, Open: s.Label != null, MayStop: true);
