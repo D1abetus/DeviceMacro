@@ -691,8 +691,9 @@ public partial class UiTests
         Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Open");
         Assert.False(Tool("Duplicate").IsEnabled);
         Right("One");
-        Assert.Equal(["Edit", "Rename", "Duplicate", "Delete", "Move to", "Select all", "Export"], Lines().Select(i => i.Header as string));
+        Assert.Equal(["Edit", "Rename", "Duplicate", "Delete", "Move to", "Select all", "Export", "Compile macro to exe"], Lines().Select(i => i.Header as string));
         Assert.All(Lines(), i => Assert.True(i.IsEnabled));
+        Shot(w, "43-compile-macro");
         Pick("Move to");
         Assert.DoesNotContain(Lines(), i => (i.Header as TextBlock)?.Text == "General"); // it is there already
         Shot(w, "42-macro-menu");
@@ -726,7 +727,7 @@ public partial class UiTests
         Assert.All(Names(), n => Assert.True(On(n)));
         // On a checked macro the menu is for all of them, on another for that one alone.
         Right("Two");
-        Assert.Equal((false, false, true), (Line("Edit").IsEnabled, Line("Rename").IsEnabled, Line("Delete").IsEnabled));
+        Assert.Equal((false, false, true, false), (Line("Edit").IsEnabled, Line("Rename").IsEnabled, Line("Delete").IsEnabled, Line("Compile macro to exe").IsEnabled));
         w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check Two").IsChecked = false;
         Right("Two");

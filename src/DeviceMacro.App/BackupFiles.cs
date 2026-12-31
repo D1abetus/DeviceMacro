@@ -8,12 +8,15 @@ namespace DeviceMacro.App;
 /// <summary>Asks where a backup is saved, or which one is opened.</summary>
 static class BackupFiles
 {
-    static readonly FilePickerFileType Zip = new("DeviceMacro backup") { Patterns = ["*.zip"] };
+    static readonly FilePickerFileType Zip = new("DeviceMacro backup") { Patterns = ["*.zip"] }, Program = new("Program") { Patterns = ["*.exe"] };
 
-    public static async Task<string?> Save(Control from, string title, string name)
+    public static Task<string?> Save(Control from, string title, string name) => Save(from, title, name, Zip, "zip");
+    public static Task<string?> SaveProgram(Control from, string title, string name) => Save(from, title, name, Program, "exe");
+
+    static async Task<string?> Save(Control from, string title, string name, FilePickerFileType type, string ending)
     {
         if (TopLevel.GetTopLevel(from) is not { } top) return null;
-        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = title, SuggestedFileName = name, DefaultExtension = "zip", FileTypeChoices = [Zip] });
+        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = title, SuggestedFileName = name, DefaultExtension = ending, FileTypeChoices = [type] });
         return file?.TryGetLocalPath();
     }
 

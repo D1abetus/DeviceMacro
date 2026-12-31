@@ -19,6 +19,11 @@ public sealed class Updater(HttpClient http, string exePath, Version current)
     string OldPath => exePath + ".old";
     string NewPath => exePath + ".new";
 
+    /// <summary>The path of the published program, or null for a build that runs from source.</summary>
+    public static string? FinishedProgram { get; } =
+        OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe && Path.GetFileName(exe).Equals(FileName, StringComparison.OrdinalIgnoreCase)
+            && !File.Exists(Path.Combine(AppContext.BaseDirectory, "DeviceMacro.dll")) ? exe : null;
+
     public static Version CurrentVersion
     {
         get

@@ -53,15 +53,22 @@ public static class Backup
     /// <summary>The same for some macros, and for those that they run.</summary>
     public static Action Prepare(string file, Config config, IEnumerable<Macro> macros, string home, Version version)
     {
-        var chosen = macros.ToList();
-        for (int i = 0; i < chosen.Count; i++)
-            foreach (var s in chosen[i].Steps)
-                if (s.Kind == StepKind.RunMacro && config.FindMacro(s.MacroId) is { } other && !chosen.Contains(other)) chosen.Add(other);
+        var chosen = WithRun(config, macros);
         string settings = new Config { Macros = chosen, Folders = [.. config.Folders.Where(f => chosen.Any(m => m.Folder == f.Id))] }.ToJson();
         return () => Write(file, settings, true, home, version);
     }
 
-    static void Write(string file, string settings, bool macrosOnly, string home, Version version)
+    /// <summary>The macros, and after them those that they run.</summary>
+    internal static List<Macro> WithRun(Config config, IEnumerable<Macro> macros)
+    {
+        var all = macros.ToList();
+        for (int i = 0; i < all.Count; i++)
+            foreach (var s in all[i].Steps)
+                if (s.Kind == StepKind.RunMacro && config.FindMacro(s.MacroId) is { } other && !all.Contains(other)) all.Add(other);
+        return all;
+    }
+
+    internal static void Write(string file, string settings, bool macrosOnly, string home, Version version)
     {
         var config = Config.Parse(settings);
         var note = new BackupNote { Format = Format, Version = version.ToString(), Made = DateTime.Now, MacrosOnly = macrosOnly };

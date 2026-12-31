@@ -288,7 +288,7 @@ public sealed class MacroFolderPage : UserControl
             move, Item("Select all", selectAll)
         ];
         // Where a macro is chosen for a button there is no export, as above the list.
-        if (_used == null) items.Add(Item("Export", () => _ = Export(macros)));
+        if (_used == null) items.AddRange([Item("Export", () => _ = Export(macros)), new Separator(), Item("Compile macro to exe", () => _ = Compile(macros[0]), one)]);
         foreach (var i in items) menu.Items.Add(i);
         return menu;
     }
@@ -326,6 +326,17 @@ public sealed class MacroFolderPage : UserControl
     {
         string name = macros is [var one] ? string.Concat(one.Name.Split(Path.GetInvalidFileNameChars())).Trim() : "";
         if (await BackupFiles.Save(this, "Export macros", name.Length > 0 ? name : "DeviceMacro-macros") is { } file) await _model.ExportMacros(file, macros);
+    }
+
+    async Task Compile(Macro macro)
+    {
+        if (_model.CompileProblem(macro) is { } problem)
+        {
+            _model.Say(problem);
+            return;
+        }
+        string name = string.Concat(macro.Name.Split(Path.GetInvalidFileNameChars())).Trim();
+        if (await BackupFiles.SaveProgram(this, "Compile macro to exe", name.Length > 0 ? name : "Macro") is { } file) await _model.CompileMacro(file, macro);
     }
 
     async Task Import()
