@@ -100,6 +100,10 @@ public sealed class MacroStep
     public bool? AnySpot { get; set; }
     /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
     public int? Count { get; set; }
+    /// <summary>For REPEAT: the condition that is checked before every round. The rounds end when it is not so. Null repeats without a condition.</summary>
+    public MacroStep? If { get; set; }
+    /// <summary>The condition of a REPEAT is checked only before the first round.</summary>
+    public bool? IfOnce { get; set; }
     public string? MacroId { get; set; }
     /// <summary>A date format of .NET.</summary>
     public string? Format { get; set; }
@@ -127,6 +131,7 @@ public sealed class MacroStep
         if (Modifiers != null) s.Modifiers = [.. Modifiers];
         if (Region != null) s.Region = [.. Region];
         if (Texts != null) s.Texts = [.. Texts];
+        s.If = If?.Copy();
         return s;
     }
 }

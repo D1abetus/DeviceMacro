@@ -94,9 +94,10 @@ public static class StepCatalog
         Discord = new("Discord", "#7C88F5", "M4,5 h16 v11 h-9 l-4,4 v-4 h-3 Z M9,10.5 h.5 M14.5,10.5 h.5",
             [.. MacroText.DiscordActions.Select(a => new StepChoice(a.Name, () => new() { Kind = StepKind.Discord, Discord = a.Value }, a.Value != DiscordAction.Leave))]),
         If = new("IF and ELSE", "#F08A4B", "M12,3 v5 M12,8 l-6,5 v7 M12,8 l6,5 v7 M3.5,17.5 l2.5,2.5 l2.5,-2.5 M15.5,17.5 l2.5,2.5 l2.5,-2.5",
-            (StepChoice[])[.. new[] { Window, Files, Clipboard, Color, Image }.SelectMany(g => g.Choices).Where(c => c.Name.StartsWith("IF ")), Plain("ELSE", StepKind.Else), Plain("END IF", StepKind.EndIf)]),
+            (StepChoice[])[.. Conditions, Plain("ELSE", StepKind.Else), Plain("END IF", StepKind.EndIf)]),
         Repeat = new("Repeat", "#F05D5E", "M5,12 a7,7 0 0 1 12,-5 l2,2 M19,4.5 v4.5 h-4.5 M19,12 a7,7 0 0 1 -12,5 l-2,-2 M5,19.5 v-4.5 h4.5",
             new("REPEAT", () => new() { Kind = StepKind.Repeat, Count = 2 }),
+            new("REPEAT IF", () => new() { Kind = StepKind.Repeat, Count = 2, If = Conditions[0].Make() }),
             Plain("END REPEAT", StepKind.EndRepeat),
             Plain("Leave the REPEAT", StepKind.LeaveRepeat)),
         Labels = new("Labels", "#A3C644", "M6,21 v-17 M6,4.5 h12 l-3.5,4 l3.5,4 h-12",
@@ -124,6 +125,9 @@ public static class StepCatalog
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
         [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels
     };
+
+    /// <summary>Every IF, in the order of the IF menu.</summary>
+    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Files, Clipboard, Color, Image }.SelectMany(g => g.Choices).Where(c => c.Name.StartsWith("IF "))];
 
     public static StepGroup GroupOf(MacroStep s) => ByKind.GetValueOrDefault(s.Kind) ?? (s.IsCondition || s.Kind is StepKind.Else or StepKind.EndIf ? If : Other);
 

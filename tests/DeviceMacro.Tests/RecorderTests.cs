@@ -53,6 +53,51 @@ public class RecorderTests
         Assert.Equal(["a", "e", "f", "r", "r", "r", "once", "other"], input.Log.Select(l => l[5..]));
     }
 
+    [Fact]
+    public async Task Repeat_if_checks_before_every_round()
+    {
+        MacroStep Rounds(int count, string program, bool not = false) => new() { Kind = StepKind.Repeat, Count = count, If = new() { Kind = StepKind.IfWindow, Target = program, Not = not ? true : null } };
+        var end = Only(StepKind.EndRepeat);
+        // At most so many rounds, none when it is not so, and nested ones start afresh.
+        var (input, _, failed) = await Play([
+            Rounds(2, "here"), Say("a"), end, Rounds(2, "gone"), Say("never"), end, Rounds(0, "gone"), Say("never"), end, Rounds(1, "gone", true), Say("b"), end,
+            Rounds(2, "here"), Say("o"), Rounds(2, "here"), Say("i"), end, end, Say("end")], d => d.Open.Add("here"));
+        Assert.Empty(failed);
+        Assert.Equal(["a", "a", "b", "o", "i", "i", "o", "i", "i", "end"], input.Log.Select(l => l[5..]));
+
+        // Ends when it is not so any more, with and without a limit.
+        foreach (var (count, once) in new[] { (0, false), (5, false), (3, true) })
+        {
+            string file = Path.GetTempFileName();
+            try
+            {
+                MacroStep there = new() { Kind = StepKind.Repeat, Count = count, IfOnce = once ? true : null, If = new() { Kind = StepKind.IfFile, Target = file } };
+                (input, _, failed) = await Play([there, Say("x"), new() { Kind = StepKind.IfFile, Target = file }, new() { Kind = StepKind.MoveFile, Target = file, To = file + ".moved", Finish = true }, Only(StepKind.EndIf), end, Say("end")]);
+                Assert.Empty(failed);
+                // Checked only the first time, all the rounds are played.
+                Assert.Equal(once ? ["x", "x", "x", "end"] : ["x", "end"], input.Log.Select(l => l[5..]));
+            }
+            finally { File.Delete(file + ".moved"); File.Delete(file); }
+        }
+    }
+
+    [Fact]
+    public void Repeat_if_is_told_saved_and_copied()
+    {
+        MacroStep s = new() { Kind = StepKind.Repeat, Count = 5, If = new() { Kind = StepKind.IfFile, Target = "a.txt", Not = true } };
+        Assert.Equal("REPEAT up to 5 times IF the file a.txt does not exist", MacroText.Describe(s));
+        string path = Path.GetTempFileName();
+        new Config { Macros = [new() { Id = "m", Name = "m", Steps = [s] }] }.Save(path);
+        var read = Config.Load(path, out _).Macros.Single(m => m.Id == "m").Steps.Single();
+        File.Delete(path);
+        s.Copy().If!.Target = "b.txt";
+        Assert.Equal(("a.txt", MacroText.Describe(s)), (s.If.Target, MacroText.Describe(read)));
+        s.IfOnce = true;
+        Assert.Equal(("REPEAT 5 times IF the file a.txt does not exist", "checked only the first time"), (MacroText.Describe(s), MacroText.Details(s)));
+        (s.Count, s.IfOnce) = (0, null);
+        Assert.Equal("REPEAT IF the file a.txt does not exist", MacroText.Describe(s));
+    }
+
     static MacroStep Label(string name) => new() { Kind = StepKind.Label, Label = name };
     static MacroStep GoTo(string name) => new() { Kind = StepKind.GoToLabel, Label = name };
 
@@ -378,7 +423,25 @@ public partial class UiTests
         Assert.Equal(0, watcher.Count);
 
         w.GetVisualDescendants().OfType<ListBox>().Single().SelectAll();
-        AddStep(w, "IF and ELSE", "IF pixel has a color", d => Shot(d, "43-if-pixel"));
+        AddStep(w, "IF and ELSE", "IF pixel has a color", d =>
+        {
+            Shot(d, "43-if-pixel");
+            Click(d, "IF False");
+            Assert.Equal((true, true), (d.Step.Not, MacroText.Describe(d.Step).Contains("is not")));
+            Shot(d, "43-if-false");
+            Click(d, "IF True");
+            Assert.Null(d.Step.Not);
+        });
+        foreach (var c in StepCatalog.Groups.Single(g => g.Name == "IF and ELSE").Choices.Select(c => c.Make()).Where(s => s.IsCondition))
+        {
+            c.Not = true; // as saved by "The other way round" of earlier versions
+            var d = new StepDialog(model, c, "IF");
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            var buttons = d.GetVisualDescendants().OfType<Button>().Where(b => b.Content is "IF True" or "IF False").ToArray();
+            Assert.Equal([false, true], buttons.Select(b => b.Classes.Contains("accent")));
+            d.Close();
+        }
         AddStep(w, "Text", "Type date or time", d => Shot(d, "44-date"));
         Assert.Equal([StepKind.IfPixel, StepKind.TypeDate, StepKind.EndIf], macro.Steps.TakeLast(3).Select(s => s.Kind)); // inside the IF
         AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
@@ -465,6 +528,38 @@ public partial class UiTests
             d.GetVisualDescendants().OfType<ComboBox>().Last().SelectedItem = "Not found";
         });
         Shot(w, "50-labels");
+        AddStep(w, "Repeat", "REPEAT IF", d =>
+        {
+            ComboBox Menu() => d.GetVisualDescendants().OfType<ComboBox>().First();
+            void Choose(string name) { Menu().SelectedItem = name; Dispatcher.UIThread.RunJobs(); }
+            Assert.Equal((StepKind.IfWindow, 2), (d.Step.If!.Kind, d.Step.Count));
+            foreach (var c in StepCatalog.Conditions)
+            {
+                Choose(c.Name);
+                Assert.Equal((c.Make().Kind, c.Name), (d.Step.If!.Kind, Menu().SelectedItem));
+                Assert.Single(d.GetVisualDescendants().OfType<Button>(), b => b.Content is "IF False");
+            }
+            Choose("IF window is open or active");
+            Click(d, "Active, in front");
+            Assert.Equal((StepKind.IfWindowActive, "IF window is open or active"), (d.Step.If!.Kind, Menu().SelectedItem));
+            Shot(d, "51-repeat-if-window");
+            Choose("IF pixel has a color");
+            d.Step.If!.X = 77;
+            Shot(d, "52-repeat-if-pixel");
+            Choose("IF file exists");
+            Choose("IF pixel has a color");
+            Assert.Equal(77, d.Step.If!.X); // the settings are still there
+            Click(d, "IF False");
+            Assert.Equal((null, true), (d.Step.Not, d.Step.If!.Not));
+            Click(d, "Only the first time");
+            Assert.Equal((true, true), (d.Step.IfOnce, d.Step.If!.Not));
+            Shot(d, "52-repeat-if-first-time");
+            Click(d, "On every repeat");
+            Assert.Null(d.Step.IfOnce);
+            d.Step.Count = 10;
+        });
+        Assert.Contains(macro.Steps.Index(), s => s.Item is { Kind: StepKind.Repeat, If.Kind: StepKind.IfPixel } && macro.Steps[s.Index + 1].Kind == StepKind.EndRepeat);
+        Shot(w, "53-repeat-if");
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
         AddStep(w, "Mouse", "Mouse click", d =>
         {
