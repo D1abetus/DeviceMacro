@@ -362,6 +362,7 @@ public static class MacroText
         Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
+        Add(MacroVariables.Spot(s) != null, MacroVariables.Spot(s) is var (sx, sy) ? $"place to {sx}, {sy}" : "");
         Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
         Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
         Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");

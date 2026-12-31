@@ -278,13 +278,26 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     async Task GoToFound(MacroStep s, Area found)
     {
-        if (s.MoveThere != true) return;
-        var spot = s.AnySpot == true ? (found.X + Random.Shared.Next(found.Width), found.Y + Random.Shared.Next(found.Height)) : found.Middle;
-        await Go(spot, s.Wander);
+        bool move = s.MoveThere == true;
+        var spot = move && s.AnySpot == true ? (found.X + Random.Shared.Next(found.Width), found.Y + Random.Shared.Next(found.Height)) : found.Middle;
+        SaveSpot(s, spot);
+        if (move) await Go(spot, s.Wander);
     }
 
-    Task GoToText(MacroStep s, FoundText found) =>
-        s.MoveThere == true && ScreenText.Choose(found.Places, s.Which ?? WhichPlace.Top, Desk.AreaOf(s), Desk.MousePosition()) is { } place ? GoToFound(s, place) : Task.CompletedTask;
+    async Task GoToText(MacroStep s, FoundText found)
+    {
+        if (ScreenText.Choose(found.Places, s.Which ?? WhichPlace.Top, Desk.AreaOf(s), Desk.MousePosition()) is { } place) await GoToFound(s, place);
+        // The mouse stays when no place is wanted for it, but the text was found all the same.
+        else if (found.Places is [var first, ..]) SaveSpot(s, first.Middle);
+    }
+
+    /// <summary>Puts the place of what was found in the variables of the step.</summary>
+    void SaveSpot(MacroStep s, (int X, int Y) spot)
+    {
+        if (MacroVariables.Spot(s) is not var (x, y)) return;
+        SetVariable(x, spot.X.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SetVariable(y, spot.Y.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
 
     // --- keys --------------------------------------------------------------------------
 

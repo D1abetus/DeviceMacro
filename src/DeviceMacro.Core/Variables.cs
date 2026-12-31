@@ -41,8 +41,43 @@ public sealed partial class MacroVariables
     private static partial Regex Marks();
 
     /// <summary>The names of the variables that the steps make or change, in their order.</summary>
-    public static List<string> Of(IEnumerable<MacroStep> steps) =>
-        [.. steps.Where(s => s.Kind != StepKind.SaveVariable).Select(s => Clean(s.Variable)).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
+    public static List<string> Of(IEnumerable<MacroStep> steps) => [.. steps.SelectMany(MadeBy).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>The names of the variables that a step makes or changes.</summary>
+    static IEnumerable<string> MadeBy(MacroStep s)
+    {
+        if (s.Kind != StepKind.SaveVariable && Clean(s.Variable) is { Length: > 0 } name) yield return name;
+        if (Spot(s) is var (x, y))
+        {
+            yield return x;
+            yield return y;
+        }
+        if (s.If != null) foreach (string made in MadeBy(s.If)) yield return made;
+    }
+
+    /// <summary>The names of the variables that get the place of what a step finds, or null when it is not saved.</summary>
+    public static (string X, string Y)? Spot(MacroStep s) => Clean(s.SpotVariable) is { Length: > 0 } name ? ($"{name}_x", $"{name}_y") : null;
+
+    /// <summary>
+    /// Gives a new step the variables that come with it, under names that no macro has yet: pixel, pixel2 and so on.
+    /// Every macro shares the variables, so the same name would change what another one found.
+    /// </summary>
+    /// <param name="steps">The steps of all macros.</param>
+    public static void GiveNames(MacroStep s, IEnumerable<MacroStep> steps)
+    {
+        var taken = Of(steps).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string Free(string wish, params string[] ends) =>
+            Enumerable.Range(1, taken.Count + 1).Select(n => n == 1 ? wish : $"{wish}{n}").First(name => !ends.Any(e => taken.Contains(name + e)));
+        string? place = s.Kind switch
+        {
+            StepKind.FindPixel => "pixel",
+            StepKind.FindImage or StepKind.IfImage => "image",
+            StepKind.FindText or StepKind.IfText => "text",
+            StepKind.ScanCode => "code",
+            _ => null
+        };
+        if (place != null) s.SpotVariable ??= Free(place, "_x", "_y");
+    }
 
     /// <summary>Where a data list goes on the next time that its macro is played.</summary>
     internal int this[string list]

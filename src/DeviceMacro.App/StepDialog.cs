@@ -25,13 +25,16 @@ public sealed class StepDialog : Dialog
     readonly IReadOnlyList<string> _labels;
     /// <summary>The variables of all macros, those of this macro first.</summary>
     readonly IReadOnlyList<string> _variables;
+    /// <summary>The steps of all macros, those of this macro first.</summary>
+    readonly IReadOnlyList<MacroStep> _steps;
     /// <summary>False when a button does the step without a macro.</summary>
     readonly bool _inMacro;
 
     public StepDialog(AppModel model, MacroStep step, string title, IReadOnlyList<string>? labels = null, IEnumerable<MacroStep>? steps = null) : base(title)
     {
         (_model, _labels, _inMacro) = (model, labels ?? [], labels != null);
-        _variables = MacroVariables.Of((steps ?? []).Concat(model.Config.Macros.SelectMany(m => m.Steps)));
+        _steps = [.. steps ?? [], .. model.Config.Macros.SelectMany(m => m.Steps)];
+        _variables = MacroVariables.Of(_steps);
         Step = step.Copy();
         var aside = model.Recorder.StepAside();
         IDisposable? capture = null;
@@ -127,7 +130,7 @@ public sealed class StepDialog : Dialog
             // Up to version 0.11 there was no choice, and typing was always finished first.
             Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here.")],
         StepKind.TypeDate => [DateFormat(s)],
-        StepKind.FindPixel => [ColorChoice(s, false), .. AreaChoice(s, false), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), Limit(s), Test("Test", FindNow)],
+        StepKind.FindPixel => [ColorChoice(s, false), .. AreaChoice(s, false), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), SpotVariables(s), Limit(s), Test("Test", FindNow)],
         StepKind.WaitPixel => [Appears(s, "The pixel has the color", "The pixel has another color"), ColorChoice(s, true), Coordinates(s), Accuracy(s),
             Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), Limit(s),
             Test("Test", () => Behind(d => d.PixelMatches(s), "The pixel has the color.", "The pixel has another color."))],
@@ -229,6 +232,7 @@ public sealed class StepDialog : Dialog
         {
             _conditions[Menu(s.If!.Kind)] = s.If;
             s.If = _conditions.GetValueOrDefault(v) ?? StepCatalog.Conditions.First(c => c.Make().Kind == v).Make();
+            MacroVariables.GiveNames(s.If, _steps);
             _result.Text = "";
         }));
         return
@@ -1131,7 +1135,7 @@ public sealed class StepDialog : Dialog
         Check("Whole words only, so that \"OK\" is not found in \"Book\"", s.WholeWords, v => s.WholeWords = v)
     ];
 
-    static Control[] ToText(MacroStep s) =>
+    Control[] ToText(MacroStep s) =>
         [.. ToImage(s, "text"), Ui.Row(new TextBlock { Text = "If the text is in many places, go to" }, Ui.Choice(MacroText.Places, s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v))];
 
     Control[] ScanParts(MacroStep s) =>
@@ -1173,10 +1177,31 @@ public sealed class StepDialog : Dialog
         return [.. all];
     }
 
-    static Control[] ToImage(MacroStep s, string what = "image")
+    Control[] ToImage(MacroStep s, string what = "image")
     {
         var where = Ui.Choice<bool>([($"to the middle of the {what}", false), ($"to a random spot on the {what}", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null);
-        return [Ui.Row(Check("Move the mouse", s.MoveThere, v => s.MoveThere = v), where), Wander(s)];
+        return [Ui.Row(Check("Move the mouse", s.MoveThere, v => s.MoveThere = v), where), Wander(s), SpotVariables(s)];
+    }
+
+    /// <summary>The variables that get the place of what was found.</summary>
+    Control SpotVariables(MacroStep s)
+    {
+        var hint = Hint("");
+        void Show() => hint.Text = MacroVariables.Spot(s) is var (x, y) ? $"The place goes to {{{x}}} and {{{y}}} when it is found." : "Write a name for the variables.";
+        var name = Box(s.SpotVariable, "Such as pixel", v => { s.SpotVariable = MacroVariables.Clean(v); Show(); }, 160);
+        Avalonia.Automation.AutomationProperties.SetName(name, "Name of the variables");
+        Show();
+        var on = new CheckBox { Content = "Save X and Y to variables", IsChecked = s.SpotVariable != null };
+        name.IsVisible = hint.IsVisible = s.SpotVariable != null;
+        on.IsCheckedChanged += (_, _) =>
+        {
+            s.SpotVariable = null;
+            if (on.IsChecked == true) MacroVariables.GiveNames(s, _steps);
+            name.Text = s.SpotVariable ?? "";
+            name.IsVisible = hint.IsVisible = on.IsChecked == true;
+            Show();
+        };
+        return Ui.Column(Ui.Row(on, name), hint);
     }
 
     Control[] PadColor(MacroStep s)
