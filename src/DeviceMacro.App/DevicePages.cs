@@ -290,7 +290,7 @@ public sealed class MousePage : PicturePage
         var look = G502XLook.Of(session.Model);
         (View, Icon) = (new(look), new MouseIcon(look));
         View.Describe = id => MacroText.Describe(model.Config, session.Device, id, G502X.Find(id, session.Model).Default);
-        Buttons = new ActionPanel(model, session.Device, id => G502X.Find(id, session.Model) is var c ? new(c.Id, c.Name, c.Default, c.Id == G502X.Left) : null!, G502X.Left);
+        Buttons = new ActionPanel(model, session.Device, id => G502X.Find(id, session.Model) is var c ? new(c.Id, c.Name, c.Default, Warning: c.Id == G502X.Left ? ChangeWarning.LeftButton : null) : null!, G502X.Left);
         Buttons.IsVisible = false;
         _speed = new MouseSpeedPanel(model, session);
         _lights = new MouseLightsPanel(model, session);

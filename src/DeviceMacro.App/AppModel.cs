@@ -18,6 +18,11 @@ public sealed partial class AppModel : IDisposable
     /// <summary>The profile that a device, SoundMacro or VoiceMacro uses now.</summary>
     /// <param name="part">One of <see cref="DeviceIds"/>.</param>
     public Profile ProfileOf(string part) => Config.CurrentOf(part);
+
+    readonly Dictionary<ChangeWarning, DateTime> _accepted = [];
+    public void Accept(ChangeWarning warning) => _accepted[warning] = DateTime.UtcNow;
+    /// <summary>Whether this warning was accepted so short a while ago that it need not be shown again.</summary>
+    public bool Accepted(ChangeWarning warning, DateTime? now = null) => _accepted.TryGetValue(warning, out var at) && (now ?? DateTime.UtcNow) - at < ChangeWarning.Rest;
     /// <summary>What the window calls a device.</summary>
     public Func<string, string> TitleOf { get; set; } = id => id;
 

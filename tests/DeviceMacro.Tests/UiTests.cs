@@ -522,7 +522,47 @@ public partial class UiTests
         Assert.True(w.Mouse!.IsEffectivelyVisible); // the open tab stays
         Shot(w, "9-mouse");
 
-        Assert.All(w.Mouse.Buttons.BuildMenu().Items.OfType<MenuItem>().Skip(1), i => Assert.False(i.IsEnabled)); // left click is safe
+        // The left button asks before it stops clicking.
+        var actions = model.Profile.ButtonsOf(DeviceIds.G502X);
+        actions.Remove(G502X.Left);
+        w.Mouse.Buttons.Pick(G502X.Left);
+        Choose(w.Mouse.Buttons, "Disable");
+        var sure = Asked<ChangeWarningWindow>(w)!;
+        Shot(sure, "9-left-button");
+        sure.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(actions.ContainsKey(G502X.Left));
+        if (Asked<ChangeWarningWindow>(w) is { } still) Click(still, "Cancel");
+        Assert.False(actions.ContainsKey(G502X.Left));
+        Choose(w.Mouse.Buttons, "Macro");
+        Click(Asked<ChangeWarningWindow>(w)!, "Cancel");
+        Assert.False(w.Mouse.Buttons.IsOpen);
+        Choose(w.Mouse.Buttons, "Disable");
+        Click(Asked<ChangeWarningWindow>(w)!, "I know what I'm doing");
+        Assert.Equal(ActionKind.Disabled, actions[G502X.Left].Kind);
+        await Wait.Until(() => mouse.Mode == 2 && mouse.Map is { } map && map[0] == 0 && map[1] == 2, "the left button silent");
+        Choose(w.Mouse.Buttons, "Media buttons", "Play or pause");
+        Assert.Null(Asked<ChangeWarningWindow>(w)); // asked only once
+        Assert.Equal(ActionKind.Media, actions[G502X.Left].Kind);
+        // The way back that the window tells of: a right click and the keyboard.
+        var leftSpot = w.Mouse.View.TranslatePoint(w.Mouse.View.PointOf(G502X.Left), w)!.Value;
+        w.MouseDown(leftSpot, Avalonia.Input.MouseButton.Right);
+        w.MouseUp(leftSpot, Avalonia.Input.MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        w.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(actions.ContainsKey(G502X.Left));
+        Assert.Null(Asked<ChangeWarningWindow>(w));
+        await Wait.Until(() => mouse.Mode == 1, "the left button clicks");
+        // The accepted warning rests for a while, and comes again after that.
+        Choose(w.Mouse.Buttons, "Disable");
+        Assert.Null(Asked<ChangeWarningWindow>(w));
+        Assert.True(actions.Remove(G502X.Left));
+        Assert.True(model.Accepted(ChangeWarning.LeftButton, DateTime.UtcNow + ChangeWarning.Rest - TimeSpan.FromMinutes(1)));
+        Assert.False(model.Accepted(ChangeWarning.LeftButton, DateTime.UtcNow + ChangeWarning.Rest + TimeSpan.FromMinutes(1)));
+        Assert.False(model.Accepted(new("Another", "one")));
+        model.Touch();
         foreach (var c in G502X.Controls.Reverse())
         {
             var at = w.Mouse.View.TranslatePoint(w.Mouse.View.PointOf(c.Id), w)!.Value;
