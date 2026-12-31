@@ -148,8 +148,8 @@ public sealed class Calculator(Func<string, string?> value)
 
     static InvalidOperationException Unknown(string name) => new($"There is no variable \"{name}\" yet.");
 
-    static double? Read(string text) => double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d) ? d : null;
+    internal static double? Read(string text) => double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d) ? d : null;
 
-    static double Number(string name, string text) =>
+    internal static double Number(string name, string text) =>
         Read(text) ?? throw new InvalidOperationException($"The variable \"{name}\" is \"{(text.Length > 40 ? text[..40] + "…" : text)}\", which is not a number.");
 }

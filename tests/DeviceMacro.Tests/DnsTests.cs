@@ -59,6 +59,13 @@ public partial class UiTests
         Assert.Equal("dns_ip", Named(New()));
         Assert.Equal("dns_ip2", Named(New(), Made("DNS_IP")));
         Assert.Equal("dns_ip3", Named(New(), Made("dns_ip2"), new() { Kind = StepKind.Repeat, If = new() { Kind = StepKind.IfDns, Variable = "dns_ip" } }));
+        // A copy gets its own, and the steps copied with it use that.
+        MacroStep first = DnsStep("a");
+        first.Variable = "dns_ip";
+        MacroStep[] pasted = [first.Copy(), new() { Kind = StepKind.Text, Text = "{dns_ip}" }];
+        MacroVariables.Renew(pasted, [first]);
+        Assert.Equal(("dns_ip2", "{dns_ip2}"), (pasted[0].Variable, pasted[1].Text));
+        Assert.Equal("IF DNS gives an IP address for a → dns_ip2", MacroText.Describe(pasted[0]));
         // One that was left empty stays so.
         Assert.Equal("", Named(new() { Kind = StepKind.IfDns, Variable = "" }));
     }
@@ -100,9 +107,9 @@ public partial class UiTests
         Try("google.com", "DNS gave 142.250.74.46.");
         Shot(d, "201-dns");
         Assert.Equal("dns_ip", d.Step.Variable);
-        Assert.Equal("IF DNS gives an IP address for google.com", MacroText.Describe(d.Step));
+        Assert.Equal("IF DNS gives an IP address for google.com → dns_ip", MacroText.Describe(d.Step));
         Click(d, "IF False");
-        Assert.Equal("IF DNS gives no IP address for google.com", MacroText.Describe(d.Step));
+        Assert.Equal("IF DNS gives no IP address for google.com → dns_ip", MacroText.Describe(d.Step));
         d.Close();
     }
 
