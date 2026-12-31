@@ -805,7 +805,7 @@ public sealed class MacroEditor : UserControl
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
     static bool CanStay(Macro m) => m.Steps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
-        or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.Screenshot or StepKind.RunMacro or StepKind.Message));
+        or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.Message));
 
     /// <summary>
     /// Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.

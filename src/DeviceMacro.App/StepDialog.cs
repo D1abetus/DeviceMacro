@@ -150,7 +150,18 @@ public sealed class StepDialog : Dialog
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
         StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v),
             Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],
-        StepKind.Print => Print(s),
+        StepKind.Print =>
+        [
+            Field("File", Path(s.Target, v => s.Target = v, "Choose what to print")), PrinterChoice(s),
+            Hint("PDF files, pictures and text files are printed by DeviceMacro. Other files, such as Word documents, are printed by their own program, if it can do it."),
+            Test("Print now", () => PrintNow((d, stop) => d.Print(MacroFiles.ToPrint(Step.Target), Step.Printer, stop)))
+        ],
+        StepKind.PrintWindow =>
+        [
+            PrinterChoice(s),
+            Hint("Prints what shows in the active window on one page, like a picture of it. What must be scrolled to is left out. For a whole web page or document, use the program's own printing, such as with a Ctrl + P shortcut."),
+            Test("Print now", () => PrintNow(async (d, stop) => await d.Print(await ScreenPick.Behind(this, () => Task.Run(d.LookAtFront)), "DeviceMacro page", Step.Printer, stop)))
+        ],
         StepKind.VirtualDesktop => VirtualDesktop(s),
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
             Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
@@ -843,7 +854,7 @@ public sealed class StepDialog : Dialog
         ];
     }
 
-    Control[] Print(MacroStep s)
+    Control PrinterChoice(MacroStep s)
     {
         IReadOnlyList<string> printers = [];
         try { printers = _model.Desktop?.Printers() ?? []; }
@@ -851,23 +862,17 @@ public sealed class StepDialog : Dialog
         List<(string, string?)> choices = [("The default printer of Windows", null), .. printers.Select(p => (p, (string?)p))];
         // A printer that is not there now stays chosen.
         if (s.Printer is { } chosen && !printers.Contains(chosen)) choices.Add(($"{chosen} (not found)", chosen));
-        return
-        [
-            Field("File", Path(s.Target, v => s.Target = v, "Choose what to print")),
-            Field("Printer", Ui.Choice(choices, s.Printer, v => s.Printer = v)),
-            Hint("PDF files, pictures and text files are printed by DeviceMacro. Other files, such as Word documents, are printed by their own program, if it can do it."),
-            Test("Print now", PrintNow)
-        ];
+        return Field("Printer", Ui.Choice(choices, s.Printer, v => s.Printer = v));
     }
 
-    async void PrintNow()
+    async void PrintNow(Func<IDesktop, CancellationToken, Task> print)
     {
         if (_model.Desktop is not { } d) return;
         _command?.Cancel();
         var mine = _command = new();
         _result.Text = "Printing…";
         string said = "Sent to the printer.";
-        try { await d.Print(MacroFiles.ToPrint(Step.Target), Step.Printer, mine.Token); }
+        try { await print(d, mine.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception e) { said = e.Message; }
         if (_command == mine) _result.Text = said;
