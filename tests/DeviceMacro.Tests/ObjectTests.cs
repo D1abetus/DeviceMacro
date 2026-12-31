@@ -1,0 +1,268 @@
+using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeviceMacro.App;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.Tests;
+
+public class ObjectTests
+{
+    const int Side = ObjectFinder.Side;
+
+    /// <summary>The answers of a network that sees these: a name, how sure it is, and the middle and size in its own picture.</summary>
+    static float[] Answers(params (string Name, float Sure, double X, double Y, double Width, double Height)[] seen)
+    {
+        var all = new float[8400 * 85];
+        foreach (var o in seen)
+        {
+            // In the grid whose cells are 16 wide.
+            int x = (int)(o.X / 16), y = (int)(o.Y / 16), row = (80 * 80 + y * 40 + x) * 85;
+            (all[row], all[row + 1], all[row + 2], all[row + 3], all[row + 4]) = ((float)(o.X / 16 - x), (float)(o.Y / 16 - y), (float)Math.Log(o.Width / 16), (float)Math.Log(o.Height / 16), 1);
+            all[row + 5 + ScreenObjects.Names.ToList().IndexOf(o.Name)] = o.Sure;
+        }
+        return all;
+    }
+
+    [Fact]
+    public void Answers_become_places_in_the_picture()
+    {
+        // 1000 x 500 is shrunk to 640 x 320.
+        var found = ObjectFinder.Find(new(1000, 500, new byte[1000 * 500 * 4]), _ => Answers(
+            ("horse", 0.9f, 320, 160, 64, 32), ("horse", 0.6f, 340, 160, 64, 32), ("cow", 0.5f, 320, 144, 64, 62), ("dog", 0.7f, 600, 300, 200, 200), ("cat", 0.05f, 100, 100, 50, 50)), default);
+        Assert.Equal(["horse", "dog", "cow"], found.Select(o => o.Name));
+        Assert.Equal(new Area(450, 225, 100, 50), found[0].Area);
+        // What goes over the edge ends there.
+        Assert.Equal((1000, 500), (found[1].Area.X + found[1].Area.Width, found[1].Area.Y + found[1].Area.Height));
+        // The same thing under two names is one thing.
+        Assert.Equal("horse", Assert.Single(ObjectFinder.Best([new("sheep", 0.4, new(0, 0, 100, 100)), new("horse", 0.8, new(2, 0, 100, 100))])).Name);
+    }
+
+    [Fact]
+    public void Big_pictures_are_looked_at_in_pieces_too()
+    {
+        Assert.Single(ObjectFinder.Pieces(1280, 720));
+        foreach (var (width, height) in new[] { (1920, 1080), (2560, 1440), (3840, 2160), (7680, 1440), (1300, 40) })
+        {
+            var pieces = ObjectFinder.Pieces(width, height);
+            Assert.InRange(pieces.Count, 2, ObjectFinder.MostPieces + 1);
+            Assert.All(pieces, p => Assert.Equal(p, p.Within(new(0, 0, width, height))));
+            // Every pixel is in some piece.
+            for (int x = 0; x < width; x += 13) Assert.Contains(pieces.Skip(1), p => p.X <= x && x < p.X + p.Width);
+            for (int y = 0; y < height; y += 13) Assert.Contains(pieces.Skip(1), p => p.Y <= y && y < p.Y + p.Height);
+        }
+        // Each of the two pieces of 1920 x 1080 sees something at its left edge. In the right piece that is a cut one.
+        int run = 0;
+        var found = ObjectFinder.Find(new(1920, 1080, new byte[1920 * 1080 * 4]), _ => run++ == 0 ? Answers() : Answers(("horse", 0.9f, 32, 320, 64, 64)), default);
+        Assert.Equal(3, run);
+        Assert.Equal(0, Assert.Single(found).Area.X);
+    }
+
+    [Fact]
+    public void The_picture_of_the_network_keeps_the_shape_and_colors()
+    {
+        var pixels = new byte[200 * 100 * 4];
+        for (int i = 0; i < pixels.Length; i += 4) (pixels[i], pixels[i + 1], pixels[i + 2]) = (10, 20, (byte)(i / 4 % 200 < 100 ? 30 : 200));
+        var (image, scale) = ObjectFinder.Shrink(new(200, 100, pixels), new(0, 0, 200, 100));
+        Assert.Equal(3.2, scale, 6);
+        float At(int color, int x, int y) => image[(color * Side + y) * Side + x];
+        Assert.Equal((10, 20, 30, 200), (At(0, 5, 5), At(1, 639, 319), At(2, 300, 0), At(2, 340, 319)));
+        Assert.Equal((114, 114), (At(0, 0, 320), At(2, 639, 639)));
+        var (small, _) = ObjectFinder.Shrink(new(2000, 1000, [.. Enumerable.Range(0, 2000 * 1000).SelectMany(i => new byte[] { (byte)(i % 2 * 100), 0, 0, 0 })]), new(0, 0, 2000, 1000));
+        Assert.InRange(small[100 * Side + 100], 40, 60);
+    }
+
+    [Fact]
+    public void Every_object_is_in_one_group()
+    {
+        Assert.Equal(80, ScreenObjects.Names.Count);
+        Assert.Equal(ScreenObjects.Names.Order(), ScreenObjects.Groups.SelectMany(g => g.Names).Order());
+    }
+
+    sealed class Web(byte[] file) : HttpMessageHandler
+    {
+        public int Asked;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
+        {
+            Asked++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(file) });
+        }
+    }
+
+    [Fact]
+    public async Task The_network_is_downloaded_once_and_checked()
+    {
+        string folder = Path.Combine(Directory.CreateTempSubdirectory().FullName, "objects");
+        byte[] file = [1, 2, 3];
+        var web = new Web(file);
+        using (var wrong = new ObjectFinder(new(web), folder)) await Assert.ThrowsAsync<InvalidDataException>(() => wrong.Prepare(_ => { }, default));
+        Assert.Empty(Directory.GetFiles(folder));
+        using var finder = new ObjectFinder(new(web), folder) { Sha256 = Convert.ToHexStringLower(SHA256.HashData(file)) };
+        Assert.Throws<InvalidOperationException>(() => finder.Look(new(1, 1, new byte[4]), default));
+        await Task.WhenAll(finder.Prepare(_ => { }, default), finder.Prepare(_ => { }, default));
+        Assert.True(finder.Ready);
+        Assert.Equal(2, web.Asked);
+    }
+
+    /// <summary>With the real network. Runs when OBJECTS is a folder that has yolox_m.onnx and horses.jpg, the picture of five horses from https://github.com/pjreddie/darknet.</summary>
+    [AvaloniaFact]
+    public void Five_horses_are_recognized()
+    {
+        if (Environment.GetEnvironmentVariable("OBJECTS") is not { Length: > 0 } folder) return;
+        using var bitmap = new Avalonia.Media.Imaging.Bitmap(Path.Combine(folder, "horses.jpg"));
+        Picture At(Avalonia.PixelSize size, int width, int height, int x, int y)
+        {
+            using var made = bitmap.CreateScaledBitmap(size);
+            var pixels = new byte[width * height * 4];
+            pixels.AsSpan().Fill(240);
+            var pin = System.Runtime.InteropServices.GCHandle.Alloc(pixels, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try { made.CopyPixels(new(size), pin.AddrOfPinnedObject() + (y * width + x) * 4, pixels.Length - (y * width + x) * 4, width * 4); }
+            finally { pin.Free(); }
+            return new(width, height, pixels);
+        }
+        using var finder = new ObjectFinder(new(), folder);
+        var report = new List<string>();
+        string Look(string what, Picture p)
+        {
+            var time = Stopwatch.StartNew();
+            var found = finder.Look(p, default);
+            report.Add($"{what}: {time.ElapsedMilliseconds} ms, {string.Join(" / ", found.Where(o => o.Sure > 0.3).Select(o => $"{o.Name} {o.Sure:0.00} {o.Area}"))}");
+            return ScreenObjects.Of(ScreenObjects.SureOf(found, new()), ObjectList.NamesAndNumbers);
+        }
+        string alone = Look("alone", At(bitmap.PixelSize, 773, 512, 0, 0)), again = Look("again", At(bitmap.PixelSize, 773, 512, 0, 0)), desktop = Look("on a desktop", At(new(500, 330), 1920, 1080, 1100, 500)), wide = Look("on a big desktop", At(new(500, 330), 2560, 1440, 1100, 500));
+        File.WriteAllLines(Path.Combine(folder, "report.txt"), report);
+        Assert.Equal(("horse: 5", "horse: 5"), (alone, again));
+        // As a small picture on a big screen, the horse that is mostly behind another one can be missed.
+        Assert.All([desktop, wide], found => Assert.Contains(found, new[] { "horse: 4", "horse: 5" }));
+    }
+
+    // --- macros ------------------------------------------------------------------------
+
+    static async Task<(FakeDesktop Desk, List<string> Log, List<string> Failed)> Play(FakeDesktop desk, params MacroStep[] steps)
+    {
+        var (input, failed) = (new FakeInput(), new List<string>());
+        // Five horses and a person. The screen is 400 x 300, and the window in front begins at 100, 50.
+        Area[] horses = [new(10, 100, 20, 20), new(190, 140, 20, 20), new(300, 100, 20, 20), new(150, 10, 20, 20), new(120, 270, 20, 20)];
+        desk.Objects.AddRange(horses.Select(a => new ScreenObject("horse", 0.9, a)));
+        desk.Objects.AddRange([new("person", 0.6, new(200, 100, 10, 40)), new("cow", 0.2, new(0, 0, 10, 10))]);
+        using var player = new MacroPlayer(input) { Desktop = desk };
+        player.Failed += (_, why) => failed.Add(why);
+        var ended = new TaskCompletionSource();
+        player.Ended += _ => ended.TrySetResult();
+        player.Press("x", new Macro { Steps = [.. steps] });
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        return (desk, [.. input.Log], failed);
+    }
+
+    static MacroStep With(MacroStep s, Action<MacroStep> change) { change(s); return s; }
+    static MacroStep Say(string text) => new() { Kind = StepKind.Text, Text = text };
+    static MacroStep Find(params string[] names) => new() { Kind = StepKind.FindObject, Texts = [.. names], MoveThere = true, TimeoutMs = 10 };
+
+    [Fact]
+    public async Task The_mouse_goes_to_the_chosen_one_of_many()
+    {
+        MacroStep To(WhichPlace which) => With(Find("horse"), s => s.Which = which);
+        var (desk, log, failed) = await Play(new() { Mouse = (310, 100) }, To(WhichPlace.Center), To(WhichPlace.Top), To(WhichPlace.Bottom), To(WhichPlace.Left), To(WhichPlace.Right), To(WhichPlace.Mouse), To(WhichPlace.None),
+            With(Find("person", "dog"), s => (s.SpotVariable, s.Variable) = ("object", "count")), Say("{count} at {object_x}, {object_y}"),
+            With(Find("horse"), s => (s.Variable, s.Area) = ("count", SearchArea.Window)), Say("{count} in the window"),
+            With(Find("horse"), s => (s.Variable, s.MoveThere) = ("count", null)), Say("{count}"),
+            With(Find("cow"), s => (s.Variable, s.GoOn) = ("count", true)), Say("{count} cows"),
+            With(Find("cow"), s => s.Sure = 20), With(Find(), s => s.Which = WhichPlace.Bottom), Find("cow", "dog"));
+        Assert.Equal(["move:200,150", "move:160,20", "move:130,280", "move:20,110", "move:310,110", "move:310,110", "move:205,120", "text:1 at 205, 120", "move:200,150", "text:1 in the window", "text:5", "text:0 cows", "move:5,5", "move:130,280"], log);
+        Assert.Equal("No cow or dog was found on the screen.", Assert.Single(failed));
+        Assert.True(desk.Prepared > 0);
+    }
+
+    [Fact]
+    public async Task What_is_in_an_area_is_told_and_saved()
+    {
+        MacroStep Scan(Action<MacroStep>? change = null) => With(new() { Kind = StepKind.ScanObjects }, change ?? (_ => { }));
+        async Task<string> Clip(Action<MacroStep>? change = null)
+        {
+            var (desk, _, failed) = await Play(new() { Clipboard = "old", Draws = (_, _) => Task.FromResult<Area?>(new(180, 90, 100, 5000)) }, Scan(change));
+            Assert.Empty(failed);
+            return desk.Clipboard;
+        }
+        Assert.Equal("horse: 5, person: 1", await Clip());
+        Assert.Equal("horse, person", await Clip(s => s.Objects = ObjectList.Names));
+        Assert.Equal("6", await Clip(s => s.Objects = ObjectList.Number));
+        Assert.Equal("horse: 1, person: 1", await Clip(s => s.Area = SearchArea.Drawn));
+        Assert.Equal("horse: 5, cow: 1, person: 1", await Clip(s => s.Sure = 10));
+
+        var (told, log, _) = await Play(new() { Clipboard = "old" }, Scan(s => (s.SaveTo, s.Variable, s.Tell) = (SaveTo.Variable, "objects", true)), Say("got {objects}"));
+        Assert.Equal(["text:got horse: 5, person: 1"], log);
+        Assert.Equal(["message horse: 5, person: 1"], told.Done);
+        Assert.Equal("old", told.Clipboard);
+
+        // Nothing there: what was saved before stays, but a number is 0.
+        Action<MacroStep> empty = s => (s.Area, s.Region) = (SearchArea.Region, [350, 200, 40, 40]);
+        var (desk, _, failed) = await Play(new() { Clipboard = "old" }, Scan(empty));
+        Assert.Equal("No objects were recognized on the screen.", Assert.Single(failed));
+        Assert.Equal("old", desk.Clipboard);
+        Assert.Equal("0", await Clip(empty + (s => (s.Objects, s.GoOn) = (ObjectList.Number, true))));
+        // Nobody drew.
+        (_, _, failed) = await Play(new(), Scan(s => s.Area = SearchArea.Drawn));
+        Assert.Equal("No area was drawn on the screen.", Assert.Single(failed));
+        Assert.Contains("No variable is chosen on line 1", MacroBlocks.Problem([Scan(s => s.SaveTo = SaveTo.Variable)]));
+    }
+
+    [AvaloniaFact]
+    public void The_settings_of_both_steps()
+    {
+        var desk = new FakeDesktop();
+        using var model = UiTests.Model(new FakeInput(), desk, new FakeWatcher());
+        var image = StepCatalog.Groups.Single(g => g.Name == "Image");
+        StepDialog Open(string name)
+        {
+            var step = image.Choices.Single(c => c.Name == name).Make();
+            MacroVariables.GiveNames(step, []);
+            Assert.Same(image, StepCatalog.GroupOf(step));
+            var d = new StepDialog(model, step, name, ["Not found"]);
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            return d;
+        }
+        CheckBox Box(Window d, string text) => d.GetVisualDescendants().OfType<CheckBox>().First(b => b.Content as string == text);
+        void Choose(Window d, string what)
+        {
+            var (list, item) = d.GetVisualDescendants().OfType<ComboBox>().SelectMany(c => c.Items.Select(i => (c, i))).First(x => x.i as string == what);
+            list.SelectedItem = item;
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        var find = Open("Find an object");
+        Assert.Equal("Find any object on the screen and move the mouse there → object_x, object_y", MacroText.Describe(find.Step));
+        Box(find, "horse").IsChecked = true;
+        Choose(find, "the one nearest to the center");
+        Box(find, "Save how many there are to a variable").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["horse"], find.Step.Texts);
+        Assert.Equal((WhichPlace.Center, "object_count"), (find.Step.Which, find.Step.Variable));
+        Assert.Equal("Find horse on the screen and move the mouse there → object_x, object_y, object_count", MacroText.Describe(find.Step));
+        UiTests.Shot(find, "220-find-object");
+        var search = find.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.StartsWith("Search") == true);
+        search.Text = "do";
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(Box(find, "dog").IsVisible);
+        Assert.False(Box(find, "horse").IsVisible);
+        Box(find, "Save how many there are to a variable").IsChecked = false;
+        Assert.Null(find.Step.Variable);
+        find.Close();
+
+        var scan = Open("Recognize objects");
+        Assert.Equal("Recognize the objects in the area you draw, and save the names and numbers to the clipboard", MacroText.Describe(scan.Step));
+        Assert.Contains("at most 30 s, then stops", MacroText.Details(scan.Step));
+        Choose(scan, "Variable");
+        Assert.Equal("objects", scan.Step.Variable);
+        UiTests.Shot(scan, "221-recognize-objects");
+        Choose(scan, "Only how many there are, such as \"6\"");
+        Assert.Equal(ObjectList.Number, scan.Step.Objects);
+        scan.Close();
+        // Kept in the settings file.
+        Assert.Equal(ObjectList.Number, scan.Step.Copy().Objects);
+    }
+}

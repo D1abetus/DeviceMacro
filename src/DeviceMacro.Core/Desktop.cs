@@ -20,6 +20,11 @@ public interface IDesktop
     Task<Area?> DrawArea(int timeout, CancellationToken stop);
     /// <summary>The barcodes and QR codes in an area of the screen. The windows of this app are left out.</summary>
     IReadOnlyList<ScreenCode> ReadCodes(Area area);
+    /// <summary>Gets ready to recognize objects. The first time this downloads the network that does it.</summary>
+    /// <param name="progress">Gets the part that is done, 0 to 1.</param>
+    Task PrepareObjects(Action<double> progress, CancellationToken stop);
+    /// <summary>The objects, such as people and animals, in an area of the screen. The windows of this app are left out.</summary>
+    IReadOnlyList<ScreenObject> FindObjects(Area area, CancellationToken stop = default);
     bool IsWindowOpen(string program, string title);
     bool IsWindowInFront(string program, string title);
     void CloseWindow(string program, string title);
@@ -159,6 +164,13 @@ public static class DesktopQuestions
         if (s.Texts?.Any(t => !string.IsNullOrWhiteSpace(t)) != true) throw new InvalidOperationException("No text to look for is given.");
         var area = desk.AreaOf(s);
         return area.IsEmpty ? null : ScreenText.Find(desk.ReadText(area, stop), s.Texts, s.WholeWords == true);
+    }
+
+    /// <summary>The places of all the objects that the step looks for.</summary>
+    public static List<Area> FindObjects(this IDesktop desk, MacroStep s, CancellationToken stop = default)
+    {
+        var area = desk.AreaOf(s);
+        return area.IsEmpty ? [] : ScreenObjects.Wanted(desk.FindObjects(area, stop), s);
     }
 
     /// <summary>The barcode or QR code that the step wants of those that are in its part of the screen.</summary>

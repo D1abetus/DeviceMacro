@@ -102,7 +102,7 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
             try
             {
                 WindowsClock.Use();
-                App.Compiled = new(MacroExe.Read(Program, folder, Updater.CurrentVersion), new WindowsInput(), new Sounds(), new WindowsDesktop(), new InputHooks());
+                App.Compiled = new(MacroExe.Read(Program, folder, Updater.CurrentVersion), new WindowsInput(), new Sounds(), new WindowsDesktop { Objects = new ObjectFinder(Updater.CreateHttp(), Paths.ObjectModel) }, new InputHooks());
                 return DeviceMacro.App.Program.BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
             }
             catch (Exception e)

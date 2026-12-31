@@ -17,6 +17,8 @@ public sealed class StepDialog : Dialog
     ShortcutPicker? _shortcut;
     Action<string>? _keyWanted;
     readonly TextBlock _result = Ui.Hint("");
+    /// <summary>Ends a download when the window closes. The next use begins it again.</summary>
+    readonly CancellationTokenSource _closed = new();
 
     /// <summary>The step with its new settings.</summary>
     public MacroStep Step { get; }
@@ -47,6 +49,7 @@ public sealed class StepDialog : Dialog
             capture?.Dispose();
             aside.Dispose();
             _command?.Cancel();
+            _closed.Cancel();
         };
         Draw();
     }
@@ -132,6 +135,8 @@ public sealed class StepDialog : Dialog
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.ScanCode => ScanParts(s),
         StepKind.ReadText => ReadParts(s),
+        StepKind.FindObject => FindObjectParts(s),
+        StepKind.ScanObjects => ScanObjectParts(s),
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
         StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
@@ -1185,8 +1190,9 @@ public sealed class StepDialog : Dialog
         Check("Whole words only, so that \"OK\" is not found in \"Book\"", s.WholeWords, v => s.WholeWords = v)
     ];
 
-    Control[] ToText(MacroStep s) =>
-        [.. ToImage(s, "text"), Ui.Row(new TextBlock { Text = "If the text is in many places, go to" }, Ui.Choice(MacroText.Places, s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v))];
+    Control[] ToText(MacroStep s) => [.. ToImage(s, "text"), OneOfMany(s, "If the text is in many places, go to")];
+
+    static Control OneOfMany(MacroStep s, string label) => Ui.Row(new TextBlock { Text = label }, Ui.Choice(MacroText.Places, s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v));
 
     Control[] ScanParts(MacroStep s) =>
     [
@@ -1215,6 +1221,46 @@ public sealed class StepDialog : Dialog
         Hint("Takes out extra spaces and stray marks such as | and \u2022, and joins sentences and words that were cut at the end of a line."),
         Test("Test", ReadNow)
     ];
+
+    Control[] FindObjectParts(MacroStep s) =>
+    [
+        Field("Objects to look for", new ObjectPicker(s.Texts, v => s.Texts = v)),
+        .. AreaChoice(s, false), Sureness(s), .. ToImage(s, "object"), OneOfMany(s, "If there are many, go to"),
+        NumberVariable(s), Limit(s), .. FirstTime(), Test("Test", FindObjectsNow)
+    ];
+
+    Control[] ScanObjectParts(MacroStep s) =>
+    [
+        .. AreaToRead(s, "Recognize the objects in", "object"), Sureness(s),
+        Field("What to save", Ui.Choice<ObjectList>([("Names and numbers, such as \"horse: 5, person: 1\"", ObjectList.NamesAndNumbers), ("Only the names, such as \"horse, person\"", ObjectList.Names), ("Only how many there are, such as \"6\"", ObjectList.Number)],
+            s.Objects ?? ObjectList.NamesAndNumbers, v => s.Objects = v == ObjectList.NamesAndNumbers ? null : v)),
+        .. SaveChoice(s, "Save it to", "objects"),
+        Check("Show what was recognized in a window too", s.Tell, v => s.Tell = v), Hint("The macro goes on when you close the window."),
+        .. FirstTime(), Test("Test", ScanObjectsNow)
+    ];
+
+    static Control Sureness(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "At least" }, Ui.Number(s.Sure ?? ScreenObjects.UsualSure, ScreenObjects.LeastSure, 95, 5, v => s.Sure = v == ScreenObjects.UsualSure ? null : v), Ui.Hint("% sure. Smaller finds more, but also more that is wrong."));
+
+    /// <summary>The variable that gets how many objects were found.</summary>
+    Control NumberVariable(MacroStep s)
+    {
+        var name = Box(s.Variable, "Such as object_count", v => s.Variable = MacroVariables.Clean(v), 160);
+        Avalonia.Automation.AutomationProperties.SetName(name, "Name of the variable for the number");
+        var on = new CheckBox { Content = "Save how many there are to a variable", IsChecked = s.Variable != null };
+        name.IsVisible = s.Variable != null;
+        on.IsCheckedChanged += (_, _) =>
+        {
+            s.Variable = on.IsChecked == true ? MacroVariables.Free("object_count", MacroVariables.Of(_steps)) : null;
+            name.Text = s.Variable ?? "";
+            // Emptying the box writes an empty name.
+            if (on.IsChecked != true) s.Variable = null;
+            name.IsVisible = on.IsChecked == true;
+        };
+        return Ui.Row(on, name);
+    }
+
+    static Control[] FirstTime() => [Hint($"Objects are recognized on this computer, and nothing on the screen is sent anywhere. The first use downloads the network for it from GitHub ({ObjectFinder.Megabytes} MB), and Test does that too.")];
 
     /// <summary>Where what was read goes. The variables come beside the choice, and the settings of a file below it.</summary>
     /// <param name="own">The name of the new variable that is offered first, so that the step does not write over that of another. Null offers the first one there is.</param>
@@ -1372,6 +1418,55 @@ public sealed class StepDialog : Dialog
         }
         catch (Exception e) { _result.Text = e.Message; }
     }
+
+    /// <summary>Shows how the download goes, if there is one.</summary>
+    Task PrepareObjects(IDesktop d)
+    {
+        int shown = -1;
+        return d.PrepareObjects(part =>
+        {
+            int percent = (int)(part * 100);
+            if (Interlocked.Exchange(ref shown, percent) != percent) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (shown == percent) _result.Text = $"Downloading the network, only this once: {percent} %"; });
+        }, _closed.Token);
+    }
+
+    /// <summary>Runs a test of recognizing, with the window out of the way after the download.</summary>
+    async void Recognize(Func<IDesktop, MacroStep, Task<string>> test)
+    {
+        if (_model.Desktop is not { } d) return;
+        try
+        {
+            await PrepareObjects(d);
+            var s = Now(Step).Copy();
+            _result.Text = await ScreenPick.Behind(this, () => test(d, s));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    void FindObjectsNow() => Recognize((d, s) => Task.Run(() =>
+    {
+        var area = d.AreaOf(s);
+        var all = area.IsEmpty ? [] : d.FindObjects(area);
+        var places = ScreenObjects.Wanted(all, s);
+        if (places.Count > 0)
+        {
+            var place = ScreenText.Choose(places, s.Which ?? WhichPlace.Top, area, d.MousePosition()) ?? places[0];
+            return $"Found {places.Count}{(places.Count > 1 ? $". {(s.Which == WhichPlace.None ? "One of them" : "The chosen one")} is" : "")} at {place.Middle.X}, {place.Middle.Y}.";
+        }
+        // Tells whether it was taken for something else.
+        return all.Count == 0 ? "Not found. Nothing was recognized there." : $"Not found. This was recognized there: {Surest(all)}";
+    }));
+
+    void ScanObjectsNow() => Recognize(async (d, s) =>
+    {
+        if (await AreaNow(d, s) is not { } area) return "No area was drawn.";
+        var all = area.IsEmpty ? [] : await Task.Run(() => d.FindObjects(area));
+        List<ScreenObject> sure = [.. ScreenObjects.SureOf(all, s)];
+        return sure.Count > 0 ? $"This was recognized: {ScreenObjects.Of(sure, ObjectList.NamesAndNumbers)}" : all.Count == 0 ? "Nothing was recognized." : $"Nothing was recognized surely enough. The nearest: {Surest(all)}";
+    });
+
+    static string Surest(IEnumerable<ScreenObject> all) => string.Join(", ", all.OrderByDescending(o => o.Sure).Take(6).Select(o => $"{o.Name} ({o.Sure * 100:0} %)"));
 
     async void ShootNow()
     {

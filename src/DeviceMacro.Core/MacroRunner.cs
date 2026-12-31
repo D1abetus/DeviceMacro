@@ -107,7 +107,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -286,11 +286,12 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (move) await Go(spot, s.Wander);
     }
 
-    async Task GoToText(MacroStep s, FoundText found)
+    /// <param name="places">All the places where the text or object of the step is.</param>
+    async Task GoToOne(MacroStep s, IReadOnlyList<Area> places)
     {
-        if (ScreenText.Choose(found.Places, s.Which ?? WhichPlace.Top, Desk.AreaOf(s), Desk.MousePosition()) is { } place) await GoToFound(s, place);
-        // The mouse stays when no place is wanted for it, but the text was found all the same.
-        else if (found.Places is [var first, ..]) SaveSpot(s, first.Middle);
+        if (ScreenText.Choose(places, s.Which ?? WhichPlace.Top, Desk.AreaOf(s), Desk.MousePosition()) is { } place) await GoToFound(s, place);
+        // The mouse stays when no place is wanted for it, but something was found all the same.
+        else if (places is [var first, ..]) SaveSpot(s, first.Middle);
     }
 
     /// <summary>Puts the place of what was found in the variables of the step.</summary>
@@ -501,7 +502,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 return true;
             case StepKind.IfText:
                 if (Desk.FindText(s, stop) is not { } text) return false;
-                await GoToText(s, text);
+                await GoToOne(s, text.Places);
                 return true;
             default:
                 if (Desk.FindImage(s, stop) is not { } found) return false;
@@ -637,7 +638,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.FindText:
                 FoundText? text = null;
                 await Expect(s, () => (text = Desk.FindText(s, stop)) != null, $"The text {string.Join(" or ", (s.Texts ?? []).Where(t => t.Trim().Length > 0).Select(t => $"\"{t.Trim()}\""))} was not found on the screen.");
-                if (text != null) await GoToText(s, text);
+                if (text != null) await GoToOne(s, text.Places);
                 break;
             case StepKind.ScanCode:
                 ScreenCode? code = null;
@@ -647,6 +648,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await GoToFound(s, code.Area);
                 break;
             case StepKind.ReadText: await ReadText(s); break;
+            case StepKind.FindObject: await FindObject(s); break;
+            case StepKind.ScanObjects: await ScanObjects(s); break;
             case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
@@ -748,6 +751,30 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         string text = area.IsEmpty ? "" : ScreenText.Of(Desk.ReadText(area, stop), s.CleanText == true);
         if (text.Length == 0) TimeRanOut(s, "No text was found on the screen.");
         else SaveFound(s, text);
+    }
+
+    async Task FindObject(MacroStep s)
+    {
+        // A download must not use up the time of the step.
+        await Desk.PrepareObjects(_ => { }, stop);
+        List<Area> places = [];
+        bool found = await Until(() => (places = Desk.FindObjects(s, stop)).Count > 0, Clamp(s.TimeoutMs));
+        // None is a number too, so that a macro can go on and compare it.
+        if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, places.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (found) await GoToOne(s, places);
+        else TimeRanOut(s, $"{(s.Texts is { Count: > 0 } names ? $"No {string.Join(" or ", names)}" : "No object")} was found on the screen.");
+    }
+
+    /// <summary>Tells and saves what is in an area. What was saved before stays when there is nothing, unless only the number is saved.</summary>
+    async Task ScanObjects(MacroStep s)
+    {
+        await Desk.PrepareObjects(_ => { }, stop);
+        if (await AreaToRead(s) is not { } area) return;
+        List<ScreenObject> found = area.IsEmpty ? [] : [.. ScreenObjects.SureOf(Desk.FindObjects(area, stop), s)];
+        var what = s.Objects ?? ObjectList.NamesAndNumbers;
+        if (found.Count > 0 || what == ObjectList.Number) SaveFound(s, ScreenObjects.Of(found, what));
+        if (found.Count == 0) TimeRanOut(s, "No objects were recognized on the screen.");
+        else if (s.Tell == true) await Desk.Message(ScreenObjects.Of(found, ObjectList.NamesAndNumbers), stop);
     }
 
     async Task WaitInput(MacroStep s)
