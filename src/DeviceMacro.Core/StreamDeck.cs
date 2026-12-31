@@ -18,15 +18,18 @@ public sealed record DeckReport(bool[]? Keys = null, bool[]? Dials = null, int[]
 /// The sizes and messages of each Stream Deck, from https://docs.elgato.com/streamdeck/hid and the python-elgato-streamdeck project. No input or output here.
 /// </summary>
 /// <param name="WindowWidth">The strip above the dials, or the small display of the Neo.</param>
+/// <param name="PingMs">How often it must hear that a program is there, or 0. Without that it goes back to its own pictures.</param>
 public sealed record DeckModel(string Name, int[] Products, int Columns, int Rows, DeckModel.Family Kind = DeckModel.Family.Current,
-    int KeyWidth = 0, int KeyHeight = 0, DeckTurn Turn = DeckTurn.Half, int Dials = 0, int TouchKeys = 0, int WindowWidth = 0, int WindowHeight = 0)
+    int KeyWidth = 0, int KeyHeight = 0, DeckTurn Turn = DeckTurn.Half, int Dials = 0, int TouchKeys = 0, int WindowWidth = 0, int WindowHeight = 0, int PingMs = 0)
 {
     public enum Family { Original, Mini, Current }
 
-    public const int Vendor = 0x0FD9;
+    public const int Vendor = 0x0FD9, Corsair = 0x1B1C;
 
     public static readonly DeckModel Standard = new("Stream Deck", [0x006D, 0x0080, 0x00A5, 0x00B9], 5, 3, KeyWidth: 72, KeyHeight: 72);
     public static readonly DeckModel Xl = new("Stream Deck XL", [0x006C, 0x008F, 0x00BA], 8, 4, KeyWidth: 96, KeyHeight: 96);
+    /// <summary>The right end of Corsair's keyboard. The rest of it is an ordinary keyboard. Its messages are from the node-elgato-stream-deck project (MIT).</summary>
+    public static readonly DeckModel Galleon = new("Corsair Galleon 100 SD", [0x2B18], 3, 4, KeyWidth: 160, KeyHeight: 160, Turn: DeckTurn.None, Dials: 2, WindowWidth: 720, WindowHeight: 384, PingMs: 500);
     public static readonly DeckModel[] All =
     [
         Standard,
@@ -37,10 +40,16 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
         new("Stream Deck +", [0x0084], 4, 2, KeyWidth: 120, KeyHeight: 120, Turn: DeckTurn.None, Dials: 4, WindowWidth: 800, WindowHeight: 100),
         new("Stream Deck + XL", [0x00C6], 9, 4, KeyWidth: 112, KeyHeight: 112, Turn: DeckTurn.Left, Dials: 6, WindowWidth: 1200, WindowHeight: 100),
         new("Stream Deck Studio", [0x00AA], 16, 2, KeyWidth: 80, KeyHeight: 120, Turn: DeckTurn.None, Dials: 2),
-        new("Stream Deck Pedal", [0x0086], 3, 1)
+        new("Stream Deck Pedal", [0x0086], 3, 1),
+        Galleon
     ];
 
     public static DeckModel? Find(int product) => All.FirstOrDefault(m => m.Products.Contains(product));
+    public static DeckModel? Find(int vendor, int product) => Find(product) is { } m && m.Maker == vendor ? m : null;
+
+    public int Maker => this == Galleon ? Corsair : Vendor;
+    /// <summary>Its big display is above the keys and can't be touched.</summary>
+    public bool HasScreen => WindowHeight > KeyHeight && HasStrip;
 
     public int KeyCount => Columns * Rows;
     public bool HasImages => KeyWidth > 0;
@@ -113,9 +122,14 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
         });
     }
 
+    public static byte[] Ping() => Feature(32, 0x03, 0x27);
+
     /// <summary>The messages that fill the strip above the dials or the small display.</summary>
-    public IEnumerable<byte[]> WindowImage(byte[] image) =>
-        Parts(image, 1024, 1016, (part, last, length) => [0x02, 0x0B, 0, last, (byte)length, (byte)(length >> 8), (byte)part, (byte)(part >> 8)]);
+    public IEnumerable<byte[]> WindowImage(byte[] image) => HasScreen
+        // An image for a part of the display, which here is all of it: its place, size and then the same as below.
+        ? Parts(image, 1024, 1008, (part, last, length) => [0x02, 0x0C, 0, 0, 0, 0, (byte)WindowWidth, (byte)(WindowWidth >> 8), (byte)WindowHeight, (byte)(WindowHeight >> 8),
+            last, (byte)part, (byte)(part >> 8), (byte)length, (byte)(length >> 8), 0])
+        : Parts(image, 1024, 1016, (part, last, length) => [0x02, 0x0B, 0, last, (byte)length, (byte)(length >> 8), (byte)part, (byte)(part >> 8)]);
 
     static IEnumerable<byte[]> Parts(byte[] image, int size, int most, Func<int, byte, int, byte[]> head)
     {

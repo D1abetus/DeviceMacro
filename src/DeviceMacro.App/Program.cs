@@ -200,7 +200,8 @@ public sealed class App : Application
             _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
                 new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
                 new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder(),
-                new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), new HidNagaFinder(), controller: new ControllerFinder(), nameless: OperatingSystem.IsWindows() ? new NamelessButtons() : null);
+                new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), new HidNagaFinder(), controller: new ControllerFinder(), nameless: OperatingSystem.IsWindows() ? new NamelessButtons() : null,
+                bragi: new HidBragiFinder(), blackWidow: new HidBlackWidowFinder(), via: new HidViaFinder());
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);

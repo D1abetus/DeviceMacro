@@ -32,8 +32,10 @@ sealed class FakeDeck(int product = 0x0080) : IDeckFinder, IDeckLink
         if (!Present) throw new IOException("gone");
         Assert.Equal(1024, m.Length);
         Assert.Equal(2, m[0]);
-        _parts.AddRange(m.AsSpan(8, m[4] | m[5] << 8));
-        if (m[3] == 0) return;
+        bool screen = m[1] == 0x0C;
+        if (screen) Assert.Equal((0, 0, Model.WindowWidth, Model.WindowHeight), (m[2] | m[3] << 8, m[4] | m[5] << 8, m[6] | m[7] << 8, m[8] | m[9] << 8));
+        _parts.AddRange(screen ? m.AsSpan(16, m[13] | m[14] << 8) : m.AsSpan(8, m[4] | m[5] << 8));
+        if (m[screen ? 10 : 3] == 0) return;
         if (m[1] == 7) (Images[m[2]], ImageCount) = ([.. _parts], ImageCount + 1);
         else Window = [.. _parts];
         _parts.Clear();

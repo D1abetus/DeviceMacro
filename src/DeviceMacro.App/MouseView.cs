@@ -96,7 +96,7 @@ public static class G502XLook
         new(G("M 1008,248 L 1022,244 C 1028,262 1032,280 1036,298 L 1024,300 C 1016,284 1010,266 1008,248 Z"), Small, Groove)
     ];
 
-    public static readonly MouseLook Look = new([.. G502X.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default, c.Id == G502X.Left))], Spots, FromAbove, FromSide,
+    public static readonly MouseLook Look = new([.. G502X.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default))], Spots, FromAbove, FromSide,
         [.. Enumerable.Range(0, 12).Select(i => (new Point(358, 114 + i * 6), 21.0))], new Rect(234, 45, 236, 388));
 }
 

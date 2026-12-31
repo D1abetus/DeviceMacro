@@ -56,6 +56,8 @@ public abstract class HidppSession(IMouseFinder finder, MacroPlayer player, Devi
     protected abstract void Apply(HidppChannel device, DeviceSetup setup);
     /// <summary>The device has forgotten its setup.</summary>
     protected abstract void Forget();
+    /// <summary>The device is gone or let go.</summary>
+    protected virtual void Released() { }
     protected abstract void OnEvent(byte feature, int number, byte[] data);
     protected virtual BatteryLevel? AskBattery(HidppChannel device) =>
         _battery != 0 ? BatteryLevel.Read(device.Call(_battery, 1)) : _volts != 0 ? BatteryLevel.ReadVolts(device.Call(_volts, 0)) : _oldBattery != 0 ? BatteryLevel.ReadOld(device.Call(_oldBattery, 0)) : null;
@@ -235,6 +237,7 @@ public abstract class HidppSession(IMouseFinder finder, MacroPlayer player, Devi
         {
             channel.Event -= Hear;
             LetGo();
+            Released();
             SetBattery(null);
         }
     }

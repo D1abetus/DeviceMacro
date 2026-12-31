@@ -35,7 +35,7 @@ public static class SymmetricLook
         new("RightBack", new(454, 211), LabelSide.Right, 232, 480)
     ];
 
-    static IReadOnlyList<DeviceButton> Buttons(string model) => [.. G502X.Models.First(m => m.Name == model).Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default, c.Id == G502X.Left))];
+    static IReadOnlyList<DeviceButton> Buttons(string model) => [.. G502X.Models.First(m => m.Name == model).Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default))];
 
     static readonly MouseShape[] G900Side =
     [

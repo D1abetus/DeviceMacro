@@ -338,7 +338,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             }
             SetStatus(true, model.Name, true);
             var shown = new Dictionary<string, object>();
-            long seen = Environment.TickCount64;
+            long seen = Environment.TickCount64, pinged = 0;
             while (!_quit && !_again && !_off)
             {
                 long now = Environment.TickCount64;
@@ -346,9 +346,10 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 if (now - seen > 10_000) _again = true;
                 seen = now;
                 if (!link.Present) return;
+                Ping(link, ref pinged);
                 Listen(model);
                 FindFinished();
-                Show(link, shown);
+                Show(link, shown, ref pinged);
                 // Macros of this app report when they end, so this only has to be quick enough for their start.
                 _wake.WaitOne(_moving ? 20 : 50);
             }
@@ -357,10 +358,18 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         finally { link.Report -= Keep; }
     }
 
+    static void Ping(IDeckLink link, ref long pinged)
+    {
+        long now = Environment.TickCount64;
+        if (link.Model.PingMs == 0 || now - pinged < link.Model.PingMs - 100) return;
+        link.SetFeature(DeckModel.Ping());
+        pinged = now;
+    }
+
     // --- showing -----------------------------------------------------------------------
 
     /// <summary>Sends what looks different now. Keys pressed meanwhile are answered between two images.</summary>
-    void Show(IDeckLink link, Dictionary<string, object> shown)
+    void Show(IDeckLink link, Dictionary<string, object> shown, ref long pinged)
     {
         var model = link.Model;
         if (!model.HasImages) return;
@@ -384,6 +393,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             if (!New($"key {i}", face)) continue;
             foreach (var message in model.KeyImage(i, Image(face, () => _painter.Key(model, face)))) link.Write(message);
             Listen(model);
+            Ping(link, ref pinged);
             if (_quit || page != Page || dark != _stealth) return; // the next round draws the new page
         }
         for (int i = 0; i < model.TouchKeys; i++)

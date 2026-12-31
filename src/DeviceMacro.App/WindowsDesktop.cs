@@ -72,6 +72,23 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public (int X, int Y)? MousePosition() => WindowsInput.MousePosition();
     public Area Screens() => OperatingSystem.IsWindows() ? new(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)) : default;
     public Area? FrontWindow() => Windows.FrontArea();
+    [LibraryImport("user32.dll")]
+    private static partial nint OpenInputDesktop(uint flags, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint access);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseDesktop(nint desktop);
+
+    public bool IsLocked()
+    {
+        const uint read = 1;
+        if (!OperatingSystem.IsWindows()) return false;
+        // The lock screen is on a desktop of its own, which Windows does not open for programs.
+        nint desktop = OpenInputDesktop(0, false, read);
+        if (desktop == 0) return true;
+        CloseDesktop(desktop);
+        return false;
+    }
+
     public FrontProgram? ProgramInFront() => Windows.FrontProgram();
 
     public Picture Look(Area a)

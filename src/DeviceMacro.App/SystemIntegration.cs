@@ -42,6 +42,8 @@ public static class Paths
     public static readonly string MouseBackups = Path.Combine(Folder, "mouse-backup");
     /// <summary>What a Razer Naga had before DeviceMacro changed it.</summary>
     public static readonly string NagaBackup = Path.Combine(MouseBackups, "naga-epic-chroma.txt");
+    /// <summary>What the keys of keyboards with VIA were before DeviceMacro changed them.</summary>
+    public static readonly string ViaBackups = Path.Combine(KeyboardBackups, "via");
     /// <summary>Where the separate Launchpad Macro app keeps its pads. Only read, never changed.</summary>
     public static readonly string OldLaunchpad = Environment.GetEnvironmentVariable("LAUNCHPADMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaunchpadMacro");

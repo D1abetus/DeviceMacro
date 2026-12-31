@@ -1,6 +1,6 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck or a game controller into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, the macro keys of newer Corsair keyboards, a Razer BlackWidow V4 Pro and keyboards of Keychron and Lemokey, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck or a game controller into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver. Only macros that press a [game controller](#game-controllers) need one, which you install yourself.
 
@@ -11,6 +11,8 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Corsair | K95 RGB Platinum | ✅ Supported, tested |
 | Corsair | K95 RGB Platinum SE | Supported, not tested |
 | Corsair | K95 RGB (the older one with 18 G-keys) | Supported, not tested |
+| Corsair | K100 RGB, K55 RGB PRO, Vanguard Air 99 (with a cable) | Supported, not tested |
+| Corsair | Galleon 100 SD, its Stream Deck keys, display and dials | Supported, not tested |
 | Corsair | Scimitar RGB, PRO RGB and RGB Elite (with a cable) | Supported, not tested |
 | Logitech | G502 X PLUS, G502 LIGHTSPEED | ✅ Supported, tested |
 | Logitech | G502 X, G502 X LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
@@ -18,10 +20,13 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | MX Master 4, 3S, 3, 2S and the original | Supported, not tested |
 | Logitech | M705 (M-R0009) | ✅ Supported, tested |
 | Logitech | M705 (M-R0073) | Supported, not tested |
-| Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
+| Logitech | G915, G913, G815 and their X models (not the TKL ones) | Supported, not tested |
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
 | Logitech | G27 wheel with its pedals and shifter | ✅ Supported, tested |
 | Razer | Naga Epic Chroma | Supported, not tested |
+| Razer | BlackWidow V4 Pro (not the 75% one) | Supported, not tested |
+| Keychron, Lemokey | Keyboards that work with [VIA](https://www.caniusevia.com) or Keychron Launcher: Q, V, K Pro, K Max, K QMK, C Pro, B0 Max, Q Ultra, F and L series and others | Supported, not tested |
+| Glorious | GMMK Numpad, only with QMK firmware | Supported, not tested |
 | Microsoft | SideWinder X4 | ✅ Supported, tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
 | Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
@@ -46,7 +51,7 @@ Some devices don't tell a number of their own, or can't be used many at once:
 - Some devices without a serial number are known by their USB port, such as a G27, a SideWinder X4 and a Switch Pro controller on its cable. Two of the same model can swap settings if you swap their ports.
 - Two Xbox controllers are known by the order in which Windows lists them, which can change when they are switched off and on. An Xbox controller is not used while a PlayStation, Switch Pro or Steam controller is, because other programs show those as Xbox controllers too.
 - Of two old M705 (M-R0009) mice behind the same receiver, Windows does not tell whose thumb button was pressed. Give each its own receiver.
-- One Naga, Powerplay mat, Arctis base station and one Steam Controller for each receiver is used at a time.
+- One Keychron or Lemokey keyboard, Naga, Powerplay mat, Arctis base station and one Steam Controller for each receiver is used at a time.
 
 ## Install it
 
@@ -69,7 +74,8 @@ The keyboard then goes back to the lights stored in its own memory.
 
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle, Ripple from pressed keys, or Off.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
-- **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
+- **Buttons:** click a key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
+- **All keys:** every key of a K95 and the other supported keyboards can be set, not only the G-keys. See [Ordinary keys](#ordinary-keys).
 - **App volume**, under **Media buttons** in that menu and under **Sounds and media** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
 - **Macros:** shared by all devices and kept in folders, which can be sorted by date or name. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
@@ -80,7 +86,7 @@ The keyboard then goes back to the lights stored in its own memory.
 **Settings** on the home page has six tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup). **Windows** has the choice to open DeviceMacro when Windows starts. It is off until you turn it on. When it is on, you can also choose a macro that plays once right after that.
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
-Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
+Normally only the G-keys, the profile, brightness and lock keys and the keys you have set on a K95 report to the app. It follows all keys only while an ordinary key is set on a SideWinder X4 or G915, while you record, while the Ripple effect is on, and while a macro that
 waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
 
 ## Automatic profiles
@@ -138,7 +144,7 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
 - G9 on its default switches that mouse to the next profile while any button is set.
-- The left button always stays a left click, so that the mouse can always be used.
+- The left button can be changed too, but DeviceMacro warns first, because the mouse then no longer clicks. After you accept the warning, it stays away for 10 minutes. To change it back without a left click, right-click the left button in the picture and press Enter, which chooses **Default**.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 
 ## Other G502 mice, G900 and G PRO Wireless
@@ -157,6 +163,17 @@ The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only c
 - A mouse that is paired with the mat works as it does with its own receiver, and has its own tab.
 - **Pair a mouse** opens pairing for 30 seconds. Switch the mouse off and on close to the mat. The mat has room for one mouse, so the new one probably replaces the old one.
 - **Light** has the effect, color and brightness of the mat's light, for each profile. Nothing is written to the mat's memory.
+
+## Ordinary keys
+
+Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB, SideWinder X4, G915 and the other keyboards with macro keys, any key can have a macro or be disabled: letters, Enter, Ctrl, the numpad and the media keys. Keys with something set are bright.
+
+- DeviceMacro warns before a key loses its own work. After you accept the warning, it stays away for 10 minutes. **Default** in the key's menu brings the key back, and needs only the mouse.
+- On a K95, only that keyboard's key changes. On the others the key changes on every keyboard you type with, because Windows does not tell which one a key came from.
+- On the lock screen, and when Windows asks for administrator rights, the keys type as usual. A K95 needs a moment for it. They also type as usual while a macro is recorded and while a window of DeviceMacro asks for a key.
+- Macros can press a key that has something set. It then works as usual.
+- If the app is ended by force, the set keys of a K95 stay silent until you start the app again or unplug the keyboard and plug it back in. Other keyboards type as usual at once.
+- The volume roller of the K95 can't be set.
 
 ## G915, G913 and G815
 
@@ -210,6 +227,39 @@ The wheel, the shifter and the pedals each have a picture. Press a button on the
   - Degrees of rotation: from 40 to 900 degrees from end to end.
 - The forces need the shifter and clutch turned on. They are the same in every game, and nothing is stored in the wheel. Quitting the app gives the wheel its own spring and 900 degrees back.
 - The strength of a game's own effects, combined pedals and the sensitivity of the pedals are settings of Logitech's driver, so they are not here. If Logitech Gaming Software is running, it and DeviceMacro can change each other's forces.
+
+## K100, K55 RGB PRO and Vanguard Air 99
+
+- The six G-keys or S-keys can be set, on the Vanguard also the Stream Deck key, and on the K100 and the Vanguard the dial: turning left, turning right and pressing.
+- All lights have one color: Static, Breathing, Color cycle or Off, with a brightness. Single keys have no colors of their own.
+- While DeviceMacro runs, the keyboard does not use the lights and macros that are stored in it. The dial of the Vanguard changes the volume until you set something else, and the dial of the K100 does nothing. Quitting the app gives the keyboard back to its own settings, and nothing is stored in it.
+- If an ordinary key stops typing, press **Disable** at the top right and tell which key it was. The extra keys of European Vanguards are the least certain.
+- Quit iCUE, because it uses the same commands.
+
+The **Galleon 100 SD** has no G-keys. Its twelve display keys, two dials and big display work as a [Stream Deck](#stream-deck), and the rest is an ordinary keyboard. Quit iCUE and the Stream Deck app.
+
+## G915 X
+
+- G1 to G9 can be set on the G915 X and G915 X LIGHTSPEED, with a cable or a receiver, not over Bluetooth. The G913 X and G815 X are recognized by their names.
+- These G-keys type F13 to F21 by themselves, and DeviceMacro takes those. Nothing is sent to the keyboard. F13 to F21 of any other keyboard start the same macros. A G-key with nothing set goes on typing its own key.
+
+## BlackWidow V4 Pro
+
+- M1 to M5, the three side buttons and pressing the dial can be set. The lights are not changed.
+- While one of them is set, the keyboard is in the mode that Razer Synapse uses: its Fn combinations do not work, and the dial may scroll instead of changing the volume. With nothing set, the keyboard is left alone. Quitting the app ends the mode.
+- Quit Razer Synapse, because it uses the same keys.
+
+## Keychron, Lemokey and GMMK Numpad
+
+These have no macro keys of their own, so you pick up to twelve keys that start macros.
+
+- Click a place in the picture, press **Choose the key**, and then press the key on the keyboard. The keyboard stores a hidden key from F13 to F24 on it, in its own memory, and DeviceMacro takes that. Only this keyboard changes.
+- What the key had is copied to `%APPDATA%\DeviceMacro\keyboard-backup\via` first, and **Give back** restores it. Nothing is written before you choose a key.
+- A picked key with nothing set types what it always has. While DeviceMacro is not running, picked keys do not type, so give them back before you remove the app.
+- A key that does two things in the keyboard, such as a different thing when it is held, can't be picked.
+- It works with a cable, and also with the receiver if the receiver lets VIA through. Bluetooth does not work.
+- Models without VIA, such as the first K and C series, can't be used this way. A GMMK Numpad with its first firmware can't either.
+- F13 to F24 are shared with the side buttons of a [Naga](#razer-naga-epic-chroma) and the G-keys of a [G915 X](#g915-x). The app does not let you choose a key for a place that one of them uses.
 
 ## SideWinder X4
 
@@ -437,9 +487,10 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The order of the G27's axes and buttons comes from [ps5-wheel-adapter](https://github.com/Meudo31/ps5-wheel-adapter). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The order of the G27's axes and buttons comes from [ps5-wheel-adapter](https://github.com/Meudo31/ps5-wheel-adapter). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The keys of the G915 X come from the OpenGHub-g915-910 project. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code.
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
-Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
+Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project, and for the Galleon 100 SD from [node-elgato-stream-deck](https://github.com/Julusian/node-elgato-stream-deck).
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Separating vocals uses the UVR-MDX-NET-Voc_FT model of [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) by Anjok07 and its developers. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 Sounds are played with [NAudio](https://github.com/naudio/NAudio).
+The K100, K55 RGB PRO and Vanguard Air 99 are known from [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub) and ckb-next, the macro keys of the BlackWidow from [openrazer-win](https://pypi.org/project/openrazer-win/), and the keyboards of Keychron from [VIA](https://www.caniusevia.com/docs/specification) and QMK. Only facts were used, no code.
 Keyboard protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.

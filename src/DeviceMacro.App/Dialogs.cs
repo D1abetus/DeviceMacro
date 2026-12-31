@@ -69,6 +69,31 @@ public sealed class LayoutWindow : Dialog
     }
 }
 
+/// <summary>What a person is told before a button is changed that the computer is hard to use without. Buttons with an equal one are asked about together.</summary>
+public sealed record ChangeWarning(string Title, string Text)
+{
+    /// <summary>After a yes, the same warning stays away for this long.</summary>
+    public static readonly TimeSpan Rest = TimeSpan.FromMinutes(10);
+
+    public static readonly ChangeWarning LeftButton = new("The left button will stop clicking",
+        "The left button will only do what you choose here. You can't click, select or drag anything with it, in DeviceMacro, Windows or other programs, until you change it back.\n\n"
+        + "To change it back without a left click, right-click the left button in the mouse picture and press Enter. Default is the first line, so it is already chosen. Another mouse or a touchpad works too.");
+}
+
+/// <summary>Asks before a button with a <see cref="ChangeWarning"/> is changed.</summary>
+public sealed class ChangeWarningWindow : Dialog
+{
+    public ChangeWarningWindow(ChangeWarning warning) : base("Are you sure?", ok: "I know what I'm doing")
+    {
+        // Enter must not say yes to this.
+        OkButton.IsDefault = false;
+        TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 };
+        var title = Line($"⚠ Warning: {MacroText.Lower(warning.Title)}");
+        (title.FontSize, title.FontWeight, title.Foreground) = (17, FontWeight.Bold, Brushes.Orange);
+        SetBody(Ui.Column(title, Line(warning.Text), Ui.Hint($"This is not asked again for {ChangeWarning.Rest.TotalMinutes:0} minutes after you accept it.")));
+    }
+}
+
 /// <summary>What a "Show message" step shows. It waits for OK.</summary>
 public sealed class MessageWindow : Dialog
 {

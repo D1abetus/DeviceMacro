@@ -10,7 +10,7 @@ public abstract class BoxPage : PicturePage
     readonly IDeviceSession _session;
     (string Name, MouseLook Look)[] _parts;
     readonly SectionBar<int>? _bar;
-    readonly Control? _extra;
+    Control? _extra;
     readonly Border _place = new();
 
     public override ActionPanel Buttons { get; }
@@ -20,15 +20,18 @@ public abstract class BoxPage : PicturePage
     /// <summary>What stays under the picture and the settings.</summary>
     protected Border Below { get; } = new();
     public override IDeviceSession Session => _session;
+    /// <summary>The picture of the ordinary keys, for a keyboard where they can be set.</summary>
+    public OrdinaryKeys? Keys { get; }
     protected AppModel Model { get; }
     readonly string _usual;
     public override string Title => Model.TitleFor(_session.Device, _usual);
 
-    protected BoxPage(AppModel model, IDeviceSession session, string title, params (string Name, MouseLook Look)[] parts) : this(model, session, title, null, parts) { }
+    protected BoxPage(AppModel model, IDeviceSession session, string title, params (string Name, MouseLook Look)[] parts) : this(model, session, title, null, null, parts) { }
 
     /// <param name="title">What it is called while it is the only one of its kind.</param>
     /// <param name="extra">One more choice at the top, for settings instead of a picture.</param>
-    protected BoxPage(AppModel model, IDeviceSession session, string title, (string Name, Control Content)? extra, params (string Name, MouseLook Look)[] parts)
+    /// <param name="keys">For a keyboard whose ordinary keys can be set too: makes their picture, which is one more choice at the top.</param>
+    protected BoxPage(AppModel model, IDeviceSession session, string title, (string Name, Control Content)? extra, Func<ActionPanel, OrdinaryKeys>? keys, params (string Name, MouseLook Look)[] parts)
     {
         _extra = extra?.Content;
         string device = session.Device;
@@ -37,7 +40,8 @@ public abstract class BoxPage : PicturePage
         View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, Find(id).Default) };
         Buttons = new ActionPanel(model, device, Find, parts[0].Look.Buttons[0].Id) { IsVisible = false, HasDepth = id => DeviceIds.KindOf(device) == DeviceIds.G27 && G27.IsPedal(id) };
         var top = new StackPanel { Spacing = 10 };
-        if (parts.Length > 1)
+        if (keys != null) extra = ("All keys", _extra = Keys = keys(Buttons));
+        if (parts.Length > 1 || extra != null)
         {
             _bar = new(Show, [.. parts.Select((p, i) => (p.Name, i)), .. extra is { } e ? [(e.Name, parts.Length)] : Array.Empty<(string, int)>()]);
             top.Children.Add(_bar);
@@ -50,19 +54,22 @@ public abstract class BoxPage : PicturePage
         Grid.SetRow(Below, 2);
         Fill(model, grid);
         if (session is BoxSession box) box.ButtonPressed += Jump;
-        if (session is KeyboardSession keys) keys.GKeyPressed += Jump;
+        if (session is KeyboardSession corsair) corsair.GKeyPressed += Jump;
         void Jump(string id) => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real button jumps to it, also on another picture.
-            if (!IsEffectivelyVisible || Buttons.IsOpen || _place.Child != View || TopLevel.GetTopLevel(this) is not Window { IsActive: true }) return;
-            int part = Array.FindIndex(_parts, p => p.Look.Buttons.Any(b => b.Id == id));
+            if (!IsEffectivelyVisible || Buttons.IsOpen || _place.Child != View && _place.Child != Keys || TopLevel.GetTopLevel(this) is not Window { IsActive: true }) return;
+            int part = Keys != null && KeyMap.IsKey(id) ? _parts.Length : Array.FindIndex(_parts, p => p.Look.Buttons.Any(b => b.Id == id));
             if (part < 0) return;
             Show(part);
             Buttons.Pick(id);
         });
     }
 
-    DeviceButton Find(string id) => _parts.SelectMany(p => p.Look.Buttons).First(b => b.Id == id);
+    /// <summary>For keyboards whose ordinary keys are taken from Windows, see <see cref="TakenKeys"/>.</summary>
+    public const string EveryKeyboard = "Click any key to choose what it does. Bright keys have something set. Windows does not tell which keyboard a key came from, so a key that is set here changes on every keyboard you type with.";
+
+    DeviceButton Find(string id) => Keys != null && KeyMap.IsKey(id) ? OrdinaryKeys.Button(id) : _parts.SelectMany(p => p.Look.Buttons).First(b => b.Id == id);
 
     /// <summary>For a device whose models look different. With one picture there is nothing to choose at the top.</summary>
     protected void Change(params (string Name, MouseLook Look)[] parts)
@@ -74,7 +81,7 @@ public abstract class BoxPage : PicturePage
         Show(0);
         Buttons.Pick(View.Selected, true);
         _parts = parts;
-        if (_bar != null) _bar.IsVisible = parts.Length > 1;
+        if (_bar != null) _bar.IsVisible = parts.Length > 1 || _extra != null;
         Buttons.Reload();
     }
 
@@ -100,7 +107,7 @@ public sealed class G27Page : BoxPage
 
     public G27Page(AppModel model, G27Session session) : this(model, session, new WheelForcePanel(model, session)) { }
 
-    G27Page(AppModel model, G27Session session, WheelForcePanel force) : base(model, session, "G27", ("Force", force), ("Wheel", G27Look.Wheel), ("Shifter", G27Look.Shifter), ("Pedals", G27Look.Pedals))
+    G27Page(AppModel model, G27Session session, WheelForcePanel force) : base(model, session, "G27", ("Force", force), null, ("Wheel", G27Look.Wheel), ("Shifter", G27Look.Shifter), ("Pedals", G27Look.Pedals))
     {
         _force = force;
         model.Changed += () => _meters?.InvalidateVisual();
@@ -123,49 +130,56 @@ public sealed class SideWinderPage : BoxPage
     public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E5484D");
 
-    public SideWinderPage(AppModel model, SideWinderSession session) : base(model, session, "SideWinder X4", ("Keys", SideWinderLook.Look)) =>
+    public SideWinderPage(AppModel model, SideWinderSession session) : base(model, session, "SideWinder X4", null, b => new(model, session.Device, b, EveryKeyboard), ("Macro keys", SideWinderLook.Look)) =>
         Info.Children.Add(Ui.Hint("Click a key to choose what it does. The bank key can be set like the others. Profiles are switched in DeviceMacro."));
 }
 
 /// <summary>The tab of the older K95 RGB. Its lights follow the same settings as the ones of the K95 Platinum, without colors for single keys.</summary>
 public sealed class OldK95Page : BoxPage
 {
-    static readonly (string, LightEffect)[] Effects =
-        [("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave), ("Color cycle", LightEffect.Cycle), ("Lights off", LightEffect.Off)];
-    readonly AppModel _model;
 
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E9C23D");
 
-    public OldK95Page(AppModel model, KeyboardSession session) : base(model, session, "K95 RGB", ("Keys", OldK95Look.Look))
-    {
-        _model = model;
-        Load();
-    }
+    public OldK95Page(AppModel model, KeyboardSession session) : base(model, session, "K95 RGB", null, b => new(model, session.Device, b, "Click any key to choose what it does. Bright keys have something set.", "Brightness", "WinLock"), ("G-keys", OldK95Look.Look)) =>
+        ShowLights(model, session.Device);
 
-    Lighting Light => _model.SettingsOf(Session.Device).Lighting;
-
-    void Load()
+    void ShowLights(AppModel model, string device)
     {
-        void Change(Action change)
-        {
-            change();
-            _model.Touch();
-        }
-        var bright = new Slider { Minimum = 0, Maximum = 100, Width = 180, Value = Light.Brightness };
-        bright.ValueChanged += (_, _) => Change(() => Light.Brightness = (int)bright.Value);
-        var row = Ui.Row(
-            Ui.Field("Lights", Ui.Choice(Effects, Light.Effect == LightEffect.Ripple ? LightEffect.Static : Light.Effect, v => Change(() => Light.Effect = v))),
-            Ui.Field("Color", Ui.PickColor(Light.BaseColor, v => Change(() => Light.BaseColor = v))),
-            Ui.Field("Brightness", bright));
-        row.Spacing = 20;
         Info.Children.Clear();
-        Info.Children.AddRange([Ui.Hint("Click a key to choose what it does. This keyboard shows 512 colors, so some shades change a little."), row]);
+        Info.Children.AddRange([Ui.Hint("Click a key to choose what it does. This keyboard shows 512 colors, so some shades change a little."), LightRow.Make(model, device, true)]);
     }
 
     public override void Reload()
     {
         base.Reload();
-        Load();
+        ShowLights(Model, Session.Device);
+    }
+}
+
+/// <summary>The light settings of a keyboard without colors for single keys.</summary>
+static class LightRow
+{
+    static readonly (string, LightEffect)[] Effects =
+        [("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave), ("Color cycle", LightEffect.Cycle), ("Lights off", LightEffect.Off)];
+
+    /// <param name="waves">False when all lights have the same color.</param>
+    public static Control Make(AppModel model, string device, bool waves)
+    {
+        Lighting Light() => model.SettingsOf(device).Lighting;
+        void Change(Action change)
+        {
+            change();
+            model.Touch();
+        }
+        var bright = new Slider { Minimum = 0, Maximum = 100, Width = 180, Value = Light().Brightness };
+        bright.ValueChanged += (_, _) => Change(() => Light().Brightness = (int)bright.Value);
+        var now = Light().Effect switch { LightEffect.Ripple => LightEffect.Static, LightEffect.Wave when !waves => LightEffect.Cycle, var e => e };
+        var row = Ui.Row(
+            Ui.Field("Lights", Ui.Choice([.. Effects.Where(e => waves || e.Item2 != LightEffect.Wave)], now, v => Change(() => Light().Effect = v))),
+            Ui.Field("Color", Ui.PickColor(Light().BaseColor, v => Change(() => Light().BaseColor = v))),
+            Ui.Field("Brightness", bright));
+        row.Spacing = 20;
+        return row;
     }
 }
 
