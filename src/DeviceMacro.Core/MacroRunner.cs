@@ -151,7 +151,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         await WhileMouseMoves();
     }
 
-    static int Clamp(int? ms) => Math.Clamp(ms ?? 0, 0, 86_400_000);
+    internal static int Clamp(int? ms) => Math.Clamp(ms ?? 0, 0, 86_400_000);
 
     /// <summary>Asks again and again until the answer is yes. False when the time runs out.</summary>
     async Task<bool> Until(Func<bool> done, int timeout)
@@ -207,7 +207,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (s.X == null) return;
         await Go(s.InWindow == true ? Desk.SpotOf(s) : (s.X.Value, s.Y ?? 0), s.Wander, s.RandomPixels);
         // Programs need a moment to notice what is under the mouse.
-        await Task.Delay(15, stop);
+        await Task.Delay(MacroPlayer.Settle, stop);
     }
 
     async Task GoToFound(MacroStep s, Area found)

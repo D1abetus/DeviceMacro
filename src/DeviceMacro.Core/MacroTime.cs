@@ -1,0 +1,161 @@
+namespace DeviceMacro.Core;
+
+/// <summary>How long one round of a macro takes, in milliseconds and at its own speed.</summary>
+/// <param name="Least">With the shortest random waits.</param>
+/// <param name="Most">With the longest random waits.</param>
+/// <param name="Open">Something in it takes a time that nobody can know, such as waiting for a window. That is not counted.</param>
+/// <param name="Endless">It goes on until it is stopped.</param>
+public readonly record struct MacroTime(double Least, double Most, bool Open, bool Endless)
+{
+    /// <param name="find">Finds the macro that a "Run macro" step starts.</param>
+    public static MacroTime Of(Macro macro, Func<string, Macro?> find)
+    {
+        var t = new Counter(find).Whole(macro);
+        // A round ends only when the work beside it is done.
+        return new(t.Least + t.LeastBeside, t.Most + t.MostBeside, t.Open, t.Endless);
+    }
+
+    /// <summary>Like "1h 2min 3sec 4ms". Parts that are zero are left out.</summary>
+    public static string Text(double ms)
+    {
+        decimal left = (decimal)Math.Clamp(Math.Round(ms), 0, 1e18);
+        var parts = new List<string>();
+        foreach (var (unit, name) in new[] { (3_600_000m, "h"), (60_000m, "min"), (1000m, "sec"), (1m, "ms") })
+        {
+            if (left >= unit) parts.Add($"{Math.Floor(left / unit):0}{name}");
+            left %= unit;
+        }
+        return parts.Count == 0 ? "0ms" : string.Join(' ', parts);
+    }
+
+    /// <summary>Like "2sec (Random 5sec)". The brackets are there only when something is random.</summary>
+    public override string ToString() => Endless ? "until stopped" : $"{(Open ? "at least " : "")}{Text(Least)}{(Most > Least ? $" (Random {Text(Most)})" : "")}";
+
+    /// <summary>What comes after a part: the next step, the end of the REPEAT around it, or nothing.</summary>
+    enum Then { Next, Leave, Stop }
+
+    /// <summary>Beside is how much longer the text goes on that is typed while the next steps already play.</summary>
+    readonly record struct Part(double Least, double Most, double LeastBeside = 0, double MostBeside = 0, bool Open = false, bool Endless = false, bool MayLeave = false, bool MayStop = false, Then Then = Then.Next)
+    {
+        public static Part operator +(Part a, Part b) => new(a.Least + b.Least, a.Most + b.Most, Math.Max(a.LeastBeside - b.Least, b.LeastBeside), Math.Max(a.MostBeside - b.Most, b.MostBeside),
+            a.Open || b.Open, a.Endless || b.Endless, a.MayLeave || b.MayLeave, a.MayStop || b.MayStop, b.Then);
+    }
+
+    sealed class Counter(Func<string, Macro?> find)
+    {
+        readonly Dictionary<string, Part> _known = [];
+        /// <summary>Where the mouse is, as far as the steps tell. A way that wanders takes longer the longer it is.</summary>
+        (int X, int Y, bool InWindow)? _mouse;
+
+        public Part Whole(Macro m) => Steps(m.Steps, MacroBlocks.Partners(m.Steps), 0, m.Steps.Count, false);
+
+        /// <summary>The steps from one line up to another, with the blocks inside them.</summary>
+        Part Steps(IReadOnlyList<MacroStep> steps, int[] partner, int from, int to, bool inRepeat)
+        {
+            var sum = new Part();
+            for (int i = from; i < to; i++)
+            {
+                var s = steps[i];
+                int end = Math.Min(partner[i], to);
+                if (s.IsCondition)
+                {
+                    var yes = Steps(steps, partner, i + 1, end, inRepeat);
+                    var no = new Part();
+                    if (end < to && steps[end].Kind == StepKind.Else)
+                    {
+                        int last = Math.Min(partner[end], to);
+                        no = Steps(steps, partner, end + 1, last, inRepeat);
+                        end = last;
+                    }
+                    sum += Longer(yes, no);
+                    i = end;
+                }
+                else if (s.Kind == StepKind.Repeat)
+                {
+                    var round = Steps(steps, partner, i + 1, end, true);
+                    // Without an end the block is played once.
+                    sum += end == to && partner[i] >= steps.Count ? round with { Then = round.Then == Then.Stop ? Then.Stop : Then.Next, MayLeave = false } : Rounds(round, s.Count is > 0 and var n ? n : 0);
+                    i = end;
+                }
+                else if (s.Kind == StepKind.LeaveRepeat && inRepeat) return sum + new Part(0, 0, Then: Then.Leave);
+                else if (s.Kind == StepKind.StopMacro) return sum + new Part(0, 0, Then: Then.Stop);
+                else sum += s.Kind == StepKind.RunMacro ? Other(s.MacroId) : Step(s);
+                if (sum.Then != Then.Next) return sum;
+            }
+            return sum;
+        }
+
+        /// <summary>The longer way of an IF.</summary>
+        static Part Longer(Part a, Part b)
+        {
+            var p = a.Most >= b.Most ? a : b;
+            bool same = a.Then == b.Then;
+            return p with
+            {
+                Open = a.Open || b.Open || a.Endless != b.Endless, Endless = a.Endless && b.Endless,
+                MayLeave = a.MayLeave || b.MayLeave || !same && (a.Then == Then.Leave || b.Then == Then.Leave), MayStop = a.MayStop || b.MayStop || !same && (a.Then == Then.Stop || b.Then == Then.Stop),
+                Then = same ? a.Then : Then.Next
+            };
+        }
+
+        /// <param name="count">0 is without an end.</param>
+        static Part Rounds(Part round, int count)
+        {
+            if (round.Then != Then.Next) return round with { Then = round.Then == Then.Stop ? Then.Stop : Then.Next, MayLeave = false };
+            // Who knows in which round an IF ends it.
+            if (count == 0) return round.MayLeave || round.MayStop ? round with { Open = true, MayLeave = false } : round with { Endless = true };
+            return round with { Least = round.Least * count, Most = round.Most * count, MayLeave = false };
+        }
+
+        Part Other(string? id)
+        {
+            if (id == null || find(id) is not { } other) return default;
+            if (_known.TryGetValue(id, out var known)) return known;
+            // A macro that comes back to itself has no time of its own.
+            _known[id] = new(0, 0, Open: true);
+            return _known[id] = Whole(other);
+        }
+
+        Part Step(MacroStep s)
+        {
+            int ms = MacroRunner.Clamp(s.Ms);
+            switch (s.Kind)
+            {
+                case StepKind.Wait:
+                    int least = MacroRunner.Clamp(s.RandomMinMs);
+                    return new((double)ms + least, (double)ms + Math.Max(least, MacroRunner.Clamp(s.RandomMs)));
+                case StepKind.KeyPress or StepKind.Shortcut or StepKind.PasteClipboard: return Just(MacroPlayer.Tap);
+                case StepKind.KeyDown or StepKind.GamepadDown or StepKind.GamepadStick: return Just(ms);
+                case StepKind.GamepadPress: return Just(2 * MacroPlayer.GamepadTap);
+                case StepKind.Click: return ToSpot(s) + Just(s.Count == 2 ? 2 * MacroPlayer.Tap + MacroPlayer.DoubleClickGap : MacroPlayer.Tap);
+                case StepKind.MouseDown: return ToSpot(s) + Just(ms);
+                case StepKind.MouseUp or StepKind.Scroll: return ToSpot(s);
+                case StepKind.MouseMove: return Way(s);
+                case StepKind.MousePath:
+                    var way = MouseTrail.Parse(s.Trail);
+                    if (way.Count > 0) _mouse = (way[^1].X, way[^1].Y, false);
+                    return Just(way.Sum(p => (double)p.Ms));
+                case StepKind.Text when ms > 0:
+                    double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
+                    return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
+                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.FindPixel or StepKind.FindImage: return new(0, 0, Open: true);
+                case StepKind.Launch or StepKind.CopyFile or StepKind.MoveFile: return new(0, 0, Open: s.Finish == true);
+                default: return default;
+            }
+        }
+
+        static Part Just(double ms) => new(ms, ms);
+
+        Part ToSpot(MacroStep s) => s.X == null ? default : Way(s) + Just(MacroPlayer.Settle);
+
+        Part Way(MacroStep s)
+        {
+            var (from, to) = (_mouse, (s.X ?? 0, s.Y ?? 0, s.InWindow == true));
+            _mouse = to;
+            // Nobody knows where the mouse is before the first spot, or where a window is.
+            if (s.Wander == null || from is not { } start || start.InWindow != to.Item3) return default;
+            var (least, most) = MouseTrail.Time((start.X, start.Y), (to.Item1, to.Item2));
+            return new(least, most);
+        }
+    }
+}

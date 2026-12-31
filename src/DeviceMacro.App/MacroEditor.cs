@@ -25,9 +25,10 @@ public sealed class MacroEditor : UserControl
 
     readonly AppModel _model;
     readonly ListBox _list;
-    readonly Stack<MacroStep[]> _undo = new();
+    readonly Stack<MacroStep[]> _undo = new(), _redo = new();
     readonly Border _top = new();
-    readonly Button _record, _play, _save, _undoButton, _edit, _delete, _delays;
+    readonly Button _record, _play, _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all;
+    readonly Grid _tools;
     readonly TextBlock _note = Ui.Hint(""), _empty = Ui.Hint("No steps yet. Press RECORD, or add steps from the pictures on the left.");
     /// <summary>Shows where dragged steps land.</summary>
     readonly Border _dropLine = new()
@@ -38,6 +39,8 @@ public sealed class MacroEditor : UserControl
     readonly DispatcherTimer _dragScroll = new() { Interval = TimeSpan.FromMilliseconds(20) };
     /// <summary>The copied steps. They can also be pasted into another macro.</summary>
     static List<MacroStep> _copied = [];
+    /// <summary>Another window has to know that there is something to paste.</summary>
+    static event Action? CopiedChanged;
     List<Line> _lines = [];
     int _pressed = -1, _dropAt = -1;
     bool _keepOnPress;
@@ -75,9 +78,16 @@ public sealed class MacroEditor : UserControl
         (_save.Height, _save.MinWidth, _save.HorizontalContentAlignment, _save.VerticalContentAlignment) = (46, 84, HorizontalAlignment.Center, VerticalAlignment.Center);
         _savedShown.Tick += (_, _) => ShowUnsaved();
 
-        _undoButton = Tool("Undo", "M4,9 h10 a5,5 0 0 1 0,10 h-6 M8,5 l-4,4 l4,4", Ui.Muted, "Undo (Ctrl+Z)");
-        _undoButton.Click += (_, _) => Undo();
-        var tools = new StackPanel { Spacing = 3, Children = { _undoButton, new Border { Height = 1, Background = Ui.Muted, Opacity = 0.3, Margin = new Thickness(4, 2) } } };
+        _copy = ClipTools.Tool("Copy", ClipTools.Copy, "Keeps the selected steps for Paste, also into another macro (Ctrl+C)", Copy);
+        _paste = ClipTools.Tool("Paste", ClipTools.Paste, "Puts what was cut or copied below the selected steps, or at the end (Ctrl+V)", Paste);
+        _cut = ClipTools.Tool("Cut", ClipTools.Cut, "Takes the selected steps away and keeps them for Paste (Ctrl+X)", Cut);
+        _delete = ClipTools.Tool("Delete", ClipTools.Delete, "Takes the selected steps away (Delete)", DeleteSelected);
+        _edit = ClipTools.Tool("Edit", ClipTools.Edit, "Opens the settings of the selected step (Enter or a double click). With many steps selected, gives all their waits the same time.", () => { if (Selected.Count > 1) EditDelays(); else EditSelected(); });
+        _undoButton = ClipTools.Tool("Undo", ClipTools.Undo, "Ctrl+Z", Undo);
+        _redoButton = ClipTools.Tool("Redo", ClipTools.Redo, "Ctrl+Y", Redo);
+        _all = ClipTools.Tool("Select all", ClipTools.SelectAll, "Ctrl+A", () => _list!.SelectAll());
+        _tools = ClipTools.TwoRows(_copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all);
+        var tools = new StackPanel { Spacing = 3 };
         foreach (var g in StepCatalog.Groups)
         {
             var b = Tool(g.Name, g.Shape, g.Brush, g.Name);
@@ -107,20 +117,14 @@ public sealed class MacroEditor : UserControl
             Background = new SolidColorBrush(Color.Parse("#111316")), CornerRadius = new CornerRadius(6), ClipToBounds = true,
             Child = new DockPanel { Children = { Dock_(new Border { Background = Ui.Line, Child = header }, Dock.Top), new Panel { Children = { _empty, _list, _dropLine, _paint.Box } } } }
         };
-        _edit = Ui.Button("Edit step", EditSelected, "Opens the settings of the selected step. A double click or Enter does the same.");
-        _delete = Ui.Button("Delete steps", DeleteSelected, "Deletes the selected steps. The Delete key does the same.");
-        _delays = Ui.Button("Edit selected waits", EditDelays, "Gives all selected Wait steps the same time");
-        var bottom = new DockPanel { Children = { Dock_(Ui.Row(_edit, _delete, _delays), Dock.Right), _note } };
-        _note.VerticalAlignment = VerticalAlignment.Center;
-
         var side = new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new ScrollViewer { Content = tools } };
-        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), ColumnDefinitions = new("Auto,*"), RowSpacing = 12, ColumnSpacing = 10, Children = { _top, side, table, bottom } };
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), ColumnDefinitions = new("Auto,*"), RowSpacing = 12, ColumnSpacing = 10, Children = { _top, side, table, _note } };
         Grid.SetColumnSpan(_top, 2);
         Grid.SetRow(side, 1);
         Grid.SetRow(table, 1);
         Grid.SetColumn(table, 1);
-        Grid.SetRow(bottom, 2);
-        Grid.SetColumnSpan(bottom, 2);
+        Grid.SetRow(_note, 2);
+        Grid.SetColumnSpan(_note, 2);
         Content = Ui.Card(grid);
 
         // In the tray the shortcuts are left to other programs.
@@ -132,6 +136,7 @@ public sealed class MacroEditor : UserControl
             model.Recorder.StateChanged += OnRecorder;
             model.Recorder.RunningChanged += ShowPlay;
             model.Changed += OnChanged;
+            CopiedChanged += ShowTools;
             OnRecorder();
             OnChanged();
         };
@@ -143,6 +148,7 @@ public sealed class MacroEditor : UserControl
             model.Recorder.RunningChanged -= ShowPlay;
             if (_stays) ComeBack();
             model.Changed -= OnChanged;
+            CopiedChanged -= ShowTools;
             _bar?.Close();
             _bar = null;
             ShowUnsaved();
@@ -295,7 +301,7 @@ public sealed class MacroEditor : UserControl
         };
         var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
         (_record.Parent as Panel)?.Children.Clear();
-        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, right, _save);
+        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, right, _save, _tools);
         wrap.ItemSpacing = 10;
         foreach (var c in wrap.Children) c.VerticalAlignment = VerticalAlignment.Center;
         _top.Child = wrap;
@@ -338,6 +344,8 @@ public sealed class MacroEditor : UserControl
         ShowLines(Selected);
     }
 
+    MacroTime _time;
+
     List<int> Selected => [.. _list.Selection.SelectedIndexes.Where(i => i >= 0 && i < Macro.Steps.Count).Order()];
 
     void ShowLines(IReadOnlyCollection<int> selected, bool scroll = false)
@@ -348,9 +356,17 @@ public sealed class MacroEditor : UserControl
         _list.ItemsSource = _lines;
         Select(selected);
         _empty.IsVisible = _lines.Count == 0;
+        CountTime();
         if (scroll && selected.Count > 0) _list.ScrollIntoView(selected.Last());
         else if (place is { } p && _list.Scroll is ScrollViewer v) v.Offset = p;
         ShowTools();
+    }
+
+    void CountTime()
+    {
+        _time = MacroTime.Of(Macro, _model.Config.FindMacro);
+        ToolTip.SetTip(_note, "How long one round takes at the macro's own speed. Random is the longest that it can take with its random times. "
+            + (_time.Open ? "\"At least\" is there because some steps wait for something, and nobody knows how long. " : "") + "Of an IF, the longer way is counted.");
     }
 
     void Select(IReadOnlyCollection<int> steps)
@@ -364,29 +380,37 @@ public sealed class MacroEditor : UserControl
     void ShowTools()
     {
         var selected = Selected;
-        _edit.IsEnabled = selected.Count == 1 && StepCatalog.HasSettings(Macro.Steps[selected[0]]);
-        _delete.IsEnabled = selected.Count > 0;
-        _delays.IsEnabled = selected.Any(i => Macro.Steps[i].Kind == StepKind.Wait);
+        _edit.IsEnabled = selected.Count == 1 ? StepCatalog.HasSettings(Macro.Steps[selected[0]]) : selected.Any(i => Macro.Steps[i].Kind == StepKind.Wait);
+        _copy.IsEnabled = _cut.IsEnabled = _delete.IsEnabled = selected.Count > 0;
+        _paste.IsEnabled = _copied.Count > 0;
         _undoButton.IsEnabled = _undo.Count > 0;
+        _redoButton.IsEnabled = _redo.Count > 0;
+        _all.IsEnabled = selected.Count < Macro.Steps.Count;
         string? wrong = MacroBlocks.Problem(Macro.Steps);
         _note.Foreground = wrong != null ? Brushes.Orange : Ui.Muted;
-        _note.Text = wrong ?? (selected.Count > 1 ? $"{selected.Count} of {Macro.Steps.Count} steps selected" : $"{Macro.Steps.Count} {(Macro.Steps.Count == 1 ? "step" : "steps")}. Drag over steps to select them, and drag the selected ones to move them.");
+        string steps = selected.Count > 1 ? $"{selected.Count} of {Macro.Steps.Count} steps selected" : $"{Macro.Steps.Count} {(Macro.Steps.Count == 1 ? "step" : "steps")}";
+        _note.Text = $"{wrong ?? steps + "."} Run time: {_time}";
     }
 
     // --- changing the steps ------------------------------------------------------------
+
+    /// <summary>Puts the steps of now on top, and forgets the oldest ones when there are too many.</summary>
+    void Keep(Stack<MacroStep[]> on)
+    {
+        on.Push([.. Macro.Steps]);
+        if (on.Count <= MostUndo) return;
+        var kept = on.Take(MostUndo).Reverse().ToList();
+        on.Clear();
+        foreach (var k in kept) on.Push(k);
+    }
 
     void Change(IEnumerable<MacroStep> next, IReadOnlyCollection<int> select, bool undoable = true)
     {
         List<MacroStep> now = [.. next];
         if (undoable)
         {
-            _undo.Push([.. Macro.Steps]);
-            if (_undo.Count > MostUndo)
-            {
-                var kept = _undo.Take(MostUndo).Reverse().ToList();
-                _undo.Clear();
-                foreach (var u in kept) _undo.Push(u);
-            }
+            Keep(_undo);
+            _redo.Clear();
         }
         Macro.Steps = now;
         ShowLines(select, true);
@@ -398,6 +422,12 @@ public sealed class MacroEditor : UserControl
     {
         if (_model.Config.FindMacro(Macro.Id) == null) CloseEditor();
         else if (!_lines.Select(l => l.Step).SequenceEqual(Macro.Steps)) ShowLines([]);
+        else
+        {
+            // A macro that this one runs may have changed.
+            CountTime();
+            ShowTools();
+        }
     }
 
     /// <summary>New steps go below the selected ones, so a macro can be filled in from the middle.</summary>
@@ -460,14 +490,23 @@ public sealed class MacroEditor : UserControl
         FocusList();
     }
 
-    void Copy() { if (Selected is { Count: > 0 } s) _copied = [.. s.Select(i => Macro.Steps[i])]; }
+    void Copy()
+    {
+        if (Selected is not { Count: > 0 } s) return;
+        _copied = [.. s.Select(i => Macro.Steps[i])];
+        CopiedChanged?.Invoke();
+    }
     void Cut() { Copy(); DeleteSelected(); }
     void Paste() => Insert([.. _copied.Select(s => s.Copy())]);
 
-    void Undo()
+    void Undo() => Step(_undo, _redo);
+    void Redo() => Step(_redo, _undo);
+
+    void Step(Stack<MacroStep[]> from, Stack<MacroStep[]> to)
     {
-        if (!_undo.TryPop(out var before)) return;
-        Change(before, [], false);
+        if (!from.TryPop(out var steps)) return;
+        Keep(to);
+        Change(steps, [], false);
     }
 
     // --- dragging ----------------------------------------------------------------------
@@ -761,6 +800,7 @@ public sealed class MacroEditor : UserControl
             (Key.X, KeyModifiers.Control) => Cut,
             (Key.V, KeyModifiers.Control) => Paste,
             (Key.Z, KeyModifiers.Control) => Undo,
+            (Key.Y, KeyModifiers.Control) or (Key.Z, KeyModifiers.Control | KeyModifiers.Shift) => Redo,
             _ => null
         };
         if (act == null) return;
