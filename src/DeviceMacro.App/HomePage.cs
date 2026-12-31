@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -14,16 +15,35 @@ public sealed class HomePage : Page
     readonly Panel _front = new();
     readonly StatusRow _status;
     readonly ProfileChooser _profiles;
-    /// <summary>Which part and device has which profile, when they differ.</summary>
-    readonly TextBlock _different = Ui.Hint("");
+    /// <summary>The connected devices, SoundMacro and VoiceMacro, each with its profile.</summary>
+    readonly TextBlock _inUse = Ui.Hint("");
+    readonly List<DevicePage> _pages;
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
     (List<string>? Inputs, List<string>? Outputs) _found;
 
-    public void Add(DevicePage page, DevicePage after) => _status.Add(page, after);
+    public void Add(DevicePage page, DevicePage after)
+    {
+        _status.Add(page, after);
+        _pages.Insert(_pages.IndexOf(after) + 1, page);
+        Follow(page);
+        ShowProfiles();
+    }
+
+    void Follow(DevicePage page) => page.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowProfiles);
+
+    /// <summary>Devices come and go, and their status often changes, so an open list of profiles is left alone when nothing here did.</summary>
+    void ShowProfiles()
+    {
+        var lines = _model.Config.InOrder(_pages, p => p.Session.Device).Where(p => p.Status.Present).Select(p => (p.Title, p.Session.Device)).Append(("SoundMacro", DeviceIds.Sound)).Append(("VoiceMacro", DeviceIds.Voice));
+        string now = string.Join("\n", lines.Select(l => $"{l.Item1}: {_model.ProfileOf(l.Item2).Name}"));
+        if (now == _inUse.Text) return;
+        _inUse.Text = now;
+        _profiles.Reload();
+    }
 
     public HomePage(AppModel model, params DevicePage[] pages)
     {
-        _model = model;
+        (_model, _pages) = (model, [.. pages]);
         var check = Ui.Button("Check for updates", () => _ = model.CheckForUpdate());
         var text = Ui.Hint("");
         void Show()
@@ -37,7 +57,7 @@ public sealed class HomePage : Page
         corner.Spacing = 16;
         _profiles = new ProfileChooser(model, () => null, small: true);
         text.VerticalAlignment = VerticalAlignment.Center;
-        (_different.Margin, _different.MaxWidth, _different.HorizontalAlignment, _different.VerticalAlignment) = (new(0, 44, 0, 0), 420, HorizontalAlignment.Left, VerticalAlignment.Top);
+        (_inUse.Margin, _inUse.MaxWidth, _inUse.HorizontalAlignment, _inUse.VerticalAlignment) = (new(0, 44, 0, 0), 420, HorizontalAlignment.Left, VerticalAlignment.Top);
         var top = new EndsPanel { VerticalAlignment = VerticalAlignment.Top, Children = { _profiles, corner, text } };
         var middle = new StackPanel
         {
@@ -51,9 +71,10 @@ public sealed class HomePage : Page
         Avalonia.Automation.AutomationProperties.SetAutomationId(middle, "HomeLogo");
         // Beside the logo, where it is found at once.
         var stop = new EmergencyButton(model.StopMacros) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 80, 0) };
-        _front.Children.AddRange([middle, top, _different, _status = new StatusRow(model, pages), stop]);
+        _front.Children.AddRange([middle, top, _inUse, _status = new StatusRow(model, pages), stop]);
         Content = new Panel { Children = { _front, _settings } };
         model.SoundsChanged += from => { if (from != this) Reload(); };
+        foreach (var p in pages) Follow(p);
         // The middle of the whole window, not of the space that the left edge and a notice leave.
         var move = new TranslateTransform();
         middle.RenderTransform = move;
@@ -147,7 +168,7 @@ public sealed class HomePage : Page
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
                 _model.Say($"Windows did not let this be changed: {e.Message}");
-                Avalonia.Threading.Dispatcher.UIThread.Post(Show);
+                Dispatcher.UIThread.Post(Show);
             }
             ShowMacros();
         };
@@ -215,9 +236,7 @@ public sealed class HomePage : Page
     public override void Reload()
     {
         _profiles.Reload();
-        var own = _model.Config.ActiveIn;
-        _different.IsVisible = own.Count > 0;
-        _different.Text = string.Join("\n", _model.ProfileParts.Where(p => p.Part is DeviceIds.Sound or DeviceIds.Voice || own.ContainsKey(p.Part)).Select(p => $"{p.Name}: {_model.ProfileOf(p.Part).Name}").Prepend($"DeviceMacro: {_model.Profile.Name}"));
+        ShowProfiles();
         if (_settings.IsVisible) ShowSettings();
     }
 

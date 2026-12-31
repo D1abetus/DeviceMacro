@@ -174,7 +174,7 @@ public sealed partial class AppModel
             AddKind(model.Device, hub, (id, _) =>
             {
                 var k = new KeyboardSession(finder.For(hub, id), player, Config.SetupFor(id), model, id);
-                k.ProfileKeyPressed += () => Post(NextProfile);
+                k.ProfileKeyPressed += () => Post(() => NextProfile(id));
                 k.BrightnessChanged += b => Post(() => { ProfileOf(id).SettingsOf(id).Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
                 k.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
                 k.StatusChanged += s => Log.Write($"Status of {id}: {s.Text}");
@@ -217,7 +217,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.G502X, hub, (id, known) =>
             {
                 var m = new MouseSession(hub.For(id), player, input, Config.SetupFor(id), id, G502X.Models.FirstOrDefault(m => m.Name == known?.Model));
-                m.ProfileButtonPressed += () => Post(NextProfile);
+                m.ProfileButtonPressed += () => Post(() => NextProfile(id));
                 m.Detail += Log.Write;
                 m.StatusChanged += s => Log.Write($"Mouse {id}: {s.Text}");
                 Warn(m, OtherSoftware.GHubRunning, "Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray.");

@@ -290,7 +290,7 @@ public class LaunchpadTests
         int macros = again.Macros.Count;
         LaunchpadImport.Into(again, Old, KeyFor);
         Assert.Equal(["Default", "Stream", "Stream 2", "Games"], again.Profiles.Select(x => x.Name));
-        Assert.Equal((3, macros), (again.Active, again.Macros.Count));
+        Assert.Equal((3, macros), (again.Profiles.IndexOf(again.CurrentOf(DeviceIds.Launchpad)), again.Macros.Count));
         Assert.Equal(p.SavePads(), again.Profiles[0].SavePads());
     }
 
