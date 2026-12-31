@@ -6,7 +6,7 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 
 **On this page**
 
-- **General:** [The parts of the app](#the-parts-of-the-app) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Backup](#backup)
+- **General:** [The parts of the app](#the-parts-of-the-app) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Backup](#backup)
 - **Devices:** [Devices](#devices) · [Many devices at once](#many-devices-at-once) · [Lights of the K95 Platinum](#lights-of-the-k95-platinum) · [Lights in the keyboard's memory](#lights-in-the-keyboards-memory) · [Older K95 RGB](#older-k95-rgb) · [K100, K55 RGB PRO and Vanguard Air 99](#k100-k55-rgb-pro-and-vanguard-air-99) · [G915, G913 and G815](#g915-g913-and-g815) · [G915 X](#g915-x) · [BlackWidow V4 Pro](#blackwidow-v4-pro) · [Keychron, Lemokey and GMMK Numpad](#keychron-lemokey-and-gmmk-numpad) · [SideWinder X4](#sidewinder-x4) · [G502 X PLUS](#g502-x-plus) · [Other G502 mice, G203, G305, G402, G403, G900 and G PRO Wireless](#other-g502-mice-g203-g305-g402-g403-g900-and-g-pro-wireless) · [MX Master](#mx-master) · [M705](#m705) · [Scimitar](#scimitar) · [Razer Naga Epic Chroma](#razer-naga-epic-chroma) · [Razer, SteelSeries and ASUS mice](#razer-steelseries-and-asus-mice) · [Powerplay](#powerplay) · [Launchpad](#launchpad) · [Stream Deck](#stream-deck) · [Game controllers](#game-controllers) · [G27](#g27) · [Other wheels and flight sticks](#other-wheels-and-flight-sticks) · [Arctis Nova Pro Wireless](#arctis-nova-pro-wireless)
 
 ## The parts of the app
@@ -19,6 +19,15 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 | [SoundMacro](README.md#soundmacro) | Runs a macro when it hears a sound that you have recorded. |
 | [VoiceMacro](README.md#voicemacro) | Runs a macro when you say a word. |
 | [ClipMacro](FEATURES-CLIPMACRO.md) | Records, edits and converts sound clips. |
+
+## Many windows
+
+Every part can be open in many windows at the same time. The small button beside its name on the left edge opens one more each time. When the left edge is small, right-click the picture.
+
+- **DeviceMacro:** each window shows another device. A device is open in one window at a time, and its tab in the other windows brings that window to the front.
+- **Macro Recorder:** each window edits a macro of its own, and they can play at the same time. The recorder's shortcuts are for the window that you used last. One macro is recorded at a time.
+- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them. A new window starts with the source or microphone in **Settings > Sounds** on the home page, and what you choose in it is only for that window until you close it. The first window uses the settings of the home page itself. The shortcut stops all open windows when any of them listens, and otherwise starts them all. When two windows hear the same thing at the same time, its macro runs once. Closing an extra window stops its listening.
+- **ClipMacro:** each window has its own recording or file.
 
 ## Buttons
 
@@ -35,12 +44,13 @@ Click a button or key on the picture of a device, and a menu opens next to it. T
 | Key | Presses one key: a letter, a number or a special key. |
 | Mouse click | Clicks a mouse button. |
 | OBS, Discord | Controls OBS or Discord. See [OBS and Discord](#obs-and-discord). |
-| ClipMacro | Records a sound clip, or plays the latest one. See [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
+| ClipMacro | Starts and stops recording a sound clip, or plays the latest one. See [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
 | Pages | Launchpad and Stream Deck: opens another page of buttons. The Stream Deck can also show the number of the page. |
 | Stealth on or off | Launchpad and Stream Deck: turns the lights and displays off while the buttons keep working. |
 | Clock, timer and counter | Stream Deck: shows a clock, a stopwatch, a timer or a counter on the key. |
 | CPU, GPU and RAM | Stream Deck: shows how busy the computer is, or the temperature of the graphics card. |
 | Game controller | Pedals of a G27: moves a trigger or stick of the controller that games see, as deep as you press. |
+| MIDI | Launchpad: sends a note, a control change, a program change or a fader to music programs, from the memory of the Launchpad. |
 | Steam Controller | Turns the mouse and keyboard of a Steam Controller on or off. |
 
 - **App volume**, under **Media buttons** in that menu and under **Sounds and media** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
@@ -102,7 +112,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 | Tab | What it has |
 | --- | --- |
 | Sounds | The sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. |
-| Shortcuts | The keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
+| Shortcuts | The keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing, pausing and stopping macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
 | Connections | Sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). |
 | Battery | The level of the [battery warning](README.md#good-to-know). |
 | Theme | Changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them. |
@@ -143,7 +153,7 @@ What can be set on each device. The exact models are in the [list of supported d
 | [Razer Naga Epic Chroma](#razer-naga-epic-chroma) | Twelve side buttons, speed, lights |
 | [Razer, SteelSeries and ASUS mice](#razer-steelseries-and-asus-mice) | Buttons other than left and right |
 | [Powerplay](#powerplay) | Light of the mat, pairing a mouse |
-| [Launchpad](#launchpad) | Pads with macros, sounds, colors and lights, on up to 16 pages |
+| [Launchpad](#launchpad) | Pads with macros, sounds, colors and lights, on up to 16 pages, and [pads in its memory](#pads-in-the-launchpads-memory) |
 | [Stream Deck](#stream-deck) | Keys with macros, pictures, texts and clocks, dials, on up to 32 pages |
 | [Game controllers](#game-controllers) | Buttons, arrows and triggers |
 | [G27](#g27) | Buttons, paddles, gears and pedals, forces of the wheel |
@@ -323,10 +333,24 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 - **Brightness of all lights**, under a pad's light, dims the whole Launchpad on every page and in every profile.
 - **Launchpad settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone,
   is heard on the second output together with the sounds. With a virtual audio cable there, others in a call hear both.
+- **Save to Launchpad** stores the open page in the memory of a Launchpad Mini MK3 (in **Drums**, **Keys** or **User**) or Launchpad X (in **Custom 1** to **4**), and those pads then work without DeviceMacro. See [below](#pads-in-the-launchpads-memory).
 - **Export** in **Launchpad settings** saves the pads of all profiles and their macros to a file, and **Import** brings them in again.
 - **Import from Launchpad Macro** shows when that app has pads on this computer. It brings in the profiles, pages and pads of [Launchpad Macro](https://github.com/D1abetus/LaunchpadMacro), and changes nothing there. If the current profile has no pads,
   the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
 - Don't run both apps at once.
+
+### Pads in the Launchpad's memory
+
+Only pads with one of these functions are saved. The others stay dark there, and the window tells which ones and why.
+
+- **A key or a shortcut:** one key, with or without Ctrl, Shift and Alt. The Windows key can't be saved.
+- **MIDI** in a pad's menu, for music programs: a note, a control change (CC), a program change, or a fader that takes the whole row or column of the pad. All faders of a page must go the same way. These do nothing while DeviceMacro uses the Launchpad.
+- Each pad's color, as the nearest of the 128 colors that the memory has and without effects, and one color for all pressed pads.
+
+Macros, sounds, media buttons and the round buttons can't be saved.
+
+The saved pads work while DeviceMacro is closed or the Launchpad is disabled in it: press **Drums**, **Keys** or **User** on the Launchpad. Saving replaces everything in the chosen place. What was there is first copied to `%APPDATA%\DeviceMacro\launchpad-backup`, and **Put back the old one** in the same window returns it. If the Launchpad does not tell what it had, nothing is replaced before you say so.
+Novation has not published how this memory works. The format comes from [lpx64](https://github.com/benvantende/lpx64) and [ncc](https://github.com/taylordotfish/ncc), and saving has not been tried on a real Launchpad yet.
 
 ## Stream Deck
 

@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace DeviceMacro.Core;
 
 /// <summary>What macros can see and do on the computer, apart from pressing keys and buttons.</summary>
@@ -16,6 +18,8 @@ public interface IDesktop
     Picture Look(Area area);
     /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
     IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default);
+    /// <summary>Lets the person draw an area on the screen, and returns when the screen looks as it did before. Null when they gave up or did not begin in this many milliseconds. 0 is without a limit.</summary>
+    Task<Area?> DrawArea(int timeout, CancellationToken stop);
     /// <summary>The barcodes and QR codes in an area of the screen. The windows of this app are left out.</summary>
     IReadOnlyList<ScreenCode> ReadCodes(Area area);
     bool IsWindowOpen(string program, string title);
@@ -45,6 +49,9 @@ public interface IDesktop
     IReadOnlyList<string> Printers();
     /// <summary>Prints a file and returns when Windows has it all, or when another program has been asked to print it. Without a printer it goes to the default one.</summary>
     Task Print(string file, string? printer, CancellationToken stop);
+    /// <summary>Prints a picture on one page.</summary>
+    /// <param name="name">What the printer's list of documents calls it.</param>
+    Task Print(Picture picture, string name, string? printer, CancellationToken stop);
     /// <summary>
     /// Runs a PowerShell command without a window and returns when it has ended. Null when it went well, and otherwise what went wrong.
     /// Stopping ends the command too, unless it runs as administrator: this app has no right to end that.
@@ -52,6 +59,8 @@ public interface IDesktop
     Task<string?> PowerShell(string command, bool admin, CancellationToken stop);
     /// <summary>Whether a server, by its name or IP address, answers a ping in this many milliseconds.</summary>
     Task<bool> Ping(string host, int timeout, CancellationToken stop);
+    /// <summary>The first IP address that DNS gives for a name, asked anew every time. Null when it gives none in this many milliseconds.</summary>
+    Task<IPAddress?> Lookup(string name, int timeout, CancellationToken stop);
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
 }
@@ -117,6 +126,14 @@ public static class DesktopQuestions
         return area.Within(screens);
     }
 
+    /// <summary>A copy of what shows in the window in front, without the see-through edge that Windows has around every window.</summary>
+    public static Picture LookAtFront(this IDesktop desk)
+    {
+        var area = (desk.WindowArea("", "") ?? desk.FrontWindow() ?? throw new InvalidOperationException("No window is in front.")).Within(desk.Screens());
+        if (area.IsEmpty) throw new InvalidOperationException("The window in front does not show on the screen.");
+        return desk.Look(area);
+    }
+
     public static (int X, int Y)? FindPixel(this IDesktop desk, MacroStep s)
     {
         if (!Rgb.TryParse(s.Color, out var color)) throw new InvalidOperationException("No color is chosen.");
@@ -151,6 +168,16 @@ public static class DesktopQuestions
         return desk.Ping(host, MacroRunner.Clamp(s.TimeoutMs) is > 0 and var ms ? ms : ServerPing.UsualTime, stop);
     }
 
+    /// <summary>The IP address that DNS gives for the step's name, or null.</summary>
+    public static Task<IPAddress?> AddressFromDns(this IDesktop desk, MacroStep s, CancellationToken stop)
+    {
+        if (string.IsNullOrWhiteSpace(s.Target)) throw new InvalidOperationException("No name to ask from DNS is given.");
+        string host = ServerPing.HostOf(s.Target);
+        if (host.Length == 0) throw new InvalidOperationException($"{s.Target.Trim()} is not the name of a server.");
+        if (IPAddress.TryParse(host, out _)) throw new InvalidOperationException($"{host} is an IP address already. DNS check needs a name, such as google.com.");
+        return desk.Lookup(host, MacroRunner.Clamp(s.TimeoutMs) is > 0 and var ms ? ms : ServerPing.UsualTime, stop);
+    }
+
     /// <summary>The first text of the step's list that is on the screen.</summary>
     public static FoundText? FindText(this IDesktop desk, MacroStep s, CancellationToken stop = default)
     {
@@ -159,13 +186,28 @@ public static class DesktopQuestions
         return area.IsEmpty ? null : ScreenText.Find(desk.ReadText(area, stop), s.Texts, s.WholeWords == true);
     }
 
+    /// <summary>One of the codes in an area.</summary>
+    static ScreenCode? CodeIn(this IDesktop desk, Area area, WhichPlace which)
+    {
+        var codes = desk.ReadCodes(area);
+        return ScreenText.Choose([.. codes.Select(c => c.Area)], which, area, desk.MousePosition()) is { } place ? codes.First(c => c.Area == place) : null;
+    }
+
+    /// <summary>The topmost code of an area that a step reads.</summary>
+    public static ScreenCode? CodeToRead(this IDesktop desk, MacroStep s, Area area)
+    {
+        if (area.IsEmpty) return null;
+        // A code needs some of the empty space around it, and people draw close to its edges.
+        const int edge = 20;
+        if (s.Area == SearchArea.Drawn) area = new Area(area.X - edge, area.Y - edge, area.Width + 2 * edge, area.Height + 2 * edge).Within(desk.Screens());
+        return desk.CodeIn(area, WhichPlace.Top);
+    }
+
     /// <summary>The barcode or QR code that the step wants of those that are in its part of the screen.</summary>
     public static ScreenCode? FindCode(this IDesktop desk, MacroStep s)
     {
         var area = desk.AreaOf(s);
-        if (area.IsEmpty) return null;
-        var codes = desk.ReadCodes(area);
-        return ScreenText.Choose([.. codes.Select(c => c.Area)], s.Which ?? WhichPlace.Top, area, desk.MousePosition()) is { } place ? codes.First(c => c.Area == place) : null;
+        return area.IsEmpty ? null : desk.CodeIn(area, s.Which ?? WhichPlace.Top);
     }
 
     /// <summary>Whether the pixel at the step's own spot has its color.</summary>

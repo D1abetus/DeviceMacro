@@ -464,7 +464,9 @@ public partial class UiTests
         picker.KeyPressQwerty(Avalonia.Input.PhysicalKey.F8, Avalonia.Input.RawInputModifiers.None);
         picker.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.F8, Avalonia.Input.RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
-        Assert.Contains(picker.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "This shortcut is already used for: SoundMacro.");
+        var asks = picker.OwnedWindows.OfType<ShortcutClashWindow>().Single();
+        Assert.Contains(asks.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "F8 is already used for: SoundMacro.");
+        Click(asks, "Cancel");
         Shot(picker, "38-shortcut");
         Click(picker, "Set by pressing keys");
         picker.KeyPressQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
@@ -488,24 +490,35 @@ public partial class UiTests
         own.Close();
         // The Macro Recorder's shortcuts are there too, and the same key in two places is told on both.
         bool Clash(string with) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == $"This shortcut is already used for: {with}." && t.IsEffectivelyVisible);
-        Assert.Equal(3, w.GetVisualDescendants().OfType<ShortcutRow>().Count());
+        Assert.Equal(9, w.GetVisualDescendants().OfType<ShortcutRow>().Count());
         Assert.False(Clash("VoiceMacro"));
         model.Config.Recorder.BlockKeyboard = true;
-        Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Change the shortcut: Play, and stop playing"));
+        Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Change the shortcut: Play / Stop"));
         var play = w.OwnedWindows.OfType<ShortcutWindow>().Single();
         Click(play, "Set by pressing keys");
         play.KeyPressQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
         play.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.F6, Avalonia.Input.RawInputModifiers.None);
+        // Told where it is used. Swap gives the old key to VoiceMacro.
+        var clash = play.OwnedWindows.OfType<ShortcutClashWindow>().Single();
+        Shot(clash, "210-shortcut-in-use");
+        Assert.Contains(clash.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "F6 is already used for: VoiceMacro.");
+        Click(clash, "Swap");
         play.Close();
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(["F6"], model.Config.Recorder.PlayKeys);
         Assert.False(model.Config.Recorder.BlockKeyboard); // the new key has not been tested
-        Assert.True(Clash("VoiceMacro") && Clash("Play in the Macro Recorder"));
+        Assert.Equal(["F10"], model.Config.VoiceKeys);
+        Assert.False(Clash("VoiceMacro") || Clash("Play / Stop in the Macro Recorder"));
         Shot(w, "39-shortcuts-home");
+        // A clash from an older version is told on both, as long as both are in use.
+        model.Config.VoiceKeys = ["F6"];
+        model.Touch();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(Clash("VoiceMacro") && Clash("Play / Stop in the Macro Recorder"));
         model.Config.VoiceKey = false;
         model.Touch();
         Dispatcher.UIThread.RunJobs();
-        Assert.False(Clash("VoiceMacro") || Clash("Play in the Macro Recorder"));
+        Assert.False(Clash("VoiceMacro") || Clash("Play / Stop in the Macro Recorder"));
         model.Config.VoiceKey = true;
         model.Touch();
         Shot(voiceWindow, "39-shortcuts-voice");

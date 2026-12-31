@@ -16,14 +16,18 @@ public sealed class BlockWindow : Dialog
     readonly ShortcutPicker _picker;
     readonly Button _test;
     readonly TextBlock _note = Ui.Hint("");
+    readonly HotKeys.Use _use;
     List<string> _keys;
+    /// <summary>Takes the chosen keys from what has them now. Null when nothing was chosen here.</summary>
+    Action? _room;
     /// <summary>Changes when a running test no longer matters.</summary>
     int _round;
 
     public BlockWindow(AppModel model, bool mouse) : base($"Block the {(mouse ? "mouse" : "keyboard")}", ok: $"Block the {(mouse ? "mouse" : "keyboard")}")
     {
         _model = model;
-        _keys = [.. model.Config.Recorder.PlayKeys];
+        _use = Shortcuts.BlockStop(model.Config.Recorder);
+        _keys = [.. Shortcuts.Keys(model.Config, _use)];
         // Enter must not say yes to this.
         OkButton.IsDefault = false;
         TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Width = 530 };
@@ -33,10 +37,11 @@ public sealed class BlockWindow : Dialog
             ? "You can't move the mouse, click or scroll in any program until the macro ends. That also means you can't click Stop."
             : "Nothing you type reaches Windows or any program until the macro ends. The only keys that get through are those of the shortcut below, which stops the macro.")
             + "\n\nIf the macro repeats until stopped and the shortcut does not work, you can't use the " + (mouse ? "mouse" : "keyboard") + ". That is why the shortcut has to be tested first.");
-        _picker = new ShortcutPicker(_keys, keys => { _keys = keys; Untested(); });
+        _picker = new ShortcutPicker(_keys, keys => { _keys = keys; Untested(); },
+            async keys => await Shortcuts.MakeRoom(model.Config, this, keys, Shortcuts.Keys(model.Config, _use)) is { } room && (_room = room) != null);
         _test = Ui.Button("Test the shortcut", () => _ = Test());
         _note.Width = 530;
-        SetBody(Ui.Column(title, text, Ui.Field("1. Shortcut that plays and stops the macro", _picker), Ui.Field("2. Test it", _test), _note));
+        SetBody(Ui.Column(title, text, Ui.Field(_use == HotKeys.Use.Play ? "1. Shortcut that plays and stops the macro" : "1. Shortcut that stops the macro", _picker), Ui.Field("2. Test it", _test), _note));
         Untested();
         Closed += (_, _) =>
         {
@@ -54,7 +59,7 @@ public sealed class BlockWindow : Dialog
         _round++;
         _model.Recorder.EndStopKeyTest();
         OkButton.IsEnabled = false;
-        string problem = ListenShortcut.Problem(_model.Config, _keys, _model.Config.Recorder.PlayKeys);
+        string problem = _room != null ? Shortcuts.Shape(_keys) : Shortcuts.Problem(_model.Config, _keys, Shortcuts.Keys(_model.Config, _use));
         _test.IsEnabled = _keys.Count > 0 && problem == "";
         if (_keys.Count == 0) Say("Set a shortcut first. Without it nothing could stop the macro.", Ui.Warning);
         else if (problem != "") Say(problem, Ui.Warning);
@@ -78,7 +83,12 @@ public sealed class BlockWindow : Dialog
 
     protected override bool Accept()
     {
-        _model.Config.Recorder.PlayKeys = _keys;
+        _room?.Invoke();
+        // They have been tested, so what is blocked already stays so.
+        var s = _model.Config.Recorder;
+        var (keyboard, mouse) = (s.BlockKeyboard, s.BlockMouse);
+        Shortcuts.Set(_model.Config, _use, _keys);
+        (s.BlockKeyboard, s.BlockMouse) = (keyboard, mouse);
         return true;
     }
 

@@ -13,8 +13,10 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 
 | Function | What it does |
 | --- | --- |
-| Record (F9) | Records what you do with the keyboard and mouse until you press it again. |
-| Play (F10) | Plays the open macro, and stops it. |
+| Record (F9) | Records what you do with the keyboard and mouse until you stop it. |
+| Play and Stop (F10) | Play the open macro, and stop it. |
+| Pause and Resume | Make the macro or the recording stand still, and go on from the same place. |
+| Settings > Shortcuts | Has the keys for recording, playing, pausing and stopping, and tells when a key is already used for something. |
 | Folders | Keep the macros in order. They can be sorted by date or name. |
 | Right-click menu | Renames, duplicates, deletes, moves or exports a macro, or makes a program of it. |
 | Add shortcut | Gives the macro keys that play it in any program. |
@@ -22,7 +24,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 | Run time | Tells how long one round of the macro takes. |
 | Settings > Playback | Repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse, keeping the window in sight and the Mouse Path Overlay. |
 | Mouse Path Overlay | Draws the mouse movements of the macro on the screen. |
-| Stop bar | Shows at the top of the screen which macro is running, and stops it. |
+| Bar at the top of the screen | Shows which macro is running and which round is going on. Pauses and stops the macro or the recording. |
 | Export and Import | Save macros to a file and bring them in again, for example to share them. See [Backup](FEATURES-DEVICEMACRO.md#backup). |
 | [Compile macro to exe](#a-macro-as-a-program) | Makes a program that plays the macro, also on a computer without DeviceMacro. |
 
@@ -30,9 +32,11 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
 - **Right-click a macro** in a folder for a menu: Edit, Rename, Duplicate, Delete, Move to (with the folders beside it), Select all, Export and [Compile macro to exe](#a-macro-as-a-program). On a checked macro the menu is for all the checked ones. A duplicate has no shortcut, because one shortcut can play only one macro.
-- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it. While the macro runs or a sound that it started plays, Play is **Stop**, also when a shortcut or a device's button started it. After a click on Play the window stays in sight and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, and then only the Stop button stays. To keep the window in sight then too, turn on **Keep the window in sight while playing** in **Settings > Playback**.
-- While a macro runs or its sound plays, a small bar at the top of the screen shows what started it and its name, such as **SoundMacro Sound fish1: fish** or **DeviceMacro M705 thumb button: A**, which round is going on, such as **Round 3 / 10**, and a **Stop** button. Macros that end within 3 seconds do not bring it up. It leaves the keyboard to the program in front, moves to a corner when the macro uses the middle of the top edge, and can be dragged. A game that uses exclusive full screen covers it.
-  The keys work while a macro is open, also inside another program.
+- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and **Stop**, or F10, stops it. While the macro or a sound that it started plays, Play is **Pause**, and then **Resume**. Each button shows the shortcut that does the same. After a click on Play the window stays in sight and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, and then only the Pause and Stop buttons stay. To keep the window in sight then too, turn on **Keep the window in sight while playing** in **Settings > Playback**.
+- **Pause** makes the macro stand still, also in the middle of a wait, and **Resume** goes on from there. Meanwhile its sounds are quiet, the keys it holds are up, and nothing is blocked. A step that has begun to open or run something finishes it first. When you pause a recording, what you do is left out until you resume it.
+- The buttons and shortcuts are for what was started in the Macro Recorder. The same macro goes on when a device's button, its own shortcut, SoundMacro or VoiceMacro has started it. **Stop all macros** stops everything.
+- **Settings > Shortcuts** has **Record / Pause**, **Record / Stop** (F9), **Play / Pause**, **Play / Stop** (F10), **Record**, **Play**, **Stop**, **Pause** and **Stop all macros**. Those without a key here are empty until you set them. They work while a macro is open, also inside another program. If a shortcut is already used for something, a window tells where: **Cancel** changes nothing, **Swap** gives your old shortcut to the other one, and **Unbind** leaves the other one without.
+- While you record, a small bar at the top of the screen has **Pause** and **Stop**. A similar bar comes up while a macro runs or its sound plays. It shows what started it and its name, such as **SoundMacro Sound fish1: fish** or **DeviceMacro M705 thumb button: A**, and which round is going on: **Round 1/30**, or only **Round 1** when it goes on until stopped. A macro played in the Macro Recorder brings it up at once when it is known to last 3 seconds or more, and others after 3 seconds, so short ones do not make it flash. The bar leaves the keyboard to the program in front, moves to a corner when the macro uses the middle of the top edge, and can be dragged. A game that uses exclusive full screen covers it.
 - Double-click a step to change it and drag over many to select them. Drag the selected ones to move them. The buttons beside **Save** copy, paste, cut, delete, edit, undo, redo and select all, and Ctrl+C, Ctrl+V, Ctrl+X, Delete, Enter, Ctrl+Z, Ctrl+Y and Ctrl+A do the same. Copied steps can be pasted into another macro. With many steps selected, **Edit** gives all their waits the same time.
 - The arrow after the line number closes an IF or REPEAT to one line and opens it again. A closed block is selected, moved, copied and deleted as a whole. On **Move the mouse as recorded** the arrow shows every movement of the recording, with its spot on the screen and its time.
 - **Run time**, at the bottom, is how long one round of the macro takes at its own speed, and **Random** in brackets the longest that it can take with its random times. Steps that wait for something, such as a window, are not counted, and then it says **at least**.
@@ -115,8 +119,9 @@ The last three can have a time limit, and you choose what happens when it runs o
 | Sleep, Lock, Log out | Happen at once. |
 | Virtual desktop | Changes, makes or closes a virtual desktop of Windows, or opens Task View. |
 | Print a file | Prints a PDF, a picture, a text file or another document. |
+| Print page | Prints what shows in the active window on one page. |
 
-- **Computer** has **Shut down**, **Restart**, **Sleep**, **Lock**, **Log out**, **Virtual desktop** and **Print a file**. Shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work. **Virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View. **Print a file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. A button does not repeat a macro that prints.
+- **Computer** has **Shut down**, **Restart**, **Sleep**, **Lock**, **Log out**, **Virtual desktop**, **Print a file** and **Print page**. Shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work. **Virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View. **Print a file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. **Print page** prints what shows in the active window on one page of the chosen printer. What must be scrolled to is left out, so print a whole web page or document with the program's own printing, such as with a **Shortcut** step of Ctrl + P. A button does not repeat a macro that prints.
 
 ### Office
 
@@ -148,12 +153,15 @@ The last three can have a time limit, and you choose what happens when it runs o
 | --- | --- |
 | Create a variable | Makes a place with a name for a text or a number. |
 | Set a variable | Gives it a new text, or what is on the clipboard. |
+| IF variable | Plays the steps inside if a variable is what you choose, compared with a text or a number. |
 | Calculate | Puts the answer of a calculation in it. |
 | Save a variable to a file or the clipboard | Writes its value there. |
 | Data list | Gives it the next line of a list or a text file every time. |
 
 - **Variables** keeps texts and numbers under a name while macros play. **Create a variable** makes one, **Set a variable** gives it a text or what is on the clipboard, and **Calculate** puts the answer of a calculation in it, such as `{count} + 1`. **Save a variable** puts it on the clipboard or in a file, which can be made if it does not exist. **Data list** gives a variable the next line of a list or a text file every time, for example inside a REPEAT.
   In the texts, names, paths and web addresses of other steps, write the name in braces, such as `{count}`, or press **Insert a variable**. A name that is not a variable stays as it is. PowerShell commands are left alone, so that a text from outside never runs as a command. All macros share the variables, and the values are gone when DeviceMacro closes.
+  Steps that find a pixel, an image, a text or a code make their own variables for the place that they find, such as `{pixel_x}` and `{pixel_y}`, and the next step of the same kind gets `{pixel2_x}` and `{pixel2_y}`. The names are at the end of the step's line, and every list of variables tells which step each one comes from. When nothing is found, the old values stay.
+  The **{ }** button beside a number, such as X, Y, a time or the rounds of a REPEAT, puts a variable or a calculation there, such as `{pixel_x} + 10`. If the rounds of a REPEAT come out as 0, its steps are not played. **IF variable** compares a variable with a text or a number.
 
 ### Pixel color
 
@@ -173,13 +181,17 @@ The last three can have a time limit, and you choose what happens when it runs o
 | IF image is found | Plays the steps inside if the image is on the screen. |
 | Find a text (OCR) | Reads the text on the screen, looks for yours and can move the mouse there. |
 | IF text is found | Plays the steps inside if the text is on the screen. |
-| Scan Barcode / QR code | Reads a code on the screen and saves what it says. |
+| OCR | Reads all the text in an area, which you can draw while the macro plays, and saves it. |
+| Find barcode / QR code | Looks for a code on the screen, saves what it says and can move the mouse there. |
+| Scan barcode / QR code | Reads a code from an area, which you can draw while the macro plays, and saves what it says. |
 | Take a screenshot | Saves a picture of the screen, a window or an area. |
 
 - **Image > Find an image** and **IF image is found** look for an image that you capture from the screen or choose from a file (PNG, JPG, BMP, GIF, WebP or ICO, at most 600 x 600 pixels). The image must be the same size as on the screen. See-through parts of it match anything. The macro keeps its own copy, so the file can go. JPG changes colors a little, so it may need a bigger **Accuracy**. The red frame in the preview limits what is looked for: drag its edges or corners to resize it, its middle to move it, or outside it to draw a new one. **Whole image** brings all of it back.
 - **Image > Find a text (OCR)** reads the text on the screen and finds the ones on your list. If many of them are there, the one that is highest in the list counts. Move them in the list with the arrows or by dragging. It looks at the whole screen, the active window or an area that you choose, and can move the mouse there, straight or by a random way. If the text is in many places, choose which one: the first from the top, bottom, left or right, the one nearest to the center or to the mouse, a random one, or do not move. **IF text is found** does the same as a condition. **Test** tells what was found, or what was read instead.
   The text recognition is a part of Windows, works on your computer and sends nothing anywhere. It reads the first of your Windows languages that it knows. Small, decorated or very pale text can be misread. A small area is read faster and better than the whole screen, and DeviceMacro's own windows are left out.
-- **Image > Scan Barcode / QR code** reads a code from the whole screen, the active window or an area that you choose, and saves its content to the clipboard, a variable or a file. **Variable** opens the list of your variables beside it, and you can also make a new one there. With **File** you choose whether the content is added to the end or replaces what is in the file, and whether the file is made if it does not exist. The step reads QR codes, the barcodes of products (EAN and UPC), Code 128, Code 39, Data Matrix, Aztec, PDF417 and others, also when they are turned. QR codes can also be light on dark, but barcodes with stripes must be dark on light. It can move the mouse to the code, straight or by a random way. If there are many codes, choose which one to take. With a time limit you can choose what happens when no code is found in time. **Test** tells what the code says. The reading works on your computer and sends nothing anywhere, and a web address in a code is not opened. DeviceMacro's own windows are left out.
+- **Image > OCR** reads all the text in one part of the screen and saves it to the clipboard, a variable or a file. With **User capture** you draw the area yourself while the macro plays: the screen goes darker, and you drag over the text. The time limit tells how long the macro waits for you to begin, and what it does when the time runs out: stop, go on with the next step or go to a label. Esc or a right click gives up and does the same. The other choices are the whole screen, the active window and an area that you choose beforehand. **Clean text** takes out extra spaces and stray marks such as | and •, and joins sentences and words that were cut at the end of a line. If there is no text, what was saved before stays as it is. The reading is the same as in **Find a text (OCR)**, on your computer.
+- **Image > Find barcode / QR code** finds a code on the whole screen, the active window or an area that you choose, and saves its content to the clipboard, a variable or a file. **Variable** opens the list of your variables beside it, and you can also make a new one there. With **File** you choose whether the content is added to the end or replaces what is in the file, and whether the file is made if it does not exist. The step reads QR codes, the barcodes of products (EAN and UPC), Code 128, Code 39, Data Matrix, Aztec, PDF417 and others, also when they are turned. QR codes can also be light on dark, but barcodes with stripes must be dark on light. It can move the mouse to the code, straight or by a random way. If there are many codes, choose which one to take. With a time limit you can choose what happens when no code is found in time. **Test** tells what the code says. The reading works on your computer and sends nothing anywhere, and a web address in a code is not opened. DeviceMacro's own windows are left out.
+- **Image > Scan barcode / QR code** reads a code from the area that you draw while the macro plays (**User capture**), the whole screen, the active window or an area that you choose beforehand. The time limit, giving up and saving work as in **OCR**, and the codes are the same as in **Find barcode / QR code**. If there are many codes, the topmost one is taken. If there is no code, what was saved before stays as it is.
 - **Image > Take a screenshot** saves a picture of the whole screen (all screens together), the active window or a chosen area as PNG, JPG, WebP or BMP. The folder is yours to choose, and is `DeviceMacro screenshots` in your Pictures when you don't. The file gets the name you write, and after it the date and time, only the time, a number, letters or something random, such as `Screenshot_1`. It never replaces another file.
 
 ### Web
@@ -188,8 +200,10 @@ The last three can have a time limit, and you choose what happens when it runs o
 | --- | --- |
 | Open a web address | Opens a page in your browser. |
 | Ping server | An IF that asks a server whether it answers. |
+| DNS check | An IF that tests whether DNS gives an IP address for a name, and saves the address. |
 
 - **Web > Ping server** asks a server, by its name or IP address, whether it answers. It adds an IF block: with **IF True** the steps inside are played when the server answers, with **IF False** when it does not, and with **ELSE** between them you have steps for both. **REPEAT IF** has it too, for example to wait until a server is back. You choose how long the answer is waited for, 4 seconds at first. The same server is pinged at most once a second. Some servers never answer a ping, although they work, so try yours with **Test**.
+- **Web > DNS check** tests whether DNS gives an IP address for a name, such as `google.com`. It is an IF block like **Ping server**: **IF True** when an address comes, **IF False** when it does not. It asks the DNS server of your network every time, so an old answer in the memory of Windows or a line in the hosts file does not count. **Test** shows the address. The step brings the variable `dns_ip` with it, and the address goes there, so the next steps can use it as `{dns_ip}`. You can change the name or leave it empty. When no address comes, the variable keeps what it had.
 
 ### Sounds and media
 
@@ -204,8 +218,7 @@ The last three can have a time limit, and you choose what happens when it runs o
 
 | Step | What it does |
 | --- | --- |
-| Record sound | Starts recording a clip, and the next time stops and saves it. |
-| Start recording sound, Stop recording sound | Do only the one. |
+| Record sound | Starts, pauses or stops recording a device. The recording can be opened in ClipMacro, or cleaned and saved to a folder. |
 | Play the latest clip | Plays the newest recorded clip. |
 
 More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips).
@@ -291,7 +304,7 @@ See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting it
 
 Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. It makes one exe file that plays the macro when you open it and then closes itself. It works on other Windows computers too, also without DeviceMacro.
 
-- It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. If it can't go on, it tells why.
+- It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play / Stop, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. The shortcuts of Pause and Stop work too, if you have set them. If it can't go on, it tells why.
 - The macros that it runs and the sounds that it plays come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses.
 - The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Activate or close a window** or **Open a file or program** if it types something.
 - Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the Steam Controller's mouse and keyboard, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.

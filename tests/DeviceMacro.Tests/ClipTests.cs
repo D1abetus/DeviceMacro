@@ -26,7 +26,7 @@ public class ClipTests
         Assert.Equal("Record sound", MacroText.Describe(c, DeviceIds.K95, "G1", ""));
         var macro = c.SetupFor(DeviceIds.K95).Buttons["G1"]!;
         string? saved = null, ended = "not yet";
-        clips.Saved += (file, why) => (ended, saved) = (why, file);
+        clips.Saved += (_, file, why) => (ended, saved) = (why, file);
         var tone = FakeAudio.Tone(400, 900);
         _audio.Play(tone);
         player.Press("k95:G1", macro);
@@ -65,7 +65,7 @@ public class ClipTests
     {
         var clips = Recorder();
         string? why = null;
-        clips.Saved += (_, w) => why = w;
+        clips.Saved += (_, _, w) => why = w;
         await clips.Do(Turn.Toggle);
         await Task.Delay(50);
         _audio.Problem = "Desk microphone stopped sending sound.";
@@ -89,7 +89,7 @@ public class ClipTests
         Action<string, string> convert = (wav, mp3) => File.Copy(wav, mp3);
         using var clips = new ClipRecorder(_audio, () => new(new(""), _folder, convert));
         (string File, string? Why) saved = default;
-        clips.Saved += (file, why) => saved = (file, why);
+        clips.Saved += (_, file, why) => saved = (file, why);
         async Task Clip()
         {
             await clips.Do(Turn.On);
@@ -115,7 +115,7 @@ public class ClipTests
         // Left and right take turns.
         _audio.Play(Enumerable.Range(0, 88200).Select(i => i % 2 == 0 ? 0.5f : -0.25f));
         await clips.Do(Turn.On);
-        await Wait.Until(() => _audio.Left == 0 && clips.Seconds > 1, "the sound");
+        await Wait.Until(() => _audio.Left == 0 && clips.Takes[0].Seconds > 1, "the sound");
         await clips.Do(Turn.Off);
         Assert.Equal((44100, 2), _audio.Format);
         var x = SoundFiles.Load(Assert.Single(Files()));
@@ -128,21 +128,21 @@ public class ClipTests
     {
         using var clips = new ClipRecorder(_audio, () => new(new(""), _folder) { Above = -40 });
         string? failed = null;
-        clips.Failed += why => failed = why;
+        clips.Failed += (_, why) => failed = why;
         // -46 dB is not enough.
         float[] Quiet(double seconds) => [.. Enumerable.Repeat(0.005f, (int)(seconds * ClipRecorder.Rate))];
         float[] Loud(double seconds) => [.. Enumerable.Repeat(0.5f, (int)(seconds * ClipRecorder.Rate))];
         _audio.Play(Quiet(1));
         await clips.Do(Turn.On);
         await Wait.Until(() => _audio.Left == 0, "the quiet");
-        Assert.True(clips.Recording && clips.Waiting);
+        Assert.True(clips.Takes.Single().Waiting);
         await clips.Do(Turn.Off);
         Assert.Contains("-40 dB", failed);
         Assert.Empty(Files());
 
         _audio.Play([.. Quiet(2), .. Loud(1), .. Quiet(0.3), .. Loud(1), .. Quiet(3), .. Loud(1), .. Quiet(2)]);
         await clips.Do(Turn.On);
-        await Wait.Until(() => _audio.Left == 0 && clips.Waiting, "the sound");
+        await Wait.Until(() => _audio.Left == 0 && clips.Takes[0].Waiting, "the sound");
         await clips.Do(Turn.Off);
         var x = Wav.Read(Assert.Single(Files()), ClipRecorder.Rate);
         // 0.2 s before and 0.5 s after each part. The short pause stays.
@@ -163,7 +163,7 @@ public class ClipTests
         player.Press("k95:G2", play);
         await Wait.Until(() => failed?.StartsWith("There is no clip") == true, "the reason");
         string last = "";
-        clips.Saved += (file, _) => last = file;
+        clips.Saved += (_, file, _) => last = file;
         for (int i = 0; i < 2; i++)
         {
             await clips.Do(Turn.On);
@@ -185,7 +185,7 @@ public class ClipTests
         int seconds = 1;
         using var clips = new ClipRecorder(_audio, () => new(new(""), _folder, null, seconds));
         (string? File, string? Why) saved = default;
-        clips.Saved += (file, why) => saved = (file, why);
+        clips.Saved += (_, file, why) => saved = (file, why);
         await clips.Do(Turn.Toggle);
         await Wait.Until(() => saved.File != null && !clips.Recording, "the end of the time");
         Assert.Null(saved.Why);
@@ -197,6 +197,150 @@ public class ClipTests
         await clips.Do(Turn.Toggle);
         Assert.False(clips.Recording);
         Assert.InRange(Wav.Read(saved.File!, ClipRecorder.Rate).Length, 1, 3599 * ClipRecorder.Rate);
+    }
+
+    static MacroStep Step(string? device = null, bool playing = false, Turn? turn = null, bool pauses = false) =>
+        new() { Kind = StepKind.Record, Device = device, Playing = playing ? true : null, Turn = turn, Pauses = pauses ? true : null };
+
+    [Fact]
+    public async Task Many_devices_are_recorded_at_the_same_time()
+    {
+        using var clips = Recorder();
+        var saved = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        clips.Saved += (take, _, _) => saved.Enqueue(take.Name);
+        await clips.Do(Step());
+        await clips.Do(Step("Headset"));
+        await clips.Do(Step("Speakers", true));
+        await clips.Do(Turn.On, by: this);
+        Assert.Equal(["Desk microphone", "Headset", "Speakers", "Desk microphone"], clips.Takes.Select(t => t.Name));
+        // Starting one again changes nothing, and each step stops its own.
+        await clips.Do(Step("Headset", turn: Turn.On));
+        Assert.Equal(4, clips.Takes.Count);
+        await Task.Delay(50);
+        await clips.Do(Step("Headset"));
+        Assert.Equal(["Headset"], saved);
+        await clips.Do(Step("Speakers", true, Turn.Off));
+        // The name of the device in the settings is the same recording too.
+        await clips.Do(Step("Desk microphone", turn: Turn.Off));
+        Assert.Equal(["Headset", "Speakers", "Desk microphone"], saved);
+        Assert.Same(this, Assert.Single(clips.Takes).By);
+        await clips.Do(Step("Headset", turn: Turn.Off));
+        Assert.True(clips.Recording);
+        await clips.Do(Step("Headset"));
+        await Task.Delay(50);
+        await clips.Do(Step(turn: Turn.Off));
+        Assert.False(clips.Recording);
+        Assert.Equal(5, Files().Length);
+        Assert.All(Files(), f => Assert.NotEmpty(Wav.Read(f, ClipRecorder.Rate)));
+    }
+
+    [Fact]
+    public async Task A_recording_is_paused_and_goes_on()
+    {
+        using var clips = Recorder();
+        async Task Heard(float level)
+        {
+            _audio.Play(Enumerable.Repeat(level, ClipRecorder.Rate));
+            await Wait.Until(() => _audio.Left == 0, "the sound");
+            await Task.Delay(30);
+        }
+        var step = Step(pauses: true);
+        await clips.Do(step);
+        await Heard(0.5f);
+        await clips.Do(step);
+        Assert.True(Assert.Single(clips.Takes).Paused);
+        await Task.Delay(30);
+        await Heard(0.9f);
+        await clips.Do(step);
+        Assert.False(clips.Takes[0].Paused);
+        await Heard(0.25f);
+        await clips.Do(step);
+        // Start goes on too, and a paused one can be stopped.
+        await clips.Do(Step(turn: Turn.On));
+        Assert.False(clips.Takes[0].Paused);
+        await clips.Do(step);
+        await clips.Do(Step(turn: Turn.Off));
+        var x = Wav.Read(Assert.Single(Files()), ClipRecorder.Rate);
+        Assert.Equal((ClipRecorder.Rate, 0, ClipRecorder.Rate), (x.Count(v => MathF.Abs(v - 0.5f) < 0.01), x.Count(v => v > 0.8), x.Count(v => MathF.Abs(v - 0.25f) < 0.01)));
+    }
+
+    [Fact]
+    public async Task A_recording_is_saved_as_the_step_that_stops_it_wants()
+    {
+        string other = Path.Combine(Path.GetDirectoryName(_folder)!, "ready");
+        Func<string, ClipEnd, string> finish = SoundFiles.Finish;
+        using var clips = new ClipRecorder(_audio, () => new(new(""), _folder) { Finish = (wav, how) => finish(wav, how) });
+        (string File, string? Why) saved = default;
+        clips.Saved += (_, file, why) => saved = (file, why);
+        async Task Clip(MacroStep stop)
+        {
+            await clips.Do(Step(turn: Turn.On));
+            _audio.Play([.. ClipMacroTests.Sine(440, 1).Select(v => v * 0.2f), .. new float[2 * ClipRecorder.Rate], .. ClipMacroTests.Sine(440, 1).Select(v => v * 0.2f)]);
+            await Wait.Until(() => _audio.Left == 0, "the sound");
+            await clips.Do(stop);
+        }
+        var stop = Step(turn: Turn.Off);
+        (stop.After, stop.To) = (ClipAfter.Save, other);
+        await Clip(stop);
+        Assert.Equal((other, null), (Path.GetDirectoryName(saved.File), saved.Why));
+        Assert.Empty(Files());
+        Assert.Equal(saved.File, clips.Latest());
+        double raw = SoundFiles.Load(saved.File).Seconds;
+
+        stop.Fixes = [SoundFix.Normalize, SoundFix.Silence, SoundFix.Clicks, SoundFix.Hum, SoundFix.Breaths];
+        await Clip(stop);
+        Assert.Null(saved.Why);
+        var ready = SoundFiles.Load(saved.File);
+        Assert.InRange(ready.Seconds, 2, raw - 1.5);
+        Assert.InRange(SoundEdit.Peak(ready, 0, ready.Length), 0.85f, 1);
+        Assert.Equal(2, Directory.GetFiles(other).Length);
+
+        // When it can't be made, the recording stays in the folder of the clips.
+        finish = (_, _) => throw new InvalidOperationException("No encoder.");
+        await Clip(stop);
+        Assert.Contains("No encoder.", saved.Why);
+        Assert.Equal(saved.File, Assert.Single(Files()));
+    }
+
+    [Fact]
+    public void Windows_makes_every_format_of_the_step()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Directory.CreateDirectory(_folder);
+        foreach (var format in Enum.GetValues<SoundFormat>())
+            foreach (var fixes in new List<SoundFix>?[] { null, [SoundFix.Normalize] })
+            {
+                string wav = Path.Combine(_folder, "Clip.wav");
+                SoundFiles.Save(new([ClipMacroTests.Sine(440, 1)], 48000), wav);
+                string made = SoundFiles.Finish(wav, new(ClipAfter.Save, null, format, fixes));
+                Assert.Equal(made, Assert.Single(Files()));
+                Assert.EndsWith(format.ToString(), made, StringComparison.OrdinalIgnoreCase);
+                Assert.InRange(SoundFiles.Load(made).Seconds, 0.9, 1.2);
+                File.Delete(made);
+            }
+    }
+
+    [Fact]
+    public void Quiet_and_very_short_recordings_can_be_cleaned()
+    {
+        SoundFix[] all = Enum.GetValues<SoundFix>();
+        foreach (int length in new[] { 960, 48000 })
+            foreach (float level in new[] { 0f, 0.001f })
+                Assert.Equal(length, SoundFixes.Apply(new([[.. ClipMacroTests.Sine(440, 1).Take(length).Select(v => v * level)]], 48000), all).Length);
+    }
+
+    [Fact]
+    public void The_step_keeps_and_tells_its_settings()
+    {
+        var c = Config.Fresh();
+        c.Macros.Add(new() { Id = "a", Steps = [new() { Kind = StepKind.Record, Device = "Speakers", Playing = true, After = ClipAfter.Save, SoundAs = SoundFormat.Flac, To = "D:\\Clips", Fixes = [SoundFix.Hum, SoundFix.Normalize] }] });
+        var s = Config.Parse(c.ToJson()).Macros.Single(m => m.Id == "a").Steps[0];
+        Assert.Equal("Start or stop recording sound", MacroText.Describe(s));
+        Assert.Equal("computer sound: Speakers, saves as FLAC to D:\\Clips, normalize, remove hum", MacroText.Details(s));
+        Assert.Equal("Start or pause recording sound", MacroText.Describe(Step(pauses: true)));
+        Assert.Equal("Start recording sound", MacroText.Describe(Step(turn: Turn.On)));
+        Assert.Equal("Stop recording sound", MacroText.Describe(Step(turn: Turn.Off)));
+        Assert.Equal("every recording", MacroText.Details(Step(turn: Turn.Off)));
     }
 
     [Fact]
@@ -213,6 +357,79 @@ public class ClipTests
 
 public partial class UiTests
 {
+    [AvaloniaFact]
+    public async Task Record_sound_has_one_step_with_all_its_settings()
+    {
+        File.Delete(Paths.Config);
+        var audio = new FakeAudio();
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: audio);
+        var group = StepCatalog.Groups.Single(g => g.Name == "ClipMacro");
+        Assert.Equal(["Record sound", "Play the latest clip"], group.Choices.Select(c => c.Name));
+        var d = new StepDialog(model, group.Choices[0].Make(), "Record sound", []);
+        d.Show();
+        void Go(string text) { Click(d, text); Dispatcher.UIThread.RunJobs(); }
+        IEnumerable<CheckBox> Fixes() => d.GetVisualDescendants().OfType<CheckBox>();
+        bool Has(string text) => d.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == text);
+        ComboBox Device() => d.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record from");
+        Shot(d, "200-record-open");
+        Assert.Empty(Fixes());
+        Go("Save");
+        Assert.Equal(["Normalize", "Remove hum", "Remove breaths", "Remove silence", "Remove clicks and crackles"], Fixes().Select(c => c.Content));
+        foreach (var c in Fixes().Take(2)) c.IsChecked = true;
+        Fixes().First().IsChecked = false;
+        Go("MP3");
+        Device().SelectedIndex = 2;
+        Shot(d, "201-record-save");
+        Assert.True(d.Step is { Turn: null, Pauses: null, Device: "", Playing: true, After: ClipAfter.Save, SoundAs: SoundFormat.Mp3, Fixes: [SoundFix.Hum] });
+        Go("Start / Pause");
+        Assert.False(Has("Save") || Has("Open ClipMacro"));
+        Assert.True(d.Step is { Turn: null, Pauses: true });
+        Shot(d, "202-record-pause");
+        Go("Start");
+        Assert.False(Has("Save"));
+        Assert.Equal((Turn.On, null), (d.Step.Turn, d.Step.Pauses));
+        Go("Stop");
+        Assert.True(Has("Save") && Fixes().Count() == 5);
+        Assert.Equal(Turn.Off, d.Step.Turn);
+        Shot(d, "203-record-stop");
+        d.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Every_recording_of_a_step_opens_in_a_window_of_its_own()
+    {
+        File.Delete(Paths.Config);
+        var audio = new FakeAudio();
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: audio);
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        OpenPart(w, "ClipMacro");
+        var made = new List<PartWindow>();
+        w.ClipWindowOpened += made.Add;
+        async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+        string[] devices = ["Headset", "Desk microphone"];
+        Macro Of(string device) => new() { Steps = [new() { Kind = StepKind.Record, Device = device, After = ClipAfter.Open }] };
+        for (int i = 0; i < 2; i++)
+        {
+            model.Test(Of(devices[i]));
+            await Until(() => model.Clips!.Takes.Count == i + 1, "the start");
+        }
+        await Task.Delay(100);
+        for (int i = 0; i < 2; i++)
+        {
+            model.Test(Of(devices[i]));
+            await Until(() => made.Count == i + 1 && made[i].Part is ClipPart { Busy: false, Sound: not null }, "the window");
+            // The other one goes on, and what was open stays open.
+            Assert.Equal(1 - i, model.Clips!.Takes.Count);
+        }
+        Assert.NotEqual(((ClipPart)made[0].Part).OpenFile, ((ClipPart)made[1].Part).OpenFile);
+        Assert.True(made.All(m => m.IsVisible));
+        Assert.Null(w.ClipMacro.Sound);
+        foreach (var m in made) m.Close();
+        w.Close();
+    }
+
     [AvaloniaFact]
     public async Task Recording_is_given_to_a_button_and_set_up()
     {
@@ -264,7 +481,7 @@ public partial class UiTests
         Assert.Equal((48000, 0), Config.Parse("""{"ClipRate":7,"ClipLevel":50}""") is var odd ? (odd.ClipRate, odd.ClipLevel) : default);
         // The next recording uses them.
         model.Test(macro);
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return audio.Format == (44100, 2) && model.Clips!.Waiting; }, "waiting for a sound");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return audio.Format == (44100, 2) && model.Clips!.Takes is [{ Waiting: true }]; }, "waiting for a sound");
         model.StopMacros();
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Notice?.Contains("-35 dB") == true; }, "the reason");
         Box("ClipMacro plays on").SelectedIndex = 0;

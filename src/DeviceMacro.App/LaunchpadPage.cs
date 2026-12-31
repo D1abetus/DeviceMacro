@@ -61,7 +61,12 @@ public sealed class LaunchpadPage : DevicePage
         (_model, _session) = (model, session);
         View.FaceOf = FaceOf;
         View.MinHeight = 340;
-        Buttons = new ActionPanel(model, session.Device, id => new(id, PadPlace.Parse(id)!.Value.Name, "Nothing"), Pad.Id) { IsVisible = false };
+        Buttons = new ActionPanel(model, session.Device, id => new(id, PadPlace.Parse(id)!.Value.Name, "Nothing"), Pad.Id)
+        {
+            IsVisible = false,
+            // Older models and the Pro ones have no memory that can be written.
+            SendsMidi = id => PadPlace.Parse(id) is { IsRound: false } && session.Model is not { MemorySlots.Count: 0 }
+        };
 
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) => Ui.AskName(rename, Page.Name, name => { Page.Name = name; _model.Touch(); ShowPages(); });
@@ -72,7 +77,8 @@ public sealed class LaunchpadPage : DevicePage
         ToolTip.SetTip(_stealth, "Turns all lights of the Launchpad off. The pads keep working.");
         _stealth.Click += (_, _) => _session.ToggleStealth();
         var settings = Ui.Button("Launchpad settings", OpenSettings, "Audio input and outputs, export and import");
-        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, settings);
+        _save = Ui.Button("Save to Launchpad", () => _ = SaveToMemory(), "Saves the keys, shortcuts and MIDI of this page in the Launchpad itself");
+        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, settings, _save);
         tools.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(tools, Dock.Right);
         var top = new DockPanel { Children = { tools, _pages } };
@@ -97,6 +103,8 @@ public sealed class LaunchpadPage : DevicePage
         Content = new Panel { Children = { grid, Buttons, _settings } };
         model.SoundsChanged += from => { if (from != this && SettingsOpen) _ = FindSounds(); };
 
+        model.MemoryBusyChanged += () => Dispatcher.UIThread.Post(ShowSave);
+        session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowSave);
         View.SelectionChanged += Follow;
         // One click is enough to go on to another pad or to its colors.
         View.Clicked += at => Buttons.ShowMenu(View, at, this);
@@ -142,7 +150,27 @@ public sealed class LaunchpadPage : DevicePage
         Reload();
     }
 
-    readonly Button _deletePage, _addPage;
+    readonly Button _deletePage, _addPage, _save;
+
+    void ShowSave()
+    {
+        _save.IsVisible = _session.Model is not { MemorySlots.Count: 0 };
+        _save.IsEnabled = _session.Status.Connected && !_model.PadsBusy;
+        _save.Content = _model.PadsBusy ? "Saving" : "Save to Launchpad";
+    }
+
+    async Task SaveToMemory()
+    {
+        if (_session.Model is not { MemorySlots.Count: > 0 } launchpad || _model.PadsBusy) return;
+        Buttons.CloseMenu();
+        var (page, buttons) = (Page, Profile.ButtonsOf(DeviceIds.Launchpad));
+        var window = new SavePadsWindow(_model, launchpad, page, buttons, AppModel.BackupsOf(_session));
+        if (!await window.Open(this)) return;
+        int slot = _model.Config.PadSlot;
+        var save = window.PutBack ? null : PadMode.Build(launchpad, page, buttons, _model.Config.PadPressed);
+        if (await _model.UseLaunchpadMemory(_session, slot, save)) return;
+        if (await new NoCopyWindow(launchpad.MemorySlots[slot]).Open(this)) await _model.UseLaunchpadMemory(_session, slot, save, withoutCopy: true);
+    }
 
     PadFace FaceOf(int x, int y)
     {
@@ -180,6 +208,7 @@ public sealed class LaunchpadPage : DevicePage
         _deletePage.IsEnabled = Profile.PadPages.Count > 1;
         _addPage.IsEnabled = Profile.PadPages.Count < Profile.MaxPadPages;
         _stealth.IsChecked = _session.Stealth;
+        ShowSave();
     }
 
     void AddPage()
@@ -291,7 +320,8 @@ public sealed class LaunchpadPage : DevicePage
         if (macro != null)
             foreach (var (i, s) in macro.Steps.Take(MostShown).Index())
                 does.Children.Add(new TextBlock { Text = $"{i + 1}   {MacroText.Describe(s)}", FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-        if (macro == null) does.Children.Add(Ui.Hint("No macro on this pad."));
+        if (action != null && PadMode.Problem(pad, action) == null && _session.Model is not { MemorySlots.Count: 0 }) does.Children.Add(Ui.Hint("Can be saved in the Launchpad's memory."));
+        else if (macro == null) does.Children.Add(Ui.Hint("No macro on this pad."));
         else if (macro.Steps.Count == 0) does.Children.Add(Ui.Hint("The macro has no steps yet."));
         else if (macro.Steps.Count > MostShown) does.Children.Add(Ui.Hint($"and {macro.Steps.Count - MostShown} more"));
 

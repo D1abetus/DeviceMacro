@@ -26,9 +26,32 @@ public sealed class RecorderSettings
     /// <summary>0 to 100, for <see cref="MouseRecording.Paths"/>.</summary>
     public int Wander { get; set; } = 30;
 
+    /// <summary>Starts a recording and stops it.</summary>
     public List<string> RecordKeys { get; set; } = ["F9"];
+    /// <summary>Plays the macro and stops it.</summary>
     public List<string> PlayKeys { get; set; } = ["F10"];
+    /// <summary>These start something, pause it and let it go on.</summary>
+    public List<string> RecordPauseKeys { get; set; } = [];
+    public List<string> PlayPauseKeys { get; set; } = [];
+    /// <summary>These do only one thing, for a recording and for what the recorder plays.</summary>
+    public List<string> OnlyRecordKeys { get; set; } = [];
+    public List<string> OnlyPlayKeys { get; set; } = [];
+    public List<string> OnlyStopKeys { get; set; } = [];
+    public List<string> OnlyPauseKeys { get; set; } = [];
+    /// <summary>Stops every macro, whatever started it.</summary>
     public List<string> StopAllKeys { get; set; } = [];
+
+    /// <summary>The shortcut that must stop a macro that blocks the keyboard or mouse. It is the one that is tested before that is allowed.</summary>
+    public List<string> BlockStopKeys() => PlayKeys.Count > 0 ? PlayKeys : OnlyStopKeys;
+    /// <summary>The other shortcuts that work while a macro plays.</summary>
+    public List<string> WhilePlayingKeys() => [.. PlayKeys, .. OnlyStopKeys, .. PlayPauseKeys, .. OnlyPauseKeys, .. OnlyPlayKeys];
+    /// <summary>All that the recorder itself reacts to.</summary>
+    public List<string> OwnKeys() => [.. RecordKeys, .. RecordPauseKeys, .. OnlyRecordKeys, .. WhilePlayingKeys()];
+
+    /// <summary>How the recorder plays a macro with these settings.</summary>
+    /// <param name="stop">The shortcut that stops it. None means that nothing is blocked.</param>
+    public PlayOptions Options(IReadOnlyCollection<string> stop, MousePath? path = null) =>
+        new(Repeat, PauseFactor(Speed), BlockKeyboard, BlockMouse, PauseOnMouse, RestoreMouse, [.. stop], path, WhilePlayingKeys());
 
     /// <summary>What pauses are multiplied by: 10 is sixteen times as fast, -10 sixteen times as slow.</summary>
     public static double PauseFactor(int speed) => Math.Pow(2, -Math.Clamp(speed, -10, 10) / 2.5);
@@ -41,8 +64,10 @@ public sealed class RecorderSettings
         Speed = Math.Clamp(Speed, -10, 10);
         Wander = Math.Clamp(Wander, 0, 100);
         (RecordKeys, PlayKeys, StopAllKeys) = (Known(RecordKeys), Known(PlayKeys), Known(StopAllKeys));
+        (RecordPauseKeys, PlayPauseKeys) = (Known(RecordPauseKeys), Known(PlayPauseKeys));
+        (OnlyRecordKeys, OnlyPlayKeys, OnlyStopKeys, OnlyPauseKeys) = (Known(OnlyRecordKeys), Known(OnlyPlayKeys), Known(OnlyStopKeys), Known(OnlyPauseKeys));
         // Nobody may be locked out of their own keyboard.
-        if (PlayKeys.Count == 0) BlockKeyboard = BlockMouse = false;
+        if (BlockStopKeys().Count == 0) BlockKeyboard = BlockMouse = false;
     }
 }
 

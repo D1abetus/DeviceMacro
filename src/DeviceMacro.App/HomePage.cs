@@ -122,7 +122,7 @@ public sealed class HomePage : Page
         if (_model.Voice != null) shortcuts.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
         if (_model.Sound != null) shortcuts.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
         shortcuts.Children.Add(Ui.Heading("Macro Recorder"));
-        foreach (var use in new[] { HotKeys.Use.Record, HotKeys.Use.Play, HotKeys.Use.StopAll }) shortcuts.Children.Add(Ui.Field(ShortcutRow.NameOf(use), new ShortcutRow(_model, use)));
+        foreach (var use in Shortcuts.OfRecorder.Append(HotKeys.Use.StopAll)) shortcuts.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(_model, use)));
         var card = Ui.Card(shortcuts);
         (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
         tabs.Items.Add(Tab("Shortcuts", card));
@@ -215,6 +215,8 @@ public sealed class HomePage : Page
         else if (await new RestoreWindow(backup).Open(this)) await _model.Restore(backup);
     }
 
+    const string FirstWindow = "This is what the first window uses, and what every new window starts with. A choice made in a new window is only for that window.";
+
     void ShowSettings()
     {
         _settings.Content ??= SettingsFrame();
@@ -223,11 +225,11 @@ public sealed class HomePage : Page
         if (_model.Clips != null)
             cards.Children.Add(Ui.Card(Ui.Column([Ui.Heading("ClipMacro"), .. AudioSettings.Clips(_model, inputs ?? [], outputs ?? [], this, ShowSettings)])));
         if (_model.Voice != null)
-            cards.Children.Add(Ui.Card(Ui.Column(Ui.Heading("VoiceMacro"), AudioSettings.Form(("Microphone", AudioSettings.Microphone(_model, inputs ?? [], this), null)))));
+            cards.Children.Add(Ui.Card(Ui.Column(Ui.Heading("VoiceMacro"), AudioSettings.Form(("Microphone", AudioSettings.Microphone(_model, inputs ?? [], this), null)), Ui.Hint(FirstWindow))));
         if (_model.Sound != null)
         {
             var (lines, hint) = AudioSettings.Source(_model, inputs ?? [], outputs ?? [], this, ShowSettings, null);
-            cards.Children.Add(Ui.Card(Ui.Column(Ui.Heading($"SoundMacro in the profile \"{_model.ProfileOf(DeviceIds.Sound).Name}\""), AudioSettings.Form(lines), Ui.Hint(hint))));
+            cards.Children.Add(Ui.Card(Ui.Column(Ui.Heading($"SoundMacro in the profile \"{_model.ProfileOf(DeviceIds.Sound).Name}\""), AudioSettings.Form(lines), Ui.Hint(hint), Ui.Hint(FirstWindow))));
         }
         cards.Children.Add(Ui.Row(Ui.Button("Refresh", () => _ = FindDevices(), "Reads the sound devices again")));
         (cards.Spacing, cards.Width, cards.HorizontalAlignment) = (14, 760, HorizontalAlignment.Left);

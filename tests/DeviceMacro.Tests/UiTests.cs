@@ -540,7 +540,7 @@ public partial class UiTests
         Choose(w.Mouse.Buttons, "Disable");
         Click(Asked<ChangeWarningWindow>(w)!, "I know what I'm doing");
         Assert.Equal(ActionKind.Disabled, actions[G502X.Left].Kind);
-        await Wait.Until(() => mouse.Mode == 2 && mouse.Map is { } map && map[0] == 0 && map[1] == 2, "the left button silent");
+        await Wait.Until(() => mouse.Mode == 2 && mouse.Map is [0, 2, ..], "the left button silent");
         Choose(w.Mouse.Buttons, "Media buttons", "Play or pause");
         Assert.Null(Asked<ChangeWarningWindow>(w)); // asked only once
         Assert.Equal(ActionKind.Media, actions[G502X.Left].Kind);
@@ -1158,6 +1158,78 @@ public partial class UiTests
         Click(w, "Use the mouse's own press");
         await Wait.Until(() => (mouse.Force, mouse.ThumbTaken, mouse.Press, mouse.WheelMode, mouse.Threshold) == (75, false, 300, 0, 10), "own settings");
         Assert.Null(model.Profile.MxTuning);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Pads_are_saved_in_the_Launchpad_itself()
+    {
+        File.Delete(Paths.Config);
+        foreach (string f in Directory.Exists(Paths.LaunchpadBackups) ? Directory.GetFiles(Paths.LaunchpadBackups) : []) File.Delete(f);
+        var pad = new FakeLaunchpad { Model = LaunchpadModel.MiniMk3 };
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), null, new FakeMouse(), pad, new FakeSounds());
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        Button? Tab()
+        {
+            Dispatcher.UIThread.RunJobs();
+            return w.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && ToolTip.GetTip(b) as string == "Launchpad");
+        }
+        await Wait.Until(() => model.Launchpad!.Status.Connected && Tab() != null, "device");
+        Press(Tab()!);
+        var page = w.Launchpad!;
+        void Color(string name) => Press(w.GetVisualDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) as string == name && b.IsEffectivelyVisible));
+        async Task<T> Window<T>() where T : Window
+        {
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Asked<T>(w) != null; }, typeof(T).Name);
+            return Asked<T>(w)!;
+        }
+
+        page.View.Select(1, 2);
+        Choose(page.Buttons, "Shortcuts", "Copy (Ctrl + C)");
+        Color("Green");
+        page.View.Select(3, 3);
+        Choose(page.Buttons, "MIDI", "Control change (CC)…");
+        var midi = await Window<MidiWindow>();
+        Shot(midi, "210-launchpad-midi");
+        Click(midi, "OK");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Profile.Buttons[DeviceIds.Launchpad].ContainsKey("1/3,3"); }, "midi");
+        Color("Blue");
+        page.View.Select(7, 5);
+        Choose(page.Buttons, "Media buttons", "Mute");
+        Color("Red");
+        // The round buttons have no place in the memory.
+        page.View.Select(8, 2);
+        Assert.DoesNotContain(page.Buttons.BuildMenu().Items.OfType<MenuItem>(), i => HeaderOf(i).StartsWith("MIDI"));
+        page.View.Select(3, 3);
+        Shot(w, "211-launchpad-save-button");
+
+        var old = PadMode.Build(LaunchpadModel.MiniMk3, new() { Id = "1", Name = "Old" }, new Dictionary<string, ButtonAction>(), "#FF0000").Message;
+        pad.Memory[6] = old;
+        Click(w, "Save to Launchpad");
+        var save = await Window<SavePadsWindow>();
+        Shot(save, "212-launchpad-save");
+        Click(save, "Save");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Notice?.Contains("2 pads saved to User") == true; }, "saved");
+        Assert.NotEqual(old, pad.Memory[6]);
+        Shot(w, "213-launchpad-saved");
+
+        Click(w, "Save to Launchpad");
+        Click(await Window<SavePadsWindow>(), "Put back the old one");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Notice?.Contains("old content again") == true; }, "put back");
+        Assert.Equal(old, pad.Memory[6]);
+
+        // Without an answer nothing is replaced before the person says so.
+        pad.Silent = true;
+        Click(w, "Save to Launchpad");
+        Click(await Window<SavePadsWindow>(), "Save");
+        var ask = await Window<NoCopyWindow>();
+        Assert.Equal(old, pad.Memory[6]);
+        Click(ask, "Save without a copy");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Notice?.Contains("did not confirm") == true; }, "sent", 25);
+        Assert.NotEqual(old, pad.Memory[6]);
         w.Close();
     }
 

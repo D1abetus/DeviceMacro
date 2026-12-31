@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using DeviceMacro.Core;
 using SkiaSharp;
 
 namespace DeviceMacro.App;
@@ -101,12 +102,37 @@ static unsafe partial class WindowsPrinter
         _ => Way.OwnProgram
     };
 
+    static string Chosen(string? printer)
+    {
+        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Printing needs Windows.");
+        if (string.IsNullOrEmpty(printer)) return Default();
+        return Names().Contains(printer, StringComparer.OrdinalIgnoreCase) ? printer : throw new InvalidOperationException($"The printer {printer} was not found.");
+    }
+
+    public static void Print(Picture picture, string name, string? printer, CancellationToken stop, string? output = null)
+    {
+        printer = Chosen(printer);
+        Log.Write("A macro step: print a window");
+        using var bitmap = new SKBitmap();
+        fixed (byte* p = picture.Pixels)
+        {
+            // Copies of the screen have no meaning in the fourth byte.
+            bitmap.InstallPixels(new SKImageInfo(picture.Width, picture.Height, SKColorType.Bgra8888, SKAlphaType.Opaque), (nint)p, picture.Width * 4);
+            OnePage(bitmap, name, printer, output, stop);
+        }
+    }
+
+    static void OnePage(SKBitmap picture, string name, string printer, string? output, CancellationToken stop) => OnPaper(name, printer, output, stop, (paper, page) =>
+    {
+        if (page > 0) return false;
+        paper.Draw(picture, null);
+        return true;
+    });
+
     /// <param name="output">For the tests: the file that a printer of files writes, instead of asking for it.</param>
     public static void Print(string file, string? printer, CancellationToken stop, string? output = null)
     {
-        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Printing needs Windows.");
-        if (string.IsNullOrEmpty(printer)) printer = Default();
-        else if (!Names().Contains(printer, StringComparer.OrdinalIgnoreCase)) throw new InvalidOperationException($"The printer {printer} was not found.");
+        printer = Chosen(printer);
         Log.Write($"A macro step: print a {Path.GetExtension(file)} file");
         switch (WayOf(file))
         {
@@ -122,12 +148,7 @@ static unsafe partial class WindowsPrinter
                 break;
             case Way.Picture:
                 using (var picture = SKBitmap.Decode(file) ?? throw new InvalidOperationException($"{Path.GetFileName(file)} can't be read as a picture."))
-                    OnPaper(file, printer, output, stop, (paper, page) =>
-                    {
-                        if (page > 0) return false;
-                        paper.Draw(picture, null);
-                        return true;
-                    });
+                    OnePage(picture, file, printer, output, stop);
                 break;
             case Way.Text:
                 string[] lines = ReadText(File.ReadAllBytes(file)).ReplaceLineEndings("\n").Split('\n');

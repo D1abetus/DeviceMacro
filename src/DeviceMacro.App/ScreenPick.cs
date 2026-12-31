@@ -47,6 +47,14 @@ static class ScreenPick
     /// <summary>A small window follows the mouse with the color under it, until F2.</summary>
     public static Task<(int X, int Y, Rgb Color)?> Color(Control from, AppModel model) => Behind(from, () => new ColorProbe(model).Pick());
 
+    /// <summary>The person draws an area while a macro waits. What the macro types next goes to the same program as before.</summary>
+    public static async Task<Area?> ForMacro(IDesktop desk, int timeout, CancellationToken stop)
+    {
+        nint before = Windows.Front();
+        try { return await Dispatcher.UIThread.InvokeAsync(() => AreaCover.Draw(desk, timeout, stop)); }
+        finally { await Task.Run(() => Windows.GiveFront(before), CancellationToken.None); }
+    }
+
     /// <summary>The person drags over an area. Null when they gave up.</summary>
     public static Task<(Area Area, Picture Picture)?> Area(Control from, AppModel model) => Behind<(Area, Picture)?>(from, async () =>
     {
@@ -123,13 +131,17 @@ sealed class AreaCover : Window
     sealed class Sheet : Control
     {
         public Rect? Marked;
+        public string Text = "Drag over the area. Esc cancels.";
         public override void Render(DrawingContext dc)
         {
             dc.DrawRectangle(Shade, null, new Rect(Bounds.Size));
             if (Marked is { } r) dc.DrawRectangle(Inside, new Pen(Ui.Accent, 2), r);
-            else dc.DrawText(new FormattedText("Drag over the area. Esc cancels.", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Inter"), 22, Brushes.White), new Point(40, 40));
+            else dc.DrawText(new FormattedText(Text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Inter"), 22, Brushes.White), new Point(40, 40));
         }
     }
+
+    readonly Sheet _sheet = new();
+    bool _dragging;
 
     AreaCover(PixelRect screen, double scale, IDesktop desk, Action<Area?> done)
     {
@@ -137,7 +149,7 @@ sealed class AreaCover : Window
         (Topmost, ShowInTaskbar, CanResize, WindowStartupLocation, Background) = (true, false, false, WindowStartupLocation.Manual, Brushes.Transparent);
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         (Position, Width, Height, Cursor) = (screen.Position, screen.Width / scale, screen.Height / scale, new Cursor(StandardCursorType.Cross));
-        var sheet = new Sheet();
+        var sheet = _sheet;
         Content = sheet;
         (int X, int Y)? start = null;
         Point from = default;
@@ -150,6 +162,7 @@ sealed class AreaCover : Window
                 return;
             }
             (start, from) = (desk.MousePosition(), e.GetPosition(sheet));
+            _dragging = true;
         };
         PointerMoved += (_, e) =>
         {
@@ -157,13 +170,73 @@ sealed class AreaCover : Window
             sheet.Marked = new Rect(from, e.GetPosition(sheet)).Normalize();
             sheet.InvalidateVisual();
         };
+        PointerCaptureLost += (_, _) => _dragging = false;
         PointerReleased += (_, _) =>
         {
+            _dragging = false;
             if (start is not var (x, y) || desk.MousePosition() is not var (x2, y2)) return;
             start = null;
             done(new Area(Math.Min(x, x2), Math.Min(y, y2), Math.Abs(x2 - x), Math.Abs(y2 - y)));
         };
         KeyDown += (_, e) => { if (e.Key == Key.Escape) done(null); };
+    }
+
+    /// <summary>Two macros can't have the screen at the same time.</summary>
+    static readonly SemaphoreSlim One = new(1);
+    /// <summary>The sheets that are on the screens for a macro now.</summary>
+    internal static IReadOnlyList<AreaCover> Shown { get; private set; } = [];
+
+    /// <summary>For a macro: the person draws an area. Null when they gave up or did not begin in time. What was begun in time can be finished.</summary>
+    /// <param name="timeout">In milliseconds. 0 is without a limit.</param>
+    public static async Task<Area?> Draw(IDesktop desk, int timeout, CancellationToken stop)
+    {
+        await One.WaitAsync(stop);
+        List<AreaCover> covers = [];
+        try
+        {
+            var done = new TaskCompletionSource<Area?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // A click without dragging is not an area, and the person can try again.
+            Shown = covers = [.. MousePathOverlay.AllScreens().Select(s => new AreaCover(s.Bounds, s.Scaling, desk, a =>
+            {
+                if (a is not { Width: < 4 } and not { Height: < 4 }) done.TrySetResult(a);
+            }))];
+            if (covers.Count == 0) return null;
+            long start = Environment.TickCount64;
+            void Tick()
+            {
+                long left = timeout - (Environment.TickCount64 - start);
+                if (timeout > 0 && left <= 0 && !covers.Any(c => c._dragging)) done.TrySetResult(null);
+                string text = "Drag over the area that the macro reads. Esc or a right click gives up." + (timeout > 0 && left > 0 ? $"\nTime left: {MacroText.Time((int)((left + 999) / 1000 * 1000))}" : "");
+                foreach (var c in covers.Where(c => c._sheet.Text != text))
+                {
+                    c._sheet.Text = text;
+                    c._sheet.InvalidateVisual();
+                }
+            }
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            timer.Tick += (_, _) => Tick();
+            using var stops = stop.Register(() => done.TrySetResult(null));
+            Tick();
+            foreach (var c in covers)
+            {
+                c.Closed += (_, _) => done.TrySetResult(null);
+                c.Show();
+            }
+            covers[0].Activate();
+            // Another program is in front, and Windows would leave the keyboard to it. Then Esc would go there too.
+            if (covers[0].TryGetPlatformHandle() is { Handle: var sheet }) _ = Task.Run(() => Windows.GiveFront(sheet), CancellationToken.None);
+            timer.Start();
+            try { return await done.Task; }
+            finally { timer.Stop(); }
+        }
+        finally
+        {
+            foreach (var c in covers) c.Close();
+            Shown = [];
+            // The sheets must be gone from the screen before it is read.
+            if (covers.Count > 0) await Task.Delay(ScreenPick.Settle, CancellationToken.None);
+            One.Release();
+        }
     }
 
     public static async Task<Area?> Drag(Screens screens, IDesktop desk)

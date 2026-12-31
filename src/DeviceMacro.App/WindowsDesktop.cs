@@ -135,6 +135,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         return now;
     }
 
+    public Task<Area?> DrawArea(int timeout, CancellationToken stop) => ScreenPick.ForMacro(this, timeout, stop);
+
     public IReadOnlyList<ScreenCode> ReadCodes(Area a)
     {
         var picture = Look(a);
@@ -261,6 +263,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public IReadOnlyList<string> Printers() => WindowsPrinter.Names();
     // The macro can stop while Windows asks something, such as where the printer of PDF files saves. Pages not sent yet are left out then.
     public Task Print(string file, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(file, printer, stop), stop).WaitAsync(stop);
+    public Task Print(Picture picture, string name, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(picture, name, printer, stop), stop).WaitAsync(stop);
 
     public Task Message(string text, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => MessageWindow.Show(text, stop));
 }

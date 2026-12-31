@@ -89,6 +89,9 @@ public sealed record LaunchpadModel(string Name, string[] PortNames, LaunchpadMo
         new("Launchpad / Mini / S", ["launchpad"], Family.Classic)
     ];
 
+    /// <summary>The names of the places for custom modes that the app can write to. The Pro models keep theirs another way, and older ones have none.</summary>
+    public IReadOnlyList<string> MemorySlots => SysexId switch { 0x0D => ["Drums", "Keys", "User"], 0x0C => ["Custom 1", "Custom 2", "Custom 3", "Custom 4"], _ => [] };
+
     /// <summary>Lights set by one message. The newer models take up to about 80.</summary>
     const int Batch = 40;
 
@@ -184,6 +187,10 @@ public sealed partial class Config
     public const int LeastPadBrightness = 5;
     /// <summary>How bright all lights of the Launchpad are, 5 to 100.</summary>
     public int PadBrightness { get; set; } = 100;
+
+    /// <summary>The place in the Launchpad's memory that was used last, and the color that pads show there when pressed.</summary>
+    public int PadSlot { get; set; } = 2;
+    public string PadPressed { get; set; } = "#FFFFFF";
 
     public LaunchpadSetup LaunchpadSetup(string device = DeviceIds.Launchpad) =>
         new([.. CurrentOf(device).SettingsOf(device).PadPages.Select(p => new PadPage { Id = p.Id, Name = p.Name, Pads = new(p.Pads) })], SetupFor(device).Buttons, BrightnessOf(device));
