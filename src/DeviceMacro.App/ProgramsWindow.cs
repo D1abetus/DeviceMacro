@@ -18,9 +18,12 @@ public sealed class ProgramsWindow : Dialog
     /// <summary>In the order shown, which stays the same when a program goes to another profile.</summary>
     List<ProgramRule> _rules = [];
 
-    public ProgramsWindow(AppModel model) : base("Automatic profiles", false, "Close")
+    /// <summary>What a new line starts with.</summary>
+    readonly Profile _first;
+
+    public ProgramsWindow(AppModel model, Profile first) : base("Automatic profiles", false, "Close")
     {
-        _model = model;
+        (_model, _first) = (model, first);
         var on = new CheckBox { Content = "Change the profile by the program in front", IsChecked = model.Config.SwitchProfiles };
         on.IsCheckedChanged += (_, _) =>
         {
@@ -147,7 +150,7 @@ public sealed class ProgramsWindow : Dialog
     void Add(string program, string title)
     {
         var rule = new ProgramRule { Program = program, Title = title };
-        _model.Profile.Programs.Add(rule);
+        (Profiles.Contains(_first) ? _first : _model.Profile).Programs.Add(rule);
         _rules.Add(rule);
         _model.ProgramsChanged();
         Fill();

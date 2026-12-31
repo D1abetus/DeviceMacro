@@ -217,16 +217,17 @@ public class ManyMiceTests
     }
 
     [AvaloniaFact]
-    public async Task Each_mouse_follows_the_profile_of_the_devices()
+    public async Task Each_mouse_has_its_own_profile()
     {
         File.Delete(Paths.Config);
         var (light, plus, input) = (Lightspeed(), Plus(), new FakeInput());
         using var model = new AppModel(new FakeKeyboard { Present = false }, input, null, new FakePorts(light, plus));
         model.Start();
         await Here(model, 2);
-        var ids = model.Mice.Select(m => m.Device).ToArray();
+        string[] ids = [Of(model, "G502 LIGHTSPEED").Device, Of(model, "G502 X PLUS").Device];
         model.AddProfile(null, ids[1]);
-        for (int i = 0; i < 2; i++) model.Profile.ButtonsOf(ids[i])["Back"] = new() { Kind = ActionKind.Key, Key = i == 0 ? "KeyA" : "KeyB" };
+        Assert.Equal(["Default", "New profile"], ids.Select(id => model.ProfileOf(id).Name));
+        for (int i = 0; i < 2; i++) model.ProfileOf(ids[i]).ButtonsOf(ids[i])["Back"] = new() { Kind = ActionKind.Key, Key = i == 0 ? "KeyA" : "KeyB" };
         model.Touch();
         await Wait.Until(() => light.Calls.Any(c => c.StartsWith("map 1,2,3,0")) && plus.Calls.Any(c => c.StartsWith("map 1,2,3,0")), "set up");
         Press(light, 3);
@@ -236,5 +237,12 @@ public class ManyMiceTests
         Assert.All(ids, id => Assert.Equal("Default", model.ProfileOf(id).Name));
         model.Select(1, DeviceIds.Sound);
         Assert.All(ids, id => Assert.Equal("Default", model.ProfileOf(id).Name));
+        // The profile button of a mouse changes only that mouse. It works while any button is set.
+        plus.Calls.Clear();
+        model.Select(1);
+        await Wait.Until(() => plus.Calls.Any(c => c.StartsWith("map 1,2,3,0")), "set up again");
+        Press(plus, 8);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.ProfileOf(ids[1]).Name == "Default"; }, "profile button");
+        Assert.Equal("New profile", model.ProfileOf(ids[0]).Name);
     }
 }

@@ -93,27 +93,29 @@ public class ProfileSwitchTests
     }
 
     [Fact]
-    public void Each_part_keeps_its_own_profile()
+    public void Each_device_and_part_keeps_its_own_profile()
     {
         var (c, s) = (Three(), new ProfileSwitch());
-        string Now() => string.Join(" ", new[] { DeviceIds.Devices, DeviceIds.K95, DeviceIds.Sound, DeviceIds.Voice }.Select(p => c.CurrentOf(p).Name));
+        string Now() => string.Join(" ", new[] { DeviceIds.K95, DeviceIds.G502X, DeviceIds.Sound, DeviceIds.Voice }.Select(p => c.CurrentOf(p).Name));
         Assert.True(c.UseIn(DeviceIds.Voice, c.Profiles[1]));
         Assert.False(c.UseIn(DeviceIds.Voice, c.Profiles[1]));
         Assert.Equal("Desk Desk Desk Game", Now());
-        // The others keep theirs, also one that had the same as the devices.
         c.UseIn(DeviceIds.K95, c.Profiles[2]);
-        Assert.Equal("Mine Mine Desk Game", Now());
+        Assert.Equal("Mine Desk Desk Game", Now());
         c = Config.Parse(c.ToJson());
-        Assert.Equal("Mine Mine Desk Game", Now());
+        Assert.Equal("Mine Desk Desk Game", Now());
+        c.UseIn(DeviceIds.G502X, c.Profiles[1]);
+        Assert.Equal("Mine Game Desk Game", Now());
+        c.UseIn(DeviceIds.G502X, c.Profiles[0]);
         c.UseIn(DeviceIds.K95, c.Profiles[1]);
         c.UseIn(DeviceIds.K95, c.Profiles[0]);
         Assert.Equal("Desk Desk Desk Game", Now());
-        // A device that a program changed goes back with the other devices.
+        // A device that a program changed stays so when another device changes.
         c.Profiles[2].Programs[0].Parts = [DeviceIds.K95];
         See(s, c, "javaw", "minecraft");
-        Assert.Equal("Desk Mine Desk Game", Now());
-        c.UseIn(DeviceIds.G502X, c.Profiles[0]);
-        Assert.Equal("Desk Desk Desk Game", Now());
+        Assert.Equal("Mine Desk Desk Game", Now());
+        c.UseIn(DeviceIds.G502X, c.Profiles[1]);
+        Assert.Equal("Mine Game Desk Game", Now());
         c.Use(c.Profiles[2]);
         Assert.Equal("Mine Mine Mine Mine", Now());
         Assert.Empty(c.ActiveIn);
@@ -152,13 +154,18 @@ public class ProfileSwitchTests
 public partial class UiTests
 {
     [AvaloniaFact]
-    public void Home_page_changes_every_profile_and_a_part_only_its_own()
+    public async Task Home_page_changes_every_profile_and_a_part_only_its_own()
     {
         File.Delete(Paths.Config); // the test before may have left its settings
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), launchpad: new FakeLaunchpad(), sounds: new FakeSounds(), audio: new FakeAudio(), speech: new FakeSpeech());
         var w = new MainWindow(model);
         w.Show();
+        model.Start();
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && model.Launchpad!.Status.Connected; }, "connect");
         Dispatcher.UIThread.RunJobs();
+        void Listed(params string[] lines) => Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == string.Join("\n", lines));
+        // Also while all have the same one.
+        Listed("K95 RGB Platinum: Default", "Launchpad: Default", "SoundMacro: Default", "VoiceMacro: Default");
         ComboBox Chooser() => w.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible && (ToolTip.GetTip(c) as string)?.StartsWith("Changes the profile ") == true);
         Click(w, "New");
         model.RenameProfile("Game");
@@ -186,14 +193,21 @@ public partial class UiTests
             Assert.Equal((3, index), (Chooser().ItemCount, Chooser().SelectedIndex));
         }
         Shows("DeviceMacro", 0);
+        // The tab that opened first is of the device that connected first.
+        void Tab(string device) => Press(w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == device));
+        Tab("K95 RGB Platinum");
         Chooser().SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
+        Tab("Launchpad");
+        Assert.Equal(0, Chooser().SelectedIndex);
+        Tab("K95 RGB Platinum");
+        Shot(w, "35-device-own-profile");
         Shows("SoundMacro", 0);
         Shows("VoiceMacro", 2);
         Shot(w, "35-voice-own-profile");
         Shows("DeviceMacro", 1);
         Shows("Home", -1);
-        Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "DeviceMacro: Game\nSoundMacro: Default\nVoiceMacro: New profile");
+        Listed("K95 RGB Platinum: Game", "Launchpad: Default", "SoundMacro: Default", "VoiceMacro: New profile");
         Shot(w, "35-home-own-profiles");
         // Deleting asks first, because the profile goes from every part.
         OpenPart(w, "VoiceMacro");
@@ -300,7 +314,7 @@ public partial class UiTests
         Assert.Equal(1, Shown().SelectedIndex);
         OpenPart(w, "Home");
         Assert.Equal(-1, Shown().SelectedIndex);
-        Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "DeviceMacro: Default\nK95 RGB Platinum: Game\nSoundMacro: Default\nVoiceMacro: Default");
+        Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "K95 RGB Platinum: Game\nSoundMacro: Default\nVoiceMacro: Default");
         Shot(w, "37-home-several");
         Shown().SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();

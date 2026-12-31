@@ -486,7 +486,8 @@ public partial class UiTests
         Assert.Equal(2, model.Config.Profiles.Count);
         kb.Hold(KeyMap.ProfileKey);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, model.Config.Active);
+        // Only the keyboard changes with its own key.
+        Assert.Equal(("Default", "New profile"), (model.ProfileOf(DeviceIds.K95).Name, model.ProfileOf(DeviceIds.G502X).Name));
         w.Close();
     }
 

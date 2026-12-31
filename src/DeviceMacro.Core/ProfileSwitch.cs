@@ -59,7 +59,7 @@ public sealed partial class Config
     public bool SwitchProfiles { get; set; } = true;
     /// <summary>What the profile for all other programs changes. Null is everything.</summary>
     public List<string>? OtherProgramsParts { get; set; }
-    /// <summary>The profiles of what has another one than <see cref="Active"/>: SoundMacro and VoiceMacro, and devices that a program has changed, by <see cref="DeviceIds"/>.</summary>
+    /// <summary>The profiles of what has another one than <see cref="Active"/>: devices, SoundMacro and VoiceMacro, by <see cref="DeviceIds"/>.</summary>
     public Dictionary<string, int> ActiveIn { get; set; } = [];
 
     [JsonIgnore] public bool HasPrograms => Profiles.Any(p => p.Programs.Any(r => !r.IsEmpty));
@@ -70,10 +70,8 @@ public sealed partial class Config
     /// <summary>Gives everything the same profile. True when something changed.</summary>
     public bool Use(Profile profile) => Use(new ProfileChange(profile, new Dictionary<string, Profile>()));
 
-    /// <summary>Changes the profile of one part only: VoiceMacro, SoundMacro, or for any device all devices. True when something changed.</summary>
-    public bool UseIn(string part, Profile profile) => Use(part is DeviceIds.Voice or DeviceIds.Sound
-        ? new ProfileChange(null, new Dictionary<string, Profile> { [part] = profile })
-        : new ProfileChange(profile, new[] { DeviceIds.Voice, DeviceIds.Sound }.ToDictionary(p => p, CurrentOf)));
+    /// <summary>Changes the profile of one device, "voice" or "sound" only. True when something changed.</summary>
+    public bool UseIn(string part, Profile profile) => Use(new ProfileChange(null, new Dictionary<string, Profile> { [part] = profile }));
 
     /// <summary>True when something changed.</summary>
     public bool Use(ProfileChange change)
