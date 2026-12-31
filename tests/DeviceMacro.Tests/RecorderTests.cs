@@ -129,7 +129,7 @@ public class RecorderTests
         [
             new() { Kind = StepKind.WaitWindow, Target = "gone" }, new() { Kind = StepKind.WaitProcess, Target = "gone" }, new() { Kind = StepKind.WaitInput },
             new() { Kind = StepKind.FindPixel, Color = "#123456" }, new() { Kind = StepKind.FindImage, Image = new FakeDesktop().Look(new(0, 0, 4, 4)).ToText(), Area = SearchArea.Region, Region = [0, 0, 2, 2] },
-            new() { Kind = StepKind.FindText, Texts = ["gone"] }
+            new() { Kind = StepKind.FindText, Texts = ["gone"] }, new() { Kind = StepKind.WaitPixel, Color = "#123456", X = 5, Y = 5 }
         ];
         foreach (var s in limited)
         {
@@ -184,6 +184,42 @@ public class RecorderTests
             new() { Kind = StepKind.FindPixel, Color = "#123456", TimeoutMs = 10 }, Say("never")], Draw);
         Assert.Equal(["move:150,80", "move:160,85", "text:near", "text:there"], input.Log);
         Assert.Contains("#123456", Assert.Single(failed));
+    }
+
+    [Fact]
+    public async Task A_pixel_color_is_waited_for()
+    {
+        var (red, spot) = (new Rgb(200, 30, 30), new Area(150, 80, 20, 10));
+        MacroStep Wanted(bool not = false, int x = 156) => new() { Kind = StepKind.WaitPixel, Color = "#C81E1E", X = x, Y = 83, TimeoutMs = 5000, Not = not ? true : null };
+        var desk = new FakeDesktop();
+        var input = new FakeInput();
+        var failed = new List<string>();
+        using var player = new MacroPlayer(input) { Desktop = desk };
+        player.Failed += (_, why) => failed.Add(why);
+        var first = Wanted();
+        first.MoveThere = true;
+        player.Press("x", new Macro { Steps = [Say("start"), first, Say("red"), Wanted(not: true), Say("changed")] });
+        await Wait.Until(() => input.Log.Contains("text:start"), "the start");
+        await Task.Delay(150);
+        Assert.DoesNotContain("text:red", input.Log);
+        desk.Fill(spot, red);
+        await Wait.Until(() => input.Log.Contains("text:red"), "the color");
+        await Task.Delay(150);
+        Assert.DoesNotContain("text:changed", input.Log);
+        desk.Fill(spot, new(0, 0, 250));
+        await Wait.Until(() => !player.IsRunning("x"), "the macro");
+        Assert.Empty(failed);
+        Assert.Equal(["text:start", "move:156,83", "text:red", "text:changed"], input.Log);
+
+        // A place that is not on the screen has no color, so it has not changed either.
+        foreach (var never in new[] { Wanted(), Wanted(not: true, x: 9000) })
+        {
+            never.TimeoutMs = 10;
+            var (log, _, why) = await Play([never, Say("never")]);
+            Assert.Empty(log.Log);
+            Assert.Contains("#C81E1E in time", Assert.Single(why));
+        }
+        Assert.Equal("Wait until the pixel at 156, 83 is not #C81E1E", MacroText.Describe(Wanted(not: true)));
     }
 
     [Fact]
@@ -803,6 +839,12 @@ public partial class UiTests
             Assert.StartsWith("Move the window", MacroText.Describe(d.Step));
         });
         AddStep(w, "Pixel color", "Find a pixel color", d => Shot(d, "47-pixel"));
+        AddStep(w, "Pixel color", "Wait for pixel color", d =>
+        {
+            Shot(d, "47-wait-pixel");
+            Assert.Equal("Wait until the pixel at 0, 0 is #FF0000", MacroText.Describe(d.Step));
+            Assert.Equal("without a time limit", MacroText.Details(d.Step));
+        });
         AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
         Shot(w, "42-editor");

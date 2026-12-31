@@ -151,6 +151,7 @@ public static class MacroText
         StepKind.ClearClipboard => "Clear the clipboard",
         StepKind.SetClipboard => $"Put \"{Short(s.Text)}\" on the clipboard",
         StepKind.PasteClipboard => "Paste from the clipboard",
+        StepKind.WaitPixel => $"Wait until the pixel at {s.X ?? 0}, {s.Y ?? 0} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
         StepKind.FindPixel => $"Find the color {s.Color ?? "(none chosen)"}{Then(s)}",
         StepKind.FindImage => $"Find {Image(s)} on the screen{Then(s)}",
         StepKind.Screenshot => $"Take a screenshot of {s.Area switch { SearchArea.Window => "the active window", SearchArea.Region => "an area", _ => "the whole screen" }} as {ShotFormats.First(f => f.Value == (s.SaveAs ?? ShotFormat.Png)).Name}",
@@ -336,7 +337,7 @@ public static class MacroText
         Add(s.Area == SearchArea.Place, $"at {s.X}, {s.Y}");
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
-        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText;
+        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText;
         Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && v != 100, $"volume {s.Volume}%");

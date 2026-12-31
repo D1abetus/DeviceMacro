@@ -525,6 +525,11 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await Hold(InputKeys.Find("KeyV")!, MacroPlayer.Tap);
                 held.Up(InputKeys.Find("ControlLeft")!);
                 break;
+            case StepKind.WaitPixel:
+                bool ready = false;
+                await Expect(s, () => ready = Desk.PixelReady(s), $"The pixel at {s.X ?? 0}, {s.Y ?? 0} did not {(s.Not == true ? "change from" : "get")} the color {s.Color} in time.");
+                if (ready && s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
+                break;
             case StepKind.FindPixel:
                 (int X, int Y)? pixel = null;
                 await Expect(s, () => (pixel = Desk.FindPixel(s)) != null, $"The color {s.Color} was not found.");
