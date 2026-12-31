@@ -109,6 +109,8 @@ public sealed class StepDialog : Dialog
             AnswerTime(s),
             Hint("Some servers never answer a ping, although they work. Try yours with Test."), Test("Test", () => AskNow("Pinging…", async (d, stop) => await d.ServerAnswers(s.Copy(), stop) ? "The server answers." : "The server does not answer."))],
         StepKind.IfDns => [Field("Name", Box(s.Target, "Such as google.com", v => s.Target = v)), AnswerTime(s),
+            Field("Save the IP address to the variable", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
+            Hint("The variable comes by itself with this step. In the steps after it, write its name in braces, such as {dns_ip}, or choose it with Insert a variable. Leave the name empty if you don't need it."),
             Hint("The DNS server of your network is asked every time, not the memory of Windows."),
             Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AddressFromDns(s.Copy(), stop) is { } ip ? $"DNS gave {ip}." : "DNS gave no IP address."))],
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),

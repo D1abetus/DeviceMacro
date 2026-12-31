@@ -135,7 +135,7 @@ public sealed class MacroStep
     public SaveTo? SaveTo { get; set; }
 
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
-    /// <summary>The name of the variable that the step makes, changes or saves.</summary>
+    /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, or null or empty for none.</summary>
     public string? Variable { get; set; }
     /// <summary>Steps that find something on the screen put its place in two variables, which are this name with _x and _y after it. Null does not save the place.</summary>
     public string? SpotVariable { get; set; }

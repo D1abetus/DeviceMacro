@@ -77,6 +77,7 @@ public sealed partial class MacroVariables
             _ => null
         };
         if (place != null) s.SpotVariable ??= Free(place, "_x", "_y");
+        if (s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
     }
 
     /// <summary>Where a data list goes on the next time that its macro is played.</summary>
