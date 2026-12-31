@@ -1,9 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia;
-using Avalonia.Threading;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;

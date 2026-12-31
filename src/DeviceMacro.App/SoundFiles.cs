@@ -17,7 +17,8 @@ public static class SoundFiles
     public static bool IsVideo(string file) => VideoPatterns.Contains("*" + Path.GetExtension(file).ToLowerInvariant());
     const int BitRate = 192_000;
 
-    sealed class Source(SoundData sound) : ISampleProvider
+    /// <param name="limit">A file can't have more than the top. Between two edits what goes over it is kept, so that Normalize can still bring it back.</param>
+    sealed class Source(SoundData sound, bool limit) : ISampleProvider
     {
         int _at;
         public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(sound.Rate, sound.Channels.Length);
@@ -25,7 +26,7 @@ public static class SoundFiles
         {
             int channels = sound.Channels.Length, n = Math.Min(buffer.Length / channels, sound.Length - _at);
             for (int c = 0; c < channels; c++)
-                for (int i = 0; i < n; i++) buffer[i * channels + c] = Math.Clamp(sound.Channels[c][_at + i], -1, 1);
+                for (int i = 0; i < n; i++) buffer[i * channels + c] = limit ? Math.Clamp(sound.Channels[c][_at + i], -1, 1) : sound.Channels[c][_at + i];
             _at += n;
             return n * channels;
         }
@@ -78,7 +79,7 @@ public static class SoundFiles
         return new([.. x.Select(l => l.GetRange(0, length).ToArray())], rate);
     }
 
-    public static SoundData ToRate(SoundData sound, int rate) => sound.Rate == rate ? sound : Collect(new WdlResamplingSampleProvider(new Source(sound), rate), false);
+    public static SoundData ToRate(SoundData sound, int rate) => sound.Rate == rate ? sound : Collect(new WdlResamplingSampleProvider(new Source(sound, false), rate), false);
 
     /// <summary>Like a tape that runs slower: the sound gets longer and lower, or shorter and higher.</summary>
     public static SoundData Slower(SoundData sound, double times) => ToRate(sound, Math.Max(1, (int)Math.Round(sound.Rate * times))) with { Rate = sound.Rate };
@@ -90,7 +91,7 @@ public static class SoundFiles
     }
 
     /// <summary>Saves in the format of the file's ending. A file that is already there is replaced only when the new one is ready.</summary>
-    public static void Save(SoundData sound, string file, SoundTags? tags = null) => Save(new Source(sound), file, true, tags);
+    public static void Save(SoundData sound, string file, SoundTags? tags = null) => Save(new Source(sound, true), file, true, tags);
 
     /// <summary>Changes only the metadata, so the sound is not packed again and loses nothing.</summary>
     public static void SaveTags(string file, SoundTags tags) => Make(file, true, half =>

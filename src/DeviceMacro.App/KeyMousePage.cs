@@ -80,7 +80,6 @@ public static class PlainLook
 /// <summary>The tab of a Razer, SteelSeries or ASUS mouse whose buttons send keys to this app.</summary>
 public sealed class KeyMousePage : PicturePage
 {
-    readonly AppModel _model;
     readonly KeyMouseSession _session;
     readonly TextBlock _hint = Ui.Hint("");
     readonly Button _store;
@@ -96,7 +95,7 @@ public sealed class KeyMousePage : PicturePage
 
     public KeyMousePage(AppModel model, KeyMouseSession session)
     {
-        (_model, _session) = (model, session);
+        _session = session;
         var look = PlainLook.Of(session.Model);
         (View, Icon) = (new(look), new MouseIcon(look));
         View.Describe = id => MacroText.Describe(model.Config, DeviceIds.KeyMouse, id, KeyMouse.Find(id).Default);

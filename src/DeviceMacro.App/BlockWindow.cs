@@ -1,8 +1,6 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 

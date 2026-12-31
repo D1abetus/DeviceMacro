@@ -123,10 +123,7 @@ public sealed class NagaBackup(string file)
 
     void Save(int? dpi, IReadOnlyList<byte[]>? buttons)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
-        string temp = file + ".tmp";
-        File.WriteAllLines(temp, [.. dpi is { } d ? [$"dpi={d}"] : Array.Empty<string>(), .. (buttons ?? []).Select(r => $"button={Convert.ToHexString(r)}")]);
-        File.Move(temp, file, true);
+        SafeFile.Write(file, [.. dpi is { } d ? [$"dpi={d}"] : Array.Empty<string>(), .. (buttons ?? []).Select(r => $"button={Convert.ToHexString(r)}")]);
         (Dpi, Buttons) = (dpi, buttons);
     }
 }

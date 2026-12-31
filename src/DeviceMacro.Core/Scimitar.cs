@@ -17,7 +17,6 @@ public static class Scimitar
     public static readonly IReadOnlyList<BoxControl> Controls =
         [.. Enumerable.Range(1, 12).Select(i => new BoxControl($"Side{i}", $"Side button {i}", "Normal")), new(DpiUp, "Front button behind the wheel", "Speed up"), new(DpiDown, "Rear button behind the wheel", "Speed down")];
 
-    static int Number(string id) => id switch { DpiUp => SpeedUp, DpiDown => SpeedDown, _ => int.Parse(id["Side".Length..]) + FirstSide - 1 };
     static string? Id(int number) => number switch { SpeedUp => DpiUp, SpeedDown => DpiDown, >= FirstSide and < FirstSide + 12 => $"Side{number - FirstSide + 1}", _ => null };
 
     // The first byte of each is the empty report number.
