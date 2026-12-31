@@ -5,6 +5,10 @@ permissions:
 jobs:
   trial:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        filter: ["FullyQualifiedName~Tests", "FullyQualifiedName~ScreenTextTests|FullyQualifiedName~ControllerTests"]
     env:
       TRIAL: ${{ github.workspace }}
     steps:
@@ -12,6 +16,47 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test tests/DeviceMacro.Tests 
+      # The driver that makes game controllers, so that the tests can press a real one. People install it themselves.
+      - name: Install the controller driver
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'ViGEmBus.exe'
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile $setup
+          $sign = Get-AuthenticodeSignature $setup
+          Write-Host "Signature: $($sign.Status), $($sign.SignerCertificate.Subject)"
+          if ($sign.Status -ne 'Valid') { throw 'The driver is not signed' }
+          $p = Start-Process $setup -ArgumentList '/exenoui', '/qn', '/norestart' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The driver setup did not end' }
+          Write-Host "Setup ended with $($p.ExitCode)"
+          Get-PnpDevice -FriendlyName '*ViGEm*' -ErrorAction Ignore | Format-List FriendlyName, Status, Problem
+          # Windows 10 and 11 have Microsoft's driver for Xbox 360 controllers, but Windows Server gets it from the Microsoft Update Catalog.
+          if (-not (Get-ChildItem $env:windir\System32\DriverStore\FileRepository -Filter 'xusb2*')) {
+            $catalog = 'https://www.catalog.update.microsoft.com'
+            $page = (Invoke-WebRequest "$catalog/Search.aspx?q=game+devices+XBOX+360+Controller+For+Windows" -MaximumRetryCount 3 -RetryIntervalSec 5).Content
+            $ids = [regex]::Matches($page, 'goToDetails\("([0-9a-f-]{36})"\)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique
+            Write-Host "Found $($ids.Count) drivers in the catalog"
+            $cabs = foreach ($id in $ids) {
+              $ask = '[{"size":0,"languages":"","uidInfo":"' + $id + '","updateID":"' + $id + '"}]'
+              $answer = (Invoke-WebRequest "$catalog/DownloadDialog.aspx" -Method Post -Body @{ updateIDs = $ask } -MaximumRetryCount 3 -RetryIntervalSec 5).Content
+              [regex]::Matches($answer, "https?://[^'""]+\.cab") | ForEach-Object { $_.Value }
+            }
+            $done = $false
+            foreach ($cab in ($cabs | Select-Object -Unique)) {
+              $folder = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid())
+              New-Item $folder -ItemType Directory | Out-Null
+              Invoke-WebRequest ($cab -replace '^http:', 'https:') -OutFile "$folder\driver.cab" -MaximumRetryCount 3 -RetryIntervalSec 5
+              $sign = Get-AuthenticodeSignature "$folder\driver.cab"
+              Write-Host "$cab, $($sign.Status), $($sign.SignerCertificate.Subject)"
+              expand.exe "$folder\driver.cab" -F:* $folder | Out-Null
+              $inf = Get-ChildItem $folder -Recurse -Filter '*.inf' | Where-Object { Select-String $_ -Pattern 'VID_045E&PID_028E' -Quiet } | Select-Object -First 1
+              if (-not $inf) { continue }
+              pnputil /add-driver $inf.FullName /install
+              if ($LASTEXITCODE -in 0, 259, 3010) { $done = $true; break }
+            }
+            if (-not $done) { throw 'The Xbox 360 driver was not installed' }
+            $global:LASTEXITCODE = 0
+          }
+          'GAMEPAD_DRIVER=1' >> $env:GITHUB_ENV
+      - run: dotnet test tests/DeviceMacro.Tests --filter "${{ matrix.filter }}"
       - if: always()
         run: Get-Content screen.txt
