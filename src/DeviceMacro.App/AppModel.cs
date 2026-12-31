@@ -834,6 +834,44 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         MemoryBusyChanged?.Invoke();
     }
 
+    /// <summary>The copies of what a Launchpad's memory had. Each Launchpad has a folder of its own.</summary>
+    public static string BackupsOf(LaunchpadSession pads) => DeviceIds.NumberOf(pads.Device) is > 1 and var n ? $"{Paths.LaunchpadBackups}-{n}" : Paths.LaunchpadBackups;
+
+    public bool PadsBusy { get; private set; }
+
+    /// <summary>Stores a page of pads in one of the Launchpad's own places, or puts back what was there. Only call this when the person asks for it.</summary>
+    /// <param name="save">Null puts the old content back.</param>
+    /// <returns>False when nothing was done because the old content could not be copied.</returns>
+    public async Task<bool> UseLaunchpadMemory(LaunchpadSession pads, int slot, PadSave? save, bool withoutCopy = false)
+    {
+        if (PadsBusy) return true;
+        PadsBusy = true;
+        MemoryBusyChanged?.Invoke();
+        bool copied = true;
+        string place = pads.Model?.MemorySlots.ElementAtOrDefault(slot) ?? $"place {slot + 1}";
+        var (seen, changing) = (false, false);
+        try
+        {
+            string backups = BackupsOf(pads);
+            await pads.UseMemory(m =>
+            {
+                try { seen = save == null ? m.Restore(slot, backups) : m.Save(slot, save.Message, backups, withoutCopy); }
+                finally { changing = m.Changed; }
+            });
+            string what = save == null ? $"{place} on the Launchpad has its old content again." : $"{Count(save.Saved.Count, "pad")} saved to {place} on the Launchpad. They work while DeviceMacro is closed or the Launchpad is disabled here.";
+            Say(seen ? what : $"{place} was sent to the Launchpad, but it did not confirm what it has now. Disable the Launchpad here, press {place} on it and try the pads.");
+        }
+        catch (PadMemoryException e) when (e.NoCopy) { copied = false; }
+        catch (Exception e)
+        {
+            Log.Write($"Launchpad memory: {e.Message}");
+            Say(changing ? $"Saving to the Launchpad may not have worked. {e.Message} Try the pads in {place}, and save again or put back the old one if they are wrong." : e is PadMemoryException ? e.Message : $"Nothing was changed on the Launchpad. {e.Message}");
+        }
+        PadsBusy = false;
+        MemoryBusyChanged?.Invoke();
+        return copied;
+    }
+
     public Task RestoreKeyboard(KeyboardSession keyboard, int slot) =>
         UseMemory(keyboard, slot, m => m.RestoreLights(slot, BackupsOf(keyboard)), $"Keyboard profile {slot + 1} has its earlier lights again.");
 

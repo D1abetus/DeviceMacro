@@ -398,6 +398,17 @@ public static class MacroText
 
     public static string Media(MediaAction? a) => MediaActions.First(x => x.Value == (a ?? MediaAction.PlayPause)).Name;
 
+    public static readonly (string Name, MidiKind Value)[] MidiKinds =
+        [("Note", MidiKind.Note), ("Control change (CC)", MidiKind.Control), ("Program change", MidiKind.Program), ("Fader", MidiKind.Fader)];
+
+    public static string MidiText(PadMidi m) => m.Kind switch
+    {
+        MidiKind.Note => $"Note {PadMidi.NoteName(m.Number)}",
+        MidiKind.Control => $"CC {m.Number}",
+        MidiKind.Program => $"Program {m.Number}",
+        _ => $"Fader CC {m.Number}"
+    };
+
     /// <summary>The short text for a button on the device picture.</summary>
     public static string Describe(Config config, string device, string button, string standard)
     {
@@ -412,6 +423,7 @@ public static class MacroText
             ActionKind.Page => DeckPageText(a.Page),
             ActionKind.Step when a.Step is { } step => LinkText(step),
             ActionKind.Axis => $"Controller: {Lower(AxisName(a.Axis))}",
+            ActionKind.Midi when a.Midi is { } midi => MidiText(midi),
             ActionKind.Stealth => "Stealth",
             ActionKind.Load => $"{(a.Load ?? Load.Cpu).Name()} {(a.Load == Load.GpuTemperature ? "temperature" : "load")}",
             ActionKind.Counter => "Counter",

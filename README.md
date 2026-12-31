@@ -330,10 +330,24 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 - **Brightness of all lights**, under a pad's light, dims the whole Launchpad on every page and in every profile.
 - **Launchpad settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone,
   is heard on the second output together with the sounds. With a virtual audio cable there, others in a call hear both.
+- **Save to Launchpad** stores the open page in the memory of a Launchpad Mini MK3 (in **Drums**, **Keys** or **User**) or Launchpad X (in **Custom 1** to **4**), and those pads then work without DeviceMacro. See [below](#pads-in-the-launchpads-memory).
 - **Export** in **Launchpad settings** saves the pads of all profiles and their macros to a file, and **Import** brings them in again.
 - **Import from Launchpad Macro** shows when that app has pads on this computer. It brings in the profiles, pages and pads of [Launchpad Macro](https://github.com/D1abetus/LaunchpadMacro), and changes nothing there. If the current profile has no pads,
   the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
 - Don't run both apps at once.
+
+### Pads in the Launchpad's memory
+
+Only pads with one of these functions are saved. The others stay dark there, and the window tells which ones and why.
+
+- **A key or a shortcut:** one key, with or without Ctrl, Shift and Alt. The Windows key can't be saved.
+- **MIDI** in a pad's menu, for music programs: a note, a control change (CC), a program change, or a fader that takes the whole row or column of the pad. All faders of a page must go the same way. These do nothing while DeviceMacro uses the Launchpad.
+- Each pad's color, as the nearest of the 128 colors that the memory has and without effects, and one color for all pressed pads.
+
+Macros, sounds, media buttons and the round buttons can't be saved.
+
+The saved pads work while DeviceMacro is closed or the Launchpad is disabled in it: press **Drums**, **Keys** or **User** on the Launchpad. Saving replaces everything in the chosen place. What was there is first copied to `%APPDATA%\DeviceMacro\launchpad-backup`, and **Put back the old one** in the same window returns it. If the Launchpad does not tell what it had, nothing is replaced before you say so.
+Novation has not published how this memory works. The format comes from [lpx64](https://github.com/benvantende/lpx64) and [ncc](https://github.com/taylordotfish/ncc), and saving has not been tried on a real Launchpad yet.
 
 ## Stream Deck
 
