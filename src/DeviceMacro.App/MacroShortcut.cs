@@ -48,7 +48,7 @@ public sealed class MacroShortcutWindow : Dialog
     {
         string problem = ListenShortcut.Problem(_model.Config, _keys, _macro.HotKey?.Keys ?? _keys);
         OkButton.IsEnabled = problem.Length == 0;
-        _note.Foreground = problem.Length > 0 ? Brushes.Orange : Ui.Muted;
+        _note.Foreground = problem.Length > 0 ? Ui.Warning : Ui.Muted;
         _note.Text = problem.Length > 0 ? problem : Types(_keys) ? $"{MacroText.Keys(_keys)} then only plays the macro and can't be used for typing. Adding Ctrl or Alt avoids that." : "";
     }
 

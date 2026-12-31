@@ -16,8 +16,8 @@ namespace DeviceMacro.App;
 /// </summary>
 public abstract class ListenPage : Page
 {
-    static readonly IBrush Go = new SolidColorBrush(Color.Parse("#23824A")), End = new SolidColorBrush(Color.Parse("#B23B3B")), Dark = new SolidColorBrush(Color.Parse("#111316"));
-    static readonly IBrush[] NoteColors = [Brushes.White, Ui.Muted, new SolidColorBrush(Color.Parse("#6FD38A")), new SolidColorBrush(Color.Parse("#E8B04A"))];
+    static readonly IBrush Go = new SolidColorBrush(Color.Parse("#23824A")), End = new SolidColorBrush(Color.Parse("#B23B3B")), Dark = Ui.Well;
+    static readonly IBrush[] NoteColors = [Ui.Ink, Ui.Muted, Themes.Tone("#6FD38A"), Themes.Tone("#E8B04A")];
     const int MostNotes = 300;
 
     protected readonly AppModel Model;
@@ -180,6 +180,7 @@ public abstract class ListenPage : Page
         bool off = Listener.State == ListenState.Off;
         _listen.Content = off ? "▶ Listen" : "■ Stop";
         // The theme's own colors for a mouse on the button would hide these.
+        foreach (string color in new[] { "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) _listen.Resources[color] = Brushes.White;
         foreach (string color in new[] { "ButtonBackground", "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) _listen.Resources[color] = off ? Go : End;
         _listen.IsEnabled = Listener.State != ListenState.Stopping;
         _state.Text = Listener.State switch { ListenState.Off => "Ready", ListenState.On => "Listening", ListenState.Starting => "Starting", _ => "Stopping" };

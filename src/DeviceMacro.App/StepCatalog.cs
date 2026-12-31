@@ -10,7 +10,7 @@ public sealed record StepChoice(string Name, Func<MacroStep> Make, bool HasSetti
 /// <summary>One picture on the left edge of the recorder, with its list of steps.</summary>
 public sealed record StepGroup(string Name, string Color, string Picture, params StepChoice[] Choices)
 {
-    public IBrush Brush { get; } = new SolidColorBrush(Avalonia.Media.Color.Parse(Color)).ToImmutable();
+    public IBrush Brush { get; } = Themes.Tone(Color);
     /// <summary>The background of the step's line.</summary>
     public IBrush Tint { get; } = new SolidColorBrush(Avalonia.Media.Color.Parse(Color), 0.13).ToImmutable();
     /// <summary>Drawn with lines on a canvas of 24 by 24.</summary>

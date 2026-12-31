@@ -127,7 +127,7 @@ public sealed class WheelMeters : Control
         }
         // Rounded first, so that the middle does not show as minus zero.
         int whole = (int)Math.Round(degrees);
-        Text(dc, "Steering", Face, 12, Ui.Muted, left + 125, 40, false);
+        Text(dc, "Steering", Face, 12, Ui.DarkMuted, left + 125, 40, false);
         Text(dc, whole == 0 ? "0\u00b0" : $"{Math.Abs(whole)}\u00b0 {(whole < 0 ? "left" : "right")}", Bold, 18, Brushes.White, left + 125, 58, false);
 
         var points = Points;
@@ -143,11 +143,11 @@ public sealed class WheelMeters : Control
             dc.DrawRectangle(Empty, Edge, all, 5, 5);
             using (dc.PushClip(new RoundedRect(all, 5)))
                 dc.FillRectangle(color, new Rect(x, all.Bottom - BarHeight * pressed, BarWidth, BarHeight * pressed));
-            Text(dc, Pedals[i], Face, 12, Ui.Muted, x + BarWidth / 2, 106, true);
+            Text(dc, Pedals[i], Face, 12, Ui.DarkMuted, x + BarWidth / 2, 106, true);
             Text(dc, missing ? "Off" : $"{Math.Round(pressed * 100)}%", Bold, 12, Brushes.White, x + Beside, BarTop, false);
             if (AxisOf(i) is { } axis)
             {
-                Text(dc, "Game gets", Face, 11, Ui.Muted, x + BarWidth + 9, 68, false);
+                Text(dc, "Game gets", Face, 11, Ui.DarkMuted, x + BarWidth + 9, 68, false);
                 Text(dc, MacroText.AxisName(axis), Bold, 12, Brushes.White, x + BarWidth + 9, 83, false);
                 return;
             }
@@ -156,7 +156,7 @@ public sealed class WheelMeters : Control
             dc.DrawLine(Mark, new(x - 5, knob.Y), new(knob.X, knob.Y));
             dc.DrawLine(TrackPen, new(knob.X, BarTop), new(knob.X, all.Bottom));
             dc.DrawEllipse(Back, KnobPen, knob, 7, 7);
-            Text(dc, "Macro at", Face, 11, Ui.Muted, x + Beside, 68, false);
+            Text(dc, "Macro at", Face, 11, Ui.DarkMuted, x + Beside, 68, false);
             Text(dc, $"{points[Pedals[i]]}%", Bold, 12, Brushes.White, x + Beside, 83, false);
         }
     }

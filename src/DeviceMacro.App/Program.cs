@@ -2,10 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
-using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
-using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 
 namespace DeviceMacro.App;
@@ -169,9 +167,8 @@ public sealed class App : Application
 
     public override void Initialize()
     {
-        RequestedThemeVariant = ThemeVariant.Dark;
-        var accent = Color.Parse("#3D9BE9");
-        Styles.Add(new FluentTheme { Palettes = { [ThemeVariant.Dark] = new ColorPaletteResources { Accent = accent, RegionColor = Color.Parse("#16181B") } } });
+        RequestedThemeVariant = Themes.VariantOf(Themes.Now);
+        Styles.Add(Themes.Styles(Themes.Now));
         var uri = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml");
         Styles.Add(new StyleInclude(uri) { Source = uri });
     }

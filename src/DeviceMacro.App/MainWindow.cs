@@ -13,7 +13,7 @@ namespace DeviceMacro.App;
 public sealed class MainWindow : Window
 {
     const double Wide = 212, Narrow = 72;
-    static readonly IBrush Edge = new SolidColorBrush(Color.Parse("#4A5058")), Away = new SolidColorBrush(Color.Parse("#141619"));
+    static readonly IBrush Away = Themes.Brush(t => t.Away), Side = Themes.Brush(t => t.Edge);
 
     /// <summary>A line on the left edge. Home has no part, because it stays in this window.</summary>
     sealed class Entry
@@ -30,7 +30,7 @@ public sealed class MainWindow : Window
     readonly AppModel _model;
     readonly HomePage _home;
     readonly List<Entry> _entries = [];
-    readonly Border _main = new(), _edge = new() { Background = new SolidColorBrush(Color.Parse("#0C0D0F")) };
+    readonly Border _main = new(), _edge = new() { Background = Side };
     readonly Button _shrink;
     readonly NoticeBar _notice;
     Entry _open;
@@ -73,6 +73,7 @@ public sealed class MainWindow : Window
     public MainWindow(AppModel model)
     {
         _model = model;
+        Themes.Use(Themes.Find(model.Config.Theme));
         Title = "DeviceMacro";
         (Width, Height, MinWidth, MinHeight) = (1390, 900, 1090, 640);
         KeyLabels.Layout = model.Config.KeyboardNow;
@@ -227,7 +228,7 @@ public sealed class MainWindow : Window
             bool away = e.Window != null;
             e.Label.IsVisible = !small;
             if (e.PopOut != null) e.PopOut.IsVisible = !small && !away;
-            e.Button.BorderBrush = e == _open ? Ui.Accent : away ? Brushes.Transparent : Edge;
+            e.Button.BorderBrush = e == _open ? Ui.Accent : away ? Brushes.Transparent : Ui.Edge;
             e.Button.Background = away ? Away : Ui.Panel;
             ((Control)e.Button.Content!).Opacity = away ? 0.35 : 1;
             ToolTip.SetTip(e.Button, away ? $"{e.Name} is in its own window. A click brings it to the front." : small ? e.Name : null);

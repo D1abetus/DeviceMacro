@@ -348,6 +348,9 @@ public sealed partial class Config
     /// <summary>The page shows this controller also while it is off.</summary>
     public ControllerKind? LastController { get; set; }
 
+    /// <summary>The colors of the windows, by the name that the app gives them. Null is the first ones.</summary>
+    public string? Theme { get; set; }
+
     /// <summary>Id of the macro that plays when Windows has opened the app, or null for none.</summary>
     public string? StartMacro { get; set; }
 

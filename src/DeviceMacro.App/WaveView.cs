@@ -21,7 +21,7 @@ public sealed class WaveView : Control
         Box = new SolidColorBrush(Color.Parse("#1B2530")), Strip = new SolidColorBrush(Color.Parse("#2B4A68")),
         Marked = new SolidColorBrush(Color.Parse("#27507A"), 0.75);
     static readonly IPen BoxEdge = new Pen(new SolidColorBrush(Color.Parse("#5B8FC4")), 2), BoxHeld = new Pen(new SolidColorBrush(Color.Parse("#FFB454")), 3);
-    static readonly IPen Lines = new Pen(Ui.Line), Edge = new Pen(Ui.Accent), CursorLine = new Pen(Brushes.White, 1.5), PlayLine = new Pen(new SolidColorBrush(Color.Parse("#FFB454")), 2);
+    static readonly IPen Lines = new Pen(Ui.DarkLine), Edge = new Pen(Ui.DarkAccent), CursorLine = new Pen(Brushes.White, 1.5), PlayLine = new Pen(new SolidColorBrush(Color.Parse("#FFB454")), 2);
 
     SoundData? _sound;
     SoundPeaks? _peaks;
@@ -296,7 +296,7 @@ public sealed class WaveView : Control
         Look(still - part * shown, shown);
     }
 
-    static FormattedText Text(string s, double size = 12) => new(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, size, Ui.Muted);
+    static FormattedText Text(string s, double size = 12) => new(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, size, Ui.DarkMuted);
 
     public static string Time(double seconds, int decimals = 2)
     {

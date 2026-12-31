@@ -131,7 +131,7 @@ public sealed class MacroEditor : UserControl
         _empty.Margin = new Thickness(14);
         var table = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#111316")), CornerRadius = new CornerRadius(6), ClipToBounds = true,
+            Background = Ui.Well, CornerRadius = new CornerRadius(6), ClipToBounds = true,
             Child = new DockPanel { Children = { Dock_(new Border { Background = Ui.Line, Child = header }, Dock.Top), new Panel { Children = { _empty, _list, _dropLine, _paint.Box } } } }
         };
         var side = new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new ScrollViewer { Content = tools } };
@@ -486,7 +486,7 @@ public sealed class MacroEditor : UserControl
         _redoButton.IsEnabled = _redo.Count > 0;
         _all.IsEnabled = selected.Count < Macro.Steps.Count;
         string? wrong = MacroBlocks.Problem(Macro.Steps);
-        _note.Foreground = wrong != null ? Brushes.Orange : Ui.Muted;
+        _note.Foreground = wrong != null ? Ui.Warning : Ui.Muted;
         string steps = selected.Count > 1 ? $"{selected.Count} of {Macro.Steps.Count} steps selected" : $"{Macro.Steps.Count} {(Macro.Steps.Count == 1 ? "step" : "steps")}";
         _note.Text = $"{wrong ?? steps + "."} Run time: {_time}";
     }

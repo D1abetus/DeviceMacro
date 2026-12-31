@@ -73,7 +73,7 @@ public sealed class ClipPart : AppPart
     ClipOrder? _order;
     /// <summary>What was open before the order. It comes back afterwards.</summary>
     Doc? _before;
-    readonly Border _orderBar = new() { Background = new SolidColorBrush(Color.Parse("#1F3A56")), CornerRadius = new(6), Padding = new Thickness(12, 8), IsVisible = false };
+    readonly Border _orderBar = new() { Background = Ui.Banner, CornerRadius = new(6), Padding = new Thickness(12, 8), IsVisible = false };
     readonly TextBlock _orderText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     readonly Button _done;
     CancellationTokenSource? _playing;
@@ -252,7 +252,7 @@ public sealed class ClipPart : AppPart
             box.KeyDown += (_, e) => { if (e.Key == Key.Enter) TakeTimes(); };
             box.LostFocus += (_, _) => TakeTimes();
         }
-        var time = new Border { Background = new SolidColorBrush(Color.Parse("#111316")), CornerRadius = new(6), Width = 170, Height = 48, Child = _now };
+        var time = new Border { Background = Ui.Well, CornerRadius = new(6), Width = 170, Height = 48, Child = _now };
         ToolTip.SetTip(time, "Where the cursor, the playing or the recording is");
         var bottom = Ui.Row(time, Ui.Hint("Selection"), _from, Ui.Hint("–"), _to, _length);
         var grid = new Grid
@@ -380,7 +380,7 @@ public sealed class ClipPart : AppPart
         return c;
     }
 
-    void Tell(string text, bool wrong = false) => (_tell.Text, _tell.Foreground) = (text, wrong ? Brushes.Orange : Ui.Muted);
+    void Tell(string text, bool wrong = false) => (_tell.Text, _tell.Foreground) = (text, wrong ? Ui.Warning : Ui.Muted);
 
     // --- what shows --------------------------------------------------------------------
 
@@ -631,7 +631,7 @@ public sealed class ClipPart : AppPart
     {
         _view.Tool = tool;
         foreach (var (button, its) in new[] { (_selectTool, WaveTool.Select), (_envelopeTool, WaveTool.Envelope), (_stretchTool, WaveTool.Stretch) })
-            if (its == tool) button.Background = new SolidColorBrush(Color.Parse("#27507A"));
+            if (its == tool) button.Background = Ui.Chosen;
             else button.ClearValue(BackgroundProperty);
         if (tool != WaveTool.Select) Tell(tool == WaveTool.Envelope ? EnvelopeHelp : StretchHelp);
         else if (_tell.Text is EnvelopeHelp or StretchHelp) Tell("");

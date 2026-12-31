@@ -106,7 +106,7 @@ public sealed class BatteryView : StackPanel
 
     sealed class Picture : Control
     {
-        static readonly IPen Edge = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 2);
+        static readonly IPen Edge = new Pen(Ui.Outline, 2);
         static readonly IBrush Good = new SolidColorBrush(Color.Parse("#3CCB7F")), Low = new SolidColorBrush(Color.Parse("#F59E42")), Empty = new SolidColorBrush(Color.Parse("#EF5350"));
         static readonly Geometry Bolt = Geometry.Parse("M20,2 L12,11.5 L17,11.5 L14,20 L23,9.5 L18,9.5 Z");
         static readonly IPen BoltEdge = new Pen(new SolidColorBrush(Color.Parse("#16181B")), 2.5, lineJoin: PenLineJoin.Round);

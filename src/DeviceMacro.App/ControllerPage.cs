@@ -163,7 +163,7 @@ public static class ControllerLook
 public sealed class ControllerIcon : DeviceIcon
 {
     static readonly IBrush Shell = Brush("#2A2E34"), Light = Brush("#A9B2BD");
-    static readonly IPen Outline = new Pen(Light, 2.5);
+    static readonly IPen Outline = new Pen(Ui.Outline, 2.5);
     static readonly Geometry Body = G("M 22,10 C 30,7 36,12 40,12 L 48,12 C 52,12 58,7 66,10 C 76,14 84,36 85,46 C 86,56 78,58 72,52 L 63,42 L 25,42 L 16,52 C 10,58 2,56 3,46 C 4,36 12,14 22,10 Z"),
         Arrows = G("M 24,18 h 5 v 5 h 5 v 5 h -5 v 5 h -5 v -5 h -5 v -5 h 5 Z");
 
