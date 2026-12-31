@@ -1,14 +1,14 @@
 namespace DeviceMacro.Core;
 
-/// <summary>The channel that Razer's mice take commands on.</summary>
+/// <summary>The channel that Razer's mice, and others that answer to each command, take commands on.</summary>
 public interface IRazerLink : IDisposable
 {
     int Product { get; }
     /// <summary>False once the mouse or its receiver has been unplugged.</summary>
     bool Present { get; }
-    /// <summary>Hands over the 90 bytes of a command.</summary>
+    /// <summary>Hands over a command. Razer's are 90 bytes.</summary>
     void Send(byte[] command);
-    /// <summary>The 90 bytes that the mouse has ready as its answer.</summary>
+    /// <summary>What the mouse has ready as its answer. Empty when nothing came.</summary>
     byte[] Receive();
 }
 
@@ -226,11 +226,16 @@ public sealed class NagaSession(IRazerFinder finder, MacroPlayer player, IInputW
     {
         Buttons = now;
         bool listen = now == NagaButtons.Taken;
-        if (listen && _keys == null) _keys = watcher?.Watch(true, false, Hear);
+        if (listen && _keys == null)
+        {
+            if (FarKeys.Take(this)) _keys = watcher?.Watch(true, false, Hear);
+            else Problem?.Invoke("Another mouse is using the keys F13 to F24, so the side buttons of the Naga do nothing now. Unplug the other one and press Reconnect.");
+        }
         else if (!listen && _keys != null)
         {
             _keys.Dispose();
             _keys = null;
+            FarKeys.Leave(this);
             LetGo();
         }
         Changed?.Invoke();

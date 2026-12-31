@@ -21,7 +21,9 @@ public static class SymmetricLook
         new(R(448, 136, 11, 46, 5), Small, Groove),
         new(R(448, 188, 11, 46, 5), Small, Groove)
     ];
-    static readonly (Point, double)[] Grooves = [.. Enumerable.Range(0, 12).Select(i => (new Point(358, 90 + i * 6), 20.0))];
+    /// <summary>Without the buttons on the sides, for mice that have them elsewhere, and then those of the left side.</summary>
+    internal static readonly MouseShape[] PlainBody = Body[..^4], LeftButtons = Body[^4..^2];
+    internal static readonly (Point, double)[] Grooves = [.. Enumerable.Range(0, 12).Select(i => (new Point(358, 90 + i * 6), 20.0))];
     static readonly Rect Area = new(270, 45, 196, 388);
 
     static readonly MouseSpot[] Common =
@@ -37,7 +39,7 @@ public static class SymmetricLook
 
     static IReadOnlyList<DeviceButton> Buttons(string model) => [.. G502X.Models.First(m => m.Name == model).Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default))];
 
-    static readonly MouseShape[] G900Side =
+    internal static readonly MouseShape[] G900Side =
     [
         // The body from the left, its top shell, then the two buttons of this side.
         new(Ellipse(1048, 104, 13, 24), Wheel, Edge),
@@ -58,7 +60,7 @@ public static class SymmetricLook
         new("Back", new(1008, 226), LabelSide.Left, 226, 716)
     ], [.. Body, new(R(354, 180, 13, 40, 5), Small, Edge), new(R(369, 180, 13, 40, 5), Small, Edge)], G900Side, Grooves, Area);
 
-    static readonly MouseShape[] Underside =
+    internal static readonly MouseShape[] Underside =
     [
         // The bottom with its feet, the sensor, the power switch and the round DPI button.
         new(G("M 1000,50 C 1044,50 1076,60 1082,92 C 1088,132 1080,180 1082,222 C 1086,270 1098,310 1092,350 C 1082,406 1042,428 1000,428 C 958,428 918,406 908,350 C 902,310 914,270 918,222 C 920,180 912,132 918,92 C 924,60 956,50 1000,50 Z"), Grip, Edge),

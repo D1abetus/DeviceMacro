@@ -40,6 +40,8 @@ public sealed partial class AppModel
     public MouseSession? Mouse => First<MouseSession>(DeviceIds.G502X);
     public IReadOnlyList<MouseSession> Mice => All<MouseSession>();
     public NagaSession? Naga => First<NagaSession>(DeviceIds.Naga);
+    /// <summary>A mouse of another maker whose buttons send keys.</summary>
+    public KeyMouseSession? KeyMice => First<KeyMouseSession>(DeviceIds.KeyMouse);
     public ScimitarSession? Scimitar => First<ScimitarSession>(DeviceIds.Scimitar);
     public MxSession? Mx => First<MxSession>(DeviceIds.MxMaster4);
     public MarathonSession? Marathon => First<MarathonSession>(DeviceIds.Marathon);
@@ -172,9 +174,14 @@ public sealed partial class AppModel
 
     /// <summary>The mouse or keyboard whose buttons come as this key from F13 to F24, or null.</summary>
     string? HiddenKeyUser(string key) => Naga is { Buttons: NagaButtons.Taken } ? "Naga"
+        : KeyMice is { } mouse && mouse.Sends(key) ? mouse.Model.Name
         : All<LogiKeysSession>().FirstOrDefault(k => k.Status.Connected && k.Model.TypesOwn && DeviceMacro.Core.LogiKeys.KeyOf(key) != null)?.Model.Name;
 
-    void MakeDevices(MacroPlayer player, IInputSender input, IInputWatcher? watcher, IKeyboardFinder keyboard, IKeyboardFinder? oldK95, IMouseFinder? logiKeys, IBoxFinder? sideWinder, IMouseFinder? mouse, IRazerFinder? naga,
+    /// <summary>The keyboard that starts a macro with this key from F13 to F24, or null.</summary>
+    string? KeyboardWith(string key) => All<ViaSession>().FirstOrDefault(k => k.Status.Connected && k.Keys.ContainsKey(DeviceMacro.Core.Naga.ButtonOf(key)))?.Name
+        ?? All<LogiKeysSession>().FirstOrDefault(k => k.Status.Connected && k.Model.TypesOwn && DeviceMacro.Core.LogiKeys.KeyOf(key) is { } g && Config.SetupFor(k.Device).Buttons.ContainsKey(g))?.Model.Name;
+
+    void MakeDevices(MacroPlayer player, IInputSender input, IInputWatcher? watcher, IKeyboardFinder keyboard, IKeyboardFinder? oldK95, IMouseFinder? logiKeys, IBoxFinder? sideWinder, IMouseFinder? mouse, IRazerFinder? naga, IKeyMouseFinder? keyMouse,
         IBoxFinder? scimitar, IMouseFinder? mx, IMouseFinder? marathon, INamelessButtons? nameless, IMouseFinder? powerplay, IBoxFinder? wheel, IBoxFinder? stick, IBoxFinder? controller, ILaunchpadFinder? launchpad, IDeckFinder? deck, IHeadsetFinder? headset, IBoxFinder? bragi, IBoxFinder? blackWidow, IBoxFinder? via)
     {
         void AddKeyboard(IKeyboardFinder finder, KeyboardModel model)
@@ -264,6 +271,19 @@ public sealed partial class AppModel
                 s.Problem += text => Post(() => Say(text));
                 s.StatusChanged += now => Log.Write($"Naga: {now.Text}");
                 Warn(s, OtherSoftware.SynapseRunning, "Razer Synapse is running and will fight over the side buttons and lights of the Naga. Quit it from its icon by the clock.");
+                return s;
+            });
+        if (keyMouse != null)
+            // The same keys for all of them, so only one is used here too.
+            AddKind(DeviceIds.KeyMouse, null, (id, _) =>
+            {
+                var s = new KeyMouseSession(keyMouse, player, watcher, Config.SetupFor(id), Paths.MouseBackups) { UsedBy = KeyboardWith };
+                s.Detail += Log.Write;
+                s.Problem += text => Post(() => Say(text));
+                s.StatusChanged += now => Log.Write($"Key mouse: {now.Text}");
+                Warn(s, () => s.Model.Way == KeyMouseWay.Razer && OtherSoftware.SynapseRunning(), "Razer Synapse is running and will fight over the buttons of the mouse. Quit it from its icon by the clock.");
+                Warn(s, () => s.Model.Way == KeyMouseWay.SteelSeries && OtherSoftware.SteelSeriesRunning(), "SteelSeries GG is running and will fight over the buttons of the mouse. Quit it from its icon by the clock.");
+                Warn(s, () => s.Model.Way == KeyMouseWay.Asus && OtherSoftware.ArmouryRunning(), "Armoury Crate is running and can fight over the buttons of the mouse.");
                 return s;
             });
         AddBox(DeviceIds.Scimitar, scimitar, (f, id) => new ScimitarSession(f, player, Config.SetupFor(id), id));

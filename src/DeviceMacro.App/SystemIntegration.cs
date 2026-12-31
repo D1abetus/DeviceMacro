@@ -203,6 +203,7 @@ public static class OtherSoftware
     public static bool OptionsRunning() => Running("logioptionsplus_agent") || Running("LogiOptionsMgr");
 
     public static bool SynapseRunning() => Running("RazerAppEngine") || Running("Razer Synapse 3") || Running("RzSynapse");
+    public static bool ArmouryRunning() => Running("ArmouryCrate") || Running("ArmouryCrate.UserSessionHelper");
     public static bool StreamDeckRunning() => Running("StreamDeck");
     public static bool SteelSeriesRunning() => Running("SteelSeriesGG") || Running("SteelSeriesGGClient") || Running("SteelSeriesEngine");
 

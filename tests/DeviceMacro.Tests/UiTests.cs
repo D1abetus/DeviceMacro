@@ -660,7 +660,8 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    [AvaloniaTheory, InlineData("G900 Chaos Spectrum", 0x4053, 11, "90-g900"), InlineData("G Pro Wireless Gaming Mouse", 0x4079, 8, "91-g-pro-wireless"), InlineData("G502 HERO", 0x407F, 11, "92-g502-hero")]
+    [AvaloniaTheory, InlineData("G900 Chaos Spectrum", 0x4053, 11, "90-g900"), InlineData("G Pro Wireless Gaming Mouse", 0x4079, 8, "91-g-pro-wireless"), InlineData("G502 HERO", 0x407F, 11, "92-g502-hero"),
+        InlineData("G305 Lightspeed", 0x4074, 6, "93-g305"), InlineData("Gaming Mouse G402", 0x4079, 8, "94-g402")]
     public async Task Other_gaming_mice_show_their_own_picture(string name, int id, int count, string shot)
     {
         File.Delete(Paths.Config);
@@ -1058,6 +1059,42 @@ public partial class UiTests
         w.Close();
         File.Delete(Paths.Config);
         File.Delete(Paths.NagaBackup);
+    }
+
+    [AvaloniaTheory, InlineData("Naga V2 HyperSpeed", true), InlineData("Basilisk V3 Pro 35K", false), InlineData("Cobra Pro", false), InlineData("Viper V3 HyperSpeed", false), InlineData("Aerox 5 Wireless", false), InlineData("Rival 5", false), InlineData("ROG Spatha X", false)]
+    public async Task Mice_that_send_keys_have_their_own_picture_and_ask_before_they_store(string name, bool store)
+    {
+        File.Delete(Paths.Config);
+        var known = KeyMouse.Models.First(m => m.Name == name);
+        var mouse = new FakeKeyMouse(known);
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), watcher: new FakeWatcher(), keyMouse: mouse);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        var page = w.KeyMice!;
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.KeyMice!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible; }, "mouse");
+        Assert.Equal(name, page.Title);
+        w.UpdateLayout();
+        ClickAll(w, page.View, page.Buttons, known.Buttons.Select(b => b.Id));
+        string shot = "124-" + name.ToLowerInvariant().Replace(' ', '-');
+        if (store)
+        {
+            model.ProfileOf(DeviceIds.KeyMouse).ButtonsOf(DeviceIds.KeyMouse)[known.Buttons[0].Id] = new() { Kind = ActionKind.Disabled };
+            model.Touch();
+            Button Store() => page.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Store the buttons on the mouse");
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Store().IsEffectivelyVisible; }, "button");
+            Shot(w, shot);
+            Press(Store());
+            Dispatcher.UIThread.RunJobs();
+            Shot(w, shot + "-question");
+            Assert.Equal(0, mouse.Writes);
+            Press(w.GetVisualDescendants().OfType<Button>().Last(b => b.Content as string == "Store"));
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return mouse.Writes == 1 && !Store().IsEffectivelyVisible; }, "stored");
+        }
+        else Shot(w, shot);
+        w.Close();
+        File.Delete(Paths.Config);
     }
 
     [AvaloniaFact]
