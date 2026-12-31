@@ -684,8 +684,8 @@ public sealed class StepDialog : Dialog
 
     static Control[] TextChoice(MacroStep s) =>
     [
-        Field("Texts to look for, one on each line", Lines(string.Join("\n", s.Texts ?? []), v => s.Texts = [.. v.ReplaceLineEndings("\n").Split('\n').Select(t => t.Trim()).Where(t => t.Length > 0)])),
-        Hint("One of them is enough. If many are on the screen, the one that is highest in this list counts. Capital letters make no difference."),
+        Field("Texts to look for", new TextList(s.Texts, v => s.Texts = v)),
+        Hint("One of them is enough. If many are on the screen, the one that is highest in this list counts. Move a text with the arrows or by dragging. Capital letters make no difference."),
         Check("Whole words only, so that \"OK\" is not found in \"Book\"", s.WholeWords, v => s.WholeWords = v)
     ];
 

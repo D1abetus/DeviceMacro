@@ -328,10 +328,59 @@ public partial class UiTests
         AddStep(w, "Repeat", "REPEAT");
         AddStep(w, "Image", "Find a text", d =>
         {
-            var texts = d.GetVisualDescendants().OfType<TextBox>().First(t => t.AcceptsReturn);
-            texts.Text = "Accept\n\n Join game ";
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(["Accept", "Join game"], d.Step.Texts!);
+            var list = d.GetVisualDescendants().OfType<TextList>().Single();
+            void Now(params string[] texts)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(texts, d.Step.Texts!);
+            }
+            void Write(string text, PhysicalKey? end)
+            {
+                Dispatcher.UIThread.RunJobs();
+                var box = list.GetVisualDescendants().OfType<TextBox>().Single();
+                Assert.True(box.IsFocused);
+                box.Text = text;
+                Dispatcher.UIThread.RunJobs();
+                if (end is { } key) d.KeyPressQwerty(key, RawInputModifiers.None);
+            }
+            Point Row(int i) => ((Control)list.GetVisualDescendants().OfType<ScrollViewer>().First().Content!).TranslatePoint(new(100, 32 * i + 16), d)!.Value;
+            void Drag(int from, int to)
+            {
+                d.MouseDown(Row(from), Avalonia.Input.MouseButton.Left);
+                d.MouseMove(Row(to), RawInputModifiers.LeftMouseButton);
+                d.MouseUp(Row(to), Avalonia.Input.MouseButton.Left);
+            }
+            foreach (string text in new[] { "up", " fish ", "stop" })
+            {
+                Click(d, "Add");
+                Write(text, PhysicalKey.Enter);
+            }
+            Now("up", "fish", "stop");
+            // An empty one goes away, and Escape takes a change back without closing the window.
+            Click(d, "Add");
+            Write("", PhysicalKey.Enter);
+            Click(d, "Edit");
+            Write("wrong", PhysicalKey.Escape);
+            Now("up", "fish", "stop");
+            Click(d, "↑");
+            Now("up", "stop", "fish");
+            Drag(0, 2);
+            Now("stop", "fish", "up");
+            Drag(2, 0);
+            Now("up", "stop", "fish");
+            Click(d, "↓");
+            Now("stop", "up", "fish");
+            Click(d, "Delete");
+            Now("stop", "fish");
+            d.MouseDown(Row(1), Avalonia.Input.MouseButton.Left);
+            d.MouseUp(Row(1), Avalonia.Input.MouseButton.Left);
+            Click(d, "Edit");
+            // What is being written counts already.
+            Write("big fish", null);
+            Now("stop", "big fish");
+            Click(d, "Add");
+            Write("up", PhysicalKey.Enter);
+            Now("stop", "big fish", "up");
             Shot(d, "45-text");
         });
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
