@@ -37,12 +37,118 @@ public sealed partial class MacroVariables
     /// <summary>The text with values in the place of {names}. What is not a variable stays as it is.</summary>
     public string Fill(string text) => !text.Contains('{') ? text : Marks().Replace(text, m => Get(m.Groups[1].Value) ?? m.Value);
 
+    /// <summary>The step as it is played now: with values in the place of the {names} in its texts, and with its calculated numbers.</summary>
+    public MacroStep Fill(MacroStep s)
+    {
+        // A calculation reads its variables itself, and the lines of a data list are taken as they are.
+        // A value that came from outside, such as from the clipboard, must never become a part of a command.
+        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell);
+        static bool Has(string? t) => t?.Contains('{') == true;
+        if (s.Numbers == null && !(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
+        string? Put(string? t) => t == null ? null : Fill(t);
+        s = s.Copy();
+        if (text) s.Text = Put(s.Text);
+        (s.Target, s.Arguments, s.Title, s.To) = (Put(s.Target), Put(s.Arguments), Put(s.Title), Put(s.To));
+        s.Texts = s.Texts?.Select(t => Fill(t)).ToList();
+        StepNumbers.Work(s, this);
+        return s;
+    }
+
+    /// <summary>The question of an "IF variable" step, whose text has been filled. A variable that does not exist is empty and has no number.</summary>
+    public bool Matches(MacroStep s)
+    {
+        string name = Clean(s.Variable);
+        if (name.Length == 0) throw new InvalidOperationException("No variable is chosen.");
+        string now = (Get(name) ?? "").ReplaceLineEndings("\n"), wanted = (s.Text ?? "").ReplaceLineEndings("\n");
+        switch (s.Test)
+        {
+            case TextTest.Empty: return now.Length == 0;
+            case TextTest.Contains: return now.Contains(wanted, StringComparison.OrdinalIgnoreCase);
+            case TextTest.More or TextTest.Less or TextTest.AtLeast or TextTest.AtMost:
+                if (Get(name) == null) return false;
+                double a = Calculator.Number(name, now), b = Calculator.Read(wanted) ?? throw new InvalidOperationException($"The variable \"{name}\" is compared with \"{wanted}\", which is not a number.");
+                return s.Test switch { TextTest.More => a > b, TextTest.Less => a < b, TextTest.AtLeast => a >= b, _ => a <= b };
+            // 5 and 5.0 are the same number.
+            default: return now == wanted || Calculator.Read(now) is { } x && Calculator.Read(wanted) is { } y && x == y;
+        }
+    }
+
     [GeneratedRegex(@"\{([^{}\r\n]+)\}")]
     private static partial Regex Marks();
 
     /// <summary>The names of the variables that the steps make or change, in their order.</summary>
-    public static List<string> Of(IEnumerable<MacroStep> steps) =>
-        [.. steps.Where(s => s.Kind != StepKind.SaveVariable).Select(s => Clean(s.Variable)).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
+    public static List<string> Of(IEnumerable<MacroStep> steps) => [.. steps.SelectMany(MadeBy).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>The names of the variables that a step makes or changes.</summary>
+    public static IEnumerable<string> MadeBy(MacroStep s)
+    {
+        if (s.Kind is not (StepKind.SaveVariable or StepKind.IfVariable) && Clean(s.Variable) is { Length: > 0 } name) yield return name;
+        if (Spot(s) is var (x, y))
+        {
+            yield return x;
+            yield return y;
+        }
+        if (s.If != null) foreach (string made in MadeBy(s.If)) yield return made;
+    }
+
+    /// <summary>The names of the variables that get the place of what a step finds, or null when it is not saved.</summary>
+    public static (string X, string Y)? Spot(MacroStep s) => Clean(s.SpotVariable) is { Length: > 0 } name ? ($"{name}_x", $"{name}_y") : null;
+
+    /// <summary>
+    /// Gives a new step the variables that come with it, under names that no macro has yet: pixel, pixel2 and so on.
+    /// Every macro shares the variables, so the same name would change what another one found.
+    /// </summary>
+    /// <param name="steps">The steps of all macros.</param>
+    public static void GiveNames(MacroStep s, IEnumerable<MacroStep> steps)
+    {
+        var taken = Of(steps).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string Free(string wish, params string[] ends) =>
+            Enumerable.Range(1, taken.Count + 1).Select(n => n == 1 ? wish : $"{wish}{n}").First(name => !ends.Any(e => taken.Contains(name + e)));
+        string? place = s.Kind switch
+        {
+            StepKind.FindPixel => "pixel",
+            StepKind.FindImage or StepKind.IfImage => "image",
+            StepKind.FindText or StepKind.IfText => "text",
+            StepKind.ScanCode => "code",
+            _ => null
+        };
+        if (place != null) s.SpotVariable ??= Free(place, "_x", "_y");
+    }
+
+    /// <summary>
+    /// Gives pasted steps new names for the variables that came with them, when the steps they were copied from are still there.
+    /// The other pasted steps that use such a variable follow it to its new name.
+    /// </summary>
+    /// <param name="there">The steps of all macros before pasting.</param>
+    public static void Renew(IReadOnlyList<MacroStep> pasted, IEnumerable<MacroStep> there)
+    {
+        List<MacroStep> all = [.. there];
+        var taken = Of(all).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in pasted.Select(p => p.If ?? p))
+        {
+            if (s.SpotVariable == null || Spot(s) is not var (oldX, oldY) || !taken.Contains(oldX) && !taken.Contains(oldY)) continue;
+            string was = s.SpotVariable;
+            s.SpotVariable = null;
+            GiveNames(s, all.Concat(pasted));
+            if (Spot(s) is not var (x, y)) s.SpotVariable = was;
+            else foreach (var p in pasted)
+            {
+                Follow(p, oldX, x);
+                Follow(p, oldY, y);
+            }
+        }
+    }
+
+    /// <summary>Changes the name of a variable everywhere in a step that reads it.</summary>
+    static void Follow(MacroStep s, string old, string now)
+    {
+        string? In(string? t) => t == null || !t.Contains('{') ? t : Marks().Replace(t, m => string.Equals(Clean(m.Groups[1].Value), old, StringComparison.OrdinalIgnoreCase) ? $"{{{now}}}" : m.Value);
+        if (string.Equals(Clean(s.Variable), old, StringComparison.OrdinalIgnoreCase)) s.Variable = now;
+        (s.Text, s.Target, s.Arguments, s.Title, s.To) = (In(s.Text), In(s.Target), In(s.Arguments), In(s.Title), In(s.To));
+        s.Texts = s.Texts?.Select(t => In(t)!).ToList();
+        s.Numbers = s.Numbers?.ToDictionary(n => n.Key, n => In(n.Value)!);
+        if (s.If != null) Follow(s.If, old, now);
+    }
 
     /// <summary>Where a data list goes on the next time that its macro is played.</summary>
     internal int this[string list]
