@@ -20,16 +20,24 @@ public interface IRunningMacros
     void StopMacro(RunningMacro macro);
     /// <summary>The shortcut that stops this one, or null.</summary>
     IReadOnlyCollection<string>? StopKeys(RunningMacro r);
+    /// <summary>The shortcut that pauses this one or lets it go on, or null.</summary>
+    IReadOnlyCollection<string>? PauseKeys(RunningMacro r);
+    void PauseMacro(RunningMacro macro, bool on);
+    /// <summary>It is known to go on for long, so it is shown at once.</summary>
+    bool Lasts(RunningMacro r) => false;
 }
 
-/// <summary>A small bar at the top of the screen while macros run or their sounds play, with what started them, their rounds and a Stop for each. It never takes the keyboard from the program in front.</summary>
+/// <summary>A small bar at the top of the screen while macros run or their sounds play, with what started them, their rounds, and Pause and Stop for each. It never takes the keyboard from the program in front.</summary>
 public sealed class PlayingBar : Window
 {
     internal const int UsualWait = 3000;
     /// <summary>For how many milliseconds a macro runs before it is shown, so that short ones do not flash.</summary>
     internal static int Wait { get; set; } = UsualWait;
 
-    sealed record Line(Control View, TextBlock Count, Button Stop);
+    sealed record Line(Control View, TextBlock Count, Button Pause, Button Stop, Ellipse Dot)
+    {
+        public bool Paused;
+    }
 
     readonly IRunningMacros _model;
     readonly StackPanel _list = new() { Spacing = 6 };
@@ -48,7 +56,7 @@ public sealed class PlayingBar : Window
             var all = model.Running;
             timer.IsEnabled = all.Count > 0;
             long now = Environment.TickCount64;
-            List<RunningMacro> lasting = [.. all.Where(r => now - r.Since >= Wait)];
+            List<RunningMacro> lasting = [.. all.Where(r => now - r.Since >= Wait || model.Lasts(r))];
             Tell(model, told, lasting);
             if (lasting.Count == 0)
             {
@@ -110,11 +118,14 @@ public sealed class PlayingBar : Window
         foreach (var r in running)
         {
             if (!_lines.TryGetValue(Key(r), out var line)) _list.Children.Add((_lines[Key(r)] = line = NewLine(r)).View);
-            // A macro that plays once has no rounds to count.
-            line.Count.Text = r.OnlySound ? "Sound" : r.Round == 0 || r.Rounds == 1 ? "" : r.Rounds > 0 ? $"Round {r.Round} / {r.Rounds}" : $"Round {r.Round}";
+            // In the recorder the number of rounds was chosen, also when it is one. Elsewhere a macro that plays once has none to count.
+            line.Count.Text = r.OnlySound ? "Sound" : r.Round == 0 || r.Rounds == 1 && !Recorder.IsSlot(r.Slot) ? "" : r.Rounds > 0 ? $"Round {r.Round}/{r.Rounds}" : $"Round {r.Round}";
             line.Count.IsVisible = line.Count.Text.Length > 0;
-            string stop = _model.StopKeys(r) is { Count: > 0 } keys ? $"Stop ({MacroText.Keys(keys)})" : "Stop";
+            line.Paused = r.Paused;
+            line.Dot.Opacity = r.Paused ? 0.35 : 1;
+            string stop = Shortcuts.With("Stop", _model.StopKeys(r)), pause = Shortcuts.With(r.Paused ? "Resume" : "Pause", _model.PauseKeys(r));
             if (line.Stop.Content as string != stop) line.Stop.Content = stop;
+            if (line.Pause.Content as string != pause) line.Pause.Content = pause;
         }
         bool moved = !_shown.SelectMany(r => r.Spots).SequenceEqual(running.SelectMany(r => r.Spots));
         _shown = running;
@@ -131,12 +142,18 @@ public sealed class PlayingBar : Window
         var stop = new Button { Content = "Stop", Focusable = false };
         AutomationProperties.SetName(stop, $"Stop {name}");
         stop.Click += (_, _) => _model.StopMacro(r);
+        // As wide as Resume, so that nothing moves under the mouse.
+        var pause = new Button { Content = "Pause", Focusable = false, MinWidth = 84, HorizontalContentAlignment = HorizontalAlignment.Center };
+        AutomationProperties.SetName(pause, $"Pause {name}");
         var line = new DockPanel { HorizontalSpacing = 10 };
         DockPanel.SetDock(stop, Dock.Right);
         DockPanel.SetDock(dot, Dock.Left);
         DockPanel.SetDock(count, Dock.Right);
-        line.Children.AddRange([stop, dot, count, title]);
-        return new(line, count, stop);
+        DockPanel.SetDock(pause, Dock.Right);
+        line.Children.AddRange([stop, pause, dot, count, title]);
+        var its = new Line(line, count, pause, stop, dot);
+        pause.Click += (_, _) => _model.PauseMacro(r, !its.Paused);
+        return its;
     }
 
     /// <summary>In the middle, or in a corner when a macro clicks or looks there.</summary>

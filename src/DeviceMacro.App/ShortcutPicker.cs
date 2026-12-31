@@ -10,14 +10,17 @@ public sealed class ShortcutPicker : UserControl
 {
     readonly HashSet<string> _held = [];
     readonly Action<List<string>> _set;
-    List<string> _keys;
+    readonly Func<List<string>, Task<bool>>? _allow;
+    /// <summary>What is shown, and what was given on last.</summary>
+    List<string> _keys, _given;
 
     public bool Listening { get; private set; }
 
-    public ShortcutPicker(IEnumerable<string>? keys, Action<List<string>> set)
+    /// <param name="allow">Asked before the keys are given on, once all of them are up again. False brings the old ones back.</param>
+    public ShortcutPicker(IEnumerable<string>? keys, Action<List<string>> set, Func<List<string>, Task<bool>>? allow = null)
     {
-        _keys = [.. keys ?? []];
-        _set = set;
+        _keys = _given = [.. keys ?? []];
+        (_set, _allow) = (set, allow);
         Load();
     }
 
@@ -46,14 +49,25 @@ public sealed class ShortcutPicker : UserControl
     void Change(IEnumerable<string> keys)
     {
         _keys = keys.OrderBy(k => InputKeys.IsModifier(k) ? 0 : 1).ToList();
-        _set([.. _keys]);
+        if (_allow == null) _set([.. _keys]);
+        Load();
+        if (!Listening) _ = Offer();
+    }
+
+    async Task Offer()
+    {
+        if (_allow == null) return;
+        List<string> wanted = _keys, before = _given;
+        _given = wanted;
+        if (await _allow([.. wanted])) _set([.. wanted]);
+        else _keys = _given = before;
         Load();
     }
 
     /// <summary>Shows a shortcut that was changed elsewhere.</summary>
     public void Show(IEnumerable<string> keys)
     {
-        _keys = [.. keys];
+        _keys = _given = [.. keys];
         Load();
     }
 
@@ -62,6 +76,8 @@ public sealed class ShortcutPicker : UserControl
         if (!Listening) return;
         Listening = false;
         _held.Clear();
+        // Keys that are still down have not been chosen.
+        if (_allow != null) _keys = _given;
         Load();
     }
 
@@ -75,6 +91,11 @@ public sealed class ShortcutPicker : UserControl
         bool first = _held.Count == 0;
         if (down ? !_held.Add(id) : !_held.Remove(id)) return;
         if (down) Change(first ? [id] : _keys.Append(id));
-        else if (_held.Count == 0) Stop();
+        else if (_held.Count == 0)
+        {
+            Listening = false;
+            Load();
+            _ = Offer();
+        }
     }
 }

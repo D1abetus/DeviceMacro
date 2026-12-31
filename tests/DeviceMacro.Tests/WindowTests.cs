@@ -191,13 +191,13 @@ public partial class UiTests
         second.Edit(b, false);
         Dispatcher.UIThread.RunJobs();
 
-        string PlayText(Window x) => x.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text is "PLAY" or "STOP").Text!;
+        string PlayText(Window x) => x.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text is "PLAY" or "PAUSE").Text!;
         Press(WithText(one, "PLAY"));
         await Until(() => input.Log.Contains("+KeyA"), "the first macro");
-        Assert.Equal(("STOP", "PLAY"), (PlayText(one), PlayText(two)));
+        Assert.Equal(("PAUSE", "PLAY"), (PlayText(one), PlayText(two)));
         Press(WithText(two, "PLAY"));
         await Until(() => input.Log.Contains("+KeyB"), "the second macro");
-        Assert.Equal(("STOP", "STOP"), (PlayText(one), PlayText(two)));
+        Assert.Equal(("PAUSE", "PAUSE"), (PlayText(one), PlayText(two)));
         Assert.False(model.Running.Count != 2);
         Shot(two, "202-second-macro");
         // The shortcut is for the window that was used last.
@@ -207,11 +207,11 @@ public partial class UiTests
         await Until(() => PlayText(two) == "PLAY", "the second one stopped");
         Assert.Contains("-KeyB", input.Log);
         Assert.DoesNotContain("-KeyA", input.Log);
-        Assert.Equal("STOP", PlayText(one));
+        Assert.Equal("PAUSE", PlayText(one));
 
         // Closing a window stops what it played, and the next window starts from the folders.
         model.Recorder.OnHotKey(HotKeys.Use.Play);
-        await Until(() => PlayText(two) == "STOP", "again");
+        await Until(() => PlayText(two) == "PAUSE", "again");
         two.Close();
         await Until(() => !model.Recorder.Plays("Cast"), "closed");
         Assert.True(model.Recorder.Plays("Reel"));

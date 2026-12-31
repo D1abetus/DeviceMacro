@@ -122,7 +122,7 @@ public sealed class HomePage : Page
         if (_model.Voice != null) shortcuts.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
         if (_model.Sound != null) shortcuts.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
         shortcuts.Children.Add(Ui.Heading("Macro Recorder"));
-        foreach (var use in new[] { HotKeys.Use.Record, HotKeys.Use.Play, HotKeys.Use.StopAll }) shortcuts.Children.Add(Ui.Field(ShortcutRow.NameOf(use), new ShortcutRow(_model, use)));
+        foreach (var use in Shortcuts.OfRecorder.Append(HotKeys.Use.StopAll)) shortcuts.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(_model, use)));
         var card = Ui.Card(shortcuts);
         (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
         tabs.Items.Add(Tab("Shortcuts", card));

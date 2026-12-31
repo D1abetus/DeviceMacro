@@ -144,7 +144,7 @@ public class RecorderTests
             var w = new Window { Width = 1390, Height = 760, Content = new MacroEditor(model, macro) };
             w.Show();
             Dispatcher.UIThread.RunJobs();
-            var button = w.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => b.Content as string == "Mouse Path Overlay All");
+            var button = w.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => AutomationProperties.GetName(b) == "Mouse Path Overlay All");
             int[] Drawn() => [.. Assert.Single(open).DrawnAhead.Lines.SelectMany(l => l).Select(p => p.X)];
             Assert.Empty(open);
             button.IsChecked = true;
@@ -1200,6 +1200,7 @@ public partial class UiTests
         Click(ask, "Clear");
         Assert.False(In(ask, "Test the shortcut").IsEnabled);
         PressIn(ask, Avalonia.Input.PhysicalKey.F7);
+        Click(ask.OwnedWindows.OfType<ShortcutClashWindow>().Single(), "Cancel");
         Assert.False(In(ask, "Test the shortcut").IsEnabled);
         PressIn(ask, Avalonia.Input.PhysicalKey.F4);
         await Tested(ask);
@@ -1382,8 +1383,10 @@ public partial class UiTests
             Press(Of("One"));
             var d = Asked<MacroShortcutWindow>(w)!;
             Hit(d, PhysicalKey.F9);
-            Assert.True(Says(d, "already used for: Record in the Macro Recorder"));
-            Assert.False(Ok(d));
+            var clash = d.OwnedWindows.OfType<ShortcutClashWindow>().Single();
+            Assert.True(Says(clash, "F9 is already used for: Record / Stop in the Macro Recorder"));
+            Click(clash, "Cancel");
+            Assert.True(Says(d, "No keys"));
             Hit(d, PhysicalKey.M);
             Assert.True(Ok(d) && Says(d, "can't be used for typing"));
             Hit(d, PhysicalKey.M, RawInputModifiers.Control);
@@ -1399,10 +1402,13 @@ public partial class UiTests
             Press(Of("Two"));
             d = Asked<MacroShortcutWindow>(w)!;
             Hit(d, PhysicalKey.M, RawInputModifiers.Control);
-            Assert.True(!Ok(d) && Says(d, "the macro \"One\""));
+            clash = d.OwnedWindows.OfType<ShortcutClashWindow>().Single();
+            Assert.True(Says(clash, "the macro \"One\""));
+            Click(clash, "Unbind");
             Click(d, "Cancel");
             Dispatcher.UIThread.RunJobs();
             Assert.Null(two.HotKey);
+            Assert.NotNull(one.HotKey);
 
             // It plays when Ctrl is up again, so that Q stays Q.
             bool held = true;
@@ -1461,24 +1467,30 @@ public partial class UiTests
             Dispatcher.UIThread.RunJobs();
             RecorderBar.DoubleClick = 0;
             var play = WithText(w, "PLAY");
-            bool Says(string text) => play.GetVisualDescendants().OfType<TextBlock>().Single().Text == text;
+            var stop = WithText(w, "STOP");
+            bool Says(string text) => ((BigButton)play).Text == text;
             async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
             int Stopped() => sounds.Log.Count(l => l == "one stopped");
 
             // The macro itself ends at once. Its sound goes on, and Stop ends it.
             Press(play);
             await Until(() => sounds.Log.Contains("horn.wav 50") && model.Recorder.State == RecorderState.Idle, "the macro to end");
-            Assert.True(Says("STOP"));
+            Assert.True(Says("PAUSE"));
             Assert.Equal(["Horn"], model.RunningMacros);
             await Until(() => bar != null, "the bar");
             Assert.Contains(bar!.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Sound");
             Press(play);
+            await Until(() => Says("RESUME") && sounds.Log.Contains("paused"), "a pause of the sound");
+            Press(play);
+            await Until(() => Says("PAUSE") && sounds.Log.Contains("goes on"), "the sound to go on");
+            Press(stop);
             await Until(() => Says("PLAY") && bar == null, "Play");
+            Assert.False(stop.IsEnabled);
             Assert.Equal(1, Stopped());
 
             // From the shortcut of Play.
             model.Recorder.OnHotKey(HotKeys.Use.Play);
-            await Until(() => Says("STOP") && model.Recorder.State == RecorderState.Idle, "Stop");
+            await Until(() => Says("PAUSE") && model.Recorder.State == RecorderState.Idle, "Stop");
             model.Recorder.OnHotKey(HotKeys.Use.Play);
             await Until(() => Says("PLAY"), "Play");
             Assert.Equal(2, Stopped());
@@ -1486,7 +1498,7 @@ public partial class UiTests
             // From the bar.
             Press(play);
             await Until(() => bar != null, "the bar");
-            Press(bar!.GetVisualDescendants().OfType<Button>().Single());
+            Press(Named(bar!, "Stop Macro recorder: Horn"));
             await Until(() => Says("PLAY") && bar == null, "Play");
             Assert.Equal(3, Stopped());
 
@@ -1494,7 +1506,7 @@ public partial class UiTests
             int before = bars;
             PlayingBar.Wait = 600_000;
             Press(play);
-            await Until(() => Says("STOP") && model.Recorder.State == RecorderState.Idle, "Stop");
+            await Until(() => Says("PAUSE") && model.Recorder.State == RecorderState.Idle, "Stop");
             sounds.End();
             await Until(() => Says("PLAY"), "Play");
             Assert.Equal((3, before), (Stopped(), bars));
@@ -1565,7 +1577,7 @@ public partial class UiTests
             // Play in the recorder, with a number of rounds.
             model.Recorder.Settings.Repeat = 3;
             model.Recorder.StartPlaying(new() { Id = "c", Name = "Three times", Steps = steps });
-            await Until(() => Has("Round 2 / 3"), "the second round");
+            await Until(() => Has("Round 2/3"), "the second round");
             Assert.True(Has("Macro recorder: Three times"));
             Assert.True(Has("Stop (F10)"));
             Shot(bar!, "62-playing-bar-rounds");
@@ -1643,7 +1655,7 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
-    public async Task Play_turns_into_Stop_while_the_macro_runs()
+    public async Task Play_turns_into_Pause_while_the_macro_runs()
     {
         File.Delete(Paths.Config);
         try
@@ -1658,30 +1670,34 @@ public partial class UiTests
             w.Show();
             Dispatcher.UIThread.RunJobs();
             var play = WithText(w, "PLAY");
-            bool Says(string text) => play.GetVisualDescendants().OfType<TextBlock>().Single().Text == text;
+            var stop = WithText(w, "STOP");
+            bool Says(string text) => ((BigButton)play).Text == text;
             async Task Until(string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Says(text); }, text);
 
-            // Pressed: the same button is Stop, and the window stays in sight. The keys go elsewhere.
+            // Pressed: the same button is Pause, and the window stays in sight. The keys go elsewhere.
             RecorderBar.DoubleClick = 600_000;
             Press(play);
-            await Until("STOP");
+            await Until("PAUSE");
             Assert.Equal((WindowState.Normal, true, null), (w.WindowState, w.Topmost, editor.Bar));
             Assert.Contains("leave front", desk.Done);
-            Shot(w, "60-play-is-stop");
+            Shot(w, "60-play-is-pause");
             Press(play); // the second half of a double click
             RecorderBar.DoubleClick = 0;
             await Wait.Until(() => input.Log.Contains("-KeyQ"), "the key");
-            Assert.True(Says("STOP"));
-            Press(play);
+            Assert.True(Says("PAUSE"));
+            Press(stop);
             await Until("PLAY");
             Assert.False(w.Topmost);
 
-            // Started with the macro's own shortcut.
+            // Something else started the same macro, so these buttons are not for it.
             model.OnMacroKey("long");
-            await Until("STOP");
-            Assert.False(w.Topmost);
-            Press(play);
-            await Until("PLAY");
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Running.Count == 1; }, "its own shortcut");
+            Assert.True(Says("PLAY") && !stop.IsEnabled);
+            model.Recorder.OnHotKey(HotKeys.Use.OnlyStop);
+            await Task.Delay(100);
+            Assert.Single(model.Running);
+            model.OnMacroKey("long");
+            await Wait.Until(() => model.Running.Count == 0, "stopped");
 
             // The keyboard could not be given away, so the window goes, as it does for a macro that clicks.
             desk.Leaves = false;
@@ -1694,7 +1710,7 @@ public partial class UiTests
             // Closed in the middle.
             desk.Leaves = true;
             Press(play);
-            await Until("STOP");
+            await Until("PAUSE");
             w.Content = null;
             Assert.False(w.Topmost);
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle; }, "stopped");
@@ -1704,7 +1720,7 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
-    public async Task Stop_comes_to_the_place_of_Play()
+    public async Task Pause_comes_to_the_place_of_Play()
     {
         File.Delete(Paths.Config);
         var settle = ScreenPick.Settle;
@@ -1722,17 +1738,18 @@ public partial class UiTests
             w.UpdateLayout();
             Button Big(string text) => WithText(w, text);
             PixelPoint Middle(Control c) => c.PointToScreen(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2));
-            Button Stop() => editor.Bar!.GetVisualDescendants().OfType<Button>().Single();
+            Button Hold() => editor.Bar!.GetVisualDescendants().OfType<Button>().First();
+            Button Stop() => editor.Bar!.GetVisualDescendants().OfType<Button>().Last();
             async Task Idle() => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle && editor.Bar == null && w.WindowState == WindowState.Normal; }, "the window to come back");
 
-            // Stop is there at once, exactly where the mouse is, while the window goes out of the way.
+            // Pause is there at once, with Stop beside it, exactly where the mouse is, while the window goes out of the way.
             var play = Middle(Big("PLAY"));
             RecorderBar.DoubleClick = 600_000;
             Press(Big("PLAY"));
             Assert.NotNull(editor.Bar);
             Assert.Equal(RecorderState.Idle, model.Recorder.State);
             // The windows of the tests all measure from their own corner.
-            var (stop, corner) = (Stop().TranslatePoint(new Point(Stop().Bounds.Width / 2, Stop().Bounds.Height / 2), editor.Bar!)!.Value, editor.Bar!.Position);
+            var (stop, corner) = (Hold().TranslatePoint(new Point(Hold().Bounds.Width / 2, Hold().Bounds.Height / 2), editor.Bar!)!.Value, editor.Bar!.Position);
             Assert.InRange(corner.X + stop.X, play.X - 2, play.X + 2);
             Assert.InRange(corner.Y + stop.Y, play.Y - 2, play.Y + 2);
             Shot(editor.Bar!, "60-stop");
@@ -1740,6 +1757,13 @@ public partial class UiTests
             Press(Stop());
             RecorderBar.DoubleClick = 0;
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing && input.Log.Contains("-KeyQ"); }, "playing");
+            Assert.Equal(WindowState.Minimized, w.WindowState);
+            Press(Hold());
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ((BigButton)Hold()).Text == "RESUME"; }, "a pause");
+            // Opened by hand meanwhile, the window goes out of the way again.
+            w.WindowState = WindowState.Normal;
+            Press(Hold());
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ((BigButton)Hold()).Text == "PAUSE"; }, "going on");
             Assert.Equal(WindowState.Minimized, w.WindowState);
             Press(Stop());
             await Idle();
@@ -1795,7 +1819,11 @@ public partial class UiTests
             Press(WithText(w, "PLAY"));
             await Playing();
             Assert.Equal((WindowState.Normal, true, true), (w.WindowState, w.Topmost, editor.Through));
-            Press(editor.Bar!.GetVisualDescendants().OfType<Button>().Single());
+            Press(editor.Bar!.GetVisualDescendants().OfType<Button>().First());
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !editor.Through; }, "a pause");
+            Press(editor.Bar!.GetVisualDescendants().OfType<Button>().First());
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return editor.Through && !model.Recorder.IsPaused("long"); }, "going on");
+            Press(editor.Bar!.GetVisualDescendants().OfType<Button>().Last());
             await Back();
 
             // The shortcut does the same.

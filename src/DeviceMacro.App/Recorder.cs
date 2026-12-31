@@ -13,7 +13,8 @@ public sealed class Recorder
     /// <summary>Whether Play in an editor started what runs under this name.</summary>
     public static bool IsSlot(string slot) => slot.StartsWith(SlotOf(""));
 
-    sealed record Playing(string Macro, bool Blocks, MousePath? Path);
+    /// <param name="Lasts">It is known to go on for long.</param>
+    sealed record Playing(string Macro, bool Blocks, MousePath? Path, bool Lasts);
 
     readonly AppModel _model;
     readonly MacroPlayer _player;
@@ -63,6 +64,7 @@ public sealed class Recorder
         player.Started += _ => Dispatcher.UIThread.Post(() => RunningChanged?.Invoke());
         player.Ended += _ => Dispatcher.UIThread.Post(() => RunningChanged?.Invoke());
         player.SoundEnded += () => Dispatcher.UIThread.Post(() => RunningChanged?.Invoke());
+        player.PauseChanged += () => Dispatcher.UIThread.Post(() => RunningChanged?.Invoke());
         player.Ended += slot => { if (IsSlot(slot)) Dispatcher.UIThread.Post(() => { if (_playing.RemoveAll(p => SlotOf(p.Macro) == slot && !_player.IsRunning(slot)) > 0) Tell(); }); };
     }
 
@@ -73,14 +75,44 @@ public sealed class Recorder
             case HotKeys.Use.Capture: CapturePressed?.Invoke(); break;
             case HotKeys.Use.StopAll: _model.StopMacros(); break;
             case HotKeys.Use.Play when _test != null: _test.TrySetResult(true); break;
-            case HotKeys.Use.Play when State == RecorderState.Recording: StopRecording(); break;
-            case HotKeys.Use.Play when Editor is { } open && Plays(open.Macro.Id): StopPlaying(open.Macro.Id); break;
+            case HotKeys.Use.Record or HotKeys.Use.Play or HotKeys.Use.OnlyStop when State == RecorderState.Recording: StopRecording(); break;
+            case HotKeys.Use.RecordPause or HotKeys.Use.OnlyPause when State == RecorderState.Recording: PauseRecording(!RecordingPaused); break;
+            case HotKeys.Use.OnlyRecord when State == RecorderState.Recording: PauseRecording(false); break;
+            case HotKeys.Use.Record or HotKeys.Use.RecordPause or HotKeys.Use.OnlyRecord when State == RecorderState.Idle: Editor?.Record(); break;
+            case HotKeys.Use.Play when Editor is { } open && Runs(open.Macro.Id): StopPlaying(open.Macro.Id); break;
             case HotKeys.Use.Play when Blocks || Editor == null: StopPlaying(); break;
-            case HotKeys.Use.Play when IsRunning(Editor.Macro): Stop(Editor.Macro); break;
-            case HotKeys.Use.Play: Editor.Play(); break;
-            case HotKeys.Use.Record when State == RecorderState.Recording: StopRecording(); break;
-            case HotKeys.Use.Record when State == RecorderState.Idle: Editor?.Record(); break;
+            case HotKeys.Use.OnlyStop: foreach (string m in Targets()) StopPlaying(m); break;
+            case HotKeys.Use.OnlyPause:
+                var all = Targets();
+                bool pause = !all.Any(IsPaused);
+                if (pause) all.ForEach(PausePlaying);
+                else WhenKeysAreUp(use, () => all.ForEach(ContinuePlaying));
+                break;
+            case HotKeys.Use.Play or HotKeys.Use.PlayPause or HotKeys.Use.OnlyPlay when State != RecorderState.Recording && Editor is { } open:
+                string id = open.Macro.Id;
+                if (!Runs(id)) WhenKeysAreUp(use, () => open.Play());
+                else if (IsPaused(id)) WhenKeysAreUp(use, () => ContinuePlaying(id));
+                else if (use == HotKeys.Use.PlayPause) PausePlaying(id);
+                break;
         }
+    }
+
+    /// <summary>Ctrl and the like of the shortcut would change what the macro types.</summary>
+    async void WhenKeysAreUp(HotKeys.Use use, Action act)
+    {
+        if (Shortcuts.Keys(_model.Config, use).Any(InputKeys.IsModifier))
+        {
+            for (int i = 0; i < 500 && HotKeys.ModifiersDown(); i++) await Task.Delay(10);
+            if (HotKeys.ModifiersDown()) return;
+        }
+        act();
+    }
+
+    /// <summary>The macros that Stop and Pause are for: the open one when it runs, and otherwise all that were started here. Never those that something else has started.</summary>
+    List<string> Targets()
+    {
+        var all = _player.Running.Where(r => IsSlot(r.Slot)).Select(r => r.Id).Distinct().ToList();
+        return Editor is { } open && all.Contains(open.Macro.Id) ? [open.Macro.Id] : all;
     }
 
     void Tell()
@@ -93,8 +125,11 @@ public sealed class Recorder
     public void SetKeys()
     {
         bool on = (Editor != null || State != RecorderState.Idle) && _asides == 0;
-        _keys.Set(HotKeys.Use.Record, on && CanRecord ? Settings.RecordKeys : null);
-        _keys.Set(HotKeys.Use.Play, _test != null ? _testKeys : on ? Settings.PlayKeys : null);
+        foreach (var use in Shortcuts.OfRecorder)
+        {
+            bool records = use is HotKeys.Use.Record or HotKeys.Use.RecordPause or HotKeys.Use.OnlyRecord;
+            _keys.Set(use, use == HotKeys.Use.Play && _test != null ? _testKeys : on && (CanRecord || !records) ? Shortcuts.Keys(_model.Config, use) : null);
+        }
         _keys.Set(HotKeys.Use.StopAll, _asides == 0 ? Settings.StopAllKeys : null);
         _keys.Set(HotKeys.Use.Capture, _captures > 0 ? ["F2"] : null);
     }
@@ -117,7 +152,7 @@ public sealed class Recorder
     public void Close(MacroEditor editor)
     {
         if (_recordingFor == editor) StopRecording();
-        if (_editors.Remove(editor) && _editors.All(e => e.Macro != editor.Macro)) StopPlaying(editor.Macro.Id);
+        if (_editors.Remove(editor) && _editors.All(e => e.Macro != editor.Macro) && Plays(editor.Macro.Id)) StopPlaying(editor.Macro.Id);
         _hidden.Remove(editor);
         SetKeys();
     }
@@ -163,7 +198,7 @@ public sealed class Recorder
             _model.Say("Nothing is recorded, because both the keyboard and the mouse are off in the recorder's settings.");
             return;
         }
-        var ignored = settings.RecordKeys.Concat(settings.PlayKeys).Where(k => !InputKeys.IsModifier(k)).ToList();
+        var ignored = settings.OwnKeys().Where(k => !InputKeys.IsModifier(k)).ToList();
         _recordingFor = editor;
         lock (_lock) _recording = new MacroRecorder(settings, ignored);
         _watch = _watcher.Watch(settings.RecordKeyboard, settings.RecordMouse, e =>
@@ -192,6 +227,16 @@ public sealed class Recorder
         editor?.AddRecorded(steps);
     }
 
+    public bool RecordingPaused { get { lock (_lock) return _recording?.Paused == true; } }
+
+    /// <summary>What the person does during a pause is not recorded, and the recording goes on from where it was.</summary>
+    public void PauseRecording(bool on)
+    {
+        if (State != RecorderState.Recording || RecordingPaused == on) return;
+        lock (_lock) _recording!.Pause(on, Environment.TickCount64);
+        StateChanged?.Invoke();
+    }
+
     public bool RecordsFor(MacroEditor editor) => _recordingFor == editor;
 
     // --- playing -----------------------------------------------------------------------
@@ -202,33 +247,58 @@ public sealed class Recorder
         var s = Settings;
         _model.LendMacros(macro);
         var path = s.ShowMousePath ? new MousePath() : null;
-        _playing.Add(new(macro.Id, s.BlockKeyboard || s.BlockMouse, path));
+        // The random parts at their shortest, so that a macro that may end soon is not said to last.
+        var time = MacroTime.Of(macro, _model.Config.FindMacro);
+        double factor = RecorderSettings.PauseFactor(s.Speed);
+        bool lasts = time.Endless || s.Repeat == 0 || time.Least * factor * s.Repeat >= PlayingBar.UsualWait;
+        _playing.Add(new(macro.Id, s.BlockKeyboard || s.BlockMouse, path, lasts));
         Tell();
-        _player.Press(SlotOf(macro.Id), macro.Copy(), options: new(s.Repeat, RecorderSettings.PauseFactor(s.Speed), s.BlockKeyboard, s.BlockMouse, s.PauseOnMouse, s.RestoreMouse, [.. s.PlayKeys], path));
+        _player.Press(SlotOf(macro.Id), macro.Copy(), options: s.Options(s.BlockStopKeys(), path));
     }
 
-    /// <param name="macro">Null is all that Play has started.</param>
+    /// <summary>Stops what Play has started, with its sounds. The same macro goes on when something else has started it.</summary>
+    /// <param name="macro">Null is all of them.</param>
     public void StopPlaying(string? macro = null)
     {
-        foreach (var p in _playing.Where(p => macro == null || p.Macro == macro).ToList())
-        {
-            _player.Stop(SlotOf(p.Macro));
-            // Its sounds too.
-            _player.StopMacro(p.Macro);
-        }
+        foreach (string m in macro != null ? [macro] : _playing.Select(p => p.Macro).ToList()) _player.StopSlot(SlotOf(m));
+    }
+
+    /// <summary>The macro stands still, its keys are up and its sounds are quiet.</summary>
+    public void PausePlaying(string macro) => _player.Pause(SlotOf(macro), true);
+
+    /// <summary>Goes on from where it was. Its window goes back to where it was during playing first.</summary>
+    public async void ContinuePlaying(string macro)
+    {
+        if (_editors.LastOrDefault(e => e.Macro.Id == macro) is { } editor) await editor.MakeWay();
+        _player.Pause(SlotOf(macro), false);
     }
 
     /// <summary>True while Play in an editor plays the macro.</summary>
     public bool Plays(string macro) => _playing.Any(p => p.Macro == macro);
 
-    /// <summary>True when the Play shortcut stops this macro now. It is for the editor that was used last.</summary>
-    public bool KeyStops(string macro) => Plays(macro) && (Editor is { } open && Plays(open.Macro.Id) ? open.Macro.Id == macro : Blocks || Editor == null);
+    /// <summary>True while the macro runs or its sound plays, when Play started it.</summary>
+    public bool Runs(string macro) => _player.IsActive(SlotOf(macro));
 
-    /// <summary>True while the macro runs or its sound plays: from Play here, a shortcut, a device's button, a word or a sound.</summary>
-    public bool IsRunning(Macro macro) => _player.IsMacroRunning(macro.Id);
+    public bool IsPaused(string macro) => _player.IsPaused(SlotOf(macro));
 
-    /// <summary>Stops the macro, whatever started it.</summary>
-    public void Stop(Macro macro) => _player.StopMacro(macro.Id);
+    /// <summary>True when the Play / Stop shortcut stops this macro now. It is for the editor that was used last.</summary>
+    public bool KeyStops(string macro) => Runs(macro) && (Editor is { } open && Runs(open.Macro.Id) ? open.Macro.Id == macro : Blocks || Editor == null);
+
+    /// <summary>The shortcut that stops this one now, or null.</summary>
+    public List<string>? StopKeys(RunningMacro r) => !IsSlot(r.Slot) ? null
+        : Targets().Contains(r.Id) && Shortcuts.First(_model.Config, HotKeys.Use.OnlyStop) is { } only ? only : KeyStops(r.Id) ? Shortcuts.First(_model.Config, HotKeys.Use.Play) : null;
+
+    /// <summary>The shortcut that pauses this one now or lets it go on, or null.</summary>
+    public List<string>? PauseKeys(RunningMacro r)
+    {
+        if (!IsSlot(r.Slot) || !Targets().Contains(r.Id)) return null;
+        // The others are only for the open macro.
+        if (Editor?.Macro.Id != r.Id) return Shortcuts.First(_model.Config, HotKeys.Use.OnlyPause);
+        return r.Paused ? Shortcuts.ForPlay(_model.Config, true) : Shortcuts.ForPause(_model.Config, false);
+    }
+
+    /// <summary>True when the macro is known to go on for long, so that it can be shown at once.</summary>
+    public bool Lasts(RunningMacro r) => IsSlot(r.Slot) && _playing.Any(p => p.Macro == r.Id && p.Lasts);
 
     /// <summary>Ends the test that is waiting for a key, as not passed.</summary>
     public void EndStopKeyTest() => _test?.TrySetResult(false);

@@ -76,7 +76,16 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public IReadOnlyList<RunningMacro> Running => _player.Running;
     /// <summary>Stops one macro and its sounds.</summary>
     public void StopMacro(RunningMacro macro) => _player.Stop(macro);
-    public IReadOnlyCollection<string>? StopKeys(RunningMacro r) => Recorder.IsSlot(r.Slot) && Recorder.KeyStops(r.Id) ? Recorder.Settings.PlayKeys : null;
+    public IReadOnlyCollection<string>? StopKeys(RunningMacro r) => Recorder.StopKeys(r);
+    public IReadOnlyCollection<string>? PauseKeys(RunningMacro r) => Recorder.PauseKeys(r);
+    public bool Lasts(RunningMacro r) => Recorder.Lasts(r);
+    /// <summary>In the recorder, its window may have to go out of the way first.</summary>
+    public void PauseMacro(RunningMacro r, bool on)
+    {
+        if (!Recorder.IsSlot(r.Slot)) _player.Pause(r, on);
+        else if (on) Recorder.PausePlaying(r.Id);
+        else Recorder.ContinuePlaying(r.Id);
+    }
     /// <summary>What was copied in one window of ClipMacro can be pasted in all of them.</summary>
     public SoundData? CopiedSound { get; private set; }
     public event Action? SoundCopied;
@@ -117,6 +126,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         _player.Started += _ => MacrosRunningChanged?.Invoke();
         _player.Ended += _ => MacrosRunningChanged?.Invoke();
         _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
+        _player.PauseChanged += () => MacrosRunningChanged?.Invoke();
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via);
         Batteries = new(this);
@@ -234,8 +244,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     string ShortcutName(HotKeys.Use use) => use switch
     {
         HotKeys.Use.Voice => $"VoiceMacro ({MacroText.Keys(Config.VoiceKeys)})", HotKeys.Use.Sound => $"SoundMacro ({MacroText.Keys(Config.SoundKeys)})", HotKeys.Use.Capture => "capturing (F2)",
-        HotKeys.Use.Record => $"recording ({MacroText.Keys(Config.Recorder.RecordKeys)})", HotKeys.Use.Play => $"playing ({MacroText.Keys(Config.Recorder.PlayKeys)})",
-        _ => $"stopping all macros ({MacroText.Keys(Config.Recorder.StopAllKeys)})"
+        _ => $"{Shortcuts.NameOf(use)} ({MacroText.Keys(Shortcuts.Keys(Config, use))})"
     };
 
     internal void OnHotKey(HotKeys.Use use)
@@ -951,7 +960,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
             await Task.Run(() => Backup.Unpack(backup, Paths.Folder));
             added = Backup.AddMacros(Config, backup.Config, keys =>
             {
-                bool taken = ListenShortcut.Problem(Config, keys, []).Length > 0;
+                bool taken = Shortcuts.Problem(Config, keys, []).Length > 0;
                 if (taken) without++;
                 return taken;
             });
