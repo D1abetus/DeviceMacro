@@ -70,6 +70,57 @@ public class PausedTests
     }
 
     [Fact]
+    public async Task A_pause_takes_the_sheet_away_and_brings_it_back_with_the_time_that_was_left()
+    {
+        var limits = new List<int>();
+        bool shown = false;
+        var drawn = new TaskCompletionSource<Area?>();
+        var desk = new FakeDesktop
+        {
+            Draws = async (ms, stop) =>
+            {
+                lock (limits) limits.Add(ms);
+                shown = true;
+                try { return await drawn.Task.WaitAsync(stop); }
+                finally { shown = false; }
+            }
+        };
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input) { Desktop = desk };
+        string? failed = null;
+        player.Failed += (_, why) => failed = why;
+        player.Press(Slot, new() { Id = "m", Steps = [new() { Kind = StepKind.ReadText, Area = SearchArea.Drawn, TimeoutMs = 60_000, GoOn = true }, Key("KeyE")] }, options: Once);
+        await Wait.Until(() => shown, "the sheet");
+        await Task.Delay(100);
+        player.Pause(Slot, true);
+        await Wait.Until(() => !shown, "the sheet to go");
+        await Task.Delay(200);
+        Assert.Single(limits);
+        Assert.Empty(input.Log);
+        player.Pause(Slot, false);
+        await Wait.Until(() => shown, "the sheet to come back");
+        Assert.Equal(60_000, limits[0]);
+        Assert.InRange(limits[1], 40_000, 59_950);
+        // Giving up is not a pause, so it is not asked again.
+        drawn.SetResult(null);
+        await Wait.Until(() => player.Running.Count == 0, "the end");
+        Assert.Null(failed);
+        Assert.Equal(2, limits.Count);
+        Assert.Equal(["+KeyE", "-KeyE"], input.Log);
+
+        // Stop also works while the sheet is away for a pause.
+        drawn = new();
+        input.Log.Clear();
+        player.Press(Slot, new() { Id = "m", Steps = [new() { Kind = StepKind.ReadText, Area = SearchArea.Drawn }, Key("KeyE")] }, options: Once);
+        await Wait.Until(() => shown, "the sheet");
+        player.Pause(Slot, true);
+        await Wait.Until(() => !shown, "the sheet to go");
+        player.StopSlot(Slot);
+        await Wait.Until(() => player.Running.Count == 0, "the end");
+        Assert.Empty(input.Log);
+    }
+
+    [Fact]
     public void A_recording_leaves_out_what_happens_during_a_pause()
     {
         SeenInput Key(string k, bool down, long t) => new(SeenKind.Key, k, default, down, 0, 0, 0, false, false, false, t);

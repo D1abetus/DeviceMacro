@@ -780,14 +780,36 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     async Task<Area?> AreaToRead(MacroStep s)
     {
         if (s.Area != SearchArea.Drawn) return Desk.AreaOf(s);
-        _drawing = true;
-        Area? drawn;
-        try { drawn = await Desk.DrawArea(Clamp(s.TimeoutMs), stop); }
-        finally { _drawing = false; }
-        stop.ThrowIfCancellationRequested();
+        var drawn = await Drawn(Clamp(s.TimeoutMs));
         if (drawn is { } a) return a.Within(Desk.Screens());
         TimeRanOut(s, "No area was drawn on the screen.");
         return null;
+    }
+
+    /// <summary>A pause takes the sheet that is drawn on away, because the computer is the person's own meanwhile. After it they can draw in the time that was left.</summary>
+    /// <param name="timeout">In milliseconds. 0 is without a limit.</param>
+    async Task<Area?> Drawn(int timeout)
+    {
+        double left = timeout;
+        while (true)
+        {
+            await Halt();
+            using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            long since = Environment.TickCount64;
+            Area? drawn = null;
+            _drawing = true;
+            try
+            {
+                var drawing = Desk.DrawArea((int)left, over.Token);
+                if (await Task.WhenAny(drawing, gate.Pausing) != drawing) over.Cancel();
+                drawn = await drawing;
+            }
+            catch (OperationCanceledException) when (over.IsCancellationRequested) { }
+            finally { _drawing = false; }
+            stop.ThrowIfCancellationRequested();
+            if (drawn != null || !over.IsCancellationRequested) return drawn;
+            if (timeout > 0) left = Math.Max(1000, left - (Environment.TickCount64 - since));
+        }
     }
 
     /// <summary>Saves all the text of an area. What was saved before stays when there is none.</summary>
