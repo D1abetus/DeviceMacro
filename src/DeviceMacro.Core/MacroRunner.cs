@@ -124,6 +124,13 @@ public static class MacroBlocks
 public static class MacroFiles
 {
     public static bool Exists(string? path) => MacroRunner.FileExists(path);
+    /// <summary>The file that a step prints, or what is wrong with it.</summary>
+    public static string ToPrint(string? typed)
+    {
+        if (string.IsNullOrWhiteSpace(typed)) throw new InvalidOperationException("No file to print is chosen.");
+        string path = MacroRunner.FilePath(typed);
+        return File.Exists(path) ? path : throw new InvalidOperationException($"The file {typed} was not found.");
+    }
 }
 
 /// <summary>Plays the steps of one macro.</summary>
@@ -432,7 +439,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     public static bool FileExists(string? path) => FilePath(path) is { Length: > 0 } p && (File.Exists(p) || Directory.Exists(p));
 
-    static string FilePath(string? typed) => Environment.ExpandEnvironmentVariables((typed ?? "").Trim().Trim('"'));
+    internal static string FilePath(string? typed) => Environment.ExpandEnvironmentVariables((typed ?? "").Trim().Trim('"'));
 
     static void Transfer(MacroStep s)
     {
@@ -571,6 +578,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.PadStealth: foreach (var p in player.Pads.For(slot)) p.ToggleStealth(); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
+            case StepKind.Print: await Desk.Print(MacroFiles.ToPrint(s.Target), s.Printer, stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
     }

@@ -130,8 +130,9 @@ public sealed class StepDialog : Dialog
         StepKind.RunMacro => [Field("Macro", Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v)), Hint("The next step waits until that macro has ended.")],
         StepKind.Message => [Field("Message", Lines(s.Text, v => s.Text = v)), Hint("The macro goes on when the message is closed.")],
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
-        StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown)], s.Power ?? PowerAction.Lock, v => s.Power = v),
-            Hint("Shutting down and restarting begin after 10 seconds.")],
+        StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v),
+            Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],
+        StepKind.Print => Print(s),
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
             Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
         StepKind.Record => [Field("What to do", Pick<Turn>([("Start, and stop the next time", Turn.Toggle), ("Start", Turn.On), ("Stop and save", Turn.Off)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v)),
@@ -651,6 +652,36 @@ public sealed class StepDialog : Dialog
         _result.Text = "Running…";
         string said;
         try { said = await d.PowerShell(Step.Text ?? "", Step.AsAdmin == true, mine.Token) ?? "Done."; }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) { said = e.Message; }
+        if (_command == mine) _result.Text = said;
+    }
+
+    Control[] Print(MacroStep s)
+    {
+        IReadOnlyList<string> printers = [];
+        try { printers = _model.Desktop?.Printers() ?? []; }
+        catch (Exception e) { _result.Text = e.Message; }
+        List<(string, string?)> choices = [("The default printer of Windows", null), .. printers.Select(p => (p, (string?)p))];
+        // A printer that is not there now stays chosen.
+        if (s.Printer is { } chosen && !printers.Contains(chosen)) choices.Add(($"{chosen} (not found)", chosen));
+        return
+        [
+            Field("File", Path(s.Target, v => s.Target = v, "Choose what to print")),
+            Field("Printer", Ui.Choice(choices, s.Printer, v => s.Printer = v)),
+            Hint("PDF files, pictures and text files are printed by DeviceMacro. Other files, such as Word documents, are printed by their own program, if it can do it."),
+            Test("Print now", PrintNow)
+        ];
+    }
+
+    async void PrintNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        _command?.Cancel();
+        var mine = _command = new();
+        _result.Text = "Printing…";
+        string said = "Sent to the printer.";
+        try { await d.Print(MacroFiles.ToPrint(Step.Target), Step.Printer, mine.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception e) { said = e.Message; }
         if (_command == mine) _result.Text = said;

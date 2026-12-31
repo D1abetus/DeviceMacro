@@ -326,7 +326,7 @@ public sealed class ActionPanel : UserControl
             shown = (m?.Id, m?.CanRepeat ?? true, now);
             if (m is { CanRepeat: false })
             {
-                place.Child = Ui.Hint("Plays once per press, because it opens something.");
+                place.Child = Ui.Hint("Plays once per press, because it opens or prints something.");
                 return;
             }
             void Change(RepeatMode mode, int? delay) => Set(new() { Kind = ActionKind.Macro, MacroId = m!.Id, Repeat = mode, RepeatDelayMs = delay });

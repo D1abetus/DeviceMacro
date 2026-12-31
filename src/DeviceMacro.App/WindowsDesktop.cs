@@ -61,6 +61,9 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool LockWorkStation();
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ExitWindowsEx(uint how, uint why);
     [LibraryImport("powrprof.dll")]
     private static partial byte SetSuspendState(byte hibernate, byte force, byte wakeEventsDisabled);
 
@@ -192,6 +195,10 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         switch (action)
         {
             case PowerAction.Lock: LockWorkStation(); break;
+            case PowerAction.LogOut:
+                // Open programs can still ask about unsaved work.
+                if (!ExitWindowsEx(0, 0)) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows did not log out.");
+                break;
             case PowerAction.Sleep: SetSuspendState(0, 0, 0); break;
             default:
                 // Ten seconds leave time for "shutdown /a", and open programs can still ask about unsaved work.
@@ -199,6 +206,10 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
                 break;
         }
     }
+
+    public IReadOnlyList<string> Printers() => WindowsPrinter.Names();
+    // The macro can stop while Windows asks something, such as where the printer of PDF files saves. Pages not sent yet are left out then.
+    public Task Print(string file, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(file, printer, stop), stop).WaitAsync(stop);
 
     public Task Message(string text, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => MessageWindow.Show(text, stop));
 }

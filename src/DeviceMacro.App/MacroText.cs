@@ -176,7 +176,8 @@ public static class MacroText
         StepKind.RunMacro => $"Run the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
         StepKind.Comment => Short(s.Text),
-        StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", _ => "Lock the computer" },
+        StepKind.Print => $"Print {FileName(s.Target)}",
+        StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", PowerAction.LogOut => "Log out of Windows", _ => "Lock the computer" },
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Y < 0 ? "left" : "right")}{Notches(s)}" : $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{Notches(s)}",
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {volume}%" : LinkText(s),
@@ -343,6 +344,7 @@ public static class MacroText
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && v != 100, $"volume {s.Volume}%");
+        Add(s.Kind == StepKind.Print, s.Printer == null ? "on the default printer" : $"on {s.Printer}");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
         return string.Join(", ", all);
     }

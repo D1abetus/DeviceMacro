@@ -909,6 +909,15 @@ public partial class UiTests
         });
         AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
+        // Without settings to choose, the step goes to the macro at once.
+        AddStep(w, "Computer", "Log out");
+        Assert.Contains(macro.Steps, s => s is { Kind: StepKind.Power, Power: PowerAction.LogOut });
+        AddStep(w, "Computer", "Print a file", d => d.Step.Printer = "HP LaserJet");
+        Assert.Contains(macro.Steps, s => s is { Kind: StepKind.Print, Printer: "HP LaserJet" });
+        var computer = w.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Computer");
+        computer.Flyout!.ShowAt(computer);
+        Shot(w, "191-computer-menu");
+        computer.Flyout.Hide();
         Shot(w, "42-editor");
 
         var shoot = new StepDialog(model, macro.Steps.Single(s => s.Kind == StepKind.Screenshot), "Take a screenshot");
