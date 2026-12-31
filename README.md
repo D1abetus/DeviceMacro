@@ -38,7 +38,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 
 ## Many devices at once
 
-You can use many devices at the same time, also of the same make and the same model. Each has its own tab, buttons and settings, and the macros are shared. When there are many of one kind, the tab shows the name of the model, and the second one of the same model is called "2".
+You can use many devices at the same time, also of the same make and the same model. Each has its own tab, buttons and settings, and the macros are shared. Hold the mouse pointer on a tab to see the name of the model. The second one of the same model is called "2".
 A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
 
 Some devices don't tell a number of their own, or can't be used many at once:
