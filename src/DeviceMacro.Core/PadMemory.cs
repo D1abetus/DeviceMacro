@@ -111,7 +111,7 @@ public sealed class PadMode
             if (Problem(pad, action) is { } why) left.Add((pad, why));
             else able.Add((pad, action));
         }
-        byte ColorOf(PadPlace pad) => page.Pads.GetValueOrDefault(pad.Key) is { Effect: not PadEffect.Off } look && Rgb.TryParse(look.Color, out var c) ? Nearest(c) : (byte)0;
+        byte ColorOf(PadPlace pad) => page.Pads.GetValueOrDefault(pad.Key) is { } look && !PadLights.IsDark(look.Effect) && Rgb.TryParse(look.Color, out var c) ? Nearest(c) : (byte)0;
 
         // Faders first, because each covers a whole line.
         bool? upright = null;

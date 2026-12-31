@@ -13,7 +13,10 @@ public static class MacroText
     ];
 
     public static readonly (string Name, PadEffect Value)[] PadEffects =
-        [("Off", PadEffect.Off), ("Static", PadEffect.Steady), ("Pulse", PadEffect.Pulse), ("Blink", PadEffect.Blink), ("Rainbow", PadEffect.Rainbow), ("Ripple", PadEffect.Ripple)];
+        [("Off", PadEffect.Off), ("Static", PadEffect.Steady), ("Pulse", PadEffect.Pulse), ("Blink", PadEffect.Blink), ("Rainbow", PadEffect.Rainbow), ("Ripple", PadEffect.Ripple), ("Ripple Off", PadEffect.RippleOff),
+            ("Lines in all directions", PadEffect.Lines), ("Lines in all directions Off", PadEffect.LinesOff),
+            ("Lines up and down", PadEffect.LinesUpDown), ("Lines up and down Off", PadEffect.LinesUpDownOff),
+            ("Lines to the sides", PadEffect.LinesSides), ("Lines to the sides Off", PadEffect.LinesSidesOff)];
 
     /// <summary>Pages of the open profile by id, set by the Launchpad's page. Steps name the page they go to.</summary>
     public static Func<string?, string?> PageName { get; set; } = _ => null;
