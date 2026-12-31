@@ -1487,6 +1487,83 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task The_window_stays_in_sight_when_the_settings_say_so()
+    {
+        File.Delete(Paths.Config);
+        var settle = ScreenPick.Settle;
+        ScreenPick.Settle = TimeSpan.FromMilliseconds(1);
+        RecorderBar.DoubleClick = 0;
+        try
+        {
+            var desk = new FakeDesktop();
+            using var model = Model(new FakeInput(), desk, new FakeWatcher());
+            Assert.False(model.Config.Recorder.KeepWindow);
+            var macro = new Macro { Id = "long", Name = "Long", Steps = [new() { Kind = StepKind.Click }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            var w = new Window { Width = 1100, Height = 700 };
+            var editor = new MacroEditor(model, macro);
+            w.Content = editor;
+            w.Show();
+            w.Activate();
+            Dispatcher.UIThread.RunJobs();
+            async Task Playing() => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing; }, "playing");
+            async Task Back()
+            {
+                await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle && editor.Bar == null; }, "the end");
+                Assert.Equal((WindowState.Normal, false, false), (w.WindowState, w.Topmost, editor.Through));
+            }
+
+            model.Config.Recorder.KeepWindow = true;
+            Press(WithText(w, "PLAY"));
+            await Playing();
+            Assert.Equal((WindowState.Normal, true, true), (w.WindowState, w.Topmost, editor.Through));
+            Press(editor.Bar!.GetVisualDescendants().OfType<Button>().Single());
+            await Back();
+
+            // The shortcut does the same.
+            editor.Play();
+            await Playing();
+            Assert.Equal((WindowState.Normal, true), (w.WindowState, editor.Through));
+            model.Recorder.StopPlaying();
+            await Back();
+
+            // From another program it does not come on top of that.
+            w.Content = null;
+            var behind = new Window { Width = 1100, Height = 700, ShowActivated = false };
+            behind.Content = editor = new MacroEditor(model, macro);
+            behind.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(behind.IsActive);
+            editor.Play();
+            await Playing();
+            Assert.Equal((WindowState.Normal, false, true, null), (behind.WindowState, behind.Topmost, editor.Through, editor.Bar));
+            model.Recorder.StopPlaying();
+            await Back();
+            behind.Content = null;
+            behind.Close();
+            w.Content = editor = new MacroEditor(model, macro);
+            Dispatcher.UIThread.RunJobs();
+
+            // Closed in the middle.
+            Press(WithText(w, "PLAY"));
+            await Playing();
+            w.Content = null;
+            await Back();
+
+            // Off, as before.
+            model.Config.Recorder.KeepWindow = false;
+            w.Content = editor = new MacroEditor(model, macro);
+            Dispatcher.UIThread.RunJobs();
+            Press(WithText(w, "PLAY"));
+            await Playing();
+            Assert.Equal((WindowState.Minimized, false), (w.WindowState, editor.Through));
+            model.Recorder.StopPlaying();
+            await Back();
+            w.Close();
+        }
+        finally { (ScreenPick.Settle, RecorderBar.DoubleClick) = (settle, 300); File.Delete(Paths.Config); }
+    }
+
+    [AvaloniaFact]
     public async Task Apps_open_in_their_own_windows_and_come_back()
     {
         File.Delete(Paths.Config);

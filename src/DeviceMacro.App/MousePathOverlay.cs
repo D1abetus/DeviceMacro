@@ -16,9 +16,6 @@ public sealed partial class MousePathOverlay : Window
     /// <summary>For how many milliseconds the path stays after the macro has ended.</summary>
     internal static int Linger { get; set; } = 2000;
 
-    [LibraryImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetWindowDisplayAffinity(nint window, uint how);
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetLayeredWindowAttributes(nint window, uint color, byte alpha, uint what);
@@ -88,11 +85,7 @@ public sealed partial class MousePathOverlay : Window
         return HideFromScreenReading(true);
     }
 
-    internal bool HideFromScreenReading(bool hide)
-    {
-        const uint leaveOut = 0x11;
-        return TryGetPlatformHandle()?.Handle is { } handle && SetWindowDisplayAffinity(handle, hide ? leaveOut : 0);
-    }
+    internal bool HideFromScreenReading(bool hide) => TryGetPlatformHandle()?.Handle is { } handle && Windows.HideFromScreenReading(handle, hide);
 
     internal PathPoint[] Drawn => _sheet.Points;
 
@@ -212,5 +205,55 @@ public sealed partial class MousePathOverlay : Window
         Must(pixels.All(p => p == 255), "it hides the screen from reading text");
         foreach (var w in open) w.Close();
         Log.Write("Check: mouse path works");
+        await CheckLetThrough();
+    }
+
+    /// <summary>The same for an ordinary window, which the Macro Recorder can keep in sight while it plays.</summary>
+    static async Task CheckLetThrough()
+    {
+        void Must(bool so, string what) { if (!so) throw new InvalidOperationException($"Window in sight: {what}"); }
+        var desk = new WindowsDesktop();
+        var send = new WindowsInput();
+        var area = new Area(150, 180, 200, 100);
+        int behindPresses = 0, frontPresses = 0;
+        var behind = new Window { SystemDecorations = SystemDecorations.None, Topmost = true, WindowStartupLocation = WindowStartupLocation.Manual, Position = new(100, 100), Width = 400, Height = 300, Background = Brushes.Blue };
+        var front = new Window { Topmost = true, WindowStartupLocation = WindowStartupLocation.Manual, Position = new(100, 100), Width = 400, Height = 300, Background = Brushes.Lime };
+        behind.PointerPressed += (_, _) => behindPresses++;
+        front.PointerPressed += (_, _) => frontPresses++;
+        behind.Show();
+        await Task.Delay(500);
+        front.Show();
+        await Task.Delay(1000);
+        bool Seen(string color) => desk.Look(area).Find(Rgb.TryParse(color, out var c) ? c : default, 12) != null;
+        async Task Click()
+        {
+            send.MoveMouse(250, 230);
+            await Task.Delay(200);
+            send.Mouse(MouseButton.Left, true);
+            send.Mouse(MouseButton.Left, false);
+            await Task.Delay(500);
+        }
+        Must(Seen("#00FF00") && !Seen("#0000FF"), "it is not in front");
+        nint handle = front.TryGetPlatformHandle()!.Handle;
+        Windows.LetThrough(handle, true);
+        await Task.Delay(1000);
+        Must(Seen("#0000FF") && !Seen("#00FF00"), "reading the screen does not see through it");
+        // Seen by the reading for a moment, which tells that people see it all the time.
+        Must(Windows.HideFromScreenReading(handle, false), "it can't be brought into sight");
+        await Task.Delay(1000);
+        Must(Seen("#00FF00") && !Seen("#0000FF"), "it is not drawn");
+        await Click();
+        Must((behindPresses, frontPresses) == (1, 0), $"a click went {behindPresses} times to the window behind it and {frontPresses} times to it");
+        // The click brought the other window to the front.
+        front.Topmost = false;
+        front.Topmost = true;
+        Windows.LetThrough(handle, false);
+        await Task.Delay(1000);
+        Must(Seen("#00FF00") && !Seen("#0000FF"), "it is not drawn afterwards");
+        await Click();
+        Must((behindPresses, frontPresses) == (1, 1), $"afterwards a click went {behindPresses - 1} times to the window behind it and {frontPresses} times to it");
+        front.Close();
+        behind.Close();
+        Log.Write("Check: window in sight works");
     }
 }
