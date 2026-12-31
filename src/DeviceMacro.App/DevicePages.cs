@@ -250,8 +250,8 @@ public sealed class MousePage : DevicePage
         var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, session.Device, Battery), _place } };
         Grid.SetRow(_place, 1);
         Content = new Panel { Children = { grid, Buttons } };
-        Battery.Show(session.Battery);
         session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
+        Battery.Show(session.Battery);
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);

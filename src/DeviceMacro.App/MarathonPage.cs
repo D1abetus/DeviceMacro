@@ -36,8 +36,8 @@ public sealed class MarathonPage : DevicePage
         Grid.SetRow(View, 1);
         Grid.SetColumnSpan(View, 2);
         Content = new Panel { Children = { grid, Buttons } };
-        Battery.Show(session.Battery);
         session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
+        Battery.Show(session.Battery);
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);

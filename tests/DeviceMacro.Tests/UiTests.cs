@@ -1005,7 +1005,7 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         var page = w.Mx!;
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mx!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mx!.Status.Connected && page.IsEffectivelyVisible && page.Battery.Text == "45%"; }, "mouse");
         Assert.Equal("45%", page.Battery.Text);
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Folders.Any(f => f.Name == "MX Master"); }, "folder");
         Shot(w, "70-mx-master");
