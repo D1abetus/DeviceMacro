@@ -13,12 +13,12 @@ public static class Shortcuts
 
     /// <summary>Those of the Macro Recorder, in the order that the settings show them.</summary>
     public static readonly HotKeys.Use[] OfRecorder =
-        [HotKeys.Use.RecordPause, HotKeys.Use.Record, HotKeys.Use.PlayPause, HotKeys.Use.Play, HotKeys.Use.OnlyRecord, HotKeys.Use.OnlyPlay, HotKeys.Use.OnlyStop, HotKeys.Use.OnlyPause];
+        [HotKeys.Use.RecordPause, HotKeys.Use.Record, HotKeys.Use.PlayPause, HotKeys.Use.Play, HotKeys.Use.OnlyRecord, HotKeys.Use.OnlyPlay, HotKeys.Use.OnlyStop, HotKeys.Use.OnlyPause, HotKeys.Use.Step];
 
     public static string NameOf(HotKeys.Use use) => use switch
     {
         HotKeys.Use.RecordPause => "Record / Pause", HotKeys.Use.Record => "Record / Stop", HotKeys.Use.PlayPause => "Play / Pause", HotKeys.Use.Play => "Play / Stop",
-        HotKeys.Use.OnlyRecord => "Record", HotKeys.Use.OnlyPlay => "Play", HotKeys.Use.OnlyStop => "Stop", HotKeys.Use.OnlyPause => "Pause", _ => "Stop all macros"
+        HotKeys.Use.OnlyRecord => "Record", HotKeys.Use.OnlyPlay => "Play", HotKeys.Use.OnlyStop => "Stop", HotKeys.Use.OnlyPause => "Pause", HotKeys.Use.Step => "Debug: next step", _ => "Stop all macros"
     };
 
     public static string About(HotKeys.Use use) => use switch
@@ -31,6 +31,7 @@ public static class Shortcuts
         HotKeys.Use.OnlyPlay => "Only plays the macro, or goes on with a paused one.",
         HotKeys.Use.OnlyStop => "Stops the recording, or the macro that was started in the Macro Recorder.",
         HotKeys.Use.OnlyPause => "Pauses the recording, or the macro that was started in the Macro Recorder. Again, and it goes on.",
+        HotKeys.Use.Step => "Does the next step of a macro that is being debugged. Other programs have these keys at all other times.",
         _ => "Stops every macro, also those that a device, SoundMacro or VoiceMacro started. Works always."
     };
 
@@ -40,7 +41,7 @@ public static class Shortcuts
         return use switch
         {
             HotKeys.Use.RecordPause => s.RecordPauseKeys, HotKeys.Use.Record => s.RecordKeys, HotKeys.Use.PlayPause => s.PlayPauseKeys, HotKeys.Use.Play => s.PlayKeys,
-            HotKeys.Use.OnlyRecord => s.OnlyRecordKeys, HotKeys.Use.OnlyPlay => s.OnlyPlayKeys, HotKeys.Use.OnlyStop => s.OnlyStopKeys, HotKeys.Use.OnlyPause => s.OnlyPauseKeys, _ => s.StopAllKeys
+            HotKeys.Use.OnlyRecord => s.OnlyRecordKeys, HotKeys.Use.OnlyPlay => s.OnlyPlayKeys, HotKeys.Use.OnlyStop => s.OnlyStopKeys, HotKeys.Use.OnlyPause => s.OnlyPauseKeys, HotKeys.Use.Step => s.StepKeys, _ => s.StopAllKeys
         };
     }
 
@@ -59,6 +60,7 @@ public static class Shortcuts
             case HotKeys.Use.OnlyPlay: s.OnlyPlayKeys = keys; break;
             case HotKeys.Use.OnlyStop: s.OnlyStopKeys = keys; break;
             case HotKeys.Use.OnlyPause: s.OnlyPauseKeys = keys; break;
+            case HotKeys.Use.Step: s.StepKeys = keys; break;
             default: s.StopAllKeys = keys; break;
         }
         if (!s.BlockKeyboard && !s.BlockMouse || stop.SequenceEqual(s.BlockStopKeys())) return "";

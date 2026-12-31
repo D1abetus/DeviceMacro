@@ -79,6 +79,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public IReadOnlyCollection<string>? StopKeys(RunningMacro r) => Recorder.StopKeys(r);
     public IReadOnlyCollection<string>? PauseKeys(RunningMacro r) => Recorder.PauseKeys(r);
     public bool Lasts(RunningMacro r) => Recorder.Lasts(r);
+    public bool HasWindow(RunningMacro r) => Recorder.IsSlot(r.Slot) && Recorder.Debugs(r.Id);
     /// <summary>In the recorder, its window may have to go out of the way first.</summary>
     public void PauseMacro(RunningMacro r, bool on)
     {

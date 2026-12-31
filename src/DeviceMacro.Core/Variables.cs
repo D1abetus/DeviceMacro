@@ -22,6 +22,12 @@ public sealed partial class MacroVariables
         lock (_lock) return _values.GetValueOrDefault(Clean(name));
     }
 
+    /// <summary>All that have a value now. A copy, which does not change.</summary>
+    public IReadOnlyDictionary<string, string> All()
+    {
+        lock (_lock) return new Dictionary<string, string>(_values, StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>Gives the variable a value, and makes it first when there is none.</summary>
     public void Set(string? name, string value)
     {

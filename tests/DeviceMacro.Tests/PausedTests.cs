@@ -192,7 +192,7 @@ public class PausedTests
             var s = r.Settings;
 
             Assert.Equal("RECORD F9, PLAY F10, STOP F10", Buttons());
-            Assert.All(Shortcuts.OfRecorder.Except([HotKeys.Use.Record, HotKeys.Use.Play]), u => Assert.Empty(Shortcuts.Keys(model.Config, u)));
+            Assert.All(Shortcuts.OfRecorder.Except([HotKeys.Use.Record, HotKeys.Use.Play, HotKeys.Use.Step]), u => Assert.Empty(Shortcuts.Keys(model.Config, u)));
             UiTests.Shot(w, "211-top-bar");
             (s.PlayPauseKeys, s.RecordPauseKeys, s.OnlyStopKeys) = (["F8"], ["F7"], ["F6"]);
             model.Touch();
@@ -271,7 +271,7 @@ public class PausedTests
             tabs.SelectedIndex = 2;
             Dispatcher.UIThread.RunJobs();
             var pickers = w.GetVisualDescendants().OfType<ShortcutPicker>().ToArray();
-            Assert.Equal(9, pickers.Length);
+            Assert.Equal(10, pickers.Length);
             // The order of the settings: Record / Pause, Record / Stop, Play / Pause, Play / Stop and so on.
             ShortcutClashWindow? Choose(int picker, PhysicalKey key)
             {

@@ -14,7 +14,8 @@ public sealed class Recorder
     public static bool IsSlot(string slot) => slot.StartsWith(SlotOf(""));
 
     /// <param name="Lasts">It is known to go on for long.</param>
-    sealed record Playing(string Macro, bool Blocks, MousePath? Path, bool Lasts);
+    /// <param name="Debug">It is played one step at a time.</param>
+    sealed record Playing(string Macro, bool Blocks, MousePath? Path, bool Lasts, MacroDebugger? Debug);
 
     readonly AppModel _model;
     readonly MacroPlayer _player;
@@ -88,6 +89,10 @@ public sealed class Recorder
                 if (pause) all.ForEach(PausePlaying);
                 else WhenKeysAreUp(use, () => all.ForEach(ContinuePlaying));
                 break;
+            case HotKeys.Use.Step:
+                var debugged = Targets().Where(Debugs).ToList();
+                WhenKeysAreUp(use, () => debugged.ForEach(Step));
+                break;
             case HotKeys.Use.Play or HotKeys.Use.PlayPause or HotKeys.Use.OnlyPlay when State != RecorderState.Recording && Editor is { } open:
                 string id = open.Macro.Id;
                 if (!Runs(id)) WhenKeysAreUp(use, () => open.Play());
@@ -128,7 +133,7 @@ public sealed class Recorder
         foreach (var use in Shortcuts.OfRecorder)
         {
             bool records = use is HotKeys.Use.Record or HotKeys.Use.RecordPause or HotKeys.Use.OnlyRecord;
-            _keys.Set(use, use == HotKeys.Use.Play && _test != null ? _testKeys : on && (CanRecord || !records) ? Shortcuts.Keys(_model.Config, use) : null);
+            _keys.Set(use, use == HotKeys.Use.Play && _test != null ? _testKeys : on && (CanRecord || !records) && (use != HotKeys.Use.Step || _playing.Any(p => p.Debug != null)) ? Shortcuts.Keys(_model.Config, use) : null);
         }
         _keys.Set(HotKeys.Use.StopAll, _asides == 0 ? Settings.StopAllKeys : null);
         _keys.Set(HotKeys.Use.Capture, _captures > 0 ? ["F2"] : null);
@@ -241,7 +246,8 @@ public sealed class Recorder
 
     // --- playing -----------------------------------------------------------------------
 
-    public void StartPlaying(Macro macro)
+    /// <param name="debug">Plays it one step at a time, once.</param>
+    public void StartPlaying(Macro macro, MacroDebugger? debug = null)
     {
         if (State == RecorderState.Recording || Plays(macro.Id) || macro.Steps.Count == 0) return;
         var s = Settings;
@@ -251,9 +257,9 @@ public sealed class Recorder
         var time = MacroTime.Of(macro, _model.Config.FindMacro);
         double factor = RecorderSettings.PauseFactor(s.Speed);
         bool lasts = time.Endless || s.Repeat == 0 || time.Least * factor * s.Repeat >= PlayingBar.UsualWait;
-        _playing.Add(new(macro.Id, s.BlockKeyboard || s.BlockMouse, path, lasts));
+        _playing.Add(new(macro.Id, debug == null && (s.BlockKeyboard || s.BlockMouse), path, lasts, debug));
         Tell();
-        _player.Press(SlotOf(macro.Id), macro.Copy(), options: s.Options(s.BlockStopKeys(), path));
+        _player.Press(SlotOf(macro.Id), macro.Copy(), options: debug != null ? s.DebugOptions(debug, path) : s.Options(s.BlockStopKeys(), path));
     }
 
     /// <summary>Stops what Play has started, with its sounds. The same macro goes on when something else has started it.</summary>
@@ -272,6 +278,23 @@ public sealed class Recorder
         if (_editors.LastOrDefault(e => e.Macro.Id == macro) is { } editor) await editor.MakeWay();
         _player.Pause(SlotOf(macro), false);
     }
+
+    /// <summary>Does the next step of a macro that is debugged. Nothing happens while a step is being done.</summary>
+    public async void Step(string macro)
+    {
+        if (!Debugs(macro) || !IsPaused(macro)) return;
+        if (_editors.LastOrDefault(e => e.Macro.Id == macro) is { } editor) await editor.MakeWay();
+        _player.Step(SlotOf(macro));
+    }
+
+    /// <summary>True while the macro is played one step at a time. It has a window of its own then.</summary>
+    public bool Debugs(string macro) => _playing.Any(p => p.Macro == macro && p.Debug != null);
+
+    /// <summary>The values that the variables have now.</summary>
+    public IReadOnlyDictionary<string, string> Variables => _player.Variables.All();
+
+    /// <summary>The places on the screen that a macro played here uses.</summary>
+    public IReadOnlyList<(int X, int Y)> SpotsOf(string macro) => [.. _player.Running.Where(r => r.Slot == SlotOf(macro)).SelectMany(r => r.Spots)];
 
     /// <summary>True while Play in an editor plays the macro.</summary>
     public bool Plays(string macro) => _playing.Any(p => p.Macro == macro);

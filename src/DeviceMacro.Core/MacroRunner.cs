@@ -432,8 +432,15 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         for (int i = 0; i < steps.Count; i++)
         {
             stop.ThrowIfCancellationRequested();
-            await Halt();
             var s = steps[i];
+            var debug = options?.Debug is { } its && MacroDebugger.StopsAt(s) ? its : null;
+            if (debug != null)
+            {
+                debug.Arrive(new(m.Id, m.Name, i, s));
+                if (debug.Stepping) player.Hold(gate);
+            }
+            await Halt();
+            debug?.Begin(player.Variables.All());
             switch (s.Kind)
             {
                 case StepKind.Else when partner[i] > i: i = partner[i]; break;
@@ -630,7 +637,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.Text:
                 // Up to version 0.11 there was no choice, and typing was always finished first.
-                if (s.Finish == false && ms > 0) await Beside(s, () => Type(s.Text ?? "", ms));
+                // It would stand still whenever a debugged macro waits for the next step, so there it is finished first.
+                if (s.Finish == false && ms > 0 && options?.Debug == null) await Beside(s, () => Type(s.Text ?? "", ms));
                 else await Type(s.Text ?? "", ms);
                 break;
             case StepKind.TypeDate: sender.Text(DateTime.Now.ToString(string.IsNullOrEmpty(s.Format) ? "yyyy-MM-dd HH:mm" : s.Format, System.Globalization.CultureInfo.InvariantCulture)); break;

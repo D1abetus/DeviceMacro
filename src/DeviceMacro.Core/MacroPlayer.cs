@@ -46,6 +46,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         public readonly CancellationTokenSource LetGo = new();
         /// <summary>For the steps, and for the sounds that go on after them.</summary>
         public readonly PauseGate Gate = new();
+        /// <summary>For the sounds. While a macro is debugged they play on when it waits for the next step, and only a real pause makes them quiet.</summary>
+        public readonly PauseGate SoundGate = new();
         public bool Pad, HoldsKeys;
         public required RepeatMode Mode;
         public required string Slot, Macro, Name;
@@ -167,8 +169,34 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     void PauseWhere(Func<Run, bool> which, bool on)
     {
         bool changed = false;
-        foreach (var r in Find(which)) changed |= r.Gate.Set(on);
+        foreach (var r in Find(which))
+        {
+            // Going on is without stops. Step is the other way.
+            if (!on && r.Options?.Debug is { } debug) debug.Stepping = false;
+            r.SoundGate.Set(on);
+            changed |= r.Gate.Set(on);
+        }
         if (changed) PauseChanged?.Invoke();
+    }
+
+    /// <summary>Lets a macro that is debugged do its next step, or finish the one that was paused, and stops it before the one after that. Nothing happens while a step is being done.</summary>
+    public void Step(string slot)
+    {
+        bool changed = false;
+        foreach (var r in Find(r => r.Slot == slot))
+        {
+            if (r.Options?.Debug is not { } debug || !r.Gate.On) continue;
+            debug.Stepping = true;
+            r.SoundGate.Set(false);
+            changed |= r.Gate.Set(false);
+        }
+        if (changed) PauseChanged?.Invoke();
+    }
+
+    /// <summary>For a macro that is debugged: it waits before its next step.</summary>
+    internal void Hold(PauseGate gate)
+    {
+        if (gate.Set(true)) PauseChanged?.Invoke();
     }
 
     /// <summary>For the steps of a macro: plays a sound, which belongs to the macro until it ends.</summary>
@@ -186,7 +214,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             SoundEnded?.Invoke();
         }
         Task playing;
-        try { playing = sounds.Play(file, volume, sound.Stop.Token, sound.From.Gate); }
+        try { playing = sounds.Play(file, volume, sound.Stop.Token, sound.From.SoundGate); }
         catch
         {
             Over();
@@ -280,6 +308,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         var runner = new MacroRunner(this, send, slot, down, options, run.Gate, stop);
         (int X, int Y)? start = null;
         IDisposable? guard = null;
+        bool stopped = false;
+        string? error = null;
         void Begin()
         {
             if (path == null) return;
@@ -296,7 +326,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
                 bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
                     or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.Repeat or StepKind.RunMacro or StepKind.Message or StepKind.Print or StepKind.PrintWindow) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
-                if (quick) await new MacroRunner(this, send, slot, down, options, new(), CancellationToken.None).PlayOnce(m, keep: true);
+                if (quick && options?.Debug == null) await new MacroRunner(this, send, slot, down, options, new(), CancellationToken.None).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);
                 await runner.Rest(Timeout.Infinite, stop);
@@ -314,9 +344,9 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 await runner.Rest(round == 1 && run.Pad && run.Mode == RepeatMode.WhileHeld ? Math.Max(FirstPause, pause) : pause, end.Token);
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { stopped = true; }
         catch (MacroRunner.EndException) { }
-        catch (Exception e) { Failed?.Invoke(slot, e.Message); }
+        catch (Exception e) { Failed?.Invoke(slot, error = e.Message); }
         finally
         {
             guard?.Dispose();
@@ -325,6 +355,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 try { sender.MoveMouse(x, y); }
                 catch (Exception e) { Failed?.Invoke(slot, e.Message); }
         }
+        options?.Debug?.End(stopped, error);
         // Only now, so that whoever hears of it finds the macro ended.
         _ = Task.Run(async () =>
         {
@@ -361,7 +392,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 /// <param name="StopKeys">The shortcut that stops playing. It is never blocked, and without it nothing is.</param>
 /// <param name="Path">Where the way of the mouse is written down, if somebody wants to see it.</param>
 /// <param name="OtherKeys">Other shortcuts for what plays, such as the one that pauses it. They are not blocked either.</param>
-public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeyboard, bool BlockMouse, bool PauseOnMouse, bool RestoreMouse, IReadOnlyCollection<string> StopKeys, MousePath? Path = null, IReadOnlyCollection<string>? OtherKeys = null);
+/// <param name="Debug">Plays one step at a time.</param>
+public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeyboard, bool BlockMouse, bool PauseOnMouse, bool RestoreMouse, IReadOnlyCollection<string> StopKeys, MousePath? Path = null, IReadOnlyCollection<string>? OtherKeys = null, MacroDebugger? Debug = null);
 
 /// <summary>The keys (InputKey), mouse buttons (MouseButton) and controller buttons (GamepadButton) that a macro has down now, and the sticks (GamepadStick) that it has tilted.</summary>
 sealed class HeldInput(IInputSender sender, Gamepad? gamepad)
