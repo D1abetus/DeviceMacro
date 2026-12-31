@@ -126,6 +126,8 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
 
     public void Start() => _thread.Start();
 
+    public void LookNow() => _wake.Set();
+
     public void Reconnect()
     {
         _again = true;

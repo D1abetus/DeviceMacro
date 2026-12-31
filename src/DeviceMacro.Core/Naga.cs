@@ -187,6 +187,8 @@ public sealed class NagaSession(IRazerFinder finder, MacroPlayer player, IInputW
         _thread.Start();
     }
 
+    public void LookNow() => _wake.Set();
+
     public void Reconnect()
     {
         _again = true;

@@ -73,6 +73,8 @@ public sealed class PowerplaySession(IMouseFinder finder, MouseLight? light = nu
         _wake.Set();
     }
 
+    public void LookNow() => _wake.Set();
+
     public void Reconnect()
     {
         // Pairing under way is not cut off by looking for other devices.
