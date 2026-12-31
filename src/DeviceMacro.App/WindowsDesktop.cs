@@ -144,6 +144,19 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         return [.. CodeReader.Read(picture).Select(c => c with { Area = c.Area with { X = c.Area.X + a.X, Y = c.Area.Y + a.Y } })];
     }
 
+    /// <summary>Recognizes objects. Null where no macros are played.</summary>
+    public IObjectFinder? Objects { get; init; }
+    IObjectFinder Finder => Objects ?? throw new InvalidOperationException("Objects can't be recognized here.");
+    // A macro that waits for the download can still be stopped.
+    public Task PrepareObjects(Action<double> progress, CancellationToken stop) => Finder.Prepare(progress, stop);
+
+    public IReadOnlyList<ScreenObject> FindObjects(Area a, CancellationToken stop = default)
+    {
+        var picture = Look(a);
+        Windows.HideOurs(a, picture.Pixels);
+        return [.. Finder.Look(picture, stop).Select(o => o with { Area = o.Area with { X = o.Area.X + a.X, Y = o.Area.Y + a.Y } })];
+    }
+
     public bool IsWindowOpen(string program, string title) => Windows.Match(Windows.List(), program, title) != null;
     public bool IsWindowInFront(string program, string title) => Windows.IsInFront(program, title);
     public Area? WindowArea(string program, string title) => Windows.AreaOf(program, title);

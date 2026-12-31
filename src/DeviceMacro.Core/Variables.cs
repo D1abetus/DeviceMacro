@@ -110,6 +110,7 @@ public sealed partial class MacroVariables
             StepKind.FindImage or StepKind.IfImage or StepKind.WaitImage => "image",
             StepKind.FindText or StepKind.IfText => "text",
             StepKind.ScanCode => "code",
+            StepKind.FindObject => "object",
             _ => null
         };
         if (place != null) s.SpotVariable ??= Free(place, "_x", "_y");
