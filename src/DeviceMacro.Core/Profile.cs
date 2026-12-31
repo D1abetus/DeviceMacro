@@ -424,7 +424,7 @@ public sealed partial class Config
     [JsonIgnore] public Profile Current => Profiles[Active];
 
     /// <summary>
-    /// Loads saved settings. A file that can't be read is kept beside the new one, never overwritten.
+    /// Loads saved settings. A file that can't be read is kept beside the new one, never overwritten, and the settings of the last good start take its place.
     /// </summary>
     public static Config Load(string path, out string? problem)
     {
@@ -432,19 +432,35 @@ public sealed partial class Config
         if (!File.Exists(path)) return Fresh();
         try
         {
-            var c = Parse(File.ReadAllText(path), out bool converted);
+            string text = File.ReadAllText(path);
+            var c = Parse(text, out bool converted);
             // Older versions can't read the new file, so the last one they wrote stays beside it.
             if (converted) File.Copy(path, $"{path}.before-0.12", true);
+            try { SafeFile.Write(GoodCopy(path), text); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // The app works without the copy too.
             return c;
         }
         catch (Exception e) when (e is JsonException or InvalidDataException)
         {
             string kept = $"{path}.unreadable-{DateTime.Now:yyyyMMdd-HHmmss}";
             File.Copy(path, kept, true);
+            try
+            {
+                if (File.Exists(GoodCopy(path)))
+                {
+                    var c = Parse(File.ReadAllText(GoodCopy(path)));
+                    problem = $"Your saved settings were damaged, so these are the ones from the last time DeviceMacro started without problems. Changes made after that are missing. The damaged file is kept at {kept}";
+                    return c;
+                }
+            }
+            catch (Exception x) when (x is JsonException or IOException or UnauthorizedAccessException) { }
             problem = $"Your saved settings could not be read, so this is a fresh start. The old file is kept at {kept}";
             return Fresh();
         }
     }
+
+    /// <summary>The settings as they were at the last start that could read them.</summary>
+    internal static string GoodCopy(string path) => path + ".last-good";
 
     public static Config Fresh() => Parse("{}");
     public static Config Parse(string json) => Parse(json, out _);
@@ -489,13 +505,7 @@ public sealed partial class Config
 
     public string ToJson() => JsonSerializer.Serialize(this, ConfigJson.Default.Config);
 
-    public void Save(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temp = path + ".tmp";
-        File.WriteAllText(temp, ToJson());
-        File.Move(temp, path, true);
-    }
+    public void Save(string path) => SafeFile.Write(path, ToJson());
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, UseStringEnumConverter = true)]

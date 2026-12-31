@@ -69,7 +69,8 @@ public class ClipTests
         await clips.Do(Turn.Toggle);
         await Task.Delay(50);
         _audio.Problem = "Desk microphone stopped sending sound.";
-        await Wait.Until(() => !clips.Recording, "the end");
+        // The recording ends first, and is told about when the file is ready.
+        await Wait.Until(() => !clips.Recording && why != null, "the end");
         Assert.Equal(_audio.Problem, why);
         Assert.NotEmpty(Wav.Read(Assert.Single(Files()), ClipRecorder.Rate));
 
@@ -285,12 +286,12 @@ public class ClipTests
         Assert.Equal((other, null), (Path.GetDirectoryName(saved.File), saved.Why));
         Assert.Empty(Files());
         Assert.Equal(saved.File, clips.Latest());
-        double raw = SoundFiles.Load(saved.File).Seconds;
+        double raw = SoundFiles.Load(saved.File!).Seconds;
 
         stop.Fixes = [SoundFix.Normalize, SoundFix.Silence, SoundFix.Clicks, SoundFix.Hum, SoundFix.Breaths];
         await Clip(stop);
         Assert.Null(saved.Why);
-        var ready = SoundFiles.Load(saved.File);
+        var ready = SoundFiles.Load(saved.File!);
         Assert.InRange(ready.Seconds, 2, raw - 1.5);
         Assert.InRange(SoundEdit.Peak(ready, 0, ready.Length), 0.85f, 1);
         Assert.Equal(2, Directory.GetFiles(other).Length);

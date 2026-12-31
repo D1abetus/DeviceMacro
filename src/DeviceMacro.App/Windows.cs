@@ -119,7 +119,7 @@ public static unsafe partial class Windows
                 using var p = Process.GetProcessById((int)id);
                 found.Add(new(w, p.ProcessName, new string(text, 0, n), (int)id));
             }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { } // It closed just now.
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { } // It closed just now.
         }
         return found;
     }

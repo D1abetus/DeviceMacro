@@ -170,6 +170,8 @@ public sealed class PowerplaySession(IMouseFinder finder, MouseLight? light = nu
         while (!_quit && !_off && !_lost && !_again)
         {
             Look(link);
+            // Only questions and pairing read these. A mouse in use sends them all the time.
+            while (_reports.TryTake(out _)) { }
             // The chip can be slow to wake up, so it is asked again until it answers.
             if (_leds == null) FindLight(chip);
             if (_leds != null && _newLight)

@@ -114,6 +114,25 @@ public sealed class NagaTests : IDisposable
     }
 
     [Fact]
+    public async Task A_mouse_that_falls_asleep_before_a_write_keeps_the_connection_and_its_buttons()
+    {
+        using var s = await Open();
+        _mouse.NoButtonReads = true;
+        s.Take(true);
+        await Wait.Until(() => _problems.Count == 1 && !s.Busy, "problem");
+        Assert.Contains("were not changed", _problems[0]);
+        Assert.Equal(NagaButtons.Ready, s.Buttons);
+        _mouse.NoButtonReads = false;
+        s.Take(true);
+        await Wait.Until(() => s is { Buttons: NagaButtons.Taken, Busy: false }, "taken");
+        _mouse.NoButtonReads = true;
+        s.Take(false);
+        await Wait.Until(() => _problems.Count == 2 && !s.Busy, "second problem");
+        Assert.Equal(NagaButtons.Taken, s.Buttons);
+        Assert.True(s.Status.Connected);
+    }
+
+    [Fact]
     public async Task Speed_and_lights_are_written_once_and_the_own_speed_comes_back()
     {
         using var s = await Open(Setup(3000, new() { Color = "#102030", Brightness = 100 }));
@@ -154,7 +173,7 @@ public sealed class FakeNaga : IRazerFinder, IRazerLink
     /// <summary>By command and light.</summary>
     public System.Collections.Concurrent.ConcurrentDictionary<(int, int), byte[]> Lights { get; } = new();
     public int Dpi = 1800, Writes, Stuck = -1;
-    public bool HasButtons = true, IsSilent, Asleep;
+    public bool HasButtons = true, IsSilent, Asleep, NoButtonReads;
 
     public int Product => Naga.Wireless;
     public bool Present { get; set; } = true;
@@ -170,7 +189,7 @@ public sealed class FakeNaga : IRazerFinder, IRazerLink
     {
         var a = c.ToArray();
         a[0] = 2;
-        if (Asleep || c[6] == 2 && !HasButtons && IsSilent) { a[0] = 0; _answer = a; return; }
+        if (Asleep || NoButtonReads && (c[6], c[7]) == (2, 0x8C) || c[6] == 2 && !HasButtons && IsSilent) { a[0] = 0; _answer = a; return; }
         if ((c[7] & 0x80) == 0) Interlocked.Increment(ref Writes);
         int side = c[9] - 0x40;
         switch (c[6], c[7])

@@ -521,6 +521,19 @@ public partial class UiTests
         Assert.Equal(["K95 RGB Platinum", "G502 X PLUS"], Tabs());
         Assert.True(w.Mouse!.IsEffectivelyVisible); // the open tab stays
         Shot(w, "9-mouse");
+        // A panel out of sight is drawn again and again, and its old buttons stop listening.
+        var busy = typeof(AppModel).GetField("MemoryBusyChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        int Listeners() => (busy.GetValue(model) as Delegate)?.GetInvocationList().Length ?? 0;
+        int listening = Listeners();
+        var speed = new MouseSpeedPanel(model, model.Mouse);
+        for (int i = 0; i < 3; i++) speed.Load();
+        Assert.Equal(listening, Listeners());
+        var around = new Window { Content = speed };
+        around.Show();
+        Assert.Equal(listening + 1, Listeners());
+        around.Content = null;
+        Assert.Equal(listening, Listeners());
+        around.Close();
 
         // The left button asks before it stops clicking.
         var actions = model.Profile.ButtonsOf(DeviceIds.G502X);

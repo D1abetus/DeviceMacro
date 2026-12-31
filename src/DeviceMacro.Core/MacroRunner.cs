@@ -51,9 +51,10 @@ public static class MacroBlocks
         var partner = Partners(steps);
         var depth = new int[steps.Count];
         int now = 0;
+        var ends = partner.ToHashSet();
         for (int i = 0; i < steps.Count; i++)
         {
-            bool closes = steps[i].Kind == StepKind.EndIf && partner.AsSpan(0, i).Contains(i) || steps[i].Kind == StepKind.EndRepeat && partner[i] >= 0 || steps[i].Kind == StepKind.Else && partner[i] >= 0;
+            bool closes = steps[i].Kind == StepKind.EndIf && ends.Contains(i) || steps[i].Kind == StepKind.EndRepeat && partner[i] >= 0 || steps[i].Kind == StepKind.Else && partner[i] >= 0;
             if (closes) now--;
             depth[i] = now;
             if (partner[i] > i) now++;
@@ -102,10 +103,11 @@ public static class MacroBlocks
                 StepKind.Else => $"The ELSE on line {open + 1} has no END IF, so it reaches to the end.",
                 _ => $"The IF on line {open + 1} has no END IF, so it reaches to the end."
             };
+        var ends = partner.ToHashSet();
         for (int i = 0; i < steps.Count; i++)
         {
             var kind = steps[i].Kind;
-            if (kind is StepKind.Else or StepKind.EndRepeat && partner[i] < 0 || kind == StepKind.EndIf && !partner.Contains(i)) return $"Line {i + 1} ends something that never began, so it does nothing.";
+            if (kind is StepKind.Else or StepKind.EndRepeat && partner[i] < 0 || kind == StepKind.EndIf && !ends.Contains(i)) return $"Line {i + 1} ends something that never began, so it does nothing.";
         }
         for (int i = 0; i < steps.Count; i++)
         {
@@ -143,6 +145,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     public sealed class EndException : Exception;
 
     const int Look = 100, MostDepth = 10, OpenTime = 30_000;
+    /// <summary>In letters. This takes about a tenth of a second.</summary>
+    internal const int TextPiece = 200;
     static readonly TimeSpan StillTime = TimeSpan.FromSeconds(1);
 
     readonly List<Task> _background = [];
@@ -396,8 +400,17 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     {
         if (ms <= 0)
         {
-            sender.Text(text);
-            return;
+            if (text.Length > TextPiece) text = text.ReplaceLineEndings("\n");
+            // A long text goes in pieces, so that it can be stopped and paused.
+            for (int at = 0; ;)
+            {
+                int end = Math.Min(text.Length, at + TextPiece);
+                if (end < text.Length && char.IsHighSurrogate(text[end - 1])) end--;
+                sender.Text(text[at..end]);
+                if ((at = end) >= text.Length) return;
+                stop.ThrowIfCancellationRequested();
+                await Halt();
+            }
         }
         foreach (var letter in text.ReplaceLineEndings("\n").EnumerateRunes())
         {
