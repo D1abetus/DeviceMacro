@@ -322,11 +322,12 @@ The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only c
 
 Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S (these show only red, green and mixes of the two).
 
-- Click a pad to choose what it does. On the right, give it a label, a color and a light: static, pulse, blink, rainbow, ripple or off.
+- Click a pad to choose what it does. On the right, give it a label, a color and a light: static, pulse, blink, rainbow, ripple, lines or off.
+- **Ripple** sends a ring of light in the pad's color over the other pads when you press it, and **Lines** send lines of light in all directions, up and down, or to the sides. Each also has an **Off** version, such as **Ripple Off**: the pad itself is always dark, also while its macro runs, and only a press sends out light.
 - Each profile has up to 16 pages. The "Go to page" step of a macro opens one.
 - Drop a sound file on a pad, and the pad plays it. If the pad does something already, you are asked first. More files at once go to the next free pads.
 - Drag a pad onto another to swap them. The right mouse button on a pad opens **Copy**, **Cut**, **Paste** and **Clear**, and Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work too. With many pads chosen, they work on all of them: the copied pads keep their places beside each other, and the first one goes on the pad you choose.
-- A pad turns white while its macro runs, and pressing it again stops the macro.
+- A pad turns white while its macro runs (unless its light is off), and pressing it again stops the macro.
 - "Change pad color" in a macro gives its pad another look, or its own look back when it has that one already.
 - **Stealth** turns all lights off while the pads keep working. 
 - To color many pads at once, draw a box over them with the mouse, starting beside the pads or on a grey pad. Hold Ctrl or Shift to start anywhere, or to add pads by clicking. Choosing a color or light changes only that; macros, sounds and labels stay. **Macro** gives all of them the same macro. **Delete** empties all chosen pads, and Ctrl+Z brings them back.

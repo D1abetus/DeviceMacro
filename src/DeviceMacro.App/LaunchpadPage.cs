@@ -286,6 +286,7 @@ public sealed class LaunchpadPage : DevicePage
         // Nothing is shown as chosen while the pads differ.
         var effect = Ui.Choice(MacroText.PadEffects.Select(e => (e.Name, (PadEffect?)e.Value)), looks.All(l => l.Effect == look.Effect) ? look.Effect : null, v => SetLook(l => l with { Effect = v!.Value }));
         effect.PlaceholderText = "Different";
+        ToolTip.SetTip(effect, "When you press the pad, Ripple sends a ring of light from it, and the Lines effects send lines of light. With the ones that end in Off, the pad itself stays dark.");
         var own = Ui.PickColor(look.Color, v => { if (Chosen.SequenceEqual(pads)) SetLook(Lit(v), typing: true); });
 
         var bright = new Slider { Minimum = Config.LeastPadBrightness, Maximum = 100, Width = 240, Value = _model.Config.BrightnessOf(_session.Device) };
