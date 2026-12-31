@@ -132,7 +132,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Wait:
                     int least = MacroRunner.Clamp(s.RandomMinMs);
                     return new((double)ms + least, (double)ms + Math.Max(least, MacroRunner.Clamp(s.RandomMs)));
-                case StepKind.KeyPress or StepKind.Shortcut or StepKind.PasteClipboard: return Just(MacroPlayer.Tap);
+                case StepKind.KeyPress or StepKind.Shortcut or StepKind.Office or StepKind.PasteClipboard: return Just(MacroPlayer.Tap);
                 case StepKind.KeyDown or StepKind.GamepadDown or StepKind.GamepadStick: return Just(ms);
                 case StepKind.GamepadPress: return Just(2 * MacroPlayer.GamepadTap);
                 case StepKind.Click: return ToSpot(s) + Just(s.Count == 2 ? 2 * MacroPlayer.Tap + MacroPlayer.DoubleClickGap : MacroPlayer.Tap);

@@ -72,6 +72,7 @@ public sealed class StepDialog : Dialog
         ],
         StepKind.GamepadStick => StickParts(s),
         StepKind.Shortcut => [Ui.Hint("Press the keys of the shortcut together, or add them one by one."), _shortcut = new ShortcutPicker(s.Shortcut, v => s.Shortcut = v)],
+        StepKind.Office when OfficeCatalog.Find(s.Target) is { } app => Office(s, app),
         StepKind.Click or StepKind.MouseDown or StepKind.MouseUp =>
         [
             Field("Button", Pick<MouseButton>([.. Enum.GetValues<MouseButton>().Select(b => (b.ToString(), b))], s.Button ?? MouseButton.Left, v => s.Button = v)),
@@ -399,6 +400,23 @@ public sealed class StepDialog : Dialog
             row.Children.Add(b);
         }
         return row;
+    }
+
+    Control[] Office(MacroStep s, OfficeApp app)
+    {
+        var keys = new ContentControl();
+        void ShowKeys()
+        {
+            keys.Content = _shortcut = new ShortcutPicker(s.Shortcut, v => { s.Shortcut = v; OkButton.IsEnabled = v.Count > 0; });
+            OkButton.IsEnabled = s.Shortcut is { Count: > 0 };
+        }
+        ShowKeys();
+        return
+        [
+            new OfficePage(app, s, ShowKeys, () => { if (OkButton.IsEnabled) Close(true); }), Field("Keys", keys),
+            Check($"Bring {app.Name} to the front first", s.ToFront, v => s.ToFront = v),
+            Hint($"{(app.Hint.Length > 0 ? app.Hint + " " : "")}The keys are those of the English {app.Name}. If yours uses other keys for this, change them here.")
+        ];
     }
 
     Control Kinds(MacroStep s, params (string, StepKind)[] all) => Pick(all, s.Kind, k => { if (k != s.Kind) Redraw(() => s.Kind = k); });

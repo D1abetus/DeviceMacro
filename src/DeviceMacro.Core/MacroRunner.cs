@@ -494,6 +494,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (s.Sideways == true) sender.Scroll(0, by);
                 else sender.Scroll(by, 0);
                 break;
+            case StepKind.Office:
+                // It stays as it is when it is in front, because the program can have many windows.
+                if (s.ToFront == true && !Desk.IsWindowInFront(s.Target ?? "", "")) sender.Focus(s.Target ?? "", "");
+                goto case StepKind.Shortcut;
             case StepKind.Shortcut:
                 var keys = (s.Shortcut ?? []).Select(InputKeys.Find).OfType<InputKey>().ToList();
                 foreach (var k in keys) held.Down(k);
