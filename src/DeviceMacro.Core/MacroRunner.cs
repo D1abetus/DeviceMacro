@@ -363,14 +363,16 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             switch (s.Kind)
             {
                 case StepKind.Else when partner[i] > i: i = partner[i]; break;
+                case StepKind.Repeat when s.If != null && !await IsSo(s.If): i = partner[i]; break;
                 case StepKind.Repeat: loops.Push((i, s.Count is > 0 and var n ? n : -1)); break;
                 case StepKind.EndRepeat when loops.TryPeek(out var loop) && loop.Start == partner[i]:
                     loops.Pop();
                     if (loop.Left == 1) break;
-                    loops.Push((loop.Start, loop.Left < 0 ? -1 : loop.Left - 1));
-                    i = loop.Start;
                     // A loop without any waits must not take all of the processor.
                     await Task.Delay(1, stop);
+                    if (steps[loop.Start].If is { } asLongAs && !await IsSo(asLongAs)) break;
+                    loops.Push((loop.Start, loop.Left < 0 ? -1 : loop.Left - 1));
+                    i = loop.Start;
                     break;
                 case StepKind.LeaveRepeat when loops.TryPop(out var leave): i = partner[leave.Start]; break;
                 case StepKind.Label: break;
@@ -388,11 +390,13 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                         await Play(s, keep);
                         if (_goTo is { } label) i = await GoTo(label);
                     }
-                    else if (await Holds(s) == (s.Not == true)) i = partner[i];
+                    else if (!await IsSo(s)) i = partner[i];
                     break;
             }
         }
     }
+
+    async Task<bool> IsSo(MacroStep s) => await Holds(s) != (s.Not == true);
 
     async Task<bool> Holds(MacroStep s)
     {

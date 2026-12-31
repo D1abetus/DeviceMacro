@@ -115,6 +115,7 @@ public sealed class StepDialog : Dialog
         StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
+        StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
         StepKind.Label => [Field("Name of the label", Box(s.Label, "", v => s.Label = v)), Hint("A place in the macro that \"Go to label\" jumps to. It does nothing by itself.")],
         StepKind.GoToLabel => [Field("Go to", LabelChoice(s)), Hint("The macro goes on from the label, which can be above or below this step.")],
@@ -176,8 +177,31 @@ public sealed class StepDialog : Dialog
     }
 
     /// <summary>Whether the steps inside the IF are played when it is so, or when it is not. The first choice of every IF.</summary>
-    static Control TrueOrFalse(MacroStep s) => Ui.Column(Pick<bool>([("IF True", false), ("IF False", true)], s.Not == true, v => s.Not = v ? true : null),
-        Hint("IF True plays the steps inside when this is so, IF False when it is not."));
+    static Control TrueOrFalse(MacroStep s, string? hint = null) => Ui.Column(Pick<bool>([("IF True", false), ("IF False", true)], s.Not == true, v => s.Not = v ? true : null),
+        Hint(hint ?? "IF True plays the steps inside when this is so, IF False when it is not."));
+
+    /// <summary>The conditions of a REPEAT IF that were set before another one was chosen, so that going back brings the settings back.</summary>
+    readonly Dictionary<StepKind, MacroStep> _conditions = [];
+
+    /// <summary>The rounds, then the menu of the IFs, and below it the settings of the chosen one.</summary>
+    Control[] RepeatIf(MacroStep s, MacroStep condition)
+    {
+        // Open and active are one choice of the menu.
+        static StepKind Menu(StepKind k) => k == StepKind.IfWindowActive ? StepKind.IfWindow : k;
+        var menu = Ui.Choice(StepCatalog.Conditions.Select(c => (c.Name, c.Make().Kind)), Menu(condition.Kind), v => Redraw(() =>
+        {
+            _conditions[Menu(s.If!.Kind)] = s.If;
+            s.If = _conditions.GetValueOrDefault(v) ?? StepCatalog.Conditions.First(c => c.Make().Kind == v).Make();
+            _result.Text = "";
+        }));
+        return
+        [
+            Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times at most (0 = no limit)")),
+            Field("Only as long as", menu),
+            TrueOrFalse(condition, "Checked before every round. IF True repeats as long as this is so, IF False as long as it is not. After that the macro goes on from END REPEAT."),
+            .. Parts(condition)
+        ];
+    }
 
     static Control Appears(MacroStep s, string yes, string no) => Field("Wait until", Ui.Choice<bool>([(yes, false), (no, true)], s.Not == true, v => s.Not = v ? true : null));
 
@@ -782,7 +806,7 @@ public sealed class StepDialog : Dialog
     async void FindTextNow()
     {
         if (_model.Desktop is not { } d) return;
-        var s = Step.Copy();
+        var s = (Step.If ?? Step).Copy();
         try
         {
             _result.Text = await ScreenPick.Behind(this, () => Task.Run(() =>
@@ -803,7 +827,7 @@ public sealed class StepDialog : Dialog
     async void FindNow()
     {
         if (_model.Desktop is not { } d) return;
-        var s = Step.Copy();
+        var s = (Step.If ?? Step).Copy();
         try
         {
             var found = await ScreenPick.Behind(this, () => Task.Run(() => s.Color != null ? d.FindPixel(s) is var (x, y) ? new Area(x, y, 1, 1) : null : d.FindImage(s)));

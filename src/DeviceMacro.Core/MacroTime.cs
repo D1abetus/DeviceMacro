@@ -74,7 +74,9 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 {
                     var round = Steps(steps, partner, i + 1, end, true);
                     // Without an end the block is played once.
-                    sum += end == to && partner[i] >= steps.Count ? round with { Then = round.Then == Then.Stop ? Then.Stop : Then.Next, MayLeave = false } : Rounds(round, s.Count is > 0 and var n ? n : 0);
+                    var all = end == to && partner[i] >= steps.Count ? round with { Then = round.Then == Then.Stop ? Then.Stop : Then.Next, MayLeave = false } : Rounds(round, s.Count is > 0 and var n ? n : 0);
+                    // With a condition it can also end before any round, like an IF.
+                    sum += s.If == null ? all : Longer(all, new Part());
                     i = end;
                 }
                 else if (s.Kind == StepKind.LeaveRepeat && inRepeat) return sum + new Part(0, 0, Then: Then.Leave);
