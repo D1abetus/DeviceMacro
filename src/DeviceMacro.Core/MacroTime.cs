@@ -148,6 +148,8 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
                 case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.AppVolume when s.Label != null: return new(0, 0, Open: true, MayStop: true);
+                // Nobody knows in which round the list ends.
+                case StepKind.DataList when s.StartOver != true && s.GoOn != true: return new(0, 0, Open: s.Label != null, MayStop: true);
                 case StepKind.PowerShell: return new(0, 0, Open: s.Finish == true, MayStop: s.Finish == true && s.Label != null);
                 case StepKind.Launch or StepKind.CopyFile or StepKind.MoveFile: return new(0, 0, Open: s.Finish == true);
                 default: return default;

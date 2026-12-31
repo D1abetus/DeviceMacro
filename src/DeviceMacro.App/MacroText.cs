@@ -174,6 +174,11 @@ public static class MacroText
         StepKind.GoToLabel => $"Go to label {LabelName(s)}",
         StepKind.StopMacro => "Stop this macro",
         StepKind.RunMacro => $"Run the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
+        StepKind.CreateVariable => $"Create the variable {VariableName(s)}{(string.IsNullOrEmpty(s.Text) ? "" : $" = \"{Short(s.Text)}\"")}",
+        StepKind.SetVariable => $"Set {VariableName(s)} to {(s.FromClipboard == true ? "what is on the clipboard" : $"\"{Short(s.Text)}\"")}",
+        StepKind.Calculate => $"Calculate {VariableName(s)} = {(string.IsNullOrWhiteSpace(s.Text) ? "(nothing yet)" : Short(s.Text.Trim()))}",
+        StepKind.SaveVariable => s.To == null ? $"Put {VariableName(s)} on the clipboard" : $"Save {VariableName(s)} to {(string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To))}",
+        StepKind.DataList => $"Next line of {(s.Target == null ? "the list" : string.IsNullOrWhiteSpace(s.Target) ? "a file (none chosen)" : FileName(s.Target))} to {VariableName(s)}",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
         StepKind.Comment => Short(s.Text),
         StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", _ => "Lock the computer" },
@@ -306,6 +311,8 @@ public static class MacroText
     /// <summary>What the macro does when the step did not work out.</summary>
     static string Otherwise(MacroStep s) => s.Label != null ? $"goes to label {LabelName(s)}" : s.GoOn == true ? "goes on" : "stops";
 
+    static string VariableName(MacroStep s) => MacroVariables.Clean(s.Variable) is { Length: > 0 } name ? name : "(no variable chosen)";
+
     static string LabelName(MacroStep s) => string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"";
 
     static string Texts(MacroStep s) => s.Texts is { Count: > 0 } all ? $"the text {string.Join(" or ", all.Select(t => $"\"{t}\""))}" : "a text (none given)";
@@ -342,6 +349,10 @@ public static class MacroText
         Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
+        Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
+        Add(s is { Kind: StepKind.SaveVariable, To: not null }, s.Append == true ? "adds to the end" : "replaces what is in the file");
+        Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");
+        Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && v != 100, $"volume {s.Volume}%");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
         return string.Join(", ", all);
