@@ -135,11 +135,26 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         return now;
     }
 
+    public Task<Area?> DrawArea(int timeout, CancellationToken stop) => ScreenPick.ForMacro(this, timeout, stop);
+
     public IReadOnlyList<ScreenCode> ReadCodes(Area a)
     {
         var picture = Look(a);
         Windows.HideOurs(a, picture.Pixels);
         return [.. CodeReader.Read(picture).Select(c => c with { Area = c.Area with { X = c.Area.X + a.X, Y = c.Area.Y + a.Y } })];
+    }
+
+    /// <summary>Recognizes objects. Null where no macros are played.</summary>
+    public IObjectFinder? Objects { get; init; }
+    IObjectFinder Finder => Objects ?? throw new InvalidOperationException("Objects can't be recognized here.");
+    // A macro that waits for the download can still be stopped.
+    public Task PrepareObjects(Action<double> progress, CancellationToken stop) => Finder.Prepare(progress, stop);
+
+    public IReadOnlyList<ScreenObject> FindObjects(Area a, CancellationToken stop = default)
+    {
+        var picture = Look(a);
+        Windows.HideOurs(a, picture.Pixels);
+        return [.. Finder.Look(picture, stop).Select(o => o with { Area = o.Area with { X = o.Area.X + a.X, Y = o.Area.Y + a.Y } })];
     }
 
     public bool IsWindowOpen(string program, string title) => Windows.Match(Windows.List(), program, title) != null;
@@ -261,6 +276,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public IReadOnlyList<string> Printers() => WindowsPrinter.Names();
     // The macro can stop while Windows asks something, such as where the printer of PDF files saves. Pages not sent yet are left out then.
     public Task Print(string file, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(file, printer, stop), stop).WaitAsync(stop);
+    public Task Print(Picture picture, string name, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(picture, name, printer, stop), stop).WaitAsync(stop);
 
     public Task Message(string text, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => MessageWindow.Show(text, stop));
 }

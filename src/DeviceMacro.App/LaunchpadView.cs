@@ -42,6 +42,8 @@ public sealed class LaunchpadView : Control
     /// <summary>A pad was clicked, also when it was chosen already. Carries the point below it.</summary>
     public event Action<Point>? Clicked;
     public event Action<(int X, int Y), (int X, int Y)>? Dropped;
+    /// <summary>The right mouse button was pressed on a chosen pad. Carries the place of the mouse.</summary>
+    public event Action<Point>? MenuAsked;
     /// <summary>Sound files were dropped on a pad from outside. Carries the point below it.</summary>
     public event Action<(int X, int Y), IReadOnlyList<string>, Point>? SoundsDropped;
     (int X, int Y)? _soundOver;
@@ -168,7 +170,10 @@ public sealed class LaunchpadView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var buttons = e.GetCurrentPoint(this).Properties;
+        // A pad outside the chosen ones is chosen first, and among them all of them stay.
+        if (buttons.IsRightButtonPressed && !buttons.IsLeftButtonPressed && Hit(e.GetPosition(this)) is { } asked && !Group.Contains(asked)) Select(asked.X, asked.Y);
+        if (!buttons.IsLeftButtonPressed) return;
         _from = e.GetPosition(this);
         _pressed = Hit(_from);
         (_dragging, _boxTo) = (false, null);
@@ -197,6 +202,11 @@ public sealed class LaunchpadView : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Right)
+        {
+            if (_pressed == null && !_mayBox && Hit(e.GetPosition(this)) is { } on && Group.Contains(on)) MenuAsked?.Invoke(e.GetPosition(this));
+            return;
+        }
         if (_boxTo is { } corner)
         {
             var boxed = Boxed(corner).ToList();

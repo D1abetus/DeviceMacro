@@ -16,10 +16,10 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task The_Computer_menu_has_every_step_and_macros_do_them()
     {
-        Assert.Equal(["Shut down", "Restart", "Sleep", "Lock", "Log out", "Virtual desktop", "Print a file"], ComputerGroup.Choices.Select(c => c.Name));
+        Assert.Equal(["Shut down", "Restart", "Sleep", "Lock", "Log out", "Virtual desktop", "Print a file", "Print page"], ComputerGroup.Choices.Select(c => c.Name));
         var steps = ComputerGroup.Choices.Select(c => c.Make()).ToArray();
         Assert.All(steps, s => Assert.Same(ComputerGroup, StepCatalog.GroupOf(s)));
-        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Go to the next virtual desktop", "Print (none chosen)"], steps.Select(MacroText.Describe));
+        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Go to the next virtual desktop", "Print (none chosen)", "Print the active window"], steps.Select(MacroText.Describe));
 
         string file = Path.Combine(Directory.CreateTempSubdirectory().FullName, "bill.pdf");
         File.WriteAllText(file, "");
@@ -27,7 +27,7 @@ public partial class UiTests
         var desk = new FakeDesktop();
         var (_, problems) = await PlayCommand(desk, [.. steps, new() { Kind = StepKind.Print, Target = $"\"{file}\"" }]);
         Assert.Empty(problems);
-        Assert.Equal(["ShutDown", "Restart", "Sleep", "Lock", "LogOut", "print bill.pdf on HP LaserJet", "print bill.pdf on the default"], desk.Done);
+        Assert.Equal(["ShutDown", "Restart", "Sleep", "Lock", "LogOut", "print bill.pdf on HP LaserJet", "print 200x200 on the default", "print bill.pdf on the default"], desk.Done);
         Assert.Equal("on HP LaserJet", MacroText.Details(steps[6]));
         Assert.False(new Macro { Steps = [steps[6]] }.CanRepeat);
     }
@@ -114,7 +114,7 @@ public partial class UiTests
     {
         var desk = new FakeDesktop();
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
-        var step = ComputerGroup.Choices[^1].Make();
+        var step = ComputerGroup.Choices.Single(c => c.Name == "Print a file").Make();
         step.Printer = "Old printer";
         var d = new StepDialog(model, step, "Print a file", []);
         d.Show();
@@ -140,6 +140,32 @@ public partial class UiTests
         Assert.Contains(d.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Sent to the printer.");
         Shot(d, "190-print");
         d.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_page_is_what_shows_in_the_active_window()
+    {
+        // Only the part that is on the screen.
+        var desk = new FakeDesktop { Front = new Area(-50, 200, 200, 200) };
+        var step = ComputerGroup.Choices.Single(c => c.Name == "Print page").Make();
+        Assert.False(new Macro { Steps = [step] }.CanRepeat);
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
+        var d = new StepDialog(model, step, "Print page", []);
+        d.Show();
+        Dispatcher.UIThread.RunJobs();
+        d.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex = 1;
+        Click(d, "Print now");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Sent to the printer."); }, "printing");
+        Shot(d, "193-print-page");
+        Assert.Equal(["print 150x100 on HP LaserJet"], desk.Done);
+        d.Close();
+
+        foreach (var front in new Area?[] { null, new Area(900, 900, 50, 50) })
+        {
+            desk = new FakeDesktop { Front = front };
+            Assert.Single((await PlayCommand(desk, step)).Problems);
+            Assert.Empty(desk.Done);
+        }
     }
 
     [Fact]
@@ -175,10 +201,11 @@ public partial class UiTests
         string folder = Directory.CreateTempSubdirectory("dm äö").FullName;
         string At(string name) => Path.Combine(folder, name);
         // Returns how many pages came out, and the first of them.
-        (int Pages, SKBitmap First, SKSize Inches) Print(string file)
+        (int Pages, SKBitmap First, SKSize Inches) Print(string file, Picture? window = null)
         {
             string to = At(Path.GetFileName(file) + ".out.pdf");
-            WindowsPrinter.Print(file, printer, CancellationToken.None, to);
+            if (window != null) WindowsPrinter.Print(window, "page", printer, CancellationToken.None, to);
+            else WindowsPrinter.Print(file, printer, CancellationToken.None, to);
             // The printer writes the file after it has got all.
             for (int i = 0; ; i++)
                 try
@@ -233,6 +260,14 @@ public partial class UiTests
         }
         var turned = Print(At("wide.png"));
         Assert.InRange(Middle(turned.First, Red).Y, 0.1, 0.45);
+
+        // A copy of the screen, red above and blue below, with nothing in the fourth byte.
+        var pixels = new byte[200 * 280 * 4];
+        for (int i = 0; i < 200 * 280; i++) pixels[i * 4 + (i < 200 * 140 ? 2 : 0)] = 230;
+        var page = Print("window", new Picture(200, 280, pixels));
+        Assert.Equal(1, page.Pages);
+        Assert.InRange(Middle(page.First, Red).Y, 0.1, 0.45);
+        Assert.InRange(Middle(page.First, Blue).Y, 0.55, 0.9);
 
         File.WriteAllText(At("broken.pdf"), "not a PDF");
         Assert.Contains("could not be opened", Assert.Throws<InvalidOperationException>(() => WindowsPrinter.Print(At("broken.pdf"), printer, CancellationToken.None, At("x.pdf"))).Message);

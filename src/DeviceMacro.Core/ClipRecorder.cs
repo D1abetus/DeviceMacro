@@ -12,9 +12,54 @@ public sealed record RecordingSetup(AudioSource Source, string Folder, Action<st
     public int Rate { get; init; } = ClipRecorder.Rate;
     /// <summary>Only what is louder than this many decibels is recorded, and the quiet moments are left out. Null records everything.</summary>
     public int? Above { get; init; }
+    /// <summary>Saves a finished WAV file as the step wants it, and returns the new file. Folder is never null then.</summary>
+    public Func<string, ClipEnd, string>? Finish { get; init; }
 }
 
-/// <summary>Records sound to a file from one press to the next, or for a set time. There is one recording at a time, whichever button started it.</summary>
+/// <summary>What happens to a recording when it is stopped: it opens in ClipMacro, or it is saved ready.</summary>
+public enum ClipAfter { Open, Save }
+public enum SoundFormat { Wav, Mp3, M4a, Flac }
+
+/// <summary>What a macro step does with the recording that it ends.</summary>
+/// <param name="Folder">Where it is saved. Null is the folder of the clips.</param>
+public sealed record ClipEnd(ClipAfter After, string? Folder = null, SoundFormat Format = SoundFormat.Wav, IReadOnlyList<SoundFix>? Fixes = null);
+
+/// <summary>One recording, from its start until its file is ready.</summary>
+public sealed class ClipTake
+{
+    /// <summary>The window that started it. Null when it was a button or a macro.</summary>
+    public object? By { get; init; }
+    public required AudioSource Source { get; init; }
+    /// <summary>It records what is chosen in the settings, and not a device of its own.</summary>
+    public bool Usual { get; init; }
+    /// <summary>What is being recorded, in words.</summary>
+    public required string Name { get; init; }
+    /// <summary>What is done with it at the end. Null leaves it in the folder of the clips.</summary>
+    public ClipEnd? End { get; internal set; }
+
+    /// <summary>How loud the last moment was, 0 to 1, and how long the recording is.</summary>
+    public float Level => _level;
+    public double Seconds => _seconds;
+    /// <summary>It waits for a sound that is loud enough.</summary>
+    public bool Waiting => _waiting;
+    /// <summary>Nothing is recorded until it goes on.</summary>
+    public bool Paused => _paused;
+    /// <summary>When it began and when its sound ended, as <see cref="Environment.TickCount64"/>.</summary>
+    public long Began { get; } = Environment.TickCount64;
+    public long Ended { get; internal set; } = long.MaxValue;
+
+    internal volatile float _level;
+    internal double _seconds;
+    internal volatile bool _waiting, _paused, _ending;
+    internal readonly CancellationTokenSource Stop = new();
+    internal string File { get; init; } = "";
+    internal Task Work = Task.CompletedTask;
+}
+
+/// <summary>
+/// Records sound to files. Many recordings can go on at the same time: one for each device that buttons and macros record,
+/// and one for each window of ClipMacro.
+/// </summary>
 public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup) : IDisposable
 {
     public const int Rate = 48000;
@@ -25,57 +70,108 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     /// <summary>A recording that was forgotten must not fill the disk.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromHours(1);
 
+    /// <summary>Held only while a recording starts or is told to stop, so that a long finish does not keep others waiting.</summary>
     readonly SemaphoreSlim _one = new(1);
-    CancellationTokenSource? _stop;
-    Task _work = Task.CompletedTask;
+    readonly Lock _lock = new();
+    /// <summary>Also those whose file is not ready yet.</summary>
+    readonly List<ClipTake> _takes = [];
     bool _disposed;
-    /// <summary>The file that is being recorded now.</summary>
-    volatile string? _unfinished;
+    /// <summary>The newest one that a step saved to a folder of its own.</summary>
+    volatile string? _elsewhere;
 
-    /// <summary>The name of what is being recorded.</summary>
-    public event Action<string>? Started;
+    public event Action<ClipTake>? Started;
+    /// <summary>The recording was paused, or it goes on.</summary>
+    public event Action<ClipTake>? PauseChanged;
     /// <summary>The file, and why the recording ended if nobody stopped it.</summary>
-    public event Action<string, string?>? Saved;
-    public event Action<string>? Failed;
+    public event Action<ClipTake, string, string?>? Saved;
+    public event Action<ClipTake, string>? Failed;
 
-    public bool Recording => !_work.IsCompleted;
-
-    /// <summary>The window that started the recording that runs now or was the last. Null when it was a button or a macro.</summary>
-    public object? By { get; private set; }
-
-    /// <summary>How loud the last moment of the recording was, 0 to 1, and how long the recording is.</summary>
-    public float Level => _level;
-    public double Seconds => _seconds;
-    /// <summary>The recording waits for a sound that is loud enough.</summary>
-    public bool Waiting => _waiting;
-    volatile bool _waiting;
-    volatile float _level;
-    double _seconds;
+    /// <summary>The recordings that go on now, the oldest first.</summary>
+    public IReadOnlyList<ClipTake> Takes { get { lock (_lock) return [.. _takes.Where(t => !t._ending)]; } }
+    public bool Recording => Takes.Count > 0;
 
     /// <summary>Returns when the recording runs, or when its file is ready. Throws when the device can't be used.</summary>
     /// <param name="own">Used instead of the settings, when this starts a recording.</param>
-    /// <param name="by">Who starts it, see <see cref="By"/>.</param>
-    public async Task Do(Turn turn, CancellationToken cancel = default, RecordingSetup? own = null, object? by = null)
+    /// <param name="by">The window that asks. It starts and stops only its own recording.</param>
+    public Task Do(Turn turn, CancellationToken cancel = default, RecordingSetup? own = null, object? by = null) => Do(turn, false, null, null, own, by, cancel);
+
+    /// <summary>Does a step of a macro. One without a device starts what the settings say, and stops everything.</summary>
+    public Task Do(MacroStep s, CancellationToken cancel = default) => Do(s.Turn ?? Turn.Toggle, s.Pauses == true, s.Device is { } device ? new(device, s.Playing == true) : null,
+        s.After switch
+        {
+            ClipAfter.Open => new(ClipAfter.Open),
+            ClipAfter.Save => new(ClipAfter.Save, MacroRunner.FilePath(s.To) is { Length: > 0 } folder ? folder : null, s.SoundAs ?? SoundFormat.Wav, s.Fixes),
+            _ => null
+        }, null, null, cancel);
+
+    async Task Do(Turn turn, bool pauses, AudioSource? source, ClipEnd? end, RecordingSetup? own, object? by, CancellationToken cancel)
     {
+        List<Task> ending = [];
+        void Stop(ClipTake take)
+        {
+            if (end != null) take.End = end;
+            take._ending = true;
+            take.Stop.Cancel();
+            ending.Add(take.Work);
+        }
         await _one.WaitAsync(cancel);
         try
         {
-            if (Recording)
+            var now = Takes;
+            var found = by != null ? now.FirstOrDefault(t => t.By == by) : Find(now, source);
+            if (turn == Turn.Off)
             {
-                if (turn == Turn.On) return;
-                _stop!.Cancel();
-                await _work;
+                if (by == null && source == null) foreach (var t in now) Stop(t);
+                else if (found != null) Stop(found);
             }
-            else if (turn != Turn.Off && !_disposed) await Task.Run(() =>
-                {
-                    By = by;
-                    Start(own ?? setup());
-                }, CancellationToken.None);
+            else if (pauses || turn == Turn.On)
+            {
+                if (found == null) await Begin(null);
+                else if (pauses || found.Paused) Pause(found, !found.Paused);
+            }
+            // Record sound of a button, which has no settings of its own, can also stop what a window records.
+            else if ((found ?? (by == null && source == null && end == null ? now.FirstOrDefault(t => t.By != null) : null)) is { } running) Stop(running);
+            else await Begin(end);
         }
         finally { _one.Release(); }
+        if (ending.Count > 0) await Task.WhenAll(ending).WaitAsync(cancel);
+
+        Task Begin(ClipEnd? itsEnd) => _disposed ? Task.CompletedTask : Task.Run(() =>
+        {
+            var how = own ?? setup();
+            Start(source == null ? how : how with { Source = source }, source == null, itsEnd, by);
+        }, CancellationToken.None);
     }
 
-    void Start(RecordingSetup how)
+    /// <summary>Ends one recording, and returns when its file is ready.</summary>
+    public async Task End(ClipTake take)
+    {
+        await _one.WaitAsync();
+        try
+        {
+            if (!take._ending) take.Stop.Cancel();
+            take._ending = true;
+        }
+        finally { _one.Release(); }
+        await take.Work;
+    }
+
+    /// <summary>What buttons and macros record from the device, or with the settings.</summary>
+    ClipTake? Find(IReadOnlyList<ClipTake> now, AudioSource? source)
+    {
+        var ours = now.Where(t => t.By == null).ToList();
+        if (source == null && ours.Find(t => t.Usual) is { } usual) return usual;
+        source ??= setup().Source;
+        return ours.Find(t => t.Source == source);
+    }
+
+    void Pause(ClipTake take, bool paused)
+    {
+        take._paused = paused;
+        PauseChanged?.Invoke(take);
+    }
+
+    void Start(RecordingSetup how, bool usual, ClipEnd? end, object? by)
     {
         string folder = how.Folder;
         var input = audio.Open(how.Source, how.Rate, how.Channels);
@@ -92,70 +188,87 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             input.Dispose();
             throw;
         }
-        _unfinished = path;
-        (_level, _seconds, _waiting) = (0, 0, how.Above != null);
-        _stop?.Dispose();
-        var stop = (_stop = new()).Token;
-        Started?.Invoke(input.Name);
-        _work = Task.Factory.StartNew(() => Record(input, file, path, how, stop), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        var take = new ClipTake { By = by, Source = how.Source, Usual = usual, Name = input.Name, End = end, File = path, _waiting = how.Above != null };
+        lock (_lock) _takes.Add(take);
+        Started?.Invoke(take);
+        take.Work = Task.Factory.StartNew(() =>
+        {
+            Action tell;
+            try { tell = Record(take, input, file, how); }
+            catch (Exception e) { tell = () => Failed?.Invoke(take, e.Message); }
+            // Whoever hears of the file finds that the recording is over.
+            lock (_lock) _takes.Remove(take);
+            tell();
+            take.Stop.Dispose();
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
-    void Record(IAudioStream input, WavWriter file, string path, RecordingSetup how, CancellationToken stop)
+    /// <summary>Returns what there is to tell about the end.</summary>
+    Action Record(ClipTake take, IAudioStream input, WavWriter file, RecordingSetup how)
     {
         string? why = null;
-        try
+        string path = take.File;
+        using (file)
+        using (input)
         {
-            using (file)
-            using (input)
+            var block = new float[how.Rate / 50 * how.Channels];
+            // Only what is recorded counts, not the time that is waited for a sound or paused.
+            long left = (how.Seconds ?? (long)Longest.TotalSeconds) * how.Rate * how.Channels;
+            double loud = how.Above is { } db ? Math.Pow(10, db / 20.0) : 0;
+            var before = new Queue<float[]>();
+            int after = 0;
+            void Add(float[] piece)
             {
-                var block = new float[how.Rate / 50 * how.Channels];
-                // Only what is recorded counts, not the time that is waited for a sound.
-                long left = (how.Seconds ?? (long)Longest.TotalSeconds) * how.Rate * how.Channels;
-                double loud = how.Above is { } db ? Math.Pow(10, db / 20.0) : 0;
-                var before = new Queue<float[]>();
-                int after = 0;
-                void Add(float[] piece)
+                file.Add(piece);
+                left -= piece.Length;
+            }
+            try
+            {
+                while (left > 0)
                 {
-                    file.Add(piece);
-                    left -= piece.Length;
-                }
-                try
-                {
-                    while (left > 0)
+                    input.Read(block, take.Stop.Token);
+                    // The device goes on meanwhile, so what comes is thrown away, and the first moment after the pause is not an old one.
+                    if (take.Paused)
                     {
-                        input.Read(block, stop);
-                        float level = _level = block.Max(Math.Abs);
-                        after = level >= loud ? After : after - 1;
-                        if (_waiting = after < 0)
-                        {
-                            before.Enqueue([.. block]);
-                            if (before.Count > Before) before.Dequeue();
-                            continue;
-                        }
-                        while (before.TryDequeue(out var piece)) Add(piece);
-                        Add(block);
-                        _seconds = file.Seconds;
+                        before.Clear();
+                        (take._level, after) = (0, 0);
+                        continue;
                     }
-                    if (how.Seconds == null) why = "A clip can be one hour long.";
+                    float level = take._level = block.Max(Math.Abs);
+                    after = level >= loud ? After : after - 1;
+                    if (take._waiting = after < 0)
+                    {
+                        before.Enqueue([.. block]);
+                        if (before.Count > Before) before.Dequeue();
+                        continue;
+                    }
+                    while (before.TryDequeue(out var piece)) Add(piece);
+                    Add(block);
+                    take._seconds = file.Seconds;
                 }
-                catch (OperationCanceledException) { }
-                // What was recorded until then is still worth keeping.
-                catch (Exception e) { why = e.Message; }
+                if (how.Seconds == null) why = "A clip can be one hour long.";
             }
-            if (file.Samples > 0)
-            {
-                if (how.ToMp3 is { } toMp3)
-                    try { path = Convert(path, toMp3); }
-                    // The WAV file is still there, so nothing is lost.
-                    catch (Exception e) { why = $"{why} It stayed a WAV file, because the MP3 file could not be made: {e.Message}".Trim(); }
-                _unfinished = null;
-                Saved?.Invoke(path, why);
-                return;
-            }
-            File.Delete(path);
-            Failed?.Invoke(why ?? (how.Above is { } least ? $"Nothing was louder than {least} dB, the level of sound activated recording." : "The recording was stopped before any sound came."));
+            catch (OperationCanceledException) { }
+            // What was recorded until then is still worth keeping.
+            catch (Exception e) { why = e.Message; }
         }
-        catch (Exception e) { Failed?.Invoke(e.Message); }
+        // From here on a new recording of the same device can start.
+        take._ending = true;
+        take.Ended = Environment.TickCount64;
+        if (file.Samples == 0)
+        {
+            File.Delete(path);
+            string reason = why ?? (how.Above is { } least ? $"Nothing was louder than {least} dB, the level of sound activated recording." : "The recording was stopped before any sound came.");
+            return () => Failed?.Invoke(take, reason);
+        }
+        if (take.End is { After: ClipAfter.Save } end && how.Finish is { } finish)
+            try { _elsewhere = path = finish(path, end with { Folder = end.Folder ?? how.Folder }); }
+            // The WAV file is still there, so nothing is lost.
+            catch (Exception e) { why = $"{why} It stayed as it was recorded, because it could not be saved as the step wants: {e.Message}".Trim(); }
+        else if (how.ToMp3 is { } toMp3)
+            try { path = Convert(path, toMp3); }
+            catch (Exception e) { why = $"{why} It stayed a WAV file, because the MP3 file could not be made: {e.Message}".Trim(); }
+        return () => Saved?.Invoke(take, path, why);
     }
 
     /// <summary>The WAV file goes only when the whole MP3 file is ready.</summary>
@@ -176,32 +289,43 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         return mp3;
     }
 
-    /// <summary>The newest finished clip in the folder, also from before a restart. Null when there is none.</summary>
+    static readonly string[] Endings = [.. Enum.GetValues<SoundFormat>().Select(f => $".{f.ToString().ToLowerInvariant()}")];
+
+    /// <summary>The newest finished clip in the folder, also from before a restart, or the one that a step saved elsewhere after it. Null when there is none.</summary>
     public string? Latest()
     {
-        string folder = setup().Folder;
-        string? now = _unfinished is { } file ? Path.GetFileNameWithoutExtension(file) : null;
-        if (!Directory.Exists(folder)) return null;
-        return new DirectoryInfo(folder).EnumerateFiles("Clip *")
-            .Where(f => f.Extension.ToLowerInvariant() is ".wav" or ".mp3" && !f.Name.EndsWith(".part.mp3") && Path.GetFileNameWithoutExtension(f.Name) != now)
-            .MaxBy(f => f.LastWriteTimeUtc)?.FullName;
+        HashSet<string> now;
+        lock (_lock) now = [.. _takes.Select(t => Path.GetFileNameWithoutExtension(t.File))];
+        var folder = new DirectoryInfo(setup().Folder);
+        var all = folder.Exists ? folder.EnumerateFiles("Clip *")
+            .Where(f => Endings.Contains(f.Extension.ToLowerInvariant()) && !f.Name.Contains(".part.") && !now.Contains(Path.GetFileNameWithoutExtension(f.Name))) : [];
+        if (_elsewhere is { } file && File.Exists(file)) all = all.Append(new(file));
+        return all.MaxBy(f => f.LastWriteTimeUtc)?.FullName;
     }
 
-    static string FreeName(string folder)
+    static string FreeName(string folder) => FreeName(folder, $"Clip {DateTime.Now:yyyy-MM-dd HH.mm.ss}", ".wav");
+
+    /// <summary>A name that no sound in the folder has, whatever its format is.</summary>
+    /// <param name="but">This file does not count.</param>
+    public static string FreeName(string folder, string name, string ending, string? but = null)
     {
-        string name = $"Clip {DateTime.Now:yyyy-MM-dd HH.mm.ss}", path = Path.Combine(folder, $"{name}.wav");
-        for (int i = 2; File.Exists(path) || File.Exists(Path.ChangeExtension(path, ".mp3")); i++) path = Path.Combine(folder, $"{name} ({i}).wav");
-        return path;
+        string start = Path.Combine(folder, name), free = start;
+        for (int i = 2; Endings.Any(e => free + e != but && File.Exists(free + e)); i++) free = $"{start} ({i})";
+        return free + ending;
     }
 
     /// <summary>Saves what is being recorded.</summary>
     public void Dispose()
     {
         _disposed = true;
-        try { _stop?.Cancel(); }
-        catch (ObjectDisposedException) { }
-        // Making an MP3 file of a long clip takes a while. If it is not enough, the WAV file remains.
-        _work.Wait(15_000);
+        Task[] works;
+        lock (_lock)
+        {
+            foreach (var t in _takes) t.Stop.Cancel();
+            works = [.. _takes.Select(t => t.Work)];
+        }
+        // Finishing a long clip takes a while. If this is not enough, the WAV file remains.
+        Task.WaitAll(works, 15_000);
     }
 }
 

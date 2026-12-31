@@ -40,6 +40,8 @@ public static class Paths
     public static readonly string Config = Path.Combine(Folder, "settings.json");
     public static readonly string KeyboardBackups = Path.Combine(Folder, "keyboard-backup");
     public static readonly string MouseBackups = Path.Combine(Folder, "mouse-backup");
+    /// <summary>What the Launchpad's custom modes were before DeviceMacro replaced them.</summary>
+    public static readonly string LaunchpadBackups = Path.Combine(Folder, "launchpad-backup");
     /// <summary>What a Razer Naga had before DeviceMacro changed it.</summary>
     public static readonly string NagaBackup = Path.Combine(MouseBackups, "naga-epic-chroma.txt");
     /// <summary>What the keys of keyboards with VIA were before DeviceMacro changed them.</summary>
@@ -60,6 +62,8 @@ public static class Paths
     public static readonly string SpeechModel = Path.Combine(Local, "DeviceMacro", "model");
     /// <summary>For taking the vocals out of a song. In the same folder, so the uninstaller removes it too.</summary>
     public static readonly string VocalModel = Path.Combine(SpeechModel, "vocals");
+    /// <summary>For recognizing objects. In the same folder, so the uninstaller removes it too.</summary>
+    public static readonly string ObjectModel = Path.Combine(SpeechModel, "objects");
     public static readonly string Recordings = Path.Combine(Folder, Core.Backup.Recordings);
     /// <summary>The pictures on the keys of the Stream Deck.</summary>
     public static readonly string DeckImages = Path.Combine(Folder, Core.Backup.Images);

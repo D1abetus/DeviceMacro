@@ -17,6 +17,8 @@ public sealed class StepDialog : Dialog
     ShortcutPicker? _shortcut;
     Action<string>? _keyWanted;
     readonly TextBlock _result = Ui.Hint("");
+    /// <summary>Ends a download when the window closes. The next use begins it again.</summary>
+    readonly CancellationTokenSource _closed = new();
 
     /// <summary>The step with its new settings.</summary>
     public MacroStep Step { get; }
@@ -24,14 +26,17 @@ public sealed class StepDialog : Dialog
     /// <summary>The labels of the macro that the step is in.</summary>
     readonly IReadOnlyList<string> _labels;
     /// <summary>The variables of all macros, those of this macro first.</summary>
-    readonly IReadOnlyList<string> _variables;
+    readonly IReadOnlyList<VariableSource> _variables;
+    /// <summary>The steps of all macros, those of this macro first.</summary>
+    readonly IReadOnlyList<MacroStep> _steps;
     /// <summary>False when a button does the step without a macro.</summary>
     readonly bool _inMacro;
 
     public StepDialog(AppModel model, MacroStep step, string title, IReadOnlyList<string>? labels = null, IEnumerable<MacroStep>? steps = null) : base(title)
     {
         (_model, _labels, _inMacro) = (model, labels ?? [], labels != null);
-        _variables = MacroVariables.Of((steps ?? []).Concat(model.Config.Macros.SelectMany(m => m.Steps)));
+        _steps = [.. steps ?? [], .. model.Config.Macros.SelectMany(m => m.Steps)];
+        _variables = VariableSource.All(steps ?? [], model.Config.Macros);
         Step = step.Copy();
         var aside = model.Recorder.StepAside();
         IDisposable? capture = null;
@@ -44,6 +49,7 @@ public sealed class StepDialog : Dialog
             capture?.Dispose();
             aside.Dispose();
             _command?.Cancel();
+            _closed.Cancel();
         };
         Draw();
     }
@@ -52,7 +58,12 @@ public sealed class StepDialog : Dialog
     {
         _onCapture.Clear();
         _shortcut = null;
-        var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step, Step.Kind == StepKind.IfPing ? "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both." : null), .. Parts(Step)] : Parts(Step));
+        var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step, Step.Kind switch
+        {
+            StepKind.IfPing => "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both.",
+            StepKind.IfDns => "IF True plays the steps inside when DNS gives an IP address for the name, IF False when it does not. Put ELSE between them to have steps for both.",
+            _ => null
+        }), .. Parts(Step)] : Parts(Step));
         body.Spacing = 14;
         body.MinWidth = 420;
         SetBody(body);
@@ -84,12 +95,10 @@ public sealed class StepDialog : Dialog
             Modifiers(s), MoveFirst(s)
         ],
         StepKind.MouseMove => [Spot(s), Wander(s)],
-        StepKind.MouseDpi => [Ui.Row(Ui.Number(s.Count ?? 800, MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v => s.Count = v), Ui.Hint("DPI")),
+        StepKind.MouseDpi => [Ui.Row(Num(s, StepNumbers.Count, s.Count ?? 800, MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v => s.Count = v), Ui.Hint("DPI")),
             Hint(_model.MouseConnected ? "The speed lasts until something else changes it." : "No supported mouse is connected now. The macro stops at this step when there is none.")],
-        StepKind.Scroll => [Field("Direction", Pick<(bool Sideways, bool Positive)>([("Up", (false, true)), ("Down", (false, false)), ("Left", (true, false)), ("Right", (true, true))], (s.Sideways == true, !(s.Y < 0)),
-                v => (s.Sideways, s.Y) = (v.Sideways ? true : null, Math.Abs(s.Y ?? 1) * (v.Positive ? 1 : -1)))),
-            Ui.Row(Ui.Number(Math.Abs(s.Y ?? 1), 1, 100, 1, v => s.Y = s.Y < 0 ? -v : v), Ui.Hint("notches")), MoveFirst(s)],
-        StepKind.Wait => [Time(s.Ms ?? 0, v => s.Ms = v), RandomWait(s)],
+        StepKind.Scroll => Wheel(s),
+        StepKind.Wait => [Time(s, s.Ms ?? 0, v => s.Ms = v), RandomWait(s)],
         StepKind.WaitWindow => [Appears(s, "The window appears", "The window is gone"), .. Window(s), Limit(s)],
         StepKind.WaitProcess => [Appears(s, "The program is running", "The program has closed"), Program(s), Limit(s)],
         StepKind.WaitInput => [InputChoice(s), Limit(s)],
@@ -97,9 +106,14 @@ public sealed class StepDialog : Dialog
             Check("Run as administrator", s.AsAdmin, v => s.AsAdmin = v), Check("Wait until it is open", s.Finish, v => s.Finish = v), Test("Test", OpenNow)],
         StepKind.PowerShell => PowerShell(s),
         StepKind.Url => [Field("Web address", Fillable(Box(s.Target, "Such as youtube.com", v => s.Target = v)))],
-        StepKind.IfPing => [Field("Server", Box(s.Target, "Such as google.com or 192.168.1.1", v => s.Target = v)),
-            Ui.Row(new TextBlock { Text = "Wait for the answer" }, Ui.Number(s.TimeoutMs ?? ServerPing.UsualTime, 500, 60_000, 500, v => s.TimeoutMs = v), Ui.Hint("ms at most")),
-            Hint("Some servers never answer a ping, although they work. Try yours with Test."), Test("Test", () => PingNow(s))],
+        StepKind.IfPing => [Field("Server", Fillable(Box(s.Target, "Such as google.com or 192.168.1.1", v => s.Target = v))),
+            AnswerTime(s),
+            Hint("Some servers never answer a ping, although they work. Try yours with Test."), Test("Test", () => AskNow("Pinging…", async (d, stop) => await d.ServerAnswers(Now(s).Copy(), stop) ? "The server answers." : "The server does not answer."))],
+        StepKind.IfDns => [Field("Name", Fillable(Box(s.Target, "Such as google.com", v => s.Target = v))), AnswerTime(s),
+            Field("Save the IP address to the variable", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
+            Hint("The variable comes by itself with this step. In the steps after it, write its name in braces, such as {dns_ip}, or choose it with Insert a variable. Leave the name empty if you don't need it."),
+            Hint("The DNS server of your network is asked every time, not the memory of Windows."),
+            Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AddressFromDns(Now(s).Copy(), stop) is { } ip ? $"DNS gave {ip}." : "DNS gave no IP address."))],
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
         StepKind.DeleteFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
@@ -113,26 +127,30 @@ public sealed class StepDialog : Dialog
         [
             Ui.Choice<TextTest>([("The clipboard equals", TextTest.Equals), ("The clipboard contains", TextTest.Contains), ("The clipboard is empty", TextTest.Empty)], s.Test ?? TextTest.Equals, v => Redraw(() => s.Test = v)),
             .. s.Test == TextTest.Empty ? Array.Empty<Control>() : [Fillable(Lines(s.Text, v => s.Text = v))],
-            Test("Test", () => Ask(d => d.ClipboardMatches(s), "Yes, that is so now.", "No, that is not so now."))
+            Test("Test", () => Ask(d => d.ClipboardMatches(Now(s)), "Yes, that is so now.", "No, that is not so now."))
         ],
-        StepKind.Text => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), Ui.Row(new TextBlock { Text = "Speed" }, Ui.Number(s.Ms ?? 0, 0, 5000, 10, v => s.Ms = v), Ui.Hint("ms per letter (0 = fastest)")),
+        StepKind.Text => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), Ui.Row(new TextBlock { Text = "Speed" }, Num(s, StepNumbers.Ms, s.Ms ?? 0, 0, 5000, 10, v => s.Ms = v), Ui.Hint("ms per letter (0 = fastest)")),
             // Up to version 0.11 there was no choice, and typing was always finished first.
             Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here.")],
         StepKind.TypeDate => [DateFormat(s)],
-        StepKind.FindPixel => [ColorChoice(s, false), .. AreaChoice(s, false), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), Limit(s), Test("Test", FindNow)],
+        StepKind.FindPixel => [ColorChoice(s, false), .. AreaChoice(s, false), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), SpotVariables(s), Limit(s), Test("Test", FindNow)],
         StepKind.WaitPixel => [Appears(s, "The pixel has the color", "The pixel has another color"), ColorChoice(s, true), Coordinates(s), Accuracy(s),
             Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), Limit(s),
-            Test("Test", () => Behind(d => d.PixelMatches(s), "The pixel has the color.", "The pixel has another color."))],
+            Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
         StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s),
-            Test("Test", () => Behind(d => d.PixelMatches(s), "The pixel has the color.", "The pixel has another color."))],
+            Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
         StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
         StepKind.Screenshot => ScreenshotParts(s),
         StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.ScanCode => ScanParts(s),
+        StepKind.ReadText => ReadParts(s),
+        StepKind.ReadCode => [.. AreaToRead(s, "Read the code of", "code"), .. SaveChoice(s, "Save the content to", "code_text"), Test("Test", ReadCodeNow)],
+        StepKind.FindObject => FindObjectParts(s),
+        StepKind.ScanObjects => ScanObjectParts(s),
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
         StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
-        StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
+        StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
         StepKind.Label => [Field("Name of the label", Box(s.Label, "", v => s.Label = v)), Hint("A place in the macro that \"Go to label\" jumps to. It does nothing by itself.")],
         StepKind.GoToLabel => [Field("Go to", LabelChoice(s)), Hint("The macro goes on from the label, which can be above or below this step.")],
         StepKind.RunMacro => [Field("Macro", Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v)), Hint("The next step waits until that macro has ended.")],
@@ -141,6 +159,18 @@ public sealed class StepDialog : Dialog
             Hint("In the texts of other steps, write the name in braces, such as {count}, and the macro puts the value there. All macros share the variables, and the values are gone when DeviceMacro closes.")],
         StepKind.SetVariable => [VariableChoice(s), Field("New value", Pick<bool>([("Text", false), ("What is on the clipboard", true)], s.FromClipboard == true, v => Redraw(() => s.FromClipboard = v ? true : null))),
             .. s.FromClipboard == true ? Array.Empty<Control>() : [Fillable(Lines(s.Text, v => s.Text = v))], CreateVariableToo(s)],
+        StepKind.IfVariable =>
+        [
+            VariableChoice(s, mayBeNew: false),
+            Ui.Choice<TextTest>([("equals", TextTest.Equals), ("contains", TextTest.Contains), ("is empty or does not exist", TextTest.Empty), ("is more than", TextTest.More), ("is less than", TextTest.Less), ("is at least", TextTest.AtLeast), ("is at most", TextTest.AtMost)], s.Test ?? TextTest.Equals, v => Redraw(() => s.Test = v)),
+            .. s.Test switch
+            {
+                TextTest.Empty => Array.Empty<Control>(),
+                null or TextTest.Equals or TextTest.Contains => [Fillable(Lines(s.Text, v => s.Text = v))],
+                _ => [Field("Number", Fillable(Box(s.Text, "Such as 10", v => s.Text = v, 220)))]
+            },
+            Test("Test", () => Say(_model.Variables.Matches(Now(s)), "Yes, that is so now.", "No, that is not so now."))
+        ],
         StepKind.Calculate => CalculateParts(s),
         StepKind.SaveVariable => [VariableChoice(s, mayBeNew: false),
             Field("Save to", Pick<bool>([("File", false), ("Clipboard", true)], s.To == null, v => Redraw(() => s.To = v ? null : s.To ?? ""))),
@@ -150,15 +180,25 @@ public sealed class StepDialog : Dialog
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
         StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v),
             Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],
-        StepKind.Print => Print(s),
+        StepKind.Print =>
+        [
+            Field("File", Path(s.Target, v => s.Target = v, "Choose what to print")), PrinterChoice(s),
+            Hint("PDF files, pictures and text files are printed by DeviceMacro. Other files, such as Word documents, are printed by their own program, if it can do it."),
+            Test("Print now", () => PrintNow((d, stop) => d.Print(MacroFiles.ToPrint(Step.Target), Step.Printer, stop)))
+        ],
+        StepKind.PrintWindow =>
+        [
+            PrinterChoice(s),
+            Hint("Prints what shows in the active window on one page, like a picture of it. What must be scrolled to is left out. For a whole web page or document, use the program's own printing, such as with a Ctrl + P shortcut."),
+            Test("Print now", () => PrintNow(async (d, stop) => await d.Print(await ScreenPick.Behind(this, () => Task.Run(d.LookAtFront)), "DeviceMacro page", Step.Printer, stop)))
+        ],
         StepKind.VirtualDesktop => VirtualDesktop(s),
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
-            Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
-        StepKind.Record => [Field("What to do", Pick<Turn>([("Start, and stop the next time", Turn.Toggle), ("Start", Turn.On), ("Stop and save", Turn.Off)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v)),
-            Hint("What is recorded, and the folder of the clips, are chosen in ClipMacro, in Audio settings. The macro goes on while the recording runs, and the clip opens in ClipMacro.")],
+            Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
+        StepKind.Record => RecordParts(s),
         StepKind.SteamMouse => [TurnTo(s, ("On", "Off")),
             Hint("Without Steam, a Steam Controller moves the pointer, clicks and types. Off stops that while DeviceMacro uses the controller, and its buttons still start macros.")],
-        StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Ui.Number(s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
+        StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
             Hint("Plays the newest clip that \"Record sound\" has saved.")],
         StepKind.AppVolume => AppVolume(s),
         StepKind.PadColor => PadColor(s),
@@ -221,11 +261,12 @@ public sealed class StepDialog : Dialog
         {
             _conditions[Menu(s.If!.Kind)] = s.If;
             s.If = _conditions.GetValueOrDefault(v) ?? StepCatalog.Conditions.First(c => c.Make().Kind == v).Make();
+            MacroVariables.GiveNames(s.If, _steps);
             _result.Text = "";
         }));
         return
         [
-            Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint(s.IfOnce == true ? "times (0 = until stopped)" : "times at most (0 = no limit)")),
+            Ui.Row(new TextBlock { Text = "Repeat" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint(s.IfOnce == true ? "times (0 = until stopped)" : "times at most (0 = no limit)")),
             Field(s.IfOnce == true ? "Only if" : "Only as long as", menu),
             Field("Check the IF", Pick<bool>([("On every repeat", false), ("Only the first time", true)], s.IfOnce == true, v => Redraw(() => s.IfOnce = v ? true : null))),
             TrueOrFalse(condition, s.IfOnce == true ? "IF True repeats all the times when this is so at the start, IF False when it is not. Otherwise the steps inside are not played."
@@ -254,11 +295,11 @@ public sealed class StepDialog : Dialog
     }
 
     /// <summary>One time, as milliseconds and also as hours, minutes, seconds and the rest.</summary>
-    static Control Time(int now, Action<int> set)
+    Control Time(MacroStep s, int now, Action<int> set)
     {
         const int most = 86_400_000;
         bool busy = false;
-        NumericUpDown total = null!;
+        NumberBox total = null!;
         var parts = new NumericUpDown[4];
         int[] units = [3_600_000, 60_000, 1000, 1];
         void Show(int ms)
@@ -271,7 +312,7 @@ public sealed class StepDialog : Dialog
             }
             busy = false;
         }
-        total = Ui.Number(now, 0, most, 100, v =>
+        total = Num(s, StepNumbers.Ms, now, 0, most, 100, v =>
         {
             set(v);
             if (!busy) Show(v);
@@ -290,27 +331,29 @@ public sealed class StepDialog : Dialog
             grid.Children.Add(Ui.Row(parts[i], Ui.Hint(names[i])));
         }
         Show(now);
-        return Ui.Column(Ui.Row(new TextBlock { Text = "Milliseconds", Width = 100 }, total), new Border { Padding = new Thickness(108, 0, 0, 0), Child = grid });
+        var below = new Border { Padding = new Thickness(108, 0, 0, 0), Child = grid, IsVisible = !total.Calculates };
+        total.ModeChanged += () => below.IsVisible = !total.Calculates;
+        return Ui.Column(Ui.Row(new TextBlock { Text = "Milliseconds", Width = 100 }, total), below);
     }
 
-    static Control RandomWait(MacroStep s)
+    Control RandomWait(MacroStep s)
     {
-        var fields = Ui.Row(Ui.Hint("from"), Ui.Number(s.RandomMinMs ?? 0, 0, 86_400_000, 100, v => s.RandomMinMs = v > 0 ? v : null),
-            Ui.Hint("to"), Ui.Number(s.RandomMs ?? 0, 0, 86_400_000, 100, v => s.RandomMs = v > 0 ? v : null), Ui.Hint("ms"));
+        var fields = Ui.Row(Ui.Hint("from"), Num(s, StepNumbers.RandomMinMs, s.RandomMinMs ?? 0, 0, 86_400_000, 100, v => s.RandomMinMs = v > 0 ? v : null),
+            Ui.Hint("to"), Num(s, StepNumbers.RandomMs, s.RandomMs ?? 0, 0, 86_400_000, 100, v => s.RandomMs = v > 0 ? v : null), Ui.Hint("ms"));
         fields.IsVisible = s.RandomMs > 0;
         var on = new CheckBox { Content = "Add a random time", IsChecked = s.RandomMs > 0 };
         on.IsCheckedChanged += (_, _) =>
         {
             fields.IsVisible = on.IsChecked == true;
             if (on.IsChecked != true) (s.RandomMinMs, s.RandomMs) = (null, null);
-            else ((NumericUpDown)fields.Children[3]).Value = s.RandomMs = 500;
+            else ((NumberBox)fields.Children[3]).Value = s.RandomMs = 500;
         };
         return Ui.Column(on, fields);
     }
 
     /// <summary>How long to try, and what happens after that.</summary>
     Control Limit(MacroStep s) =>
-        Ui.Column(Ui.Row(new TextBlock { Text = "Time limit" }, Ui.Number(s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)")), Otherwise(s, "When the time runs out"));
+        Ui.Column(Ui.Row(new TextBlock { Text = "Time limit" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)")), Otherwise(s, "When the time runs out"));
 
     /// <summary>What the macro does when the step did not work out: it stops, goes on or goes to a label.</summary>
     Control Otherwise(MacroStep s, string when)
@@ -456,7 +499,7 @@ public sealed class StepDialog : Dialog
             s.Ms = v == Way.Hold ? 500 : null;
             s.Count = null;
         })));
-        if (now == Way.Hold) row.Children.AddRange([Ui.Number(s.Ms ?? 500, 1, 86_400_000, 50, v => s.Ms = v), Ui.Hint("ms")]);
+        if (now == Way.Hold) row.Children.AddRange([Num(s, StepNumbers.Ms, s.Ms ?? 500, 1, 86_400_000, 50, v => s.Ms = v), Ui.Hint("ms")]);
         foreach (var c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
         return Field("How", row);
     }
@@ -473,9 +516,22 @@ public sealed class StepDialog : Dialog
         })));
         if (s.Way == StickWay.Center) return [stick, way, ControllerHint()];
         var time = Ui.Row(Pick<bool>([("For a time", true), ("Until another step moves it", false)], s.Ms > 0, v => Redraw(() => s.Ms = v ? 500 : null)));
-        if (s.Ms > 0) time.Children.AddRange([Ui.Number(s.Ms.Value, 1, 86_400_000, 50, v => s.Ms = v), Ui.Hint("ms")]);
+        if (s.Ms > 0) time.Children.AddRange([Num(s, StepNumbers.Ms, s.Ms.Value, 1, 86_400_000, 50, v => s.Ms = v), Ui.Hint("ms")]);
         foreach (var c in time.Children) c.VerticalAlignment = VerticalAlignment.Center;
-        return [stick, way, Ui.Row(new TextBlock { Text = "How far" }, Ui.Number(s.Count ?? 100, 1, 100, 5, v => s.Count = v), Ui.Hint("%")), Field("How long", time), ControllerHint()];
+        return [stick, way, Ui.Row(new TextBlock { Text = "How far" }, Num(s, StepNumbers.Count, s.Count ?? 100, 1, 100, 5, v => s.Count = v), Ui.Hint("%")), Field("How long", time), ControllerHint()];
+    }
+
+    Control[] Wheel(MacroStep s)
+    {
+        // An older step has its notches in Y, which is now only for the spot.
+        s.Count ??= Math.Clamp(s.Notches, -100, 100);
+        if (s.X == null) s.Y = null;
+        return
+        [
+            Field("Direction", Pick<(bool Sideways, bool Positive)>([("Up", (false, true)), ("Down", (false, false)), ("Left", (true, false)), ("Right", (true, true))], (s.Sideways == true, !(s.Count < 0)),
+                v => (s.Sideways, s.Count) = (v.Sideways ? true : null, Math.Abs(s.Count ?? 1) * (v.Positive ? 1 : -1)))),
+            Ui.Row(Num(s, StepNumbers.Count, Math.Abs(s.Count.Value), 1, 100, 1, v => s.Count = s.Count < 0 ? -v : v), Ui.Hint("notches")), MoveFirst(s)
+        ];
     }
 
     Control MoveFirst(MacroStep s)
@@ -494,8 +550,8 @@ public sealed class StepDialog : Dialog
 
     Control Coordinates(MacroStep s)
     {
-        var x = Ui.Number(s.X ?? 0, -100_000, 100_000, 1, v => s.X = v);
-        var y = Ui.Number(s.Y ?? 0, -100_000, 100_000, 1, v => s.Y = v);
+        var x = Num(s, StepNumbers.X, s.X ?? 0, -100_000, 100_000, 1, v => s.X = v);
+        var y = Num(s, StepNumbers.Y, s.Y ?? 0, -100_000, 100_000, 1, v => s.Y = v);
         void Capture()
         {
             if (_model.Desktop?.MousePosition() is not var (px, py)) return;
@@ -659,6 +715,26 @@ public sealed class StepDialog : Dialog
         ];
     }
 
+    // --- numbers -----------------------------------------------------------------------
+
+    /// <summary>A number that a variable or a calculation can take the place of.</summary>
+    NumberBox Num(MacroStep s, string name, int now, int min, int max, int step, Action<int> set) =>
+        new(now, min, max, step, set, StepNumbers.Of(s, name), c => StepNumbers.Set(s, name, c), _variables);
+
+    static void Plain(MacroStep s, params string[] numbers)
+    {
+        foreach (string n in numbers) StepNumbers.Set(s, n, null);
+    }
+
+    static void SetSpot(MacroStep s, int x, int y)
+    {
+        (s.X, s.Y) = (x, y);
+        Plain(s, StepNumbers.X, StepNumbers.Y);
+    }
+
+    /// <summary>The step with the values that its variables have now, for a test.</summary>
+    MacroStep Now(MacroStep s) => _model.Variables.Fill(s);
+
     // --- variables ---------------------------------------------------------------------
 
     /// <summary>The variables that the macros have in a list, with a field for the name of a new one beside it.</summary>
@@ -668,12 +744,12 @@ public sealed class StepDialog : Dialog
         string now = MacroVariables.Clean(s.Variable);
         if (_variables.Count == 0 && !mayBeNew && now.Length == 0) return Field(label, Hint("There are no variables yet. Add one from Variables > Create a variable, and choose it here after that."));
         // The first one is chosen until the person picks another.
-        if (now.Length == 0 && _variables.Count > 0) s.Variable = now = _variables[0];
-        string? known = _variables.FirstOrDefault(v => string.Equals(v, now, StringComparison.OrdinalIgnoreCase));
+        if (now.Length == 0 && _variables.Count > 0) s.Variable = now = _variables[0].Name;
+        string? known = _variables.FirstOrDefault(v => string.Equals(v.Name, now, StringComparison.OrdinalIgnoreCase))?.Name;
         var name = Box(known == null ? now : "", "Name of the new variable", v => s.Variable = MacroVariables.Clean(v), 220);
         Avalonia.Automation.AutomationProperties.SetName(name, "Name of the new variable");
         if (_variables.Count == 0) return Field(label, name);
-        IEnumerable<(string, string?)> all = _variables.Select(v => (v, (string?)v));
+        IEnumerable<(string, string?)> all = _variables.Select(v => (v.ToString(), (string?)v.Name));
         if (mayBeNew) all = all.Append(("New variable…", null));
         // One whose step has been deleted stays in sight.
         else if (known == null) all = all.Prepend(($"{now} (not in any macro)", now));
@@ -698,16 +774,15 @@ public sealed class StepDialog : Dialog
         insert.Click += (_, _) =>
         {
             var menu = new MenuFlyout();
-            foreach (string v in _variables)
+            foreach (var v in _variables)
             {
-                // A plain text block, because a menu header would swallow underscores.
-                var item = new MenuItem { Header = new TextBlock { Text = v } };
+                var item = v.Line();
                 item.Click += (_, _) =>
                 {
                     string text = box.Text ?? "";
                     int from = Math.Min(Math.Min(box.SelectionStart, box.SelectionEnd), text.Length), to = Math.Min(Math.Max(box.SelectionStart, box.SelectionEnd), text.Length);
-                    box.Text = $"{text[..from]}{{{v}}}{text[to..]}";
-                    box.SelectionStart = box.SelectionEnd = box.CaretIndex = from + v.Length + 2;
+                    box.Text = $"{text[..from]}{{{v.Name}}}{text[to..]}";
+                    box.SelectionStart = box.SelectionEnd = box.CaretIndex = from + v.Name.Length + 2;
                     box.Focus();
                 };
                 menu.Items.Add(item);
@@ -780,7 +855,7 @@ public sealed class StepDialog : Dialog
 
     // --- PowerShell --------------------------------------------------------------------
 
-    /// <summary>Ends the command or ping that the Test button started.</summary>
+    /// <summary>Ends the command or question that the Test button started.</summary>
     CancellationTokenSource? _command;
 
     Control[] PowerShell(MacroStep s) =>
@@ -799,14 +874,18 @@ public sealed class StepDialog : Dialog
         Test("Test", CommandNow)
     ];
 
-    async void PingNow(MacroStep s)
+    Control AnswerTime(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "Wait for the answer" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? ServerPing.UsualTime, 500, 60_000, 500, v => s.TimeoutMs = v), Ui.Hint("ms at most"));
+
+    /// <summary>For questions whose answer comes from the network.</summary>
+    async void AskNow(string wait, Func<IDesktop, CancellationToken, Task<string>> question)
     {
         if (_model.Desktop is not { } d) return;
         _command?.Cancel();
         var mine = _command = new();
-        _result.Text = "Pinging…";
+        _result.Text = wait;
         string said;
-        try { said = await d.ServerAnswers(s.Copy(), mine.Token) ? "The server answers." : "The server does not answer."; }
+        try { said = await question(d, mine.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception e) { said = e.Message; }
         if (_command == mine) _result.Text = said;
@@ -831,7 +910,7 @@ public sealed class StepDialog : Dialog
         return
         [
             Field("What to do", Ui.Choice(MacroText.DesktopActions, action, v => Redraw(() => (s.Desktop, s.Count) = (v, v == DesktopAction.GoTo ? s.Count ?? 1 : null)))),
-            .. action == DesktopAction.GoTo ? [Ui.Row(new TextBlock { Text = "Desktop" }, Ui.Number(s.Count ?? 1, 1, 50, 1, v => s.Count = v))] : Array.Empty<Control>(),
+            .. action == DesktopAction.GoTo ? [Ui.Row(new TextBlock { Text = "Desktop" }, Num(s, StepNumbers.Count, s.Count ?? 1, 1, 50, 1, v => s.Count = v))] : Array.Empty<Control>(),
             Hint(action switch
             {
                 DesktopAction.GoTo => "Desktops are counted from the left in Task View. The macro stops at this step when there are not that many.",
@@ -844,7 +923,7 @@ public sealed class StepDialog : Dialog
         ];
     }
 
-    Control[] Print(MacroStep s)
+    Control PrinterChoice(MacroStep s)
     {
         IReadOnlyList<string> printers = [];
         try { printers = _model.Desktop?.Printers() ?? []; }
@@ -852,23 +931,17 @@ public sealed class StepDialog : Dialog
         List<(string, string?)> choices = [("The default printer of Windows", null), .. printers.Select(p => (p, (string?)p))];
         // A printer that is not there now stays chosen.
         if (s.Printer is { } chosen && !printers.Contains(chosen)) choices.Add(($"{chosen} (not found)", chosen));
-        return
-        [
-            Field("File", Path(s.Target, v => s.Target = v, "Choose what to print")),
-            Field("Printer", Ui.Choice(choices, s.Printer, v => s.Printer = v)),
-            Hint("PDF files, pictures and text files are printed by DeviceMacro. Other files, such as Word documents, are printed by their own program, if it can do it."),
-            Test("Print now", PrintNow)
-        ];
+        return Field("Printer", Ui.Choice(choices, s.Printer, v => s.Printer = v));
     }
 
-    async void PrintNow()
+    async void PrintNow(Func<IDesktop, CancellationToken, Task> print)
     {
         if (_model.Desktop is not { } d) return;
         _command?.Cancel();
         var mine = _command = new();
         _result.Text = "Printing…";
         string said = "Sent to the printer.";
-        try { await d.Print(MacroFiles.ToPrint(Step.Target), Step.Printer, mine.Token); }
+        try { await print(d, mine.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception e) { said = e.Message; }
         if (_command == mine) _result.Text = said;
@@ -905,9 +978,10 @@ public sealed class StepDialog : Dialog
 
     Control[] PlaceAndSize(MacroStep s)
     {
-        static Control Pair(string first, NumericUpDown a, string second, NumericUpDown b)
+        static Control Pair(string first, NumberBox a, string second, NumberBox b)
         {
-            (a.Width, b.Width) = (130, 130);
+            a.Narrow(130);
+            b.Narrow(130);
             var row = Ui.Row(Field(first, a), Field(second, b));
             row.Margin = new Thickness(28, 0, 0, 0);
             return row;
@@ -919,15 +993,19 @@ public sealed class StepDialog : Dialog
             return c;
         }
         var parts = new List<Control> { Part("Move it", s.X != null, on => s.X = s.Y = on ? 0 : null) };
-        if (s.X != null) parts.Add(Pair("Left", Ui.Number(s.X.Value, -100_000, 100_000, 10, v => s.X = v), "Top", Ui.Number(s.Y ??= 0, -100_000, 100_000, 10, v => s.Y = v)));
+        if (s.X != null) parts.Add(Pair("Left", Num(s, StepNumbers.X, s.X.Value, -100_000, 100_000, 10, v => s.X = v), "Top", Num(s, StepNumbers.Y, s.Y ??= 0, -100_000, 100_000, 10, v => s.Y = v)));
         parts.Add(Part("Change its size", s.Width != null, on => (s.Width, s.Height) = (on ? 1280 : null, on ? 720 : null)));
-        if (s.Width != null) parts.Add(Pair("Width", Ui.Number(s.Width.Value, 50, 100_000, 10, v => s.Width = v), "Height", Ui.Number(s.Height ??= 720, 50, 100_000, 10, v => s.Height = v)));
+        if (s.Width != null) parts.Add(Pair("Width", Num(s, StepNumbers.Width, s.Width.Value, 50, 100_000, 10, v => s.Width = v), "Height", Num(s, StepNumbers.Height, s.Height ??= 720, 50, 100_000, 10, v => s.Height = v)));
         void Take(Area a) => Redraw(() =>
         {
             // Only what is in use, or both when nothing is yet.
             bool all = s.X == null && s.Width == null;
-            if (all || s.X != null) (s.X, s.Y) = (a.X, a.Y);
-            if (all || s.Width != null) (s.Width, s.Height) = (a.Width, a.Height);
+            if (all || s.X != null) SetSpot(s, a.X, a.Y);
+            if (all || s.Width != null)
+            {
+                (s.Width, s.Height) = (a.Width, a.Height);
+                Plain(s, StepNumbers.Width, StepNumbers.Height);
+            }
         });
         void Capture()
         {
@@ -1010,7 +1088,9 @@ public sealed class StepDialog : Dialog
             {
                 s.Color = color.ToHex();
                 // The spot comes along where it matters. It is a place on the screen.
-                if (withSpot) (s.X, s.Y, s.InWindow) = (x, y, null);
+                if (!withSpot) return;
+                SetSpot(s, x, y);
+                s.InWindow = null;
             });
         }, "Shows the color and the coordinates under the mouse until you press F2");
         return Field("Color", Ui.Row(code, patch, pick));
@@ -1019,26 +1099,34 @@ public sealed class StepDialog : Dialog
     static Control Accuracy(MacroStep s) =>
         Ui.Row(new TextBlock { Text = "Accuracy" }, Ui.Number(s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
 
-    Control[] AreaChoice(MacroStep s, bool withPlace, string label = "Search in")
+    Control[] AreaChoice(MacroStep s, bool withPlace, string label = "Search in", bool drawn = false)
     {
         var now = s.Area ?? SearchArea.Screen;
         (string, SearchArea)[] all = [("The whole screen", SearchArea.Screen), ("The active window", SearchArea.Window), ("A chosen area", SearchArea.Region), .. withPlace ? [("Only the coordinate", SearchArea.Place)] : Array.Empty<(string, SearchArea)>()];
+        if (drawn) all = [.. all, ("User capture", SearchArea.Drawn)];
         var list = Field(label, Ui.Choice<SearchArea>(all, now, v => Redraw(() =>
         {
             s.Area = v;
             if (v == SearchArea.Region) s.Region ??= [0, 0, 400, 300];
+            // Only drawing takes time. Without a limit a macro would wait for somebody who has left.
+            if (drawn) s.TimeoutMs = v == SearchArea.Drawn ? s.TimeoutMs ?? 30_000 : null;
         })));
         if (now == SearchArea.Place) return [list, Coordinates(s)];
+        if (now == SearchArea.Drawn) return [list, Hint("When the macro comes to this step, the screen goes darker and you drag over the area with the left mouse button held down. Esc or a right click gives up.")];
         if (now != SearchArea.Region) return [list];
         var r = s.Region ??= [0, 0, 400, 300];
         var row = Ui.Row();
         foreach (var (i, name) in new[] { "Left", "Top", "Width", "Height" }.Index())
         {
-            var n = Ui.Number(r[i], i < 2 ? -100_000 : 1, 100_000, 10, v => r[i] = v);
-            n.Width = 118;
+            var n = Num(s, StepNumbers.Region[i], r[i], i < 2 ? -100_000 : 1, 100_000, 10, v => r[i] = v);
+            n.Narrow(118);
             row.Children.Add(Field(name, n));
         }
-        var capture = Ui.Button("Capture", async () => { if (await ScreenPick.Area(this, _model) is var (a, _)) Redraw(() => s.Region = [a.X, a.Y, a.Width, a.Height]); }, "Drag over the area on the screen");
+        var capture = Ui.Button("Capture", async () => { if (await ScreenPick.Area(this, _model) is var (a, _)) Redraw(() =>
+        {
+            s.Region = [a.X, a.Y, a.Width, a.Height];
+            Plain(s, StepNumbers.Region);
+        }); }, "Drag over the area on the screen");
         return [list, row, capture];
     }
 
@@ -1080,7 +1168,9 @@ public sealed class StepDialog : Dialog
             Redraw(() =>
             {
                 (s.Image, s.Frame) = (p.ToText(), null);
-                if (s.Kind == StepKind.IfImage) (s.X, s.Y, s.InWindow) = (a.X, a.Y, null);
+                if (s.Kind != StepKind.IfImage) return;
+                SetSpot(s, a.X, a.Y);
+                s.InWindow = null;
             });
         });
         var file = Ui.Button("Choose a file", async () =>
@@ -1119,8 +1209,9 @@ public sealed class StepDialog : Dialog
         Check("Whole words only, so that \"OK\" is not found in \"Book\"", s.WholeWords, v => s.WholeWords = v)
     ];
 
-    static Control[] ToText(MacroStep s) =>
-        [.. ToImage(s, "text"), Ui.Row(new TextBlock { Text = "If the text is in many places, go to" }, Ui.Choice(MacroText.Places, s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v))];
+    Control[] ToText(MacroStep s) => [.. ToImage(s, "text"), OneOfMany(s, "If the text is in many places, go to")];
+
+    static Control OneOfMany(MacroStep s, string label) => Ui.Row(new TextBlock { Text = label }, Ui.Choice(MacroText.Places, s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v));
 
     Control[] ScanParts(MacroStep s) =>
     [
@@ -1129,14 +1220,77 @@ public sealed class StepDialog : Dialog
         .. SaveChoice(s), Limit(s), Test("Test", ScanNow)
     ];
 
-    /// <summary>Where the content of the code goes. The variables come beside the choice, and the settings of a file below it.</summary>
-    Control[] SaveChoice(MacroStep s)
+    /// <summary>The part of the screen that a step reads, or "User capture" with its time limit, and what happens when nothing was read.</summary>
+    /// <param name="what">What is read, such as "text".</param>
+    Control[] AreaToRead(MacroStep s, string label, string what) =>
+    [
+        .. AreaChoice(s, false, label, true),
+        .. s.Area == SearchArea.Drawn
+            ? new[] { Limit(s), Hint($"The same happens if you give up or there is no {what} in the area.") }
+            : [Otherwise(s, $"If there is no {what}")]
+    ];
+
+    /// <summary>The area for a test, which the person draws if the step asks for it. Null when they gave up.</summary>
+    static async Task<Area?> AreaNow(IDesktop d, MacroStep s) => (s.Area == SearchArea.Drawn ? await d.DrawArea(0, default) : d.AreaOf(s))?.Within(d.Screens());
+
+    Control[] ReadParts(MacroStep s) =>
+    [
+        .. AreaToRead(s, "Read the text of", "text"), .. SaveChoice(s, "Save the text to", "ocr_text"),
+        Check("Clean text", s.CleanText, v => s.CleanText = v),
+        Hint("Takes out extra spaces and stray marks such as | and \u2022, and joins sentences and words that were cut at the end of a line."),
+        Test("Test", ReadNow)
+    ];
+
+    Control[] FindObjectParts(MacroStep s) =>
+    [
+        Field("Objects to look for", new ObjectPicker(s.Texts, v => s.Texts = v)),
+        .. AreaChoice(s, false), Sureness(s), .. ToImage(s, "object"), OneOfMany(s, "If there are many, go to"),
+        NumberVariable(s), Limit(s), .. FirstTime(), Test("Test", FindObjectsNow)
+    ];
+
+    Control[] ScanObjectParts(MacroStep s) =>
+    [
+        .. AreaToRead(s, "Recognize the objects in", "object"), Sureness(s),
+        Field("What to save", Ui.Choice<ObjectList>([("Names and numbers, such as \"horse: 5, person: 1\"", ObjectList.NamesAndNumbers), ("Only the names, such as \"horse, person\"", ObjectList.Names), ("Only how many there are, such as \"6\"", ObjectList.Number)],
+            s.Objects ?? ObjectList.NamesAndNumbers, v => s.Objects = v == ObjectList.NamesAndNumbers ? null : v)),
+        .. SaveChoice(s, "Save it to", "objects"),
+        Check("Show what was recognized in a window too", s.Tell, v => s.Tell = v), Hint("The macro goes on when you close the window."),
+        .. FirstTime(), Test("Test", ScanObjectsNow)
+    ];
+
+    static Control Sureness(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "At least" }, Ui.Number(s.Sure ?? ScreenObjects.UsualSure, ScreenObjects.LeastSure, 95, 5, v => s.Sure = v == ScreenObjects.UsualSure ? null : v), Ui.Hint("% sure. Smaller finds more, but also more that is wrong."));
+
+    /// <summary>The variable that gets how many objects were found.</summary>
+    Control NumberVariable(MacroStep s)
+    {
+        var name = Box(s.Variable, "Such as object_count", v => s.Variable = MacroVariables.Clean(v), 160);
+        Avalonia.Automation.AutomationProperties.SetName(name, "Name of the variable for the number");
+        var on = new CheckBox { Content = "Save how many there are to a variable", IsChecked = s.Variable != null };
+        name.IsVisible = s.Variable != null;
+        on.IsCheckedChanged += (_, _) =>
+        {
+            s.Variable = on.IsChecked == true ? MacroVariables.Free("object_count", MacroVariables.Of(_steps)) : null;
+            name.Text = s.Variable ?? "";
+            // Emptying the box writes an empty name.
+            if (on.IsChecked != true) s.Variable = null;
+            name.IsVisible = on.IsChecked == true;
+        };
+        return Ui.Row(on, name);
+    }
+
+    static Control[] FirstTime() => [Hint($"Objects are recognized on this computer, and nothing on the screen is sent anywhere. The first use downloads the network for it from GitHub ({ObjectFinder.Megabytes} MB), and Test does that too.")];
+
+    /// <summary>Where what was read goes. The variables come beside the choice, and the settings of a file below it.</summary>
+    /// <param name="own">The name of the new variable that is offered first, so that the step does not write over that of another. Null offers the first one there is.</param>
+    Control[] SaveChoice(MacroStep s, string label = "Save the content to", string? own = null)
     {
         var now = s.SaveTo ?? SaveTo.Clipboard;
-        var to = Field("Save the content to", Ui.Choice<SaveTo>([("Clipboard", SaveTo.Clipboard), ("Variable", SaveTo.Variable), ("File", SaveTo.File)], now, v => Redraw(() =>
+        var to = Field(label, Ui.Choice<SaveTo>([("Clipboard", SaveTo.Clipboard), ("Variable", SaveTo.Variable), ("File", SaveTo.File)], now, v => Redraw(() =>
         {
             // A name that is left behind would stay in the lists of variables.
             (s.SaveTo, s.Variable) = (v, v == SaveTo.Variable ? s.Variable ?? "" : null);
+            if (v == SaveTo.Variable && own != null && MacroVariables.Clean(s.Variable).Length == 0) s.Variable = MacroVariables.Free(own, MacroVariables.Of(_steps));
             if (v == SaveTo.File && s.To == null) (s.To, s.Append, s.CreateMissing) = ("", true, true);
         })));
         return now switch
@@ -1161,10 +1315,98 @@ public sealed class StepDialog : Dialog
         return [.. all];
     }
 
-    static Control[] ToImage(MacroStep s, string what = "image")
+    enum Recording { StartStop, StartPause, Start, Stop }
+
+    /// <summary>The inputs and outputs of the computer, once Windows has told them.</summary>
+    (List<string> Inputs, List<string> Outputs)? _sounds;
+
+    async Task FindSounds()
+    {
+        try { _sounds = await AudioSettings.Find(); }
+        catch (Exception e)
+        {
+            _sounds = ([], []);
+            Log.Write($"The sound devices could not be read: {e.Message}");
+        }
+    }
+
+    Control[] RecordParts(MacroStep s)
+    {
+        var now = s.Pauses == true ? Recording.StartPause : s.Turn switch { Turn.On => Recording.Start, Turn.Off => Recording.Stop, _ => Recording.StartStop };
+        // Only filled in again, because drawing the whole window anew would take the focus from what is being written.
+        var place = new ContentControl();
+        void ShowDevices() => place.Content = AudioSettings.Recorded(_sounds?.Inputs ?? [], _sounds?.Outputs ?? [], s.Device, s.Playing == true,
+            now == Recording.Stop ? "Every recording that is running" : "Same as in ClipMacro's audio settings", (device, playing) => (s.Device, s.Playing) = (device, playing ? true : null));
+        ShowDevices();
+        if (_sounds == null) _ = Load();
+        async Task Load()
+        {
+            await FindSounds();
+            ShowDevices();
+        }
+        List<Control> all =
+        [
+            Field("What to do", Pick<Recording>([("Start / Stop", Recording.StartStop), ("Start / Pause", Recording.StartPause), ("Start", Recording.Start), ("Stop", Recording.Stop)], now, v => Redraw(() =>
+                (s.Turn, s.Pauses) = (v switch { Recording.Start => Turn.On, Recording.Stop => Turn.Off, _ => null }, v == Recording.StartPause ? true : null)))),
+            Hint(now switch
+            {
+                Recording.StartStop => "The first time starts the recording, and the next time stops it.",
+                Recording.StartPause => "The first time starts the recording, the next one pauses it, and the one after that goes on with the same recording. A Stop step ends it.",
+                Recording.Start => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs. A Stop step ends it.",
+                _ => "Ends the recording, also a paused one."
+            }),
+            Field(now == Recording.Stop ? "Stop the recording of" : "Record from", place)
+        ];
+        if (now != Recording.Stop) all.Add(Hint("Many devices can be recorded at the same time, each with a step of its own."));
+        if (s.EndsRecording)
+        {
+            // A step from an older version is shown as what it is closest to.
+            var after = s.After ??= ClipAfter.Open;
+            all.Add(Field("When it stops", Pick<ClipAfter>([("Open ClipMacro", ClipAfter.Open), ("Save", ClipAfter.Save)], after, v => Redraw(() => s.After = v))));
+            if (after == ClipAfter.Open) all.Add(Hint("Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open."));
+            else
+            {
+                all.Add(Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)));
+                all.Add(Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)));
+                var fixes = Ui.Column([.. MacroText.SoundFixNames.Select(f => Check(f.Name, s.Fixes?.Contains(f.Value), v =>
+                {
+                    List<SoundFix> chosen = [.. (s.Fixes ?? []).Where(x => x != f.Value), .. v == true ? new[] { f.Value } : []];
+                    s.Fixes = chosen.Count > 0 ? chosen : null;
+                }))]);
+                fixes.Spacing = 2;
+                all.Add(Field("Before saving", fixes));
+                all.Add(Hint("The file is named by the date and time, and a file that is there already is never replaced."));
+            }
+        }
+        if (now != Recording.Stop) all.Add(Hint("Mono or stereo, the quality, the length and sound activation come from the audio settings of ClipMacro."));
+        return [.. all];
+    }
+
+    Control[] ToImage(MacroStep s, string what = "image")
     {
         var where = Ui.Choice<bool>([($"to the middle of the {what}", false), ($"to a random spot on the {what}", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null);
-        return [Ui.Row(Check("Move the mouse", s.MoveThere, v => s.MoveThere = v), where), Wander(s)];
+        return [Ui.Row(Check("Move the mouse", s.MoveThere, v => s.MoveThere = v), where), Wander(s), SpotVariables(s)];
+    }
+
+    /// <summary>The variables that get the place of what was found.</summary>
+    Control SpotVariables(MacroStep s)
+    {
+        var hint = Hint("");
+        void Show() => hint.Text = MacroVariables.Spot(s) is var (x, y) ? $"The place goes to {{{x}}} and {{{y}}} when it is found." : "Write a name for the variables.";
+        var name = Box(s.SpotVariable, "Such as pixel", v => { s.SpotVariable = MacroVariables.Clean(v); Show(); }, 160);
+        Avalonia.Automation.AutomationProperties.SetName(name, "Name of the variables");
+        Show();
+        var on = new CheckBox { Content = "Save X and Y to variables", IsChecked = s.SpotVariable != null };
+        name.IsVisible = hint.IsVisible = s.SpotVariable != null;
+        on.IsCheckedChanged += (_, _) =>
+        {
+            s.SpotVariable = null;
+            if (on.IsChecked == true) MacroVariables.GiveNames(s, _steps);
+            name.Text = s.SpotVariable ?? "";
+            name.IsVisible = hint.IsVisible = on.IsChecked == true;
+            Show();
+        };
+        return Ui.Column(Ui.Row(on, name), hint);
     }
 
     Control[] PadColor(MacroStep s)
@@ -1217,9 +1459,9 @@ public sealed class StepDialog : Dialog
     async void FindTextNow()
     {
         if (_model.Desktop is not { } d) return;
-        var s = (Step.If ?? Step).Copy();
         try
         {
+            var s = Now(Step.If ?? Step).Copy();
             _result.Text = await ScreenPick.Behind(this, () => Task.Run(() =>
             {
                 if (d.FindText(s) is { } found)
@@ -1238,29 +1480,112 @@ public sealed class StepDialog : Dialog
     async void ScanNow()
     {
         if (_model.Desktop is not { } d) return;
-        var s = Step.Copy();
         try
         {
+            var s = Now(Step).Copy();
             _result.Text = await ScreenPick.Behind(this, () => Task.Run(() => d.FindCode(s) is { } c
                 ? $"Found {c.Kind} at {c.Area.Middle.X}, {c.Area.Middle.Y}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found."));
         }
         catch (Exception e) { _result.Text = e.Message; }
     }
 
+    async void ReadCodeNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        try
+        {
+            var s = Now(Step);
+            _result.Text = await ScreenPick.Behind(this, async () =>
+            {
+                if (await AreaNow(d, s) is not { } area) return "No area was drawn.";
+                return await Task.Run(() => d.CodeToRead(s, area)) is { } c ? $"Found {c.Kind}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found.";
+            });
+        }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    async void ReadNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        try
+        {
+            var s = Now(Step);
+            _result.Text = await ScreenPick.Behind(this, async () =>
+            {
+                if (await AreaNow(d, s) is not { } area) return "No area was drawn.";
+                string text = area.IsEmpty ? "" : await Task.Run(() => ScreenText.Of(d.ReadText(area), s.CleanText == true));
+                return text.Length == 0 ? "There is no text that could be read." : $"This was read:\n{(text.Length > 300 ? text[..300] + "..." : text)}";
+            });
+        }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    /// <summary>Shows how the download goes, if there is one.</summary>
+    Task PrepareObjects(IDesktop d)
+    {
+        int shown = -1;
+        return d.PrepareObjects(part =>
+        {
+            int percent = (int)(part * 100);
+            if (Interlocked.Exchange(ref shown, percent) != percent) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (shown == percent) _result.Text = $"Downloading the network, only this once: {percent} %"; });
+        }, _closed.Token);
+    }
+
+    /// <summary>Runs a test of recognizing, with the window out of the way after the download.</summary>
+    async void Recognize(Func<IDesktop, MacroStep, Task<string>> test)
+    {
+        if (_model.Desktop is not { } d) return;
+        try
+        {
+            await PrepareObjects(d);
+            var s = Now(Step).Copy();
+            _result.Text = await ScreenPick.Behind(this, () => test(d, s));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    void FindObjectsNow() => Recognize((d, s) => Task.Run(() =>
+    {
+        var area = d.AreaOf(s);
+        var all = area.IsEmpty ? [] : d.FindObjects(area);
+        var places = ScreenObjects.Wanted(all, s);
+        if (places.Count > 0)
+        {
+            var place = ScreenText.Choose(places, s.Which ?? WhichPlace.Top, area, d.MousePosition()) ?? places[0];
+            return $"Found {places.Count}{(places.Count > 1 ? $". {(s.Which == WhichPlace.None ? "One of them" : "The chosen one")} is" : "")} at {place.Middle.X}, {place.Middle.Y}.";
+        }
+        // Tells whether it was taken for something else.
+        return all.Count == 0 ? "Not found. Nothing was recognized there." : $"Not found. This was recognized there: {Surest(all)}";
+    }));
+
+    void ScanObjectsNow() => Recognize(async (d, s) =>
+    {
+        if (await AreaNow(d, s) is not { } area) return "No area was drawn.";
+        var all = area.IsEmpty ? [] : await Task.Run(() => d.FindObjects(area));
+        List<ScreenObject> sure = [.. ScreenObjects.SureOf(all, s)];
+        return sure.Count > 0 ? $"This was recognized: {ScreenObjects.Of(sure, ObjectList.NamesAndNumbers)}" : all.Count == 0 ? "Nothing was recognized." : $"Nothing was recognized surely enough. The nearest: {Surest(all)}";
+    });
+
+    static string Surest(IEnumerable<ScreenObject> all) => string.Join(", ", all.OrderByDescending(o => o.Sure).Take(6).Select(o => $"{o.Name} ({o.Sure * 100:0} %)"));
+
     async void ShootNow()
     {
         if (_model.Desktop is not { } d) return;
-        var s = Step.Copy();
-        try { _result.Text = $"Saved {await ScreenPick.Behind(this, () => Task.Run(() => _model.Screenshots.Take(d, s)))}"; }
+        try
+        {
+            var s = Now(Step).Copy();
+            _result.Text = $"Saved {await ScreenPick.Behind(this, () => Task.Run(() => _model.Screenshots.Take(d, s)))}";
+        }
         catch (Exception e) { _result.Text = e.Message; }
     }
 
     async void FindNow()
     {
         if (_model.Desktop is not { } d) return;
-        var s = (Step.If ?? Step).Copy();
         try
         {
+            var s = Now(Step.If ?? Step).Copy();
             var found = await ScreenPick.Behind(this, () => Task.Run(() => s.Color != null ? d.FindPixel(s) is var (x, y) ? new Area(x, y, 1, 1) : null : d.FindImage(s)));
             _result.Text = found is { } a ? $"Found at {a.X}, {a.Y}." : "Not found.";
         }

@@ -148,8 +148,9 @@ public partial class UiTests
         await Until(() => third.Sound != null && !third.Busy, "the clip");
         Assert.Equal((one, other), (first.OpenFile, second.OpenFile));
         await model.Clips!.Do(Turn.On);
-        await Until(() => Find(w, "Stop").IsEnabled, "the recording of a button");
-        Assert.False(Find(three, "Stop").IsEnabled);
+        Dispatcher.UIThread.RunJobs();
+        // It covers nothing that is open.
+        Assert.All(new Window[] { w, three }, x => Assert.False(Find(x, "Stop").IsEnabled));
         await Task.Delay(100);
         await model.Clips.Do(Turn.Off);
         await Until(() => first.OpenFile != one && !first.Busy, "the clip of the button");
@@ -273,6 +274,28 @@ public partial class UiTests
         Click(w, "Don't save");
         Assert.Null(page.Sound);
         Assert.Equal("Another song", SoundTags.Read(copy).Title);
+        // Save as asks for the place, and the file that was open stays as it was. Without a place the sound stays open.
+        await page.OpenSound(copy);
+        await Ask("Elsewhere");
+        string? place = null;
+        List<string> types = [];
+        page.AskPlace = o => { types = [.. o.FileTypeChoices!.Select(t => t.Name)]; return Task.FromResult(place); };
+        Click(w, "Close");
+        Click(w, "Save as…");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return types.Count > 0 && !page.Busy; }, "the question");
+        Assert.Equal(4, types.Count);
+        Assert.Equal(Path.GetExtension(copy).TrimStart('.').ToUpperInvariant(), types[0]);
+        Assert.NotNull(page.Sound);
+        place = Path.Combine(Path.GetDirectoryName(copy)!, "elsewhere.wav");
+        Click(w, "Close");
+        Click(w, "Save as…");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Sound == null; }, "the sound to close");
+        Assert.Equal(("Another song", "Elsewhere"), (SoundTags.Read(copy).Title, SoundTags.Read(place).Title));
+        // The same from the keyboard.
+        await page.OpenSound(copy);
+        place = Path.Combine(Path.GetDirectoryName(copy)!, "again.wav");
+        w.KeyPress(Avalonia.Input.Key.S, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.S, null);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.OpenFile == place && !page.Busy; }, "the new file");
         w.Close();
     }
 }

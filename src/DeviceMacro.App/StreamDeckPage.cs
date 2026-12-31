@@ -36,7 +36,7 @@ public sealed class StreamDeckPage : DevicePage
     Profile? _tracked;
     string _last = "";
     bool _merge, _loading;
-    (ButtonAction? Action, DeckLook? Look)? _copied;
+    List<(string Key, ButtonAction? Action, DeckLook? Look)> _copied = [];
 
     public ActionPanel Buttons { get; }
     public DeckView View { get; }
@@ -47,6 +47,7 @@ public sealed class StreamDeckPage : DevicePage
     public override IDeviceSession Session => _session;
 
     DeckPlace Place => new(_session.Page, View.Selected);
+    List<DeckPlace> Chosen => [.. View.Group.Select(k => new DeckPlace(_session.Page, k))];
     Profile Profile => _model.SettingsOf(_session.Device);
     DeckPage Page => Profile.DeckPages.FirstOrDefault(p => p.Id == _session.Page) ?? Profile.DeckPages[0];
     ButtonAction? ActionOf(DeckPlace p) => Profile.ButtonsOf(DeviceIds.StreamDeck).GetValueOrDefault(p.Id);
@@ -106,6 +107,11 @@ public sealed class StreamDeckPage : DevicePage
 
         View.SelectionChanged += Follow;
         View.Clicked += at => Buttons.ShowMenu(View, at, this);
+        View.MenuAsked += at =>
+        {
+            Buttons.CloseMenu();
+            KeyMenu.Show(View, at, View.Group.Any(View.IsUsed), _copied.Count > 0, Copy, Cut, Paste, Clear);
+        };
         View.Dropped += (a, b) =>
         {
             Profile.SwapDeckKeys(new(_session.Page, a), new(_session.Page, b));
@@ -126,9 +132,13 @@ public sealed class StreamDeckPage : DevicePage
             if (!_merge) ShowKey();
             View.Update();
         };
+        string shown = session.Page;
         session.ViewChanged += () => Dispatcher.UIThread.Post(() =>
         {
             Buttons.CloseMenu();
+            // Keys chosen on one page say nothing about another.
+            if (shown != session.Page) View.Select(View.Selected);
+            shown = session.Page;
             View.Show(_session.Model);
             ShowPages();
             Follow();
@@ -136,7 +146,7 @@ public sealed class StreamDeckPage : DevicePage
         session.KeyPressed += p => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real key jumps to it.
-            if (IsEffectivelyVisible && !Buttons.IsOpen && p.Page == _session.Page && TopLevel.GetTopLevel(this) is Window { IsActive: true }) View.Select(p.Key);
+            if (IsEffectivelyVisible && !Buttons.IsOpen && p.Page == _session.Page && View.Group.Count == 1 && TopLevel.GetTopLevel(this) is Window { IsActive: true }) View.Select(p.Key);
         });
         // Shows which macros are running.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -189,10 +199,13 @@ public sealed class StreamDeckPage : DevicePage
 
     // --- the chosen key ----------------------------------------------------------------
 
-    void SetLook(DeckPlace p, DeckLook look, bool typing = false)
+    void SetLook(DeckPlace p, DeckLook look, bool typing = false) => SetLooks([p], _ => look, typing);
+
+    /// <summary>Changes the look of many keys as one change.</summary>
+    void SetLooks(IEnumerable<DeckPlace> places, Func<DeckLook, DeckLook> change, bool typing = false)
     {
         _merge = typing;
-        Profile.SetDeckLook(p, look);
+        foreach (var p in places) Profile.SetDeckLook(p, change(Profile.DeckLookOf(p) ?? new DeckLook()));
         _model.Touch();
         _merge = false;
     }
@@ -203,31 +216,35 @@ public sealed class StreamDeckPage : DevicePage
         var place = Place;
         DeckLook Now() => Profile.DeckLookOf(place) ?? new DeckLook();
         var look = Now();
-        var all = Ui.Column(Ui.Heading(place.Name));
+        var places = Chosen;
+        var all = Ui.Column(Ui.Heading(places.Count > 1 ? $"{places.Count} keys" : place.Name));
+        // Dials have no color.
+        var colored = places.Where(p => View.CanShow(p.Key) || p.Key[0] == 'n').ToList();
+        var looks = colored.Select(p => Profile.DeckLookOf(p) ?? new DeckLook()).ToList();
 
-        if (View.CanShow(place.Key))
+        if (places.Count == 1 && View.CanShow(place.Key))
         {
             var label = Ui.Input(look.Label, "What the key does", v => { if (place == Place) SetLook(place, Now() with { Label = v }, typing: true); });
             label.MaxLength = 60;
             all.Children.Add(Ui.Field("Text", label));
         }
-        if (View.CanShow(place.Key) || place.Key[0] == 'n')
+        if (colored.Count > 0)
         {
             var swatches = Ui.Wrap([.. Swatches.Select(s =>
             {
                 var b = new Button
                 {
                     Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = new SolidColorBrush(Color.Parse(s.Hex)),
-                    BorderBrush = look.Color.Equals(s.Hex, StringComparison.OrdinalIgnoreCase) ? Ui.Ink : Ui.Line, BorderThickness = new Thickness(2)
+                    BorderBrush = looks.All(l => l.Color.Equals(s.Hex, StringComparison.OrdinalIgnoreCase)) ? Ui.Ink : Ui.Line, BorderThickness = new Thickness(2)
                 };
                 ToolTip.SetTip(b, s.Name);
-                b.Click += (_, _) => SetLook(place, Now() with { Color = s.Hex });
+                b.Click += (_, _) => SetLooks(colored, l => l with { Color = s.Hex });
                 return (Control)b;
             })]);
             all.Children.Add(Ui.Field("Color", swatches));
-            all.Children.Add(Ui.Field("Other color", Ui.PickColor(look.Color, v => { if (place == Place) SetLook(place, Now() with { Color = v }, typing: true); })));
+            all.Children.Add(Ui.Field("Other color", Ui.PickColor(looks[0].Color, v => { if (Chosen.SequenceEqual(places)) SetLooks(colored, l => l with { Color = v }, typing: true); })));
         }
-        if (View.CanShow(place.Key))
+        if (places.Count == 1 && View.CanShow(place.Key))
         {
             var remove = Ui.Button("Remove", () => SetLook(place, Now() with { Image = null }));
             remove.IsEnabled = look.Image != null;
@@ -235,10 +252,20 @@ public sealed class StreamDeckPage : DevicePage
         }
 
         var paste = Ui.Button("Paste", Paste, "Ctrl+V");
-        paste.IsEnabled = _copied != null;
+        paste.IsEnabled = _copied.Count > 0;
         var undo = Ui.Button("Undo", Undo, "Ctrl+Z");
         undo.IsEnabled = _undo.Count > 0;
         all.Children.Add(Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo));
+
+        if (places.Count > 1)
+        {
+            var uses = places.Select(p => MacroText.Describe(_model.Config, _session.Device, p.Id, p.Default)).Distinct().ToList();
+            all.Children.Add(Ui.Field("When used", new TextBlock { Text = uses.Count == 1 ? uses[0] : "Different on each", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }));
+            all.Children.Add(Ui.Button("Macro", () => Buttons.OpenMacros([.. places.Select(p => p.Id)], $"{places.Count} keys"), "Opens the macro folder, where one macro is chosen or made for all chosen keys"));
+            all.Children.Add(Ui.Hint("A color changes on all chosen keys, and their macros, pictures and texts stay. Macro gives them all the same macro. Copy, Cut and Clear are for all chosen keys, also with the right mouse button, and Undo brings them back. Click one key to choose only it."));
+            _key.Content = all;
+            return;
+        }
 
         all.Children.Add(Ui.Field("When used", new TextBlock
         {
@@ -273,7 +300,7 @@ public sealed class StreamDeckPage : DevicePage
             all.Children.Add(new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = does });
         }
         all.Children.Add(Ui.Button("Macro", Buttons.OpenMacros, "Opens the macro folder, where a macro is chosen or made for this key"));
-        all.Children.Add(Ui.Hint("Click a key to choose what it does. Drag it onto another to swap them, or drop a picture or a GIF on it. A key has a white edge while its macro runs."
+        all.Children.Add(Ui.Hint("Click a key to choose what it does. The right mouse button copies, cuts, pastes and clears. Drag a key onto another to swap them, or drop a picture or a GIF on it. To choose many keys, draw a box over them from beside the keys or from an empty key, or hold Ctrl or Shift. A key has a white edge while its macro runs."
             + (View.Model.Dials > 0 ? " On a dial, the arrows are for turning and the middle for pressing." : "")));
         _key.Content = all;
     }
@@ -296,29 +323,43 @@ public sealed class StreamDeckPage : DevicePage
 
     void Copy()
     {
-        _copied = (ActionOf(Place), Profile.DeckLookOf(Place));
+        _copied = [.. Chosen.Select(p => (p.Key, ActionOf(p), Profile.DeckLookOf(p)))];
         ShowKey();
     }
 
-    void Put(ButtonAction? action, DeckLook? look)
+    void Put(DeckPlace place, ButtonAction? action, DeckLook? look)
     {
         var buttons = Profile.ButtonsOf(DeviceIds.StreamDeck);
         // Actions are replaced and never changed, so two keys can hold the same one. A macro deleted meanwhile leaves nothing to do.
-        if (action == null || action.Kind == ActionKind.Macro && _model.Config.FindMacro(action.MacroId) == null) buttons.Remove(Place.Id);
+        if (action == null || action.Kind == ActionKind.Macro && _model.Config.FindMacro(action.MacroId) == null) buttons.Remove(place.Id);
         // A copy of a counter counts by itself, and one that was cut goes on.
-        else buttons[Place.Id] = action.Tool != null && buttons.Any(b => b.Key != Place.Id && b.Value.Tool == action.Tool)
+        else buttons[place.Id] = action.Tool != null && buttons.Any(b => b.Key != place.Id && b.Value.Tool == action.Tool)
             ? new() { Kind = action.Kind, Tool = Macro.NewId(), Seconds = action.Seconds } : action;
-        Profile.SetDeckLook(Place, look);
+        Profile.SetDeckLook(place, look);
+    }
+
+    /// <summary>Puts what was copied on the chosen keys, as one change. See <see cref="KeyCopy"/>.</summary>
+    void Paste()
+    {
+        if (_copied.Count == 0) return;
+        int left = 0;
+        foreach (var (to, i) in KeyCopy.Places([.. _copied.Select(c => c.Key)], View.Group))
+        {
+            if (View.Has(to)) Put(new(_session.Page, to), _copied[i].Action, _copied[i].Look);
+            else left++;
+        }
+        _model.Touch();
+        Buttons.Reload();
+        if (left > 0) _model.Say($"{AppModel.Count(left, "key")} did not fit, because the edge came before.");
+    }
+
+    /// <summary>Takes away what the chosen keys do and how they look, as one change. Macros stay in their folder.</summary>
+    void Clear()
+    {
+        foreach (var p in Chosen) Put(p, null, null);
         _model.Touch();
         Buttons.Reload();
     }
-
-    void Paste()
-    {
-        if (_copied is var (action, look)) Put(action, look);
-    }
-
-    void Clear() => Put(null, null);
 
     void Cut()
     {

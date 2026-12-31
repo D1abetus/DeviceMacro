@@ -10,6 +10,26 @@ public abstract class DeviceIcon : Control
     protected const double IconHeight = 60;
 }
 
+/// <summary>Another copy of the picture of a device, because each window has a tab for it.</summary>
+sealed class IconCopy : Control
+{
+    readonly DeviceIcon _of;
+    public IconCopy(DeviceIcon of)
+    {
+        _of = of;
+        Show();
+    }
+
+    /// <summary>Another model can have come in the place of the first one.</summary>
+    public void Show()
+    {
+        (Width, Height) = (_of.Width, _of.Height);
+        InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext dc) => _of.Render(dc);
+}
+
 /// <summary>The logo of the app: a hexagon with the steps of a macro and a play sign. Drawn on a canvas of 100 by 100.</summary>
 public sealed class AppLogo : Control
 {
@@ -189,7 +209,7 @@ public sealed class MouseIcon : DeviceIcon
 
     public override void Render(DrawingContext dc)
     {
-        double scale = Bounds.Height / _look.IconArea.Height;
+        double scale = Height / _look.IconArea.Height;
         using var _ = dc.PushTransform(Matrix.CreateTranslation(-_look.IconArea.X, -_look.IconArea.Y) * Matrix.CreateScale(scale, scale));
         _look.DrawFromAbove(dc, Outline);
     }

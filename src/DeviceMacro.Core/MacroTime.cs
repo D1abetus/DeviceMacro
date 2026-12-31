@@ -57,8 +57,8 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
             {
                 var s = steps[i];
                 int end = Math.Min(partner[i], to);
-                // Nobody knows how soon a server answers.
-                if ((s.If ?? s).Kind == StepKind.IfPing) sum += new Part(0, 0, Open: true);
+                // Nobody knows how soon a server or DNS answers.
+                if ((s.If ?? s).Kind is StepKind.IfPing or StepKind.IfDns) sum += new Part(0, 0, Open: true);
                 if (s.IsCondition)
                 {
                     var yes = Steps(steps, partner, i + 1, end, inRepeat);
@@ -76,6 +76,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 {
                     var round = Steps(steps, partner, i + 1, end, true);
                     // Without an end the block is played once.
+                    if (StepNumbers.Any(s, StepNumbers.Count)) round = Longer(round, new Part()) with { Open = true };
                     var all = end == to && partner[i] >= steps.Count ? round with { Then = round.Then == Then.Stop ? Then.Stop : Then.Next, MayLeave = false } : Rounds(round, s.Count is > 0 and var n ? n : 0);
                     // With a condition it can also end before any round, like an IF.
                     sum += s.If == null ? all : Longer(all, new Part());
@@ -128,6 +129,8 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
 
         Part Step(MacroStep s)
         {
+            // Only the variables know how long it takes.
+            if (StepNumbers.Any(s, StepNumbers.Ms, StepNumbers.RandomMinMs, StepNumbers.RandomMs)) return new(0, 0, Open: true);
             int ms = MacroRunner.Clamp(s.Ms);
             switch (s.Kind)
             {
@@ -149,7 +152,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Text when ms > 0:
                     double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
-                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.AppVolume when s.Label != null: return new(0, 0, Open: true, MayStop: true);
                 // Nobody knows in which round the list ends.
                 case StepKind.DataList when s.StartOver != true && s.GoOn != true: return new(0, 0, Open: s.Label != null, MayStop: true);
@@ -165,6 +168,11 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
 
         Part Way(MacroStep s)
         {
+            if (StepNumbers.Any(s, StepNumbers.X, StepNumbers.Y))
+            {
+                _mouse = null;
+                return default;
+            }
             var (from, to) = (_mouse, (s.X ?? 0, s.Y ?? 0, s.InWindow == true));
             _mouse = to;
             // Nobody knows where the mouse is before the first spot, or where a window is.

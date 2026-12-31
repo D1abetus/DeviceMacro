@@ -101,7 +101,14 @@ sealed class FakeDesktop : IDesktop
     public Picture Look(Area area) => Screen.Cut(area);
     public readonly List<ScreenWord[]> Lines = [];
     public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default) => [.. Lines.Select(l => l.Where(w => w.Area.Within(area) == w.Area).ToArray())];
+    /// <summary>How the person draws an area.</summary>
+    public Func<int, CancellationToken, Task<Area?>> Draws = (_, _) => Task.FromResult<Area?>(null);
+    public Task<Area?> DrawArea(int timeout, CancellationToken stop) => Draws(timeout, stop);
     public IReadOnlyList<ScreenCode> ReadCodes(Area area) => [.. CodeReader.Read(Look(area)).Select(c => c with { Area = c.Area with { X = c.Area.X + area.X, Y = c.Area.Y + area.Y } })];
+    public readonly List<ScreenObject> Objects = [];
+    public int Prepared;
+    public Task PrepareObjects(Action<double> progress, CancellationToken stop) { Prepared++; progress(1); return Task.CompletedTask; }
+    public IReadOnlyList<ScreenObject> FindObjects(Area area, CancellationToken stop = default) => [.. Objects.Where(o => o.Area.Within(area) == o.Area)];
     public bool IsWindowOpen(string program, string title) => Open.Contains(program);
     public bool IsWindowInFront(string program, string title) => InFront == program;
     public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
@@ -133,6 +140,11 @@ sealed class FakeDesktop : IDesktop
         Done.Add($"print {Path.GetFileName(file)} on {printer ?? "the default"}");
         return Task.CompletedTask;
     }
+    public Task Print(Picture picture, string name, string? printer, CancellationToken stop)
+    {
+        Done.Add($"print {picture.Width}x{picture.Height} on {printer ?? "the default"}");
+        return Task.CompletedTask;
+    }
     /// <summary>What a PowerShell command does. Null is that it goes well.</summary>
     public Func<CancellationToken, Task<string?>>? Command;
     public Task<string?> PowerShell(string command, bool admin, CancellationToken stop)
@@ -143,6 +155,9 @@ sealed class FakeDesktop : IDesktop
     /// <summary>The servers that answer.</summary>
     public readonly HashSet<string> Servers = [];
     public Task<bool> Ping(string host, int timeout, CancellationToken stop) { Done.Add($"ping {host} {timeout}"); return Task.FromResult(Servers.Contains(host)); }
+    /// <summary>What DNS knows.</summary>
+    public readonly Dictionary<string, string> Names = [];
+    public Task<System.Net.IPAddress?> Lookup(string name, int timeout, CancellationToken stop) { Done.Add($"dns {name} {timeout}"); return Task.FromResult(Names.TryGetValue(name, out var ip) ? System.Net.IPAddress.Parse(ip) : null); }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 

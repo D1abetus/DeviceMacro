@@ -153,6 +153,25 @@ public static class SoundFiles
         Encode(Samples(sound), mp3, "mp3");
     }
 
+    /// <summary>Saves a recording ready: cleaned, in the wanted format and folder. The WAV file goes when the new one is there.</summary>
+    public static string Finish(string wav, ClipEnd how)
+    {
+        string folder = how.Folder ?? Path.GetDirectoryName(wav)!, ending = $".{how.Format.ToString().ToLowerInvariant()}";
+        Directory.CreateDirectory(folder);
+        string made = ClipRecorder.FreeName(folder, Path.GetFileNameWithoutExtension(wav), ending, wav);
+        if (how.Fixes is { Count: > 0 } fixes) Save(SoundFixes.Apply(Load(wav), fixes), made);
+        else if (how.Format == SoundFormat.Wav)
+        {
+            if (made != wav) File.Move(wav, made);
+            return made;
+        }
+        else
+            // Piece by piece, so the length does not matter.
+            using (var sound = Read(wav)) Save(Samples(sound), made, false, null);
+        if (made != wav) File.Delete(wav);
+        return made;
+    }
+
     /// <summary>Makes a copy in another format beside the file, piece by piece, so the length does not matter. Nothing that is there is replaced.</summary>
     public static string Convert(string file, string kind)
     {

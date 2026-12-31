@@ -36,17 +36,19 @@ static class AudioSettings
         return box;
     }
 
-    public static ComboBox Microphone(AppModel model, IReadOnlyList<string> inputs, object from) =>
-        Devices(WithDefault(inputs), model.Config.VoiceInput, "Microphone", v => { model.Config.VoiceInput = v; model.SoundsChosen(from); });
+    /// <param name="window">Which window of VoiceMacro it is for, counted from 1.</param>
+    public static ComboBox Microphone(AppModel model, IReadOnlyList<string> inputs, object from, int window = 1) =>
+        Devices(WithDefault(inputs), model.Config.VoiceInputOf(window), "Microphone", v => { model.Config.SetVoiceInput(window, v); model.SoundsChosen(from); });
 
     /// <summary>In front of a microphone's name, because a name alone does not tell the kind of the device.</summary>
     const string Mic = "\u0001";
 
     /// <summary>What SoundMacro listens to in the current profile, and a hint about it.</summary>
     /// <param name="reload">Shows these again after a choice that changes them.</param>
-    public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload, Control? refresh)
+    /// <param name="number">Which window of SoundMacro it is for, counted from 1.</param>
+    public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload, Control? refresh, int number = 1)
     {
-        var s = model.ProfileOf(DeviceIds.Sound).Sound;
+        var s = model.Config.SoundSourceOf(number);
         var what = Named(Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { s.OneWindow = v; model.SoundsChosen(from); reload(); }), "Listen to");
         string hint = !s.OneWindow ? "Everything that plays on the device, or that the microphone hears, is listened to."
             : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? "Only this program is heard, so music and Discord can't run a macro."
@@ -73,13 +75,24 @@ static class AudioSettings
     public static ComboBox RecordFrom(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, string follow)
     {
         var c = model.Config;
+        return Recorded(inputs, outputs, c.ClipDevice, c.ClipPlaying, follow, (device, playing) =>
+        {
+            (c.ClipDevice, c.ClipPlaying) = (device, playing);
+            model.SoundsChosen(from);
+        });
+    }
+
+    /// <summary>Every device that can be recorded: microphones, and what the outputs play.</summary>
+    /// <param name="device">Null is the first choice, which is called <paramref name="first"/>.</param>
+    public static ComboBox Recorded(IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, string? device, bool playing, string first, Action<string?, bool> set)
+    {
         const string same = "\u0002";
-        return Devices([(follow, same), ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n)),
+        return Devices([(first, same), ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n)),
             ("Computer sound (Windows default)", ""), .. outputs.Distinct().Select(n => ($"Computer sound: {n}", n))],
-            c.ClipDevice == null ? same : c.ClipPlaying ? c.ClipDevice : Mic + c.ClipDevice, "Record from", v =>
+            device == null ? same : playing ? device : Mic + device, "Record from", v =>
             {
-                (c.ClipDevice, c.ClipPlaying) = v == same ? (null, false) : (v.TrimStart(Mic[0]), !v.StartsWith(Mic[0]));
-                model.SoundsChosen(from);
+                if (v == same) set(null, false);
+                else set(v.TrimStart(Mic[0]), !v.StartsWith(Mic[0]));
             });
     }
 
@@ -136,7 +149,7 @@ static class AudioSettings
         return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Sound activated", activated, null), ("Level", level, decibels), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open))), ("ClipMacro plays on", output, null)),
             Ui.Hint("The same settings are used by Record in ClipMacro, and by \"Record sound\" in the menu of a button or as a step of a macro. The first press starts recording. "
                 + (c.ClipTimed ? "The clip is saved when the time is up, or at once with another press. " : "The next one stops and saves the clip. ") + "\"Play the latest clip\" plays it from another button. "
-                + "When the audio input is None, the microphone that Windows uses is recorded.")];
+                + "A \"Record sound\" step can also have a device, a folder and a file format of its own. When the audio input is None, the microphone that Windows uses is recorded.")];
     }
 
     static void PickWindow(Button from, Action<OpenWindow> picked)

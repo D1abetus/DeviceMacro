@@ -2,7 +2,12 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum PadEffect { Off, Steady, Pulse, Blink, Rainbow, Ripple }
+/// <summary>A press sends out a ring of light with the ripple effects and lines of light with the line effects. With "Off" the pad itself stays dark.</summary>
+public enum PadEffect
+{
+    Off, Steady, Pulse, Blink, Rainbow, Ripple, RippleOff,
+    Lines, LinesOff, LinesUpDown, LinesUpDownOff, LinesSides, LinesSidesOff
+}
 
 /// <summary>How one pad looks. A record, so that two looks can be compared.</summary>
 public sealed record PadLook
@@ -57,10 +62,23 @@ public static class PadLights
 {
     public const int FramesPerSecond = 20;
 
+    /// <summary>The pad itself never lights up, not even while its macro runs.</summary>
+    public static bool IsDark(PadEffect effect) => effect is PadEffect.Off or PadEffect.RippleOff or PadEffect.LinesOff or PadEffect.LinesUpDownOff or PadEffect.LinesSidesOff;
+
+    /// <summary>What a press sends out, or null when nothing.</summary>
+    public static RippleShape? Sends(PadEffect effect) => effect switch
+    {
+        PadEffect.Ripple or PadEffect.RippleOff => RippleShape.Ring,
+        PadEffect.Lines or PadEffect.LinesOff => RippleShape.UpDown | RippleShape.Sides,
+        PadEffect.LinesUpDown or PadEffect.LinesUpDownOff => RippleShape.UpDown,
+        PadEffect.LinesSides or PadEffect.LinesSidesOff => RippleShape.Sides,
+        _ => null
+    };
+
     public static Rgb At(PadLook look, int x, int y, double seconds)
     {
         seconds = Math.Floor(seconds * FramesPerSecond) / FramesPerSecond;
-        if (look.Effect == PadEffect.Off || !Rgb.TryParse(look.Color, out var c)) return Rgb.Black;
+        if (IsDark(look.Effect) || !Rgb.TryParse(look.Color, out var c)) return Rgb.Black;
         return look.Effect switch
         {
             // The colors move across the pads.
@@ -88,6 +106,9 @@ public sealed record LaunchpadModel(string Name, string[] PortNames, LaunchpadMo
         new("Launchpad Pro", ["launchpad pro"], Family.Pro, 0x10),
         new("Launchpad / Mini / S", ["launchpad"], Family.Classic)
     ];
+
+    /// <summary>The names of the places for custom modes that the app can write to. The Pro models keep theirs another way, and older ones have none.</summary>
+    public IReadOnlyList<string> MemorySlots => SysexId switch { 0x0D => ["Drums", "Keys", "User"], 0x0C => ["Custom 1", "Custom 2", "Custom 3", "Custom 4"], _ => [] };
 
     /// <summary>Lights set by one message. The newer models take up to about 80.</summary>
     const int Batch = 40;
@@ -184,6 +205,10 @@ public sealed partial class Config
     public const int LeastPadBrightness = 5;
     /// <summary>How bright all lights of the Launchpad are, 5 to 100.</summary>
     public int PadBrightness { get; set; } = 100;
+
+    /// <summary>The place in the Launchpad's memory that was used last, and the color that pads show there when pressed.</summary>
+    public int PadSlot { get; set; } = 2;
+    public string PadPressed { get; set; } = "#FFFFFF";
 
     public LaunchpadSetup LaunchpadSetup(string device = DeviceIds.Launchpad) =>
         new([.. CurrentOf(device).SettingsOf(device).PadPages.Select(p => new PadPage { Id = p.Id, Name = p.Name, Pads = new(p.Pads) })], SetupFor(device).Buttons, BrightnessOf(device));

@@ -480,9 +480,9 @@ public partial class UiTests
         Assert.Null(page.Sound);
         OpenPart(w, "ClipMacro");
         await Opened("the waiting clip");
-        // Recorded while the page is open.
+        // Recorded while the page is open: what is open there is not covered.
         await Run(Turn.On);
-        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Recording");
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Recording");
         await Run(Turn.Off);
         await Opened("the second clip");
         // Edits are not pushed aside.
@@ -793,7 +793,7 @@ public partial class UiTests
             var kept = page.Sound;
             foreach (var (place, at) in new[] { ("At the start", 0), ("At the end", before) })
             {
-                await Do("Add silence");
+                await Menu("Edit", "Add silence…");
                 w.GetVisualDescendants().OfType<NumericUpDown>().First(n => Avalonia.Automation.AutomationProperties.GetName(n) == "Seconds of silence").Value = 0.5m;
                 if (at == 0) Shot(w, "135-clipmacro-silence");
                 Click(w, place);
@@ -803,6 +803,20 @@ public partial class UiTests
                 Assert.Equal(kept.Channels[0], SoundEdit.Delete(page.Sound, at, at + 24000).Channels[0]);
                 await Do("Undo");
             }
+            page.View.Select(0, 0);
+            // The button in the top bar takes silence away. Half a second after the end becomes 0.2 s.
+            await Menu("Edit", "Add silence…");
+            Click(w, "At the end");
+            await Ready();
+            page.View.Select(before - 100, page.Sound.Length);
+            await Do("Remove silence");
+            Shot(w, "145-clipmacro-remove-silence");
+            Click(w, "Shorten");
+            await Ready();
+            Assert.InRange(page.Sound.Length, before + 1, before + 23000);
+            await Do("Undo");
+            await Do("Undo");
+            Assert.Equal(before, page.Sound.Length);
             page.View.Select(0, 0);
 
             // With a real click. The next Space plays, and does not open the menu again.

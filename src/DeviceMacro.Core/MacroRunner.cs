@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace DeviceMacro.Core;
 
 /// <summary>Finds which steps belong together: IF with its ELSE and END IF, and REPEAT with its END.</summary>
@@ -107,7 +109,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList) && MacroVariables.Clean(steps[i].Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -135,7 +137,7 @@ public static class MacroFiles
 }
 
 /// <summary>Plays the steps of one macro.</summary>
-sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, CancellationToken stop)
+sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, PauseGate gate, CancellationToken stop)
 {
     /// <summary>A "Stop macro" step was reached.</summary>
     public sealed class EndException : Exception;
@@ -146,6 +148,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     readonly List<Task> _background = [];
     readonly double _factor = options?.PauseFactor ?? 1;
     long _mouseMoved = long.MinValue;
+    /// <summary>The person draws an area now, so nothing of theirs is blocked and their mouse does not pause the macro.</summary>
+    volatile bool _drawing;
 
     IDesktop Desk => player.Desktop ?? throw new InvalidOperationException("This step needs Windows.");
 
@@ -157,11 +161,14 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (options is not { } o || player.Watcher is not { } watcher || !(o.BlockKeyboard || o.BlockMouse || o.PauseOnMouse)) return null;
         // Without a way to stop, nothing may be blocked.
         bool keys = o.BlockKeyboard && o.StopKeys.Count > 0, mouse = o.BlockMouse && o.StopKeys.Count > 0;
+        HashSet<string> through = [.. o.StopKeys, .. o.OtherKeys ?? []];
         var swallowed = new HashSet<object>();
         (int X, int Y)? at = null;
         return watcher.Watch(keys, mouse || o.PauseOnMouse, e =>
         {
-            if (e.Made || e.Ours) return false;
+            if (e.Made || e.Ours || _drawing) return false;
+            // A paused macro leaves the computer to the person. Only what went down before that and was kept must not come up now.
+            if (gate.On && (e.Down || e.Kind is not (SeenKind.Key or SeenKind.Button))) return false;
             if (e.Kind == SeenKind.Move && o.PauseOnMouse)
             {
                 // A desk that shakes is not a hand.
@@ -174,18 +181,50 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             }
             if (e.Kind == SeenKind.Key)
             {
-                if (!keys || e.Key != null && o.StopKeys.Contains(e.Key)) return false;
+                if (!keys || e.Key != null && through.Contains(e.Key)) return false;
                 // A key that was down before must be allowed to come up.
-                return e.Key == null || (e.Down ? swallowed.Add(e.Key) || true : swallowed.Remove(e.Key));
+                return e.Key == null ? !gate.On : (e.Down ? swallowed.Add(e.Key) || true : swallowed.Remove(e.Key));
             }
             if (!mouse) return false;
             return e.Kind != SeenKind.Button || (e.Down ? swallowed.Add(e.Button) || true : swallowed.Remove(e.Button));
         });
     }
 
-    /// <summary>Waits while the person moves the mouse, and a little longer.</summary>
-    async Task WhileMouseMoves()
+    /// <summary>Waits while the macro is paused, with its keys up. The answer is how many milliseconds that took.</summary>
+    async Task<long> WhilePaused(CancellationToken until)
     {
+        if (!gate.On) return 0;
+        long since = Environment.TickCount64;
+        held.Rest();
+        while (gate.On) await gate.Going.WaitAsync(until);
+        held.GoOn();
+        return Environment.TickCount64 - since;
+    }
+
+    /// <summary>Waits this long, or without an end. A pause of the macro comes on top of it.</summary>
+    public async Task Rest(double ms, CancellationToken until)
+    {
+        bool endless = ms < 0;
+        while (true)
+        {
+            await WhilePaused(until);
+            long since = Stopwatch.GetTimestamp();
+            using var over = CancellationTokenSource.CreateLinkedTokenSource(until);
+            var wait = Task.Delay(endless ? Timeout.Infinite : (int)Math.Round(ms), over.Token);
+            if (wait.IsCompleted || await Task.WhenAny(wait, gate.Pausing) == wait)
+            {
+                await wait;
+                return;
+            }
+            over.Cancel();
+            if (!endless) ms = Math.Max(0, ms - Stopwatch.GetElapsedTime(since).TotalMilliseconds);
+        }
+    }
+
+    /// <summary>Waits while the macro is paused, and while the person moves the mouse and a little longer. The answer is how long the pause was.</summary>
+    async Task<long> Halt()
+    {
+        long paused = await WhilePaused(stop);
         while (Volatile.Read(ref _mouseMoved) is var last && last != long.MinValue)
         {
             if (Environment.TickCount64 - last >= StillTime.TotalMilliseconds)
@@ -195,6 +234,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             }
             await Task.Delay(50, stop);
         }
+        return paused;
     }
 
     // --- time --------------------------------------------------------------------------
@@ -203,9 +243,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     async Task Pause(int ms)
     {
         double left = Math.Min(ms * _factor, int.MaxValue / 2);
-        await WhileMouseMoves();
-        await Task.Delay((int)Math.Round(left), stop);
-        await WhileMouseMoves();
+        await Halt();
+        await Rest(left, stop);
+        await Halt();
     }
 
     internal static int Clamp(int? ms) => Math.Clamp(ms ?? 0, 0, 86_400_000);
@@ -220,7 +260,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             if (done()) return true;
             if (timeout > 0 && Environment.TickCount64 - start >= timeout) return false;
             await Task.Delay(Look, stop);
-            await WhileMouseMoves();
+            // The time limit stands still too.
+            start += await Halt();
         }
     }
 
@@ -278,13 +319,27 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     async Task GoToFound(MacroStep s, Area found)
     {
-        if (s.MoveThere != true) return;
-        var spot = s.AnySpot == true ? (found.X + Random.Shared.Next(found.Width), found.Y + Random.Shared.Next(found.Height)) : found.Middle;
-        await Go(spot, s.Wander);
+        bool move = s.MoveThere == true;
+        var spot = move && s.AnySpot == true ? (found.X + Random.Shared.Next(found.Width), found.Y + Random.Shared.Next(found.Height)) : found.Middle;
+        SaveSpot(s, spot);
+        if (move) await Go(spot, s.Wander);
     }
 
-    Task GoToText(MacroStep s, FoundText found) =>
-        s.MoveThere == true && ScreenText.Choose(found.Places, s.Which ?? WhichPlace.Top, Desk.AreaOf(s), Desk.MousePosition()) is { } place ? GoToFound(s, place) : Task.CompletedTask;
+    /// <param name="places">All the places where the text or object of the step is.</param>
+    async Task GoToOne(MacroStep s, IReadOnlyList<Area> places)
+    {
+        if (ScreenText.Choose(places, s.Which ?? WhichPlace.Top, Desk.AreaOf(s), Desk.MousePosition()) is { } place) await GoToFound(s, place);
+        // The mouse stays when no place is wanted for it, but something was found all the same.
+        else if (places is [var first, ..]) SaveSpot(s, first.Middle);
+    }
+
+    /// <summary>Puts the place of what was found in the variables of the step.</summary>
+    void SaveSpot(MacroStep s, (int X, int Y) spot)
+    {
+        if (MacroVariables.Spot(s) is not var (x, y)) return;
+        SetVariable(x, spot.X.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SetVariable(y, spot.Y.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
 
     // --- keys --------------------------------------------------------------------------
 
@@ -354,6 +409,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     // --- the steps ---------------------------------------------------------------------
 
+    /// <summary>How many times a REPEAT goes round, and -1 is without an end. A count of 0 that comes from a variable means not even once, because a list or a counter can be empty.</summary>
+    int Rounds(MacroStep s) => Filled(s).Count is > 0 and var n ? n : StepNumbers.Any(s, StepNumbers.Count) ? 0 : -1;
+
     public async Task PlayOnce(Macro m, bool keep = false, int depth = 0)
     {
         var steps = m.Steps;
@@ -367,7 +425,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             var before = loops.ToDictionary(l => l.Start, l => l.Left);
             loops.Clear();
             for (int r = 0; r < to; r++)
-                if (steps[r].Kind == StepKind.Repeat && partner[r] > to) loops.Push((r, before.TryGetValue(r, out int left) ? left : steps[r].Count is > 0 and var n ? n : -1));
+                if (steps[r].Kind == StepKind.Repeat && partner[r] > to) loops.Push((r, before.TryGetValue(r, out int left) ? left : Rounds(steps[r]) is var n and not 0 ? n : 1));
             // Going round without any waits must not take all of the processor.
             await Task.Delay(1, stop);
             return to;
@@ -375,13 +433,16 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         for (int i = 0; i < steps.Count; i++)
         {
             stop.ThrowIfCancellationRequested();
-            await WhileMouseMoves();
+            await Halt();
             var s = steps[i];
             switch (s.Kind)
             {
                 case StepKind.Else when partner[i] > i: i = partner[i]; break;
                 case StepKind.Repeat when s.If != null && !await IsSo(s.If): i = partner[i]; break;
-                case StepKind.Repeat: loops.Push((i, s.Count is > 0 and var n ? n : -1)); break;
+                case StepKind.Repeat:
+                    if (Rounds(s) is var rounds && rounds == 0) i = partner[i];
+                    else loops.Push((i, rounds));
+                    break;
                 case StepKind.EndRepeat when loops.TryPeek(out var loop) && loop.Start == partner[i]:
                     loops.Pop();
                     if (loop.Left == 1) break;
@@ -423,6 +484,14 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     /// <summary>Every step that gives a variable a value does it through this.</summary>
     void SetVariable(string? name, string value) => player.Variables.Set(name, value);
 
+    /// <summary>Puts what was read from the screen where the step wants it.</summary>
+    void SaveFound(MacroStep s, string text)
+    {
+        if (s.SaveTo == SaveTo.Variable) SetVariable(s.Variable, text);
+        else if (s.SaveTo == SaveTo.File) SaveToFile(s, text);
+        else Desk.SetClipboard(text);
+    }
+
     /// <summary>Writes a text to the file of a step, as its settings ask.</summary>
     static void SaveToFile(MacroStep s, string content) => MacroVariables.Save(content, FilePath(s.To), s.Append == true, s.CreateMissing == true);
 
@@ -433,21 +502,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         return player.Variables.Get(clean) ?? throw new InvalidOperationException($"There is no variable \"{clean}\" yet.");
     }
 
-    /// <summary>The step with values in the place of the {names} in its texts.</summary>
-    MacroStep Filled(MacroStep s)
-    {
-        // A calculation reads its variables itself, and the lines of a data list are taken as they are.
-        // A value that came from outside, such as from the clipboard, must never become a part of a command.
-        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell);
-        static bool Has(string? t) => t?.Contains('{') == true;
-        if (!(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
-        string? Fill(string? t) => t == null ? null : player.Variables.Fill(t);
-        s = s.Copy();
-        if (text) s.Text = Fill(s.Text);
-        (s.Target, s.Arguments, s.Title, s.To) = (Fill(s.Target), Fill(s.Arguments), Fill(s.Title), Fill(s.To));
-        s.Texts = s.Texts?.Select(t => player.Variables.Fill(t)).ToList();
-        return s;
-    }
+    MacroStep Filled(MacroStep s) => player.Variables.Fill(s);
 
     void NextLine(MacroStep s)
     {
@@ -477,15 +532,20 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfWindow: return Desk.IsWindowOpen(s.Target ?? "", s.Title ?? "");
             case StepKind.IfWindowActive: return Desk.IsWindowInFront(s.Target ?? "", s.Title ?? "");
             case StepKind.IfFile: return FileExists(s.Target);
+            case StepKind.IfVariable: return player.Variables.Matches(s);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
+            case StepKind.IfDns:
+                if (await Desk.AddressFromDns(s, stop) is not { } ip) return false;
+                if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, ip.ToString());
+                return true;
             case StepKind.IfPixel:
                 if (!Desk.PixelMatches(s)) return false;
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
                 return true;
             case StepKind.IfText:
                 if (Desk.FindText(s, stop) is not { } text) return false;
-                await GoToText(s, text);
+                await GoToOne(s, text.Places);
                 return true;
             default:
                 if (Desk.FindImage(s, stop) is not { } found) return false;
@@ -547,14 +607,14 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.Headset: (player.Headset ?? throw new InvalidOperationException("The headset is not connected.")).Change(s.Headset ?? HeadsetChange.Noise, s.Count ?? HeadsetSession.Next); break;
             case StepKind.Obs: await (player.Obs ?? throw new InvalidOperationException("OBS can't be used here.")).Do(s, stop); break;
             case StepKind.Discord: await (player.Discord ?? throw new InvalidOperationException("Discord can't be used here.")).Do(s, stop); break;
-            case StepKind.Record: await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s.Turn ?? Turn.Toggle, stop); break;
+            case StepKind.Record: await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s, stop); break;
             case StepKind.PlayClip:
                 string clip = player.Clips?.Latest() ?? throw new InvalidOperationException("There is no clip to play yet. Record one first.");
                 player.PlaySound(slot, clip, Math.Clamp(s.Volume ?? 100, 0, 100));
                 break;
             case StepKind.Scroll:
                 await GoToSpot(s.X == null ? new() : s);
-                int by = 120 * Math.Clamp(s.Y ?? 1, -100, 100);
+                int by = 120 * Math.Clamp(s.Notches, -100, 100);
                 if (s.Sideways == true) sender.Scroll(0, by);
                 else sender.Scroll(by, 0);
                 break;
@@ -621,17 +681,23 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.FindText:
                 FoundText? text = null;
                 await Expect(s, () => (text = Desk.FindText(s, stop)) != null, $"The text {string.Join(" or ", (s.Texts ?? []).Where(t => t.Trim().Length > 0).Select(t => $"\"{t.Trim()}\""))} was not found on the screen.");
-                if (text != null) await GoToText(s, text);
+                if (text != null) await GoToOne(s, text.Places);
                 break;
             case StepKind.ScanCode:
                 ScreenCode? code = null;
                 await Expect(s, () => (code = Desk.FindCode(s)) != null, "No barcode or QR code was found on the screen.");
                 if (code == null) break;
-                if (s.SaveTo == SaveTo.Variable) SetVariable(s.Variable, code.Text);
-                else if (s.SaveTo == SaveTo.File) SaveToFile(s, code.Text);
-                else Desk.SetClipboard(code.Text);
+                SaveFound(s, code.Text);
                 await GoToFound(s, code.Area);
                 break;
+            case StepKind.ReadText: await ReadText(s); break;
+            case StepKind.ReadCode:
+                if (await AreaToRead(s) is not { } part) break;
+                if (Desk.CodeToRead(s, part) is { } read) SaveFound(s, read.Text);
+                else TimeRanOut(s, "No barcode or QR code was found on the screen.");
+                break;
+            case StepKind.FindObject: await FindObject(s); break;
+            case StepKind.ScanObjects: await ScanObjects(s); break;
             case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
@@ -663,6 +729,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.DataList: NextLine(s); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
             case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
+            case StepKind.PrintWindow: await Desk.Print(Desk.LookAtFront(), "DeviceMacro page", s.Printer, stop); break;
             case StepKind.Print: await Desk.Print(MacroFiles.ToPrint(s.Target), s.Printer, stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
@@ -712,18 +779,91 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     (int X, int Y) Spot(MacroStep s) => s.InWindow == true ? Desk.SpotOf(s) : (s.X ?? 0, s.Y ?? 0);
 
+    /// <summary>The part of the screen that a step reads, which the person draws first if the step asks for it. Null when they did not, and then the step's choice for that has been followed.</summary>
+    async Task<Area?> AreaToRead(MacroStep s)
+    {
+        if (s.Area != SearchArea.Drawn) return Desk.AreaOf(s);
+        var drawn = await Drawn(Clamp(s.TimeoutMs));
+        if (drawn is { } a) return a.Within(Desk.Screens());
+        TimeRanOut(s, "No area was drawn on the screen.");
+        return null;
+    }
+
+    /// <summary>A pause takes the sheet that is drawn on away, because the computer is the person's own meanwhile. After it they can draw in the time that was left.</summary>
+    /// <param name="timeout">In milliseconds. 0 is without a limit.</param>
+    async Task<Area?> Drawn(int timeout)
+    {
+        double left = timeout;
+        while (true)
+        {
+            await Halt();
+            using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            long since = Environment.TickCount64;
+            Area? drawn = null;
+            _drawing = true;
+            try
+            {
+                var drawing = Desk.DrawArea((int)left, over.Token);
+                if (await Task.WhenAny(drawing, gate.Pausing) != drawing) over.Cancel();
+                drawn = await drawing;
+            }
+            catch (OperationCanceledException) when (over.IsCancellationRequested) { }
+            finally { _drawing = false; }
+            stop.ThrowIfCancellationRequested();
+            if (drawn != null || !over.IsCancellationRequested) return drawn;
+            if (timeout > 0) left = Math.Max(1000, left - (Environment.TickCount64 - since));
+        }
+    }
+
+    /// <summary>Saves all the text of an area. What was saved before stays when there is none.</summary>
+    async Task ReadText(MacroStep s)
+    {
+        if (await AreaToRead(s) is not { } area) return;
+        string text = area.IsEmpty ? "" : ScreenText.Of(Desk.ReadText(area, stop), s.CleanText == true);
+        if (text.Length == 0) TimeRanOut(s, "No text was found on the screen.");
+        else SaveFound(s, text);
+    }
+
+    async Task FindObject(MacroStep s)
+    {
+        // A download must not use up the time of the step.
+        await Desk.PrepareObjects(_ => { }, stop);
+        List<Area> places = [];
+        bool found = await Until(() => (places = Desk.FindObjects(s, stop)).Count > 0, Clamp(s.TimeoutMs));
+        // None is a number too, so that a macro can go on and compare it.
+        if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, places.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (found) await GoToOne(s, places);
+        else TimeRanOut(s, $"{(s.Texts is { Count: > 0 } names ? $"No {string.Join(" or ", names)}" : "No object")} was found on the screen.");
+    }
+
+    /// <summary>Tells and saves what is in an area. What was saved before stays when there is nothing, unless only the number is saved.</summary>
+    async Task ScanObjects(MacroStep s)
+    {
+        await Desk.PrepareObjects(_ => { }, stop);
+        if (await AreaToRead(s) is not { } area) return;
+        List<ScreenObject> found = area.IsEmpty ? [] : [.. ScreenObjects.SureOf(Desk.FindObjects(area, stop), s)];
+        var what = s.Objects ?? ObjectList.NamesAndNumbers;
+        if (found.Count > 0 || what == ObjectList.Number) SaveFound(s, ScreenObjects.Of(found, what));
+        if (found.Count == 0) TimeRanOut(s, "No objects were recognized on the screen.");
+        else if (s.Tell == true) await Desk.Message(ScreenObjects.Of(found, ObjectList.NamesAndNumbers), stop);
+    }
+
     async Task WaitInput(MacroStep s)
     {
         if (player.Watcher is not { } watcher) throw new InvalidOperationException("This step needs Windows.");
         var came = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Pausing the macro is not what it waits for.
+        HashSet<string> own = s.Key == null ? [.. options?.StopKeys ?? [], .. options?.OtherKeys ?? []] : [];
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
         using (watcher.Watch(s.Button == null, s.Key == null, e =>
         {
-            if (!e.Ours && e.Down && (e.Kind == SeenKind.Key && (s.Key == null ? s.Button == null : e.Key == s.Key) || e.Kind == SeenKind.Button && (s.Button == null ? s.Key == null : e.Button == s.Button))) came.TrySetResult();
+            if (!e.Ours && !gate.On && !(e.Key != null && own.Contains(e.Key)) && e.Down && (e.Kind == SeenKind.Key && (s.Key == null ? s.Button == null : e.Key == s.Key) || e.Kind == SeenKind.Button && (s.Button == null ? s.Key == null : e.Button == s.Button))) came.TrySetResult();
             return false;
         }))
         {
             int timeout = Clamp(s.TimeoutMs);
-            var first = await Task.WhenAny(came.Task, Task.Delay(timeout > 0 ? timeout : Timeout.Infinite, stop));
+            var first = await Task.WhenAny(came.Task, Rest(timeout > 0 ? timeout : Timeout.Infinite, over.Token));
+            over.Cancel();
             stop.ThrowIfCancellationRequested();
             if (first != came.Task) TimeRanOut(s, "Nothing was pressed in time.");
         }

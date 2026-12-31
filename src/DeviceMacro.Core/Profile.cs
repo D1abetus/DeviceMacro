@@ -8,10 +8,11 @@ public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
-    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing }
-/// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
-public enum SearchArea { Screen, Window, Region, Place }
-public enum TextTest { Equals, Contains, Empty }
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects }
+/// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
+public enum SearchArea { Screen, Window, Region, Place, Drawn }
+/// <summary>The last four compare numbers and are only for variables.</summary>
+public enum TextTest { Equals, Contains, Empty, More, Less, AtLeast, AtMost }
 public enum PowerAction { ShutDown, Restart, Sleep, Lock, LogOut }
 /// <summary>What happens with the virtual desktops of Windows. For GoTo, Count is the number of the desktop, from 1.</summary>
 public enum DesktopAction { Next, Previous, GoTo, New, Close, TaskView }
@@ -35,11 +36,11 @@ public sealed class MacroStep
     public int? Ms { get; set; }
     /// <summary>For waiting: up to this many milliseconds more, by chance.</summary>
     public int? RandomMs { get; set; }
-    /// <summary>Screen position in pixels, for moving the mouse. For the wheel, Y is the number of notches, up being positive.</summary>
+    /// <summary>Screen position in pixels, for moving the mouse. For a wheel step without a Count, Y is the number of notches.</summary>
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
-    /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change, or the server to ping.</summary>
+    /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change, the server to ping, or the name to ask from DNS.</summary>
     public string? Target { get; set; }
     public string? Arguments { get; set; }
     /// <summary>Part of the window title. Empty matches any window of the program.</summary>
@@ -105,6 +106,8 @@ public sealed class MacroStep
     public bool? AnySpot { get; set; }
     /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
     public int? Count { get; set; }
+    /// <summary>How many notches a wheel step turns: up and right are positive. Up to version 0.36 they were in Y, also when that was the place where the mouse goes first.</summary>
+    [JsonIgnore] public int Notches => Count ?? Y ?? 1;
     /// <summary>For REPEAT: the condition that is checked before every round. The rounds end when it is not so. Null repeats without a condition.</summary>
     public MacroStep? If { get; set; }
     /// <summary>The condition of a REPEAT is checked only before the first round.</summary>
@@ -131,12 +134,42 @@ public sealed class MacroStep
     /// <summary>For a screenshot. To is the folder, Text the start of the file's name, and Count the quality of the file.</summary>
     public ShotFormat? SaveAs { get; set; }
     public ShotName? Naming { get; set; }
-    /// <summary>Where the content of a scanned code goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>.</summary>
+    /// <summary>Extra spaces, stray marks and broken lines are taken out of the text that was read, see <see cref="ScreenText.Of"/>.</summary>
+    public bool? CleanText { get; set; }
+    /// <summary>Where the content of a scanned code or the text that was read goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>.</summary>
     public SaveTo? SaveTo { get; set; }
 
+    // For recording sound. To is the folder that the recording is saved to.
+    /// <summary>The device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping, every recording.</summary>
+    public string? Device { get; set; }
+    /// <summary>The device is an output, and what it plays is recorded.</summary>
+    public bool? Playing { get; set; }
+    /// <summary>Pauses a recording that runs, and goes on with one that is paused, instead of stopping it.</summary>
+    public bool? Pauses { get; set; }
+    /// <summary>What happens to the recording that the step stops. Null, as in the steps of version 0.36 and older, keeps it in the folder of the clips, and it is open in ClipMacro when the person goes there.</summary>
+    public ClipAfter? After { get; set; }
+    public SoundFormat? SoundAs { get; set; }
+    /// <summary>What is cleaned before the recording is saved.</summary>
+    public List<SoundFix>? Fixes { get; set; }
+    /// <summary>The step can stop a recording, so it matters what is done with it.</summary>
+    [JsonIgnore] public bool EndsRecording => Kind == StepKind.Record && Pauses != true && Turn != Core.Turn.On;
+
+    // Recognizing objects, see ScreenObjects. Texts are the names of the objects to look for, and without them any object will do.
+    // Variable gets the number of the objects that were found.
+    /// <summary>How sure, in percent, the recognition must be. Null is <see cref="ScreenObjects.UsualSure"/>.</summary>
+    public int? Sure { get; set; }
+    /// <summary>What is saved of the recognized objects. Null is their names and numbers.</summary>
+    public ObjectList? Objects { get; set; }
+    /// <summary>Shows what was recognized in a window too, and goes on when it is closed.</summary>
+    public bool? Tell { get; set; }
+
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
-    /// <summary>The name of the variable that the step makes, changes or saves.</summary>
+    /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, or null or empty for none.</summary>
     public string? Variable { get; set; }
+    /// <summary>Steps that find something on the screen put its place in two variables, which are this name with _x and _y after it. Null does not save the place.</summary>
+    public string? SpotVariable { get; set; }
+    /// <summary>Calculations with variables that take the place of numbers when the step is played, by the name of the property, such as X. See <see cref="StepNumbers"/>.</summary>
+    public Dictionary<string, string>? Numbers { get; set; }
     /// <summary>The value comes from the clipboard instead of from Text.</summary>
     public bool? FromClipboard { get; set; }
     /// <summary>For a new variable: one that exists keeps its value. For a data list: it goes on from the next line when the macro is played again.</summary>
@@ -156,7 +189,7 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText or StepKind.IfPing;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns;
 
     public MacroStep Copy()
     {
@@ -165,6 +198,8 @@ public sealed class MacroStep
         if (Modifiers != null) s.Modifiers = [.. Modifiers];
         if (Region != null) s.Region = [.. Region];
         if (Texts != null) s.Texts = [.. Texts];
+        if (Fixes != null) s.Fixes = [.. Fixes];
+        if (Numbers != null) s.Numbers = new(Numbers);
         s.If = If?.Copy();
         if (Frame != null) s.Frame = [.. Frame];
         return s;
@@ -211,7 +246,7 @@ public sealed class Macro
     [JsonInclude] internal MediaAction? Media { get; set; }
 
     /// <summary>Opening a program, printing a file, making or closing desktops, or Windows asking for administrator rights, over and over is never what someone wants.</summary>
-    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url or StepKind.Print) && s is not ({ Kind: StepKind.PowerShell, AsAdmin: true } or { Kind: StepKind.VirtualDesktop, Desktop: DesktopAction.New or DesktopAction.Close }));
+    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url or StepKind.Print or StepKind.PrintWindow) && s is not ({ Kind: StepKind.PowerShell, AsAdmin: true } or { Kind: StepKind.VirtualDesktop, Desktop: DesktopAction.New or DesktopAction.Close }));
 
     /// <summary>The button stands in for a key or mouse button: down together, up together.</summary>
     [JsonIgnore] public bool HoldsUntilRelease { get; private set; }

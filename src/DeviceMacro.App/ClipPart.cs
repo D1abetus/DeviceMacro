@@ -70,6 +70,8 @@ public sealed class ClipPart : AppPart
     readonly List<Action> _leave = [];
     /// <summary>A finished recording that has not been opened yet.</summary>
     (string File, string? Note, bool Mine)? _recorded;
+    /// <summary>The recording that shows here now. Null for a moment when this page has just asked for one.</summary>
+    ClipTake? _take;
     ClipOrder? _order;
     /// <summary>What was open before the order. It comes back afterwards.</summary>
     Doc? _before;
@@ -128,7 +130,7 @@ public sealed class ClipPart : AppPart
         _envelopeTool = ClipTools.Tool("Envelope tool", ClipTools.Envelope, "Changes the volume over time: click the curve to make points, and drag them up or down (F2)", () => Use(WaveTool.Envelope));
         _stretchTool = ClipTools.Tool("Stretch tool", ClipTools.Longer, "Drag the end of the box: longer makes the sound slower, shorter makes it faster (F3)", () => Use(WaveTool.Stretch));
 
-        var addSilence = ClipTools.Tool("Add silence", ClipTools.AddSilence, "Puts silence before the start, after the end or at the cursor", AskSilence);
+        var removeSilence = ClipTools.Tool("Remove silence", ClipTools.RemoveSilence, "Shortens the long silent parts, in the selection or in everything", AskPauses);
 
         var addLabel = ClipTools.Tool("Add label", ClipTools.Label, "Puts a text or a comment at the cursor, or over the selection (Ctrl+B)", () => AskLabel());
         var menuLabel = Item("Add label…", () => AskLabel(), "Ctrl+B", "Puts a text or a comment at the cursor, or over the selection. Click a label twice to change it.");
@@ -140,6 +142,7 @@ public sealed class ClipPart : AppPart
         // Everything is in the menus, and what is used most is also in the buttons below them.
         MenuItem open = Item("Open…", () => _ = PickAndOpen(), "Ctrl+O", "Opens a sound, or takes the sound of a video such as MP4"),
             save = Item("Save", () => _ = Save(), "Ctrl+S", "Saves the edits to the same file. A new sound asks for a place."),
+            saveAs = Item("Save as…", () => _ = SaveAs(), "Ctrl+Shift+S", "Saves to a place, name and file type that you choose. The sound that was opened stays as it is."),
             export = Sub("Export as", [.. Kinds.Select(k => Item(k.Name, () => _ = PickAndSave(k.Kind)))]),
             convert = Sub("Convert files to", [.. Kinds.Select(k => Item(k.Name, () => _ = PickAndConvert(k.Kind), null, "Makes copies of sounds or videos beside the originals, without opening them here"))]),
             macro = Item("Make a macro", () => _ = MakeMacro(), null, "Makes a macro that plays this sound, which you can then choose for any button");
@@ -190,7 +193,7 @@ public sealed class ClipPart : AppPart
         if (model.Vocals == null) vocals.IsVisible = false;
         foreach (var menu in new[]
         {
-            Sub("File", window, open, menuClose, save, export, metadata, new Separator(), convert, macro),
+            Sub("File", window, open, menuClose, save, saveAs, export, metadata, new Separator(), convert, macro),
             Sub("Edit", _menuUndo, _menuRedo, new Separator(), menuCut, menuCopy, _menuPaste, menuDelete, new Separator(), menuKeep, menuSilence, menuAddSilence, new Separator(), menuLabel),
             Sub("Select", all, none, new Separator(), before, after),
             Sub("View", closer, farther, new Separator(), lookPart, lookAll, new Separator(), clipping),
@@ -202,7 +205,7 @@ public sealed class ClipPart : AppPart
         _menu.Closed += (_, _) => _view.Focus();
 
         _needSelection = [cut, copy, delete, keep, silence, _zoomPart, menuCut, menuCopy, menuDelete, menuKeep, menuSilence, none, lookPart];
-        _needSound = [_close, menuClose, zoomIn, zoomOut, _all, _start, _end, _from, _to, save, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, metadata, addSilence, level, addLabel, menuLabel, menuAddSilence, .. effects];
+        _needSound = [_close, menuClose, zoomIn, zoomOut, _all, _start, _end, _from, _to, save, saveAs, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, metadata, removeSilence, level, addLabel, menuLabel, menuAddSilence, .. effects];
         _needRest = [open, convert];
         _view.EnvelopeChanged += ChangeEnvelope;
         _view.Stretched += Stretch;
@@ -229,7 +232,7 @@ public sealed class ClipPart : AppPart
         ToolTip.SetTip(_settings, "The input, channels, quality and sound activation of recordings, where they go, and the output that ClipMacro plays on");
         _settings.Click += (_, _) => ShowSettings();
         var from = new StackPanel { Spacing = 6, Children = { _source, _settings } };
-        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool, _stretchTool, addSilence, level, addLabel), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
+        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool, _stretchTool, removeSilence, level, addLabel), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
         tools.Spacing = 10;
         ((StackPanel)tools.Children[0]).Spacing = 4;
         var meters = new Grid { Width = 180, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
@@ -310,29 +313,27 @@ public sealed class ClipPart : AppPart
         });
         if (model.Clips is { } clips)
         {
-            // A button or a macro can start and stop the same recording, and it comes to the first page. Each window gets its own.
-            bool Ours() => clips.By == this || clips.By == null && _first;
-            void Started(string _)
+            // Each window has its own recording. Those of buttons and macros show on the first page while nothing is open there, and never cover an open sound.
+            void Started(ClipTake take) => Dispatcher.UIThread.Post(() =>
             {
-                if (Ours()) Dispatcher.UIThread.Post(() => { if (!_recording && !_busy) ShowRecording(); });
-            }
-            void Saved(string path, string? why)
+                if (take.By == this) _take = take;
+                else if (take.By == null && _first && !_recording && !_busy && _doc == null && clips.Takes.Contains(take)) ShowRecording(take);
+            });
+            void Saved(ClipTake take, string path, string? why) => Dispatcher.UIThread.Post(() =>
             {
-                bool ours = Ours(), mine = clips.By == this;
+                if (_recording && _take == take) EndRecording();
+                else ShowButtons();
+                bool mine = take.By == this;
+                // What a step wants to open or save is not taken here, see MainWindow.
+                if (!mine && (take.By != null || !_first || take.End != null)) return;
+                _recorded = (path, why, mine);
+                OpenRecorded();
+            });
+            void Failed(ClipTake take, string why)
+            {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (_recording && ours) EndRecording();
-                    else ShowButtons();
-                    if (!ours) return;
-                    _recorded = (path, why, mine);
-                    OpenRecorded();
-                });
-            }
-            void Failed(string why)
-            {
-                if (Ours()) Dispatcher.UIThread.Post(() =>
-                {
-                    if (!_recording) return;
+                    if (!_recording || _take != take) return;
                     EndRecording();
                     Tell(why, true);
                 });
@@ -445,7 +446,7 @@ public sealed class ClipPart : AppPart
         _leave.Clear();
         _playing?.Cancel();
         _job?.Cancel();
-        if (_recording) _ = _model.Clips?.Do(Turn.Off);
+        if (_recording) _ = _model.Clips?.Do(Turn.Off, by: this);
     }
 
     void ShowPlace()
@@ -534,15 +535,15 @@ public sealed class ClipPart : AppPart
 
     void Tick()
     {
-        if (!_recording || _model.Clips is not { } clips) _heard.Show();
+        if (!_recording) _heard.Show();
         else
         {
-            if (!clips.Waiting) _levels.Add(clips.Level);
-            _about.Text = clips.Waiting ? $"Waiting for a sound louder than {_model.Config.ClipLevel} dB. Press Stop to end it." : RecordingHelp;
+            if (_take is { Waiting: false, Paused: false }) _levels.Add(_take.Level);
+            _about.Text = _take is { Paused: true } ? "Paused. Press Stop to end it." : _take is { Waiting: true } ? $"Waiting for a sound louder than {_model.Config.ClipLevel} dB. Press Stop to end it." : RecordingHelp;
             // More than fits on any screen.
             if (_levels.Count > 6000) _levels.RemoveRange(0, 3000);
-            _now.Text = WaveView.Time(clips.Seconds, 1);
-            _heard.Show(clips.Level);
+            _now.Text = WaveView.Time(_take?.Seconds ?? 0, 1);
+            _heard.Show(_take?.Level ?? 0);
             _view.InvalidateVisual();
         }
         if (_playing != null && _view.Playing is { } at && _doc is { } d)
@@ -1114,15 +1115,10 @@ public sealed class ClipPart : AppPart
         {
             if (_recording)
             {
-                await clips.Do(Turn.Off);
+                await (_take is { By: null } take ? clips.End(take) : clips.Do(Turn.Off, by: this));
                 return;
             }
-            if (clips.Recording)
-            {
-                Tell("Another window, a button or a macro is recording now. Stop that first.", true);
-                return;
-            }
-            ShowRecording();
+            ShowRecording(null);
             // Recordings for another part are kept apart, so that they do not become the latest clip.
             await clips.Do(Turn.On, default, _order is { } o ? new(o.Source(), Path.Combine(_model.ClipFolder, o.For)) : null, this);
         }
@@ -1136,8 +1132,9 @@ public sealed class ClipPart : AppPart
 
     const string RecordingHelp = "Press Stop to end it";
 
-    void ShowRecording()
+    void ShowRecording(ClipTake? take)
     {
+        _take = take;
         EndPause();
         _playing?.Cancel();
         _levels.Clear();
@@ -1162,7 +1159,7 @@ public sealed class ClipPart : AppPart
 
     void EndRecording()
     {
-        _recording = false;
+        (_recording, _take) = (false, null);
         _view.ShowLive(null);
         ShowDoc(false, _view.From, _view.To);
     }
@@ -1371,6 +1368,14 @@ public sealed class ClipPart : AppPart
         return await PickAndSave(UsualKind) != null;
     }
 
+    /// <summary>Always asks for the place. The file type is the present one at first, and all can be chosen.</summary>
+    async Task<bool> SaveAs()
+    {
+        string now = Path.GetExtension(_doc?.File ?? "").TrimStart('.').ToLowerInvariant();
+        string first = SoundFiles.Formats.Contains(now) ? now : UsualKind;
+        return await PickAndSave([first, .. Kinds.Select(k => k.Kind).Where(k => k != first)]) != null;
+    }
+
     /// <summary>Leaves the page empty. Edits that are not saved are asked about first.</summary>
     void Close()
     {
@@ -1398,18 +1403,23 @@ public sealed class ClipPart : AppPart
         var fly = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
         var text = Ui.Hint($"Do you want to save the changes to \"{_doc?.Name}\"?");
         text.MaxWidth = 360;
-        async Task SaveFirst()
+        async Task First(Func<Task<bool>> save)
         {
             // A save that failed or was cancelled keeps the sound open.
-            if (await Save()) then();
+            if (await save()) then();
         }
-        var save = Ui.Button("Save", () => { fly.Hide(); _ = SaveFirst(); });
+        var save = Ui.Button("Save", () => { fly.Hide(); _ = First(Save); });
+        var saveAs = Ui.Button("Save as…", () => { fly.Hide(); _ = First(SaveAs); }, "Choose where it is saved, and as what");
         save.Classes.Add("accent");
-        fly.Content = Ui.Column(text, Ui.Row(save, Ui.Button("Don't save", () => { fly.Hide(); then(); }), Ui.Button("Cancel", fly.Hide)));
+        fly.Content = Ui.Column(text, Ui.Row(save, saveAs, Ui.Button("Don't save", () => { fly.Hide(); then(); }), Ui.Button("Cancel", fly.Hide)));
         fly.ShowAt(from);
     }
 
-    async Task<string?> PickAndSave(string kind)
+    /// <summary>Takes the place of the window that asks where to save. Used by tests.</summary>
+    internal Func<FilePickerSaveOptions, Task<string?>>? AskPlace { get; set; }
+
+    /// <param name="kinds">The file types to choose from. The first one is chosen when the window opens.</param>
+    async Task<string?> PickAndSave(params string[] kinds)
     {
         if (_busy || _recording || _doc is not { Sound.Length: > 0 } d || TopLevel.GetTopLevel(this) is not { } top) return null;
         string folder = Path.GetDirectoryName(d.File) ?? _model.ClipFolder;
@@ -1420,12 +1430,13 @@ public sealed class ClipPart : AppPart
             start = await top.StorageProvider.TryGetFolderFromPathAsync(folder);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // The dialog then opens where Windows wants.
-        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var options = new FilePickerSaveOptions
         {
-            Title = "Save the sound", SuggestedFileName = d.Name, DefaultExtension = kind, SuggestedStartLocation = start,
-            FileTypeChoices = [new(kind.ToUpperInvariant()) { Patterns = [$"*.{kind}"] }]
-        });
-        return file?.TryGetLocalPath() is { } path && await SaveTo(path, kind) ? _doc?.File : null;
+            Title = "Save the sound", SuggestedFileName = d.Name, DefaultExtension = kinds[0], SuggestedStartLocation = start,
+            FileTypeChoices = [.. kinds.Select(k => new FilePickerFileType(k.ToUpperInvariant()) { Patterns = [$"*.{k}"] })]
+        };
+        string? path = AskPlace != null ? await AskPlace(options) : (await top.StorageProvider.SaveFilePickerAsync(options))?.TryGetLocalPath();
+        return path != null && await SaveTo(path, kinds[0]) ? _doc?.File : null;
     }
 
     public Task<bool> SaveTo(string file, string kind = "wav")
@@ -1514,6 +1525,7 @@ public sealed class ClipPart : AppPart
             (Key.V, KeyModifiers.Control) => Paste,
             (Key.Z, KeyModifiers.Control) => Undo,
             (Key.Y, KeyModifiers.Control) or (Key.Z, KeyModifiers.Control | KeyModifiers.Shift) => Redo,
+            (Key.S, KeyModifiers.Control | KeyModifiers.Shift) => () => { if (!_busy && !_recording) _ = SaveAs(); },
             (Key.S, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = Save(); },
             (Key.W, KeyModifiers.Control) => Close,
             (Key.N, KeyModifiers.Control) => () => NewWindow?.Invoke(),
