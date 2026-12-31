@@ -15,7 +15,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Record | Records a microphone, or what an output plays, for up to an hour. |
 | Audio settings | Choose the input, mono or stereo, the sample rate, the length, the format and the folder. |
 | File > Open | Opens a sound, or takes the sound out of a video. A file can also be dragged to the window. |
-| File > Save, Export as | Save over the open file, or make a new WAV, MP3, M4A or FLAC file. |
+| File > Save, Save as, Export as | Save over the open file, or make a new WAV, MP3, M4A or FLAC file. |
 | File > Convert files to | Converts many sounds or videos at once. |
 | File > Metadata | Changes the title, artist, album, track, year, genre and comment of the file. |
 | File > New window | Opens another ClipMacro with a sound of its own. |
@@ -52,7 +52,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 - The menus at the top have everything. The buttons below them have what is used most.
 - **File > Open** (Ctrl+O) opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
 - Or drag a file here from a folder. When a sound is open already, the file is added to it at the place where you drop it, and what comes after moves later. Several files go one after another.
-- **Close** in the top right corner (Ctrl+W) closes the sound that is open. If it has changes that are not saved, it asks whether to save them. Undo brings the sound back.
+- **Close** in the top right corner (Ctrl+W) closes the sound that is open. If it has changes that are not saved, it asks whether to save them, and **Save as** there lets you choose the place. Undo brings the sound back.
 - **File > New window** (Ctrl+N) opens another ClipMacro with a sound of its own, as many as you want. What you copy or cut in one can be pasted in the others.
 - **File > Metadata** changes the title, artist, album, track, year, genre and comment that are saved in the file. If the sound has not been changed, only these are written, so an MP3 file loses no quality. Converting keeps them, and a cover picture too, except that WAV shows it only in some programs.
 - Drag over the curve to select a part. Ctrl and the mouse wheel zoom, and the wheel alone moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.
@@ -60,7 +60,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 - **View > Show clipping** shows in red where the sound is too loud and breaks up. It can be turned off.
 - **Play** plays everything from the start, and **Selection** only what is selected. **Space** plays the selection, or from the cursor when nothing is selected, and pauses. The next Space goes on from the same place. Only you hear it: the second output, which others in a call may hear, is left out. **ClipMacro plays on** in the audio settings chooses another output for it.
 - **Cut** (Ctrl+X), **Copy** (Ctrl+C), **Paste** (Ctrl+V) and **Delete** work also from one sound to another. **Keep only selection** takes the rest away. **Undo** is Ctrl+Z and **Redo** Ctrl+Y.
-- **Add silence** puts as many seconds of silence as you want before the start, after the end or at the cursor.
+- **Edit > Add silence** puts as many seconds of silence as you want before the start, after the end or at the cursor.
 - The tools in the **Effect** menu change the selection, or everything when nothing is selected:
   - **Fade in** and **Fade out**. Without a selection they are one second long.
   - **Volume boost** makes a quiet clip louder without breaking it up. **Auto normalize** sets a clip to a good loudness by itself (-14 LUFS, as in music services), so clips done with it sound equally loud. **Normalize** makes it as loud as it goes, and **Change volume** changes it by a number.
@@ -69,12 +69,12 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
   - **Remove hum** takes away the low hum of the mains (50 or 60 Hz and its multiples). It finds the frequency by itself and hardly touches anything else.
   - **Remove reverb** makes the echo of a room quieter. It works best on speech, and it does not take all of the echo away.
   - **Remove breaths** makes the breaths between the words as quiet as the room. The length stays the same.
-  - **Remove silence** shortens the silent parts that are longer than you choose.
+  - **Remove silence**, which is also a button in the top bar, shortens the silent parts that are longer than you choose.
   - **Remove clicks and crackle** takes away clicks and pops, and crackle such as on an old record.
 - **Effect > Separate vocals** takes the singing out of a song. Keep the vocals or the background, or save both as files. The first time it downloads a network of 67 MB from GitHub, and after that it works without the internet. The song is not sent anywhere. A whole song can take a few minutes, and **Stop** ends it. Some of the music can still be heard in the vocals.
 - The **Envelope tool** (F2) changes the volume over time. Click the curve to make points, and drag them up for louder, at most +6 dB, or down to silence. A right click takes a point away, and **Clear envelope** all of them. The points can be moved until you make another edit. The **Selection tool** (F1) goes back to selecting.
 - The sound is in a box that shows where it starts and ends. With the **Stretch tool** (F3), drag the end of the box: longer makes the sound slower, shorter makes it faster. **Effect > Change speed** does it with a number, also for only the selection. The pitch stays the same, unless **Keep the pitch** is turned off there.
-- **File > Save** (Ctrl+S) saves over the open file, and **Export as** makes a new WAV, MP3, M4A or FLAC file. **Convert files to** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
+- **File > Save** (Ctrl+S) saves over the open file, **Save as** (Ctrl+Shift+S) lets you choose the place, name and file type, and **Export as** makes a new WAV, MP3, M4A or FLAC file. **Convert files to** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
 - **Make a macro** makes a macro that plays the clip. Choose it for any button.
 - One channel can be 60 minutes and two channels 30 minutes long.
 - Edits that are not saved are lost when DeviceMacro quits.
