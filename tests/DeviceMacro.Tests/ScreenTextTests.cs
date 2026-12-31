@@ -173,6 +173,7 @@ public class ScreenTextTests
                 await Task.Delay(500);
                 lines = WindowsText.Read(desk.Look(all), default);
             }
+            if (Environment.GetEnvironmentVariable("TRIAL") is { } trial) File.WriteAllText(Path.Combine(trial, "screen.txt"), desk.Look(all).ToText() + "\nbox done: " + box.IsCompleted + " windows: " + string.Join(" | ", DeviceMacro.App.Windows.List()));
             Assert.True(ScreenText.Find(lines, ["Pineapple marmalade"], true) != null, "Read: " + string.Join(" / ", lines.Select(l => string.Join(" ", l.Select(w => w.Text)))));
             Assert.Null(ScreenText.Find(desk.ReadText(all), ["Pineapple"], false));
         }

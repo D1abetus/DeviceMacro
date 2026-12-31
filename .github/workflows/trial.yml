@@ -12,6 +12,6 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test tests/DeviceMacro.Tests --filter "FullyQualifiedName~ReadingTrial" --logger "console;verbosity=detailed"
+      - run: dotnet test tests/DeviceMacro.Tests 
       - if: always()
         run: Get-Content screen.txt
