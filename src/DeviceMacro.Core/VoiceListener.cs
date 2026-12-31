@@ -4,7 +4,7 @@ using System.Diagnostics;
 namespace DeviceMacro.Core;
 
 /// <summary>Listens to a microphone and runs the macro of each listed word it hears.</summary>
-public sealed class VoiceListener(IAudioFinder audio, ISpeechLoader loader, MacroPlayer player, VoiceSetup setup) : Listener(player, DeviceIds.Voice)
+public sealed class VoiceListener(IAudioFinder audio, ISpeechLoader loader, MacroPlayer player, VoiceSetup setup, HeardLately? heard = null) : Listener(player, DeviceIds.Voice, heard)
 {
     /// <summary>The model takes about 1 GB of memory, so it does not stay forever after listening ends.</summary>
     public TimeSpan KeepModel { get; init; } = TimeSpan.FromMinutes(5);

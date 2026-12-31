@@ -28,7 +28,7 @@ Some devices don't tell a number of their own, or can't be used many at once:
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds, **VoiceMacro** for spoken words and **[ClipMacro](#clipmacro)** for making sound clips. The arrow on top shrinks it to pictures.
    The row at the bottom of **Home** shows which macros are running and which devices are connected, with the battery of the wireless ones. The big red emergency button beside the logo stops every running macro and sound at once, and lets go of their keys and mouse buttons. The macros can be started again right after.
-   The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
+   The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back. Press the small button again for one more window. See [Many windows](#many-windows).
 4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Drag the tabs with the mouse to put them in the order you like. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [list of supported devices](SUPPORTED-DEVICES.md).
 5. **Disable**, at the top right, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
 
@@ -56,6 +56,15 @@ The keyboard then goes back to the lights stored in its own memory.
 
 Normally only the G-keys, the profile, brightness and lock keys and the keys you have set on a K95 report to the app. It follows all keys only while an ordinary key is set on a SideWinder X4 or G915, while you record, while the Ripple effect is on, and while a macro that
 waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
+
+## Many windows
+
+Every part can be open in many windows at the same time. The small button beside its name on the left edge opens one more each time. When the left edge is small, right-click the picture.
+
+- **DeviceMacro:** each window shows another device. A device is open in one window at a time, and its tab in the other windows brings that window to the front.
+- **Macro Recorder:** each window edits a macro of its own, and they can play at the same time. The recorder's shortcuts are for the window that you used last. One macro is recorded at a time.
+- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them. The second and later windows remember their source. The shortcut stops all open windows when any of them listens, and otherwise starts them all. When two windows hear the same thing at the same time, its macro runs once. Closing an extra window stops its listening.
+- **ClipMacro:** each window has its own recording or file.
 
 ## Automatic profiles
 

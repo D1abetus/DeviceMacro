@@ -1859,7 +1859,6 @@ public partial class UiTests
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Folders.Any(f => f.Name == "Mouse"); }, "folder"); // a moment after the connection
         Assert.Equal(["General", "VoiceMacro", "SoundMacro", "Keyboard", "Mouse"], model.Config.Folders.Select(f => f.Name).Order().OrderBy(n => Array.IndexOf(["General", "VoiceMacro", "SoundMacro", "Keyboard", "Mouse"], n)));
 
-        Press(Named(w, "DeviceMacro in its own window"));
         var own = w.PopOut("DeviceMacro");
         Dispatcher.UIThread.RunJobs();
         Assert.Contains(w.Keyboard, own.GetVisualDescendants());

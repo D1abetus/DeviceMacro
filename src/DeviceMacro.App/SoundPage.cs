@@ -22,10 +22,10 @@ public sealed class SoundPage : ListenPage
     protected override string EmptyText => "No sounds yet. Record one, or add a sound file.";
     protected override double LeastThreshold => 0.4;
 
-    public SoundPage(AppModel model, SoundListener listener) : base(model, listener, DeviceIds.Sound, "sound")
+    public SoundPage(AppModel model, int window = 1) : base(model, model.SoundOf(window), DeviceIds.Sound, "sound", window)
     {
-        _listener = listener;
-        _view = new ScoreView(listener);
+        _listener = model.SoundOf(window);
+        _view = new ScoreView(_listener);
         _view.ThresholdPicked += SetThreshold;
         _record = Ui.Button("Record", () => RecordRequested?.Invoke(), "Opens ClipMacro, where the sound is recorded and edited");
         _record.Classes.Add("accent");
@@ -58,7 +58,7 @@ public sealed class SoundPage : ListenPage
 
     protected override void LoadSource()
     {
-        var (lines, hint) = AudioSettings.Source(Model, _inputs, _outputs, this, LoadSource, Ui.Button("Refresh", () => _ = FindDevices()));
+        var (lines, hint) = AudioSettings.Source(Model, _inputs, _outputs, this, LoadSource, Ui.Button("Refresh", () => _ = FindDevices()), Number);
         _source.Content = Ui.Column(AudioSettings.Form([.. lines, ("Play sounds on", AudioSettings.Output(Model, _outputs, this), null)]), Ui.Hint(hint));
         ShowOffer(Model.Config.Profiles.All(p => p.Sound.Clips.Count == 0), "Do you have sounds in the separate SoundMacro app? Choose its SoundMacro.exe, and they come here with their macros. That app stays as it is.", () => _ = Import());
     }
@@ -108,7 +108,7 @@ public sealed class SoundPage : ListenPage
     {
         var profile = Profile;
         return new("SoundMacro", $"Record the sound that should run a macro, cut it to what should be heard, and press Done. SoundMacro keeps its first {SoundClips.LongestSaved:0} seconds, without the silence around it.",
-            () => profile.Sound.ToSource(), async sound =>
+            () => Model.Config.SoundSourceOf(Number).ToSource(), async sound =>
             {
                 string file = await Task.Run(() => _listener.Save(SoundFiles.ToOneChannel(sound, SoundFeatures.Rate)));
                 if (!Model.Config.Profiles.Contains(profile)) profile = Profile;

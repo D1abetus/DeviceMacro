@@ -230,12 +230,14 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public static string Slot(string device, string button) => $"{device}:{button}";
 
     /// <summary>Stops every macro, or only those started from one device.</summary>
-    public void StopAll(string? device = null)
+    public void StopAll(string? device = null) => StopAll(slot => device == null || slot.StartsWith(Slot(device, "")));
+
+    internal void StopAll(Func<string, bool> which)
     {
         Task[] tasks;
         lock (_lock)
         {
-            var runs = _runs.Where(r => device == null || r.Key.StartsWith(Slot(device, ""))).Select(r => r.Value).ToList();
+            var runs = _runs.Where(r => which(r.Key)).Select(r => r.Value).ToList();
             foreach (var r in runs) r.Stop.Cancel();
             tasks = runs.Select(r => r.Task).ToArray();
         }

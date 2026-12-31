@@ -101,18 +101,52 @@ public sealed partial class Config
     public bool SoundKey { get; set; } = true;
     public List<string> VoiceKeys { get; set; } = ["F7"];
     public List<string> SoundKeys { get; set; } = ["F8"];
+    /// <summary>What the second, third and later window of SoundMacro listen to. The first one has it in the profile.</summary>
+    public List<SoundSettings> MoreSoundSources { get; set; } = [];
+    /// <summary>The microphones of the second, third and later window of VoiceMacro.</summary>
+    public List<string> MoreVoiceInputs { get; set; } = [];
 
-    public VoiceSetup VoiceSetup()
+    /// <summary>What a window of SoundMacro listens to. Its sounds are always those of the profile.</summary>
+    /// <param name="window">Counted from 1.</param>
+    public SoundSettings SoundSourceOf(int window)
     {
-        var v = CurrentOf(DeviceIds.Voice).Voice;
-        return new(VoiceInput, v.Language, v.Sentences, VoiceTest, ToTriggers(DeviceIds.Voice, v.Words, w => w.Text));
+        if (window <= 1) return CurrentOf(DeviceIds.Sound).Sound;
+        while (MoreSoundSources.Count < window - 1) MoreSoundSources.Add(new());
+        return MoreSoundSources[window - 2];
     }
 
-    public SoundSetup SoundSetup()
+    public string VoiceInputOf(int window) => window <= 1 ? VoiceInput : MoreVoiceInputs.ElementAtOrDefault(window - 2) ?? "";
+
+    public void SetVoiceInput(int window, string input)
+    {
+        if (window <= 1)
+        {
+            VoiceInput = input;
+            return;
+        }
+        while (MoreVoiceInputs.Count < window - 1) MoreVoiceInputs.Add("");
+        MoreVoiceInputs[window - 2] = input;
+    }
+
+    void RepairWindows()
+    {
+        // Places count, so what is broken is emptied and not taken away.
+        MoreSoundSources = [.. (MoreSoundSources ?? []).Select(s => s ?? new())];
+        foreach (var s in MoreSoundSources) (s.Device, s.Clips) = (s.Device ?? "", []);
+        MoreVoiceInputs = [.. (MoreVoiceInputs ?? []).Select(v => v ?? "")];
+    }
+
+    public VoiceSetup VoiceSetup(int window = 1)
+    {
+        var v = CurrentOf(DeviceIds.Voice).Voice;
+        return new(VoiceInputOf(window), v.Language, v.Sentences, VoiceTest, ToTriggers(DeviceIds.Voice, v.Words, w => w.Text));
+    }
+
+    public SoundSetup SoundSetup(int window = 1)
     {
         var s = CurrentOf(DeviceIds.Sound).Sound;
         var clips = ToTriggers(DeviceIds.Sound, s.Clips, c => c.Name);
-        return new(s.ToSource(), SoundTest, [.. s.Clips.Zip(clips, (c, t) => new ClipSetup(t, c.File, c.MatchSeconds))]);
+        return new(SoundSourceOf(window).ToSource(), SoundTest, [.. s.Clips.Zip(clips, (c, t) => new ClipSetup(t, c.File, c.MatchSeconds))]);
     }
 
     List<TriggerSetup> ToTriggers<T>(string device, List<T> from, Func<T, string> name) where T : Trigger
@@ -131,9 +165,19 @@ public sealed record SoundSetup(AudioSource Source, bool Test, IReadOnlyList<Cli
 public enum ListenState { Off, Starting, On, Stopping }
 public enum NoteKind { Plain, Quiet, Good, Warning }
 
-/// <summary>Listens on a thread of its own and runs the macros of what it hears, one at a time.</summary>
-public abstract class Listener(MacroPlayer player, string device) : IDisposable
+/// <summary>What the windows of VoiceMacro, or those of SoundMacro, have run. They have the same words or sounds, so two of them can hear the same one at the same time.</summary>
+public sealed class HeardLately
 {
+    internal readonly Lock Lock = new();
+    /// <summary>Which listener ran the macro of each word or sound last, and when.</summary>
+    internal readonly Dictionary<string, (Listener By, long At)> Runs = [];
+}
+
+/// <summary>Listens on a thread of its own and runs the macros of what it hears, one at a time.</summary>
+/// <param name="heard">Shared by the listeners that have the same words or sounds.</param>
+public abstract class Listener(MacroPlayer player, string device, HeardLately? heard = null) : IDisposable
+{
+    readonly HeardLately _heard = heard ?? new();
     readonly Lock _lock = new();
     CancellationTokenSource? _stop;
     Thread? _thread;
@@ -194,7 +238,15 @@ public abstract class Listener(MacroPlayer player, string device) : IDisposable
             _stop!.Cancel();
         }
         StateChanged?.Invoke();
-        Task.Run(() => player.StopAll(device));
+        Task.Run(StopMine);
+    }
+
+    /// <summary>What another window started goes on.</summary>
+    void StopMine()
+    {
+        HashSet<string> mine;
+        lock (_heard.Lock) mine = [.. _heard.Runs.Where(r => r.Value.By == this).Select(r => MacroPlayer.Slot(device, r.Key))];
+        player.StopAll(mine.Contains);
     }
 
     void Run(CancellationTokenSource stop)
@@ -203,7 +255,7 @@ public abstract class Listener(MacroPlayer player, string device) : IDisposable
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception e) { Note(NoteKind.Warning, e.Message); }
         // Without listening nothing could stop a repeating macro by voice or sound.
-        player.StopAll(device);
+        StopMine();
         Show(ListenState.Off);
         Note(NoteKind.Quiet, "Listening stopped");
     }
@@ -214,6 +266,18 @@ public abstract class Listener(MacroPlayer player, string device) : IDisposable
         Hit?.Invoke(t.Id);
         if (test) return (NoteKind.Good, "test mode, macro not run");
         if (t.Macro is not { } m || m.Steps.Count == 0 && !m.HoldsUntilRelease) return (NoteKind.Warning, "no macro is set");
+        lock (_heard.Lock)
+        {
+            if (_heard.Runs.TryGetValue(t.Id, out var last) && last.By != this && System.Diagnostics.Stopwatch.GetElapsedTime(last.At).TotalSeconds < t.Cooldown)
+                return (NoteKind.Warning, "skipped, another window just heard it");
+            var result = Run(t, m);
+            if (result.Kind == NoteKind.Good) _heard.Runs[t.Id] = (this, System.Diagnostics.Stopwatch.GetTimestamp());
+            return result;
+        }
+    }
+
+    (NoteKind Kind, string Text) Run(TriggerSetup t, Macro m)
+    {
         string slot = MacroPlayer.Slot(device, t.Id);
         if (player.IsRunning(slot) && m.Repeat == RepeatMode.Toggle)
         {

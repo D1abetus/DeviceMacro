@@ -21,7 +21,7 @@ public abstract class ListenPage : Page
     const int MostNotes = 300;
 
     protected readonly AppModel Model;
-    protected readonly Listener Listener;
+    protected internal readonly Listener Listener;
     readonly string _device, _one;
     readonly Dictionary<string, int> _hits = [];
     readonly HashSet<string> _checked = [];
@@ -48,14 +48,16 @@ public abstract class ListenPage : Page
     protected string Selected { get; private set; } = "";
     /// <summary>"voice" or "sound".</summary>
     public string Part => _device;
+    public int Number { get; }
     protected Profile Profile => Model.ProfileOf(_device);
     protected abstract IReadOnlyList<Trigger> Items { get; }
     protected Trigger? Chosen => Items.FirstOrDefault(t => t.Id == Selected);
 
     /// <param name="one">What one thing in the list is called.</param>
-    protected ListenPage(AppModel model, Listener listener, string device, string one)
+    /// <param name="number">Which window of this part it is, counted from 1. The second and later ones have a source of their own.</param>
+    protected ListenPage(AppModel model, Listener listener, string device, string one, int number)
     {
-        (Model, Listener, _device, _one) = (model, listener, device, one);
+        (Model, Listener, _device, _one, Number) = (model, listener, device, one, number);
         Buttons = new ActionPanel(model, device, id => new(id, Items.FirstOrDefault(t => t.Id == id)?.GetLabel() ?? "", "Nothing"), "") { IsVisible = false };
         _noteScroll = new() { Content = _notes, Padding = new Thickness(10, 6) };
 
@@ -69,6 +71,7 @@ public abstract class ListenPage : Page
         test.IsCheckedChanged += (_, _) =>
         {
             bool on = test.IsChecked == true;
+            if (on == (voice ? config.VoiceTest : config.SoundTest)) return;
             if (voice) config.VoiceTest = on;
             else config.SoundTest = on;
             model.Touch();
@@ -86,7 +89,9 @@ public abstract class ListenPage : Page
         model.Changed += () =>
         {
             ShowState();
+            test.IsChecked = voice ? config.VoiceTest : config.SoundTest;
             if (!_loading) ShowMacro();
+            ShowOthersChanges();
         };
         Buttons.OpenChanged += () =>
         {
@@ -223,14 +228,40 @@ public abstract class ListenPage : Page
     {
         Buttons.Pick(Selected, whileOpen: true);
         _tuning.Content = Chosen is { } t ? Tuning(t) : null;
+        _tuned = InTuning();
         ShowMacro();
         OnSelected();
     }
 
     protected virtual void OnSelected() { }
 
+    /// <summary>What the list and the settings of the chosen one show, to notice what another window changed.</summary>
+    string _listed = "", _tuned = "";
+    string InList() => string.Join('\n', Items.Select(t => $"{t.Id} {t.Active} {t.GetLabel()}"));
+    string InTuning() => Chosen is { } t ? $"{t.Id} {t.Threshold} {t.Cooldown} {(t as SoundClip)?.MatchSeconds}" : "";
+
+    /// <summary>The words and sounds are the same in every window.</summary>
+    void ShowOthersChanges()
+    {
+        // The profile is another one, and all is shown again soon.
+        if (_shown != Profile) return;
+        if (_listed != InList())
+        {
+            if (Chosen == null) Selected = Items.FirstOrDefault()?.Id ?? "";
+            ShowList();
+            Follow();
+        }
+        // Not under the mouse of the person who is changing it here.
+        else if (_tuned != InTuning() && TopLevel.GetTopLevel(this) is not Window { IsActive: true })
+        {
+            _tuning.Content = Chosen is { } t ? Tuning(t) : null;
+            _tuned = InTuning();
+        }
+    }
+
     protected void ShowList()
     {
+        _listed = InList();
         _checked.IntersectWith(Items.Select(t => t.Id));
         _all.IsChecked = Items.Count > 0 && _checked.Count == Items.Count;
         _all.IsEnabled = Items.Count > 0;
@@ -253,6 +284,7 @@ public abstract class ListenPage : Page
             {
                 t.Active = active.IsChecked == true;
                 name.Opacity = t.Active ? 1 : 0.5;
+                _listed = InList();
                 Model.Touch();
             };
             Avalonia.Automation.AutomationProperties.SetName(check, $"Check {t.GetLabel()}");

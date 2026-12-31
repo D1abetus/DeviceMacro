@@ -36,17 +36,19 @@ static class AudioSettings
         return box;
     }
 
-    public static ComboBox Microphone(AppModel model, IReadOnlyList<string> inputs, object from) =>
-        Devices(WithDefault(inputs), model.Config.VoiceInput, "Microphone", v => { model.Config.VoiceInput = v; model.SoundsChosen(from); });
+    /// <param name="window">Which window of VoiceMacro it is for, counted from 1.</param>
+    public static ComboBox Microphone(AppModel model, IReadOnlyList<string> inputs, object from, int window = 1) =>
+        Devices(WithDefault(inputs), model.Config.VoiceInputOf(window), "Microphone", v => { model.Config.SetVoiceInput(window, v); model.SoundsChosen(from); });
 
     /// <summary>In front of a microphone's name, because a name alone does not tell the kind of the device.</summary>
     const string Mic = "\u0001";
 
     /// <summary>What SoundMacro listens to in the current profile, and a hint about it.</summary>
     /// <param name="reload">Shows these again after a choice that changes them.</param>
-    public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload, Control? refresh)
+    /// <param name="number">Which window of SoundMacro it is for, counted from 1.</param>
+    public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload, Control? refresh, int number = 1)
     {
-        var s = model.ProfileOf(DeviceIds.Sound).Sound;
+        var s = model.Config.SoundSourceOf(number);
         var what = Named(Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { s.OneWindow = v; model.SoundsChosen(from); reload(); }), "Listen to");
         string hint = !s.OneWindow ? "Everything that plays on the device, or that the microphone hears, is listened to."
             : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? "Only this program is heard, so music and Discord can't run a macro."

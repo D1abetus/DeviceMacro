@@ -19,6 +19,16 @@ public abstract class AppPart : Page
     /// <summary>What the keyboard goes to.</summary>
     protected abstract Page? Open { get; }
 
+    /// <summary>What a window of its own is called.</summary>
+    public virtual string WindowTitle => Title;
+    public event Action? WindowTitleChanged;
+    protected void TellTitle() => WindowTitleChanged?.Invoke();
+
+    /// <summary>An extra window with this part opens. The part of a closed one is kept for the next.</summary>
+    public virtual void Entered() { }
+    /// <summary>The extra window with this part was closed.</summary>
+    public virtual void Left() { }
+
     public override void OnKey(KeyEventArgs e, bool down) => Open?.OnKey(e, down);
     public override void StopCapture() => Open?.StopCapture();
 
@@ -154,17 +164,24 @@ sealed class ProfileBar : DockPanel
     public bool CanChoose { set => _profiles.IsVisible = value; }
 }
 
-/// <summary>DeviceMacro: a tab for each connected device.</summary>
+/// <summary>
+/// DeviceMacro: a tab for each connected device. There can be many windows, and each has another device open:
+/// the page of a device is in one of them at a time, so two never show the same settings in different ways.
+/// </summary>
 public sealed class DevicesPart : AppPart
 {
     readonly List<DevicePage> _pages;
-    readonly List<(DevicePage Page, Button Tab)> _tabs;
+    readonly List<(DevicePage Page, Button Tab, IconCopy Icon)> _tabs;
+    /// <summary>This one and those in the other windows. The first is the one of the main window.</summary>
+    readonly List<DevicesPart> _all;
+    /// <summary>The extra window is closed.</summary>
+    bool _resting;
     // Goes on to a new row when there are more devices than fit in one.
     readonly WrapPanel _deviceTabs = new() { ItemSpacing = 6, LineSpacing = 6, MinHeight = 80 };
     readonly TabDrag _drag;
     readonly AppModel _model;
     readonly Border _main = new();
-    readonly Control _nothing;
+    readonly Control _nothing, _elsewhere = Ui.Card(Ui.Column(Ui.Heading("Every connected device is open in another window"), Ui.Hint("Press a tab to bring the window of that device to the front.")));
     readonly Button _reconnect, _off, _keyboard = new() { Content = "Settings" };
     readonly ProfileBar _bar;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
@@ -179,10 +196,15 @@ public sealed class DevicesPart : AppPart
     public override PartIcon NewIcon() => new DevicesIcon();
     protected override Page? Open => _page;
 
-    public DevicesPart(AppModel model, params DevicePage[] pages)
+    public override string WindowTitle => _page is { } p ? $"{p.Title} - {Title}" : Title;
+
+    /// <param name="all">The parts of all windows, which this one joins.</param>
+    public DevicesPart(AppModel model, List<DevicesPart> all, IEnumerable<DevicePage> pages)
     {
-        (_model, _pages) = (model, [.. pages]);
-        _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
+        (_model, _all, _pages) = (model, all, [.. pages]);
+        _resting = all.Count > 0;
+        all.Add(this);
+        _tabs = [.. _pages.Select(DeviceTab)];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
             Ui.Hint("Connect a Corsair K95 RGB, K100, K55 PRO, Vanguard Air 99, Galleon 100 SD or Scimitar, a Logitech G203, G305, G402, G403, G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Razer Naga, Basilisk, Cobra, DeathAdder, Viper or BlackWidow V4 Pro, a SteelSeries Aerox 5 or Rival 5, an ASUS ROG Spatha X, a Keychron or Lemokey keyboard with VIA, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, a game controller, a steering wheel or flight stick from Logitech, Thrustmaster or Moza, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
         var devices = new Button { Content = "Devices" };
@@ -211,13 +233,43 @@ public sealed class DevicesPart : AppPart
             string Id(Control c) => _tabs.First(t => t.Tab == c).Page.Session.Device;
             model.Config.MoveDevice(_pages.Select(p => p.Session.Device), [.. _deviceTabs.Children.Select(Id)], Id(tab), before == null ? null : Id(before));
             model.Touch();
-            ShowDeviceTabs();
+            foreach (var part in _all) part.ShowDeviceTabs();
         };
         Content = Frame(_drag, right, _bar, _main);
 
-        foreach (var p in pages) Follow(p);
+        foreach (var p in _pages) Follow(p);
+        // Another window may have taken the device while this one was out of sight.
+        AttachedToVisualTree += (_, _) => ShowDeviceTabs();
         ShowDeviceTabs();
         ShowPage();
+    }
+
+    public override void Entered()
+    {
+        _resting = false;
+        ShowDeviceTabs();
+    }
+
+    public override void Left()
+    {
+        _resting = true;
+        _gone = null;
+        OpenPage(null);
+        // The device is free for a window that had none.
+        foreach (var part in _all) part.ShowDeviceTabs();
+    }
+
+    bool InSight => TopLevel.GetTopLevel(this) is Window { IsVisible: true };
+    DevicesPart? HolderOf(DevicePage page) => _all.FirstOrDefault(p => p != this && p._page == page);
+    bool CanTake(DevicePage page) => HolderOf(page) is not { } other || InSight && !other.InSight;
+
+    /// <summary>Opens the device here, or brings the window that has it open to the front.</summary>
+    void Choose(DevicePage page)
+    {
+        _gone = null;
+        if (HolderOf(page) is { InSight: true } other) PartWindow.BringForward((Window)TopLevel.GetTopLevel(other)!);
+        else OpenPage(page);
+        ShowDeviceTabs();
     }
 
     void Follow(DevicePage p) => p.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
@@ -226,43 +278,39 @@ public sealed class DevicesPart : AppPart
     public void Add(DevicePage page, DevicePage after)
     {
         _pages.Insert(_pages.IndexOf(after) + 1, page);
-        _tabs.Add((page, DeviceTab(page)));
+        _tabs.Add(DeviceTab(page));
         Follow(page);
         ShowDeviceTabs();
     }
 
-    Button DeviceTab(DevicePage p)
+    (DevicePage, Button, IconCopy) DeviceTab(DevicePage p)
     {
-        var tab = new Button { Height = 80, VerticalContentAlignment = VerticalAlignment.Stretch, Content = new Viewbox { Child = p.Icon, StretchDirection = StretchDirection.DownOnly }, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
-        tab.Click += (_, _) => { _gone = null; OpenPage(p); ShowDeviceTabs(); };
+        var icon = new IconCopy(p.Icon);
+        var tab = new Button { Height = 80, VerticalContentAlignment = VerticalAlignment.Stretch, Content = new Viewbox { Child = icon, StretchDirection = StretchDirection.DownOnly }, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
+        tab.Click += (_, _) => Choose(p);
         ToolTip.SetTip(tab, p.Title);
         Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
-        return tab;
+        return (p, tab, icon);
     }
 
     /// <summary>One tab for each connected device that is supported. They come and go with the devices.</summary>
     void ShowDeviceTabs()
     {
+        if (_resting) return;
         var here = _model.Config.InOrder(_pages, p => p.Session.Device).Where(p => p.Status.Present || p.Session.Off).ToList();
         // Some devices leave for a moment by themselves, like a G27 when its shifter is turned on.
         if (_gone is { } gone && here.Contains(gone.Page))
         {
-            if (Environment.TickCount64 - gone.At < 15_000) OpenPage(gone.Page);
+            if (Environment.TickCount64 - gone.At < 15_000 && HolderOf(gone.Page) == null) OpenPage(gone.Page);
             _gone = null;
         }
         if (_page == null || !here.Contains(_page))
         {
             if (_page != null) _gone ??= (_page, Environment.TickCount64);
-            OpenPage(here.FirstOrDefault());
+            OpenPage(here.FirstOrDefault(p => HolderOf(p) == null) ?? here.FirstOrDefault(CanTake));
         }
-        foreach (var (p, tab) in _tabs)
-        {
-            tab.BorderBrush = p == _page ? Ui.Accent : Brushes.Transparent;
-            // Another model of the same family can come in its place.
-            ToolTip.SetTip(tab, p.Title);
-            Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
-            p.Icon.Opacity = p.Session.Off ? 0.4 : 1;
-        }
+        if (_page == null) _main.Child = here.Count > 0 ? _elsewhere : _nothing;
+        MarkTabs();
         var tabs = here.Select(p => _tabs.First(t => t.Page == p).Tab).ToList();
         // Taking a tab away and putting it back would end a click or a drag that is going on.
         if (!_deviceTabs.Children.SequenceEqual(tabs))
@@ -272,17 +320,35 @@ public sealed class DevicesPart : AppPart
             _deviceTabs.Children.AddRange(tabs);
         }
         ShowStatus();
+        TellTitle();
+    }
+
+    void MarkTabs()
+    {
+        foreach (var (p, tab, icon) in _tabs)
+        {
+            bool away = HolderOf(p) is { InSight: true };
+            tab.BorderBrush = p == _page ? Ui.Accent : Brushes.Transparent;
+            // Another model of the same family can come in its place.
+            ToolTip.SetTip(tab, away ? $"{p.Title} is open in another window. A click brings it to the front." : p.Title);
+            Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
+            icon.Show();
+            icon.Opacity = p.Session.Off || away ? 0.4 : 1;
+        }
     }
 
     void OpenPage(DevicePage? page)
     {
         if (page == _page) return;
         _page?.StopCapture();
+        if (page != null && HolderOf(page) is { } other) other.OpenPage(null);
         _page = page;
         // Macros are shared, so another device may have changed them.
         page?.Refresh();
         _bar.Reload();
         ShowPage();
+        TellTitle();
+        foreach (var part in _all) if (part != this) part.MarkTabs();
     }
 
     void ShowPage()
@@ -350,31 +416,41 @@ public sealed class DevicesPart : AppPart
     public override void Reload()
     {
         _bar.Reload();
+        // The pages are the same in every window.
+        if (_all[0] != this) return;
         foreach (var p in _pages) p.Reload();
     }
 
     public override void Refresh()
     {
-        foreach (var p in _pages) p.Refresh();
+        if (_all[0] != this) _page?.Refresh();
+        else foreach (var p in _pages) p.Refresh();
     }
 }
 
 /// <summary>VoiceMacro or SoundMacro.</summary>
 public sealed class ListenPart : AppPart
 {
+    readonly AppModel _model;
     readonly ListenPage _page;
     readonly ProfileBar _bar;
 
     public override string Title { get; }
+    public ListenPage Page => _page;
     public override PartIcon NewIcon() => _page is VoicePage ? new VoiceIcon() : new SoundIcon();
     protected override Page Open => _page;
 
     public ListenPart(AppModel model, ListenPage page)
     {
-        _page = page;
+        (_model, _page) = (model, page);
         Title = page is VoicePage ? "VoiceMacro" : "SoundMacro";
         Content = Frame(page.Head, page.Options, _bar = new ProfileBar(model, () => page.Part), page);
     }
+
+    public override string WindowTitle => _page.Number > 1 ? $"{Title} {_page.Number}" : Title;
+    public override void Entered() => _model.SetInUse(_page.Listener, true);
+    /// <summary>Nobody could see what a closed window listens to, so it stops.</summary>
+    public override void Left() => _model.SetInUse(_page.Listener, false);
 
     public override void Reload()
     {
@@ -433,7 +509,8 @@ public sealed class PartWindow : Window
     public PartWindow(AppModel model, AppPart part, Action install)
     {
         Part = part;
-        Title = part.Title;
+        ShowTitle();
+        part.WindowTitleChanged += ShowTitle;
         (Width, Height, MinWidth, MinHeight) = (1180, 860, 980, 600);
         _notice = new NoticeBar(model, install);
         _root = new Grid { RowDefinitions = new("Auto,*"), Margin = new Thickness(16, 10, 16, 16), Children = { _notice, part } };
@@ -442,10 +519,13 @@ public sealed class PartWindow : Window
         Watch(this, () => part);
     }
 
+    void ShowTitle() => Title = Part.WindowTitle;
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
         if (e.Cancel) return;
+        Part.WindowTitleChanged -= ShowTitle;
         Part.StopCapture();
         _notice.Forget();
         _root.Children.Remove(Part);
@@ -459,9 +539,11 @@ public sealed class PartWindow : Window
         w.Deactivated += (_, _) => page()?.StopCapture();
     }
 
-    public void BringForward()
+    public void BringForward() => BringForward(this);
+
+    internal static void BringForward(Window w)
     {
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        w.Activate();
     }
 }

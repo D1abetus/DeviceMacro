@@ -72,7 +72,7 @@ public sealed class MacroEditor : UserControl
         _play = Big("PLAY", "#F59E42", false);
         _play.Click += (_, _) =>
         {
-            bool plays = model.Recorder.State == RecorderState.Playing;
+            bool plays = model.Recorder.Plays(Macro.Id);
             if (!plays && !model.Recorder.IsRunning(Macro))
             {
                 _playPressed = Environment.TickCount64;
@@ -81,7 +81,7 @@ public sealed class MacroEditor : UserControl
             }
             // The second half of a double click on Play lands here.
             if (Environment.TickCount64 - _playPressed < RecorderBar.DoubleClick) return;
-            if (plays) model.Recorder.StopPlaying();
+            if (plays) model.Recorder.StopPlaying(Macro.Id);
             else model.Recorder.Stop(Macro);
         };
 
@@ -146,10 +146,14 @@ public sealed class MacroEditor : UserControl
 
         // In the tray the shortcuts are left to other programs.
         IDisposable? host = null;
+        Window? window = null;
+        void Used(object? sender, EventArgs e) => model.Recorder.Open(this);
         AttachedToVisualTree += (_, _) =>
         {
             model.Recorder.Open(this);
-            host = (TopLevel.GetTopLevel(this) as Window)?.GetObservable(IsVisibleProperty).Subscribe(new Seen(on => { if (!on) _paths.IsChecked = false; if (model.Recorder.IsOpen(this)) model.Recorder.WindowShown(on); }));
+            window = TopLevel.GetTopLevel(this) as Window;
+            host = window?.GetObservable(IsVisibleProperty).Subscribe(new Seen(on => { if (!on) _paths.IsChecked = false; model.Recorder.WindowShown(this, on); }));
+            if (window != null) window.Activated += Used;
             model.Recorder.StateChanged += OnRecorder;
             model.Recorder.RunningChanged += ShowPlay;
             model.Changed += OnChanged;
@@ -160,6 +164,7 @@ public sealed class MacroEditor : UserControl
         DetachedFromVisualTree += (_, _) =>
         {
             host?.Dispose();
+            if (window != null) window.Activated -= Used;
             _paths.IsChecked = false;
             model.Recorder.Close(this);
             model.Recorder.StateChanged -= OnRecorder;
@@ -741,17 +746,18 @@ public sealed class MacroEditor : UserControl
     {
         var r = _model.Recorder;
         ShowPaths();
-        SetText(_record, r.State == RecorderState.Recording ? "STOP" : "RECORD");
+        SetText(_record, r.RecordsFor(this) ? "STOP" : "RECORD");
         ShowPlay();
-        _record.IsEnabled = r.CanRecord && r.State != RecorderState.Playing;
+        _record.IsEnabled = r.CanRecord && (r.State == RecorderState.Idle || r.RecordsFor(this));
         string Key(List<string> keys) => keys.Count > 0 ? $" ({MacroText.Keys(keys)})" : "";
         ToolTip.SetTip(_record, $"Records your keys and mouse until you stop it{Key(r.Settings.RecordKeys)}");
-        if (r.State == RecorderState.Idle && (_bar != null || _plays || _stays && _started > 0))
+        if (!_starting && !r.RecordsFor(this) && !r.Plays(Macro.Id) && (_bar != null || _plays || _stays && _started > 0))
         {
             _bar?.Close();
             _bar = null;
-            _plays = false;
-            ComeBack();
+            // The window would take the keyboard from what other windows still play, so it waits for them.
+            _plays = r.State != RecorderState.Idle && _away is { State: not WindowState.Minimized, Window.WindowState: WindowState.Minimized };
+            if (!_plays) ComeBack();
         }
     }
 
@@ -759,12 +765,12 @@ public sealed class MacroEditor : UserControl
     void ShowPlay()
     {
         var r = _model.Recorder;
-        bool runs = r.State == RecorderState.Playing || r.State == RecorderState.Idle && r.IsRunning(Macro);
+        bool plays = r.Plays(Macro.Id), runs = plays || r.State != RecorderState.Recording && r.IsRunning(Macro);
         SetText(_play, runs ? "STOP" : "PLAY");
         ((Avalonia.Controls.Shapes.Path)((StackPanel)_play.Content!).Children[0]).Data = runs ? StopSign : PlaySign;
         _play.IsEnabled = r.State != RecorderState.Recording;
         string keys = r.Settings.PlayKeys is { Count: > 0 } k ? $" ({MacroText.Keys(k)})" : "";
-        ToolTip.SetTip(_play, runs ? r.State == RecorderState.Playing ? $"Stops the macro{keys}" : "Stops the macro" : $"Plays this macro as the recorder's settings say{keys}");
+        ToolTip.SetTip(_play, runs ? plays ? $"Stops the macro{keys}" : "Stops the macro" : $"Plays this macro as the recorder's settings say{keys}");
     }
 
     (Window Window, WindowState State, bool Active, bool Topmost)? _away;
@@ -773,6 +779,8 @@ public sealed class MacroEditor : UserControl
     /// <summary>The window is out of the way while the macro plays.</summary>
     bool _plays;
     long _started;
+    /// <summary>Between pressing Play or Record and the start, when what other windows play or stop is not about this one.</summary>
+    bool _starting;
     /// <summary>When Play was pressed last.</summary>
     long _playPressed = long.MinValue / 2;
 
@@ -800,10 +808,10 @@ public sealed class MacroEditor : UserControl
         if (left && through)
         {
             LetThrough(w, true);
-            if (onTop) ShowBar("Playing", r.Settings.PlayKeys, r.StopPlaying, StopSpot());
+            if (onTop) ShowBar("Playing", r.Settings.PlayKeys, () => r.StopPlaying(Macro.Id), StopSpot());
         }
         if (left) r.StartPlaying(Macro);
-        if (r.State == RecorderState.Playing)
+        if (r.Plays(Macro.Id))
         {
             _started = Environment.TickCount64;
             return true;
@@ -843,7 +851,8 @@ public sealed class MacroEditor : UserControl
         LetThrough(w, false);
         if (w.Topmost != topmost) w.Topmost = topmost;
         if (w.WindowState != state) w.WindowState = state;
-        if (active) w.Activate();
+        // What another window plays goes to the program in front.
+        if (active && _model.Recorder.State == RecorderState.Idle) w.Activate();
     }
 
     void ShowBar(string text, List<string> keys, Action stop, PixelPoint? at = null)
@@ -864,9 +873,11 @@ public sealed class MacroEditor : UserControl
     {
         var r = _model.Recorder;
         if (r.State != RecorderState.Idle || !r.CanRecord || _away != null) return;
+        _starting = true;
         await GoAway(r.Settings.RecordKeys);
-        r.StartRecording();
-        if (r.State == RecorderState.Recording) ShowBar("Recording", r.Settings.RecordKeys, r.StopRecording);
+        _starting = false;
+        r.StartRecording(this);
+        if (r.RecordsFor(this)) ShowBar("Recording", r.Settings.RecordKeys, r.StopRecording);
         else ComeBack();
     }
 
@@ -874,15 +885,26 @@ public sealed class MacroEditor : UserControl
     public async void Play(bool pressed = false)
     {
         var r = _model.Recorder;
-        if (r.State != RecorderState.Idle || Macro.Steps.Count == 0 || _away != null) return;
+        if (r.State == RecorderState.Recording || r.Plays(Macro.Id) || Macro.Steps.Count == 0 || _starting) return;
+        // Brought back by hand while another window was still playing.
+        if (_away != null) ComeBack();
+        _starting = true;
+        try { await Start(pressed); }
+        finally { _starting = false; }
+        OnRecorder();
+    }
+
+    async Task Start(bool pressed)
+    {
+        var r = _model.Recorder;
         var keys = r.Settings.PlayKeys;
         if ((pressed || r.Settings.KeepWindow) && await PlayHere(pressed)) return;
         bool stopped = false;
         // Without a shortcut the window stays, and the button itself says STOP. Shown before the window goes, so that there is always something to press.
-        if (pressed && keys.Count > 0) ShowBar("Playing", keys, () => { stopped = true; r.StopPlaying(); }, StopSpot());
+        if (pressed && keys.Count > 0) ShowBar("Playing", keys, () => { stopped = true; r.StopPlaying(Macro.Id); }, StopSpot());
         await GoAway(keys);
         if (!stopped) r.StartPlaying(Macro);
-        if (r.State == RecorderState.Playing)
+        if (r.Plays(Macro.Id))
         {
             // The bar at the top of the screen, PlayingBar, has a Stop too.
             _plays = true;
@@ -896,6 +918,8 @@ public sealed class MacroEditor : UserControl
     public void AddRecorded(List<MacroStep> steps) => Insert(steps);
 
     bool _closed;
+
+    public void Close() => CloseEditor();
 
     /// <summary>Once only: what follows can change the settings, and that would lead back here.</summary>
     void CloseEditor()

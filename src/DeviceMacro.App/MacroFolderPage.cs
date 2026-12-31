@@ -378,6 +378,7 @@ public sealed class RecorderPart : AppPart
     public override string Title => "Macro Recorder";
     public override PartIcon NewIcon() => new RecorderIcon();
     protected override Page? Open => null;
+    public override string WindowTitle => Editor is { } e ? $"{e.Macro.Name} - {Title}" : Title;
 
     public RecorderPart(AppModel model)
     {
@@ -388,13 +389,23 @@ public sealed class RecorderPart : AppPart
         Grid.SetRow(_place, 1);
         Content = grid;
         _place.Child = Ui.Card(_folders);
+        model.Changed += TellTitle;
     }
+
+    /// <summary>The next window starts from the folders.</summary>
+    public override void Left() => Editor?.Close();
 
     // The settings are about recording and playing, so their button is in the editor and not here.
     readonly TextBlock _head = new() { Text = "Macro Recorder", FontSize = 20, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 10) };
 
     public void Edit(Macro m, bool made)
     {
+        // One macro is open in one window at a time.
+        if (_model.Recorder.EditorOf(m) is { } open && TopLevel.GetTopLevel(open) is Window { IsVisible: true } its)
+        {
+            PartWindow.BringForward(its);
+            return;
+        }
         string name = m.Name;
         Editor = new MacroEditor(_model, m);
         Editor.Closed += () =>
