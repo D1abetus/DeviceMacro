@@ -8,11 +8,18 @@ namespace DeviceMacro.App;
 /// <summary>Small helpers that keep the window code short.</summary>
 static class Ui
 {
-    public static readonly IBrush Muted = new SolidColorBrush(Color.Parse("#9AA3AD"));
-    public static readonly IBrush Line = new SolidColorBrush(Color.Parse("#282C32"));
-    public static readonly IBrush Chosen = new SolidColorBrush(Color.Parse("#27507A"));
-    public static readonly IBrush Panel = new SolidColorBrush(Color.Parse("#1D2024"));
-    public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#3D9BE9"));
+    // These follow the theme.
+    public static readonly IBrush Muted = Themes.Brush(t => t.Muted), Line = Themes.Brush(t => t.Line), Chosen = Themes.Brush(t => t.Chosen), Panel = Themes.Brush(t => t.Panel),
+        Accent = Themes.Brush(t => t.Accent), Back = Themes.Brush(t => t.Back), Well = Themes.Brush(t => t.Well), Edge = Themes.Brush(t => t.Border), Banner = Themes.Brush(t => t.Banner);
+    /// <summary>White, or black in a light theme.</summary>
+    public static readonly IBrush Ink = Themes.Brush(t => t.Light ? "#000000" : "#FFFFFF");
+    /// <summary>Behind the notices at the top.</summary>
+    public static readonly IBrush Notice = Themes.Brush(t => t.Light ? "#FBE6AE" : "#4A3A12");
+    /// <summary>The outlines of small pictures.</summary>
+    public static readonly IBrush Outline = Themes.Tone("#A9B2BD");
+    public static readonly IBrush Warning = Themes.Tone("#FFA500"), Good = Themes.Tone("#90EE90");
+    // For what is drawn on a picture's own dark background.
+    public static readonly IBrush DarkMuted = new SolidColorBrush(Color.Parse("#9AA3AD")), DarkLine = new SolidColorBrush(Color.Parse("#282C32")), DarkAccent = new SolidColorBrush(Color.Parse("#3D9BE9"));
 
     public static Button Button(string text, Action click, string? tip = null)
     {

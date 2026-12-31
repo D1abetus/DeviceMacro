@@ -206,7 +206,7 @@ public sealed class DeckView : Control
 
     void Dial(DrawingContext dc, string key, Rect area)
     {
-        var color = IsUsed(key) ? Ui.Accent : Ui.Muted;
+        var color = IsUsed(key) ? Ui.DarkAccent : Ui.DarkMuted;
         if (key[^1] is not ('-' or '+'))
         {
             double r = Math.Min(area.Width, area.Height) / 2;

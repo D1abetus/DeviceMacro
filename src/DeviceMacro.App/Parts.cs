@@ -335,7 +335,7 @@ public sealed class DevicesPart : AppPart
 
     static Control DeviceRow(string name, string state, bool good, string? support = null)
     {
-        var right = new TextBlock { Text = state, Foreground = good ? Brushes.LightGreen : Ui.Muted, MaxWidth = 200, TextWrapping = TextWrapping.Wrap };
+        var right = new TextBlock { Text = state, Foreground = good ? Ui.Good : Ui.Muted, MaxWidth = 200, TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(right, Dock.Right);
         var left = new StackPanel { Children = { new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis } } };
         if (support != null)
@@ -393,7 +393,7 @@ sealed class NoticeBar : Border
 
     public NoticeBar(AppModel model, Action install)
     {
-        Background = new SolidColorBrush(Color.Parse("#4A3A12"));
+        Background = Ui.Notice;
         (CornerRadius, Padding, Margin, IsVisible) = (new(6), new(12, 6), new(0, 0, 0, 10), false);
         _install = Ui.Button("Update now", install);
         _install.IsVisible = false;

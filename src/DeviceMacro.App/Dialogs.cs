@@ -178,7 +178,7 @@ public sealed class RecorderSettingsWindow : Dialog
             }
             _testing = true;
             _note.Text = $"Press {keys} now, to test that it stops a macro. You have 10 seconds.";
-            _note.Foreground = Brushes.Orange;
+            _note.Foreground = Ui.Warning;
             bool works = await _model.Recorder.TestStopKey(TimeSpan.FromSeconds(10));
             _testing = false;
             _note.Foreground = Ui.Muted;

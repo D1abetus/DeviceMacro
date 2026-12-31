@@ -243,7 +243,7 @@ public sealed class LaunchpadPage : DevicePage
             var b = new Button
             {
                 Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = new SolidColorBrush(Color.Parse(s.Hex)),
-                BorderBrush = chosen ? Brushes.White : Brushes.Transparent, BorderThickness = new Thickness(2)
+                BorderBrush = chosen ? Ui.Ink : Brushes.Transparent, BorderThickness = new Thickness(2)
             };
             ToolTip.SetTip(b, s.Name);
             b.Click += (_, _) => SetLook(Lit(s.Hex));

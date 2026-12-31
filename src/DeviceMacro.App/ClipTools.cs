@@ -22,7 +22,7 @@ static class ClipTools
         ZoomIn = "M14,8 A6,6 0 1 1 2,8 A6,6 0 1 1 14,8 M12.5,12.5 L18,18 M5,8 H11 M8,5 V11", ZoomOut = "M14,8 A6,6 0 1 1 2,8 A6,6 0 1 1 14,8 M12.5,12.5 L18,18 M5,8 H11",
         ZoomPart = "M2,3 V17 M18,3 V17 M5,10 H15 M8,7 L5,10 L8,13 M12,7 L15,10 L12,13", ZoomAll = "M2,7 V2 H7 M13,2 H18 V7 M18,13 V18 H13 M7,18 H2 V13";
 
-    static readonly IBrush Picture = new SolidColorBrush(Color.Parse("#DDE3EA"));
+    static readonly IBrush Picture = Themes.Tone("#DDE3EA");
 
     /// <param name="big">With its name below the picture.</param>
     public static Button Tool(string name, string shape, string tip, Action click, bool big = false, IBrush? fill = null)
@@ -110,7 +110,7 @@ public sealed class LevelMeter : Control
         }
         for (int db = -54; db <= 0; db += width > 200 ? 6 : 12)
         {
-            var text = new FormattedText($"{db}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 10, Ui.Muted);
+            var text = new FormattedText($"{db}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 10, Ui.DarkMuted);
             dc.DrawText(text, new(Math.Min(width - text.Width, width * (1 - db / Quietest) - text.Width / 2), bars + 2));
         }
     }

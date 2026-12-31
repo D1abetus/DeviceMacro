@@ -53,7 +53,7 @@ public sealed class HomePage : Page
         }
         Show();
         model.UpdateStateChanged += Show;
-        var corner = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Sounds, shortcuts, the connections to OBS and Discord, the game controller, the battery warning and backups"));
+        var corner = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Sounds, shortcuts, the connections to OBS and Discord, the game controller, the battery warning, the theme and backups"));
         corner.Spacing = 16;
         _profiles = new ProfileChooser(model, () => null, small: true);
         text.VerticalAlignment = VerticalAlignment.Center;
@@ -128,6 +128,7 @@ public sealed class HomePage : Page
         tabs.Items.Add(Tab("Shortcuts", card));
         tabs.Items.Add(Tab("Connections", new ConnectionPanel(_model)));
         tabs.Items.Add(Tab("Battery", new BatterySettings(_model)));
+        tabs.Items.Add(Tab("Theme", new ThemeSettings(_model)));
         tabs.Items.Add(Tab("Backup", BackupCards()));
         if (_model.Startup is { } startup) tabs.Items.Add(Tab("Windows", StartupCard(startup)));
         DockPanel.SetDock(back, Dock.Top);

@@ -218,7 +218,7 @@ public sealed class StreamDeckPage : DevicePage
                 var b = new Button
                 {
                     Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = new SolidColorBrush(Color.Parse(s.Hex)),
-                    BorderBrush = look.Color.Equals(s.Hex, StringComparison.OrdinalIgnoreCase) ? Brushes.White : Ui.Line, BorderThickness = new Thickness(2)
+                    BorderBrush = look.Color.Equals(s.Hex, StringComparison.OrdinalIgnoreCase) ? Ui.Ink : Ui.Line, BorderThickness = new Thickness(2)
                 };
                 ToolTip.SetTip(b, s.Name);
                 b.Click += (_, _) => SetLook(place, Now() with { Color = s.Hex });

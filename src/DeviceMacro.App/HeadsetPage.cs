@@ -11,7 +11,7 @@ namespace DeviceMacro.App;
 /// <summary>A headset seen from the front.</summary>
 public sealed class HeadsetIcon : DeviceIcon
 {
-    static readonly IBrush Line = new SolidColorBrush(Color.Parse("#A9B2BD")), Shell = new SolidColorBrush(Color.Parse("#2A2E34"));
+    static readonly IBrush Line = Ui.Outline, Shell = new SolidColorBrush(Color.Parse("#2A2E34"));
     static readonly IPen Band = new Pen(Line, 4, lineCap: PenLineCap.Round), Outline = new Pen(Line, 2), Arm = new Pen(Line, 2.5, lineCap: PenLineCap.Round);
 
     public HeadsetIcon() => (Width, Height) = (64, IconHeight);
