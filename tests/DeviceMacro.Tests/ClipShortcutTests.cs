@@ -129,6 +129,9 @@ public class ClipShortcutTests
         await Until(() => clips.Takes is [{ By: var by }] && by == two.Part && Find((ClipPart)two.Part, "Pause").IsEnabled, "recording again");
         // A window that closes lets go of the keys, also when it was recording.
         two.Close();
+        Dispatcher.UIThread.RunJobs();
+        // It has a recording that is not saved, so it asks first.
+        Press(two.GetVisualDescendants().OfType<Button>().Concat(((ClipPart)two.Part).View.GetVisualDescendants().OfType<Button>()).First(b => b.Content as string == "Don't save"));
         waiting.Close();
         w.Open("Home");
         await Until(() => !clips.Recording, "the end with the window");

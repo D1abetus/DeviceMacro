@@ -120,10 +120,11 @@ public sealed class MainWindow : Window
         if (Voice != null) Follow(Add(list, new ListenPart(model, Voice)), Voice.Listener);
         Add(list, ClipMacro);
         ClipMacro.NewWindow += () => NewClipWindow();
+        ClipMacro.OpenBeside += (file, note) => _ = ShowClip(file, note, new(ClipAfter.Open));
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
-                if (take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => _ = ShowClip(file, why, take.End));
+                if (take.By == null && take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => _ = ShowClip(file, why, take.End));
             };
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
@@ -334,6 +335,7 @@ public sealed class MainWindow : Window
         if (minimized) (w.ShowActivated, w.WindowState) = (false, WindowState.Minimized);
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         part.NewWindow += () => NewClipWindow();
+        part.OpenBeside += (file, note) => _ = ShowClip(file, note, new(ClipAfter.Open));
         bool sure = false;
         w.Closing += (_, e) =>
         {
@@ -362,10 +364,7 @@ public sealed class MainWindow : Window
         if (!File.Exists(file)) return;
         var w = NewClipWindow(how.Minimized);
         if (!how.Minimized) w.Activate();
-        // Only the person saves it. The file was there so that nothing is lost while it is recorded, and it stays if it can't be opened.
-        if (!await ((ClipPart)w.Part).OpenSound(file, note, how.Fixes, true)) return;
-        try { File.Delete(file); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"The recording {file} was not removed: {e.Message}"); }
+        await ((ClipPart)w.Part).OpenRecording(file, note, how.Fixes);
     }
 
     async Task UpdateNow()

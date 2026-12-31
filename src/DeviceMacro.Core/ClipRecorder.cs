@@ -12,6 +12,8 @@ public sealed record RecordingSetup(AudioSource Source, string Folder, Action<st
     public int Rate { get; init; } = ClipRecorder.Rate;
     /// <summary>Only what is louder than this many decibels is recorded, and the quiet moments are left out. Null records everything.</summary>
     public int? Above { get; init; }
+    /// <summary>How many decibels louder the sound is recorded. What would be too loud then is held below the top.</summary>
+    public int Boost { get; init; }
     /// <summary>Saves a finished WAV file as the step wants it, and returns the new file. Folder is never null then.</summary>
     public Func<string, ClipEnd, string>? Finish { get; init; }
 }
@@ -30,9 +32,13 @@ public sealed class ClipTake
 {
     /// <summary>The window that started it. Null when it was a button or a macro.</summary>
     public object? By { get; init; }
+    /// <summary>That window was closed, so the recording is saved like one of a button.</summary>
+    public bool Left { get; set; }
     public required AudioSource Source { get; init; }
     /// <summary>It records what is chosen in the settings, and not a device of its own.</summary>
     public bool Usual { get; init; }
+    /// <summary>It is opened without being saved, so its file is there only until then.</summary>
+    public bool OnlyOpens => By != null && !Left || End?.After == ClipAfter.Open;
     /// <summary>What is being recorded, in words.</summary>
     public required string Name { get; init; }
     /// <summary>What is done with it at the end. Null leaves it in the folder of the clips.</summary>
@@ -232,6 +238,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             // Only what is recorded counts, not the time that is waited for a sound or paused.
             long left = (how.Seconds ?? (long)Longest.TotalSeconds) * how.Rate * how.Channels;
             double loud = how.Above is { } db ? Math.Pow(10, db / 20.0) : 0;
+            var boost = how.Boost > 0 ? new Boost(how.Boost, how.Rate, how.Channels) : null;
             var before = new Queue<float[]>();
             int after = 0;
             void Add(float[] piece)
@@ -251,7 +258,10 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
                         (take._level, after) = (0, 0);
                         continue;
                     }
-                    float level = take._level = block.Max(Math.Abs);
+                    // The level that starts the recording is that of the sound itself, so the boost does not change what is recorded.
+                    float level = block.Max(Math.Abs);
+                    boost?.Raise(block);
+                    take._level = boost == null ? level : block.Max(Math.Abs);
                     after = level >= loud ? After : after - 1;
                     if (take._waiting = after < 0)
                     {
@@ -283,7 +293,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             // The WAV file is still there, so nothing is lost.
             catch (Exception e) { why = $"{why} It stayed as it was recorded, because it could not be saved as the step wants: {e.Message}".Trim(); }
         // What opens in ClipMacro is not saved yet, so there it stays exact.
-        else if (take.End?.After != ClipAfter.Open && how.ToMp3 is { } toMp3)
+        else if (!take.OnlyOpens && how.ToMp3 is { } toMp3)
             try { path = Convert(path, toMp3); }
             catch (Exception e) { why = $"{why} It stayed a WAV file, because the MP3 file could not be made: {e.Message}".Trim(); }
         return () => Saved?.Invoke(take, path, why);
@@ -390,6 +400,8 @@ public sealed partial class Config
     /// <summary>Records only while it is louder than <see cref="ClipLevel"/>, in decibels.</summary>
     public bool ClipActivated { get; set; }
     public int ClipLevel { get; set; } = -50;
+    /// <summary>How many decibels louder clips are recorded, up to <see cref="Boost.Most"/>.</summary>
+    public int ClipBoost { get; set; }
     /// <summary>ClipMacro shows in red where the sound is too loud.</summary>
     public bool ShowClipping { get; set; } = true;
     /// <summary>Where ClipMacro plays. Null is the output of all other sounds.</summary>

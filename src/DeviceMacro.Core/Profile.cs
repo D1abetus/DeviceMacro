@@ -491,6 +491,7 @@ public sealed partial class Config
         c.ClipSeconds = Math.Clamp(c.ClipSeconds, 1, 3600);
         if (!ClipRecorder.Rates.Contains(c.ClipRate)) c.ClipRate = ClipRecorder.Rate;
         c.ClipLevel = Math.Clamp(c.ClipLevel, -60, 0);
+        c.ClipBoost = Math.Clamp(c.ClipBoost, 0, Boost.Most);
         converted = c.Folders is not { Count: > 0 };
         c.MoveOldMacros();
         if (c.IsoLayout is { } iso) c.Keyboard ??= iso ? Keyboards.Nordic : Keyboards.UnitedStates;

@@ -153,6 +153,43 @@ public class ClipTests
     }
 
     [Fact]
+    public async Task A_boost_raises_the_quiet_and_holds_the_loud_back()
+    {
+        // The level of sound activation is that of the sound before the boost.
+        int? above = null;
+        using var clips = new ClipRecorder(_audio, () => new(new(""), _folder) { Boost = 20, Above = above });
+        string? failed = null;
+        clips.Failed += (_, why) => failed = why;
+        static IEnumerable<float> Tone(float height, double seconds) => Enumerable.Range(0, (int)(seconds * ClipRecorder.Rate)).Select(i => height * MathF.Sin(i * MathF.Tau / 100));
+        _audio.Play([.. Tone(0.01f, 1), .. Tone(0.5f, 1), .. Tone(0.01f, 2)]);
+        await clips.Do(Turn.On);
+        await Wait.Until(() => _audio.Left == 0 && clips.Takes[0].Seconds > 3.9, "the sound");
+        await clips.Do(Turn.Off);
+        string file = Assert.Single(Files());
+        var x = Wav.Read(file, ClipRecorder.Rate);
+        float Peak(double from, double to) => x[(int)(from * ClipRecorder.Rate)..(int)(to * ClipRecorder.Rate)].Max(Math.Abs);
+        Assert.Equal(0.1f, Peak(0.1, 0.9), 0.002f);
+        Assert.InRange(Peak(1, 2), 0.9f, 0.951f);
+        Assert.Equal(0.1f, Peak(3.7, 3.9), 0.002f);
+
+        File.Delete(file);
+        above = -30;
+        _audio.Play(Tone(0.01f, 1));
+        await clips.Do(Turn.On);
+        await Wait.Until(() => _audio.Left == 0, "the quiet");
+        await clips.Do(Turn.Off);
+        Assert.Contains("-30 dB", failed);
+    }
+
+    [Fact]
+    public void A_boost_treats_both_channels_alike_and_leaves_the_loudest_as_it_is()
+    {
+        float[] x = [0.5f, -0.25f, 1.2f, 0.1f];
+        new Boost(40, ClipRecorder.Rate, 2).Raise(x);
+        Assert.Equal([0.95f, -0.475f, 1.2f, 0.1f], x.Select(v => MathF.Round(v, 3)));
+    }
+
+    [Fact]
     public async Task The_latest_clip_is_played()
     {
         var sounds = new FakeSounds();
@@ -615,9 +652,11 @@ public partial class UiTests
         w.GetVisualDescendants().OfType<CheckBox>().First(b => b.Content as string == "Record only while there is sound").IsChecked = true;
         Assert.True(level.IsEnabled);
         level.Value = -35;
+        w.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Volume boost").Value = 25;
+        Shot(w, "100-record-boost");
         Box("ClipMacro plays on").SelectedIndex = 1;
-        Assert.True(Config.Parse(model.Config.ToJson()) is { ClipStereo: true, ClipRate: 44100, ClipActivated: true, ClipLevel: -35, ClipOutput: "" });
-        Assert.Equal((48000, 0), Config.Parse("""{"ClipRate":7,"ClipLevel":50}""") is var odd ? (odd.ClipRate, odd.ClipLevel) : default);
+        Assert.True(Config.Parse(model.Config.ToJson()) is { ClipStereo: true, ClipRate: 44100, ClipActivated: true, ClipLevel: -35, ClipBoost: 25, ClipOutput: "" });
+        Assert.Equal((48000, 0, Boost.Most), Config.Parse("""{"ClipRate":7,"ClipLevel":50,"ClipBoost":90}""") is var odd ? (odd.ClipRate, odd.ClipLevel, odd.ClipBoost) : default);
         // The next recording uses them.
         model.Test(macro);
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return audio.Format == (44100, 2) && model.Clips!.Takes is [{ Waiting: true }]; }, "waiting for a sound");
