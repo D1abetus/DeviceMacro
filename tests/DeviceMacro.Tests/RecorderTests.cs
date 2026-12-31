@@ -1563,7 +1563,7 @@ public partial class UiTests
             w.Content = editor;
             w.Show();
             Dispatcher.UIThread.RunJobs();
-            RecorderBar.DoubleClick = 0;
+            MacroEditor.DoubleClick = 0;
             var play = WithText(w, "PLAY");
             var stop = WithText(w, "STOP");
             bool Says(string text) => ((BigButton)play).Text == text;
@@ -1611,7 +1611,7 @@ public partial class UiTests
             Assert.Empty(model.RunningMacros);
             w.Close();
         }
-        finally { (RecorderBar.DoubleClick, PlayingBar.Wait) = (300, PlayingBar.UsualWait); File.Delete(Paths.Config); }
+        finally { (MacroEditor.DoubleClick, PlayingBar.Wait) = (300, PlayingBar.UsualWait); File.Delete(Paths.Config); }
     }
 
     [AvaloniaFact]
@@ -1773,14 +1773,14 @@ public partial class UiTests
             async Task Until(string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Says(text); }, text);
 
             // Pressed: the same button is Pause, and the window stays in sight. The keys go elsewhere.
-            RecorderBar.DoubleClick = 600_000;
+            MacroEditor.DoubleClick = 600_000;
             Press(play);
             await Until("PAUSE");
             Assert.Equal((WindowState.Normal, true, null), (w.WindowState, w.Topmost, editor.Bar));
             Assert.Contains("leave front", desk.Done);
             Shot(w, "60-play-is-pause");
             Press(play); // the second half of a double click
-            RecorderBar.DoubleClick = 0;
+            MacroEditor.DoubleClick = 0;
             await Wait.Until(() => input.Log.Contains("-KeyQ"), "the key");
             Assert.True(Says("PAUSE"));
             Press(stop);
@@ -1800,8 +1800,8 @@ public partial class UiTests
             // The keyboard could not be given away, so the window goes, as it does for a macro that clicks.
             desk.Leaves = false;
             Press(play);
-            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing && editor.Bar != null; }, "playing");
-            Assert.Equal((WindowState.Minimized, false), (w.WindowState, w.Topmost));
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing; }, "playing");
+            Assert.Equal((WindowState.Minimized, false, null), (w.WindowState, w.Topmost, editor.Bar));
             model.Recorder.StopPlaying();
             await Until("PLAY");
 
@@ -1814,77 +1814,47 @@ public partial class UiTests
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle; }, "stopped");
             w.Close();
         }
-        finally { RecorderBar.DoubleClick = 300; File.Delete(Paths.Config); }
+        finally { MacroEditor.DoubleClick = 300; File.Delete(Paths.Config); }
     }
 
     [AvaloniaFact]
-    public async Task Pause_comes_to_the_place_of_Play()
+    public async Task Only_the_bar_at_the_top_has_Pause_and_Stop_while_the_window_is_away()
     {
         File.Delete(Paths.Config);
         var settle = ScreenPick.Settle;
-        ScreenPick.Settle = TimeSpan.FromMilliseconds(400);
+        ScreenPick.Settle = TimeSpan.FromMilliseconds(1);
+        MacroEditor.DoubleClick = 0;
         try
         {
-            var input = new FakeInput();
-            using var model = Model(input, new FakeDesktop(), new FakeWatcher());
-            var macro = new Macro { Id = "long", Name = "Long", Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }, new() { Kind = StepKind.Wait, Ms = 60_000 }, new() { Kind = StepKind.MouseMove, X = 1, Y = 1 }] };
+            using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+            PlayingBar? top = null;
+            PlayingBar.Watch(model, b => { top = b; b.Closed += (_, _) => top = null; });
+            var macro = new Macro { Id = "long", Name = "Long", Steps = [new() { Kind = StepKind.Wait, Ms = 60_000 }, new() { Kind = StepKind.MouseMove, X = 1, Y = 1 }] };
             var w = new Window { Width = 1100, Height = 700 };
             var editor = new MacroEditor(model, macro);
             w.Content = editor;
             w.Show();
             Dispatcher.UIThread.RunJobs();
-            w.UpdateLayout();
-            Button Big(string text) => WithText(w, text);
-            PixelPoint Middle(Control c) => c.PointToScreen(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2));
-            Button Hold() => editor.Bar!.GetVisualDescendants().OfType<Button>().First();
-            Button Stop() => editor.Bar!.GetVisualDescendants().OfType<Button>().Last();
-            async Task Idle() => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle && editor.Bar == null && w.WindowState == WindowState.Normal; }, "the window to come back");
+            async Task Until(Func<bool> done, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return done(); }, what);
+            BarButton Button(int i) => top!.GetVisualDescendants().OfType<BarButton>().Single(b => b.Text.StartsWith(i == 0 ? "Stop" : i == 1 ? "Pause" : "Resume"));
 
-            // Pause is there at once, with Stop beside it, exactly where the mouse is, while the window goes out of the way.
-            var play = Middle(Big("PLAY"));
-            RecorderBar.DoubleClick = 600_000;
-            Press(Big("PLAY"));
-            Assert.NotNull(editor.Bar);
-            Assert.Equal(RecorderState.Idle, model.Recorder.State);
-            // The windows of the tests all measure from their own corner.
-            var (stop, corner) = (Hold().TranslatePoint(new Point(Hold().Bounds.Width / 2, Hold().Bounds.Height / 2), editor.Bar!)!.Value, editor.Bar!.Position);
-            Assert.InRange(corner.X + stop.X, play.X - 2, play.X + 2);
-            Assert.InRange(corner.Y + stop.Y, play.Y - 2, play.Y + 2);
-            Shot(editor.Bar!, "60-stop");
-            // The second half of a double click does nothing.
-            Press(Stop());
-            RecorderBar.DoubleClick = 0;
-            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing && input.Log.Contains("-KeyQ"); }, "playing");
-            Assert.Equal(WindowState.Minimized, w.WindowState);
-            Press(Hold());
-            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ((BigButton)Hold()).Text == "RESUME"; }, "a pause");
+            Press(WithText(w, "PLAY"));
+            await Until(() => top != null, "the bar at the top");
+            Assert.Equal((WindowState.Minimized, null), (w.WindowState, editor.Bar));
+            Shot(top!, "60-top-bar");
+            Press(Button(1));
+            await Until(() => model.Recorder.IsPaused("long") && top!.GetVisualDescendants().OfType<BarButton>().Any(b => b.Text.StartsWith("Resume")), "a pause");
+            Shot(top!, "61-top-bar-paused");
             // Opened by hand meanwhile, the window goes out of the way again.
             w.WindowState = WindowState.Normal;
-            Press(Hold());
-            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ((BigButton)Hold()).Text == "PAUSE"; }, "going on");
+            Press(Button(2));
+            await Until(() => !model.Recorder.IsPaused("long"), "going on");
             Assert.Equal(WindowState.Minimized, w.WindowState);
-            Press(Stop());
-            await Idle();
-
-            // Pressed before the macro has begun: it never does.
-            ScreenPick.Settle = TimeSpan.FromMilliseconds(900);
-            input.Log.Clear();
-            Press(Big("PLAY"));
-            Press(Stop());
-            await Idle();
-            Assert.Empty(input.Log);
-
-            // A macro that clicks wherever the mouse is must not press Stop itself.
-            ScreenPick.Settle = TimeSpan.FromMilliseconds(1);
-            macro.Steps.Insert(0, new() { Kind = StepKind.Click });
-            Press(Big("PLAY"));
-            Assert.True(editor.Bar!.Position.Y > play.Y);
-            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing; }, "playing");
-            model.Recorder.StopPlaying();
-            await Idle();
+            Press(Button(0));
+            await Until(() => model.Recorder.State == RecorderState.Idle && top == null && w.WindowState == WindowState.Normal, "the window to come back");
             w.Close();
         }
-        finally { (ScreenPick.Settle, RecorderBar.DoubleClick) = (settle, 300); File.Delete(Paths.Config); }
+        finally { (ScreenPick.Settle, MacroEditor.DoubleClick) = (settle, 300); File.Delete(Paths.Config); }
     }
 
     [AvaloniaFact]
@@ -1893,7 +1863,7 @@ public partial class UiTests
         File.Delete(Paths.Config);
         var settle = ScreenPick.Settle;
         ScreenPick.Settle = TimeSpan.FromMilliseconds(1);
-        RecorderBar.DoubleClick = 0;
+        MacroEditor.DoubleClick = 0;
         try
         {
             var desk = new FakeDesktop();
@@ -1916,12 +1886,12 @@ public partial class UiTests
             model.Config.Recorder.KeepWindow = true;
             Press(WithText(w, "PLAY"));
             await Playing();
-            Assert.Equal((WindowState.Normal, true, true), (w.WindowState, w.Topmost, editor.Through));
-            Press(editor.Bar!.GetVisualDescendants().OfType<Button>().First());
+            Assert.Equal((WindowState.Normal, true, true, null), (w.WindowState, w.Topmost, editor.Through, editor.Bar));
+            model.PauseMacro(Assert.Single(model.Running), true);
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !editor.Through; }, "a pause");
-            Press(editor.Bar!.GetVisualDescendants().OfType<Button>().First());
+            model.PauseMacro(Assert.Single(model.Running), false);
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return editor.Through && !model.Recorder.IsPaused("long"); }, "going on");
-            Press(editor.Bar!.GetVisualDescendants().OfType<Button>().Last());
+            model.StopMacro(Assert.Single(model.Running));
             await Back();
 
             // The shortcut does the same.
@@ -1965,7 +1935,7 @@ public partial class UiTests
             await Back();
             w.Close();
         }
-        finally { (ScreenPick.Settle, RecorderBar.DoubleClick) = (settle, 300); File.Delete(Paths.Config); }
+        finally { (ScreenPick.Settle, MacroEditor.DoubleClick) = (settle, 300); File.Delete(Paths.Config); }
     }
 
     [AvaloniaFact]

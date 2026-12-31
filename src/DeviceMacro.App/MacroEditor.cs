@@ -86,7 +86,7 @@ public sealed class MacroEditor : UserControl
                 return;
             }
             // The second half of a double click on Play lands here.
-            if (Environment.TickCount64 - _playPressed < RecorderBar.DoubleClick) return;
+            if (Environment.TickCount64 - _playPressed < DoubleClick) return;
             if (r.IsPaused(Macro.Id)) r.ContinuePlaying(Macro.Id);
             else r.PausePlaying(Macro.Id);
         };
@@ -820,6 +820,8 @@ public sealed class MacroEditor : UserControl
     long _started;
     /// <summary>Between pressing Play or Record and the start, when what other windows play or stop is not about this one.</summary>
     bool _starting;
+    /// <summary>For how many milliseconds a button that took another's place under the mouse does nothing yet.</summary>
+    internal static int DoubleClick { get; set; } = 300;
     /// <summary>When Play was pressed last.</summary>
     long _playPressed = long.MinValue / 2;
 
@@ -829,7 +831,7 @@ public sealed class MacroEditor : UserControl
 
     /// <summary>
     /// Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.
-    /// When the settings keep the window for a macro that uses the mouse or looks at the screen, that goes through the window, and a Stop of its own comes to Play's place.
+    /// When the settings keep the window for a macro that uses the mouse or looks at the screen, that goes through the window.
     /// </summary>
     async Task<bool> PlayHere(bool pressed, MacroDebugger? debug)
     {
@@ -844,19 +846,14 @@ public sealed class MacroEditor : UserControl
         bool left = await Task.Run(desk.LeaveFront);
         // Closed meanwhile.
         if (!_stays) return true;
-        if (left && through)
-        {
-            LetThrough(w, true);
-            if (onTop && debug == null) ShowBar(false, () => r.StopPlaying(Macro.Id), PlaySpot());
-        }
+        // Its own buttons can't be pressed then. Those of PlayingBar can.
+        if (left && through) LetThrough(w, true);
         if (left) r.StartPlaying(Macro, debug);
         if (r.Plays(Macro.Id))
         {
             _started = Environment.TickCount64;
             return true;
         }
-        _bar?.Close();
-        _bar = null;
         ComeBack();
         return left;
     }
@@ -896,20 +893,6 @@ public sealed class MacroEditor : UserControl
         if (active && _model.Recorder.State == RecorderState.Idle) w.Activate();
     }
 
-    void ShowBar(bool recording, Action stop, PixelPoint? at = null)
-    {
-        _bar = new RecorderBar(_model, Macro.Id, recording, stop, at);
-        _bar.Show();
-    }
-
-    /// <summary>The spot on the screen where Pause takes the place of Play, with Stop beside it. The macro's own clicks would hit it when they land
-    /// wherever the mouse is, so for such a macro it is right below that.</summary>
-    PixelPoint PlaySpot()
-    {
-        bool clicksHere = Macro.Steps.Any(s => s.Kind == StepKind.RunMacro || s.Kind is StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.Scroll && s.X == null);
-        return _play.PointToScreen(new Point(_play.Bounds.Width / 2, _play.Bounds.Height * (clicksHere ? 2 : 0.5)));
-    }
-
     public async void Record()
     {
         var r = _model.Recorder;
@@ -918,11 +901,16 @@ public sealed class MacroEditor : UserControl
         await GoAway(Shortcuts.ForStop(_model.Config, true));
         _starting = false;
         r.StartRecording(this);
-        if (r.RecordsFor(this)) ShowBar(true, r.StopRecording);
-        else ComeBack();
+        if (!r.RecordsFor(this))
+        {
+            ComeBack();
+            return;
+        }
+        _bar = new RecorderBar(_model);
+        _bar.Show();
     }
 
-    /// <param name="pressed">The button was pressed, so the mouse is on it and Stop comes to the same place.</param>
+    /// <param name="pressed">The button was pressed, so this window is in front.</param>
     public async void Play(bool pressed = false)
     {
         var r = _model.Recorder;
@@ -1000,19 +988,14 @@ public sealed class MacroEditor : UserControl
         var r = _model.Recorder;
         var keys = Shortcuts.ForStop(_model.Config, false);
         if ((pressed || r.Settings.KeepWindow) && await PlayHere(pressed, debug)) return;
-        bool stopped = false;
-        // Without a shortcut the window stays with its own buttons. Shown before the window goes, so that there is always something to press.
-        if (pressed && keys != null && debug == null) ShowBar(false, () => { stopped = true; r.StopPlaying(Macro.Id); }, PlaySpot());
+        // Without a shortcut the window stays with its own buttons. Otherwise Pause and Stop are on the bar at the top of the screen, PlayingBar.
         await GoAway(keys);
-        if (!stopped) r.StartPlaying(Macro, debug);
+        r.StartPlaying(Macro, debug);
         if (r.Plays(Macro.Id))
         {
-            // The bar at the top of the screen, PlayingBar, has Pause and Stop too.
             _plays = true;
             return;
         }
-        _bar?.Close();
-        _bar = null;
         ComeBack();
     }
 
@@ -1092,76 +1075,81 @@ sealed class BigButton : Button
         Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _sign, _text, _cap } };
     }
 
-    public double TextWidth { set => _text.MinWidth = value; }
     public string Text => _text.Text ?? "";
+    public double TextWidth { set => _text.MinWidth = value; }
     public string Shortcut => _cap.IsVisible ? _keys.Text ?? "" : "";
+
+    internal static Geometry Shape(BigSign sign) => sign switch { BigSign.Record => RecordShape, BigSign.Play => PlayShape, BigSign.Step => StepShape, BigSign.Pause => PauseShape, _ => StopShape };
 
     /// <param name="keys">Null when there is no shortcut.</param>
     public void Show(BigSign sign, string text, List<string>? keys, string tip)
     {
-        (_sign.Data, _sign.Fill) = (sign switch { BigSign.Record => RecordShape, BigSign.Play => PlayShape, BigSign.Step => StepShape, BigSign.Pause => PauseShape, _ => StopShape }, sign == BigSign.Record ? Red : Orange);
+        (_sign.Data, _sign.Fill) = (Shape(sign), sign == BigSign.Record ? Red : Orange);
         (_text.Text, _keys.Text, _cap.IsVisible) = (text, keys == null ? "" : MacroText.Keys(keys), keys != null);
         Avalonia.Automation.AutomationProperties.SetName(this, text);
         ToolTip.SetTip(this, tip);
     }
 }
 
-/// <summary>A small bar on top of everything that tells what the recorder does, with Pause and Stop.</summary>
+/// <summary>A button of the bars at the top of the screen, with the same signs as the big buttons.</summary>
+sealed class BarButton : Button
+{
+    readonly Avalonia.Controls.Shapes.Path _sign = new() { Width = 11, Height = 13, Stretch = Stretch.Uniform, Fill = BigButton.Orange, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _text = new() { VerticalAlignment = VerticalAlignment.Center };
+
+    protected override Type StyleKeyOverride => typeof(Button);
+
+    public BarButton()
+    {
+        (Focusable, HorizontalContentAlignment) = (false, HorizontalAlignment.Center);
+        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _sign, _text } };
+    }
+
+    public string Text => _text.Text ?? "";
+
+    public void ShowStop(IReadOnlyCollection<string>? keys) => Show(BigSign.Stop, "Stop", keys);
+    public void ShowPause(bool paused, IReadOnlyCollection<string>? keys) => Show(paused ? BigSign.Play : BigSign.Pause, paused ? "Resume" : "Pause", keys);
+
+    void Show(BigSign sign, string text, IReadOnlyCollection<string>? keys)
+    {
+        var shape = BigButton.Shape(sign);
+        if (_sign.Data != shape) _sign.Data = shape;
+        _text.Text = Shortcuts.With(text, keys);
+    }
+}
+
+/// <summary>A small bar at the top of the screen while the recorder records, with Pause and Stop.</summary>
 sealed class RecorderBar : Window
 {
-    /// <summary>For how many milliseconds a button that came under the mouse does nothing yet.</summary>
-    internal static int DoubleClick { get; set; } = 300;
-
-    /// <param name="at">Where on the screen the middle of its Pause button comes. Null is the top of the screen.</param>
-    public RecorderBar(AppModel model, string macro, bool recording, Action stop, PixelPoint? at = null)
+    public RecorderBar(AppModel model)
     {
         var recorder = model.Recorder;
-        Title = $"DeviceMacro: {(recording ? "Recording" : "Playing")}";
+        Title = "DeviceMacro: Recording";
         SystemDecorations = SystemDecorations.None;
         (Topmost, ShowActivated, ShowInTaskbar, CanResize, SizeToContent, WindowStartupLocation) = (true, false, false, false, SizeToContent.WidthAndHeight, WindowStartupLocation.Manual);
         Background = Ui.Panel;
         // After Pause and Resume the keyboard must still be with the program in front.
         const uint noActivate = 0x08000000, toolWindow = 0x80;
         if (OperatingSystem.IsWindows()) Win32Properties.AddWindowStylesCallback(this, (style, extended) => (style, extended | noActivate | toolWindow));
-        long opened = Environment.TickCount64;
         var dot = new Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.Parse("#F05D5E")) };
         var title = new TextBlock { FontWeight = FontWeight.SemiBold };
-        // In Play's place it looks like the buttons of the window.
-        Button hold = at == null ? new Button { MinWidth = 84, HorizontalContentAlignment = HorizontalAlignment.Center } : new BigButton { TextWidth = 72 }, end = at == null ? new Button() : new BigButton();
-        (hold.Focusable, end.Focusable) = (false, false);
-        bool Paused() => recording ? recorder.RecordingPaused : recorder.IsPaused(macro);
-        void Press(Button b, Action act) => b.Click += (_, _) =>
-        {
-            // The second half of a double click on Play lands here.
-            if (at == null || Environment.TickCount64 - opened >= DoubleClick) act();
-        };
-        Press(end, stop);
-        Press(hold, () =>
-        {
-            bool paused = Paused();
-            if (recording) recorder.PauseRecording(!paused);
-            else if (paused) recorder.ContinuePlaying(macro);
-            else recorder.PausePlaying(macro);
-        });
+        // As wide as Resume, so that nothing moves under the mouse.
+        BarButton hold = new() { MinWidth = 104 }, end = new();
+        end.Click += (_, _) => recorder.StopRecording();
+        hold.Click += (_, _) => recorder.PauseRecording(!recorder.RecordingPaused);
         void Refresh()
         {
-            bool paused = Paused();
+            bool paused = recorder.RecordingPaused;
             var c = model.Config;
-            var pauseKeys = !paused ? Shortcuts.ForPause(c, recording) : recording ? Shortcuts.ForRecord(c, true) : Shortcuts.ForPlay(c, true);
-            var stopKeys = Shortcuts.ForStop(c, recording);
-            title.Text = paused ? "Paused" : recording ? "Recording" : "Playing";
+            title.Text = paused ? "Paused" : "Recording";
             dot.Opacity = paused ? 0.35 : 1;
-            if (hold is BigButton big) big.Show(paused ? BigSign.Play : BigSign.Pause, paused ? "RESUME" : "PAUSE", pauseKeys, paused ? "Goes on from where the macro was" : "Pauses the macro and its sounds");
-            else hold.Content = Shortcuts.With(paused ? "Resume" : "Pause", pauseKeys);
-            if (end is BigButton bigEnd) bigEnd.Show(BigSign.Stop, "STOP", stopKeys, "Stops the macro");
-            else end.Content = Shortcuts.With("Stop", stopKeys);
+            hold.ShowPause(paused, paused ? Shortcuts.ForRecord(c, true) : Shortcuts.ForPause(c, true));
+            end.ShowStop(Shortcuts.ForStop(c, true));
         }
         Refresh();
         recorder.StateChanged += Refresh;
-        recorder.RunningChanged += Refresh;
         var count = Ui.Hint("");
-        count.IsVisible = recording;
-        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = at == null ? Ui.Row(dot, title, count, hold, end) : Ui.Row(hold, end) };
+        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = Ui.Row(dot, title, count, hold, end) };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => count.Text = $"{recorder.Recorded} steps";
         // Written here and read by the hook's thread, as one reference.
@@ -1172,14 +1160,7 @@ sealed class RecorderBar : Window
         void Place()
         {
             if (!open || dragged) return;
-            if (at is { } spot && Screens.ScreenFromPoint(spot) is { } its && hold.TranslatePoint(new Point(hold.Bounds.Width / 2, hold.Bounds.Height / 2), this) is { } middle)
-            {
-                var (area, scale) = (its.WorkingArea, its.Scaling);
-                Position = new PixelPoint(
-                    Math.Clamp(spot.X - (int)(middle.X * scale), area.X, Math.Max(area.X, area.Right - (int)Math.Ceiling(Bounds.Width * scale))),
-                    Math.Clamp(spot.Y - (int)(middle.Y * scale), area.Y, Math.Max(area.Y, area.Bottom - (int)Math.Ceiling(Bounds.Height * scale))));
-            }
-            else if ((Screens.Primary ?? Screens.All.FirstOrDefault()) is { } screen)
+            if ((Screens.Primary ?? Screens.All.FirstOrDefault()) is { } screen)
                 Position = new PixelPoint(screen.WorkingArea.X + (int)(screen.WorkingArea.Width - Bounds.Width * screen.Scaling) / 2, screen.WorkingArea.Y + 8);
         }
         Opened += (_, _) =>
@@ -1188,7 +1169,7 @@ sealed class RecorderBar : Window
             Place();
             Measure();
             recorder.OnOwnBar = (x, y) => Volatile.Read(ref place)[0] is var a && x >= a.X && x < a.X + a.Width && y >= a.Y && y < a.Y + a.Height;
-            if (recording) timer.Start();
+            timer.Start();
         };
         PositionChanged += (_, _) => Measure();
         SizeChanged += (_, _) => { Place(); Measure(); };
@@ -1196,7 +1177,6 @@ sealed class RecorderBar : Window
         {
             timer.Stop();
             recorder.StateChanged -= Refresh;
-            recorder.RunningChanged -= Refresh;
             recorder.OnOwnBar = (_, _) => false;
         };
         PointerPressed += (_, e) => { dragged = true; BeginMoveDrag(e); };
