@@ -133,6 +133,11 @@ sealed class FakeDesktop : IDesktop
         Done.Add($"print {Path.GetFileName(file)} on {printer ?? "the default"}");
         return Task.CompletedTask;
     }
+    public Task Print(Picture picture, string name, string? printer, CancellationToken stop)
+    {
+        Done.Add($"print {picture.Width}x{picture.Height} on {printer ?? "the default"}");
+        return Task.CompletedTask;
+    }
     /// <summary>What a PowerShell command does. Null is that it goes well.</summary>
     public Func<CancellationToken, Task<string?>>? Command;
     public Task<string?> PowerShell(string command, bool admin, CancellationToken stop)

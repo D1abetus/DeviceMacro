@@ -663,6 +663,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.DataList: NextLine(s); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
             case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
+            case StepKind.PrintWindow: await Desk.Print(Desk.LookAtFront(), "DeviceMacro page", s.Printer, stop); break;
             case StepKind.Print: await Desk.Print(MacroFiles.ToPrint(s.Target), s.Printer, stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }

@@ -45,6 +45,9 @@ public interface IDesktop
     IReadOnlyList<string> Printers();
     /// <summary>Prints a file and returns when Windows has it all, or when another program has been asked to print it. Without a printer it goes to the default one.</summary>
     Task Print(string file, string? printer, CancellationToken stop);
+    /// <summary>Prints a picture on one page.</summary>
+    /// <param name="name">What the printer's list of documents calls it.</param>
+    Task Print(Picture picture, string name, string? printer, CancellationToken stop);
     /// <summary>
     /// Runs a PowerShell command without a window and returns when it has ended. Null when it went well, and otherwise what went wrong.
     /// Stopping ends the command too, unless it runs as administrator: this app has no right to end that.
@@ -115,6 +118,14 @@ public static class DesktopQuestions
             _ => screens
         };
         return area.Within(screens);
+    }
+
+    /// <summary>A copy of what shows in the window in front, without the see-through edge that Windows has around every window.</summary>
+    public static Picture LookAtFront(this IDesktop desk)
+    {
+        var area = (desk.WindowArea("", "") ?? desk.FrontWindow() ?? throw new InvalidOperationException("No window is in front.")).Within(desk.Screens());
+        if (area.IsEmpty) throw new InvalidOperationException("The window in front does not show on the screen.");
+        return desk.Look(area);
     }
 
     public static (int X, int Y)? FindPixel(this IDesktop desk, MacroStep s)
