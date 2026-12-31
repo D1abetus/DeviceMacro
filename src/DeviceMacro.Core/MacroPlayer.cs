@@ -251,11 +251,17 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         var runner = new MacroRunner(this, send, slot, down, options, stop);
         (int X, int Y)? start = null;
         IDisposable? guard = null;
+        void Begin()
+        {
+            if (path == null) return;
+            var mouse = Desktop?.MousePosition();
+            path.Begin(mouse, PathPlan.Of(m, Library, Desktop, mouse));
+        }
         try
         {
             if (options?.RestoreMouse == true) start = Desktop?.MousePosition();
             guard = runner.Guard();
-            path?.Begin(Desktop?.MousePosition());
+            Begin();
             if (run.HoldsKeys)
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
@@ -270,7 +276,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             for (int round = 1; ; round++)
             {
                 run.Round = round;
-                if (round > 1) path?.Begin(Desktop?.MousePosition());
+                if (round > 1) Begin();
                 await runner.PlayOnce(m);
                 await runner.Background();
                 down.ReleaseAll();

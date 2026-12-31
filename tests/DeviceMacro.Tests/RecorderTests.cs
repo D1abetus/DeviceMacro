@@ -56,6 +56,130 @@ public class RecorderTests
         Assert.Equal((MousePath.Most * 2 - 1) * 5, path.Points[^1].X);
     }
 
+    [Fact]
+    public void The_way_ahead_is_known_before_playing()
+    {
+        MacroStep Move(int x) => new() { Kind = StepKind.MouseMove, X = x, Y = 0 };
+        MacroStep click = new() { Kind = StepKind.Click, Button = MouseButton.Left };
+        MacroStep If() => new() { Kind = StepKind.IfWindow, Target = "a" };
+        string Ahead(params MacroStep[] steps)
+        {
+            var library = new Dictionary<string, Macro> { ["self"] = new() { Id = "self" }, ["m"] = new() { Id = "m", Steps = [Move(70)] } };
+            library["self"].Steps = [Move(80), new() { Kind = StepKind.RunMacro, MacroId = "self" }];
+            var lines = PathPlan.Of(new() { Steps = [.. steps] }, library, new FakeDesktop { Mouse = (0, 0) }, (0, 0));
+            return string.Join(" | ", lines.Lines.Select(l => string.Join(" ", l.Select(p => p.X + (p.Click ? "!" : "")))));
+        }
+        Assert.Equal("", Ahead(Say("a")));
+        Assert.Equal("0 10 10! 20", Ahead(Move(10), click, new() { Kind = StepKind.Wait, Ms = 60_000 }, Move(20)));
+        // A loop once, and other macros too, also one that runs itself.
+        Assert.Equal("0 10 70 80 90", Ahead(new() { Kind = StepKind.Repeat, Count = 0 }, Move(10), new() { Kind = StepKind.RunMacro, MacroId = "m" }, Only(StepKind.EndRepeat), new() { Kind = StepKind.RunMacro, MacroId = "self" }, Move(90)));
+        // Both sides of an IF begin at the same place.
+        Assert.Equal("0 10 20 | 10 30 | 20 40", Ahead(Move(10), If(), Move(20), Only(StepKind.Else), Move(30), Only(StepKind.EndIf), Move(40)));
+        // What is after a side that ends the macro is reached from the other one.
+        Assert.Equal("0 10 20 | 10 40", Ahead(Move(10), If(), Move(20), Only(StepKind.StopMacro), Move(99), If(), Move(99), Only(StepKind.EndIf), Only(StepKind.EndIf), Move(40)));
+        Assert.Equal("0 10 | 40", Ahead(Move(10), new() { Kind = StepKind.GoToLabel, Label = "a" }, Move(99), new() { Kind = StepKind.Label, Label = "a" }, Move(40)));
+        // Found places are not known, and neither are those in a window that opens first.
+        Assert.Equal("0 10 | 40", Ahead(Move(10), new() { Kind = StepKind.FindImage, MoveThere = true }, click, Move(40)));
+        Assert.Equal("0 105 | 40", Ahead(new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, new() { Kind = StepKind.Launch, Target = "a" }, new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, Move(40)));
+
+        var far = PathPlan.Of(new() { Steps = [new() { Kind = StepKind.MousePath, Trail = MouseTrail.ToText(Enumerable.Range(1, 35_000).Select(i => new TrailPoint(i * 5, 0, 8))) }] }, new Dictionary<string, Macro>(), null, null);
+        Assert.InRange(Assert.Single(far.Lines).Length, 1000, MousePath.Most + 1);
+        Assert.Equal(175_000, far.Lines[0][^1].X);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 60, 0), InlineData(0, 0, 100, 0), InlineData(0, 80, 0, 0), InlineData(40, 90, 70, 0), InlineData(40, 90, 70, 1)]
+    public void Random_movements_stay_in_their_area(int before, int random, int wander, int down)
+    {
+        // What the steps say and what really comes out of them.
+        (int X, int Y) from = (300, 400), to = down == 1 ? (500, 1200) : (1100, 250);
+        var ahead = PathPlan.Of(new() { Steps = [new() { Kind = StepKind.MouseMove, X = from.X, Y = from.Y, RandomPixels = before }, new() { Kind = StepKind.Click, X = to.X, Y = to.Y, RandomPixels = random, Wander = wander == 0 ? null : wander }] }, new Dictionary<string, Macro>(), null, null);
+        using var area = new SKPath { FillType = SKPathFillType.Winding };
+        foreach (var a in ahead.Areas) area.AddPoly([.. a.Select(p => new SKPoint(p.X, p.Y))]);
+        // Rounded pixels, and a way that is a little longer than the straight one.
+        using var edge = new SKPaint { Style = SKPaintStyle.StrokeAndFill, StrokeWidth = 8 };
+        using var wide = edge.GetFillPath(area);
+        var chance = new Random(1);
+        int Off(int r) => chance.Next(-r, r + 1);
+        for (int i = 0; i < 400; i++)
+        {
+            var (a, b) = ((from.X + Off(before), from.Y + Off(before)), (to.X + Off(random), to.Y + Off(random)));
+            foreach (var p in MouseTrail.Between(a, b, wander, chance)) Assert.True(wide.Contains(p.X, p.Y), $"{p} is outside");
+        }
+        Assert.False(wide.Contains(from.X - 200, from.Y));
+    }
+
+    [Fact]
+    public void More_random_is_a_larger_area()
+    {
+        double Size(int random, int? wander)
+        {
+            var areas = PathPlan.Of(new() { Steps = [new() { Kind = StepKind.MouseMove, X = 0, Y = 0 }, new() { Kind = StepKind.MouseMove, X = 600, Y = 300, RandomPixels = random, Wander = wander }] }, new Dictionary<string, Macro>(), null, null).Areas;
+            // All of them turn the same way, or filling them as one would leave holes.
+            double[] sizes = [.. areas.Select(a => a.Select((p, i) => (double)p.X * a[(i + 1) % a.Length].Y - (double)a[(i + 1) % a.Length].X * p.Y).Sum() / 2)];
+            Assert.All(sizes, s => Assert.True(s >= 0));
+            return sizes.Sum();
+        }
+        Assert.Equal(0, Size(0, null));
+        Assert.True(Size(10, null) < Size(50, null));
+        Assert.True(Size(0, 10) > 0 && Size(0, 10) < Size(0, 50) && Size(0, 50) < Size(20, 50));
+    }
+
+    [AvaloniaFact]
+    public async Task All_movements_are_shown_without_playing()
+    {
+        File.Delete(Paths.Config);
+        var open = new List<MousePathOverlay>();
+        try
+        {
+            var input = new FakeInput();
+            using var model = new AppModel(new FakeKeyboard(), input, desktop: new FakeDesktop(), watcher: new FakeWatcher());
+            MacroEditor.PreviewShown = o => { open.Add(o); o.Closed += (_, _) => open.Remove(o); };
+            var macro = new Macro { Id = "m", Name = "Route", Steps = [
+                new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 700, Y = 600 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 1300, Y = 300 }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            model.Config.Macros.Add(macro);
+            var w = new Window { Width = 1390, Height = 760, Content = new MacroEditor(model, macro) };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var button = w.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => b.Content as string == "Mouse Path Overlay All");
+            int[] Drawn() => [.. Assert.Single(open).DrawnAhead.Lines.SelectMany(l => l).Select(p => p.X)];
+            Assert.Empty(open);
+            button.IsChecked = true;
+            Assert.Equal([300, 700, 1300], Drawn());
+            Assert.Empty(open[0].Drawn);
+            UiTests.Shot(w, "163-mouse-path-all-button");
+            UiTests.Shot(open[0], "164-mouse-path-all");
+
+            // It follows the macro, and makes room for playing.
+            macro.Steps = [.. macro.Steps.Skip(1)];
+            model.Touch();
+            Assert.Equal([700, 1300], Drawn());
+            Assert.Empty(input.Log);
+            model.Recorder.StartPlaying(macro);
+            Assert.Empty(open);
+            model.Recorder.StopPlaying();
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return open.Count == 1; }, "the movements to come back");
+            // Random ones are an area.
+            Assert.Empty(open[0].DrawnAhead.Areas);
+            macro.Steps = [new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 700, Y = 600, RandomPixels = 60 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 1300, Y = 300, Wander = 40 },
+                new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 1500, Y = 900, Wander = 90, RandomPixels = 100 }];
+            model.Touch();
+            Assert.NotEmpty(open[0].DrawnAhead.Areas);
+            UiTests.Shot(open[0], "165-mouse-path-random");
+            button.IsChecked = false;
+            Assert.Empty(open);
+
+            // Nothing stays on the screen after the macro is closed.
+            button.IsChecked = true;
+            Assert.Single(open);
+            w.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(open);
+            w.Close();
+        }
+        finally { MacroEditor.PreviewShown = null; File.Delete(Paths.Config); }
+    }
+
     [AvaloniaFact]
     public async Task Mouse_path_is_shown_only_when_chosen()
     {
@@ -68,7 +192,8 @@ public class RecorderTests
             MousePathOverlay.Linger = 300;
             MousePathOverlay.Watch(model, o => { shown++; open.Add(o); o.Closed += (_, _) => open.Remove(o); });
             var macro = new Macro { Id = "m", Name = "M", Steps = [
-                new() { Kind = StepKind.MouseMove, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 500, Y = 600 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 900, Y = 500 }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+                new() { Kind = StepKind.MouseMove, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 500, Y = 600 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 900, Y = 500 }, new() { Kind = StepKind.Wait, Ms = 60_000 },
+                new() { Kind = StepKind.MouseMove, X = 1300, Y = 250 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 1500, Y = 700 }] };
             async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
 
             Assert.False(model.Config.Recorder.ShowMousePath);
@@ -90,8 +215,9 @@ public class RecorderTests
 
             model.Recorder.StartPlaying(macro);
             await Until(() => open.Count == 1 && open[0].Drawn.Length > 0 && open[0].Drawn[^1].Click, "the path");
+            Assert.Equal([900, 300, 500, 900, 1300, 1500], Assert.Single(open[0].DrawnAhead.Lines).Select(p => p.X));
             Assert.NotEqual("HWND", open[0].TryGetPlatformHandle()!.HandleDescriptor);
-            UiTests.Shot(open[0], "161-mouse-path");
+            UiTests.Shot(open[0], "162-mouse-path-ahead");
             model.Recorder.StopPlaying();
             await Until(() => model.Recorder.State == RecorderState.Idle, "the end");
             Assert.Single(open);

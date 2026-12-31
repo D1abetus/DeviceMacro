@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -32,6 +33,11 @@ public sealed class MacroEditor : UserControl
     readonly Border _top = new();
     readonly Button _record, _play, _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all;
     readonly Grid _tools;
+    /// <summary>Shows all the mouse movements of the macro on the screen without playing it.</summary>
+    readonly ToggleButton _paths = new() { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = "Mouse Path Overlay All", Focusable = false };
+    readonly MousePathOverlay.Preview _preview;
+    /// <summary>For the tests.</summary>
+    internal static Action<MousePathOverlay>? PreviewShown { get; set; }
     readonly TextBlock _note = Ui.Hint(""), _empty = Ui.Hint("No steps yet. Press RECORD, or add steps from the pictures on the left.");
     /// <summary>Shows where dragged steps land.</summary>
     readonly Border _dropLine = new()
@@ -78,6 +84,10 @@ public sealed class MacroEditor : UserControl
             if (plays) model.Recorder.StopPlaying();
             else model.Recorder.Stop(Macro);
         };
+
+        _preview = new(model, w => PreviewShown?.Invoke(w));
+        ToolTip.SetTip(_paths, "Shows all the mouse movements of this macro on the screen without playing it. Press again to hide them.");
+        _paths.IsCheckedChanged += (_, _) => { if (ShowPaths() is { Length: > 0 } problem) model.Say(problem); };
 
         _save = Ui.Button("Save", Save, "Saves the macro now (Ctrl+S). Changes are also saved by themselves.");
         (_save.Height, _save.MinWidth, _save.HorizontalContentAlignment, _save.VerticalContentAlignment) = (46, 84, HorizontalAlignment.Center, VerticalAlignment.Center);
@@ -139,7 +149,7 @@ public sealed class MacroEditor : UserControl
         AttachedToVisualTree += (_, _) =>
         {
             model.Recorder.Open(this);
-            host = (TopLevel.GetTopLevel(this) as Window)?.GetObservable(IsVisibleProperty).Subscribe(new Seen(on => { if (model.Recorder.IsOpen(this)) model.Recorder.WindowShown(on); }));
+            host = (TopLevel.GetTopLevel(this) as Window)?.GetObservable(IsVisibleProperty).Subscribe(new Seen(on => { if (!on) _paths.IsChecked = false; if (model.Recorder.IsOpen(this)) model.Recorder.WindowShown(on); }));
             model.Recorder.StateChanged += OnRecorder;
             model.Recorder.RunningChanged += ShowPlay;
             model.Changed += OnChanged;
@@ -150,6 +160,7 @@ public sealed class MacroEditor : UserControl
         DetachedFromVisualTree += (_, _) =>
         {
             host?.Dispose();
+            _paths.IsChecked = false;
             model.Recorder.Close(this);
             model.Recorder.StateChanged -= OnRecorder;
             model.Recorder.RunningChanged -= ShowPlay;
@@ -170,6 +181,14 @@ public sealed class MacroEditor : UserControl
         public void OnNext(bool value) => next(value);
         public void OnCompleted() { }
         public void OnError(Exception error) { }
+    }
+
+    /// <summary>Playing and recording have the screen for themselves. What is wrong, or an empty text.</summary>
+    string ShowPaths()
+    {
+        if (_paths.IsChecked == true && _model.Recorder.State == RecorderState.Idle) return _preview.Show(Macro);
+        _preview.Hide();
+        return "";
     }
 
     // --- how it looks ------------------------------------------------------------------
@@ -348,7 +367,7 @@ public sealed class MacroEditor : UserControl
         };
         var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
         (_record.Parent as Panel)?.Children.Clear();
-        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, right, _save, _tools);
+        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, _paths, right, _save, _tools);
         wrap.ItemSpacing = 10;
         foreach (var c in wrap.Children) c.VerticalAlignment = VerticalAlignment.Center;
         _top.Child = wrap;
@@ -508,6 +527,7 @@ public sealed class MacroEditor : UserControl
             CountTime();
             ShowTools();
         }
+        ShowPaths();
     }
 
     /// <summary>New steps go below the selected ones, so a macro can be filled in from the middle.</summary>
@@ -720,6 +740,7 @@ public sealed class MacroEditor : UserControl
     void OnRecorder()
     {
         var r = _model.Recorder;
+        ShowPaths();
         SetText(_record, r.State == RecorderState.Recording ? "STOP" : "RECORD");
         ShowPlay();
         _record.IsEnabled = r.CanRecord && r.State != RecorderState.Playing;
