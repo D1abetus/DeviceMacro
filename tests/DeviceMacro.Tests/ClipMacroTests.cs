@@ -610,11 +610,12 @@ public partial class UiTests
         Assert.False(Line("File", "Save").IsEnabled);
         Assert.True(Line("File", "Open…").IsEnabled);
         Assert.False(Find("Play").IsEnabled);
-        Click(w, "Audio settings");
+        Click(w, "Settings");
         Dispatcher.UIThread.RunJobs();
-        Shot(w, "128-clipmacro-settings");
-        foreach (var name in new[] { "Record from", "Channels", "Quality", "Length", "File format", "ClipMacro plays on" }) Assert.Contains(w.GetVisualDescendants().OfType<ComboBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == name && !page.IsVisualAncestorOf(b));
-        w.KeyPress(Avalonia.Input.Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        var settings = w.OwnedWindows.OfType<ClipSettingsWindow>().Single();
+        Shot(settings, "128-clipmacro-settings");
+        foreach (var name in new[] { "Record from", "Channels", "Quality", "Length", "File format", "ClipMacro plays on" }) Assert.Contains(settings.GetVisualDescendants().OfType<ComboBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+        settings.Close();
         Dispatcher.UIThread.RunJobs();
 
         // Speech-like: tones with pauses and some hiss.

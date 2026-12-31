@@ -196,7 +196,7 @@ public sealed class MacroEditor : UserControl
         Load();
     }
 
-    sealed class Seen(Action<bool> next) : IObserver<bool>
+    internal sealed class Seen(Action<bool> next) : IObserver<bool>
     {
         public void OnNext(bool value) => next(value);
         public void OnCompleted() { }

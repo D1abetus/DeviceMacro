@@ -119,6 +119,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         _player.Gamepad = Gamepad = new(gamepad ?? VigemGamepad.Open) { Look = Config.GamepadLook };
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
         Recorder = new(this, _player, _keys, watcher);
+        ClipParts = new(SetHotKeys);
         _keys.Pressed += use => Post(() => OnHotKey(use));
         _keys.Taken += use => Post(() => Say($"The shortcut for {ShortcutName(use)} is already used by another program."));
         _keys.MacroPressed += id => Post(() => OnMacroKey(id));
@@ -164,6 +165,8 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     /// <summary>The variables of macros and their values now.</summary>
     public MacroVariables Variables => _player.Variables;
+    /// <summary>The pages of ClipMacro that the shortcuts are for.</summary>
+    internal ClipParts ClipParts { get; }
     public Screenshots Screenshots { get; } = new(Paths.Screenshots, PictureFile.Encode);
     public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
 
@@ -246,13 +249,14 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     string ShortcutName(HotKeys.Use use) => use switch
     {
         HotKeys.Use.Voice => $"VoiceMacro ({MacroText.Keys(Config.VoiceKeys)})", HotKeys.Use.Sound => $"SoundMacro ({MacroText.Keys(Config.SoundKeys)})", HotKeys.Use.Capture => "capturing (F2)",
-        _ => $"{Shortcuts.NameOf(use)} ({MacroText.Keys(Shortcuts.Keys(Config, use))})"
+        _ => $"{Shortcuts.FullName(use)} ({MacroText.Keys(Shortcuts.Keys(Config, use))})"
     };
 
     internal void OnHotKey(HotKeys.Use use)
     {
         if (use == HotKeys.Use.Voice) ToggleListening(_voices);
         else if (use == HotKeys.Use.Sound) ToggleListening(_soundListeners);
+        else if (Shortcuts.OfClips.Contains(use)) ClipParts.OnHotKey(use);
         else Recorder.OnHotKey(use);
     }
 
@@ -441,6 +445,9 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     {
         _keys.Set(HotKeys.Use.Voice, !Recorder.Aside && Voice != null && Config.VoiceKey && Config.Profiles.Any(p => p.Voice.Words.Count > 0) ? Config.VoiceKeys : null);
         _keys.Set(HotKeys.Use.Sound, !Recorder.Aside && Sound != null && Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0) ? Config.SoundKeys : null);
+        // While a macro is recorded, a shortcut belongs to what is recorded.
+        bool clips = !Recorder.Aside && Recorder.State != RecorderState.Recording && ClipParts.Any;
+        foreach (var use in Shortcuts.OfClips) _keys.Set(use, clips ? Shortcuts.Keys(Config, use) : null);
         Recorder.SetKeys();
     }
 
