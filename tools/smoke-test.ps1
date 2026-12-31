@@ -56,6 +56,7 @@ $overlay = Start-Process $app -ArgumentList '--check-overlay' -PassThru
 if (-not $overlay.WaitForExit(60000)) { $overlay.Kill(); throw 'The mouse path check did not end' }
 $checked = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
 if ($checked -notmatch 'mouse path works') { throw "The mouse path did not work: $checked" }
+if ($checked -notmatch 'window in sight works') { throw "The window that stays in sight did not work: $checked" }
 
 # A macro made into a program of its own. It must play and end by itself, and leave the settings alone.
 $source = Join-Path $folder 'from.txt'

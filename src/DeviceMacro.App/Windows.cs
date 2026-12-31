@@ -24,6 +24,14 @@ public static unsafe partial class Windows
     private static partial int GetWindowText(nint window, char* text, int max);
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static partial nint GetWindowLong(nint window, int index);
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static partial nint SetWindowLong(nint window, int index, nint value);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetLayeredWindowAttributes(nint window, uint color, byte alpha, uint what);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowDisplayAffinity(nint window, uint how);
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(nint window, out uint process);
     [LibraryImport("user32.dll")]
@@ -254,6 +262,24 @@ public static unsafe partial class Windows
             Thread.Sleep(20);
         }
         return false;
+    }
+
+    /// <summary>The window stays in sight, but the mouse and what reads the screen go through it to what is behind. Windows before version 2004 can't leave it out of what reads the screen.</summary>
+    public static void LetThrough(nint window, bool on)
+    {
+        const nint through = 0x20 | 0x80000;
+        const uint opaque = 2;
+        nint style = GetWindowLong(window, ExtendedStyle);
+        SetWindowLong(window, ExtendedStyle, on ? style | through : style & ~through);
+        // A layered window is not drawn until it is told how see-through it is.
+        if (on) SetLayeredWindowAttributes(window, 0, 255, opaque);
+        HideFromScreenReading(window, on);
+    }
+
+    internal static bool HideFromScreenReading(nint window, bool hide)
+    {
+        const uint leaveOut = 0x11;
+        return SetWindowDisplayAffinity(window, hide ? leaveOut : 0);
     }
 
     public static void BringToFront(string program, string title)

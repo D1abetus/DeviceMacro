@@ -14,6 +14,8 @@ public sealed class RecorderSettings
     public bool BlockMouse { get; set; }
     public bool PauseOnMouse { get; set; }
     public bool RestoreMouse { get; set; }
+    /// <summary>The window stays in sight while Play plays any macro. Off, it goes out of the way of a macro that uses the mouse or looks at the screen.</summary>
+    public bool KeepWindow { get; set; }
     /// <summary>The Mouse Path Overlay: the movements are drawn on the screen.</summary>
     public bool ShowMousePath { get; set; }
 

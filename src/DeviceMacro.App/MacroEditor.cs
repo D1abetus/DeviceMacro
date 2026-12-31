@@ -780,25 +780,49 @@ public sealed class MacroEditor : UserControl
     static bool CanStay(Macro m) => m.Steps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
         or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.Screenshot or StepKind.RunMacro or StepKind.Message));
 
-    /// <summary>Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.</summary>
-    async Task<bool> PlayHere()
+    /// <summary>
+    /// Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.
+    /// When the settings keep the window for a macro that uses the mouse or looks at the screen, that goes through the window, and a Stop of its own comes to Play's place.
+    /// </summary>
+    async Task<bool> PlayHere(bool pressed)
     {
         var r = _model.Recorder;
-        if (_model.Desktop is not { } desk || !CanStay(Macro) || TopLevel.GetTopLevel(this) is not Window w) return false;
+        bool through = !CanStay(Macro);
+        if (_model.Desktop is not { } desk || through && !r.Settings.KeepWindow || TopLevel.GetTopLevel(this) is not Window w) return false;
         _away = (w, w.WindowState, w.IsActive, w.Topmost);
         (_stays, _started) = (true, 0);
-        w.Topmost = true;
+        // Started with the shortcut from another program, the window stays where it is, also behind that program.
+        bool onTop = pressed || w.IsActive;
+        if (onTop) w.Topmost = true;
         bool left = await Task.Run(desk.LeaveFront);
         // Closed meanwhile.
         if (!_stays) return true;
+        if (left && through)
+        {
+            LetThrough(w, true);
+            if (onTop) ShowBar("Playing", r.Settings.PlayKeys, r.StopPlaying, StopSpot());
+        }
         if (left) r.StartPlaying(Macro);
         if (r.State == RecorderState.Playing)
         {
             _started = Environment.TickCount64;
             return true;
         }
+        _bar?.Close();
+        _bar = null;
         ComeBack();
         return left;
+    }
+
+    /// <summary>The mouse and what reads the screen go through the window.</summary>
+    internal bool Through { get; private set; }
+
+    void LetThrough(Window w, bool on)
+    {
+        if (Through == on) return;
+        Through = on;
+        // The windows of the tests are not real ones.
+        if (w.TryGetPlatformHandle() is { HandleDescriptor: "HWND" } its) Windows.LetThrough(its.Handle, on);
     }
 
     /// <summary>The window goes out of the way, but only when a shortcut can bring it back.</summary>
@@ -816,6 +840,7 @@ public sealed class MacroEditor : UserControl
         if (_away is not var (w, state, active, topmost)) return;
         _away = null;
         _stays = false;
+        LetThrough(w, false);
         if (w.Topmost != topmost) w.Topmost = topmost;
         if (w.WindowState != state) w.WindowState = state;
         if (active) w.Activate();
@@ -850,8 +875,8 @@ public sealed class MacroEditor : UserControl
     {
         var r = _model.Recorder;
         if (r.State != RecorderState.Idle || Macro.Steps.Count == 0 || _away != null) return;
-        if (pressed && await PlayHere()) return;
         var keys = r.Settings.PlayKeys;
+        if ((pressed || r.Settings.KeepWindow) && await PlayHere(pressed)) return;
         bool stopped = false;
         // Without a shortcut the window stays, and the button itself says STOP. Shown before the window goes, so that there is always something to press.
         if (pressed && keys.Count > 0) ShowBar("Playing", keys, () => { stopped = true; r.StopPlaying(); }, StopSpot());
