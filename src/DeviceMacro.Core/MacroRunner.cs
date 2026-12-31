@@ -109,7 +109,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -416,16 +416,36 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     {
         var steps = m.Steps;
         var partner = MacroBlocks.Partners(steps);
-        var loops = new Stack<(int Start, int Left)>();
+        // For a REPEAT with a round for each line, Lines are its lines and Left tells which one is next.
+        var loops = new Stack<(int Start, int Left, List<string>? Lines)>();
+        // Goes to the first round, or answers that there is none.
+        bool Enter(int start)
+        {
+            var s = steps[start];
+            var lines = s.Each == true ? LinesOf(Filled(s)) : null;
+            int rounds = lines?.Count ?? Rounds(s);
+            if (rounds == 0) return false;
+            loops.Push((start, rounds, lines));
+            TakeLine();
+            return true;
+        }
+        void TakeLine()
+        {
+            if (loops.Peek() is (var start, var left, { } lines)) SetVariable(steps[start].Variable, lines[^left]);
+        }
         async Task<int> GoTo(string? label)
         {
             int to = MacroBlocks.FindLabel(steps, label);
             if (to < 0) throw new InvalidOperationException(string.IsNullOrWhiteSpace(label) ? "No label is chosen to go to." : $"The label \"{label.Trim()}\" is not in this macro.");
             // Loops around the label go on where they were, the others are left, and one that is entered from outside begins its first round.
-            var before = loops.ToDictionary(l => l.Start, l => l.Left);
+            var before = loops.ToDictionary(l => l.Start);
             loops.Clear();
             for (int r = 0; r < to; r++)
-                if (steps[r].Kind == StepKind.Repeat && partner[r] > to) loops.Push((r, before.TryGetValue(r, out int left) ? left : Rounds(steps[r]) is var n and not 0 ? n : 1));
+            {
+                if (steps[r].Kind != StepKind.Repeat || partner[r] <= to) continue;
+                if (before.TryGetValue(r, out var there)) loops.Push(there);
+                else if (!Enter(r)) loops.Push((r, 1, null));
+            }
             // Going round without any waits must not take all of the processor.
             await Task.Delay(1, stop);
             return to;
@@ -433,23 +453,31 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         for (int i = 0; i < steps.Count; i++)
         {
             stop.ThrowIfCancellationRequested();
-            await Halt();
             var s = steps[i];
+            var debug = options?.Debug is { } its && MacroDebugger.StopsAt(s) ? its : null;
+            if (debug != null)
+            {
+                debug.Arrive(new(m.Id, m.Name, i, s));
+                if (debug.Stepping) player.Hold(gate);
+            }
+            await Halt();
+            debug?.Begin(player.Variables.All());
             switch (s.Kind)
             {
                 case StepKind.Else when partner[i] > i: i = partner[i]; break;
-                case StepKind.Repeat when s.If != null && !await IsSo(s.If): i = partner[i]; break;
+                case StepKind.Repeat when s is { If: { } first, Until: not true } && !await IsSo(first): i = partner[i]; break;
                 case StepKind.Repeat:
-                    if (Rounds(s) is var rounds && rounds == 0) i = partner[i];
-                    else loops.Push((i, rounds));
+                    if (!Enter(i)) i = partner[i];
                     break;
                 case StepKind.EndRepeat when loops.TryPeek(out var loop) && loop.Start == partner[i]:
                     loops.Pop();
-                    if (loop.Left == 1) break;
+                    // Also after the last round, because looking can save the place of what it finds.
+                    if (steps[loop.Start] is { If: { } wanted, Until: true } && await IsSo(wanted) || loop.Left == 1) break;
                     // A loop without any waits must not take all of the processor.
                     await Task.Delay(1, stop);
-                    if (steps[loop.Start] is { If: { } asLongAs, IfOnce: not true } && !await IsSo(asLongAs)) break;
-                    loops.Push((loop.Start, loop.Left < 0 ? -1 : loop.Left - 1));
+                    if (steps[loop.Start] is { If: { } asLongAs, IfOnce: not true, Until: not true } && !await IsSo(asLongAs)) break;
+                    loops.Push(loop with { Left = loop.Left < 0 ? -1 : loop.Left - 1 });
+                    TakeLine();
                     i = loop.Start;
                     break;
                 case StepKind.LeaveRepeat when loops.TryPop(out var leave): i = partner[leave.Start]; break;
@@ -503,6 +531,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     }
 
     MacroStep Filled(MacroStep s) => player.Variables.Fill(s);
+
+    /// <summary>The lines are read once, so that a file that the steps inside write to does not go on for ever.</summary>
+    static List<string> LinesOf(MacroStep s) => MacroVariables.Lines(s, s.Target == null ? null : FilePath(s.Target));
 
     void NextLine(MacroStep s)
     {
@@ -631,7 +662,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.Text:
                 // Up to version 0.11 there was no choice, and typing was always finished first.
-                if (s.Finish == false && ms > 0) await Beside(s, () => Type(s.Text ?? "", ms));
+                // It would stand still whenever a debugged macro waits for the next step, so there it is finished first.
+                if (s.Finish == false && ms > 0 && options?.Debug == null) await Beside(s, () => Type(s.Text ?? "", ms));
                 else await Type(s.Text ?? "", ms);
                 break;
             case StepKind.TypeDate: sender.Text(DateTime.Now.ToString(string.IsNullOrEmpty(s.Format) ? "yyyy-MM-dd HH:mm" : s.Format, System.Globalization.CultureInfo.InvariantCulture)); break;
@@ -677,6 +709,12 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 Area? image = null;
                 await Expect(s, () => (image = Desk.FindImage(s, stop)) != null, "The image was not found on the screen.");
                 if (image is { } found) await GoToFound(s, found);
+                break;
+            case StepKind.WaitImage when s.Not == true: await Expect(s, () => Desk.ImageGone(s, stop), "The image did not go away in time."); break;
+            case StepKind.WaitImage:
+                Area? seen = null;
+                await Expect(s, () => (seen = Desk.FindImage(s, stop)) != null, "The image did not appear in time.");
+                if (seen is { } there) await GoToFound(s, there);
                 break;
             case StepKind.FindText:
                 FoundText? text = null;

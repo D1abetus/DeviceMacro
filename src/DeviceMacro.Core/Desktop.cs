@@ -164,6 +164,9 @@ public static class DesktopQuestions
         return desk.Look(area).Find(image, s.Tolerance ?? 0, stop) is var (x, y) ? new(area.X + x, area.Y + y, image.Width, image.Height) : null;
     }
 
+    /// <summary>Whether an image that must go away can't be seen any more. Where nothing can be looked at now, such as when no window is in front, it has not gone.</summary>
+    public static bool ImageGone(this IDesktop desk, MacroStep s, CancellationToken stop = default) => !desk.AreaOf(s).IsEmpty && desk.FindImage(s, stop) == null;
+
     /// <summary>Whether the step's server answers.</summary>
     public static Task<bool> ServerAnswers(this IDesktop desk, MacroStep s, CancellationToken stop)
     {

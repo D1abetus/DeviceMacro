@@ -490,7 +490,7 @@ public partial class UiTests
         own.Close();
         // The Macro Recorder's shortcuts are there too, and the same key in two places is told on both.
         bool Clash(string with) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == $"This shortcut is already used for: {with}." && t.IsEffectivelyVisible);
-        Assert.Equal(9, w.GetVisualDescendants().OfType<ShortcutRow>().Count());
+        Assert.Equal(10, w.GetVisualDescendants().OfType<ShortcutRow>().Count());
         Assert.False(Clash("VoiceMacro"));
         model.Config.Recorder.BlockKeyboard = true;
         Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Change the shortcut: Play / Stop"));

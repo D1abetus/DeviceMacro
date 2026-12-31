@@ -61,7 +61,7 @@ public static class PathPlan
                 case StepKind.Scroll when s.X != null: Go(SpotOf(s), false, off, wander); break;
                 case StepKind.MousePath: foreach (var p in MouseTrail.Parse(s.Trail)) Go((p.X, p.Y)); break;
                 case StepKind.IfPixel when s.MoveThere == true: Go(SpotOf(s), false, 0, wander); break;
-                case StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject or StepKind.IfImage or StepKind.IfText when s.MoveThere == true: Jump(null); break;
+                case StepKind.FindPixel or StepKind.FindImage or StepKind.WaitImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject or StepKind.IfImage or StepKind.IfText when s.MoveThere == true: Jump(null); break;
                 // The person has the mouse meanwhile.
                 case StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects when s.Area == SearchArea.Drawn: Jump(null); break;
                 case StepKind.Focus: _front = desktop?.WindowArea(s.Target ?? "", s.Title ?? ""); break;
@@ -97,7 +97,11 @@ public static class PathPlan
                 else if (s.Kind == StepKind.Repeat)
                 {
                     other[i] = null;
-                    if (s.If != null) Do(s.If);
+                    if (s is { If: { } first, Until: not true }) Do(first);
+                }
+                else if (s.Kind == StepKind.EndRepeat)
+                {
+                    if (opener.TryGetValue(i, out int loop) && steps[loop] is { If: { } last, Until: true }) Do(last);
                 }
                 else if (s.Kind is StepKind.Else or StepKind.EndIf && opener.TryGetValue(i, out int from))
                 {

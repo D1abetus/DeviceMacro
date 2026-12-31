@@ -70,6 +70,9 @@ public class RecorderTests
             return string.Join(" | ", lines.Lines.Select(l => string.Join(" ", l.Select(p => p.X + (p.Click ? "!" : "")))));
         }
         Assert.Equal("", Ahead(Say("a")));
+        // A REPEAT UNTIL looks after the steps inside, a REPEAT IF before them.
+        MacroStep Looks(bool until) => new() { Kind = StepKind.Repeat, Until = until ? true : null, If = new() { Kind = StepKind.IfPixel, X = 50, Y = 0, MoveThere = true } };
+        Assert.Equal(("0 10 50 90", "0 50 10 90"), (Ahead(Looks(true), Move(10), Only(StepKind.EndRepeat), Move(90)), Ahead(Looks(false), Move(10), Only(StepKind.EndRepeat), Move(90))));
         Assert.Equal("0 10 10! 20", Ahead(Move(10), click, new() { Kind = StepKind.Wait, Ms = 60_000 }, Move(20)));
         // A loop once, and other macros too, also one that runs itself.
         Assert.Equal("0 10 70 80 90", Ahead(new() { Kind = StepKind.Repeat, Count = 0 }, Move(10), new() { Kind = StepKind.RunMacro, MacroId = "m" }, Only(StepKind.EndRepeat), new() { Kind = StepKind.RunMacro, MacroId = "self" }, Move(90)));
@@ -288,6 +291,68 @@ public class RecorderTests
         Assert.Equal(("REPEAT 5 times IF the file a.txt does not exist", "checked only the first time"), (MacroText.Describe(s), MacroText.Details(s)));
         (s.Count, s.IfOnce) = (0, null);
         Assert.Equal("REPEAT IF the file a.txt does not exist", MacroText.Describe(s));
+    }
+
+    [Fact]
+    public async Task Repeat_until_checks_after_every_round()
+    {
+        MacroStep Until(int count, string program, bool not = false) => new() { Kind = StepKind.Repeat, Until = true, Count = count, If = new() { Kind = StepKind.IfWindow, Target = program, Not = not ? true : null } };
+        var end = Only(StepKind.EndRepeat);
+        // Once at least, at most so many rounds, and nested ones start afresh.
+        var (input, _, failed) = await Play([
+            Until(0, "here"), Say("a"), end, Until(3, "gone"), Say("b"), end, Until(0, "gone", true), Say("c"), end,
+            new() { Kind = StepKind.Repeat, Count = 2 }, Until(2, "gone"), Say("i"), end, end, Until(0, "gone"), Say("d"), Only(StepKind.LeaveRepeat), end, Say("end")], d => d.Open.Add("here"));
+        Assert.Empty(failed);
+        Assert.Equal(["a", "b", "b", "b", "c", "i", "i", "i", "i", "d", "end"], input.Log.Select(l => l[5..]));
+
+        // It becomes so while it goes round.
+        (input, _, failed) = await Play([
+            new() { Kind = StepKind.CreateVariable, Variable = "n", Text = "0" }, new() { Kind = StepKind.Repeat, Until = true, Count = 0, If = new() { Kind = StepKind.IfVariable, Variable = "n", Test = TextTest.AtLeast, Text = "3" } },
+            new() { Kind = StepKind.Calculate, Variable = "n", Text = "{n} + 1" }, Say("{n}"), end, Say("end")]);
+        Assert.Empty(failed);
+        Assert.Equal(["1", "2", "3", "end"], input.Log.Select(l => l[5..]));
+
+        var s = Until(5, "a.exe");
+        Assert.Equal("REPEAT up to 5 times UNTIL the window a.exe is open", MacroText.Describe(s));
+        s.Count = 0;
+        Assert.Equal(("REPEAT UNTIL the window a.exe is open", ""), (MacroText.Describe(s), MacroText.Details(s)));
+    }
+
+    [Fact]
+    public async Task An_image_is_waited_for()
+    {
+        var (red, spot) = (new Rgb(200, 30, 30), new Area(150, 80, 20, 10));
+        var there = new FakeDesktop();
+        there.Fill(spot, red);
+        string image = there.Look(spot).ToText();
+        MacroStep Wanted(bool not = false) => new() { Kind = StepKind.WaitImage, Image = image, TimeoutMs = 5000, Not = not ? true : null, SpotVariable = not ? null : "image" };
+        var desk = new FakeDesktop();
+        var input = new FakeInput();
+        var failed = new List<string>();
+        using var player = new MacroPlayer(input) { Desktop = desk };
+        player.Failed += (_, why) => failed.Add(why);
+        var first = Wanted();
+        first.MoveThere = true;
+        player.Press("x", new Macro { Steps = [Say("start"), first, Say("{image_x}"), Wanted(true), Say("gone")] });
+        await Wait.Until(() => input.Log.Contains("text:start"), "the start");
+        await Task.Delay(150);
+        Assert.Equal(["text:start"], input.Log);
+        desk.Fill(spot, red);
+        await Wait.Until(() => input.Log.Contains("text:160"), "the image");
+        await Task.Delay(150);
+        Assert.DoesNotContain("text:gone", input.Log);
+        desk.Fill(spot, new(0, 0, 250));
+        await Wait.Until(() => !player.IsRunning("x"), "the macro");
+        Assert.Empty(failed);
+        Assert.Equal(["text:start", "move:160,85", "text:160", "text:gone"], input.Log);
+
+        // Where nothing can be looked at, the image has not gone.
+        var never = Wanted(true);
+        (never.TimeoutMs, never.Area, never.Region) = (10, SearchArea.Region, [9000, 0, 50, 50]);
+        var (log, _, problems) = await Play([never, Say("never")]);
+        Assert.Empty(log.Log);
+        Assert.Equal(["The image did not go away in time."], problems);
+        Assert.Equal($"Wait until {MacroText.Describe(new MacroStep { Kind = StepKind.IfImage, Image = image })[3..^17]} is gone from the screen", MacroText.Describe(new MacroStep { Kind = StepKind.WaitImage, Image = image, Not = true }));
     }
 
     static MacroStep Label(string name) => new() { Kind = StepKind.Label, Label = name };
@@ -1075,6 +1140,39 @@ public partial class UiTests
         });
         Assert.Contains(macro.Steps.Index(), s => s.Item is { Kind: StepKind.Repeat, If.Kind: StepKind.IfPixel } && macro.Steps[s.Index + 1].Kind == StepKind.EndRepeat);
         Shot(w, "53-repeat-if");
+        AddStep(w, "Repeat", "REPEAT UNTIL", d =>
+        {
+            d.GetVisualDescendants().OfType<ComboBox>().First().SelectedItem = "IF image is found";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((true, StepKind.IfImage, 0), (d.Step.Until, d.Step.If!.Kind, d.Step.Count));
+            d.GetVisualDescendants().OfType<ComboBox>().First().SelectedItem = "IF window is open or active";
+            Dispatcher.UIThread.RunJobs();
+            d.Step.If!.Target = "notepad.exe";
+            Shot(d, "200-repeat-until");
+        });
+        AddStep(w, "Repeat", "REPEAT for each line", d =>
+        {
+            Assert.Equal((true, "", "line"), (d.Step.Each, d.Step.Target, d.Step.Variable));
+            Click(d, "Write them here");
+            Assert.Equal((null, ""), (d.Step.Target, d.Step.Text));
+            Click(d, "From a text file");
+            d.GetVisualDescendants().OfType<TextBox>().First().Text = @"C:\Lists\names.txt";
+            Shot(d, "201-each-line");
+        });
+        Assert.Contains(macro.Steps.Index(), s => s.Item is { Each: true, Variable: "line", Target: @"C:\Lists\names.txt" } && macro.Steps[s.Index + 1].Kind == StepKind.EndRepeat);
+        AddStep(w, "Image", "Wait for an image", d =>
+        {
+            string? name = d.Step.SpotVariable;
+            Assert.NotNull(name);
+            d.GetVisualDescendants().OfType<ComboBox>().First().SelectedItem = "The image is gone";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((true, null), (d.Step.Not, d.Step.SpotVariable));
+            d.GetVisualDescendants().OfType<ComboBox>().First().SelectedItem = "The image appears";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((null, name), (d.Step.Not, d.Step.SpotVariable));
+            Shot(d, "202-wait-image");
+        });
+        Shot(w, "203-new-repeats");
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
         AddStep(w, "Mouse", "Mouse click", d =>
         {

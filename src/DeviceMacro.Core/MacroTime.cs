@@ -77,9 +77,19 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                     var round = Steps(steps, partner, i + 1, end, true);
                     // Without an end the block is played once.
                     if (StepNumbers.Any(s, StepNumbers.Count)) round = Longer(round, new Part()) with { Open = true };
-                    var all = end == to && partner[i] >= steps.Count ? round with { Then = round.Then == Then.Stop ? Then.Stop : Then.Next, MayLeave = false } : Rounds(round, s.Count is > 0 and var n ? n : 0);
+                    // Only the file knows how many lines it has.
+                    int count = s.Count is > 0 and var n ? n : 0;
+                    if (s.Each == true)
+                    {
+                        count = s.Target == null ? MacroVariables.Lines(s, null).Count : 1;
+                        if (count == 0 || s.Target != null) round = count == 0 ? new Part() : Longer(round, new Part()) with { Open = true };
+                        count = Math.Max(1, count);
+                    }
+                    // Nobody knows after which round it is so.
+                    if (s.Until == true && count == 0) round = round with { MayLeave = true };
+                    var all = end == to && partner[i] >= steps.Count ? round with { Then = round.Then == Then.Stop ? Then.Stop : Then.Next, MayLeave = false } : Rounds(round, count);
                     // With a condition it can also end before any round, like an IF.
-                    sum += s.If == null ? all : Longer(all, new Part());
+                    sum += s.If == null || s.Until == true ? all : Longer(all, new Part());
                     i = end;
                 }
                 else if (s.Kind == StepKind.LeaveRepeat && inRepeat) return sum + new Part(0, 0, Then: Then.Leave);
@@ -152,7 +162,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Text when ms > 0:
                     double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
-                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.WaitImage or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.AppVolume when s.Label != null: return new(0, 0, Open: true, MayStop: true);
                 // Nobody knows in which round the list ends.
                 case StepKind.DataList when s.StartOver != true && s.GoOn != true: return new(0, 0, Open: s.Label != null, MayStop: true);

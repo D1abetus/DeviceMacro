@@ -38,6 +38,8 @@ public sealed class RecorderSettings
     public List<string> OnlyPlayKeys { get; set; } = [];
     public List<string> OnlyStopKeys { get; set; } = [];
     public List<string> OnlyPauseKeys { get; set; } = [];
+    /// <summary>Does the next step of a macro that is debugged. It is left to other programs at all other times.</summary>
+    public List<string> StepKeys { get; set; } = ["F11"];
     /// <summary>Stops every macro, whatever started it.</summary>
     public List<string> StopAllKeys { get; set; } = [];
 
@@ -53,6 +55,10 @@ public sealed class RecorderSettings
     public PlayOptions Options(IReadOnlyCollection<string> stop, MousePath? path = null) =>
         new(Repeat, PauseFactor(Speed), BlockKeyboard, BlockMouse, PauseOnMouse, RestoreMouse, [.. stop], path, WhilePlayingKeys());
 
+    /// <summary>How the recorder debugs a macro: one round, and the keyboard and mouse stay with the person, who needs them for going on.</summary>
+    public PlayOptions DebugOptions(MacroDebugger debug, MousePath? path = null) =>
+        new(1, PauseFactor(Speed), false, false, false, false, [.. BlockStopKeys()], path, [.. WhilePlayingKeys(), .. StepKeys], debug);
+
     /// <summary>What pauses are multiplied by: 10 is sixteen times as fast, -10 sixteen times as slow.</summary>
     public static double PauseFactor(int speed) => Math.Pow(2, -Math.Clamp(speed, -10, 10) / 2.5);
 
@@ -66,6 +72,7 @@ public sealed class RecorderSettings
         (RecordKeys, PlayKeys, StopAllKeys) = (Known(RecordKeys), Known(PlayKeys), Known(StopAllKeys));
         (RecordPauseKeys, PlayPauseKeys) = (Known(RecordPauseKeys), Known(PlayPauseKeys));
         (OnlyRecordKeys, OnlyPlayKeys, OnlyStopKeys, OnlyPauseKeys) = (Known(OnlyRecordKeys), Known(OnlyPlayKeys), Known(OnlyStopKeys), Known(OnlyPauseKeys));
+        StepKeys = Known(StepKeys);
         // Nobody may be locked out of their own keyboard.
         if (BlockStopKeys().Count == 0) BlockKeyboard = BlockMouse = false;
     }
