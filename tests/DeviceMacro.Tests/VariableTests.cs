@@ -209,7 +209,7 @@ public partial class UiTests
 
         var set = Open("Set a variable", mine);
         var list = All<ComboBox>(set)[0];
-        Assert.Equal(["count", "from_other", "New variable…"], list.ItemsSource!.Cast<string>());
+        Assert.Equal(["count  (line 1: Create the variable count = \"0\")", "from_other  (in Other: Create the variable from_other)", "New variable…"], list.ItemsSource!.Cast<string>());
         Assert.Equal("count", set.Step.Variable);
         list.SelectedIndex = 2;
         Dispatcher.UIThread.RunJobs();
@@ -258,6 +258,168 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal((null, "Anna\nBen\nCarla"), (data.Step.Target, data.Step.Text));
         data.Close();
+        File.Delete(Paths.Config);
+    }
+
+    static MacroStep Calc(MacroStep s, params (string Name, string Text)[] numbers)
+    {
+        foreach (var (name, text) in numbers) StepNumbers.Set(s, name, text);
+        return s;
+    }
+
+    [Fact]
+    public async Task What_is_found_puts_its_place_in_the_variables_of_its_own_step()
+    {
+        var desk = new FakeDesktop();
+        desk.Fill(new(40, 50, 1, 1), new(1, 2, 3));
+        desk.Fill(new(200, 100, 1, 1), new(9, 8, 7));
+        MacroStep Find(string color) => new() { Kind = StepKind.FindPixel, Color = color, TimeoutMs = 10 };
+        MacroStep first = Find("#010203"), second = Find("#090807");
+        MacroVariables.GiveNames(first, []);
+        MacroVariables.GiveNames(second, [first]);
+        Assert.Equal(("pixel", "pixel2"), (first.SpotVariable, second.SpotVariable));
+        Assert.EndsWith("→ pixel2_x, pixel2_y", MacroText.Describe(second));
+        var move = Calc(new() { Kind = StepKind.MouseMove, X = 0, Y = 0 }, ("X", "{pixel_x} + 10"), ("Y", "pixel_y"));
+        var (typed, problems) = await PlayVars(desk, 1, first, second, Says("{pixel_x},{pixel_y} {pixel2_x},{pixel2_y}"), move);
+        Assert.Empty(problems);
+        Assert.StartsWith("40,50 200,100", typed);
+        Assert.Contains("50,50", typed);
+        Assert.Equal("Move the mouse to {pixel_x} + 10, pixel_y", MacroText.Describe(move));
+        // A name that a step of another macro has is not given again, and other kinds have their own.
+        var image = new MacroStep { Kind = StepKind.IfImage };
+        MacroVariables.GiveNames(image, [first, second]);
+        Assert.Equal("image", image.SpotVariable);
+        Assert.Equal(["image_x", "image_y"], MacroVariables.Of([new() { Kind = StepKind.Repeat, If = image }]));
+    }
+
+    [Fact]
+    public void Pasted_steps_get_variables_of_their_own()
+    {
+        var find = new MacroStep { Kind = StepKind.FindPixel, SpotVariable = "pixel" };
+        MacroStep[] Copied() => [find.Copy(), Calc(new() { Kind = StepKind.Click, X = 0, Y = 0 }, ("X", "{pixel_x}")), Says("{pixel_y} {other}")];
+        var pasted = Copied();
+        MacroVariables.Renew(pasted, [find]);
+        Assert.Equal(("pixel2", "{pixel2_x}", "{pixel2_y} {other}"), (pasted[0].SpotVariable, StepNumbers.Of(pasted[1], "X"), pasted[2].Text));
+        // What was cut is not there any more, so it keeps its name.
+        var moved = Copied();
+        MacroVariables.Renew(moved, []);
+        Assert.Equal("pixel", moved[0].SpotVariable);
+        var twice = new[] { find.Copy(), new MacroStep { Kind = StepKind.FindPixel, SpotVariable = "pixel2" } };
+        MacroVariables.Renew(twice, [find]);
+        Assert.Equal(("pixel3", "pixel2"), (twice[0].SpotVariable, twice[1].SpotVariable));
+    }
+
+    [Fact]
+    public async Task Numbers_can_come_from_variables_and_stay_in_their_limits()
+    {
+        var all = new MacroVariables();
+        all.Set("n", "2,6");
+        all.Set("big", "9999999999");
+        MacroStep Done(MacroStep s, params (string, string)[] numbers) => all.Fill(Calc(s, numbers));
+        Assert.Equal(1003, Done(new() { Kind = StepKind.Wait, Ms = 0 }, ("Ms", "1000 + n")).Ms);
+        Assert.Equal(86_400_000, Done(new() { Kind = StepKind.Wait, Ms = 0 }, ("Ms", "{big}")).Ms);
+        Assert.Equal(1, Done(new() { Kind = StepKind.KeyDown, Ms = 500 }, ("Ms", "0")).Ms);
+        Assert.Equal(100, Done(new() { Kind = StepKind.Sound, Volume = 5 }, ("Volume", "big")).Volume);
+        Assert.Equal([3, 0, 1, 300], Done(new() { Kind = StepKind.FindPixel, Region = [0, 0, 400, 300] }, ("Left", "n"), ("AreaWidth", "0")).Region!);
+        // Without its place, a click stays where the mouse is.
+        Assert.Null(Done(new() { Kind = StepKind.Click }, ("X", "n")).X);
+        Assert.Contains("no variable", Assert.Throws<InvalidOperationException>(() => Done(new() { Kind = StepKind.Wait, Ms = 0 }, ("Ms", "{gone}"))).Message);
+
+        MacroStep Round(string count) => Calc(new() { Kind = StepKind.Repeat, Count = 5 }, ("Count", count));
+        MacroStep end = new() { Kind = StepKind.EndRepeat };
+        var (typed, problems) = await PlayVars(new(), 1, Var(StepKind.CreateVariable, "n", "2"), Round("n"), Says("a"), end, Round("n - 2"), Says("never"), end, Says("b"));
+        Assert.Empty(problems);
+        Assert.Equal("a a b", typed);
+        Assert.Equal("REPEAT n - 2 times", MacroText.Describe(Round("n - 2")));
+        Assert.StartsWith("at least", MacroTime.Of(new() { Steps = [Round("n"), new() { Kind = StepKind.Wait, Ms = 100 }, end] }, _ => null).ToString());
+        string json = System.Text.Json.JsonSerializer.Serialize(new Macro { Steps = [Round("n")] }, ConfigJson.Default.Macro);
+        Assert.Equal("n", StepNumbers.Of(System.Text.Json.JsonSerializer.Deserialize(json, ConfigJson.Default.Macro)!.Steps[0], "Count"));
+    }
+
+    [Theory]
+    [InlineData(TextTest.Equals, "5", "5,0", true)]
+    [InlineData(TextTest.Equals, "Yes", "yes", false)]
+    [InlineData(TextTest.Contains, "Yes", "ye", true)]
+    [InlineData(TextTest.Empty, "", null, true)]
+    [InlineData(TextTest.More, "10", "9", true)]
+    [InlineData(TextTest.Less, "10", "9", false)]
+    [InlineData(TextTest.AtLeast, "9", "{limit}", true)]
+    [InlineData(TextTest.AtMost, "9.5", "9", false)]
+    public async Task IF_variable_compares_the_value(TextTest test, string value, string? with, bool yes)
+    {
+        var got = await PlayVars(new(), 1, Var(StepKind.CreateVariable, "limit", "9"), Var(StepKind.CreateVariable, "v", value),
+            new() { Kind = StepKind.IfVariable, Variable = "v", Test = test, Text = with }, Says("yes"), new() { Kind = StepKind.Else }, Says("no"), new() { Kind = StepKind.EndIf });
+        Assert.Empty(got.Problems);
+        Assert.Equal(yes ? "yes" : "no", got.Typed);
+    }
+
+    [AvaloniaFact]
+    public void IF_variable_has_words_and_is_in_the_menus()
+    {
+        var all = new MacroVariables();
+        MacroStep If(TextTest t, string? text = null) => new() { Kind = StepKind.IfVariable, Variable = "v", Test = t, Text = text };
+        Assert.True(all.Matches(If(TextTest.Empty)));
+        Assert.False(all.Matches(If(TextTest.Less, "5")));
+        all.Set("v", "abc");
+        Assert.Contains("not a number", Assert.Throws<InvalidOperationException>(() => all.Matches(If(TextTest.Less, "5"))).Message);
+        Assert.Equal("IF v is \"a\"", MacroText.Describe(If(TextTest.Equals, "a")));
+        var not = If(TextTest.More, "{n}");
+        not.Not = true;
+        Assert.Equal("IF v is not more than {n}", MacroText.Describe(not));
+        Assert.Equal("IF v is empty", MacroText.Describe(If(TextTest.Empty)));
+        Assert.Contains(StepCatalog.Conditions, c => c.Name == "IF variable");
+        Assert.Empty(MacroVariables.Of([If(TextTest.Empty)]));
+        Assert.Equal("No variable is chosen on line 1.", MacroBlocks.Problem([new() { Kind = StepKind.IfVariable }, new() { Kind = StepKind.EndIf }]));
+    }
+
+    [AvaloniaFact]
+    public void Number_fields_take_variables_and_go_back_to_numbers()
+    {
+        File.Delete(Paths.Config);
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: new FakeDesktop());
+        MacroStep[] mine = [new() { Kind = StepKind.FindPixel, Color = "#FF0000", SpotVariable = "pixel" }, new() { Kind = StepKind.FindPixel, Color = "#00FF00", SpotVariable = "pixel2" }];
+        StepDialog Open(MacroStep s, string name)
+        {
+            var d = new StepDialog(model, s, name, [], mine);
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            return d;
+        }
+        void Pick(StepDialog d, int field, string start)
+        {
+            var box = d.GetVisualDescendants().OfType<NumberBox>().ElementAt(field);
+            box.BuildMenu().Items.OfType<MenuItem>().First(i => (i.Header as string ?? ((TextBlock)((StackPanel)i.Header!).Children[0]).Text!) == start).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+        var move = Open(new() { Kind = StepKind.MouseMove, X = 7, Y = 8 }, "Move mouse");
+        Pick(move, 0, "pixel2_x");
+        Pick(move, 1, "pixel2_y");
+        Assert.Equal(("{pixel2_x}", "{pixel2_y}"), (StepNumbers.Of(move.Step, "X"), StepNumbers.Of(move.Step, "Y")));
+        Press(move.GetVisualDescendants().OfType<NumberBox>().First().GetVisualDescendants().OfType<Button>().Last(b => b.Content as string == "{ }"));
+        Shot(move, "210-number-variable");
+        Pick(move, 0, "Back to a number");
+        Assert.Null(StepNumbers.Of(move.Step, "X"));
+        Assert.Equal(7, move.Step.X);
+        move.Close();
+
+        var wait = Open(new() { Kind = StepKind.Wait, Ms = 1000 }, "Wait");
+        Pick(wait, 0, "pixel_x");
+        Shot(wait, "211-wait-variable");
+        wait.Close();
+        var find = Open(new() { Kind = StepKind.FindPixel, Color = "#0000FF", Area = SearchArea.Screen, SpotVariable = "pixel3", MoveThere = true }, "Find a pixel color");
+        Shot(find, "212-find-pixel");
+        var save = find.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Save X and Y to variables");
+        save.IsChecked = false;
+        Assert.Null(find.Step.SpotVariable);
+        save.IsChecked = true;
+        Assert.Equal("pixel3", find.Step.SpotVariable);
+        find.Close();
+        var check = Open(new() { Kind = StepKind.IfVariable, Variable = "pixel2_x", Test = TextTest.More, Text = "100" }, "IF variable");
+        model.Variables.Set("pixel2_x", "150");
+        Click(check, "Test");
+        Shot(check, "213-if-variable");
+        Assert.Contains(check.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Yes, that is so now.");
+        check.Close();
         File.Delete(Paths.Config);
     }
 }

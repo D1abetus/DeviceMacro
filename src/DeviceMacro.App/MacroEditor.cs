@@ -599,7 +599,13 @@ public sealed class MacroEditor : UserControl
         CopiedChanged?.Invoke();
     }
     void Cut() { Copy(); DeleteSelected(); }
-    void Paste() => Insert([.. _copied.Select(s => s.Copy())]);
+    void Paste()
+    {
+        List<MacroStep> steps = [.. _copied.Select(s => s.Copy())];
+        // The saved form of this macro does not count: what was cut from it keeps its names.
+        MacroVariables.Renew(steps, Macro.Steps.Concat(_model.Config.Macros.Where(m => m.Id != Macro.Id).SelectMany(m => m.Steps)));
+        Insert(steps);
+    }
 
     void Undo() => Step(_undo, _redo);
     void Redo() => Step(_redo, _undo);

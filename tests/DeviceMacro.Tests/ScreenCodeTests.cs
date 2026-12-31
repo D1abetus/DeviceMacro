@@ -142,7 +142,7 @@ public class ScreenCodeTests
         UiTests.Shot(d, "200-scan");
         Choose("Variable");
         Assert.Equal((SaveTo.Variable, "order"), (d.Step.SaveTo, d.Step.Variable));
-        Choose("ticket");
+        Choose("ticket  (in m: Create the variable ticket)");
         Assert.Equal("ticket", d.Step.Variable);
         UiTests.Shot(d, "201-scan-variable");
         Choose("File");

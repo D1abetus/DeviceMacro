@@ -107,7 +107,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList) && MacroVariables.Clean(steps[i].Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -367,6 +367,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     // --- the steps ---------------------------------------------------------------------
 
+    /// <summary>How many times a REPEAT goes round, and -1 is without an end. A count of 0 that comes from a variable means not even once, because a list or a counter can be empty.</summary>
+    int Rounds(MacroStep s) => Filled(s).Count is > 0 and var n ? n : StepNumbers.Any(s, StepNumbers.Count) ? 0 : -1;
+
     public async Task PlayOnce(Macro m, bool keep = false, int depth = 0)
     {
         var steps = m.Steps;
@@ -380,7 +383,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             var before = loops.ToDictionary(l => l.Start, l => l.Left);
             loops.Clear();
             for (int r = 0; r < to; r++)
-                if (steps[r].Kind == StepKind.Repeat && partner[r] > to) loops.Push((r, before.TryGetValue(r, out int left) ? left : steps[r].Count is > 0 and var n ? n : -1));
+                if (steps[r].Kind == StepKind.Repeat && partner[r] > to) loops.Push((r, before.TryGetValue(r, out int left) ? left : Rounds(steps[r]) is var n and not 0 ? n : 1));
             // Going round without any waits must not take all of the processor.
             await Task.Delay(1, stop);
             return to;
@@ -394,7 +397,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             {
                 case StepKind.Else when partner[i] > i: i = partner[i]; break;
                 case StepKind.Repeat when s.If != null && !await IsSo(s.If): i = partner[i]; break;
-                case StepKind.Repeat: loops.Push((i, s.Count is > 0 and var n ? n : -1)); break;
+                case StepKind.Repeat:
+                    if (Rounds(s) is var rounds && rounds == 0) i = partner[i];
+                    else loops.Push((i, rounds));
+                    break;
                 case StepKind.EndRepeat when loops.TryPeek(out var loop) && loop.Start == partner[i]:
                     loops.Pop();
                     if (loop.Left == 1) break;
@@ -446,21 +452,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         return player.Variables.Get(clean) ?? throw new InvalidOperationException($"There is no variable \"{clean}\" yet.");
     }
 
-    /// <summary>The step with values in the place of the {names} in its texts.</summary>
-    MacroStep Filled(MacroStep s)
-    {
-        // A calculation reads its variables itself, and the lines of a data list are taken as they are.
-        // A value that came from outside, such as from the clipboard, must never become a part of a command.
-        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell);
-        static bool Has(string? t) => t?.Contains('{') == true;
-        if (!(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
-        string? Fill(string? t) => t == null ? null : player.Variables.Fill(t);
-        s = s.Copy();
-        if (text) s.Text = Fill(s.Text);
-        (s.Target, s.Arguments, s.Title, s.To) = (Fill(s.Target), Fill(s.Arguments), Fill(s.Title), Fill(s.To));
-        s.Texts = s.Texts?.Select(t => player.Variables.Fill(t)).ToList();
-        return s;
-    }
+    MacroStep Filled(MacroStep s) => player.Variables.Fill(s);
 
     void NextLine(MacroStep s)
     {
@@ -490,6 +482,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfWindow: return Desk.IsWindowOpen(s.Target ?? "", s.Title ?? "");
             case StepKind.IfWindowActive: return Desk.IsWindowInFront(s.Target ?? "", s.Title ?? "");
             case StepKind.IfFile: return FileExists(s.Target);
+            case StepKind.IfVariable: return player.Variables.Matches(s);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
             case StepKind.IfPixel:

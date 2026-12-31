@@ -45,7 +45,7 @@ public static class PathPlan
 
         void Jump((int X, int Y)? to) => (_at, _joined, _off) = (to, false, 0);
 
-        (int X, int Y)? SpotOf(MacroStep s) => s.InWindow != true ? (s.X ?? 0, s.Y ?? 0) : _front is { } f ? (f.X + (s.X ?? 0), f.Y + (s.Y ?? 0)) : null;
+        (int X, int Y)? SpotOf(MacroStep s) => StepNumbers.Any(s, StepNumbers.X, StepNumbers.Y) ? null : s.InWindow != true ? (s.X ?? 0, s.Y ?? 0) : _front is { } f ? (f.X + (s.X ?? 0), f.Y + (s.Y ?? 0)) : null;
 
         void Do(MacroStep s)
         {
