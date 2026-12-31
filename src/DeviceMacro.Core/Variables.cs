@@ -113,6 +113,7 @@ public sealed partial class MacroVariables
             _ => null
         };
         if (place != null) s.SpotVariable ??= Free(place, "_x", "_y");
+        if (s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
     }
 
     /// <summary>
@@ -126,6 +127,13 @@ public sealed partial class MacroVariables
         var taken = Of(all).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var s in pasted.Select(p => p.If ?? p))
         {
+            if (s.Kind == StepKind.IfDns && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
+            {
+                s.Variable = null;
+                GiveNames(s, all.Concat(pasted));
+                foreach (var p in pasted) Follow(p, old, s.Variable!);
+                continue;
+            }
             if (s.SpotVariable == null || Spot(s) is not var (oldX, oldY) || !taken.Contains(oldX) && !taken.Contains(oldY)) continue;
             string was = s.SpotVariable;
             s.SpotVariable = null;

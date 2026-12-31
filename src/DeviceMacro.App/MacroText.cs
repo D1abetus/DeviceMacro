@@ -126,7 +126,7 @@ public static class MacroText
     public static string Describe(MacroStep s) => What(s) + Into(s);
 
     /// <summary>The variables that a step fills by itself, so that of many alike it is seen which one has which.</summary>
-    static string Into(MacroStep s) => MacroVariables.Spot(s) is var (x, y) ? $" → {x}, {y}" : "";
+    static string Into(MacroStep s) => MacroVariables.Spot(s) is var (x, y) ? $" → {x}, {y}" : s.Kind == StepKind.IfDns && MacroVariables.Clean(s.Variable) is { Length: > 0 } ip ? $" → {ip}" : "";
 
     /// <summary>What a step does, without the variables that come with it.</summary>
     public static string What(MacroStep s) => s.Kind switch
@@ -179,6 +179,7 @@ public static class MacroText
         StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
         StepKind.IfPing => $"IF the server {(string.IsNullOrWhiteSpace(s.Target) ? "(none given)" : s.Target.Trim())} {(s.Not == true ? "does not answer" : "answers")}",
+        StepKind.IfDns => $"IF DNS {(s.Not == true ? "gives no IP address" : "gives an IP address")} for {(string.IsNullOrWhiteSpace(s.Target) ? "(no name given)" : s.Target.Trim())}",
         StepKind.IfVariable => $"IF {VariableName(s)} {(Tests[(int)(s.Test ?? TextTest.Equals)] is var (so, not) && s.Not == true ? not : so)}{(s.Test == TextTest.Empty ? "" : s.Test is null or TextTest.Equals or TextTest.Contains ? $" \"{Short(s.Text)}\"" : $" {Short(s.Text)}")}",
         StepKind.IfPixel => $"IF the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
         StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",

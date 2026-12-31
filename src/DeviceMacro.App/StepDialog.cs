@@ -55,7 +55,12 @@ public sealed class StepDialog : Dialog
     {
         _onCapture.Clear();
         _shortcut = null;
-        var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step, Step.Kind == StepKind.IfPing ? "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both." : null), .. Parts(Step)] : Parts(Step));
+        var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step, Step.Kind switch
+        {
+            StepKind.IfPing => "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both.",
+            StepKind.IfDns => "IF True plays the steps inside when DNS gives an IP address for the name, IF False when it does not. Put ELSE between them to have steps for both.",
+            _ => null
+        }), .. Parts(Step)] : Parts(Step));
         body.Spacing = 14;
         body.MinWidth = 420;
         SetBody(body);
@@ -98,9 +103,14 @@ public sealed class StepDialog : Dialog
             Check("Run as administrator", s.AsAdmin, v => s.AsAdmin = v), Check("Wait until it is open", s.Finish, v => s.Finish = v), Test("Test", OpenNow)],
         StepKind.PowerShell => PowerShell(s),
         StepKind.Url => [Field("Web address", Fillable(Box(s.Target, "Such as youtube.com", v => s.Target = v)))],
-        StepKind.IfPing => [Field("Server", Box(s.Target, "Such as google.com or 192.168.1.1", v => s.Target = v)),
-            Ui.Row(new TextBlock { Text = "Wait for the answer" }, Ui.Number(s.TimeoutMs ?? ServerPing.UsualTime, 500, 60_000, 500, v => s.TimeoutMs = v), Ui.Hint("ms at most")),
-            Hint("Some servers never answer a ping, although they work. Try yours with Test."), Test("Test", () => PingNow(s))],
+        StepKind.IfPing => [Field("Server", Fillable(Box(s.Target, "Such as google.com or 192.168.1.1", v => s.Target = v))),
+            AnswerTime(s),
+            Hint("Some servers never answer a ping, although they work. Try yours with Test."), Test("Test", () => AskNow("Pinging…", async (d, stop) => await d.ServerAnswers(Now(s).Copy(), stop) ? "The server answers." : "The server does not answer."))],
+        StepKind.IfDns => [Field("Name", Fillable(Box(s.Target, "Such as google.com", v => s.Target = v))), AnswerTime(s),
+            Field("Save the IP address to the variable", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
+            Hint("The variable comes by itself with this step. In the steps after it, write its name in braces, such as {dns_ip}, or choose it with Insert a variable. Leave the name empty if you don't need it."),
+            Hint("The DNS server of your network is asked every time, not the memory of Windows."),
+            Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AddressFromDns(Now(s).Copy(), stop) is { } ip ? $"DNS gave {ip}." : "DNS gave no IP address."))],
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
         StepKind.DeleteFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
@@ -838,7 +848,7 @@ public sealed class StepDialog : Dialog
 
     // --- PowerShell --------------------------------------------------------------------
 
-    /// <summary>Ends the command or ping that the Test button started.</summary>
+    /// <summary>Ends the command or question that the Test button started.</summary>
     CancellationTokenSource? _command;
 
     Control[] PowerShell(MacroStep s) =>
@@ -857,14 +867,18 @@ public sealed class StepDialog : Dialog
         Test("Test", CommandNow)
     ];
 
-    async void PingNow(MacroStep s)
+    Control AnswerTime(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "Wait for the answer" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? ServerPing.UsualTime, 500, 60_000, 500, v => s.TimeoutMs = v), Ui.Hint("ms at most"));
+
+    /// <summary>For questions whose answer comes from the network.</summary>
+    async void AskNow(string wait, Func<IDesktop, CancellationToken, Task<string>> question)
     {
         if (_model.Desktop is not { } d) return;
         _command?.Cancel();
         var mine = _command = new();
-        _result.Text = "Pinging…";
+        _result.Text = wait;
         string said;
-        try { said = await d.ServerAnswers(s.Copy(), mine.Token) ? "The server answers." : "The server does not answer."; }
+        try { said = await question(d, mine.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception e) { said = e.Message; }
         if (_command == mine) _result.Text = said;
