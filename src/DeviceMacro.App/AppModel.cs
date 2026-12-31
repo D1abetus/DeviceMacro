@@ -21,7 +21,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public Profile ProfileOf(string part) => Config.CurrentOf(part);
 
     readonly Dictionary<ChangeWarning, DateTime> _accepted = [];
-    public void Accept(ChangeWarning warning) => _accepted[warning] = DateTime.UtcNow;
+    public void Accept(ChangeWarning warning, DateTime? now = null) => _accepted[warning] = now ?? DateTime.UtcNow;
     /// <summary>Whether this warning was accepted so short a while ago that it need not be shown again.</summary>
     public bool Accepted(ChangeWarning warning, DateTime? now = null) => _accepted.TryGetValue(warning, out var at) && (now ?? DateTime.UtcNow) - at < ChangeWarning.Rest;
     /// <summary>What the window calls a device.</summary>
@@ -119,6 +119,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         _player.Gamepad = Gamepad = new(gamepad ?? VigemGamepad.Open) { Look = Config.GamepadLook };
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
         Recorder = new(this, _player, _keys, watcher);
+        ClipParts = new(SetHotKeys);
         _keys.Pressed += use => Post(() => OnHotKey(use));
         _keys.Taken += use => Post(() => Say($"The shortcut for {ShortcutName(use)} is already used by another program."));
         _keys.MacroPressed += id => Post(() => OnMacroKey(id));
@@ -137,7 +138,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
             SetClips();
             Clips.Started += take => Post(() => Say(Clips.Takes.Count is > 1 and var n ? $"Recording {take.Name}, {n} recordings at the same time" : $"Recording {take.Name}"));
             Clips.PauseChanged += take => Post(() => Say(take.Paused ? $"The recording is paused: {take.Name}" : $"The recording goes on: {take.Name}"));
-            Clips.Saved += (_, file, why) => Post(() => Say($"The clip was saved: {file}{(why == null ? "" : $" {why}")}"));
+            Clips.Saved += (take, file, why) => Post(() => Say($"{(take.End?.After == ClipAfter.Open ? take.End.Minimized ? "The recording waits in a ClipMacro window on the taskbar. It is not saved yet." : "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
             Clips.Failed += (_, why) => Post(() => Say($"No clip was saved. {why}"));
         }
         if (audio != null && speech != null)
@@ -164,6 +165,8 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     /// <summary>The variables of macros and their values now.</summary>
     public MacroVariables Variables => _player.Variables;
+    /// <summary>The pages of ClipMacro that the shortcuts are for.</summary>
+    internal ClipParts ClipParts { get; }
     public Screenshots Screenshots { get; } = new(Paths.Screenshots, PictureFile.Encode);
     public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
 
@@ -233,26 +236,33 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         listener.Stop();
     }
 
-    /// <summary>Stops all windows of VoiceMacro or SoundMacro when any of them listens, and otherwise starts all of them.</summary>
-    void ToggleListening(IEnumerable<Listener> listeners)
+    /// <summary>Tells whether the main window shows the page of this listener.</summary>
+    internal Func<Listener, bool> InMainWindow { get; set; } = _ => true;
+
+    /// <summary>
+    /// Stops all windows of VoiceMacro or SoundMacro when any of them listens, and otherwise starts all of them.
+    /// The main window starts only when it shows the part, or when the part has no other window.
+    /// </summary>
+    void ToggleListening(IReadOnlyList<Listener> listeners)
     {
         var all = listeners.Where(l => !_resting.Contains(l)).ToList();
         bool stop = all.Any(l => l.State != ListenState.Off);
         foreach (var l in all)
             if (stop) l.Stop();
-            else l.Start();
+            else if (l != listeners[0] || all.Count == 1 || InMainWindow(l)) l.Start();
     }
 
     string ShortcutName(HotKeys.Use use) => use switch
     {
         HotKeys.Use.Voice => $"VoiceMacro ({MacroText.Keys(Config.VoiceKeys)})", HotKeys.Use.Sound => $"SoundMacro ({MacroText.Keys(Config.SoundKeys)})", HotKeys.Use.Capture => "capturing (F2)",
-        _ => $"{Shortcuts.NameOf(use)} ({MacroText.Keys(Shortcuts.Keys(Config, use))})"
+        _ => $"{Shortcuts.FullName(use)} ({MacroText.Keys(Shortcuts.Keys(Config, use))})"
     };
 
     internal void OnHotKey(HotKeys.Use use)
     {
         if (use == HotKeys.Use.Voice) ToggleListening(_voices);
         else if (use == HotKeys.Use.Sound) ToggleListening(_soundListeners);
+        else if (Shortcuts.OfClips.Contains(use)) ClipParts.OnHotKey(use);
         else Recorder.OnHotKey(use);
     }
 
@@ -441,6 +451,9 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     {
         _keys.Set(HotKeys.Use.Voice, !Recorder.Aside && Voice != null && Config.VoiceKey && Config.Profiles.Any(p => p.Voice.Words.Count > 0) ? Config.VoiceKeys : null);
         _keys.Set(HotKeys.Use.Sound, !Recorder.Aside && Sound != null && Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0) ? Config.SoundKeys : null);
+        // While a macro is recorded, a shortcut belongs to what is recorded.
+        bool clips = !Recorder.Aside && Recorder.State != RecorderState.Recording && ClipParts.Any;
+        foreach (var use in Shortcuts.OfClips) _keys.Set(use, clips ? Shortcuts.Keys(Config, use) : null);
         Recorder.SetKeys();
     }
 
@@ -669,6 +682,10 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         UpdateText = text;
         UpdateStateChanged?.Invoke();
     }
+
+    /// <summary>Buttons copied from a device, to be pasted on any device with a picture of its buttons.</summary>
+    public sealed record ButtonCopy(string Kind, IReadOnlyList<(string Id, ButtonAction? Action)> Buttons);
+    public ButtonCopy? CopiedButtons { get; set; }
 
     public void Say(string text)
     {

@@ -803,7 +803,7 @@ public partial class UiTests
         {
             Press2(key, Avalonia.Input.MouseButton.Right);
             var items = w.GetVisualDescendants().OfType<MenuItem>().Where(i => i.IsEffectivelyVisible).ToList();
-            Assert.Equal(["Copy", "Cut", "Paste", "Clear"], items.Select(i => i.Header as string));
+            Assert.Equal(["Undo", "Copy", "Cut", "Paste", "Clear", "Select all"], items.Select(i => i.Header as string));
             if (choice == "Cut") Shot(w, $"77-streamdeck-{shot}-right-click");
             items.Single(i => i.Header as string == choice).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
             w.KeyPress(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Escape, null);
@@ -820,6 +820,23 @@ public partial class UiTests
         Right("1,1", "Clear");
         Assert.Equal((null, null), (LookAt("0,1"), LookAt("1,1")));
         for (int i = 0; i < 3; i++) Click(w, "Undo");
+        Assert.Equal("Mikrofoni", LookAt("1,1")!.Label);
+        Assert.Equal(tally, model.Profile.ButtonsOf(DeviceIds.StreamDeck)["1/3,0"].Tool);
+        // The shortcuts work also when a click on a key has just opened its menu.
+        void Ctrl(Avalonia.Input.Key key, Avalonia.Input.PhysicalKey physical) { w.KeyPress(key, Avalonia.Input.RawInputModifiers.Control, physical, null); Dispatcher.UIThread.RunJobs(); }
+        int Menus() => w.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.OverlayPopupHost>().Count();
+        Press2("1,1", Avalonia.Input.MouseButton.Left);
+        Assert.Equal(1, Menus());
+        Ctrl(Avalonia.Input.Key.X, Avalonia.Input.PhysicalKey.X);
+        Assert.Equal((0, null), (Menus(), LookAt("1,1")));
+        Ctrl(Avalonia.Input.Key.Z, Avalonia.Input.PhysicalKey.Z);
+        Assert.Equal("Mikrofoni", LookAt("1,1")!.Label);
+        Ctrl(Avalonia.Input.Key.A, Avalonia.Input.PhysicalKey.A);
+        Assert.Equal(page.View.Keys.Count(), page.View.Group.Count);
+        Shot(w, $"78-streamdeck-{shot}-select-all");
+        Ctrl(Avalonia.Input.Key.X, Avalonia.Input.PhysicalKey.X);
+        Assert.DoesNotContain(model.Profile.ButtonsOf(DeviceIds.StreamDeck).Keys, k => k.StartsWith("1/"));
+        Ctrl(Avalonia.Input.Key.V, Avalonia.Input.PhysicalKey.V);
         Assert.Equal("Mikrofoni", LookAt("1,1")!.Label);
         Assert.Equal(tally, model.Profile.ButtonsOf(DeviceIds.StreamDeck)["1/3,0"].Tool);
         // Another page has nothing to do with the keys chosen on this one.

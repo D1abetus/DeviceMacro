@@ -48,7 +48,7 @@ public abstract class BoxPage : PicturePage
         _place.Child = View;
         Grid.SetRow(_place, 1);
         Grid.SetRow(Below, 2);
-        Fill(model, grid);
+        Fill(model, grid, Keys);
         if (session is BoxSession box) box.ButtonPressed += Jump;
         if (session is KeyboardSession corsair) corsair.GKeyPressed += Jump;
         void Jump(string id) => Dispatcher.UIThread.Post(() =>

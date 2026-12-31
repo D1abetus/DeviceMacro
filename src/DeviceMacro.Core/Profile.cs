@@ -144,16 +144,18 @@ public sealed class MacroStep
     public SaveTo? SaveTo { get; set; }
 
     // For recording sound. To is the folder that the recording is saved to.
-    /// <summary>The device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping, every recording.</summary>
+    /// <summary>The device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping and pausing, every recording.</summary>
     public string? Device { get; set; }
     /// <summary>The device is an output, and what it plays is recorded.</summary>
     public bool? Playing { get; set; }
-    /// <summary>Pauses a recording that runs, and goes on with one that is paused, instead of stopping it.</summary>
+    /// <summary>Pauses a recording that runs, and goes on with one that is paused, instead of stopping it. With Turn.On it only pauses.</summary>
     public bool? Pauses { get; set; }
     /// <summary>What happens to the recording that the step stops. Null, as in the steps of version 0.36 and older, keeps it in the folder of the clips, and it is open in ClipMacro when the person goes there.</summary>
     public ClipAfter? After { get; set; }
+    /// <summary>The ClipMacro window that opens waits on the taskbar, so that it does not come in front of a game.</summary>
+    public bool? OpensMinimized { get; set; }
     public SoundFormat? SoundAs { get; set; }
-    /// <summary>What is cleaned before the recording is saved.</summary>
+    /// <summary>What is cleaned before the recording is saved, or when it opens in ClipMacro.</summary>
     public List<SoundFix>? Fixes { get; set; }
     /// <summary>The step can stop a recording, so it matters what is done with it.</summary>
     [JsonIgnore] public bool EndsRecording => Kind == StepKind.Record && Pauses != true && Turn != Core.Turn.On;
@@ -424,7 +426,7 @@ public sealed partial class Config
     [JsonIgnore] public Profile Current => Profiles[Active];
 
     /// <summary>
-    /// Loads saved settings. A file that can't be read is kept beside the new one, never overwritten.
+    /// Loads saved settings. A file that can't be read is kept beside the new one, never overwritten, and the settings of the last good start take its place.
     /// </summary>
     public static Config Load(string path, out string? problem)
     {
@@ -432,19 +434,35 @@ public sealed partial class Config
         if (!File.Exists(path)) return Fresh();
         try
         {
-            var c = Parse(File.ReadAllText(path), out bool converted);
+            string text = File.ReadAllText(path);
+            var c = Parse(text, out bool converted);
             // Older versions can't read the new file, so the last one they wrote stays beside it.
             if (converted) File.Copy(path, $"{path}.before-0.12", true);
+            try { SafeFile.Write(GoodCopy(path), text); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // The app works without the copy too.
             return c;
         }
         catch (Exception e) when (e is JsonException or InvalidDataException)
         {
             string kept = $"{path}.unreadable-{DateTime.Now:yyyyMMdd-HHmmss}";
             File.Copy(path, kept, true);
+            try
+            {
+                if (File.Exists(GoodCopy(path)))
+                {
+                    var c = Parse(File.ReadAllText(GoodCopy(path)));
+                    problem = $"Your saved settings were damaged, so these are the ones from the last time DeviceMacro started without problems. Changes made after that are missing. The damaged file is kept at {kept}";
+                    return c;
+                }
+            }
+            catch (Exception x) when (x is JsonException or IOException or UnauthorizedAccessException) { }
             problem = $"Your saved settings could not be read, so this is a fresh start. The old file is kept at {kept}";
             return Fresh();
         }
     }
+
+    /// <summary>The settings as they were at the last start that could read them.</summary>
+    internal static string GoodCopy(string path) => path + ".last-good";
 
     public static Config Fresh() => Parse("{}");
     public static Config Parse(string json) => Parse(json, out _);
@@ -479,6 +497,8 @@ public sealed partial class Config
         c.IsoLayout = null;
         c.Recorder ??= new();
         c.Recorder.Repair();
+        c.ClipKeys ??= new();
+        c.ClipKeys.Repair();
         (c.VoiceKeys, c.SoundKeys) = (RecorderSettings.Known(c.VoiceKeys), RecorderSettings.Known(c.SoundKeys));
         c.RepairFolders();
         c.RepairTallies();
@@ -489,13 +509,7 @@ public sealed partial class Config
 
     public string ToJson() => JsonSerializer.Serialize(this, ConfigJson.Default.Config);
 
-    public void Save(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temp = path + ".tmp";
-        File.WriteAllText(temp, ToJson());
-        File.Move(temp, path, true);
-    }
+    public void Save(string path) => SafeFile.Write(path, ToJson());
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, UseStringEnumConverter = true)]

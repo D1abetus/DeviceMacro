@@ -10,7 +10,7 @@ using DeviceMacro.Core;
 namespace DeviceMacro.App;
 
 /// <summary>Draws the keyboard with its live lights. Click or drag to select keys.</summary>
-public sealed class KeyboardView : Control
+public sealed class KeyboardView : Control, IButtonPicture
 {
     static readonly IBrush Case = new SolidColorBrush(Color.Parse("#0E1012"));
     static readonly IBrush Cap = new SolidColorBrush(Color.Parse("#22262B"));
@@ -29,6 +29,10 @@ public sealed class KeyboardView : Control
     Point _dragNow;
 
     public HashSet<string> Selected { get; } = [];
+    /// <summary>The keys chosen to be set, which can be all of them.</summary>
+    public IReadOnlyList<string> Group => OneKey && !Locked ? [.. _keys.Where(k => !k.IsLightBar && Selected.Contains(k.Id)).Select(k => k.Id)] : [];
+    public void SelectAll() => SelectWhere(k => !k.IsLightBar);
+    public event Action<Point>? MenuAsked;
     public Func<Lighting>? Lighting { get; set; }
     /// <summary>When true, keys are picked one at a time to choose what they do, and those with something set stand out.</summary>
     public bool OneKey { get; set; }
@@ -176,7 +180,8 @@ public sealed class KeyboardView : Control
         var p = e.GetPosition(this);
         if (OneKey)
         {
-            if (KeyUnder(p) is { } one) Select([one.Id]);
+            // Among many chosen keys, the right mouse button keeps them.
+            if (KeyUnder(p) is { } one && (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !Selected.Contains(one.Id))) Select([one.Id]);
             return;
         }
         _dragStart = _dragNow = p;
@@ -197,7 +202,11 @@ public sealed class KeyboardView : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (!Locked && OneKey && KeyUnder(e.GetPosition(this)) is { } one && Selected.Contains(one.Id)) KeyClicked?.Invoke(one.Id, KeyRect(one).TopRight + new Point(6, 0));
+        if (!Locked && OneKey && KeyUnder(e.GetPosition(this)) is { } one && Selected.Contains(one.Id))
+        {
+            if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Right) MenuAsked?.Invoke(e.GetPosition(this));
+            else KeyClicked?.Invoke(one.Id, KeyRect(one).TopRight + new Point(6, 0));
+        }
         if (_dragStart is not { } start) return;
         _dragStart = null;
         e.Pointer.Capture(null);

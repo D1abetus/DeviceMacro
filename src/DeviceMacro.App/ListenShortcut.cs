@@ -57,18 +57,19 @@ public sealed class ListenShortcut : UserControl
     }
 }
 
-/// <summary>One of the Macro Recorder's shortcuts, and a button to change it.</summary>
+/// <summary>One of the shortcuts of the Macro Recorder or ClipMacro, and a button to change it.</summary>
 public sealed class ShortcutRow : UserControl
 {
     public ShortcutRow(AppModel model, HotKeys.Use use)
     {
         var now = new TextBlock { MinWidth = 90, FontWeight = FontWeight.SemiBold };
         var clash = Clash();
+        bool clips = Shortcuts.OfClips.Contains(use);
         var change = new Button { Content = "Change" };
-        Avalonia.Automation.AutomationProperties.SetName(change, $"Change the shortcut: {Shortcuts.NameOf(use)}");
+        Avalonia.Automation.AutomationProperties.SetName(change, $"Change the shortcut: {(clips ? Shortcuts.FullName(use) : Shortcuts.NameOf(use))}");
         change.Click += (_, _) => _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys), $"{Shortcuts.About(use)} " + (use == HotKeys.Use.StopAll
             ? "The key does not reach other programs."
-            : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then.")).Open(change);
+            : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : null).Open(change);
         Content = Ui.Row(now, change, clash);
         void Show()
         {

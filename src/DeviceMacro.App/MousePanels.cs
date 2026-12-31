@@ -49,7 +49,8 @@ public abstract class MousePanel(AppModel model, MouseSession session) : UserCon
         }
         b.Click += (_, _) => Ui.Confirm(b, "This writes the speeds, the report rate and the lights of this profile into the mouse, so that it uses them also without DeviceMacro and on another computer. "
             + "The old settings of the mouse are copied to this PC first. Keep the mouse connected until a message says it is done.", "Save now", () => _ = Model.SaveToMouse(Session));
-        Model.MemoryBusyChanged += Show;
+        // The panel is also drawn while it is out of sight, and a button never shown must not stay listening.
+        b.AttachedToVisualTree += (_, _) => { Model.MemoryBusyChanged += Show; Show(); };
         b.DetachedFromVisualTree += (_, _) => Model.MemoryBusyChanged -= Show;
         Show();
         return Ui.Row(b, Ui.Hint(Settings.Mouse == null ? "Nothing is changed here yet, so there is nothing to save." : "DeviceMacro uses these settings at once. Saving is only needed for using the mouse without it."));

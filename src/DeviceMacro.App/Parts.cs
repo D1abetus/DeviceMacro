@@ -24,9 +24,9 @@ public abstract class AppPart : Page
     public event Action? WindowTitleChanged;
     protected void TellTitle() => WindowTitleChanged?.Invoke();
 
-    /// <summary>An extra window with this part opens. The part of a closed one is kept for the next.</summary>
+    /// <summary>A window of its own opens for this part. The part of a closed one is kept for the next.</summary>
     public virtual void Entered() { }
-    /// <summary>The extra window with this part was closed.</summary>
+    /// <summary>The window of its own was closed.</summary>
     public virtual void Left() { }
 
     public override void OnKey(KeyEventArgs e, bool down) => Open?.OnKey(e, down);
@@ -239,9 +239,22 @@ public sealed class DevicesPart : AppPart
 
         foreach (var p in _pages) Follow(p);
         // Another window may have taken the device while this one was out of sight.
-        AttachedToVisualTree += (_, _) => ShowDeviceTabs();
+        AttachedToVisualTree += (_, _) =>
+        {
+            ShowDeviceTabs();
+            MarkOthers();
+        };
+        DetachedFromVisualTree += (_, _) => Dispatcher.UIThread.Post(MarkOthers);
         ShowDeviceTabs();
         ShowPage();
+    }
+
+    /// <summary>Opens the device that the other one shows, which goes on to one that is free.</summary>
+    public void TakeFrom(DevicesPart other)
+    {
+        if (other._page is not { } page) return;
+        OpenPage(page);
+        other.ShowDeviceTabs();
     }
 
     public override void Entered()
@@ -333,7 +346,7 @@ public sealed class DevicesPart : AppPart
             ToolTip.SetTip(tab, away ? $"{p.Title} is open in another window. A click brings it to the front." : p.Title);
             Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
             icon.Show();
-            icon.Opacity = p.Session.Off || away ? 0.4 : 1;
+            icon.Opacity = p.Session.Off ? 0.4 : 1;
         }
     }
 
@@ -341,13 +354,23 @@ public sealed class DevicesPart : AppPart
     {
         if (page == _page) return;
         _page?.StopCapture();
-        if (page != null && HolderOf(page) is { } other) other.OpenPage(null);
+        if (page != null && HolderOf(page) is { } other)
+        {
+            other.OpenPage(null);
+            // Avalonia fails when a control that waits for its layout in one window has moved to another.
+            other.UpdateLayout();
+        }
         _page = page;
         // Macros are shared, so another device may have changed them.
         page?.Refresh();
         _bar.Reload();
         ShowPage();
         TellTitle();
+        MarkOthers();
+    }
+
+    void MarkOthers()
+    {
         foreach (var part in _all) if (part != this) part.MarkTabs();
     }
 
@@ -360,7 +383,7 @@ public sealed class DevicesPart : AppPart
 
     void ShowStatus()
     {
-        var s = _page?.Status ?? new(false, "Waiting for a device", false);
+        var s = _page?.Status ?? new(false, _main.Child == _elsewhere ? "Open in another window" : "Waiting for a device", false);
         bool off = _page?.Session.Off == true;
         // A device takes a moment to be let go of, and it says so only then.
         if (off) s = new(false, SessionStatus.OffText, true);
@@ -504,7 +527,7 @@ sealed class NoticeBar : Border
     }
 }
 
-/// <summary>A part of the app in a window of its own. Closing it gives the part back to the main window.</summary>
+/// <summary>A part of the app in a window of its own.</summary>
 public sealed class PartWindow : Window
 {
     readonly NoticeBar _notice;

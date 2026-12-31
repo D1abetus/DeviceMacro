@@ -36,7 +36,7 @@ public sealed class PlayingBar : Window
     /// <summary>For how many milliseconds a macro runs before it is shown, so that short ones do not flash.</summary>
     internal static int Wait { get; set; } = UsualWait;
 
-    sealed record Line(Control View, TextBlock Count, Button Pause, Button Stop, Ellipse Dot)
+    sealed record Line(Control View, TextBlock Count, BarButton Pause, BarButton Stop, Ellipse Dot)
     {
         public bool Paused;
     }
@@ -125,9 +125,8 @@ public sealed class PlayingBar : Window
             line.Count.IsVisible = line.Count.Text.Length > 0;
             line.Paused = r.Paused;
             line.Dot.Opacity = r.Paused ? 0.35 : 1;
-            string stop = Shortcuts.With("Stop", _model.StopKeys(r)), pause = Shortcuts.With(r.Paused ? "Resume" : "Pause", _model.PauseKeys(r));
-            if (line.Stop.Content as string != stop) line.Stop.Content = stop;
-            if (line.Pause.Content as string != pause) line.Pause.Content = pause;
+            line.Stop.ShowStop(_model.StopKeys(r));
+            line.Pause.ShowPause(r.Paused, _model.PauseKeys(r));
         }
         bool moved = !_shown.SelectMany(r => r.Spots).SequenceEqual(running.SelectMany(r => r.Spots));
         _shown = running;
@@ -141,11 +140,11 @@ public sealed class PlayingBar : Window
         var title = new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, MaxWidth = 520, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var count = Ui.Hint("");
         (count.MinWidth, count.VerticalAlignment) = (84, VerticalAlignment.Center);
-        var stop = new Button { Content = "Stop", Focusable = false };
+        var stop = new BarButton();
         AutomationProperties.SetName(stop, $"Stop {name}");
         stop.Click += (_, _) => _model.StopMacro(r);
         // As wide as Resume, so that nothing moves under the mouse.
-        var pause = new Button { Content = "Pause", Focusable = false, MinWidth = 84, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var pause = new BarButton { MinWidth = 104 };
         AutomationProperties.SetName(pause, $"Pause {name}");
         var line = new DockPanel { HorizontalSpacing = 10 };
         DockPanel.SetDock(stop, Dock.Right);

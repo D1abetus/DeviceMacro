@@ -399,7 +399,8 @@ public partial class UiTests
         Box(w, "Microphone").SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("", model.Config.VoiceInput);
-        Assert.Equal(0, Box(voiceWindow, "Microphone").SelectedIndex);
+        // The other window started from the setting before the change, and keeps it.
+        Assert.Equal(1, Box(voiceWindow, "Microphone").SelectedIndex);
         Box(w, "Listen to").SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         Assert.True(model.Profile.Sound.OneWindow);
@@ -490,7 +491,7 @@ public partial class UiTests
         own.Close();
         // The Macro Recorder's shortcuts are there too, and the same key in two places is told on both.
         bool Clash(string with) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == $"This shortcut is already used for: {with}." && t.IsEffectivelyVisible);
-        Assert.Equal(10, w.GetVisualDescendants().OfType<ShortcutRow>().Count());
+        Assert.Equal(18, w.GetVisualDescendants().OfType<ShortcutRow>().Count());
         Assert.False(Clash("VoiceMacro"));
         model.Config.Recorder.BlockKeyboard = true;
         Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Change the shortcut: Play / Stop"));

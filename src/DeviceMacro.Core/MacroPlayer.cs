@@ -73,6 +73,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     readonly Dictionary<string, Run> _runs = [];
     readonly List<Sounding> _sounding = [];
     readonly Lock _lock = new();
+    readonly StuckInput _stuck = new();
     bool _disposed;
 
     public ISoundPlayer? Sounds { get; set; }
@@ -303,7 +304,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         var options = run.Options;
         var path = options?.Path;
         IInputSender send = path == null ? sender : new PathSender(sender, path, Desktop);
-        var down = new HeldInput(send, Gamepad);
+        var down = new HeldInput(send, Gamepad, _stuck);
         var stop = run.Stop.Token;
         var runner = new MacroRunner(this, send, slot, down, options, run.Gate, stop);
         (int X, int Y)? start = null;
@@ -336,9 +337,13 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             {
                 run.Round = round;
                 if (round > 1) Begin();
-                await runner.PlayOnce(m);
+                bool ended = false;
+                try { await runner.PlayOnce(m); }
+                catch (MacroRunner.EndException) { ended = true; }
+                // What goes on beside the steps still belongs to the macro, so that it can be stopped.
                 await runner.Background();
-                down.ReleaseAll();
+                if (down.ReleaseAll() is { } problem) throw problem;
+                if (ended) break;
                 if (options != null ? options.Repeat > 0 && round >= options.Repeat : run.Mode == RepeatMode.Once) break;
                 int pause = Math.Max(10, m.RepeatDelayMs);
                 await runner.Rest(round == 1 && run.Pad && run.Mode == RepeatMode.WhileHeld ? Math.Max(FirstPause, pause) : pause, end.Token);
@@ -346,11 +351,16 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         }
         catch (OperationCanceledException) { stopped = true; }
         catch (MacroRunner.EndException) { }
-        catch (Exception e) { Failed?.Invoke(slot, error = e.Message); }
+        catch (Exception e)
+        {
+            // A macro that can't go on does not go on typing beside its steps either.
+            run.Stop.Cancel();
+            Failed?.Invoke(slot, error = e.Message);
+        }
         finally
         {
             guard?.Dispose();
-            down.ReleaseAll();
+            if (down.ReleaseAll() is { } problem && error == null) Failed?.Invoke(slot, error = problem.Message);
             if (start is var (x, y))
                 try { sender.MoveMouse(x, y); }
                 catch (Exception e) { Failed?.Invoke(slot, e.Message); }
@@ -383,6 +393,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     {
         lock (_lock) _disposed = true;
         StopAll();
+        _stuck.Dispose();
     }
 }
 
@@ -396,7 +407,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeyboard, bool BlockMouse, bool PauseOnMouse, bool RestoreMouse, IReadOnlyCollection<string> StopKeys, MousePath? Path = null, IReadOnlyCollection<string>? OtherKeys = null, MacroDebugger? Debug = null);
 
 /// <summary>The keys (InputKey), mouse buttons (MouseButton) and controller buttons (GamepadButton) that a macro has down now, and the sticks (GamepadStick) that it has tilted.</summary>
-sealed class HeldInput(IInputSender sender, Gamepad? gamepad)
+sealed class HeldInput(IInputSender sender, Gamepad? gamepad, StuckInput stuck)
 {
     readonly Lock _lock = new();
     readonly List<object> _down = [];
@@ -411,7 +422,7 @@ sealed class HeldInput(IInputSender sender, Gamepad? gamepad)
         {
             if (_rests) return;
             _rests = true;
-            for (int i = _down.Count - 1; i >= 0; i--) Send(_down[i], false);
+            for (int i = _down.Count - 1; i >= 0; i--) LetGo(_down[i]);
         }
     }
 
@@ -423,8 +434,12 @@ sealed class HeldInput(IInputSender sender, Gamepad? gamepad)
             if (!_rests) return;
             _rests = false;
             foreach (var what in _down)
-                if (what is GamepadStick s) gamepad?.Tilt(s, _tilts[s]);
-                else Send(what, true);
+                if (what is GamepadStick s)
+                {
+                    stuck.Forget(s);
+                    gamepad?.Tilt(s, _tilts[s]);
+                }
+                else Take(what);
         }
     }
 
@@ -436,9 +451,31 @@ sealed class HeldInput(IInputSender sender, Gamepad? gamepad)
         else sender.Mouse((MouseButton)what, down);
     }
 
+    void Take(object what)
+    {
+        // It is this macro's from now on, so nothing else may let go of it.
+        stuck.Forget(what);
+        Send(what, true);
+    }
+
+    /// <summary>Lets go of one thing. What Windows does not take now, such as while it is locked, is tried again later. The answer is what was wrong.</summary>
+    Exception? LetGo(object what)
+    {
+        try
+        {
+            Send(what, false);
+            return null;
+        }
+        catch (Exception e)
+        {
+            stuck.Add(what, () => Send(what, false));
+            return e;
+        }
+    }
+
     public void Down(object what)
     {
-        Send(what, true);
+        Take(what);
         if (!_down.Contains(what)) _down.Add(what);
     }
 
@@ -450,18 +487,88 @@ sealed class HeldInput(IInputSender sender, Gamepad? gamepad)
 
     public void Tilt(GamepadStick stick, StickSpot to)
     {
+        stuck.Forget(stick);
         gamepad?.Tilt(stick, to);
         _tilts[stick] = to;
         _down.Remove(stick);
         if (to != default) _down.Add(stick);
     }
 
-    public void ReleaseAll()
+    /// <summary>Lets go of everything, also when something of it fails. The answer is the first thing that was wrong.</summary>
+    public Exception? ReleaseAll()
+    {
+        Exception? problem = null;
+        lock (_lock)
+        {
+            if (!_rests)
+                for (int i = _down.Count - 1; i >= 0; i--)
+                    if (LetGo(_down[i]) is { } e) problem ??= e;
+            _down.Clear();
+        }
+        return problem;
+    }
+}
+
+/// <summary>
+/// Keys and buttons that no macro holds any more but that Windows did not let go of. It takes no input from programs while it is locked or asks
+/// for the rights of an administrator, and a key must not stay down after that.
+/// </summary>
+sealed class StuckInput : IDisposable
+{
+    internal static int TryEvery { get; set; } = 500;
+
+    readonly Dictionary<object, Action> _all = [];
+    readonly Lock _lock = new();
+    bool _trying, _disposed;
+
+    public void Add(object what, Action letGo)
     {
         lock (_lock)
         {
-            if (!_rests) for (int i = _down.Count - 1; i >= 0; i--) Send(_down[i], false);
-            _down.Clear();
+            _all[what] = letGo;
+            if (_trying || _disposed) return;
+            _trying = true;
+        }
+        _ = Try();
+    }
+
+    /// <summary>Somebody holds it again.</summary>
+    public void Forget(object what)
+    {
+        lock (_lock) _all.Remove(what);
+    }
+
+    async Task Try()
+    {
+        while (true)
+        {
+            await Task.Delay(TryEvery);
+            lock (_lock)
+            {
+                Release();
+                if (_trying = !_disposed && _all.Count > 0) continue;
+                return;
+            }
+        }
+    }
+
+    void Release()
+    {
+        foreach (var (what, letGo) in _all.ToList())
+            try
+            {
+                letGo();
+                _all.Remove(what);
+            }
+            catch (Exception) { } // still not
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            _disposed = true;
+            Release();
         }
     }
 }

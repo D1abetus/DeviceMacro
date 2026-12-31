@@ -22,11 +22,11 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 
 ## Many windows
 
-Every part can be open in many windows at the same time. The small button beside its name on the left edge opens one more each time. When the left edge is small, right-click the picture.
+Every part can be open in many windows at the same time. The small button beside its name on the left edge opens one more each time, and the part stays in the main window too. When the left edge is small, right-click the picture.
 
-- **DeviceMacro:** each window shows another device. A device is open in one window at a time, and its tab in the other windows brings that window to the front.
+- **DeviceMacro:** each window shows another device. A device is open in one window at a time, and its tab in the other windows brings that window to the front. The device that the main window shows moves to the new window, and the main window goes on to the next one.
 - **Macro Recorder:** each window edits a macro of its own, and they can play at the same time. The recorder's shortcuts are for the window that you used last. One macro is recorded at a time.
-- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them. A new window starts with the source or microphone in **Settings > Sounds** on the home page, and what you choose in it is only for that window until you close it. The first window uses the settings of the home page itself. The shortcut stops all open windows when any of them listens, and otherwise starts them all. When two windows hear the same thing at the same time, its macro runs once. Closing an extra window stops its listening.
+- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them. A new window starts with the source or microphone in **Settings > Sounds** on the home page, and what you choose in it is only for that window until you close it. The main window uses the settings of the home page itself. The shortcut stops all of them when any listens, and otherwise starts all the open windows. The main window starts with them only when it shows that part, or when the part has no other window. When two windows hear the same thing at the same time, its macro runs once. Closing a window of its own stops its listening.
 - **ClipMacro:** each window has its own recording or file.
 
 ## Buttons
@@ -55,6 +55,23 @@ Click a button or key on the picture of a device, and a menu opens next to it. T
 
 - **App volume**, under **Media buttons** in that menu and under **Sounds and media** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
 - What a device can do beyond this is under [Devices](#devices).
+
+### Copy, paste and undo
+
+These work in the picture of every device that has buttons. The right mouse button on a button opens the same choices as a menu.
+
+| Shortcut | What it does |
+| --- | --- |
+| Ctrl+C | **Copy**: copies what the chosen button does. |
+| Ctrl+X | **Cut**: copies it, and the button goes back to its default. |
+| Ctrl+V | **Paste**: gives it to the chosen button, also on another device. |
+| Ctrl+Z | **Undo**: takes back the last change of the buttons in this profile. |
+| Ctrl+A | **Select all**: chooses every button in the picture. A click chooses one again. |
+| Delete | **Clear**: the button goes back to its default. |
+
+- When all buttons are copied, Paste puts each back in its own place, for example in another profile. That works on the same kind of device.
+- The left mouse button and ordinary keys ask before a paste changes them, as they do in the menu.
+- The [Launchpad](#launchpad) and the [Stream Deck](#stream-deck) also copy colors, texts and pictures, so they have their own copies.
 
 ## Ordinary keys
 
@@ -112,7 +129,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 | Tab | What it has |
 | --- | --- |
 | Sounds | The sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. |
-| Shortcuts | The keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing, pausing and stopping macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
+| Shortcuts | The keys that start and stop VoiceMacro and SoundMacro, and the keys of the Macro Recorder and ClipMacro for recording, playing, pausing and stopping. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
 | Connections | Sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). |
 | Battery | The level of the [battery warning](README.md#good-to-know). |
 | Theme | Changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them. |
@@ -248,7 +265,7 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
 - G9 on its default switches that mouse to the next profile while any button is set.
-- The left button can be changed too, but DeviceMacro warns first, because the mouse then no longer clicks. After you accept the warning, it stays away for 10 minutes. To change it back without a left click, right-click the left button in the picture and press Enter, which chooses **Default**.
+- The left button can be changed too, but DeviceMacro warns first, because the mouse then no longer clicks. After you accept the warning, it stays away for 10 minutes. To change it back without a left click, right-click the left button in the picture and press Delete, which chooses **Default**.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 
 ## Other G502 mice, G203, G305, G402, G403, G900 and G PRO Wireless
@@ -326,7 +343,7 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 - **Ripple** sends a ring of light in the pad's color over the other pads when you press it, and **Lines** send lines of light in all directions, up and down, or to the sides. Each also has an **Off** version, such as **Ripple Off**: the pad itself is always dark, also while its macro runs, and only a press sends out light.
 - Each profile has up to 16 pages. The "Go to page" step of a macro opens one.
 - Drop a sound file on a pad, and the pad plays it. If the pad does something already, you are asked first. More files at once go to the next free pads.
-- Drag a pad onto another to swap them. The right mouse button on a pad opens **Copy**, **Cut**, **Paste** and **Clear**, and Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work too. With many pads chosen, they work on all of them: the copied pads keep their places beside each other, and the first one goes on the pad you choose.
+- Drag a pad onto another to swap them. The right mouse button on a pad opens **Undo** (Ctrl+Z), **Copy** (Ctrl+C), **Cut** (Ctrl+X), **Paste** (Ctrl+V), **Clear** (Delete) and **Select all** (Ctrl+A), and the shortcuts work without the menu too. **Select all** takes every pad of the open page. To copy a whole page, press Ctrl+A and Ctrl+C, open the other page, and press Ctrl+A and Ctrl+V. With many pads chosen, they work on all of them: the copied pads keep their places beside each other, and the first one goes on the pad you choose.
 - A pad turns white while its macro runs (unless its light is off), and pressing it again stops the macro.
 - "Change pad color" in a macro gives its pad another look, or its own look back when it has that one already.
 - **Stealth** turns all lights off while the pads keep working. 
@@ -367,7 +384,7 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
   - **Timer** starts and stops with a press, and its time is set on the right. When it is up, the key blinks and Windows plays a sound. Hold the key down to start over.
   - They keep what they have reached when the app is closed, and a running stopwatch goes on.
   - **Clock** shows the time, the time with seconds, or the time and date, in the format of your Windows settings.
-- Drop a picture on a key, or drag a key onto another to swap them. The right mouse button on a key opens **Copy**, **Cut**, **Paste** and **Clear**, and Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work too.
+- Drop a picture on a key, or drag a key onto another to swap them. The right mouse button on a key opens **Undo** (Ctrl+Z), **Copy** (Ctrl+C), **Cut** (Ctrl+X), **Paste** (Ctrl+V), **Clear** (Delete) and **Select all** (Ctrl+A), and the shortcuts work without the menu too. **Select all** takes every key of the open page. To copy a whole page, press Ctrl+A and Ctrl+C, open the other page, and press Ctrl+A and Ctrl+V.
 - To choose many keys at once, draw a box over them with the mouse, starting beside the keys or on an empty key. Hold Ctrl or Shift to start anywhere, or to add keys by clicking. A color and **Macro** are then for all of them, and so are **Copy**, **Cut**, **Paste** and **Clear**. The copied keys keep their places beside each other.
 - A key has a white edge while its macro runs, and pressing it again stops the macro.
 - Dials have three places: turning left, pressing and turning right. The touch strip above them works as one key for each dial, and swiping it changes the page.

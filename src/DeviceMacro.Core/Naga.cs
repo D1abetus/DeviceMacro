@@ -123,10 +123,7 @@ public sealed class NagaBackup(string file)
 
     void Save(int? dpi, IReadOnlyList<byte[]>? buttons)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
-        string temp = file + ".tmp";
-        File.WriteAllLines(temp, [.. dpi is { } d ? [$"dpi={d}"] : Array.Empty<string>(), .. (buttons ?? []).Select(r => $"button={Convert.ToHexString(r)}")]);
-        File.Move(temp, file, true);
+        SafeFile.Write(file, [.. dpi is { } d ? [$"dpi={d}"] : Array.Empty<string>(), .. (buttons ?? []).Select(r => $"button={Convert.ToHexString(r)}")]);
         (Dpi, Buttons) = (dpi, buttons);
     }
 }
@@ -427,8 +424,8 @@ public sealed class NagaSession(IRazerFinder finder, MacroPlayer player, IInputW
                 }
             Problem?.Invoke(back ? $"The side buttons of the Naga were not changed. {e.Message}"
                 : $"Changing the side buttons of the Naga stopped half way. Move the mouse and try again. {e.Message}");
-            if (back) SetButtons(AreTaken(before!) ? NagaButtons.Taken : NagaButtons.Ready);
-            else SetButtons(NagaButtons.Ready);
+            // Without an answer nothing was written, so what was known still holds.
+            if (before != null) SetButtons(back && AreTaken(before) ? NagaButtons.Taken : NagaButtons.Ready);
         }
     }
 

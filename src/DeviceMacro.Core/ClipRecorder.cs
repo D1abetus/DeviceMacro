@@ -16,13 +16,14 @@ public sealed record RecordingSetup(AudioSource Source, string Folder, Action<st
     public Func<string, ClipEnd, string>? Finish { get; init; }
 }
 
-/// <summary>What happens to a recording when it is stopped: it opens in ClipMacro, or it is saved ready.</summary>
+/// <summary>What happens to a recording when it is stopped: it opens in ClipMacro without being saved, or it is saved ready.</summary>
 public enum ClipAfter { Open, Save }
 public enum SoundFormat { Wav, Mp3, M4a, Flac }
 
 /// <summary>What a macro step does with the recording that it ends.</summary>
 /// <param name="Folder">Where it is saved. Null is the folder of the clips.</param>
-public sealed record ClipEnd(ClipAfter After, string? Folder = null, SoundFormat Format = SoundFormat.Wav, IReadOnlyList<SoundFix>? Fixes = null);
+/// <param name="Minimized">The window that opens waits on the taskbar.</param>
+public sealed record ClipEnd(ClipAfter After, string? Folder = null, SoundFormat Format = SoundFormat.Wav, IReadOnlyList<SoundFix>? Fixes = null, bool Minimized = false);
 
 /// <summary>One recording, from its start until its file is ready.</summary>
 public sealed class ClipTake
@@ -99,7 +100,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     public Task Do(MacroStep s, CancellationToken cancel = default) => Do(s.Turn ?? Turn.Toggle, s.Pauses == true, s.Device is { } device ? new(device, s.Playing == true) : null,
         s.After switch
         {
-            ClipAfter.Open => new(ClipAfter.Open),
+            ClipAfter.Open => new(ClipAfter.Open, Fixes: s.Fixes, Minimized: s.OpensMinimized == true),
             ClipAfter.Save => new(ClipAfter.Save, MacroRunner.FilePath(s.To) is { Length: > 0 } folder ? folder : null, s.SoundAs ?? SoundFormat.Wav, s.Fixes),
             _ => null
         }, null, null, cancel);
@@ -119,18 +120,26 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         {
             var now = Takes;
             var found = by != null ? now.FirstOrDefault(t => t.By == by) : Find(now, source);
+            // A button that has no settings of its own can also stop and pause what a window records.
+            if (by == null && source == null && end == null && turn == Turn.Toggle) found ??= now.FirstOrDefault(t => t.By != null);
             if (turn == Turn.Off)
             {
                 if (by == null && source == null) foreach (var t in now) Stop(t);
                 else if (found != null) Stop(found);
             }
+            // Without a device, Pause is for every recording, and Start goes on with all that are paused.
+            else if (turn == Turn.On && by == null && source == null && (pauses || now.Any(t => t.Paused)))
+                foreach (var t in now.Where(t => t.Paused != pauses)) SetPaused(t, pauses);
+            else if (pauses && turn == Turn.On)
+            {
+                if (found is { Paused: false }) SetPaused(found, true);
+            }
             else if (pauses || turn == Turn.On)
             {
                 if (found == null) await Begin(null);
-                else if (pauses || found.Paused) Pause(found, !found.Paused);
+                else if (pauses || found.Paused) SetPaused(found, !found.Paused);
             }
-            // Record sound of a button, which has no settings of its own, can also stop what a window records.
-            else if ((found ?? (by == null && source == null && end == null ? now.FirstOrDefault(t => t.By != null) : null)) is { } running) Stop(running);
+            else if (found is { } running) Stop(running);
             else await Begin(end);
         }
         finally { _one.Release(); }
@@ -156,6 +165,14 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         await take.Work;
     }
 
+    /// <summary>Pauses one recording, or lets it go on. Nothing happens when it is ending.</summary>
+    public async Task Pause(ClipTake take, bool paused)
+    {
+        await _one.WaitAsync();
+        try { if (!take._ending && take.Paused != paused) SetPaused(take, paused); }
+        finally { _one.Release(); }
+    }
+
     /// <summary>What buttons and macros record from the device, or with the settings.</summary>
     ClipTake? Find(IReadOnlyList<ClipTake> now, AudioSource? source)
     {
@@ -165,7 +182,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         return ours.Find(t => t.Source == source);
     }
 
-    void Pause(ClipTake take, bool paused)
+    void SetPaused(ClipTake take, bool paused)
     {
         take._paused = paused;
         PauseChanged?.Invoke(take);
@@ -265,7 +282,8 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             try { _elsewhere = path = finish(path, end with { Folder = end.Folder ?? how.Folder }); }
             // The WAV file is still there, so nothing is lost.
             catch (Exception e) { why = $"{why} It stayed as it was recorded, because it could not be saved as the step wants: {e.Message}".Trim(); }
-        else if (how.ToMp3 is { } toMp3)
+        // What opens in ClipMacro is not saved yet, so there it stays exact.
+        else if (take.End?.After != ClipAfter.Open && how.ToMp3 is { } toMp3)
             try { path = Convert(path, toMp3); }
             catch (Exception e) { why = $"{why} It stayed a WAV file, because the MP3 file could not be made: {e.Message}".Trim(); }
         return () => Saved?.Invoke(take, path, why);
@@ -329,8 +347,31 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     }
 }
 
+/// <summary>The shortcuts of ClipMacro. All are empty until the person chooses them.</summary>
+public sealed class ClipKeys
+{
+    /// <summary>These start something, pause it and let it go on.</summary>
+    public List<string> RecordPause { get; set; } = [];
+    public List<string> PlayPause { get; set; } = [];
+    /// <summary>These start something and stop it.</summary>
+    public List<string> RecordStop { get; set; } = [];
+    public List<string> PlayStop { get; set; } = [];
+    /// <summary>These do only one thing. Stop and Pause are for a recording and for a clip that plays.</summary>
+    public List<string> Record { get; set; } = [];
+    public List<string> Play { get; set; } = [];
+    public List<string> Stop { get; set; } = [];
+    public List<string> Pause { get; set; } = [];
+
+    internal void Repair()
+    {
+        (RecordPause, PlayPause, RecordStop, PlayStop) = (RecorderSettings.Known(RecordPause), RecorderSettings.Known(PlayPause), RecorderSettings.Known(RecordStop), RecorderSettings.Known(PlayStop));
+        (Record, Play, Stop, Pause) = (RecorderSettings.Known(Record), RecorderSettings.Known(Play), RecorderSettings.Known(Stop), RecorderSettings.Known(Pause));
+    }
+}
+
 public sealed partial class Config
 {
+    public ClipKeys ClipKeys { get; set; } = new();
     /// <summary>What "Record sound" records. Null follows the audio input.</summary>
     public string? ClipDevice { get; set; }
     /// <summary>The device is an output, and what it plays is recorded.</summary>

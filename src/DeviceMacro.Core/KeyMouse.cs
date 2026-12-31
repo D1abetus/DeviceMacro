@@ -199,13 +199,7 @@ sealed class RazerDriver(IRazerLink link, KeyMouseModel model, string backup, Ac
         return all;
     }
 
-    void Keep(Dictionary<byte, byte[]> all)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(backup))!);
-        string temp = backup + ".tmp";
-        File.WriteAllLines(temp, all.Values.Select(Convert.ToHexString));
-        File.Move(temp, backup, true);
-    }
+    void Keep(Dictionary<byte, byte[]> all) => SafeFile.Write(backup, all.Values.Select(Convert.ToHexString));
 
     public override void Put(bool[] wanted)
     {

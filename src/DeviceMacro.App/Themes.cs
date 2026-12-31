@@ -12,24 +12,23 @@ namespace DeviceMacro.App;
 /// <param name="Id">Is kept in the settings, so it must not change.</param>
 /// <param name="Back">Behind everything.</param>
 /// <param name="Edge">The left edge of the main window.</param>
-/// <param name="Away">The button of a part that is in its own window.</param>
 /// <param name="Panel">Cards and small windows.</param>
 /// <param name="Well">Lists and other places that are deeper than the rest.</param>
 /// <param name="Border">Around the buttons on the left edge.</param>
 /// <param name="Popup">Menus and lists that open. Null is the usual grey.</param>
-public sealed record Theme(string Id, string Name, string Back, string Edge, string Away, string Panel, string Well, string Line, string Border, string Muted, string Chosen, string Banner, string Accent, string? Popup, bool Light = false);
+public sealed record Theme(string Id, string Name, string Back, string Edge, string Panel, string Well, string Line, string Border, string Muted, string Chosen, string Banner, string Accent, string? Popup, bool Light = false);
 
 public static class Themes
 {
     public static readonly IReadOnlyList<Theme> All =
     [
-        new("dark", "Dark", "#16181B", "#0C0D0F", "#141619", "#1D2024", "#111316", "#282C32", "#4A5058", "#9AA3AD", "#27507A", "#1F3A56", "#3D9BE9", null),
-        new("black", "Black", "#000000", "#000000", "#080808", "#101114", "#08090A", "#212429", "#3C4148", "#9AA3AD", "#1F4870", "#16304A", "#3D9BE9", "#16181B"),
-        new("light", "Light", "#F1F3F6", "#E1E5EA", "#E8EBEF", "#FFFFFF", "#FFFFFF", "#DDE2E8", "#B4BCC6", "#5A636E", "#BBDAF7", "#D3E7FA", "#1B6FB8", "#FFFFFF", true),
-        new("blue", "Blue", "#0E1A2B", "#081120", "#0D1727", "#15253B", "#0A1422", "#20344F", "#3F587A", "#9DB0C8", "#1F5A94", "#1B4168", "#3D96E6", "#1A2C45"),
-        new("purple", "Purple", "#1A1426", "#100B1A", "#171122", "#251C36", "#130E1D", "#35294B", "#5A4A78", "#ADA2C2", "#553A8A", "#3F2D66", "#8B6CF0", "#2B2140"),
-        new("green", "Green", "#101C17", "#09120E", "#0F1914", "#182922", "#0B1511", "#243B31", "#456355", "#9DB5A9", "#1F6144", "#1B4A36", "#279F69", "#1C3028"),
-        new("red", "Red", "#1F1315", "#140A0C", "#1B1113", "#2C1B1E", "#170D0F", "#40282C", "#6B474C", "#BFA5A8", "#7A2D36", "#592630", "#DC5560", "#33201F")
+        new("dark", "Dark", "#16181B", "#0C0D0F", "#1D2024", "#111316", "#282C32", "#4A5058", "#9AA3AD", "#27507A", "#1F3A56", "#3D9BE9", null),
+        new("black", "Black", "#000000", "#000000", "#101114", "#08090A", "#212429", "#3C4148", "#9AA3AD", "#1F4870", "#16304A", "#3D9BE9", "#16181B"),
+        new("light", "Light", "#F1F3F6", "#E1E5EA", "#FFFFFF", "#FFFFFF", "#DDE2E8", "#B4BCC6", "#5A636E", "#BBDAF7", "#D3E7FA", "#1B6FB8", "#FFFFFF", true),
+        new("blue", "Blue", "#0E1A2B", "#081120", "#15253B", "#0A1422", "#20344F", "#3F587A", "#9DB0C8", "#1F5A94", "#1B4168", "#3D96E6", "#1A2C45"),
+        new("purple", "Purple", "#1A1426", "#100B1A", "#251C36", "#130E1D", "#35294B", "#5A4A78", "#ADA2C2", "#553A8A", "#3F2D66", "#8B6CF0", "#2B2140"),
+        new("green", "Green", "#101C17", "#09120E", "#182922", "#0B1511", "#243B31", "#456355", "#9DB5A9", "#1F6144", "#1B4A36", "#279F69", "#1C3028"),
+        new("red", "Red", "#1F1315", "#140A0C", "#2C1B1E", "#170D0F", "#40282C", "#6B474C", "#BFA5A8", "#7A2D36", "#592630", "#DC5560", "#33201F")
     ];
 
     /// <summary>The one in use.</summary>

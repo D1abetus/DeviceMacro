@@ -45,7 +45,7 @@ public sealed class ClipPart : AppPart
     readonly TextBox _from = new() { Width = 104 }, _to = new() { Width = 104 };
     readonly LevelMeter _heard = new(), _played = new();
     readonly SelectableTextBlock _tell = new() { TextWrapping = TextWrapping.Wrap };
-    readonly Button _record, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool, _stretchTool, _close;
+    readonly Button _record, _pause, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool, _stretchTool, _close;
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuPause, _menuStop, _menuRecord, _menuSettings, _clearEnvelope;
     readonly Control[] _needSound, _needSelection, _needRest;
@@ -104,12 +104,13 @@ public sealed class ClipPart : AppPart
     public ClipPart(AppModel model, bool first = true)
     {
         (_model, _first) = (model, first);
-        _record = ClipTools.Tool("Record", ClipTools.Record, "Records a new clip", () => _ = Record(), true, new SolidColorBrush(Color.Parse("#EF5350")));
+        _record = ClipTools.Tool("Record", ClipTools.Record, "Records a new clip", StartRecording, true, new SolidColorBrush(Color.Parse("#EF5350")));
+        _pause = ClipTools.Tool("Pause", ClipTools.Pause, "", Pause, true);
         _stop = ClipTools.Tool("Stop", ClipTools.Stop, "Stops playing or recording", Stop, true);
         _start = ClipTools.Tool("To start", ClipTools.Start, "Takes the cursor to the start (Home)", () => GoTo(0), true);
         _end = ClipTools.Tool("To end", ClipTools.End, "Takes the cursor to the end (End)", () => GoTo(int.MaxValue), true);
         var green = new SolidColorBrush(Color.Parse("#3CCB7F"));
-        _play = ClipTools.Tool("Play", ClipTools.Play, "Plays everything from the start", () => Play(false), true, green);
+        _play = ClipTools.Tool("Play", ClipTools.Play, "Plays everything from the start, or goes on after a pause", PlayAll, true, green);
         _playPart = ClipTools.Tool("Selection", ClipTools.PlayPart, "Plays only what is selected", () => Play(true), true, green);
         Avalonia.Automation.AutomationProperties.SetName(_playPart, "Play selection");
         _undo = ClipTools.Tool("Undo", ClipTools.Undo, "Ctrl+Z", Undo);
@@ -153,13 +154,13 @@ public sealed class ClipPart : AppPart
         MenuItem all = Item("All", () => _view.Select(0, _doc?.Sound.Length ?? 0), "Ctrl+A"), none = Item("None", () => _view.Select(_view.From, _view.From)),
             before = Item("From start to cursor", () => _view.Select(0, _view.From)), after = Item("From cursor to end", () => _view.Select(_view.To, _doc?.Sound.Length ?? 0));
         MenuItem closer = Item("Zoom in", () => _view.Zoom(0.5)), farther = Item("Zoom out", () => _view.Zoom(2)), lookPart = Item("Show selection", LookAtSelection), lookAll = Item("Show all", () => _view.Look(0, double.MaxValue));
-        _menuPlay = Item("Play", () => Play(false));
+        _menuPlay = Item("Play", PlayAll);
         _menuPlayPart = Item("Play selection", () => Play(true));
         _menuStop = Item("Stop", Stop);
         _menuPause = Item("Play or pause", PlayOrPause, "Space", "Plays the selection, or from the cursor when nothing is selected. After a pause it goes on from the same place.");
         MenuItem toStart = Item("To start", () => GoTo(0), "Home"), toEnd = Item("To end", () => GoTo(int.MaxValue), "End");
-        _menuRecord = Item("Record", () => _ = Record());
-        _menuSettings = Item("Audio settings…", ShowSettings);
+        _menuRecord = Item("Record", StartRecording);
+        _menuSettings = Item("Settings…", ShowSettings);
         _clearEnvelope = Item("Clear envelope", () => ChangeEnvelope([]), null, "Takes all the points away, and the volume is as it was before them");
         MenuItem[] effects =
         [
@@ -228,14 +229,14 @@ public sealed class ClipPart : AppPart
 
         // Placed as in Audacity: playing and recording on the left, then editing and zoom, and the meters on the right.
         // Below them the curve, and the time and the selection at the bottom.
-        _settings = new Button { Content = "Audio settings", FontSize = 11, Padding = new Thickness(8, 3), Width = 170, HorizontalContentAlignment = HorizontalAlignment.Center };
-        ToolTip.SetTip(_settings, "The input, channels, quality and sound activation of recordings, where they go, and the output that ClipMacro plays on");
+        _settings = new Button { Content = "Settings", FontSize = 11, Padding = new Thickness(8, 3), Width = 156, HorizontalContentAlignment = HorizontalAlignment.Center };
+        ToolTip.SetTip(_settings, "The input, channels, quality and sound activation of recordings, where they go, the output that ClipMacro plays on, and the shortcuts");
         _settings.Click += (_, _) => ShowSettings();
         var from = new StackPanel { Spacing = 6, Children = { _source, _settings } };
-        var tools = Ui.Row(Ui.Row(_play, _playPart, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool, _stretchTool, removeSilence, level, addLabel), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
+        var tools = Ui.Row(Ui.Row(_play, _playPart, _pause, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool, _stretchTool, removeSilence, level, addLabel), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
         tools.Spacing = 10;
         ((StackPanel)tools.Children[0]).Spacing = 4;
-        var meters = new Grid { Width = 180, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
+        var meters = new Grid { Width = 168, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
         foreach (var (i, (name, meter)) in new[] { ("Rec", _heard), ("Play", _played) }.Index())
         {
             var label = Ui.Hint(name);
@@ -295,13 +296,38 @@ public sealed class ClipPart : AppPart
             e.Handled = true;
             if (FilesIn(e) is { Count: > 0 } files) _ = Add(files, PlaceOf(e));
         });
+        void Used(object? sender, EventArgs e) => model.ClipParts.Use(this);
+        Window? inside = null;
+        IDisposable? host = null;
         AttachedToVisualTree += (_, _) =>
         {
             _timer.Start();
             _ = FindDevices();
             OpenRecorded();
+            inside = TopLevel.GetTopLevel(this) as Window;
+            // In the tray the window is still there, but not in sight.
+            host = inside?.GetObservable(IsVisibleProperty).Subscribe(new MacroEditor.Seen(on =>
+            {
+                _inSight = on;
+                TellShortcuts();
+            }));
+            if (inside != null) inside.Activated += Used;
+            // One that opens minimized is not used yet, so the shortcuts stay with the window that was used last.
+            if (_inSight && inside is not { WindowState: WindowState.Minimized }) model.ClipParts.Use(this);
+            model.Changed += ShowTips;
+            ShowTips();
         };
-        DetachedFromVisualTree += (_, _) => { _timer.Stop(); _playing?.Cancel(); };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _timer.Stop();
+            _playing?.Cancel();
+            host?.Dispose();
+            if (inside != null) inside.Activated -= Used;
+            model.Changed -= ShowTips;
+            _inSight = false;
+            TellShortcuts();
+        };
+        AddHandler(PointerPressedEvent, Used, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
         _timer.Tick += (_, _) => Tick();
         void SoundsChanged(object? from) { if (from != this) LoadSource(); }
         model.SoundsChanged += SoundsChanged;
@@ -338,12 +364,15 @@ public sealed class ClipPart : AppPart
                     Tell(why, true);
                 });
             }
+            void Paused(ClipTake take) => Dispatcher.UIThread.Post(() => { if (_take == take) ShowButtons(); });
             clips.Started += Started;
+            clips.PauseChanged += Paused;
             clips.Saved += Saved;
             clips.Failed += Failed;
             _leave.Add(() =>
             {
                 clips.Started -= Started;
+                clips.PauseChanged -= Paused;
                 clips.Saved -= Saved;
                 clips.Failed -= Failed;
             });
@@ -397,13 +426,13 @@ public sealed class ClipPart : AppPart
         if (_order is { } order)
         {
             var what = Ui.Hint($"Records what {order.For} listens to");
-            what.Width = 170;
+            what.Width = 156;
             _source.Content = what;
             ShowButtons();
             return;
         }
         var box = AudioSettings.RecordFrom(_model, _inputs, _outputs, this, "Same as the audio input");
-        box.Width = 170;
+        box.Width = 156;
         ToolTip.SetTip(box, "What Record records");
         _source.Content = box;
         ShowButtons();
@@ -412,14 +441,7 @@ public sealed class ClipPart : AppPart
     const string TooLoud = "It is too loud in some places, so it will break up. Choose Effect > Normalize, or lower the volume.";
 
     /// <summary>The same settings as on the home page. Buttons and macros record with them too.</summary>
-    void ShowSettings()
-    {
-        var place = new ContentControl { Width = 420 };
-        // Not from this page, so that its own list of devices follows a choice that is made here.
-        void Load() => place.Content = Ui.Column([Ui.Heading("Audio settings"), .. AudioSettings.Clips(_model, _inputs, _outputs, place, Load)]);
-        Load();
-        new Flyout { Content = place }.ShowAt(_settings);
-    }
+    void ShowSettings() => _ = new ClipSettingsWindow(_model, _inputs, _outputs).Open(_settings);
 
     void ShowDoc(bool whole, int from = 0, int to = 0)
     {
@@ -447,6 +469,9 @@ public sealed class ClipPart : AppPart
         _playing?.Cancel();
         _job?.Cancel();
         if (_recording) _ = _model.Clips?.Do(Turn.Off, by: this);
+        // Nobody tells this page any more that the recording has ended.
+        _recording = false;
+        TellShortcuts();
     }
 
     void ShowPlace()
@@ -494,7 +519,7 @@ public sealed class ClipPart : AppPart
 
     void Stop()
     {
-        if (_recording) _ = Record();
+        if (_recording) _ = StopRecording();
         else if (_job != null) _job.Cancel();
         else
         {
@@ -502,6 +527,68 @@ public sealed class ClipPart : AppPart
             _playing?.Cancel();
             ShowPlace();
         }
+    }
+
+    /// <summary>Pauses the recording or the clip, or lets it go on.</summary>
+    void Pause()
+    {
+        if (_recording) PauseRecording(_take is not { Paused: true });
+        else if (_playing != null || _paused != null) PlayOrPause();
+    }
+
+    void PauseRecording(bool on)
+    {
+        // Nothing to pause yet, when the recording is only about to start.
+        if (_take is { } take) _ = _model.Clips?.Pause(take, on);
+    }
+
+    void StartRecording()
+    {
+        if (_recording) PauseRecording(false);
+        else _ = Record();
+    }
+
+    /// <summary>The Play button. After a pause it goes on.</summary>
+    void PlayAll()
+    {
+        if (_paused != null && _playing == null) PlayOrPause();
+        else Play(false);
+    }
+
+    /// <summary>Something goes on that Stop and Pause are for.</summary>
+    internal bool Active => _recording || _playing != null || _paused != null;
+
+    /// <summary>One of ClipMacro's shortcuts was pressed, maybe in another program.</summary>
+    internal void OnHotKey(HotKeys.Use use)
+    {
+        switch (use)
+        {
+            case HotKeys.Use.ClipRecordPause when _recording: Pause(); break;
+            case HotKeys.Use.ClipRecordStop when _recording: Stop(); break;
+            case HotKeys.Use.ClipRecordPause or HotKeys.Use.ClipRecordStop or HotKeys.Use.ClipRecord: StartRecording(); break;
+            case HotKeys.Use.ClipPlayPause: PlayOrPause(); break;
+            case HotKeys.Use.ClipPlayStop when !_recording && Active: Stop(); break;
+            case HotKeys.Use.ClipPlayStop or HotKeys.Use.ClipPlay when _playing == null: PlayOrPause(); break;
+            case HotKeys.Use.ClipStop when Active: Stop(); break;
+            case HotKeys.Use.ClipPause: Pause(); break;
+        }
+    }
+
+    /// <summary>The page can be seen. A window in the tray can't.</summary>
+    bool _inSight;
+
+    /// <summary>The shortcuts are for this page while it is in sight, and a recording must be able to be stopped from anywhere.</summary>
+    void TellShortcuts() => _model.ClipParts.Set(this, _inSight || _recording);
+
+    /// <summary>The buttons tell their shortcuts.</summary>
+    void ShowTips()
+    {
+        var c = _model.Config;
+        bool paused = _recording ? _take is { Paused: true } : _paused != null && _playing == null;
+        void Tip(Button b, string text, params HotKeys.Use[] uses) => ToolTip.SetTip(b, Shortcuts.With(text, Shortcuts.First(c, uses)));
+        Tip(_record, _recording && paused ? "Record. Goes on with the same recording" : "Record. Records a new clip", HotKeys.Use.ClipRecord, HotKeys.Use.ClipRecordStop, HotKeys.Use.ClipRecordPause);
+        Tip(_pause, paused ? "Pause. Goes on from the same place" : "Pause. Pauses the recording or the clip. Press again to go on", HotKeys.Use.ClipPause, _recording ? HotKeys.Use.ClipRecordPause : HotKeys.Use.ClipPlayPause);
+        Tip(_stop, "Stop. Stops playing or recording", HotKeys.Use.ClipStop, _recording ? HotKeys.Use.ClipRecordStop : HotKeys.Use.ClipPlayStop);
     }
 
     void EndPause()
@@ -522,7 +609,7 @@ public sealed class ClipPart : AppPart
         _redo.IsEnabled = _menuRedo.IsEnabled = free && _future.Count > 0;
         _clearEnvelope.IsEnabled = sound && _doc?.Shape is { Points.Count: > 0 };
         _view.CanChange = sound;
-        _record.IsEnabled = _menuRecord.IsEnabled = free && _model.Clips != null;
+        _record.IsEnabled = _menuRecord.IsEnabled = (free || _take is { Paused: true }) && _model.Clips != null;
         _source.IsEnabled = free;
         _settings.IsEnabled = _menuSettings.IsEnabled = free && _order == null;
         _done.IsEnabled = sound;
@@ -531,6 +618,11 @@ public sealed class ClipPart : AppPart
         _playPart.IsEnabled = _menuPlayPart.IsEnabled = sound && !plays && _view.HasSelection;
         _stop.IsEnabled = _menuStop.IsEnabled = _recording || plays || _paused != null || _job != null;
         _menuPause.IsEnabled = sound;
+        _pause.IsEnabled = _recording || plays || _paused != null;
+        // It stays down during a pause.
+        if (_recording ? _take is { Paused: true } : _paused != null && !plays) _pause.Background = Ui.Chosen;
+        else _pause.ClearValue(BackgroundProperty);
+        ShowTips();
     }
 
     void Tick()
@@ -539,7 +631,7 @@ public sealed class ClipPart : AppPart
         else
         {
             if (_take is { Waiting: false, Paused: false }) _levels.Add(_take.Level);
-            _about.Text = _take is { Paused: true } ? "Paused. Press Stop to end it." : _take is { Waiting: true } ? $"Waiting for a sound louder than {_model.Config.ClipLevel} dB. Press Stop to end it." : RecordingHelp;
+            _about.Text = _take is { Paused: true } ? "Paused. Press Pause to go on, or Stop to end it." : _take is { Waiting: true } ? $"Waiting for a sound louder than {_model.Config.ClipLevel} dB. Press Stop to end it." : RecordingHelp;
             // More than fits on any screen.
             if (_levels.Count > 6000) _levels.RemoveRange(0, 3000);
             _now.Text = WaveView.Time(_take?.Seconds ?? 0, 1);
@@ -1110,24 +1202,28 @@ public sealed class ClipPart : AppPart
     /// <summary>The file is written while the recording goes on, so nothing is lost if something goes wrong.</summary>
     async Task Record()
     {
-        if (_model.Clips is not { } clips || _busy) return;
+        if (_model.Clips is not { } clips || _busy || _recording) return;
         try
         {
-            if (_recording)
-            {
-                await (_take is { By: null } take ? clips.End(take) : clips.Do(Turn.Off, by: this));
-                return;
-            }
             ShowRecording(null);
             // Recordings for another part are kept apart, so that they do not become the latest clip.
             await clips.Do(Turn.On, default, _order is { } o ? new(o.Source(), Path.Combine(_model.ClipFolder, o.For)) : null, this);
         }
-        catch (Exception e)
-        {
-            Log.Write($"Recording failed: {e}");
-            EndRecording();
-            Tell(e.Message, true);
-        }
+        catch (Exception e) { RecordingFailed(e); }
+    }
+
+    async Task StopRecording()
+    {
+        if (_model.Clips is not { } clips) return;
+        try { await (_take is { By: null } take ? clips.End(take) : clips.Do(Turn.Off, by: this)); }
+        catch (Exception e) { RecordingFailed(e); }
+    }
+
+    void RecordingFailed(Exception e)
+    {
+        Log.Write($"Recording failed: {e}");
+        EndRecording();
+        Tell(e.Message, true);
     }
 
     const string RecordingHelp = "Press Stop to end it";
@@ -1139,6 +1235,7 @@ public sealed class ClipPart : AppPart
         _playing?.Cancel();
         _levels.Clear();
         _recording = true;
+        TellShortcuts();
         (_name.Text, _about.Text) = ("Recording", RecordingHelp);
         Tell("");
         _view.ShowLive(_levels);
@@ -1160,6 +1257,7 @@ public sealed class ClipPart : AppPart
     void EndRecording()
     {
         (_recording, _take) = (false, null);
+        TellShortcuts();
         _view.ShowLive(null);
         ShowDoc(false, _view.From, _view.To);
     }
@@ -1339,14 +1437,22 @@ public sealed class ClipPart : AppPart
     }
 
     /// <summary>What was open before comes back with Undo.</summary>
-    public Task<bool> OpenSound(string file, string? note = null) => Work($"Opening {Path.GetFileName(file)}", async () =>
+    /// <param name="fixes">Cleaned at once. Undo brings the sound back as it was.</param>
+    /// <param name="unsaved">The sound is not saved yet, and saving it asks for a place.</param>
+    public Task<bool> OpenSound(string file, string? note = null, IReadOnlyList<SoundFix>? fixes = null, bool unsaved = false) => Work($"Opening {Path.GetFileName(file)}", async () =>
     {
         var (sound, peaks, tags, labels) = await Task.Run(() => SoundFiles.Load(file) is var s ? (s, new SoundPeaks(s), SoundFiles.Tags(file), LabelsOf(file, s)) : default);
         bool video = SoundFiles.IsVideo(file);
-        // The sound of a video has no file of its own yet.
+        // The sound of a video has no file of its own yet either.
+        bool own = !video && !unsaved;
         _separated = null;
-        Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), video ? null : file, !video) { Tags = tags, Labels = labels, InFile = video ? null : new(sound) });
+        Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), own ? file : null, own) { Tags = tags, Labels = labels, InFile = own ? new(sound) : null });
         ShowDoc(true);
+        if (fixes is { Count: > 0 } && _doc is { } opened)
+        {
+            await Change(opened, await Task.Run(() => SoundFixes.Apply(sound, fixes)));
+            ShowDoc(true);
+        }
         if (note != null) Tell(note);
         else if (video) Tell("This is the sound of the video. Choose File > Export as to make a sound file of it.");
     });

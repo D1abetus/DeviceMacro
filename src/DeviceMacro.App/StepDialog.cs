@@ -201,7 +201,7 @@ public sealed class StepDialog : Dialog
         StepKind.SteamMouse => [TurnTo(s, ("On", "Off")),
             Hint("Without Steam, a Steam Controller moves the pointer, clicks and types. Off stops that while DeviceMacro uses the controller, and its buttons still start macros.")],
         StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
-            Hint("Plays the newest clip that \"Record sound\" has saved.")],
+            Hint("Plays the newest clip that a button or a macro has recorded and saved.")],
         StepKind.AppVolume => AppVolume(s),
         StepKind.PadColor => PadColor(s),
         StepKind.Headset => [Field("Setting", Ui.Choice(MacroText.HeadsetChanges, s.Headset ??= HeadsetChange.Noise, v => Redraw(() => (s.Headset, s.Count) = (v, HeadsetSession.Next)))),
@@ -1339,7 +1339,7 @@ public sealed class StepDialog : Dialog
         return [.. all];
     }
 
-    enum Recording { StartStop, StartPause, Start, Stop }
+    enum Recording { StartStop, StartPause, Start, Pause, Stop }
 
     /// <summary>The inputs and outputs of the computer, once Windows has told them.</summary>
     (List<string> Inputs, List<string> Outputs)? _sounds;
@@ -1356,11 +1356,11 @@ public sealed class StepDialog : Dialog
 
     Control[] RecordParts(MacroStep s)
     {
-        var now = s.Pauses == true ? Recording.StartPause : s.Turn switch { Turn.On => Recording.Start, Turn.Off => Recording.Stop, _ => Recording.StartStop };
+        var now = s.Pauses == true ? s.Turn == Turn.On ? Recording.Pause : Recording.StartPause : s.Turn switch { Turn.On => Recording.Start, Turn.Off => Recording.Stop, _ => Recording.StartStop };
         // Only filled in again, because drawing the whole window anew would take the focus from what is being written.
         var place = new ContentControl();
         void ShowDevices() => place.Content = AudioSettings.Recorded(_sounds?.Inputs ?? [], _sounds?.Outputs ?? [], s.Device, s.Playing == true,
-            now == Recording.Stop ? "Every recording that is running" : "Same as in ClipMacro's audio settings", (device, playing) => (s.Device, s.Playing) = (device, playing ? true : null));
+            now is Recording.Stop or Recording.Pause ? "Every recording that is running" : "Same as in ClipMacro's audio settings", (device, playing) => (s.Device, s.Playing) = (device, playing ? true : null));
         ShowDevices();
         if (_sounds == null) _ = Load();
         async Task Load()
@@ -1368,41 +1368,56 @@ public sealed class StepDialog : Dialog
             await FindSounds();
             ShowDevices();
         }
-        List<Control> all =
+        List<(string, Recording)> ways = [("Start", Recording.Start), ("Pause", Recording.Pause), ("Stop", Recording.Stop)];
+        // These two are for the buttons of the devices. A step from version 0.38 or older can have them, and keeps its own until another is chosen.
+        if (now == Recording.StartStop) ways.Insert(0, ("Start / Stop", now));
+        if (now == Recording.StartPause) ways.Insert(0, ("Start / Pause", now));
+        // A button has got its way from the menu already.
+        List<Control> all = !_inMacro ? [] :
         [
-            Field("What to do", Pick<Recording>([("Start / Stop", Recording.StartStop), ("Start / Pause", Recording.StartPause), ("Start", Recording.Start), ("Stop", Recording.Stop)], now, v => Redraw(() =>
-                (s.Turn, s.Pauses) = (v switch { Recording.Start => Turn.On, Recording.Stop => Turn.Off, _ => null }, v == Recording.StartPause ? true : null)))),
-            Hint(now switch
+            Field("What to do", Pick<Recording>([.. ways], now, v => Redraw(() =>
+                (s.Turn, s.Pauses) = (v switch { Recording.Start or Recording.Pause => Turn.On, Recording.Stop => Turn.Off, _ => null }, v is Recording.Pause or Recording.StartPause ? true : null))))
+        ];
+        all.AddRange(
+        [
+            Hint(!_inMacro ? now switch
+            {
+                Recording.StartStop => "The first press starts the recording, and the next one stops it.",
+                Recording.StartPause => "The first press starts the recording, the next one pauses it, and the one after that goes on with the same recording. A button with Stop recording ends it.",
+                Recording.Start => "Starts the recording, or goes on with a paused one. A button with Stop recording ends it.",
+                Recording.Pause => "Pauses the recording. A button with Start recording goes on with the same recording, and one with Stop recording ends it.",
+                _ => "Ends the recording, also a paused one."
+            } : now switch
             {
                 Recording.StartStop => "The first time starts the recording, and the next time stops it.",
                 Recording.StartPause => "The first time starts the recording, the next one pauses it, and the one after that goes on with the same recording. A Stop step ends it.",
                 Recording.Start => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs. A Stop step ends it.",
+                Recording.Pause => "Pauses the recording. A Start step goes on with the same recording, and a Stop step ends it.",
                 _ => "Ends the recording, also a paused one."
             }),
-            Field(now == Recording.Stop ? "Stop the recording of" : "Record from", place)
-        ];
-        if (now != Recording.Stop) all.Add(Hint("Many devices can be recorded at the same time, each with a step of its own."));
+            Field(now switch { Recording.Stop => "Stop the recording of", Recording.Pause => "Pause the recording of", _ => "Record from" }, place)
+        ]);
+        if (now is not (Recording.Stop or Recording.Pause)) all.Add(Hint($"Many devices can be recorded at the same time, each with a {(_inMacro ? "step" : "button")} of its own."));
         if (s.EndsRecording)
         {
             // A step from an older version is shown as what it is closest to.
             var after = s.After ??= ClipAfter.Open;
             all.Add(Field("When it stops", Pick<ClipAfter>([("Open ClipMacro", ClipAfter.Open), ("Save", ClipAfter.Save)], after, v => Redraw(() => s.After = v))));
-            if (after == ClipAfter.Open) all.Add(Hint("Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open."));
-            else
+            var fixes = Ui.Column([.. MacroText.SoundFixNames.Select(f => Check(f.Name, s.Fixes?.Contains(f.Value), v =>
             {
-                all.Add(Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)));
-                all.Add(Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)));
-                var fixes = Ui.Column([.. MacroText.SoundFixNames.Select(f => Check(f.Name, s.Fixes?.Contains(f.Value), v =>
-                {
-                    List<SoundFix> chosen = [.. (s.Fixes ?? []).Where(x => x != f.Value), .. v == true ? new[] { f.Value } : []];
-                    s.Fixes = chosen.Count > 0 ? chosen : null;
-                }))]);
-                fixes.Spacing = 2;
-                all.Add(Field("Before saving", fixes));
-                all.Add(Hint("The file is named by the date and time, and a file that is there already is never replaced."));
-            }
+                List<SoundFix> chosen = [.. (s.Fixes ?? []).Where(x => x != f.Value), .. v == true ? new[] { f.Value } : []];
+                s.Fixes = chosen.Count > 0 ? chosen : null;
+            }))]);
+            fixes.Spacing = 2;
+            if (after == ClipAfter.Open)
+                all.AddRange([Ui.Column(Check("Open as minimized", s.OpensMinimized, v => s.OpensMinimized = v), Hint("The window waits on the taskbar and does not come in front of a game.")),
+                    Field("Do these when it opens", fixes), Hint("The recording is not saved until you save it in ClipMacro, and Undo brings it back as it was before these. Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open.")]);
+            else
+                all.AddRange([Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)),
+                    Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)), Field("Before saving", fixes),
+                    Hint("The file is named by the date and time, and a file that is there already is never replaced.")]);
         }
-        if (now != Recording.Stop) all.Add(Hint("Mono or stereo, the quality, the length and sound activation come from the audio settings of ClipMacro."));
+        if (now is not (Recording.Stop or Recording.Pause)) all.Add(Hint("Mono or stereo, the quality, the length and sound activation come from the audio settings of ClipMacro."));
         return [.. all];
     }
 

@@ -52,6 +52,8 @@ public sealed class ActionPanel : UserControl
     public string Button => _button.Id;
     /// <summary>The macro tool, while it is open.</summary>
     public MacroEditor? Editor { get; private set; }
+    /// <summary>A key pressed while the menu at a button is open.</summary>
+    public event Action<KeyEventArgs>? MenuKeyPressed;
     /// <summary>True while this fills the page.</summary>
     public bool IsOpen => Editor != null || _place != Place.Picture;
     public event Action<string>? ButtonChanged;
@@ -102,11 +104,51 @@ public sealed class ActionPanel : UserControl
 
     void SetEach(Func<string, ButtonAction?> action)
     {
-        foreach (string id in Targets)
+        Change([.. Targets.Select(id => (id, action(id)))]);
+    }
+
+    public ButtonAction? ActionOf(string id) => Actions.GetValueOrDefault(id);
+
+    /// <summary>Whether the button can be changed to do this.</summary>
+    public bool Takes(string id, ButtonAction? action) => !_find(id).Locked && (action?.Kind != ActionKind.Axis || HasDepth(id));
+
+    /// <summary>Changes many buttons as one step of undoing. Null puts back what a button does by itself.</summary>
+    public void Change(IReadOnlyList<(string Id, ButtonAction? Action)> changes)
+    {
+        var real = changes.Where(c => ActionOf(c.Id) != c.Action).ToList();
+        if (real.Count > 0)
         {
-            if (action(id) is { } a) Actions[id] = a;
+            _undo.Add((_model.ProfileOf(_device), [.. real.Select(c => (c.Id, ActionOf(c.Id)))]));
+            if (_undo.Count > MostUndo) _undo.RemoveAt(0);
+            Put(real);
+        }
+        _model.Touch();
+    }
+
+    void Put(IEnumerable<(string Id, ButtonAction? Action)> changes)
+    {
+        foreach (var (id, action) in changes)
+        {
+            if (action != null) Actions[id] = action;
             else Actions.Remove(id);
         }
+    }
+
+    const int MostUndo = 100;
+    /// <summary>What the changed buttons did before each change.</summary>
+    readonly List<(Profile Profile, IReadOnlyList<(string Id, ButtonAction? Action)> Before)> _undo = [];
+
+    /// <summary>Only the changes of the open profile are taken back.</summary>
+    public bool CanUndo => _undo.Count > 0 && _undo[^1].Profile == _model.ProfileOf(_device);
+
+    public async Task Undo()
+    {
+        if (!CanUndo) return;
+        var last = _undo[^1];
+        // A macro deleted meanwhile can't come back.
+        var before = last.Before.Select(b => b.Action?.Kind == ActionKind.Macro && _model.Config.FindMacro(b.Action.MacroId) == null ? (b.Id, null) : b).ToList();
+        if (!await Accept([.. before.Where(b => b.Action != null).Select(b => b.Id)]) || !_undo.Remove(last)) return;
+        Put(before);
         _model.Touch();
     }
 
@@ -208,16 +250,17 @@ public sealed class ActionPanel : UserControl
         MenuItem Do(string name, MacroStep step, bool asks)
         {
             bool now = a is { Kind: ActionKind.Step, Step: { } s } && (s.Kind, s.Obs, s.Discord) == (step.Kind, step.Obs, step.Discord)
-                // These have a line for each of their three ways.
-                && (s.Kind is not (StepKind.Record or StepKind.SteamMouse) || (s.Turn ?? Turn.Toggle) == (step.Turn ?? Turn.Toggle));
+                // These have a line for each of their ways.
+                && (s.Kind is not (StepKind.Record or StepKind.SteamMouse) || (s.Turn ?? Turn.Toggle, s.Pauses == true) == (step.Turn ?? Turn.Toggle, step.Pauses == true));
             return Item(asks ? $"{name}…" : MacroText.LinkText(now ? a!.Step! : step), now, () => _ = SetStep(now ? a!.Step! : step, name, asks));
         }
         menu.Items.Add(Sub("OBS", a?.Step?.Kind == StepKind.Obs, MacroText.ObsActions.Select(o => Do(o.Name, new() { Kind = StepKind.Obs, Obs = o.Value }, o.Value is ObsAction.Scene or ObsAction.Sound or ObsAction.Source))));
         menu.Items.Add(Sub("Discord", a?.Step?.Kind == StepKind.Discord, MacroText.DiscordActions.Select(d => Do(d.Name, new() { Kind = StepKind.Discord, Discord = d.Value }, false))));
         menu.Items.Add(Sub("ClipMacro", a?.Step?.Kind is StepKind.Record or StepKind.PlayClip,
         [
-            Do("Record sound", new() { Kind = StepKind.Record }, false), Do("Start recording sound", new() { Kind = StepKind.Record, Turn = Turn.On }, false),
-            Do("Stop recording sound", new() { Kind = StepKind.Record, Turn = Turn.Off }, false), Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
+            .. new (Turn? Turn, bool? Pauses)[] { (null, null), (null, true), (Turn.On, null), (Turn.On, true), (Turn.Off, null) }
+                .Select(r => new MacroStep { Kind = StepKind.Record, Turn = r.Turn, Pauses = r.Pauses }).Select(s => Do(MacroText.LinkText(s), s, true)),
+            Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
         ]));
         if (a?.Step?.Kind == StepKind.SteamMouse || _model.Config.LastController is ControllerKind.Steam or ControllerKind.Steam2015)
             menu.Items.Add(Sub("Steam Controller", a?.Step?.Kind == StepKind.SteamMouse, new Turn[] { Turn.Toggle, Turn.On, Turn.Off }.Select(t =>
@@ -255,21 +298,27 @@ public sealed class ActionPanel : UserControl
     }
 
     /// <summary>
-    /// Shows the button's warning before it stops doing its own work. Not when it has been changed already,
+    /// Shows the warning of these buttons before they stop doing their own work. Not for one that has been changed already,
     /// or when the same warning was accepted a short while ago.
     /// </summary>
+    /// <returns>False when the answer was no, or the profile changed meanwhile.</returns>
+    public async Task<bool> Accept(IReadOnlyList<string> buttons)
+    {
+        var profile = _model.ProfileOf(_device);
+        foreach (var warning in buttons.Where(id => ActionOf(id) is null or { Kind: ActionKind.Click, Button: null or MouseButton.Left }).Select(id => _find(id).Warning).OfType<ChangeWarning>().Distinct().ToList())
+        {
+            if (_model.Accepted(warning)) continue;
+            if (!await new ChangeWarningWindow(warning).Open(this)) return false;
+            _model.Accept(warning);
+        }
+        // A key of the keyboard can change the profile while the window is open.
+        return profile == _model.ProfileOf(_device);
+    }
+
     async Task AskFirst(Action pick)
     {
-        if (_button.Warning is { } warning && (Action is null or { Kind: ActionKind.Click, Button: null or MouseButton.Left }) && !_model.Accepted(warning))
-        {
-            string button = _button.Id;
-            var profile = _model.ProfileOf(_device);
-            if (!await new ChangeWarningWindow(warning).Open(this)) return;
-            _model.Accept(warning);
-            // A key of the keyboard can change the profile while the window is open.
-            if (button != _button.Id || profile != _model.ProfileOf(_device)) return;
-        }
-        pick();
+        string button = _button.Id;
+        if (await Accept([button]) && button == _button.Id) pick();
     }
 
     async Task SetMidi(PadMidi midi)
@@ -310,6 +359,7 @@ public sealed class ActionPanel : UserControl
         (menu.HorizontalOffset, menu.VerticalOffset) = (at.X, at.Y);
         // One click is enough to go on to another button.
         menu.OverlayInputPassThroughElement = through;
+        KeyMenu.Listen(menu, e => MenuKeyPressed?.Invoke(e));
         menu.ShowAt(picture);
     }
 
@@ -394,6 +444,7 @@ public sealed class ActionPanel : UserControl
     /// <summary>A new macro is for the button that is being set up.</summary>
     void Made(Macro m)
     {
+        int changes = _undo.Count;
         var before = Targets.ToDictionary(id => id, id => Actions.GetValueOrDefault(id));
         var profile = _model.ProfileOf(_device);
         string name = m.Name;
@@ -405,6 +456,7 @@ public sealed class ActionPanel : UserControl
             _model.Config.DeleteMacro(m);
             if (_model.ProfileOf(_device) == profile && Targets.All(before.ContainsKey)) SetEach(id => before[id]);
             else _model.Touch();
+            if (_undo.Count > changes) _undo.RemoveRange(changes, _undo.Count - changes);
         });
     }
 

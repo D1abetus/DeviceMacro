@@ -335,6 +335,11 @@ public class ClipMacroTests(Xunit.Abstractions.ITestOutputHelper log)
         var filled = SoundRepair.Repair(new([gap], Rate), 20000, 20480).Sound.Channels[0];
         Assert.True(Loud(Enumerable.Range(20000, 480).Select(i => filled[i] - tone[i])) < 0.03);
         Assert.Equal(gap[..20000], filled[..20000]);
+        // A sound louder than the top keeps its peaks.
+        var loud = Sine(440, 1, 1.8);
+        float[] hole = [.. loud];
+        Array.Clear(hole, 20000, 480);
+        Assert.True(SoundRepair.Repair(new([hole], Rate), 20000, 20480).Sound.Channels[0][20000..20480].Max() > 1.7);
         foreach (int n in new[] { 1, 5, 40 }) Assert.Equal(n, SoundRepair.Repair(new([Sine(440, 1)[..n]], Rate), 0, n).Sound.Length);
     }
 
@@ -458,9 +463,11 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         await Wait.Until(() => Showing(w), "the keyboard");
-        foreach (var (text, turn) in new[] { ("Start recording sound", Turn.On), ("Stop recording sound", Turn.Off) })
+        foreach (var (text, turn) in new[] { ("Start recording", Turn.On), ("Stop recording", Turn.Off) })
         {
-            Choose(w.Keyboard.Buttons, "ClipMacro", text);
+            Choose(w.Keyboard.Buttons, "ClipMacro", text + "…");
+            Click(w.OwnedWindows.OfType<StepDialog>().Single(), "OK");
+            Dispatcher.UIThread.RunJobs();
             Assert.Equal((StepKind.Record, turn), (model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!.Kind, model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!.Turn));
             Assert.Equal(text, MacroText.Describe(model.Config, DeviceIds.K95, "G1", ""));
         }
@@ -605,11 +612,12 @@ public partial class UiTests
         Assert.False(Line("File", "Save").IsEnabled);
         Assert.True(Line("File", "Open…").IsEnabled);
         Assert.False(Find("Play").IsEnabled);
-        Click(w, "Audio settings");
+        Click(w, "Settings");
         Dispatcher.UIThread.RunJobs();
-        Shot(w, "128-clipmacro-settings");
-        foreach (var name in new[] { "Record from", "Channels", "Quality", "Length", "File format", "ClipMacro plays on" }) Assert.Contains(w.GetVisualDescendants().OfType<ComboBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == name && !page.IsVisualAncestorOf(b));
-        w.KeyPress(Avalonia.Input.Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        var settings = w.OwnedWindows.OfType<ClipSettingsWindow>().Single();
+        Shot(settings, "128-clipmacro-settings");
+        foreach (var name in new[] { "Record from", "Channels", "Quality", "Length", "File format", "ClipMacro plays on" }) Assert.Contains(settings.GetVisualDescendants().OfType<ComboBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+        settings.Close();
         Dispatcher.UIThread.RunJobs();
 
         // Speech-like: tones with pauses and some hiss.

@@ -126,10 +126,7 @@ public sealed class ViaBackup(string file)
     {
         if (key == null) _keys.Remove(slot);
         else _keys[slot] = key;
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
-        string temp = file + ".tmp";
-        File.WriteAllLines(temp, _keys.OrderBy(k => k.Key).Select(k => $"{k.Key}={k.Value.Key} {string.Join(' ', k.Value.Before.Select(b => $"{b.At:X4}:{b.Code:X4}"))}"));
-        File.Move(temp, file, true);
+        SafeFile.Write(file, _keys.OrderBy(k => k.Key).Select(k => $"{k.Key}={k.Value.Key} {string.Join(' ', k.Value.Before.Select(b => $"{b.At:X4}:{b.Code:X4}"))}"));
     }
 }
 

@@ -123,6 +123,8 @@ public sealed class HomePage : Page
         if (_model.Sound != null) shortcuts.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
         shortcuts.Children.Add(Ui.Heading("Macro Recorder"));
         foreach (var use in Shortcuts.OfRecorder.Append(HotKeys.Use.StopAll)) shortcuts.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(_model, use)));
+        shortcuts.Children.Add(Ui.Heading("ClipMacro"));
+        foreach (var use in Shortcuts.OfClips) shortcuts.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(_model, use)));
         var card = Ui.Card(shortcuts);
         (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
         tabs.Items.Add(Tab("Shortcuts", card));
@@ -215,7 +217,7 @@ public sealed class HomePage : Page
         else if (await new RestoreWindow(backup).Open(this)) await _model.Restore(backup);
     }
 
-    const string FirstWindow = "This is what the first window uses, and what every new window starts with. A choice made in a new window is only for that window.";
+    const string FirstWindow = "This is what the main window uses, and what every new window starts with. A choice made in a new window is only for that window.";
 
     void ShowSettings()
     {

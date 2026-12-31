@@ -164,7 +164,7 @@ public class PausedTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    static Button In(Window w, string text) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && (b.Content as string == text || b is BigButton big && big.Text == text));
+    static Button In(Window w, string text) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && (b.Content as string == text || b is BigButton big && big.Text == text || b is BarButton bar && bar.Text == text));
 
     [AvaloniaFact]
     public async Task All_the_shortcuts_of_the_recorder()
@@ -210,7 +210,7 @@ public class PausedTests
             UiTests.Shot(top!, "212-playing-bar");
             Hit(HotKeys.Use.PlayPause);
             Assert.Equal((true, "RECORD F9, RESUME F8, STOP F6"), (r.IsPaused("m"), Buttons()));
-            await Until(() => top!.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Resume (F8)"), "Resume on the bar");
+            await Until(() => top!.GetVisualDescendants().OfType<Button>().Any(b => b is BarButton { Text: "Resume (F8)" }), "Resume on the bar");
             UiTests.Shot(top!, "213-paused-bar");
             UiTests.Shot(w, "214-paused");
             Press(In(top!, "Resume (F8)"));

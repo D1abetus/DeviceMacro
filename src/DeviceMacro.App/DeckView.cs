@@ -174,6 +174,7 @@ public sealed class DeckView : Control
         InvalidateVisual();
     }
 
+    public IEnumerable<string> Keys => _places.Keys;
     /// <summary>Whether the picture has this place.</summary>
     public bool Has(string key) => _places.ContainsKey(key);
 

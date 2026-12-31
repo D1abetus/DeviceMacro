@@ -63,9 +63,7 @@ public sealed class ConnectionStore(string file, Func<byte[], byte[]> protect, F
             change(Load());
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                File.WriteAllBytes(file + ".tmp", protect(JsonSerializer.SerializeToUtf8Bytes(_now!, ConfigJson.Default.ConnectionSettings)));
-                File.Move(file + ".tmp", file, true);
+                SafeFile.Write(file, protect(JsonSerializer.SerializeToUtf8Bytes(_now!, ConfigJson.Default.ConnectionSettings)));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
             {

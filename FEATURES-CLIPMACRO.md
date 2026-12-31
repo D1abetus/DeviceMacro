@@ -13,7 +13,10 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Function | What it does |
 | --- | --- |
 | Record | Records a microphone, or what an output plays, for up to an hour. |
-| Audio settings | Choose the input, mono or stereo, the sample rate, the length, the format and the folder. |
+| Pause | Pauses the recording or the clip that plays. Press it again to go on from the same place. |
+| Stop | Stops the recording or the clip. |
+| Settings > Audio | Has the input, mono or stereo, the sample rate, the length, the format and the folder. |
+| Settings > Shortcuts | Has ClipMacro's own keys for recording, playing, pausing and stopping. |
 | File > Open | Opens a sound, or takes the sound out of a video. A file can also be dragged to the window. |
 | File > Save, Save as, Export as | Save over the open file, or make a new WAV, MP3, M4A or FLAC file. |
 | File > Convert files to | Converts many sounds or videos at once. |
@@ -48,7 +51,9 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 ## How they work
 
-- **Record** records the chosen microphone, or what an output plays, for up to an hour. It goes on while another window is in front. A device's button or a macro can start and stop it too, see [Recording clips](#recording-clips). **Audio settings** has the input, mono or stereo, the sample rate, the length, the format and the folder. The recording is saved there while it goes on, and stays as it is until you press Save.
+- **Record** records the chosen microphone, or what an output plays, for up to an hour. It goes on while another window is in front. A device's button or a macro can start and stop it too, see [Recording clips](#recording-clips). **Settings > Audio** has the input, mono or stereo, the sample rate, the length, the format and the folder. The recording is saved there while it goes on, and stays as it is until you press Save.
+- **Pause** stops the recording or the clip for a while, and stays down until you go on. Pause again goes on with the same recording, or with the clip from where it was. **Record** and **Play** go on too, and **Stop** ends it. What is heard during the pause is not recorded.
+- **Settings > Shortcuts** has **Record / Pause**, **Record / Stop**, **Play / Pause**, **Play / Stop**, **Record**, **Play**, **Stop** and **Pause**. All are empty until you set them, and they are on the home page in **Settings > Shortcuts** too. They work while ClipMacro is open or records, also inside another program, which does not get the key then. With several windows they are for the one that you used last, but Stop and Pause also reach what goes on in another one. Play plays the selection, or from the cursor when nothing is selected, as Space does. When a key is used for something else already, a window asks whether to swap them or to unbind the other one.
 - The menus at the top have everything. The buttons below them have what is used most.
 - **File > Open** (Ctrl+O) opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
 - Or drag a file here from a folder. When a sound is open already, the file is added to it at the place where you drop it, and what comes after moves later. Several files go one after another.
@@ -81,18 +86,23 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 ## Recording clips
 
-**Record sound** is in the menu of every button and among the steps of macros, under **ClipMacro**. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. In the menu of a button, **Start recording sound** and **Stop recording sound** do only the one, for two buttons.
+The menu of every button has these under **ClipMacro**:
 
-In a macro, **ClipMacro > Record sound** has all of this in one step:
+- **Start / stop recording**: the first press starts, and the next one stops the recording. A clip can also end by itself after a time that you set, such as 10 seconds.
+- **Start / pause recording**: the first press starts, the next one pauses, and the one after that goes on with the same recording.
+- **Start recording**, **Pause recording** and **Stop recording** do only the one, for buttons of their own. Start goes on with a paused recording, and Pause and Stop are for one device, or for every recording that is running.
 
-- **Start / Stop**, **Start / Pause**, **Start** or **Stop**. A paused recording goes on in the same file. **Start** goes on with a paused one too, and **Stop** also ends a paused one.
-- **Record from** chooses the device: a microphone, or what an output plays. Many devices can be recorded at the same time, each with a step of its own. **Stop** ends the recording of one device, or every recording that is running.
-- **Open ClipMacro** opens the finished recording in a new ClipMacro window, so you can start another one while the earlier ones stay open.
+Choosing one opens its settings: the device, and for the ones that stop a recording, what happens to it then. In a macro, **ClipMacro > Record sound** has the same settings in each step:
+
+- In a macro, **Start**, **Pause** or **Stop**. **Start** goes on with a paused recording in the same file, and **Stop** also ends a paused one. Steps with **Start / Stop** or **Start / Pause** from an older version still work.
+- **Record from** chooses the device: a microphone, or what an output plays. Many devices can be recorded at the same time, each with a button or a step of its own. **Pause** and **Stop** are for the recording of one device, or for every recording that is running.
+- **Open ClipMacro** opens the finished recording in a new ClipMacro window, so you can start another one while the earlier ones stay open. It can also normalize the recording and remove hum, breaths, silence, and clicks and crackles when it opens. **Undo** brings the recording back as it was. It is not saved until you save it, and closing the window asks about that first.
+- **Open as minimized**, under Open ClipMacro, leaves the window waiting on the taskbar, so it does not come in front of a game.
 - **Save** saves it ready in the folder that you choose, as WAV, MP3, M4A or FLAC. Before that it can normalize it and remove hum, breaths, silence, and clicks and crackles. If the file can't be made, the recording stays as a WAV file in the folder of the clips.
 
-A clip that a button records is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open. While it is recorded, a sound that is open in ClipMacro stays in sight.
+A clip of a button that was set in version 0.38 or older is saved in the folder of the clips as WAV or MP3, and is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open. While it is recorded, a sound that is open in ClipMacro stays in sight.
 
-- **Audio settings** in ClipMacro, and **Settings > Sounds** on the home page, choose what is recorded: the same device as the audio input, another microphone, or what an output plays. Mono or stereo, the quality (sample rate, 16000 to 96000 Hz), the length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Settings > Audio** in ClipMacro, and **Settings > Sounds** on the home page, choose what is recorded: the same device as the audio input, another microphone, or what an output plays. Mono or stereo, the quality (sample rate, 16000 to 96000 Hz), the length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
 - **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
 - **Sound activated** records only while it is louder than the level you set, from -60 to 0 dB, and leaves the quiet moments out. A little is kept before and after each sound, so that words are not cut. A set length counts only what is recorded.
 - **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long.
