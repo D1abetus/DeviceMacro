@@ -321,7 +321,25 @@ public partial class UiTests
         Assert.Equal(0, watcher.Count);
 
         w.GetVisualDescendants().OfType<ListBox>().Single().SelectAll();
-        AddStep(w, "IF and ELSE", "IF pixel has a color", d => Shot(d, "43-if-pixel"));
+        AddStep(w, "IF and ELSE", "IF pixel has a color", d =>
+        {
+            Shot(d, "43-if-pixel");
+            Click(d, "IF False");
+            Assert.Equal((true, true), (d.Step.Not, MacroText.Describe(d.Step).Contains("is not")));
+            Shot(d, "43-if-false");
+            Click(d, "IF True");
+            Assert.Null(d.Step.Not);
+        });
+        foreach (var c in StepCatalog.Groups.Single(g => g.Name == "IF and ELSE").Choices.Select(c => c.Make()).Where(s => s.IsCondition))
+        {
+            c.Not = true; // as saved by "The other way round" of earlier versions
+            var d = new StepDialog(model, c, "IF");
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            var buttons = d.GetVisualDescendants().OfType<Button>().Where(b => b.Content is "IF True" or "IF False").ToArray();
+            Assert.Equal([false, true], buttons.Select(b => b.Classes.Contains("accent")));
+            d.Close();
+        }
         AddStep(w, "Text", "Type date or time", d => Shot(d, "44-date"));
         Assert.Equal([StepKind.IfPixel, StepKind.TypeDate, StepKind.EndIf], macro.Steps.TakeLast(3).Select(s => s.Kind)); // inside the IF
         AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });

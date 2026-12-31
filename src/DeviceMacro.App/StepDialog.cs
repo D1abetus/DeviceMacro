@@ -43,7 +43,7 @@ public sealed class StepDialog : Dialog
     {
         _onCapture.Clear();
         _shortcut = null;
-        var body = Ui.Column(Parts(Step));
+        var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step), .. Parts(Step)] : Parts(Step));
         body.Spacing = 14;
         body.MinWidth = 420;
         SetBody(body);
@@ -89,16 +89,16 @@ public sealed class StepDialog : Dialog
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
         StepKind.DeleteFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
-        StepKind.IfFile => [Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")), Opposite(s, "when it does not exist"), Test("Test", () => Say(MacroFiles.Exists(s.Target), "It exists.", "It does not exist."))],
+        StepKind.IfFile => [Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")), Test("Test", () => Say(MacroFiles.Exists(s.Target), "It exists.", "It does not exist."))],
         StepKind.Focus or StepKind.CloseWindow => [Kinds(s, ("Activate", StepKind.Focus), ("Close", StepKind.CloseWindow)), .. Window(s)],
         StepKind.PlaceWindow => [.. Window(s), .. PlaceAndSize(s), Test("Test", () => PlaceNow(s))],
-        StepKind.IfWindow => [WindowIs(s), .. Window(s), Opposite(s, "when the window is not open"), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
-        StepKind.IfWindowActive => [WindowIs(s), .. Window(s), Opposite(s, "when the window is not in front")],
+        StepKind.IfWindow => [WindowIs(s), .. Window(s), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
+        StepKind.IfWindowActive => [WindowIs(s), .. Window(s)],
         StepKind.SetClipboard => [Field("Text", Lines(s.Text, v => s.Text = v))],
         StepKind.IfClipboard =>
         [
             Ui.Choice<TextTest>([("The clipboard equals", TextTest.Equals), ("The clipboard contains", TextTest.Contains), ("The clipboard is empty", TextTest.Empty)], s.Test ?? TextTest.Equals, v => Redraw(() => s.Test = v)),
-            .. s.Test == TextTest.Empty ? Array.Empty<Control>() : [Lines(s.Text, v => s.Text = v)], Opposite(s, "when that is not so"),
+            .. s.Test == TextTest.Empty ? Array.Empty<Control>() : [Lines(s.Text, v => s.Text = v)],
             Test("Test", () => Ask(d => d.ClipboardMatches(s), "Yes, that is so now.", "No, that is not so now."))
         ],
         StepKind.Text => [Field("Text", Lines(s.Text, v => s.Text = v)), Ui.Row(new TextBlock { Text = "Speed" }, Ui.Number(s.Ms ?? 0, 0, 5000, 10, v => s.Ms = v), Ui.Hint("ms per letter (0 = fastest)")),
@@ -106,10 +106,10 @@ public sealed class StepDialog : Dialog
             Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here.")],
         StepKind.TypeDate => [DateFormat(s)],
         StepKind.FindPixel => [ColorChoice(s, false), .. AreaChoice(s, false), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), Limit(s), Test("Test", FindNow)],
-        StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), Opposite(s, "when the color is another"),
+        StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s),
             Test("Test", () => Behind(d => d.PixelMatches(s), "The pixel has the color.", "The pixel has another color."))],
         StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
-        StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Opposite(s, "when it is not found"), Test("Test", FindNow)],
+        StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
         StepKind.RunMacro => [Field("Macro", Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v)), Hint("The next step waits until that macro has ended.")],
         StepKind.Message => [Field("Message", Lines(s.Text, v => s.Text = v)), Hint("The macro goes on when the message is closed.")],
@@ -168,7 +168,9 @@ public sealed class StepDialog : Dialog
         return c;
     }
 
-    static CheckBox Opposite(MacroStep s, string text) => Check($"The other way round: {text}", s.Not, v => s.Not = v);
+    /// <summary>Whether the steps inside the IF are played when it is so, or when it is not. The first choice of every IF.</summary>
+    static Control TrueOrFalse(MacroStep s) => Ui.Column(Pick<bool>([("IF True", false), ("IF False", true)], s.Not == true, v => s.Not = v ? true : null),
+        Hint("IF True plays the steps inside when this is so, IF False when it is not."));
 
     static Control Appears(MacroStep s, string yes, string no) => Field("Wait until", Ui.Choice<bool>([(yes, false), (no, true)], s.Not == true, v => s.Not = v ? true : null));
 
