@@ -1,0 +1,90 @@
+# ClipMacro features
+
+Every function of **ClipMacro** in [DeviceMacro](README.md), and what each does. It records, edits and converts sound clips, and everything happens on this computer.
+
+Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
+
+**On this page**
+
+- [All functions](#all-functions) · [How they work](#how-they-work) · [Recording clips](#recording-clips)
+
+## All functions
+
+| Function | What it does |
+| --- | --- |
+| Record | Records a microphone, or what an output plays, for up to an hour. |
+| Audio settings | Choose the input, mono or stereo, the sample rate, the length, the format and the folder. |
+| File > Open | Opens a sound, or takes the sound out of a video. A file can also be dragged to the window. |
+| File > Save, Export as | Save over the open file, or make a new WAV, MP3, M4A or FLAC file. |
+| File > Convert files to | Converts many sounds or videos at once. |
+| File > Metadata | Changes the title, artist, album, track, year, genre and comment of the file. |
+| File > New window | Opens another ClipMacro with a sound of its own. |
+| Make a macro | Makes a macro that plays the clip. |
+| Play, Selection | Play everything, or only the selected part. |
+| Cut, Copy, Paste, Delete | Edit the selected part, also from one sound to another. |
+| Keep only selection | Takes everything else away. |
+| Undo, Redo | Take back an edit, or do it again. |
+| Add silence | Adds silence before the start, after the end or at the cursor. |
+| Edit > Add label | Puts a text or a comment at a place of the sound. |
+| View > Show clipping | Shows in red where the sound is too loud and breaks up. |
+| Selection tool (F1) | Selects a part of the sound. |
+| Envelope tool (F2) | Changes the volume over time with points on the curve. |
+| Stretch tool (F3), Effect > Change speed | Make the sound slower or faster. |
+| Fade in, Fade out | Bring the sound up from silence, or down to it. |
+| Volume boost | Makes a quiet clip louder without breaking it up. |
+| Auto normalize | Sets the clip to a good loudness by itself. |
+| Normalize | Makes the clip as loud as it goes. |
+| Change volume | Changes the volume by a number. |
+| Bass boost, Equalizer | Make the low sounds stronger, or change five bands of the sound. |
+| Reduce noise | Takes away steady noise, such as a fan or hiss. |
+| Remove hum | Takes away the low hum of the mains. |
+| Remove reverb | Makes the echo of a room quieter. |
+| Remove breaths | Makes the breaths between words quiet. |
+| Remove silence | Shortens long silent parts. |
+| Remove clicks and crackle | Takes away clicks, pops and crackle. |
+| Separate vocals | Takes the singing out of a song. Keep the vocals or the background. |
+| [Recording clips](#recording-clips) from a button or macro | Starts and stops a recording without opening ClipMacro. |
+| Sound activated | Records only while there is sound. |
+
+## How they work
+
+- **Record** records the chosen microphone, or what an output plays, for up to an hour. It goes on while another window is in front. A device's button or a macro can start and stop it too, see [Recording clips](#recording-clips). **Audio settings** has the input, mono or stereo, the sample rate, the length, the format and the folder. The recording is saved there while it goes on, and stays as it is until you press Save.
+- The menus at the top have everything. The buttons below them have what is used most.
+- **File > Open** (Ctrl+O) opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
+- Or drag a file here from a folder. When a sound is open already, the file is added to it at the place where you drop it, and what comes after moves later. Several files go one after another.
+- **Close** in the top right corner (Ctrl+W) closes the sound that is open. If it has changes that are not saved, it asks whether to save them. Undo brings the sound back.
+- **File > New window** (Ctrl+N) opens another ClipMacro with a sound of its own, as many as you want. What you copy or cut in one can be pasted in the others.
+- **File > Metadata** changes the title, artist, album, track, year, genre and comment that are saved in the file. If the sound has not been changed, only these are written, so an MP3 file loses no quality. Converting keeps them, and a cover picture too, except that WAV shows it only in some programs.
+- Drag over the curve to select a part. Ctrl and the mouse wheel zoom, and the wheel alone moves sideways. Shift and a click moves an end of the selection. The times at the bottom can also be written.
+- **Labels**: **Edit > Add label** (Ctrl+B) puts a text or a comment at the cursor or over the selection. They show below the curve and move along when the sound is edited. A click selects their place, and a double click changes or deletes one. They are saved beside the sound in a text file that Audacity can open too.
+- **View > Show clipping** shows in red where the sound is too loud and breaks up. It can be turned off.
+- **Play** plays everything from the start, and **Selection** only what is selected. **Space** plays the selection, or from the cursor when nothing is selected, and pauses. The next Space goes on from the same place. Only you hear it: the second output, which others in a call may hear, is left out. **ClipMacro plays on** in the audio settings chooses another output for it.
+- **Cut** (Ctrl+X), **Copy** (Ctrl+C), **Paste** (Ctrl+V) and **Delete** work also from one sound to another. **Keep only selection** takes the rest away. **Undo** is Ctrl+Z and **Redo** Ctrl+Y.
+- **Add silence** puts as many seconds of silence as you want before the start, after the end or at the cursor.
+- The tools in the **Effect** menu change the selection, or everything when nothing is selected:
+  - **Fade in** and **Fade out**. Without a selection they are one second long.
+  - **Volume boost** makes a quiet clip louder without breaking it up. **Auto normalize** sets a clip to a good loudness by itself (-14 LUFS, as in music services), so clips done with it sound equally loud. **Normalize** makes it as loud as it goes, and **Change volume** changes it by a number.
+  - **Bass boost** and **Equalizer**, with five bands and ready-made choices.
+  - **Reduce noise** takes away steady noise such as a fan, hum or hiss. If the quietest moments are not only noise, select a spot that is and use it as the sample.
+  - **Remove hum** takes away the low hum of the mains (50 or 60 Hz and its multiples). It finds the frequency by itself and hardly touches anything else.
+  - **Remove reverb** makes the echo of a room quieter. It works best on speech, and it does not take all of the echo away.
+  - **Remove breaths** makes the breaths between the words as quiet as the room. The length stays the same.
+  - **Remove silence** shortens the silent parts that are longer than you choose.
+  - **Remove clicks and crackle** takes away clicks and pops, and crackle such as on an old record.
+- **Effect > Separate vocals** takes the singing out of a song. Keep the vocals or the background, or save both as files. The first time it downloads a network of 67 MB from GitHub, and after that it works without the internet. The song is not sent anywhere. A whole song can take a few minutes, and **Stop** ends it. Some of the music can still be heard in the vocals.
+- The **Envelope tool** (F2) changes the volume over time. Click the curve to make points, and drag them up for louder, at most +6 dB, or down to silence. A right click takes a point away, and **Clear envelope** all of them. The points can be moved until you make another edit. The **Selection tool** (F1) goes back to selecting.
+- The sound is in a box that shows where it starts and ends. With the **Stretch tool** (F3), drag the end of the box: longer makes the sound slower, shorter makes it faster. **Effect > Change speed** does it with a number, also for only the selection. The pitch stays the same, unless **Keep the pitch** is turned off there.
+- **File > Save** (Ctrl+S) saves over the open file, and **Export as** makes a new WAV, MP3, M4A or FLAC file. **Convert files to** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
+- **Make a macro** makes a macro that plays the clip. Choose it for any button.
+- One channel can be 60 minutes and two channels 30 minutes long.
+- Edits that are not saved are lost when DeviceMacro quits.
+
+## Recording clips
+
+**Record sound** is in the menu of every button and among the steps of macros, under **ClipMacro**. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. **Start recording sound** and **Stop recording sound** do only the one, for two buttons or for the start and the end of a macro.
+The finished clip is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open.
+
+- **Audio settings** in ClipMacro, and **Settings > Sounds** on the home page, choose what is recorded: the same device as the audio input, another microphone, or what an output plays. Mono or stereo, the quality (sample rate, 16000 to 96000 Hz), the length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
+- **Sound activated** records only while it is louder than the level you set, from -60 to 0 dB, and leaves the quiet moments out. A little is kept before and after each sound, so that words are not cut. A set length counts only what is recorded.
+- **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long.
