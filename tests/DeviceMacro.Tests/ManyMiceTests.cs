@@ -238,6 +238,8 @@ public class ManyMiceTests
         model.Select(1, DeviceIds.Sound);
         Assert.All(ids, id => Assert.Equal("Default", model.ProfileOf(id).Name));
         // The profile button of a mouse changes only that mouse. It works while any button is set.
+        // Without a set button it goes back to its own memory. Two changes at once would leave it as it was, with nothing to send.
+        await Wait.Until(() => plus.Calls.Contains("mode 1"), "its own memory");
         plus.Calls.Clear();
         model.Select(1);
         await Wait.Until(() => plus.Calls.Any(c => c.StartsWith("map 1,2,3,0")), "set up again");
