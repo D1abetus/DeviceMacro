@@ -560,7 +560,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.Scroll:
                 await GoToSpot(s.X == null ? new() : s);
-                int by = 120 * Math.Clamp(s.Y ?? 1, -100, 100);
+                int by = 120 * Math.Clamp(s.Notches, -100, 100);
                 if (s.Sideways == true) sender.Scroll(0, by);
                 else sender.Scroll(by, 0);
                 break;

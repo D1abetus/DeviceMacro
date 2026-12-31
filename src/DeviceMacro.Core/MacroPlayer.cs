@@ -194,7 +194,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             if (!seen.Add(m)) return;
             foreach (var s in m.Steps.Select(s => s.If ?? s))
                 if (s.Kind == StepKind.RunMacro) { if (library.GetValueOrDefault(s.MacroId ?? "") is { } other) Add(other); }
-                else if (s is { X: { } x, Y: { } y } && s.Kind != StepKind.Scroll && s.InWindow != true && !StepNumbers.Any(s, StepNumbers.X, StepNumbers.Y)) spots.Add((x, y));
+                else if (s is { X: { } x, Y: { } y } && s.InWindow != true && !StepNumbers.Any(s, StepNumbers.X, StepNumbers.Y)) spots.Add((x, y));
         }
         Add(macro);
         return spots;

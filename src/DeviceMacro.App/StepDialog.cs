@@ -89,9 +89,7 @@ public sealed class StepDialog : Dialog
         StepKind.MouseMove => [Spot(s), Wander(s)],
         StepKind.MouseDpi => [Ui.Row(Num(s, StepNumbers.Count, s.Count ?? 800, MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v => s.Count = v), Ui.Hint("DPI")),
             Hint(_model.MouseConnected ? "The speed lasts until something else changes it." : "No supported mouse is connected now. The macro stops at this step when there is none.")],
-        StepKind.Scroll => [Field("Direction", Pick<(bool Sideways, bool Positive)>([("Up", (false, true)), ("Down", (false, false)), ("Left", (true, false)), ("Right", (true, true))], (s.Sideways == true, !(s.Y < 0)),
-                v => (s.Sideways, s.Y) = (v.Sideways ? true : null, Math.Abs(s.Y ?? 1) * (v.Positive ? 1 : -1)))),
-            Ui.Row(Ui.Number(Math.Abs(s.Y ?? 1), 1, 100, 1, v => s.Y = s.Y < 0 ? -v : v), Ui.Hint("notches")), MoveFirst(s)],
+        StepKind.Scroll => Wheel(s),
         StepKind.Wait => [Time(s, s.Ms ?? 0, v => s.Ms = v), RandomWait(s)],
         StepKind.WaitWindow => [Appears(s, "The window appears", "The window is gone"), .. Window(s), Limit(s)],
         StepKind.WaitProcess => [Appears(s, "The program is running", "The program has closed"), Program(s), Limit(s)],
@@ -496,6 +494,19 @@ public sealed class StepDialog : Dialog
         return [stick, way, Ui.Row(new TextBlock { Text = "How far" }, Num(s, StepNumbers.Count, s.Count ?? 100, 1, 100, 5, v => s.Count = v), Ui.Hint("%")), Field("How long", time), ControllerHint()];
     }
 
+    Control[] Wheel(MacroStep s)
+    {
+        // An older step has its notches in Y, which is now only for the spot.
+        s.Count ??= Math.Clamp(s.Notches, -100, 100);
+        if (s.X == null) s.Y = null;
+        return
+        [
+            Field("Direction", Pick<(bool Sideways, bool Positive)>([("Up", (false, true)), ("Down", (false, false)), ("Left", (true, false)), ("Right", (true, true))], (s.Sideways == true, !(s.Count < 0)),
+                v => (s.Sideways, s.Count) = (v.Sideways ? true : null, Math.Abs(s.Count ?? 1) * (v.Positive ? 1 : -1)))),
+            Ui.Row(Num(s, StepNumbers.Count, Math.Abs(s.Count.Value), 1, 100, 1, v => s.Count = s.Count < 0 ? -v : v), Ui.Hint("notches")), MoveFirst(s)
+        ];
+    }
+
     Control MoveFirst(MacroStep s)
     {
         var on = new CheckBox { Content = "Move the mouse to a spot first", IsChecked = s.X != null };
@@ -681,8 +692,7 @@ public sealed class StepDialog : Dialog
 
     /// <summary>A number that a variable or a calculation can take the place of.</summary>
     NumberBox Num(MacroStep s, string name, int now, int min, int max, int step, Action<int> set) =>
-        // The place of a turn of the wheel shares its field with the notches.
-        new(now, min, max, step, set, StepNumbers.Of(s, name), c => StepNumbers.Set(s, name, c), s.Kind == StepKind.Scroll ? [] : _variables);
+        new(now, min, max, step, set, StepNumbers.Of(s, name), c => StepNumbers.Set(s, name, c), _variables);
 
     static void Plain(MacroStep s, params string[] numbers)
     {

@@ -52,6 +52,8 @@ public static class StepNumbers
                     s.Count = s.Kind switch
                     {
                         StepKind.MouseDpi => Answer(MouseSettings.LeastDpi, MouseSettings.MostDpi),
+                        // The direction is chosen apart from the number.
+                        StepKind.Scroll => Answer(0, 100) * (s.Count < 0 ? -1 : 1),
                         StepKind.GamepadStick => Answer(1, 100),
                         StepKind.VirtualDesktop => Answer(1, 50),
                         _ => Answer(0, 1_000_000)

@@ -36,7 +36,7 @@ public sealed class MacroStep
     public int? Ms { get; set; }
     /// <summary>For waiting: up to this many milliseconds more, by chance.</summary>
     public int? RandomMs { get; set; }
-    /// <summary>Screen position in pixels, for moving the mouse. For the wheel, Y is the number of notches, up being positive.</summary>
+    /// <summary>Screen position in pixels, for moving the mouse. For a wheel step without a Count, Y is the number of notches.</summary>
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
@@ -106,6 +106,8 @@ public sealed class MacroStep
     public bool? AnySpot { get; set; }
     /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
     public int? Count { get; set; }
+    /// <summary>How many notches a wheel step turns: up and right are positive. Up to version 0.36 they were in Y, also when that was the place where the mouse goes first.</summary>
+    [JsonIgnore] public int Notches => Count ?? Y ?? 1;
     /// <summary>For REPEAT: the condition that is checked before every round. The rounds end when it is not so. Null repeats without a condition.</summary>
     public MacroStep? If { get; set; }
     /// <summary>The condition of a REPEAT is checked only before the first round.</summary>

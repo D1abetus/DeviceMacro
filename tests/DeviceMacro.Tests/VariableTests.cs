@@ -422,4 +422,26 @@ public partial class UiTests
         check.Close();
         File.Delete(Paths.Config);
     }
+
+    [AvaloniaFact]
+    public async Task The_wheel_keeps_its_notches_apart_from_the_spot()
+    {
+        File.Delete(Paths.Config);
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: new FakeDesktop());
+        var d = new StepDialog(model, new() { Kind = StepKind.Scroll, Y = -3 }, "Mouse wheel");
+        d.Show();
+        Dispatcher.UIThread.RunJobs();
+        d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Move the mouse to a spot first").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        d.GetVisualDescendants().OfType<NumberBox>().ElementAt(2).Value = 70;
+        Dispatcher.UIThread.RunJobs();
+        var s = d.Step;
+        Assert.Equal((-3, 0, 70), (s.Notches, s.X, s.Y));
+        Assert.Equal("Turn the mouse wheel down 3 notches at 0, 70", MacroText.Describe(s));
+        d.Close();
+        Assert.Contains("scroll:-360,0", (await PlayVars(new(), 1, s)).Typed);
+        // Without a spot, older and recorded steps have the notches in Y.
+        Assert.Contains("scroll:240,0", (await PlayVars(new(), 1, new MacroStep { Kind = StepKind.Scroll, Y = 2 })).Typed);
+        Assert.Contains("scroll:-600,0", (await PlayVars(new(), 1, Var(StepKind.CreateVariable, "n", "5"), Calc(new() { Kind = StepKind.Scroll, Count = -1 }, ("Count", "n")))).Typed);
+    }
 }
