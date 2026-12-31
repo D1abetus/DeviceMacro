@@ -151,13 +151,18 @@ public class ScreenTextTests
     static extern nint FindWindowW(string? kind, string title);
     [DllImport("user32.dll")]
     static extern bool PostMessageW(nint window, uint message, nint w, nint l);
+    [DllImport("user32.dll")]
+    static extern bool ShowWindow(nint window, int how);
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint how);
 
     /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
     [Fact]
     public async Task Own_windows_are_not_read()
     {
         if (!OperatingSystem.IsWindows()) return;
-        const uint onTop = 0x40000, close = 0x10;
+        const uint onTop = 0x40000, close = 0x10, sameSpot = 0x3;
+        const int normal = 1, topmost = -1;
         string title = "DeviceMacro reading test";
         var box = Task.Run(() => MessageBoxW(0, "Pineapple marmalade", title, onTop));
         nint window = 0;
@@ -166,14 +171,15 @@ public class ScreenTextTests
         {
             var desk = new WindowsDesktop();
             var all = desk.Screens();
-            // A busy computer takes a while to draw the window.
+            // A busy computer takes a while to draw the window, and other tests press keys that bring other windows to the front.
             IReadOnlyList<IReadOnlyList<ScreenWord>> lines = [];
             for (int i = 0; i < 20 && ScreenText.Find(lines, ["Pineapple marmalade"], true) == null; i++)
             {
+                ShowWindow(window, normal);
+                SetWindowPos(window, topmost, 0, 0, 0, 0, sameSpot);
                 await Task.Delay(500);
                 lines = WindowsText.Read(desk.Look(all), default);
             }
-            if (Environment.GetEnvironmentVariable("TRIAL") is { } trial) File.WriteAllText(Path.Combine(trial, "screen.txt"), desk.Look(all).ToText() + "\nbox done: " + box.IsCompleted + " windows: " + string.Join(" | ", DeviceMacro.App.Windows.List()));
             Assert.True(ScreenText.Find(lines, ["Pineapple marmalade"], true) != null, "Read: " + string.Join(" / ", lines.Select(l => string.Join(" ", l.Select(w => w.Text)))));
             Assert.Null(ScreenText.Find(desk.ReadText(all), ["Pineapple"], false));
         }
