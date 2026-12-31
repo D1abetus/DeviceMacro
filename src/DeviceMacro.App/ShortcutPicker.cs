@@ -50,6 +50,13 @@ public sealed class ShortcutPicker : UserControl
         Load();
     }
 
+    /// <summary>Shows a shortcut that was changed elsewhere.</summary>
+    public void Show(IEnumerable<string> keys)
+    {
+        _keys = [.. keys];
+        Load();
+    }
+
     public void Stop()
     {
         if (!Listening) return;
