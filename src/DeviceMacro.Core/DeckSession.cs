@@ -126,6 +126,8 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
 
     public void Start() => _thread.Start();
 
+    public void LookNow() => _wake.Set();
+
     public void Reconnect()
     {
         _again = true;
@@ -499,13 +501,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             return;
         }
         if (macro == null) return;
-        if (macro.Repeat is RepeatMode.WhileHeld or RepeatMode.Hold)
-        {
-            bool tap = macro.HoldsUntilRelease;
-            macro = macro.Copy();
-            macro.Repeat = RepeatMode.Once;
-            if (tap) macro.Steps[0].Ms = 30;
-        }
+        macro = macro.ForNotch();
         string slot = MacroPlayer.Slot(Device, place.Id);
         // A second tap or turn stops a macro that would go on by itself.
         if (macro.Repeat == RepeatMode.Toggle) _player.Press(slot, macro);

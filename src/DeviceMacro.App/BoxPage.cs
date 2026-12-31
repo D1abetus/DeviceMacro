@@ -1,12 +1,11 @@
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Threading;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
 /// <summary>The tab of a device that only has buttons, in one picture or in several that are chosen from the top.</summary>
-public abstract class BoxPage : DevicePage
+public abstract class BoxPage : PicturePage
 {
     readonly IDeviceSession _session;
     (string Name, MouseLook Look)[] _parts;
@@ -14,8 +13,8 @@ public abstract class BoxPage : DevicePage
     readonly Control? _extra;
     readonly Border _place = new();
 
-    public ActionPanel Buttons { get; }
-    public MouseView View { get; }
+    public override ActionPanel Buttons { get; }
+    public override MouseView View { get; }
     /// <summary>The line under the parts.</summary>
     protected StackPanel Info { get; } = new() { Spacing = 8, Margin = new Avalonia.Thickness(0, 0, 0, 10) };
     /// <summary>What stays under the picture and the settings.</summary>
@@ -49,12 +48,7 @@ public abstract class BoxPage : DevicePage
         _place.Child = View;
         Grid.SetRow(_place, 1);
         Grid.SetRow(Below, 2);
-        Content = new Panel { Children = { grid, Buttons } };
-        View.SelectionChanged += () => Buttons.Pick(View.Selected);
-        Buttons.ButtonChanged += View.Select;
-        View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
-        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
-        model.Changed += View.InvalidateVisual;
+        Fill(model, grid);
         if (session is BoxSession box) box.ButtonPressed += Jump;
         if (session is KeyboardSession keys) keys.GKeyPressed += Jump;
         void Jump(string id) => Dispatcher.UIThread.Post(() =>
@@ -93,16 +87,6 @@ public abstract class BoxPage : DevicePage
         _place.Child = picture ? View : _extra;
         if (picture) View.Show(_parts[part].Look);
     }
-
-    public override void Reload()
-    {
-        Buttons.Reload();
-        View.InvalidateVisual();
-    }
-
-    public override void Refresh() => Buttons.Refresh();
-    public override void OnKey(KeyEventArgs e, bool down) => Buttons.OnKey(e, down);
-    public override void StopCapture() => Buttons.StopCapture();
 }
 
 /// <summary>The tab of a G27 with its pedals and shifter.</summary>

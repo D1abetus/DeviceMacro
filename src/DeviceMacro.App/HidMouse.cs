@@ -41,15 +41,7 @@ public abstract class LightspeedFinder(Func<int, bool> isCable, string what, Fun
         foreach (var g in groups)
         {
             bool receiver = IsReceiver(g.Key.ProductID);
-            HidStream? brief = null, full = null;
-            foreach (var d in g)
-            {
-                int page = HidKeyboardFinder.UsagePage(d), output = d.GetMaxOutputReportLength();
-                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, page {page:X4}, in {d.GetMaxInputReportLength()}, out {output}");
-                if (page != 0xFF00) continue;
-                if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
-                else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
-            }
+            var (brief, full, _) = OpenChannel(g, page => page == 0xFF00, _described);
             if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID, g.Key.Plug));
             else
             {
@@ -58,6 +50,23 @@ public abstract class LightspeedFinder(Func<int, bool> isCable, string what, Fun
             }
         }
         return links;
+    }
+
+    /// <summary>Opens the parts of one device that carry its short and its long messages. Seen tells whether there is any such part.</summary>
+    internal static (HidStream? Brief, HidStream? Full, bool Seen) OpenChannel(IEnumerable<HidDevice> parts, Func<int, bool> isChannel, Seen described)
+    {
+        HidStream? brief = null, full = null;
+        bool seen = false;
+        foreach (var d in parts)
+        {
+            int page = HidKeyboardFinder.UsagePage(d), output = d.GetMaxOutputReportLength();
+            if (described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, page {page:X4}, in {d.GetMaxInputReportLength()}, out {output}");
+            if (!isChannel(page)) continue;
+            seen = true;
+            if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
+            else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
+        }
+        return (brief, full, seen);
     }
 
     /// <summary>
@@ -96,17 +105,8 @@ public sealed class HidMxFinder : IMouseFinder
             .GroupBy(d => (d.ProductID, Plug: Containers.PlugOf(d.DevicePath))).OrderBy(g => MxMaster4.IsReceiver(g.Key.ProductID));
         foreach (var g in groups)
         {
-            bool receiver = MxMaster4.IsReceiver(g.Key.ProductID), seen = false;
-            HidStream? brief = null, full = null;
-            foreach (var d in g)
-            {
-                int page = HidKeyboardFinder.UsagePage(d), output = d.GetMaxOutputReportLength();
-                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, page {page:X4}, in {d.GetMaxInputReportLength()}, out {output}");
-                if (page is not (ReceiverPage or BluetoothPage)) continue;
-                seen = true;
-                if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;
-                else if (output == HidppChannel.LongLength && full == null && d.TryOpen(out HidStream b)) full = b;
-            }
+            bool receiver = MxMaster4.IsReceiver(g.Key.ProductID);
+            var (brief, full, seen) = LightspeedFinder.OpenChannel(g, page => page is ReceiverPage or BluetoothPage, _described);
             if (full != null) links.Add(new HidMouseLink(brief, full, receiver, g.Key.ProductID, g.Key.Plug));
             else
             {
@@ -192,7 +192,7 @@ public static class DeviceScan
 
     /// <summary>Tried on a real device. The others are made from their protocol and tested only against imitations.</summary>
     public static bool IsTested(int vendor, int product) =>
-        vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == LightspeedFinder.Logitech && product == G502X.PlusCable
+        vendor == Protocol.VendorId && product == Protocol.PlatinumPid || vendor == LightspeedFinder.Logitech && (product == G502X.PlusCable || product == G502X.Lightspeed.Cable)
         || vendor == DeckModel.Vendor && DeckModel.Find(product) == DeckModel.Xl || vendor == SideWinder.Vendor && product == SideWinder.X4
         // Not the number of the simple mode, because other old wheels have it too.
         || vendor == G27.Vendor && product == G27.Full

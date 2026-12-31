@@ -39,7 +39,7 @@ public sealed record SoundTags(string Title = "", string Artist = "", string Alb
         }
     }
 
-    /// <summary>Texts by a name of the format, in the order of <see cref="Names"/>.</summary>
+    /// <summary>The texts in one order, which <see cref="Of"/> reads them in too.</summary>
     internal string[] Texts => [Title, Artist, Album, Track, Year, Genre, Comment];
     internal static SoundTags Of(Func<int, string?> text, CoverPicture? cover = null)
     {

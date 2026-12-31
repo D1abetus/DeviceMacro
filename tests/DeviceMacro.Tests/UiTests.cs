@@ -561,6 +561,7 @@ public partial class UiTests
         Assert.True(DeviceScan.IsTested(0x0FD9, 0x006C)); // Stream Deck XL
         Assert.False(DeviceScan.IsTested(0x0FD9, 0x0063)); // Mini
         Assert.True(DeviceScan.IsTested(0x046D, 0xC095));
+        Assert.True(DeviceScan.IsTested(0x046D, 0xC08D)); // G502 LIGHTSPEED
         Assert.True(DeviceScan.IsTested(0x28DE, 0x1142)); // The first Steam Controller
         Assert.False(DeviceScan.IsTested(0x28DE, 0x1304));
         Assert.True(DeviceScan.IsTested(0x046D, 0xC29B)); // G27
@@ -602,7 +603,7 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         var page = w.Mouse!;
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mouse!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mouse!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible; }, "mouse");
         Assert.Equal(G502X.ByName(name).Name, page.Title);
         ClickAll(w, page.View, page.Buttons, model.Mouse!.Model.Controls.Select(c => c.Id));
         Shot(w, shot);
@@ -1004,8 +1005,8 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         var page = w.Mx!;
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mx!.Status.Connected && page.IsEffectivelyVisible; }, "mouse");
-        Assert.Equal("45%", page.Battery.Text);
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mx!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible; }, "mouse");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Battery.Text == "45%"; }, "battery"); // it can come to the page a moment after the connection
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Folders.Any(f => f.Name == "MX Master"); }, "folder");
         Shot(w, "70-mx-master");
         foreach (var c in MxMaster4.Controls)
@@ -1336,5 +1337,22 @@ public partial class UiTests
         await Wait.Until(() => Tab() == null, "unplugged");
         w.Close();
         File.Delete(Paths.Config);
+    }
+
+    [AvaloniaFact]
+    public void The_keyboard_is_drawn_also_after_many_sizes()
+    {
+        var light = new Lighting { Effect = LightEffect.Wave };
+        var view = new KeyboardView { Lighting = () => light };
+        var w = new Window { Content = view, Width = 700, Height = 400 };
+        w.Show();
+        // Enough for the kept letters to be dropped several times, while the frame before is still being drawn.
+        for (int width = 700; width < 1000; width += 6)
+        {
+            w.Width = width;
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(w.CaptureRenderedFrame());
+        }
+        w.Close();
     }
 }

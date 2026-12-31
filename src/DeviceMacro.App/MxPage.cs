@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Threading;
 using DeviceMacro.Core;
 
@@ -8,7 +7,7 @@ namespace DeviceMacro.App;
 public enum MxSection { Macro, Sensitivity }
 
 /// <summary>The tab of an MX Master.</summary>
-public sealed class MxPage : DevicePage
+public sealed class MxPage : PicturePage
 {
     readonly MxSession _session;
     readonly SectionBar<MxSection> _sections;
@@ -17,8 +16,9 @@ public sealed class MxPage : DevicePage
     readonly Border _place = new();
 
     public MxSection Section { get; private set; }
-    public ActionPanel Buttons { get; }
-    public MouseView View { get; } = new(MxLook.Look);
+    protected override bool Picking => Section == MxSection.Macro;
+    public override ActionPanel Buttons { get; }
+    public override MouseView View { get; } = new(MxLook.Look);
     public BatteryView Battery { get; } = new();
 
     public override string Title => _model.TitleFor(_session.Device, _session.Model.Name);
@@ -34,25 +34,15 @@ public sealed class MxPage : DevicePage
         _sections = new(Show, ("Macro", MxSection.Macro), ("Sensitivity", MxSection.Sensitivity));
         var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, session.Device, Battery), _place } };
         Grid.SetRow(_place, 1);
-        Content = new Panel { Children = { grid, Buttons } };
-        Battery.Show(session.Battery);
-        session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
-        View.SelectionChanged += () => Buttons.Pick(View.Selected);
-        Buttons.ButtonChanged += View.Select;
-        View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
-        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
-        model.Changed += View.InvalidateVisual;
+        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
+        Fill(model, grid);
         View.Show(MxLook.Of(session.Model));
         session.StatusChanged += _ => Dispatcher.UIThread.Post(() =>
         {
             View.Show(MxLook.Of(session.Model));
             _feel.Load();
         });
-        session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
-        {
-            // Pressing a real button jumps to it.
-            if (Section == MxSection.Macro && IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
-        });
+        session.ButtonPressed += JumpTo;
         Show(MxSection.Macro);
     }
 
@@ -66,17 +56,9 @@ public sealed class MxPage : DevicePage
 
     public override void Reload()
     {
-        Buttons.Reload();
+        base.Reload();
         _feel.Load();
-        View.InvalidateVisual();
     }
-
-    public override void Refresh() => Buttons.Refresh();
-    public override void OnKey(KeyEventArgs e, bool down)
-    {
-        if (Section == MxSection.Macro) Buttons.OnKey(e, down);
-    }
-    public override void StopCapture() => Buttons.StopCapture();
 }
 
 /// <summary>How an MX Master feels: its wheels, haptic panel and speed. Each profile can have its own.</summary>

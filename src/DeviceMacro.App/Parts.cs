@@ -157,8 +157,6 @@ public sealed class DevicesPart : AppPart
 {
     readonly List<DevicePage> _pages;
     readonly List<(DevicePage Page, Button Tab)> _tabs;
-    /// <summary>The names on the tabs, shown while two devices would look the same.</summary>
-    readonly Dictionary<DevicePage, TextBlock> _names = [];
     // Goes on to a new row when there are more devices than fit in one.
     readonly WrapPanel _deviceTabs = new() { ItemSpacing = 6, LineSpacing = 6, MinHeight = 80 };
     readonly TabDrag _drag;
@@ -233,11 +231,7 @@ public sealed class DevicesPart : AppPart
 
     Button DeviceTab(DevicePage p)
     {
-        var name = _names[p] = new TextBlock { FontSize = 11, MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
-        DockPanel.SetDock(name, Dock.Bottom);
-        // The picture makes room for the name.
-        var content = new DockPanel { Children = { name, new Viewbox { Child = p.Icon, StretchDirection = StretchDirection.DownOnly } } };
-        var tab = new Button { Height = 80, VerticalContentAlignment = VerticalAlignment.Stretch, Content = content, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
+        var tab = new Button { Height = 80, VerticalContentAlignment = VerticalAlignment.Stretch, Content = new Viewbox { Child = p.Icon, StretchDirection = StretchDirection.DownOnly }, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
         tab.Click += (_, _) => { _gone = null; OpenPage(p); ShowDeviceTabs(); };
         ToolTip.SetTip(tab, p.Title);
         Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
@@ -266,8 +260,6 @@ public sealed class DevicesPart : AppPart
             ToolTip.SetTip(tab, p.Title);
             Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
             p.Icon.Opacity = p.Session.Off ? 0.4 : 1;
-            _names[p].Text = p.Title;
-            _names[p].IsVisible = here.Count(o => DeviceIds.KindOf(o.Session.Device) == DeviceIds.KindOf(p.Session.Device)) > 1;
         }
         var tabs = here.Select(p => _tabs.First(t => t.Page == p).Tab).ToList();
         // Taking a tab away and putting it back would end a click or a drag that is going on.

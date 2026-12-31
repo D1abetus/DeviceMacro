@@ -60,7 +60,7 @@ public sealed class ClipPart : AppPart
     /// <summary>The last separated part and its vocals. The other half of it is ready at once.</summary>
     (SoundData Of, int From, int To, SoundData All, SoundData Vocals)? _separated;
     NoiseStrength _strength = NoiseStrength.Normal, _echoStrength = NoiseStrength.Normal;
-    double[] _bands = [.. Equalizer.Presets[0].Decibels];
+    readonly double[] _bands = [.. Equalizer.Presets[0].Decibels];
     double _decibels = 3, _speed = 100, _quiet = 1, _silent = -40, _longest = 0.5, _stay = 0.2;
     /// <summary>A slower sound does not get lower.</summary>
     bool _keepPitch = true;

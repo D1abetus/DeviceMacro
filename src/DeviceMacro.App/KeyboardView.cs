@@ -1,8 +1,9 @@
-using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using DeviceMacro.Core;
 
@@ -22,6 +23,7 @@ public sealed class KeyboardView : Control
     readonly DispatcherTimer _timer;
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     readonly Dictionary<string, string> _labels = [];
+    readonly Dictionary<(string Label, double Size), TextLayout> _texts = [];
     IReadOnlyList<KeyInfo> _keys = [];
     Point? _dragStart;
     Point _dragNow;
@@ -108,12 +110,12 @@ public sealed class KeyboardView : Control
             var r = KeyRect(k);
             if (k.IsLightBar)
             {
-                dc.DrawRectangle(new SolidColorBrush(color), Selected.Contains(k.Id) ? SelectedPen : null, r.Deflate(new Thickness(0.5, 1)));
+                dc.DrawRectangle(new ImmutableSolidColorBrush(color), Selected.Contains(k.Id) ? SelectedPen : null, r.Deflate(new Thickness(0.5, 1)));
                 continue;
             }
             bool dim = GKeysOnly && k.GNumber == 0;
             double corner = u * 0.1;
-            dc.DrawRectangle(new SolidColorBrush(color, dim ? 0.25 : 0.9), null, r, corner, corner);
+            dc.DrawRectangle(new ImmutableSolidColorBrush(color, dim ? 0.25 : 0.9), null, r, corner, corner);
             dc.DrawRectangle(Cap, null, r.Deflate(u * 0.05), corner * 0.8, corner * 0.8);
 
             string label = _labels.GetValueOrDefault(k.Id, k.Label);
@@ -122,12 +124,34 @@ public sealed class KeyboardView : Control
             double seen = (0.3 * c.R + 0.59 * c.G + 0.11 * c.B) / 255, lift = Math.Max(0, 0.42 - seen);
             byte Lift(byte v) => (byte)(v + (255 - v) * lift);
             var ink = Color.FromRgb(Lift(c.R), Lift(c.G), Lift(c.B));
-            var text = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, size,
-                new SolidColorBrush(ink, dim ? 0.4 : 1));
-            dc.DrawText(text, new Point(r.Center.X - text.Width / 2, r.Center.Y - text.Height / 2));
+            DrawLabel(dc, label, size, r.Center, new ImmutableSolidColorBrush(ink, dim ? 0.4 : 1));
             if (Selected.Contains(k.Id)) dc.DrawRectangle(null, SelectedPen, r, corner, corner);
         }
         if (_dragStart is { } s && !GKeysOnly) dc.DrawRectangle(MarqueeFill, MarqueePen, new Rect(s, _dragNow).Normalize());
+    }
+
+    /// <summary>A moving effect draws every key 25 times a second. Only the colors change, so the letters are formed once for each size.</summary>
+    void DrawLabel(DrawingContext dc, string label, double size, Point middle, IBrush ink)
+    {
+        if (!_texts.TryGetValue((label, size), out var text))
+        {
+            // The window is being resized, or the layout changed.
+            if (_texts.Count > 400) ForgetTexts();
+            _texts[(label, size)] = text = new TextLayout(label, Face, size, null);
+        }
+        var line = text.TextLines[0];
+        double x = middle.X - line.Width / 2, y = middle.Y - line.Height / 2 + line.Baseline;
+        foreach (var run in line.TextRuns.OfType<ShapedTextRun>())
+        {
+            using (dc.PushTransform(Matrix.CreateTranslation(x, y - run.Baseline))) dc.DrawGlyphRun(ink, run.GlyphRun);
+            x += run.Size.Width;
+        }
+    }
+
+    void ForgetTexts()
+    {
+        foreach (var t in _texts.Values) t.Dispose();
+        _texts.Clear();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

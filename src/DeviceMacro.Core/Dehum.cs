@@ -98,7 +98,7 @@ public static class Dehum
             main = found / n;
         }
         // One tone at some multiple can be music. Hum is always there at the first ones.
-        return tones.Count(t => t < 3.5 * main) > 0 ? tones : [];
+        return tones.Any(t => t < 3.5 * main) ? tones : [];
     }
 
     /// <summary>How much each short block tells about the hum: 1 in the quietest ones, and less the louder it is.</summary>

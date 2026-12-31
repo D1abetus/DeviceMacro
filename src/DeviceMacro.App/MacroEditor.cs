@@ -1,4 +1,3 @@
-using System.Collections;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
@@ -209,7 +208,7 @@ public sealed class MacroEditor : UserControl
         }
     }
 
-    MenuItem Item(string text, Action act, object? key = null)
+    static MenuItem Item(string text, Action act, object? key = null)
     {
         var item = new MenuItem { Header = text };
         if (key is KeyGesture g) item.InputGesture = g;
@@ -449,7 +448,7 @@ public sealed class MacroEditor : UserControl
         var dialog = new StepDialog(_model, waits.First(), $"{waits.Count} selected {(waits.Count == 1 ? "wait" : "waits")}");
         if (!await dialog.Open(this)) return;
         var selected = Selected;
-        Change(Macro.Steps.Select(s => waits.Contains(s) ? Macro.Copy(dialog.Step) : s), selected);
+        Change(Macro.Steps.Select(s => waits.Contains(s) ? dialog.Step.Copy() : s), selected);
     }
 
     void DeleteSelected()
@@ -463,7 +462,7 @@ public sealed class MacroEditor : UserControl
 
     void Copy() { if (Selected is { Count: > 0 } s) _copied = [.. s.Select(i => Macro.Steps[i])]; }
     void Cut() { Copy(); DeleteSelected(); }
-    void Paste() => Insert([.. _copied.Select(Macro.Copy)]);
+    void Paste() => Insert([.. _copied.Select(s => s.Copy())]);
 
     void Undo()
     {

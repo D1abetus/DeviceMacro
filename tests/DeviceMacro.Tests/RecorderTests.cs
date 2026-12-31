@@ -226,7 +226,7 @@ public partial class UiTests
         w.Show();
         model.Start();
         OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && w.Keyboard.IsEffectivelyVisible; }, "keyboard");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && TopLevel.GetTopLevel(w.Keyboard) == w && w.Keyboard.IsEffectivelyVisible; }, "keyboard");
         w.Keyboard.Show(KeyboardSection.Macro);
         w.Keyboard.Buttons.OpenMacros();
         ComboBox How()
@@ -852,6 +852,7 @@ public partial class UiTests
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && model.Mouse!.Status.Connected && KeyboardTab() != null; }, "connect");
         Press(KeyboardTab()!); // the tab of the device that connects first is open, and that can be the mouse
         await Wait.Until(() => Showing(w), "keyboard page");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Folders.Any(f => f.Name == "Mouse"); }, "folder"); // a moment after the connection
         Assert.Equal(["General", "VoiceMacro", "SoundMacro", "Keyboard", "Mouse"], model.Config.Folders.Select(f => f.Name).Order().OrderBy(n => Array.IndexOf(["General", "VoiceMacro", "SoundMacro", "Keyboard", "Mouse"], n)));
 
         Press(Named(w, "DeviceMacro in its own window"));

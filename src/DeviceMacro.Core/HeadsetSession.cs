@@ -79,6 +79,8 @@ public sealed class HeadsetSession : IDeviceSession, IHeadsetControl, IDisposabl
 
     public void Start() => _thread.Start();
 
+    public void LookNow() => _wake.Set();
+
     public void Reconnect()
     {
         _again = true;

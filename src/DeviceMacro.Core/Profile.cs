@@ -111,6 +111,15 @@ public sealed class MacroStep
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage;
+
+    public MacroStep Copy()
+    {
+        var s = (MacroStep)MemberwiseClone();
+        if (Shortcut != null) s.Shortcut = [.. Shortcut];
+        if (Modifiers != null) s.Modifiers = [.. Modifiers];
+        if (Region != null) s.Region = [.. Region];
+        return s;
+    }
 }
 
 /// <summary>The shortcut of a macro. It works in every program while the app runs.</summary>
@@ -121,6 +130,13 @@ public sealed class MacroHotKey
     /// <summary>Repeats until the shortcut is pressed again, instead of playing once.</summary>
     public bool Repeats { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
+
+    public MacroHotKey Copy()
+    {
+        var k = (MacroHotKey)MemberwiseClone();
+        k.Keys = [.. Keys];
+        return k;
+    }
 }
 
 public sealed class Macro
@@ -149,7 +165,7 @@ public sealed class Macro
     [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url));
 
     /// <summary>The button stands in for a key or mouse button: down together, up together.</summary>
-    [JsonIgnore] public bool HoldsUntilRelease { get; private init; }
+    [JsonIgnore] public bool HoldsUntilRelease { get; private set; }
 
     public static Macro Holding(MacroStep down) => new() { HoldsUntilRelease = true, Repeat = RepeatMode.WhileHeld, Steps = [down] };
 
@@ -166,8 +182,17 @@ public sealed class Macro
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
-    public static MacroStep Copy(MacroStep s) => new Macro { Steps = [s] }.Copy().Steps[0];
-    public Macro Copy() => JsonSerializer.Deserialize(JsonSerializer.Serialize(this, ConfigJson.Default.Macro), ConfigJson.Default.Macro)!;
+    /// <summary>Every change of any setting copies all macros in use, so this does not go through text.</summary>
+    public Macro Copy()
+    {
+        var m = (Macro)MemberwiseClone();
+        m.Steps = [.. Steps.Select(s => s.Copy())];
+        m.HotKey = HotKey?.Copy();
+        if (Shortcut != null) m.Shortcut = [.. Shortcut];
+        // A copy plays its steps like any other macro.
+        m.HoldsUntilRelease = false;
+        return m;
+    }
 
     internal void Repair()
     {

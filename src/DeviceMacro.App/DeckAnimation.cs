@@ -1,4 +1,3 @@
-using DeviceMacro.Core;
 using SkiaSharp;
 
 namespace DeviceMacro.App;

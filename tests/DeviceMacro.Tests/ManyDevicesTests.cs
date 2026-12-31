@@ -130,6 +130,45 @@ public class ManyDevicesTests
         await Until(() => input.Log.Any(l => l.Contains("KeyA")), "the first one's");
     }
 
+    /// <summary>Pads pressed while it starts again would be lost.</summary>
+    [Fact]
+    public async Task A_device_that_is_connecting_is_not_started_again()
+    {
+        var pad = new FakeLaunchpad();
+        LaunchpadSession? s = null;
+        var finder = new Opening(() => { ((IDeviceSession)s!).LookNow(); return pad.Open(out _); });
+        using (s = new(finder, new MacroPlayer(new FakeInput()), Config.Fresh().LaunchpadSetup()))
+        {
+            s.Start();
+            await Wait.Until(() => s.Status.Connected, "launchpad");
+            await Task.Delay(200);
+            Assert.Equal(1, pad.Opens);
+        }
+    }
+
+    sealed class Opening(Func<ILaunchpadLink?> open) : ILaunchpadFinder
+    {
+        public ILaunchpadLink? Open(out string problem)
+        {
+            problem = "";
+            return open();
+        }
+    }
+
+    [Fact]
+    public async Task Looking_for_a_device_that_is_just_connecting_does_not_connect_it_again()
+    {
+        var pad = new FakeLaunchpad();
+        using var player = new MacroPlayer(new FakeInput());
+        using var session = new LaunchpadSession(pad, player, Config.Fresh().LaunchpadSetup());
+        session.Start();
+        await Wait.Until(() => !pad.Sent.IsEmpty, "started");
+        ((IDeviceSession)session).LookNow();
+        await Wait.Until(() => session.Status.Connected && pad.Lights.Count > 0, "lights");
+        await Task.Delay(700);
+        Assert.Equal((1, 0), (pad.Opens, pad.Disposals));
+    }
+
     [AvaloniaFact]
     public async Task Two_controllers_and_two_keyboards_have_their_own_macros()
     {

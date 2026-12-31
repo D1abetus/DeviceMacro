@@ -18,6 +18,7 @@ public sealed class DeckView : Control
 
     static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color)).ToImmutable();
 
+    readonly Cursor _hand = new(StandardCursorType.Hand);
     readonly DeckPainter _painter;
     readonly Dictionary<string, DeckFace> _shown = [];
     readonly Dictionary<(DeckFace, int, int), Bitmap> _images = [];
@@ -237,7 +238,7 @@ public sealed class DeckView : Control
         if (_dragging && over != null && CanShow(over) != CanShow(_pressed!)) over = null;
         if (over == _over) return;
         _over = over;
-        Cursor = over == null ? Cursor.Default : new Cursor(StandardCursorType.Hand);
+        Cursor = over == null ? Cursor.Default : _hand;
         if (_dragging) InvalidateVisual();
     }
 

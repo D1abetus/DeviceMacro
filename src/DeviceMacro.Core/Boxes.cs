@@ -71,6 +71,8 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
         _thread.Start();
     }
 
+    public void LookNow() => _wake.Set();
+
     public void Reconnect()
     {
         _again = true;
