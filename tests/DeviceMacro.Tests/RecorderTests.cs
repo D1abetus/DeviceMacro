@@ -860,6 +860,110 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public void Blocks_and_recorded_movements_open_and_close()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        static MacroStep Key(string k) => new() { Kind = StepKind.KeyPress, Key = k };
+        static MacroStep Only(StepKind kind) => new() { Kind = kind };
+        MacroStep check = new() { Kind = StepKind.IfFile, Target = "a.txt" }, path = new() { Kind = StepKind.MousePath, Trail = "500,300,0 5,2,15 8,3,16 9,-4,15" }, repeat = new() { Kind = StepKind.Repeat, Count = 3 };
+        MacroStep[] all = [Key("KeyA"), check, Key("KeyB"), repeat, path, Only(StepKind.EndRepeat), Only(StepKind.Else), Key("KeyC"), Only(StepKind.EndIf), Key("KeyD")];
+        var macro = new Macro { Id = "m", Name = "Blocks", Steps = [.. all] };
+        model.Config.Macros.Add(macro);
+        model.Touch();
+        var editor = new MacroEditor(model, macro);
+        var w = new Window { Width = 1100, Height = 760, Content = editor };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        var list = w.GetVisualDescendants().OfType<ListBox>().Single();
+        Button? Arrow(string name) => w.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
+        void Hit(string name)
+        {
+            w.UpdateLayout();
+            var b = Arrow(name)!;
+            var at = b.TranslatePoint(new(b.Bounds.Width / 2, b.Bounds.Height / 2), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+        }
+        Point Row(int i, double part = 0.5)
+        {
+            var row = list.ContainerFromIndex(i)!;
+            return row.TranslatePoint(new(400, row.Bounds.Height * part), w)!.Value;
+        }
+        void Pick(int i)
+        {
+            w.MouseDown(Row(i), Avalonia.Input.MouseButton.Left);
+            w.MouseUp(Row(i), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Drag(int from, Point to)
+        {
+            Pick(from);
+            w.MouseDown(Row(from), Avalonia.Input.MouseButton.Left);
+            w.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            w.MouseUp(to, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+        }
+        bool Says(string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text) == true);
+
+        // Blocks are open and movements closed until the person says otherwise.
+        Assert.Equal(10, list.ItemCount);
+        Assert.Null(Arrow("Collapse step 1"));
+        Shot(w, "160-fold-open");
+        Hit("Expand step 5");
+        Assert.Equal(14, list.ItemCount);
+        Assert.True(Says("Move the mouse to 500, 300") && Says("Move the mouse to 522, 301") && Says("after 16 ms"));
+        Shot(w, "161-fold-movements");
+
+        // A movement's points are not steps: they can't be selected, and nothing lands between them.
+        Pick(6);
+        Assert.Empty(list.Selection.SelectedIndexes);
+        Drag(0, Row(6));
+        Assert.Equal([check, all[2], repeat, path, all[0], all[5]], macro.Steps.Take(6));
+        editor.OnKey(new() { Key = Avalonia.Input.Key.Z, KeyModifiers = KeyModifiers.Control }, true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(all, macro.Steps);
+        Hit("Collapse step 5");
+        Assert.Equal(10, list.ItemCount);
+
+        // Closing lets go of what was selected inside, so that Delete does not take the whole block.
+        Pick(2);
+        Hit("Collapse step 4");
+        Assert.Equal([2], list.Selection.SelectedIndexes);
+        Hit("Collapse step 2");
+        Assert.Empty(list.Selection.SelectedIndexes);
+        Assert.Equal(3, list.ItemCount);
+        Assert.True(Says("7 steps hidden"));
+        Shot(w, "162-fold-closed");
+
+        // It stays closed when saved, and it moves, is copied and is deleted as a whole.
+        Assert.Equal([true, true], Config.Parse(model.Config.ToJson()).Macros.Single(m => m.Id == "m").Steps.Where(s => s.Folded != null).Select(s => s.Folded!.Value));
+        Drag(1, Row(0, 0.1));
+        Assert.Equal([.. all[1..9], all[0], all[9]], macro.Steps);
+        Assert.Equal([0], list.Selection.SelectedIndexes);
+        void Ctrl(Key key, KeyModifiers with = KeyModifiers.Control) { editor.OnKey(new() { Key = key, KeyModifiers = with }, true); Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); }
+        Ctrl(Avalonia.Input.Key.C);
+        Ctrl(Avalonia.Input.Key.V);
+        Assert.Equal((18, 4), (macro.Steps.Count, list.ItemCount));
+        Assert.Equal(StepKind.IfFile, macro.Steps[8].Kind);
+        Ctrl(Avalonia.Input.Key.Delete, KeyModifiers.None);
+        Assert.Equal([.. all[1..9], all[0], all[9]], macro.Steps);
+
+        // Without its end a block can't be closed, so nothing is hidden by mistake.
+        Hit("Expand step 1");
+        macro.Steps = [check, all[2]];
+        model.Touch();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, list.ItemCount);
+        Assert.Null(Arrow("Collapse step 1"));
+        w.Close();
+        File.Delete(Paths.Config);
+    }
+
+    [AvaloniaFact]
     public async Task A_macro_gets_its_own_shortcut()
     {
         File.Delete(Paths.Config);

@@ -126,6 +126,11 @@ public sealed class MacroStep
     public ShotFormat? SaveAs { get; set; }
     public ShotName? Naming { get; set; }
 
+    /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
+    public bool? Folded { get; set; }
+    /// <summary>A recorded movement can have thousands of points, so it is closed until the person opens it.</summary>
+    [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
+
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText;
 

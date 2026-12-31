@@ -34,6 +34,15 @@ public static class MacroBlocks
         return partner;
     }
 
+    /// <summary>The END IF or END REPEAT of the block that begins at a step, past its ELSE. -1 when nothing begins there or it has no end.</summary>
+    public static int EndOf(IReadOnlyList<MacroStep> steps, int[] partners, int start)
+    {
+        if (!steps[start].IsCondition && steps[start].Kind != StepKind.Repeat) return -1;
+        int end = partners[start];
+        if (end < steps.Count && steps[end].Kind == StepKind.Else) end = partners[end];
+        return end < steps.Count ? end : -1;
+    }
+
     /// <summary>How far each step is indented.</summary>
     public static int[] Depths(IReadOnlyList<MacroStep> steps)
     {
