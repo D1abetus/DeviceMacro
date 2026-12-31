@@ -230,9 +230,9 @@ public sealed class MousePage : DevicePage
     public BatteryView Battery { get; } = new();
 
     public override string Title => _model.NameOf(_session.Device) ?? _session.Model.Name;
-    public override string Support => $"G502 X PLUS: {DeviceScan.Support(true)}. Other models: {DeviceScan.Support(false)}";
+    public override string Support => $"G502 X PLUS and G502 LIGHTSPEED: {DeviceScan.Support(true)}. Other models: {DeviceScan.Support(false)}";
     /// <summary>All mice are on one row while none is known.</summary>
-    public override IReadOnlyList<SupportedModel> Models => _model.NameOf(_session.Device) is { } name ? [new(name, DeviceScan.Support(_session.Model == G502X.Plus))] : base.Models;
+    public override IReadOnlyList<SupportedModel> Models => _model.NameOf(_session.Device) is { } name ? [new(name, DeviceScan.Support(_session.Model == G502X.Plus || _session.Model == G502X.Lightspeed))] : base.Models;
     public override DeviceIcon Icon { get; }
     public override IDeviceSession Session => _session;
 
