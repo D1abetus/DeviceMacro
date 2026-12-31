@@ -8,7 +8,7 @@ public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
-    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode }
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -153,6 +153,15 @@ public sealed class MacroStep
     public List<SoundFix>? Fixes { get; set; }
     /// <summary>The step can stop a recording, so it matters what is done with it.</summary>
     [JsonIgnore] public bool EndsRecording => Kind == StepKind.Record && Pauses != true && Turn != Core.Turn.On;
+
+    // Recognizing objects, see ScreenObjects. Texts are the names of the objects to look for, and without them any object will do.
+    // Variable gets the number of the objects that were found.
+    /// <summary>How sure, in percent, the recognition must be. Null is <see cref="ScreenObjects.UsualSure"/>.</summary>
+    public int? Sure { get; set; }
+    /// <summary>What is saved of the recognized objects. Null is their names and numbers.</summary>
+    public ObjectList? Objects { get; set; }
+    /// <summary>Shows what was recognized in a window too, and goes on when it is closed.</summary>
+    public bool? Tell { get; set; }
 
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
     /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, or null or empty for none.</summary>
