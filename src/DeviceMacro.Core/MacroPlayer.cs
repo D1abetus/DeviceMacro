@@ -297,6 +297,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     internal const int Tap = 30, DoubleClickGap = 60;
     /// <summary>Games look at a controller once per picture, and slow ones draw 30 in a second. Both the press and the pause after it must be seen.</summary>
     internal const int GamepadTap = 60;
+    /// <summary>Between bringing the mouse to a spot and clicking there.</summary>
+    internal const int Settle = 15;
     const int FirstPause = 350;
 
     /// <summary>People write "example.com", but Windows only opens it in the browser with "https://" in front.</summary>

@@ -391,11 +391,38 @@ public partial class UiTests
         Assert.Equal(before, g3.Steps);
         Press(Key.A, PhysicalKey.A, RawInputModifiers.Control);
         Assert.Equal(before.Length, table.Selection.Count);
-        Click(w, "Edit selected waits");
+        Button Tool(string name) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == name);
+        Assert.False(Tool("Select all").IsEnabled);
+        UiTests.Press(Tool("Edit"));
         Asked<StepDialog>(w)!.Step.Ms = 250;
         Shot(Asked<StepDialog>(w)!, "6-wait");
         Click(Asked<StepDialog>(w)!, "OK");
         Assert.Equal(250, g3.Steps[4].Ms);
+
+        // The buttons beside Save.
+        MacroStep[] now = [.. g3.Steps];
+        string Note() => w.GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsEffectivelyVisible && t.Text?.Contains("Run time: ") == true).Text!;
+        ClickAt(Row(1));
+        UiTests.Press(Tool("Cut"));
+        Assert.Equal([now[0], .. now[2..]], g3.Steps);
+        Assert.False(Tool("Redo").IsEnabled);
+        UiTests.Press(Tool("Undo"));
+        Assert.Equal(now, g3.Steps);
+        UiTests.Press(Tool("Redo"));
+        Assert.Equal(now.Length - 1, g3.Steps.Count);
+        UiTests.Press(Tool("Undo"));
+        Assert.False(Tool("Copy").IsEnabled); // nothing is selected
+        UiTests.Press(Tool("Paste"));
+        Assert.Equal((now.Length + 1, "Hello"), (g3.Steps.Count, g3.Steps[^1].Text));
+        Assert.False(Tool("Redo").IsEnabled); // a new change ends it
+        UiTests.Press(Tool("Delete"));
+        Assert.Equal(now, g3.Steps);
+        UiTests.Press(Tool("Select all"));
+        Assert.Equal(now.Length, table.Selection.Count);
+        Assert.StartsWith($"{now.Length} of {now.Length} steps selected. Run time: ", Note());
+        ClickAt(Row(0));
+        Assert.StartsWith($"{now.Length} steps. Run time: ", Note());
+        Shot(w, "6-tools");
 
         // A double click opens the settings, and Cancel leaves the step alone.
         ClickAt(Row(1));
@@ -459,7 +486,8 @@ public partial class UiTests
         Assert.Equal(2, model.Config.Profiles.Count);
         kb.Hold(KeyMap.ProfileKey);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, model.Config.Active);
+        // Only the keyboard changes with its own key.
+        Assert.Equal(("Default", "New profile"), (model.ProfileOf(DeviceIds.K95).Name, model.ProfileOf(DeviceIds.G502X).Name));
         w.Close();
     }
 

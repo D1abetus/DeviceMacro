@@ -35,6 +35,18 @@ public static class MouseTrail
         return points;
     }
 
+    const int StepMs = 8;
+
+    /// <param name="chance">0 to 1. A longer way takes longer, and the same way not always as long.</param>
+    static int Steps(double length, double chance) => Math.Clamp((int)((120 + 90 * Math.Log2(1 + length / 40)) * (0.85 + chance * 0.3) / StepMs), 4, 150);
+
+    /// <summary>The shortest and longest time in milliseconds that <see cref="Between"/> takes.</summary>
+    public static (int Least, int Most) Time((int X, int Y) from, (int X, int Y) to)
+    {
+        double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        return length < 2 ? (0, 0) : (Steps(length, 0) * StepMs, Steps(length, 1) * StepMs);
+    }
+
     /// <summary>A way between two spots. It bends more the more it may wander, and never goes the same way twice.</summary>
     public static List<TrailPoint> Between((int X, int Y) from, (int X, int Y) to, int wander, Random random)
     {
@@ -45,8 +57,7 @@ public static class MouseTrail
         // Two points beside the straight line pull the curve.
         double sx = -dy / length, sy = dx / length, first = Side(), second = Side();
         double ax = from.X + dx * 0.3 + sx * first, ay = from.Y + dy * 0.3 + sy * first, bx = from.X + dx * 0.7 + sx * second, by = from.Y + dy * 0.7 + sy * second;
-        const int step = 8;
-        int steps = Math.Clamp((int)((120 + 90 * Math.Log2(1 + length / 40)) * (0.85 + random.NextDouble() * 0.3) / step), 4, 150);
+        int steps = Steps(length, random.NextDouble());
         var points = new List<TrailPoint>();
         for (int i = 1; i <= steps; i++)
         {
@@ -54,7 +65,7 @@ public static class MouseTrail
             double t = (double)i / steps, s = t * t * (3 - 2 * t), u = 1 - s;
             double x = u * u * u * from.X + 3 * u * u * s * ax + 3 * u * s * s * bx + s * s * s * to.X;
             double y = u * u * u * from.Y + 3 * u * u * s * ay + 3 * u * s * s * by + s * s * s * to.Y;
-            points.Add(new((int)Math.Round(x), (int)Math.Round(y), step));
+            points.Add(new((int)Math.Round(x), (int)Math.Round(y), StepMs));
         }
         return points;
     }

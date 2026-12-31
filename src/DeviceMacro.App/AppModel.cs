@@ -13,7 +13,7 @@ public sealed partial class AppModel : IDisposable
     bool _dirty;
 
     public Config Config { get; }
-    /// <summary>The profile of the devices. SoundMacro, VoiceMacro and devices that a program has changed can have another one, see <see cref="ProfileOf"/>.</summary>
+    /// <summary>The profile that was last given to everything. Devices, SoundMacro and VoiceMacro can have another one, see <see cref="ProfileOf"/>.</summary>
     public Profile Profile => Config.Current;
     /// <summary>The profile that a device, SoundMacro or VoiceMacro uses now.</summary>
     /// <param name="part">One of <see cref="DeviceIds"/>.</param>
@@ -25,6 +25,10 @@ public sealed partial class AppModel : IDisposable
     public IReadOnlyList<(string Part, string Name)> ProfileParts =>
         [.. Devices.Where(d => d.Status.Present || d.Off || Config.FoldersMade.Contains(d.Device) || InRules(d.Device)).Select(d => (d.Device, TitleOf(d.Device))),
             (DeviceIds.Sound, "SoundMacro"), (DeviceIds.Voice, "VoiceMacro")];
+
+    /// <summary>The profile of all connected devices, SoundMacro and VoiceMacro, or null while they have different ones.</summary>
+    public Profile? CommonProfile => Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.Sound).Append(DeviceIds.Voice)
+        .Select(ProfileOf).Distinct().ToList() is [var one] ? one : null;
 
     bool InRules(string part) => Config.OtherProgramsParts?.Contains(part) == true || Config.Profiles.Any(p => p.Programs.Any(r => r.Parts?.Contains(part) == true));
     public DeckPainter DeckPainter { get; } = new();
@@ -499,7 +503,8 @@ public sealed partial class AppModel : IDisposable
         return new Recorder.Ending(() => _keepProfile--);
     }
 
-    void NextProfile() => Select((Config.Active + 1) % Config.Profiles.Count, DeviceIds.Devices);
+    /// <summary>The profile key of a device changes only that device.</summary>
+    void NextProfile(string device) => Select((Config.Profiles.IndexOf(ProfileOf(device)) + 1) % Config.Profiles.Count, device);
 
     static void Post(Action a) => Dispatcher.UIThread.Post(a);
 
@@ -606,8 +611,8 @@ public sealed partial class AppModel : IDisposable
         device.Off = off;
     }
 
-    /// <summary>Chooses the profile of everything, or of one part.</summary>
-    /// <param name="part">Null is everything, and a device is all devices. See <see cref="Config.UseIn"/>.</param>
+    /// <summary>Chooses the profile of everything, or of one device, SoundMacro or VoiceMacro.</summary>
+    /// <param name="part">Null is everything. See <see cref="Config.UseIn"/>.</param>
     public void Select(int index, string? part = null)
     {
         if (index < 0 || index >= Config.Profiles.Count) return;

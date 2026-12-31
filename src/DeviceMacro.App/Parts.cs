@@ -74,7 +74,7 @@ class EndsPanel : Panel
     }
 }
 
-/// <summary>Chooses the profile of one part of the app, or of everything on the home page. All of them have the same list of profiles.</summary>
+/// <summary>Chooses the profile of one device, SoundMacro or VoiceMacro, or of everything on the home page. All of them have the same list of profiles.</summary>
 sealed class ProfileChooser : StackPanel
 {
     readonly AppModel _model;
@@ -83,10 +83,9 @@ sealed class ProfileChooser : StackPanel
     bool _loading;
 
     readonly Func<string?> _part;
-    /// <summary>The profile that shows. A program can give a device another one than the other devices have.</summary>
-    Profile Shown => _part() is { } p ? _model.ProfileOf(p) : _model.Profile;
+    Profile Shown => _part() is { } p ? _model.ProfileOf(p) : _model.CommonProfile ?? _model.Profile;
 
-    /// <param name="part">Whose profile shows and changes, where a device changes all devices. Null is everything.</param>
+    /// <param name="part">Whose profile shows and changes. Null is everything.</param>
     /// <param name="small">Leaves out what changes the profile itself.</param>
     public ProfileChooser(AppModel model, Func<string?> part, bool small = false)
     {
@@ -96,7 +95,7 @@ sealed class ProfileChooser : StackPanel
         _delete.Click += (_, _) =>
         {
             var profile = Shown;
-            Ui.Confirm(_delete, $"Delete \"{profile.Name}\"? Its buttons, lights, words and sounds go from DeviceMacro, SoundMacro and VoiceMacro. Macros stay in the macro list.", "Delete", () => model.DeleteProfile(profile));
+            Ui.Confirm(_delete, $"Delete \"{profile.Name}\"? Its buttons, lights, words and sounds go from every device, SoundMacro and VoiceMacro. Macros stay in the macro list.", "Delete", () => model.DeleteProfile(profile));
         };
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) =>
@@ -106,13 +105,13 @@ sealed class ProfileChooser : StackPanel
         };
         var auto = new Button { Content = "Automatic" };
         ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
-        auto.Click += (_, _) => _ = new ProgramsWindow(model).Open(auto);
+        auto.Click += (_, _) => _ = new ProgramsWindow(model, Shown).Open(auto);
         ToolTip.SetTip(_profiles, part() switch
         {
-            null => "Changes the profile in DeviceMacro, SoundMacro and VoiceMacro at once",
+            null when small => "Changes the profile on all devices, in SoundMacro and in VoiceMacro at once",
             DeviceIds.Sound => "Changes the profile in SoundMacro only. The home page changes it everywhere.",
             DeviceIds.Voice => "Changes the profile in VoiceMacro only. The home page changes it everywhere.",
-            _ => "Changes the profile on all devices. SoundMacro and VoiceMacro keep theirs. The home page changes it everywhere."
+            _ => "Changes the profile of this device only. The home page changes it everywhere."
         });
         _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex, part()); };
         var add = Ui.Button("New", () => model.AddProfile(null, part()));
@@ -127,7 +126,7 @@ sealed class ProfileChooser : StackPanel
         _loading = true;
         _profiles.ItemsSource = _model.Config.Profiles.Select(p => p.Name).ToArray();
         // Without a choice, so that picking any profile gives it to all.
-        bool several = _part() == null && _model.Config.ActiveIn.Count > 0;
+        bool several = _part() == null && _model.CommonProfile == null;
         _profiles.PlaceholderText = "Several profiles";
         _profiles.SelectedIndex = several ? -1 : _model.Config.Profiles.IndexOf(Shown);
         _delete.IsEnabled = _model.Config.Profiles.Count > 1;
@@ -150,6 +149,9 @@ sealed class ProfileBar : DockPanel
     }
 
     public void Reload() => _profiles.Reload();
+
+    /// <summary>There is nothing to choose a profile for while no device is connected.</summary>
+    public bool CanChoose { set => _profiles.IsVisible = value; }
 }
 
 /// <summary>DeviceMacro: a tab for each connected device.</summary>
@@ -202,7 +204,7 @@ public sealed class DevicesPart : AppPart
         var right = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Children = { buttons, status } };
         ToolTip.SetTip(_keyboard, "The layout of your keyboard");
         _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
-        _bar = new ProfileBar(model, () => _page?.Session.Device ?? DeviceIds.Devices, _keyboard);
+        _bar = new ProfileBar(model, () => _page?.Session.Device, _keyboard);
         _drag = new TabDrag(_deviceTabs);
         _drag.Dropped += (tab, before) =>
         {
@@ -286,6 +288,7 @@ public sealed class DevicesPart : AppPart
     void ShowPage()
     {
         _main.Child = _page ?? _nothing;
+        _bar.CanChoose = _page != null;
         _keyboard.IsVisible = _page is KeyboardPage;
     }
 
