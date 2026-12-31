@@ -413,8 +413,8 @@ public static class MacroText
             if (s.EndsRecording && s.After == ClipAfter.Save)
             {
                 all.Add($"saves as {SoundFormats.First(f => f.Value == (s.SoundAs ?? SoundFormat.Wav)).Name}{(string.IsNullOrWhiteSpace(s.To) ? "" : $" to {s.To.Trim()}")}");
-                all.AddRange(SoundFixNames.Where(f => s.Fixes?.Contains(f.Value) == true).Select(f => Lower(f.Name)));
             }
+            if (s.EndsRecording && s.After != null) all.AddRange(SoundFixNames.Where(f => s.Fixes?.Contains(f.Value) == true).Select(f => Lower(f.Name)));
         }
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");

@@ -372,8 +372,12 @@ public partial class UiTests
         bool Has(string text) => d.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == text);
         ComboBox Device() => d.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record from");
         Shot(d, "200-record-open");
-        Assert.Empty(Fixes());
+        Assert.Equal(5, Fixes().Count());
+        // What is chosen stays when the other way is looked at.
+        Fixes().Last().IsChecked = true;
         Go("Save");
+        Assert.Equal([SoundFix.Clicks], d.Step.Fixes);
+        Fixes().Last().IsChecked = false;
         Assert.Equal(["Normalize", "Remove hum", "Remove breaths", "Remove silence", "Remove clicks and crackles"], Fixes().Select(c => c.Content));
         foreach (var c in Fixes().Take(2)) c.IsChecked = true;
         Fixes().First().IsChecked = false;
@@ -427,6 +431,37 @@ public partial class UiTests
         Assert.True(made.All(m => m.IsVisible));
         Assert.Null(w.ClipMacro.Sound);
         foreach (var m in made) m.Close();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_recording_opens_cleaned_and_Undo_brings_it_back()
+    {
+        File.Delete(Paths.Config);
+        var audio = new FakeAudio();
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: audio);
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        PartWindow? made = null;
+        w.ClipWindowOpened += x => made = x;
+        async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+        var step = new MacroStep { Kind = StepKind.Record, After = ClipAfter.Open, Fixes = [SoundFix.Normalize, SoundFix.Silence] };
+        Assert.Equal("opens ClipMacro, normalize, remove silence", MacroText.Details(step));
+        await model.Clips!.Do(step);
+        audio.Play([.. ClipMacroTests.Sine(440, 1).Select(v => v * 0.2f), .. new float[2 * 48000], .. ClipMacroTests.Sine(440, 1).Select(v => v * 0.2f)]);
+        await Until(() => audio.Left == 0, "the sound");
+        await model.Clips.Do(step);
+        await Until(() => made?.Part is ClipPart { Busy: false, Sound: not null }, "the window");
+        var page = (ClipPart)made!.Part;
+        var raw = SoundFiles.Load(page.OpenFile!);
+        Assert.False(page.Saved);
+        Assert.InRange(page.Sound!.Seconds, 2, raw.Seconds - 1.5);
+        Assert.InRange(SoundEdit.Peak(page.Sound, 0, page.Sound.Length), 0.85f, 1);
+        Press(made.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Undo"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((raw.Length, true), (page.Sound.Length, page.Saved));
+        made.Close();
         w.Close();
     }
 

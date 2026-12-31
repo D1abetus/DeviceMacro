@@ -1387,20 +1387,18 @@ public sealed class StepDialog : Dialog
             // A step from an older version is shown as what it is closest to.
             var after = s.After ??= ClipAfter.Open;
             all.Add(Field("When it stops", Pick<ClipAfter>([("Open ClipMacro", ClipAfter.Open), ("Save", ClipAfter.Save)], after, v => Redraw(() => s.After = v))));
-            if (after == ClipAfter.Open) all.Add(Hint("Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open."));
-            else
+            var fixes = Ui.Column([.. MacroText.SoundFixNames.Select(f => Check(f.Name, s.Fixes?.Contains(f.Value), v =>
             {
-                all.Add(Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)));
-                all.Add(Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)));
-                var fixes = Ui.Column([.. MacroText.SoundFixNames.Select(f => Check(f.Name, s.Fixes?.Contains(f.Value), v =>
-                {
-                    List<SoundFix> chosen = [.. (s.Fixes ?? []).Where(x => x != f.Value), .. v == true ? new[] { f.Value } : []];
-                    s.Fixes = chosen.Count > 0 ? chosen : null;
-                }))]);
-                fixes.Spacing = 2;
-                all.Add(Field("Before saving", fixes));
-                all.Add(Hint("The file is named by the date and time, and a file that is there already is never replaced."));
-            }
+                List<SoundFix> chosen = [.. (s.Fixes ?? []).Where(x => x != f.Value), .. v == true ? new[] { f.Value } : []];
+                s.Fixes = chosen.Count > 0 ? chosen : null;
+            }))]);
+            fixes.Spacing = 2;
+            if (after == ClipAfter.Open)
+                all.AddRange([Field("Do these when it opens", fixes), Hint("Undo in ClipMacro brings the recording back as it was. Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open.")]);
+            else
+                all.AddRange([Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)),
+                    Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)), Field("Before saving", fixes),
+                    Hint("The file is named by the date and time, and a file that is there already is never replaced.")]);
         }
         if (now != Recording.Stop) all.Add(Hint("Mono or stereo, the quality, the length and sound activation come from the audio settings of ClipMacro."));
         return [.. all];

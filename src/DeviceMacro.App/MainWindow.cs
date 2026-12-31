@@ -125,7 +125,7 @@ public sealed class MainWindow : Window
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
-                if (take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => ShowClip(file, why));
+                if (take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => ShowClip(file, why, take.End.Fixes));
             };
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
@@ -379,12 +379,12 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>A recording that a macro made gets a ClipMacro window of its own, so what was open before stays open.</summary>
-    void ShowClip(string file, string? note)
+    void ShowClip(string file, string? note, IReadOnlyList<SoundFix>? fixes)
     {
         if (!File.Exists(file)) return;
         var w = NewClipWindow();
         w.Activate();
-        _ = ((ClipPart)w.Part).OpenSound(file, note);
+        _ = ((ClipPart)w.Part).OpenSound(file, note, fixes);
     }
 
     async Task UpdateNow()

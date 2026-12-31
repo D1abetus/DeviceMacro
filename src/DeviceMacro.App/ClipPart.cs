@@ -1339,7 +1339,8 @@ public sealed class ClipPart : AppPart
     }
 
     /// <summary>What was open before comes back with Undo.</summary>
-    public Task<bool> OpenSound(string file, string? note = null) => Work($"Opening {Path.GetFileName(file)}", async () =>
+    /// <param name="fixes">Cleaned at once. The file stays as it was, and Undo brings its sound back.</param>
+    public Task<bool> OpenSound(string file, string? note = null, IReadOnlyList<SoundFix>? fixes = null) => Work($"Opening {Path.GetFileName(file)}", async () =>
     {
         var (sound, peaks, tags, labels) = await Task.Run(() => SoundFiles.Load(file) is var s ? (s, new SoundPeaks(s), SoundFiles.Tags(file), LabelsOf(file, s)) : default);
         bool video = SoundFiles.IsVideo(file);
@@ -1347,6 +1348,11 @@ public sealed class ClipPart : AppPart
         _separated = null;
         Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), video ? null : file, !video) { Tags = tags, Labels = labels, InFile = video ? null : new(sound) });
         ShowDoc(true);
+        if (fixes is { Count: > 0 } && _doc is { } opened)
+        {
+            await Change(opened, await Task.Run(() => SoundFixes.Apply(sound, fixes)));
+            ShowDoc(true);
+        }
         if (note != null) Tell(note);
         else if (video) Tell("This is the sound of the video. Choose File > Export as to make a sound file of it.");
     });
