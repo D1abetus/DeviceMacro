@@ -21,9 +21,12 @@ public sealed class StepDialog : Dialog
     /// <summary>The step with its new settings.</summary>
     public MacroStep Step { get; }
 
-    public StepDialog(AppModel model, MacroStep step, string title) : base(title)
+    /// <summary>The labels of the macro that the step is in.</summary>
+    readonly IReadOnlyList<string> _labels;
+
+    public StepDialog(AppModel model, MacroStep step, string title, IReadOnlyList<string>? labels = null) : base(title)
     {
-        _model = model;
+        (_model, _labels) = (model, labels ?? []);
         Step = step.Copy();
         var aside = model.Recorder.StepAside();
         IDisposable? capture = null;
@@ -113,6 +116,8 @@ public sealed class StepDialog : Dialog
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Opposite(s, "when none of them is found"), Test("Test", FindTextNow)],
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
+        StepKind.Label => [Field("Name of the label", Box(s.Label, "", v => s.Label = v)), Hint("A place in the macro that \"Go to label\" jumps to. It does nothing by itself.")],
+        StepKind.GoToLabel => [Field("Go to", LabelChoice(s)), Hint("The macro goes on from the label, which can be above or below this step.")],
         StepKind.RunMacro => [Field("Macro", Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v)), Hint("The next step waits until that macro has ended.")],
         StepKind.Message => [Field("Message", Lines(s.Text, v => s.Text = v)), Hint("The macro goes on when the message is closed.")],
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
@@ -247,11 +252,38 @@ public sealed class StepDialog : Dialog
     }
 
     /// <summary>How long to try, and what happens after that.</summary>
-    static Control Limit(MacroStep s)
+    Control Limit(MacroStep s)
     {
-        var then = Ui.Choice<bool>([("stop the macro", false), ("go on with the next step", true)], s.GoOn == true, v => s.GoOn = v ? true : null);
+        var where = new ContentControl();
+        void ShowLabels() => where.Content = s.Label != null ? LabelChoice(s) : null;
+        var then = Ui.Choice([("stop the macro", AfterTime.Stop), ("go on with the next step", AfterTime.GoOn), ("go to label", AfterTime.Label)],
+            s.Label != null ? AfterTime.Label : s.GoOn == true ? AfterTime.GoOn : AfterTime.Stop, v =>
+            {
+                (s.GoOn, s.Label) = (v == AfterTime.GoOn ? true : null, v == AfterTime.Label ? "" : null);
+                ShowLabels();
+            });
+        ShowLabels();
         return Ui.Column(Ui.Row(new TextBlock { Text = "Time limit" }, Ui.Number(s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)")),
-            Ui.Row(new TextBlock { Text = "When the time runs out" }, then));
+            Ui.Row(new TextBlock { Text = "When the time runs out" }, then, where));
+    }
+
+    enum AfterTime { Stop, GoOn, Label }
+
+    /// <summary>The labels of this macro. The first one is chosen until the person picks another.</summary>
+    Control LabelChoice(MacroStep s)
+    {
+        if (string.IsNullOrWhiteSpace(s.Label))
+        {
+            if (_labels.Count == 0) return Hint("This macro has no labels yet. Add one from Labels > Label, and choose it here after that.");
+            s.Label = _labels[0];
+        }
+        string now = _labels.FirstOrDefault(l => MacroBlocks.SameLabel(l, s.Label)) ?? s.Label.Trim();
+        var all = _labels.Select(l => (l, l));
+        // One that has been deleted stays in sight.
+        if (!_labels.Contains(now)) all = all.Prepend(($"{now} (not in this macro)", now));
+        var choice = Ui.Choice(all, now, v => s.Label = v);
+        Avalonia.Automation.AutomationProperties.SetName(choice, "Label");
+        return choice;
     }
 
     // --- keys and mouse ----------------------------------------------------------------

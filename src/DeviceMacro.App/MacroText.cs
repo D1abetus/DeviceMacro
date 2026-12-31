@@ -166,6 +166,8 @@ public static class MacroText
         StepKind.Repeat => s.Count > 0 ? $"REPEAT {s.Count} {(s.Count == 1 ? "time" : "times")}" : "REPEAT until stopped",
         StepKind.EndRepeat => "END REPEAT",
         StepKind.LeaveRepeat => "Leave the REPEAT",
+        StepKind.Label => string.IsNullOrWhiteSpace(s.Label) ? "Label (no name)" : $"Label {LabelName(s)}",
+        StepKind.GoToLabel => $"Go to label {LabelName(s)}",
         StepKind.StopMacro => "Stop this macro",
         StepKind.RunMacro => $"Run the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
@@ -289,6 +291,8 @@ public static class MacroText
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
     static string Image(MacroStep s) => s.Image?.Split(':')[0] is { Length: > 0 } size ? $"the image ({size})" : "an image (none chosen)";
 
+    static string LabelName(MacroStep s) => string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"";
+
     static string Texts(MacroStep s) => s.Texts is { Count: > 0 } all ? $"the text {string.Join(" or ", all.Select(t => $"\"{t}\""))}" : "a text (none given)";
 
     public static readonly (string Name, WhichPlace Value)[] Places =
@@ -319,7 +323,7 @@ public static class MacroText
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
         bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText;
-        Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {(s.GoOn == true ? "goes on" : "stops")}" : "without a time limit");
+        Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {(s.Label != null ? $"goes to label {LabelName(s)}" : s.GoOn == true ? "goes on" : "stops")}" : "without a time limit");
         Add(s.Volume is { } v && v != 100, $"volume {s.Volume}%");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
         return string.Join(", ", all);
