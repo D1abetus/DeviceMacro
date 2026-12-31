@@ -370,7 +370,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     if (loop.Left == 1) break;
                     // A loop without any waits must not take all of the processor.
                     await Task.Delay(1, stop);
-                    if (steps[loop.Start].If is { } asLongAs && !await IsSo(asLongAs)) break;
+                    if (steps[loop.Start] is { If: { } asLongAs, IfOnce: not true } && !await IsSo(asLongAs)) break;
                     loops.Push((loop.Start, loop.Left < 0 ? -1 : loop.Left - 1));
                     i = loop.Start;
                     break;

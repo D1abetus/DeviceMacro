@@ -163,7 +163,7 @@ public static class MacroText
         StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.Else => "ELSE",
         StepKind.EndIf => "END IF",
-        StepKind.Repeat when s.If != null => $"REPEAT {(s.Count > 0 ? $"up to {s.Count} {(s.Count == 1 ? "time" : "times")} " : "")}{Describe(s.If)}",
+        StepKind.Repeat when s.If != null => $"REPEAT {(s.Count > 0 ? $"{(s.IfOnce == true ? "" : "up to ")}{s.Count} {(s.Count == 1 ? "time" : "times")} " : "")}{Describe(s.If)}",
         StepKind.Repeat => s.Count > 0 ? $"REPEAT {s.Count} {(s.Count == 1 ? "time" : "times")}" : "REPEAT until stopped",
         StepKind.EndRepeat => "END REPEAT",
         StepKind.LeaveRepeat => "Leave the REPEAT",
@@ -305,7 +305,7 @@ public static class MacroText
     /// <summary>The settings that <see cref="Describe(MacroStep)"/> leaves out.</summary>
     public static string Details(MacroStep s)
     {
-        if (s.If != null) return Details(s.If);
+        if (s.If != null) return string.Join(", ", new[] { s.IfOnce == true ? "checked only the first time" : "", Details(s.If) }.Where(t => t.Length > 0));
         var all = new List<string>();
         void Add(bool when, string text) { if (when) all.Add(text); }
         Add(s is { Kind: StepKind.Obs, Obs: ObsAction.Source } && !string.IsNullOrWhiteSpace(s.Title), $"in the scene {s.Title}");

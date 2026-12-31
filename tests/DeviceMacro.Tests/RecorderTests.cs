@@ -66,15 +66,16 @@ public class RecorderTests
         Assert.Equal(["a", "a", "b", "o", "i", "i", "o", "i", "i", "end"], input.Log.Select(l => l[5..]));
 
         // Ends when it is not so any more, with and without a limit.
-        foreach (int count in new[] { 0, 5 })
+        foreach (var (count, once) in new[] { (0, false), (5, false), (3, true) })
         {
             string file = Path.GetTempFileName();
             try
             {
-                MacroStep there = new() { Kind = StepKind.Repeat, Count = count, If = new() { Kind = StepKind.IfFile, Target = file } };
-                (input, _, failed) = await Play([there, Say("x"), new() { Kind = StepKind.MoveFile, Target = file, To = file + ".moved", Finish = true }, end, Say("end")]);
+                MacroStep there = new() { Kind = StepKind.Repeat, Count = count, IfOnce = once ? true : null, If = new() { Kind = StepKind.IfFile, Target = file } };
+                (input, _, failed) = await Play([there, Say("x"), new() { Kind = StepKind.IfFile, Target = file }, new() { Kind = StepKind.MoveFile, Target = file, To = file + ".moved", Finish = true }, Only(StepKind.EndIf), end, Say("end")]);
                 Assert.Empty(failed);
-                Assert.Equal(["x", "end"], input.Log.Select(l => l[5..]));
+                // Checked only the first time, all the rounds are played.
+                Assert.Equal(once ? ["x", "x", "x", "end"] : ["x", "end"], input.Log.Select(l => l[5..]));
             }
             finally { File.Delete(file + ".moved"); File.Delete(file); }
         }
@@ -91,7 +92,9 @@ public class RecorderTests
         File.Delete(path);
         s.Copy().If!.Target = "b.txt";
         Assert.Equal(("a.txt", MacroText.Describe(s)), (s.If.Target, MacroText.Describe(read)));
-        s.Count = 0;
+        s.IfOnce = true;
+        Assert.Equal(("REPEAT 5 times IF the file a.txt does not exist", "checked only the first time"), (MacroText.Describe(s), MacroText.Details(s)));
+        (s.Count, s.IfOnce) = (0, null);
         Assert.Equal("REPEAT IF the file a.txt does not exist", MacroText.Describe(s));
     }
 
@@ -548,6 +551,11 @@ public partial class UiTests
             Assert.Equal(77, d.Step.If!.X); // the settings are still there
             Click(d, "IF False");
             Assert.Equal((null, true), (d.Step.Not, d.Step.If!.Not));
+            Click(d, "Only the first time");
+            Assert.Equal((true, true), (d.Step.IfOnce, d.Step.If!.Not));
+            Shot(d, "52-repeat-if-first-time");
+            Click(d, "On every repeat");
+            Assert.Null(d.Step.IfOnce);
             d.Step.Count = 10;
         });
         Assert.Contains(macro.Steps.Index(), s => s.Item is { Kind: StepKind.Repeat, If.Kind: StepKind.IfPixel } && macro.Steps[s.Index + 1].Kind == StepKind.EndRepeat);

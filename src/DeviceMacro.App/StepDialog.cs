@@ -196,9 +196,11 @@ public sealed class StepDialog : Dialog
         }));
         return
         [
-            Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times at most (0 = no limit)")),
-            Field("Only as long as", menu),
-            TrueOrFalse(condition, "Checked before every round. IF True repeats as long as this is so, IF False as long as it is not. After that the macro goes on from END REPEAT."),
+            Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint(s.IfOnce == true ? "times (0 = until stopped)" : "times at most (0 = no limit)")),
+            Field(s.IfOnce == true ? "Only if" : "Only as long as", menu),
+            Field("Check the IF", Pick<bool>([("On every repeat", false), ("Only the first time", true)], s.IfOnce == true, v => Redraw(() => s.IfOnce = v ? true : null))),
+            TrueOrFalse(condition, s.IfOnce == true ? "IF True repeats all the times when this is so at the start, IF False when it is not. Otherwise the steps inside are not played."
+                : "IF True repeats as long as this is so, IF False as long as it is not. After that the macro goes on from END REPEAT."),
             .. Parts(condition)
         ];
     }

@@ -102,6 +102,8 @@ public sealed class MacroStep
     public int? Count { get; set; }
     /// <summary>For REPEAT: the condition that is checked before every round. The rounds end when it is not so. Null repeats without a condition.</summary>
     public MacroStep? If { get; set; }
+    /// <summary>The condition of a REPEAT is checked only before the first round.</summary>
+    public bool? IfOnce { get; set; }
     public string? MacroId { get; set; }
     /// <summary>A date format of .NET.</summary>
     public string? Format { get; set; }
