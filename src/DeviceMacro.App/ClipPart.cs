@@ -70,6 +70,8 @@ public sealed class ClipPart : AppPart
     readonly List<Action> _leave = [];
     /// <summary>A finished recording that has not been opened yet.</summary>
     (string File, string? Note, bool Mine)? _recorded;
+    /// <summary>The recording that shows here now. Null for a moment when this page has just asked for one.</summary>
+    ClipTake? _take;
     ClipOrder? _order;
     /// <summary>What was open before the order. It comes back afterwards.</summary>
     Doc? _before;
@@ -310,29 +312,27 @@ public sealed class ClipPart : AppPart
         });
         if (model.Clips is { } clips)
         {
-            // A button or a macro can start and stop the same recording, and it comes to the first page. Each window gets its own.
-            bool Ours() => clips.By == this || clips.By == null && _first;
-            void Started(string _)
+            // Each window has its own recording. Those of buttons and macros show on the first page while nothing is open there, and never cover an open sound.
+            void Started(ClipTake take) => Dispatcher.UIThread.Post(() =>
             {
-                if (Ours()) Dispatcher.UIThread.Post(() => { if (!_recording && !_busy) ShowRecording(); });
-            }
-            void Saved(string path, string? why)
+                if (take.By == this) _take = take;
+                else if (take.By == null && _first && !_recording && !_busy && _doc == null && clips.Takes.Contains(take)) ShowRecording(take);
+            });
+            void Saved(ClipTake take, string path, string? why) => Dispatcher.UIThread.Post(() =>
             {
-                bool ours = Ours(), mine = clips.By == this;
+                if (_recording && _take == take) EndRecording();
+                else ShowButtons();
+                bool mine = take.By == this;
+                // What a step wants to open or save is not taken here, see MainWindow.
+                if (!mine && (take.By != null || !_first || take.End != null)) return;
+                _recorded = (path, why, mine);
+                OpenRecorded();
+            });
+            void Failed(ClipTake take, string why)
+            {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (_recording && ours) EndRecording();
-                    else ShowButtons();
-                    if (!ours) return;
-                    _recorded = (path, why, mine);
-                    OpenRecorded();
-                });
-            }
-            void Failed(string why)
-            {
-                if (Ours()) Dispatcher.UIThread.Post(() =>
-                {
-                    if (!_recording) return;
+                    if (!_recording || _take != take) return;
                     EndRecording();
                     Tell(why, true);
                 });
@@ -445,7 +445,7 @@ public sealed class ClipPart : AppPart
         _leave.Clear();
         _playing?.Cancel();
         _job?.Cancel();
-        if (_recording) _ = _model.Clips?.Do(Turn.Off);
+        if (_recording) _ = _model.Clips?.Do(Turn.Off, by: this);
     }
 
     void ShowPlace()
@@ -534,15 +534,15 @@ public sealed class ClipPart : AppPart
 
     void Tick()
     {
-        if (!_recording || _model.Clips is not { } clips) _heard.Show();
+        if (!_recording) _heard.Show();
         else
         {
-            if (!clips.Waiting) _levels.Add(clips.Level);
-            _about.Text = clips.Waiting ? $"Waiting for a sound louder than {_model.Config.ClipLevel} dB. Press Stop to end it." : RecordingHelp;
+            if (_take is { Waiting: false, Paused: false }) _levels.Add(_take.Level);
+            _about.Text = _take is { Paused: true } ? "Paused. Press Stop to end it." : _take is { Waiting: true } ? $"Waiting for a sound louder than {_model.Config.ClipLevel} dB. Press Stop to end it." : RecordingHelp;
             // More than fits on any screen.
             if (_levels.Count > 6000) _levels.RemoveRange(0, 3000);
-            _now.Text = WaveView.Time(clips.Seconds, 1);
-            _heard.Show(clips.Level);
+            _now.Text = WaveView.Time(_take?.Seconds ?? 0, 1);
+            _heard.Show(_take?.Level ?? 0);
             _view.InvalidateVisual();
         }
         if (_playing != null && _view.Playing is { } at && _doc is { } d)
@@ -1114,15 +1114,10 @@ public sealed class ClipPart : AppPart
         {
             if (_recording)
             {
-                await clips.Do(Turn.Off);
+                await (_take is { By: null } take ? clips.End(take) : clips.Do(Turn.Off, by: this));
                 return;
             }
-            if (clips.Recording)
-            {
-                Tell("Another window, a button or a macro is recording now. Stop that first.", true);
-                return;
-            }
-            ShowRecording();
+            ShowRecording(null);
             // Recordings for another part are kept apart, so that they do not become the latest clip.
             await clips.Do(Turn.On, default, _order is { } o ? new(o.Source(), Path.Combine(_model.ClipFolder, o.For)) : null, this);
         }
@@ -1136,8 +1131,9 @@ public sealed class ClipPart : AppPart
 
     const string RecordingHelp = "Press Stop to end it";
 
-    void ShowRecording()
+    void ShowRecording(ClipTake? take)
     {
+        _take = take;
         EndPause();
         _playing?.Cancel();
         _levels.Clear();
@@ -1162,7 +1158,7 @@ public sealed class ClipPart : AppPart
 
     void EndRecording()
     {
-        _recording = false;
+        (_recording, _take) = (false, null);
         _view.ShowLive(null);
         ShowDoc(false, _view.From, _view.To);
     }

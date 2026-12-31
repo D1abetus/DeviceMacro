@@ -425,8 +425,16 @@ Records, edits and converts sound clips. Everything happens on this computer.
 
 ### Recording clips
 
-**Record sound** is in the menu of every button and among the steps of macros, under **ClipMacro**. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. **Start recording sound** and **Stop recording sound** do only the one, for two buttons or for the start and the end of a macro.
-The finished clip is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open.
+**Record sound** is in the menu of every button and among the steps of macros, under **ClipMacro**. The first press starts recording, and the next one stops and saves the clip as a WAV or MP3 file. A clip can also end by itself after a time that you set, such as 10 seconds. In the menu of a button, **Start recording sound** and **Stop recording sound** do only the one, for two buttons.
+
+In a macro, **ClipMacro > Record sound** has all of this in one step:
+
+- **Start / Stop**, **Start / Pause**, **Start** or **Stop**. A paused recording goes on in the same file. **Start** goes on with a paused one too, and **Stop** also ends a paused one.
+- **Record from** chooses the device: a microphone, or what an output plays. Many devices can be recorded at the same time, each with a step of its own. **Stop** ends the recording of one device, or every recording that is running.
+- **Open ClipMacro** opens the finished recording in a new ClipMacro window, so you can start another one while the earlier ones stay open.
+- **Save** saves it ready in the folder that you choose, as WAV, MP3, M4A or FLAC. Before that it can normalize it and remove hum, breaths, silence, and clicks and crackles. If the file can't be made, the recording stays as a WAV file in the folder of the clips.
+
+A clip that a button records is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open. While it is recorded, a sound that is open in ClipMacro stays in sight.
 
 - **Audio settings** in ClipMacro, and **Settings > Sounds** on the home page, choose what is recorded: the same device as the audio input, another microphone, or what an output plays. Mono or stereo, the quality (sample rate, 16000 to 96000 Hz), the length, the file format and the save location of the clips are there too. Without a choice it is `DeviceMacro clips` in your Music folder.
 - **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.

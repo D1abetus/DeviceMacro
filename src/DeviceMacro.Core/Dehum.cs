@@ -11,9 +11,16 @@ public static class Dehum
 
     public static SoundData Apply(SoundData s, int from, int to)
     {
+        if (s.Length < s.Rate) throw new InvalidOperationException("The sound is too short to tell what is hum. It has to be at least a second.");
+        return Find(s, from, to) ?? throw new InvalidOperationException("No hum was found. For other steady noise, choose Effect > Reduce noise.");
+    }
+
+    /// <summary>The sound without its hum, or null when it has none or is too short to tell.</summary>
+    public static SoundData? Find(SoundData s, int from, int to)
+    {
         // A short part is too little to tell the hum from, so some of what is around it is used too.
         int more = Math.Max(0, (int)(2 * Look * s.Rate) - (to - from)), a = Math.Max(0, from - more), b = Math.Min(s.Length, to + more);
-        if (b - a < s.Rate) throw new InvalidOperationException("The sound is too short to tell what is hum. It has to be at least a second.");
+        if (b - a < s.Rate) return null;
         bool heard = false;
         var made = s with
         {
@@ -33,7 +40,7 @@ public static class Dehum
                 return result;
             })]
         };
-        return heard ? made : throw new InvalidOperationException("No hum was found. For other steady noise, choose Effect > Reduce noise.");
+        return heard ? made : null;
     }
 
     /// <summary>The tones of the hum. Empty when there is none.</summary>

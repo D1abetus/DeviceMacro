@@ -195,6 +195,7 @@ public static class MacroText
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {volume}%" : LinkText(s),
         StepKind.StopSounds => "Stop sounds",
+        StepKind.Record when s.Pauses != true && s.Turn is null or Turn.Toggle => "Start or stop recording sound",
         StepKind.Record or StepKind.PlayClip => LinkText(s),
         StepKind.SteamMouse => $"Steam Controller: {Lower(LinkText(s))}",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
@@ -211,6 +212,11 @@ public static class MacroText
 
     public static readonly (string Name, DesktopAction Value)[] DesktopActions = [("Go to the next virtual desktop", DesktopAction.Next), ("Go to the previous virtual desktop", DesktopAction.Previous),
         ("Go to a virtual desktop by number", DesktopAction.GoTo), ("Make a new virtual desktop", DesktopAction.New), ("Close this virtual desktop", DesktopAction.Close), ("Open Task View", DesktopAction.TaskView)];
+
+    public static readonly (string Name, SoundFormat Value)[] SoundFormats = [("WAV", SoundFormat.Wav), ("MP3", SoundFormat.Mp3), ("M4A", SoundFormat.M4a), ("FLAC", SoundFormat.Flac)];
+
+    public static readonly (string Name, SoundFix Value)[] SoundFixNames =
+        [("Normalize", SoundFix.Normalize), ("Remove hum", SoundFix.Hum), ("Remove breaths", SoundFix.Breaths), ("Remove silence", SoundFix.Silence), ("Remove clicks and crackles", SoundFix.Clicks)];
 
     public static readonly (string Name, ShotFormat Value)[] ShotFormats = [("PNG", ShotFormat.Png), ("JPG", ShotFormat.Jpg), ("WebP", ShotFormat.WebP), ("BMP", ShotFormat.Bmp)];
 
@@ -260,6 +266,7 @@ public static class MacroText
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
         if (s.Kind == StepKind.AppVolume) return s.Volume is { } volume ? $"{AppName(s)} volume {volume}%" : By($"Unmute {AppName(s)}", $"Mute {AppName(s)}", $"Mute or unmute {AppName(s)}");
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
+        if (s is { Kind: StepKind.Record, Pauses: true }) return "Start or pause recording sound";
         if (s.Kind == StepKind.Record) return By("Start recording sound", "Stop recording sound", "Record sound");
         if (s.Kind == StepKind.SteamMouse)
             return By("Mouse and keys on", "Mouse and keys off", "Mouse and keys on or off");
@@ -355,6 +362,17 @@ public static class MacroText
         Add(s.Area == SearchArea.Window, "in the window in front");
         Add(s.Area == SearchArea.Region && s.Region is { Count: 4 }, s.Region is [var x, var y, var w, var h] ? $"area {x}, {y}, {w} x {h}" : "");
         Add(s.Area == SearchArea.Place, $"at {s.X}, {s.Y}");
+        if (s.Kind == StepKind.Record)
+        {
+            Add(s.Device != null, $"{(s.Playing == true ? "computer sound" : "microphone")}: {(s.Device is { Length: > 0 } device ? device : "Windows default")}");
+            Add(s is { Turn: Turn.Off, Device: null }, "every recording");
+            if (s.EndsRecording && s.After == ClipAfter.Open) all.Add("opens ClipMacro");
+            if (s.EndsRecording && s.After == ClipAfter.Save)
+            {
+                all.Add($"saves as {SoundFormats.First(f => f.Value == (s.SoundAs ?? SoundFormat.Wav)).Name}{(string.IsNullOrWhiteSpace(s.To) ? "" : $" to {s.To.Trim()}")}");
+                all.AddRange(SoundFixNames.Where(f => s.Fixes?.Contains(f.Value) == true).Select(f => Lower(f.Name)));
+            }
+        }
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
         bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode;

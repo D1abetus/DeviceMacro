@@ -110,6 +110,11 @@ public sealed class MainWindow : Window
         if (Voice != null) Add(list, new ListenPart(model, Voice), model.Voice);
         Add(list, ClipMacro, null);
         ClipMacro.NewWindow += () => NewClipWindow();
+        if (model.Clips is { } clips)
+            clips.Saved += (take, file, why) =>
+            {
+                if (take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => ShowClip(file, why));
+            };
         if (Sound != null)
             Sound.RecordRequested += () =>
             {
@@ -281,6 +286,7 @@ public sealed class MainWindow : Window
     }
 
     readonly List<PartWindow> _clipWindows = [];
+    public event Action<PartWindow>? ClipWindowOpened;
 
     /// <summary>One more ClipMacro, with a sound of its own.</summary>
     public PartWindow NewClipWindow()
@@ -311,7 +317,17 @@ public sealed class MainWindow : Window
         };
         _clipWindows.Add(w);
         w.Show();
+        ClipWindowOpened?.Invoke(w);
         return w;
+    }
+
+    /// <summary>A recording that a macro made gets a ClipMacro window of its own, so what was open before stays open.</summary>
+    void ShowClip(string file, string? note)
+    {
+        if (!File.Exists(file)) return;
+        var w = NewClipWindow();
+        w.Activate();
+        _ = ((ClipPart)w.Part).OpenSound(file, note);
     }
 
     async Task UpdateNow()

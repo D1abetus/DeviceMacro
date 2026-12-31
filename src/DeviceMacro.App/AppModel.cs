@@ -124,9 +124,10 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         {
             _player.Clips = Clips = new ClipRecorder(audio, () => _clipSetup);
             SetClips();
-            Clips.Started += name => Post(() => Say($"Recording {name}"));
-            Clips.Saved += (file, why) => Post(() => Say($"The clip was saved: {file}{(why == null ? "" : $" {why}")}"));
-            Clips.Failed += why => Post(() => Say($"No clip was saved. {why}"));
+            Clips.Started += take => Post(() => Say(Clips.Takes.Count is > 1 and var n ? $"Recording {take.Name}, {n} recordings at the same time" : $"Recording {take.Name}"));
+            Clips.PauseChanged += take => Post(() => Say(take.Paused ? $"The recording is paused: {take.Name}" : $"The recording goes on: {take.Name}"));
+            Clips.Saved += (_, file, why) => Post(() => Say($"The clip was saved: {file}{(why == null ? "" : $" {why}")}"));
+            Clips.Failed += (_, why) => Post(() => Say($"No clip was saved. {why}"));
         }
         if (audio != null && speech != null)
         {
@@ -157,7 +158,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public Task Preview(string file, CancellationToken stop) => _sounds?.Preview(file, Config.ClipOutput, stop) ?? Task.CompletedTask;
 
     void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
-        { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null };
+        { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Finish = SoundFiles.Finish };
 
     DeckSetup DeckSetup(string device) => Config.DeckSetup(id => MacroText.Describe(Config, device, id, ""), device);
 

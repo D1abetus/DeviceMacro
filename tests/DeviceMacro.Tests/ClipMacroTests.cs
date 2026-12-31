@@ -480,9 +480,9 @@ public partial class UiTests
         Assert.Null(page.Sound);
         OpenPart(w, "ClipMacro");
         await Opened("the waiting clip");
-        // Recorded while the page is open.
+        // Recorded while the page is open: what is open there is not covered.
         await Run(Turn.On);
-        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Recording");
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Recording");
         await Run(Turn.Off);
         await Opened("the second clip");
         // Edits are not pushed aside.
