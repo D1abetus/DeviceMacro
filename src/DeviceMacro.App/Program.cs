@@ -14,6 +14,8 @@ static class Program
     static int Main(string[] args)
     {
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Crash: {e.ExceptionObject}");
+        if (CompiledMacro.Find() is { } compiled) return compiled.Run(args);
+        if (args is ["--check-compile", var made, var from, var to]) return CompiledMacro.Check(made, from, to);
         if (args is ["--check", var sound]) return Check(sound);
         if (args is ["--check-overlay"])
         {
@@ -162,6 +164,8 @@ public sealed class App : Application
     public static EventWaitHandle? ShowRequested, QuitRequested;
     /// <summary>Only the mouse path is tried, and then the program ends.</summary>
     public static bool Checking;
+    /// <summary>This program is a macro that was compiled, and only plays it.</summary>
+    internal static CompiledMacro? Compiled;
     AppModel? _model;
     MainWindow? _window;
 
@@ -175,7 +179,12 @@ public sealed class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (Checking && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime check)
+        if (Compiled != null && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime alone)
+        {
+            alone.Exit += (_, _) => Compiled.Dispose();
+            Dispatcher.UIThread.Post(() => _ = Compiled.Play(alone.Shutdown));
+        }
+        else if (Checking && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime check)
         {
             Dispatcher.UIThread.Post(async () =>
             {
@@ -253,10 +262,7 @@ public sealed class App : Application
     }
 
     /// <summary>Only the published program updates itself, not a build that runs from source.</summary>
-    static Updater? CreateUpdater() =>
-        OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe && Path.GetFileName(exe).Equals("DeviceMacro.exe", StringComparison.OrdinalIgnoreCase)
-            && !File.Exists(Path.Combine(AppContext.BaseDirectory, "DeviceMacro.dll"))
-            ? new Updater(Updater.CreateHttp(), exe, Updater.CurrentVersion) : null;
+    static Updater? CreateUpdater() => Updater.FinishedProgram is { } exe ? new Updater(Updater.CreateHttp(), exe, Updater.CurrentVersion) : null;
 
     void ShowWindow()
     {

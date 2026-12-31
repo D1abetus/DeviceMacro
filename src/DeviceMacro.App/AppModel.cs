@@ -4,7 +4,7 @@ using DeviceMacro.Core;
 namespace DeviceMacro.App;
 
 /// <summary>Holds the settings, saves them, and passes changes to the devices. Used from the UI thread.</summary>
-public sealed partial class AppModel : IDisposable
+public sealed partial class AppModel : IRunningMacros, IDisposable
 {
     readonly MacroPlayer _player;
     readonly DispatcherTimer _saveTimer, _frontTimer, _lockTimer;
@@ -76,6 +76,7 @@ public sealed partial class AppModel : IDisposable
     public IReadOnlyList<RunningMacro> Running => _player.Running;
     /// <summary>Stops one macro and its sounds.</summary>
     public void StopMacro(RunningMacro macro) => _player.Stop(macro);
+    public IReadOnlyCollection<string>? StopKeys(RunningMacro r) => r.Slot == Recorder.Slot && Recorder.Plays(r.Id) ? Recorder.Settings.PlayKeys : null;
     /// <summary>What was copied in one window of ClipMacro can be pasted in all of them.</summary>
     public SoundData? CopiedSound { get; private set; }
     public event Action? SoundCopied;
@@ -811,6 +812,22 @@ public sealed partial class AppModel : IDisposable
 
     public Task ExportMacros(string file, IReadOnlyList<Macro> macros) =>
         WriteBackup(Backup.Prepare(file, Config, macros, Paths.Folder, Updater.CurrentVersion), $"{Count(macros.Count, "macro")} {(macros.Count == 1 ? "was" : "were")} saved to {file}");
+
+    /// <summary>The finished DeviceMacro.exe that macros become programs with, or null when the app runs from source.</summary>
+    internal string? Program { get; set; } = Updater.FinishedProgram;
+
+    /// <summary>Why a macro can't be a program of its own, or null when it can.</summary>
+    public string? CompileProblem(Macro macro)
+    {
+        if (Program == null) return "Only the finished DeviceMacro.exe can make macros into programs.";
+        if (macro.Steps.Count == 0) return $"\"{macro.Name}\" has no steps yet.";
+        var unfit = MacroExe.Unfit(Config, macro).Select(MacroText.Short).Distinct().ToList();
+        return unfit.Count == 0 ? null : $"\"{macro.Name}\" can't be made into an exe, because these steps work only inside DeviceMacro: {string.Join(", ", unfit)}.";
+    }
+
+    /// <summary>Makes a program that plays the macro, on this or another computer, also without DeviceMacro.</summary>
+    public Task CompileMacro(string file, Macro macro) =>
+        WriteBackup(MacroExe.Prepare(file, Program!, Config, macro, Paths.Folder, Updater.CurrentVersion), $"\"{macro.Name}\" was made into {file}");
 
     public static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 

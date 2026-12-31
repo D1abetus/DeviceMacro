@@ -56,6 +56,22 @@ if (-not $overlay.WaitForExit(60000)) { $overlay.Kill(); throw 'The mouse path c
 $checked = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
 if ($checked -notmatch 'mouse path works') { throw "The mouse path did not work: $checked" }
 
+# A macro made into a program of its own. It must play and end by itself, and leave the settings alone.
+$source = Join-Path $folder 'from.txt'
+$target = Join-Path $folder 'copied.txt'
+$macro = Join-Path $folder 'My macro.exe'
+Set-Content $source 'copied by a compiled macro'
+$make = Start-Process $app -ArgumentList '--check-compile', "`"$macro`"", "`"$source`"", "`"$target`"" -PassThru -Wait
+if ($make.ExitCode -ne 0) { throw "The macro was not made into a program: $(Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw)" }
+Write-Host "Compiled macro: $((Get-Item $macro).Length) bytes, DeviceMacro: $((Get-Item $app).Length) bytes"
+$own = Join-Path ([IO.Path]::GetTempPath()) 'DeviceMacro'
+$played = Start-Process $macro -PassThru
+if (-not $played.WaitForExit(60000)) { $played.Kill(); throw 'The compiled macro did not end' }
+if ($played.ExitCode -ne 0 -or -not (Test-Path $target)) { throw "The compiled macro did not play: $(Get-Content "$own/exe-log.txt" -Raw -ErrorAction Ignore)" }
+if (Test-Path "$env:DEVICEMACRO_HOME/settings.json") { throw 'The compiled macro changed the settings' }
+if (Get-ChildItem $own -Directory -ErrorAction Ignore) { throw 'The compiled macro left files behind' }
+Write-Host 'A compiled macro played and ended.'
+
 function Wait-Window($process) {
     for ($i = 0; $i -lt 60; $i++) {
         $process.Refresh()

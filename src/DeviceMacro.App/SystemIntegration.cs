@@ -85,6 +85,8 @@ public static class Secrets
 public static class Log
 {
     internal const int Full = 1_000_000;
+    /// <summary>A macro that is a program of its own writes somewhere else.</summary>
+    internal static string File { get; set; } = Paths.LogFile;
     static readonly Lock Gate = new();
     static readonly HashSet<string> Told = [];
 
@@ -101,11 +103,11 @@ public static class Log
         {
             lock (Gate)
             {
-                Directory.CreateDirectory(Paths.Folder);
-                var f = new FileInfo(Paths.LogFile);
+                Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+                var f = new FileInfo(File);
                 // The last full log stays beside the new one.
-                if (f.Exists && f.Length > Full) f.MoveTo(Paths.LogFile + ".old", true);
-                File.AppendAllText(Paths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}");
+                if (f.Exists && f.Length > Full) f.MoveTo(File + ".old", true);
+                System.IO.File.AppendAllText(File, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}");
             }
         }
         catch (IOException) { }

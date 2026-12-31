@@ -62,6 +62,15 @@ public sealed partial class Config
         return name;
     }
 
+    /// <summary>A copy in the same folder. It has no shortcut, because one shortcut can play only one macro.</summary>
+    public Macro Duplicate(Macro macro)
+    {
+        var m = macro.Copy();
+        (m.Id, m.Name, m.HotKey) = (Macro.NewId(), FreeMacroName($"{macro.Name} copy"), null);
+        Macros.Add(m);
+        return m;
+    }
+
     /// <summary>Removes a macro from the list. Buttons that used it go back to their default.</summary>
     public void DeleteMacro(Macro macro)
     {
