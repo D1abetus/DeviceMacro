@@ -1073,7 +1073,7 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         var page = w.KeyMice!;
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.KeyMice!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible; }, "mouse");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.KeyMice!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible && page.View.Look == PlainLook.Of(known); }, "mouse and its picture");
         Assert.Equal(name, page.Title);
         w.UpdateLayout();
         ClickAll(w, page.View, page.Buttons, known.Buttons.Select(b => b.Id));
@@ -1399,6 +1399,52 @@ public partial class UiTests
         Box(At(0, 1), At(1, 1), RawInputModifiers.Shift);
         Assert.Equal([(0, 1), (1, 1), (8, 8)], page.View.Group);
         Assert.Equal(pads, model.Profile.SavePads());
+
+        // The right mouse button on a chosen pad keeps all of them, and on another one chooses it.
+        void Right(int x, int y, string choice)
+        {
+            w.MouseDown(At(x, y), Avalonia.Input.MouseButton.Right);
+            w.MouseUp(At(x, y), Avalonia.Input.MouseButton.Right);
+            Dispatcher.UIThread.RunJobs();
+            var items = w.GetVisualDescendants().OfType<MenuItem>().Where(i => i.IsEffectivelyVisible).ToList();
+            Assert.Equal(["Copy", "Cut", "Paste", "Clear"], items.Select(i => i.Header as string));
+            if (choice == "Copy") Shot(w, "31-launchpad-right-click");
+            var item = items.Single(i => i.Header as string == choice);
+            Assert.True(item.IsEnabled);
+            item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Shut() { w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Dispatcher.UIThread.RunJobs(); }
+        PadLook? LookAt(int x, int y) => model.Profile.LookOf(new("1", x, y));
+        model.Profile.SetLook(new("1", 0, 1), (LookAt(0, 1) ?? new()) with { Label = "A" });
+        model.Profile.SetLook(new("1", 1, 1), (LookAt(1, 1) ?? new()) with { Label = "B" });
+        model.Touch();
+        string before = Looks();
+        page.View.SelectMany([(0, 1), (1, 1)]);
+        Right(1, 1, "Copy");
+        Shut();
+        Assert.Equal(2, page.View.Group.Count);
+        Right(3, 6, "Paste");
+        Shut();
+        Assert.Equal(("A", "B"), (LookAt(3, 6)?.Label, LookAt(4, 6)?.Label));
+        Click(w, "Undo");
+        Assert.Equal(before, Looks());
+        page.View.SelectMany([(0, 1), (1, 1)]);
+        Right(0, 1, "Cut");
+        Shut();
+        Assert.Equal((null, null), (LookAt(0, 1), LookAt(1, 1)));
+        // The last pad of the row has room for one of the two.
+        page.View.Select(8, 6);
+        w.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("A", LookAt(8, 6)?.Label);
+        Assert.Contains("1 pad did not fit", model.Notice);
+        Click(w, "Dismiss");
+        Right(8, 6, "Clear");
+        Shut();
+        Assert.Null(LookAt(8, 6));
+        for (int i = 0; i < 3; i++) Click(w, "Undo");
+        Assert.Equal(before, Looks());
 
         // The slider dims every light and stays while it is dragged.
         page.View.Select(6, 6);

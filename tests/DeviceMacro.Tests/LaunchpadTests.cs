@@ -124,6 +124,40 @@ public class LaunchpadTests
         Assert.DoesNotContain("text:never", r.Input.Log);
     }
 
+    [Theory]
+    [InlineData(PadEffect.Ripple, false, "up down left right corner")]
+    [InlineData(PadEffect.RippleOff, true, "up down left right corner")]
+    [InlineData(PadEffect.Lines, false, "up down left right")]
+    [InlineData(PadEffect.LinesOff, true, "up down left right")]
+    [InlineData(PadEffect.LinesUpDownOff, true, "up down")]
+    [InlineData(PadEffect.LinesSidesOff, true, "left right")]
+    public async Task A_press_sends_light_over_the_other_pads(PadEffect effect, bool dark, string reaches)
+    {
+        using var r = new Rig();
+        r.Set("1/4,4", Red with { Effect = effect }, RepeatMode.Once, new MacroStep { Kind = StepKind.Wait, Ms = 60_000 });
+        await r.Connect();
+        Assert.Equal((dark ? 0 : 127, 0, 0), r.Pad.Light(4, 4));
+        var lit = new HashSet<(int, int)>();
+        r.Tap(4, 4);
+        long end = Environment.TickCount64 + 1300;
+        while (Environment.TickCount64 < end)
+        {
+            foreach (var (x, y) in PadPlace.All)
+            {
+                var c = r.Session.ColorOf(new("1", x, y));
+                if (c == Rgb.Black) continue;
+                lit.Add((x, y));
+                if ((x, y) != (4, 4)) Assert.Equal((0, 0), (c.G, c.B)); // the chosen color
+            }
+            await Task.Delay(5);
+        }
+        Assert.Contains((4, 4), lit);
+        var ends = new[] { ("up", (4, 0)), ("down", (4, 8)), ("left", (0, 4)), ("right", (8, 4)), ("corner", (6, 6)) };
+        Assert.Equal(reaches, string.Join(' ', ends.Where(e => lit.Contains(e.Item2)).Select(e => e.Item1)));
+        // The macro still runs: a pad that is always dark does not turn white either.
+        await Wait.Until(() => r.Pad.Light(4, 4) == (dark ? (0, 0, 0) : (127, 127, 127)) && r.Pad.Light(4, 8) == (0, 0, 0), "rest");
+    }
+
     [Fact]
     public async Task A_tap_repeats_nothing_and_holding_does()
     {
