@@ -1,6 +1,6 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck or a game controller into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G203, G305, G402, G403, G502, G900, G PRO Wireless, M705 and MX Master mice and of many Razer, SteelSeries and ASUS mice, the G-keys of a G915, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck or a game controller into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver. Only macros that press a [game controller](#game-controllers) need one, which you install yourself.
 
@@ -15,6 +15,7 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | G502 X PLUS, G502 LIGHTSPEED | ✅ Supported, tested |
 | Logitech | G502 X, G502 X LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
 | Logitech | G900, G PRO Wireless | Supported, not tested |
+| Logitech | G203, G305, G402, G403 (all versions) | Supported, not tested |
 | Logitech | MX Master 4, 3S, 3, 2S and the original | Supported, not tested |
 | Logitech | M705 (M-R0009) | ✅ Supported, tested |
 | Logitech | M705 (M-R0073) | Supported, not tested |
@@ -22,6 +23,9 @@ It uses the USB and MIDI support built into Windows and installs no driver. Only
 | Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
 | Logitech | G27 wheel with its pedals and shifter | ✅ Supported, tested |
 | Razer | Naga Epic Chroma | Supported, not tested |
+| Razer | Naga V2 HyperSpeed, Basilisk V3 35K, Basilisk V3 Pro 35K, Basilisk V4 Pro, Cobra Pro, DeathAdder V3, DeathAdder V3 HyperSpeed, DeathAdder V2 X HyperSpeed, Viper V3 HyperSpeed | Supported, not tested |
+| SteelSeries | Aerox 5, Aerox 5 Wireless, Rival 5 | Supported, not tested |
+| ASUS | ROG Spatha X (not the 65K) | Supported, not tested |
 | Microsoft | SideWinder X4 | ✅ Supported, tested |
 | Novation | Launchpad Mini MK3 | ✅ Supported, tested |
 | Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
@@ -46,6 +50,7 @@ Some devices don't tell a number of their own, or can't be used many at once:
 - Some devices without a serial number are known by their USB port, such as a G27, a SideWinder X4 and a Switch Pro controller on its cable. Two of the same model can swap settings if you swap their ports.
 - Two Xbox controllers are known by the order in which Windows lists them, which can change when they are switched off and on. An Xbox controller is not used while a PlayStation, Switch Pro or Steam controller is, because other programs show those as Xbox controllers too.
 - Of two old M705 (M-R0009) mice behind the same receiver, Windows does not tell whose thumb button was pressed. Give each its own receiver.
+- The Naga Epic Chroma and the [mice whose buttons send keys](#razer-steelseries-and-asus-mice) all use the keys F13 to F24, so only one of them can have macros at a time.
 - One Naga, Powerplay mat, Arctis base station and one Steam Controller for each receiver is used at a time.
 
 ## Install it
@@ -141,7 +146,7 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - The left button always stays a left click, so that the mouse can always be used.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 
-## Other G502 mice, G900 and G PRO Wireless
+## Other G502 mice, G203, G305, G402, G403, G900 and G PRO Wireless
 
 They work like the G502 X PLUS above, with these differences:
 
@@ -190,6 +195,16 @@ Works with its USB receiver. There are two versions, and the app shows which but
 - It is not known whether this mouse has the command for that. The app asks the mouse and says so if it does not. The side buttons then go on typing numbers and can't have macros.
 - F13 to F24 of any other keyboard start the same macros. While DeviceMacro is not running, the side buttons type no numbers.
 - Quit Razer Synapse, because it writes the buttons again.
+
+## Razer, SteelSeries and ASUS mice
+
+These mice can only be told to send keys. DeviceMacro gives the buttons that you set the keys F13 to F24, takes those keys from Windows and starts your macros. The left and right button stay as they are. Speeds and lights are not changed here.
+
+- **Razer** mice keep the keys in their own memory, so nothing is written before you press **Store the buttons on the mouse**. What the buttons had is copied to `%APPDATA%\DeviceMacro\mouse-backup` first, and comes back when you set a button to Default and store again. While DeviceMacro is not running, the stored buttons do nothing. The app asks each mouse first which buttons can be changed, and says so if it has no command for it. The command has been confirmed by others only on some Razer mice, not on these models.
+- **SteelSeries** mice get the keys only for as long as DeviceMacro runs, and their memory is not changed. The mouse can't tell what its buttons had, so while something is set, the other buttons have the maker's own functions instead of what you chose in SteelSeries GG. Switch the mouse off and on to get those back. The numbered buttons can be in another place than in the picture.
+- **ASUS ROG Spatha X** gets the keys in its working memory too, and what it had is put back when DeviceMacro closes. It is not known whether it takes F13 to F24. The app reads them back and says so if it does not. The places in the picture are not certain.
+- F13 to F24 of any other keyboard start the same macros.
+- Quit Razer Synapse, SteelSeries GG or Armoury Crate, because they write the buttons again.
 
 ## G27
 
@@ -437,7 +452,7 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The order of the G27's axes and buttons comes from [ps5-wheel-adapter](https://github.com/Meudo31/ps5-wheel-adapter). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The order of the G27's axes and buttons comes from [ps5-wheel-adapter](https://github.com/Meudo31/ps5-wheel-adapter). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the SteelSeries mice come from [rivalcfg](https://github.com/flozz/rivalcfg), those of the ROG Spatha X from libratbag, and the buttons of the Razer mice from [openrazer-win](https://pypi.org/project/openrazer-win/). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code.
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
 Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
 Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Separating vocals uses the UVR-MDX-NET-Voc_FT model of [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) by Anjok07 and its developers. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).

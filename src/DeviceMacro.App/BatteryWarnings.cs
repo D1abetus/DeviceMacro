@@ -40,6 +40,7 @@ public sealed class BatteryWarnings
             case MxSession mx: mx.BatteryChanged += Follow(id, Named(() => mx.Model.Name), () => mx.Battery); break;
             case MarathonSession m705: m705.BatteryChanged += Follow(id, Named(() => Marathon.Name), () => m705.Battery); break;
             case NagaSession naga: naga.BatteryChanged += Follow(id, () => Naga.Name, () => naga.Battery); break;
+            case KeyMouseSession other: other.BatteryChanged += Follow(id, () => other.Model.Name, () => other.Battery); break;
             case LogiKeysSession keys: keys.BatteryChanged += Follow(id, Named(() => keys.Model.Name), () => keys.Battery); break;
             // The spare one is in the charger, so it is never the one to charge.
             case HeadsetSession headset: headset.StateChanged += Follow(id, () => "Arctis Nova Pro Wireless", () => headset.State is { On: true } s ? s.Battery : null); break;

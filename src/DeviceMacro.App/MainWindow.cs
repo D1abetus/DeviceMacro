@@ -45,6 +45,7 @@ public sealed class MainWindow : Window
     public MousePage? Mouse => First<MousePage>();
     public MxPage? Mx => First<MxPage>();
     public MarathonPage? Marathon => First<MarathonPage>();
+    public KeyMousePage? KeyMice => First<KeyMousePage>();
     public NagaPage? Naga => First<NagaPage>();
     public OldK95Page? OldK95 => First<OldK95Page>();
     public ScimitarPage? Scimitar => First<ScimitarPage>();
@@ -140,6 +141,7 @@ public sealed class MainWindow : Window
         SideWinderSession x4 => new SideWinderPage(_model, x4),
         MouseSession mouse => new MousePage(_model, mouse),
         NagaSession naga => new NagaPage(_model, naga),
+        KeyMouseSession keys => new KeyMousePage(_model, keys),
         ScimitarSession scimitar => new ScimitarPage(_model, scimitar),
         MxSession mx => new MxPage(_model, mx),
         MarathonSession m705 => new MarathonPage(_model, m705),

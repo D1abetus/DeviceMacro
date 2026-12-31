@@ -1,14 +1,14 @@
 namespace DeviceMacro.Core;
 
-/// <summary>The channel that Razer's mice take commands on.</summary>
+/// <summary>The channel that Razer's mice, and others that answer to each command, take commands on.</summary>
 public interface IRazerLink : IDisposable
 {
     int Product { get; }
     /// <summary>False once the mouse or its receiver has been unplugged.</summary>
     bool Present { get; }
-    /// <summary>Hands over the 90 bytes of a command.</summary>
+    /// <summary>Hands over a command. Razer's are 90 bytes.</summary>
     void Send(byte[] command);
-    /// <summary>The 90 bytes that the mouse has ready as its answer.</summary>
+    /// <summary>What the mouse has ready as its answer. Empty when nothing came.</summary>
     byte[] Receive();
 }
 
@@ -51,7 +51,7 @@ public static class Naga
 
     public static int Speed(int dpi) => Math.Clamp((dpi + DpiStep / 2) / DpiStep * DpiStep, LeastDpi, MostDpi);
 
-    static byte[] Command(byte group, byte id, byte size, byte sender, params byte[] values)
+    internal static byte[] Command(byte group, byte id, byte size, byte sender, params byte[] values)
     {
         var p = new byte[Length];
         (p[1], p[5], p[6], p[7]) = (sender, size, group, id);
@@ -226,11 +226,16 @@ public sealed class NagaSession(IRazerFinder finder, MacroPlayer player, IInputW
     {
         Buttons = now;
         bool listen = now == NagaButtons.Taken;
-        if (listen && _keys == null) _keys = watcher?.Watch(true, false, Hear);
+        if (listen && _keys == null)
+        {
+            if (FarKeys.Take(this)) _keys = watcher?.Watch(true, false, Hear);
+            else Problem?.Invoke("Another mouse is using the keys F13 to F24, so the side buttons of the Naga do nothing now. Unplug the other one and press Reconnect.");
+        }
         else if (!listen && _keys != null)
         {
             _keys.Dispose();
             _keys = null;
+            FarKeys.Leave(this);
             LetGo();
         }
         Changed?.Invoke();
@@ -316,7 +321,7 @@ public sealed class NagaSession(IRazerFinder finder, MacroPlayer player, IInputW
     }
 
     /// <summary>Sends a command and waits for its answer, without the head.</summary>
-    static byte[] Ask(IRazerLink link, byte[] command)
+    internal static byte[] Ask(IRazerLink link, byte[] command)
     {
         const byte busy = 1, good = 2, failed = 3, unknown = 5;
         for (int attempt = 0; attempt < 3; attempt++)

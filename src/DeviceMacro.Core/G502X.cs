@@ -13,6 +13,8 @@ public sealed record MouseControl(string Id, string Name, string Default, BuiltI
 public sealed record G502Model(string Name, int Cable, int Paired, bool IsX = false, bool Wheel = false, IReadOnlyList<MouseControl>? Own = null)
 {
     public IReadOnlyList<MouseControl> Controls { get; } = [.. (Own ?? G502X.Controls).Where(c => Wheel || c.BuiltIn != BuiltIn.Wheel)];
+    /// <summary>Its ids on USB in other versions.</summary>
+    public int[] Also { get; init; } = [];
     /// <summary>How many buttons the mouse numbers. They come first in the list.</summary>
     public int ButtonCount => Controls.Count(c => c.BuiltIn != BuiltIn.Wheel);
 }
@@ -63,6 +65,17 @@ public static class G502X
     ];
     static readonly IReadOnlyList<MouseControl> OfGPro = [.. Sides, new("DpiCycle", "Button under the mouse", "Next DPI", BuiltIn.DpiCycle), RightBack, RightForward];
 
+    static readonly MouseControl DpiButton = new("DpiCycle", "Behind the wheel", "Next DPI", BuiltIn.DpiCycle);
+    /// <summary>The small ones with six buttons, in the order of libratbag and Piper.</summary>
+    static readonly IReadOnlyList<MouseControl> OfSix = [.. Sides, DpiButton];
+    static readonly IReadOnlyList<MouseControl> OfG402 =
+    [
+        .. Sides,
+        new("DpiShift", "Left side, by the thumb tip", "DPI shift", BuiltIn.DpiShift),
+        new("DpiDown", "Beside the left button, back", "DPI down", BuiltIn.DpiDown),
+        new("DpiUp", "Beside the left button, front", "DPI up", BuiltIn.DpiUp)
+    ];
+
     /// <summary>The button of this model, or of another one when this has none by that name.</summary>
     public static MouseControl Find(string id, G502Model? model = null) =>
         (model?.Controls ?? []).Concat(Controls).Concat(OfG900).Concat(OfGPro).First(c => c.Id == id);
@@ -80,28 +93,33 @@ public static class G502X
         new("G502 Proteus Spectrum", 0xC332, 0),
         new("G502 Proteus Core", 0xC07D, 0),
         new("G900", 0xC081, 0x4053, Own: OfG900),
-        new("G PRO Wireless", 0xC088, 0x4079, Own: OfGPro)
+        new("G PRO Wireless", 0xC088, 0x4079, Own: OfGPro),
+        new("G305", 0, 0x4074, Own: OfSix),
+        new("G203", 0xC092, 0, Own: OfSix) { Also = [0xC084, 0xC09D] },
+        new("G403", 0xC083, 0, Own: OfSix) { Also = [0xC08F] },
+        new("G403 Wireless", 0xC082, 0x405D, Own: OfSix),
+        new("G402", 0xC07E, 0, Own: OfG402)
     ];
 
     /// <summary>How the mice are told apart.</summary>
     public static readonly HidppFamily Family = new(DeviceIds.G502X, id => ByProduct(id)?.Name, name => IsName(name) ? ByName(name).Name : null, 2, "The mouse is asleep or off. Move it to wake it up.") { IsOther = id => ByProduct(id) == null };
 
-    public static bool IsCable(int productId) => Models.Any(m => m.Cable == productId);
+    public static bool IsCable(int productId) => productId != 0 && Models.Any(m => m.Cable == productId || m.Also.Contains(productId));
     public static bool IsPaired(int model) => model != 0 && Models.Any(m => m.Paired == model);
     /// <summary>The model with this id on USB or on the radio.</summary>
-    public static G502Model? ByProduct(int id) => id == 0 ? null : Models.FirstOrDefault(m => m.Cable == id || m.Paired == id);
+    public static G502Model? ByProduct(int id) => id == 0 ? null : Models.FirstOrDefault(m => m.Cable == id || m.Paired == id || m.Also.Contains(id));
 
     /// <summary>The model by the name that the mouse gives. The two oldest call themselves "Tunable RGB Gaming Mouse G502" and "Tunable FPS Gaming Mouse G502".</summary>
     public static G502Model ByName(string name)
     {
         bool Has(string part) => name.Contains(part, StringComparison.OrdinalIgnoreCase);
-        string wanted = Has("G900") ? "G900" : Has("G PRO") ? "G PRO Wireless" : Has("G502 X") ? Has("PLUS") ? "G502 X PLUS" : Has("LIGHTSPEED") ? "G502 X LIGHTSPEED" : "G502 X"
+        string wanted = Has("G305") || Has("G304") ? "G305" : Has("G203") || Has("G102") || Has("G103") ? "G203" : Has("G403") ? Has("Wireless") ? "G403 Wireless" : "G403" : Has("G402") ? "G402" : Has("G900") ? "G900" : Has("G PRO") ? "G PRO Wireless" : Has("G502 X") ? Has("PLUS") ? "G502 X PLUS" : Has("LIGHTSPEED") ? "G502 X LIGHTSPEED" : "G502 X"
             : Has("HERO") ? "G502 HERO" : Has("LIGHTSPEED") ? "G502 LIGHTSPEED" : Has("RGB") ? "G502 Proteus Spectrum" : "G502 Proteus Core";
         return Models.First(m => m.Name == wanted);
     }
 
     public static bool IsReceiver(int productId) => productId is 0xC539 or 0xC53A or 0xC53D or 0xC53F or 0xC541 or 0xC545 or 0xC547 or 0xC54D;
-    public static bool IsName(string name) => new[] { "G502", "G900", "G PRO Wireless" }.Any(n => name.Contains(n, StringComparison.OrdinalIgnoreCase));
+    public static bool IsName(string name) => new[] { "G502", "G900", "G PRO Wireless", "G305", "G304", "G203", "G102", "G103", "G403", "G402" }.Any(n => name.Contains(n, StringComparison.OrdinalIgnoreCase));
 
     const int DpiAt = 3, ButtonsAt = 32;
 

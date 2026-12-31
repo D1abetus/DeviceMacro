@@ -47,6 +47,7 @@ public static class G502XLook
     {
         "G900" => SymmetricLook.G900,
         "G PRO Wireless" => SymmetricLook.GPro,
+        "G305" or "G203" or "G403" or "G403 Wireless" or "G402" => PlainLook.Of(model),
         _ => model.Wheel ? Look : _noWheel ??= Look with { Spots = [.. Spots.Where(s => s.Id is not (G502X.WheelUp or G502X.WheelDown))] }
     };
 
