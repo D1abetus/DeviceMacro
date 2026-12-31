@@ -122,7 +122,7 @@ public class ScreenCodeTests
         var unnamed = Scan(s => (s.SaveTo, s.Variable) = (SaveTo.Variable, ""));
         Assert.Contains("No variable is chosen on line 1", MacroBlocks.Problem([unnamed]));
         Assert.Null(MacroBlocks.Problem([Scan()]));
-        Assert.Equal("Scan a barcode or QR code to codes.txt", MacroText.Describe(ToFile(true)));
+        Assert.Equal("Find a barcode or QR code and save it to codes.txt", MacroText.Describe(ToFile(true)));
     }
 
     [AvaloniaFact]
@@ -130,7 +130,7 @@ public class ScreenCodeTests
     {
         using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
         model.Config.Macros.Add(new() { Id = "m", Name = "m", Steps = [new() { Kind = StepKind.CreateVariable, Variable = "order" }, new() { Kind = StepKind.CreateVariable, Variable = "ticket" }] });
-        const string name = "Scan Barcode / QR code";
+        const string name = "Find barcode / QR code";
         var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Image").Choices.Single(c => c.Name == name).Make(), name);
         d.Show();
         void Choose(string what)

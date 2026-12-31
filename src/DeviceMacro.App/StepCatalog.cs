@@ -75,7 +75,7 @@ public static class StepCatalog
             new("IF image is found", () => new() { Kind = StepKind.IfImage, Tolerance = 0, Area = SearchArea.Place }),
             new("Find a text (OCR)", () => new() { Kind = StepKind.FindText, Texts = [], WholeWords = true, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
             new("IF text is found", () => new() { Kind = StepKind.IfText, Texts = [], WholeWords = true, Area = SearchArea.Screen }),
-            new("Scan Barcode / QR code", () => new() { Kind = StepKind.ScanCode, Area = SearchArea.Screen, SaveTo = SaveTo.Clipboard, TimeoutMs = 5000 }),
+            new("Find barcode / QR code", () => new() { Kind = StepKind.ScanCode, Area = SearchArea.Screen, SaveTo = SaveTo.Clipboard, TimeoutMs = 5000 }),
             new("Take a screenshot", () => new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, SaveAs = ShotFormat.Png, Naming = ShotName.DateTime, Text = Screenshots.FirstName, To = "" })),
         Web = new("Web", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18",
             new("Open a web address", () => new() { Kind = StepKind.Url, Target = "" }),
