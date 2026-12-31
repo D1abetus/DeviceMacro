@@ -23,6 +23,31 @@ public static class KeyMap
     public static bool IsWindowsKey(int input) => input is LeftWindowsKey or RightWindowsKey;
     public static bool IsAppKey(int input) => IsGKey(input) || input is ProfileKey or BrightnessKey or WinLockKey;
 
+    /// <summary>The keys by the number that the keyboard gives them for input. The numbers are from ckb-next.</summary>
+    static readonly string[] ByInput =
+    [
+        "Escape", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11",
+        "Backquote", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus",
+        "Tab", "KeyQ", "KeyW", "KeyE", "KeyR", "KeyT", "KeyY", "KeyU", "KeyI", "KeyO", "KeyP", "BracketLeft",
+        "CapsLock", "KeyA", "KeyS", "KeyD", "KeyF", "KeyG", "KeyH", "KeyJ", "KeyK", "KeyL", "Semicolon", "Quote",
+        "ShiftLeft", "IntlBackslash", "KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma", "Period", "Slash",
+        "ControlLeft", "MetaLeft", "AltLeft", "", "Space", "", "", "AltRight", "MetaRight", "ContextMenu", "Profile", "Brightness",
+        "F12", "PrintScreen", "ScrollLock", "Pause", "Insert", "Home", "PageUp", "BracketRight", "Backslash", "IsoHash", "Enter", "",
+        "Equal", "", "Backspace", "Delete", "End", "PageDown", "ShiftRight", "ControlRight", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight",
+        "WinLock", "Mute", "MediaStop", "MediaTrackPrevious", "MediaPlayPause", "MediaTrackNext", "NumLock", "NumPadDivide", "NumPadMultiply", "NumPadSubtract", "NumPadAdd", "NumPadEnter",
+        "NumPad7", "NumPad8", "NumPad9", "", "NumPad4", "NumPad5", "NumPad6", "NumPad1", "NumPad2", "NumPad3", "NumPad0", "NumPadDecimal",
+    ];
+
+    /// <summary>The id of a key that every keyboard has, or of a special key above them. Null for G-keys, which differ between the models.</summary>
+    public static string? KeyAt(int input) => input >= 0 && input < ByInput.Length && ByInput[input] is { Length: > 0 } id ? id : null;
+
+    static readonly HashSet<string> Every = [.. ByInput.Where(id => id.Length > 0)];
+    /// <summary>Whether this is the id of a key other than a G-key.</summary>
+    public static bool IsKey(string id) => Every.Contains(id);
+    /// <summary>The keys that work inside the keyboard or the app, and not in Windows.</summary>
+    public static bool IsSpecial(string id) => id is "Profile" or "Brightness" or "WinLock";
+    public static bool IsMedia(string id) => id == "Mute" || id.StartsWith("Media");
+
     public static IReadOnlyList<KeyInfo> ForLayout(bool iso) =>
         All.Where(k => k.Layout == KeyLayout.Both || k.Layout == (iso ? KeyLayout.Iso : KeyLayout.Ansi)).ToArray();
 

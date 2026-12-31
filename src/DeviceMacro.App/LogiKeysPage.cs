@@ -61,6 +61,9 @@ public sealed class LogiKeysPage : PicturePage
 
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; } = new(LogiKeysLook.Look);
+    public OrdinaryKeys Keys { get; }
+    readonly SectionBar<bool> _bar;
+    readonly Border _place = new();
     readonly TextBlock _hint = Ui.Hint("");
     public BatteryView Battery { get; } = new();
 
@@ -71,23 +74,37 @@ public sealed class LogiKeysPage : PicturePage
     public LogiKeysPage(AppModel model, LogiKeysSession session)
     {
         (_model, _session) = (model, session);
-        DeviceButton Find(string id) => LogiKeysXLook.Of(session.Model).Buttons.FirstOrDefault(b => b.Id == id) ?? new(id, $"{id} key", "Nothing");
+        DeviceButton Find(string id) => KeyMap.IsKey(id) ? OrdinaryKeys.Button(id) : LogiKeysXLook.Of(session.Model).Buttons.FirstOrDefault(b => b.Id == id) ?? new(id, $"{id} key", "Nothing");
         View.Describe = id => (id[0] == 'M' ? $"{id}: " : "") + MacroText.Describe(model.Config, session.Device, id, Find(id).Default);
         Buttons = new ActionPanel(model, session.Device, Find, "G1") { IsVisible = false };
+        Keys = new(model, session.Device, Buttons, BoxPage.EveryKeyboard);
+        _bar = new(Show, ("G-keys", false), ("All keys", true));
         var hint = _hint;
         hint.MaxWidth = 900;
         hint.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         hint.MinHeight = 24;
         var battery = new BatteryCorner(model, session.Device, Battery);
-        var grid = new Grid { RowDefinitions = new("Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { hint, battery, View } };
+        var grid = new Grid { RowDefinitions = new("Auto,Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { _bar, battery, hint, _place } };
         Grid.SetColumn(battery, 1);
-        Grid.SetRow(View, 1);
-        Grid.SetColumnSpan(View, 2);
+        Grid.SetRow(hint, 1);
+        Grid.SetRow(_place, 2);
+        Grid.SetColumnSpan(hint, 2);
+        Grid.SetColumnSpan(_place, 2);
         Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
         Fill(model, grid);
         session.ButtonPressed += JumpTo;
         session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowModel);
         ShowModel();
+        Show(false);
+    }
+
+    /// <summary>Shows the ordinary keys, or the G-keys and M-keys.</summary>
+    public void Show(bool keys)
+    {
+        Buttons.StopCapture();
+        _bar.Mark(keys);
+        _hint.IsVisible = !keys;
+        _place.Child = keys ? Keys : View;
     }
 
     void ShowModel()

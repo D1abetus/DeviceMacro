@@ -14,7 +14,9 @@ using MouseButton = DeviceMacro.Core.MouseButton;
 namespace DeviceMacro.App;
 
 /// <summary>A button that can be set up: its settings id, its name and what it does by itself.</summary>
-public sealed record DeviceButton(string Id, string Name, string Default, bool Locked = false);
+/// <param name="Locked">The device does not let programs change it.</param>
+/// <param name="Warning">Shown before the button is changed from its default, for one that the computer is hard to use without.</param>
+public sealed record DeviceButton(string Id, string Name, string Default, bool Locked = false, ChangeWarning? Warning = null);
 
 /// <summary>
 /// Sets what the buttons of one device do. A menu opens at the chosen button. The macro list, the macro tool
@@ -135,12 +137,12 @@ public sealed class ActionPanel : UserControl
     public MenuFlyout BuildMenu()
     {
         var a = Action;
-        MenuItem Item(string text, bool chosen, Action pick)
+        MenuItem Item(string text, bool chosen, Action pick, bool ask = true)
         {
             // A plain text block, because a menu header would swallow underscores.
             var item = new MenuItem { Header = new TextBlock { Text = text, MaxWidth = 320, TextTrimming = TextTrimming.CharacterEllipsis } };
             if (chosen) item.Icon = new TextBlock { Text = "✓" };
-            item.Click += (_, _) => pick();
+            item.Click += (_, _) => { if (ask) _ = AskFirst(pick); else pick(); };
             return item;
         }
         MenuItem Sub(string text, bool chosen, IEnumerable<object> items, int columns = 1)
@@ -165,7 +167,7 @@ public sealed class ActionPanel : UserControl
         var menu = new MenuFlyout();
         object[] items =
         [
-            Item($"Default ({MacroText.Lower(_button.Default)})", a == null, () => Set(null)),
+            Item($"Default ({MacroText.Lower(_button.Default)})", a == null, () => Set(null), false),
             disable,
             macro,
             Sub("Media buttons", a?.Kind == ActionKind.Media || a?.Step?.Kind == StepKind.AppVolume,
@@ -242,8 +244,26 @@ public sealed class ActionPanel : UserControl
             menu.Items.Insert(5, Sub("CPU, GPU and RAM", a?.Kind == ActionKind.Load, Enum.GetValues<Core.Load>().Select(l =>
                 Item(l == Core.Load.GpuTemperature ? "GPU temperature" : $"{l.Name()} %", a?.Kind == ActionKind.Load && (a.Load ?? Core.Load.Cpu) == l, () => Set(new() { Kind = ActionKind.Load, Load = l })))));
         }
-        if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"{_button.Default} can't be changed, so the mouse always works", IsEnabled = false });
+        if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"The mouse does not let programs change its {MacroText.Lower(_button.Name)}", IsEnabled = false });
         return menu;
+    }
+
+    /// <summary>
+    /// Shows the button's warning before it stops doing its own work. Not when it has been changed already,
+    /// or when the same warning was accepted a short while ago.
+    /// </summary>
+    async Task AskFirst(Action pick)
+    {
+        if (_button.Warning is { } warning && (Action is null or { Kind: ActionKind.Click, Button: null or MouseButton.Left }) && !_model.Accepted(warning))
+        {
+            string button = _button.Id;
+            var profile = _model.ProfileOf(_device);
+            if (!await new ChangeWarningWindow(warning).Open(this)) return;
+            _model.Accept(warning);
+            // A key of the keyboard can change the profile while the window is open.
+            if (button != _button.Id || profile != _model.ProfileOf(_device)) return;
+        }
+        pick();
     }
 
     async Task SetStep(MacroStep step, string name, bool asks)

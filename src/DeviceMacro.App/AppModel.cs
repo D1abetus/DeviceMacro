@@ -7,7 +7,8 @@ namespace DeviceMacro.App;
 public sealed partial class AppModel : IDisposable
 {
     readonly MacroPlayer _player;
-    readonly DispatcherTimer _saveTimer, _frontTimer;
+    readonly DispatcherTimer _saveTimer, _frontTimer, _lockTimer;
+    readonly TakenKeys _taken;
     readonly ProfileSwitch _switch = new();
     int _keepProfile;
     bool _dirty;
@@ -18,6 +19,11 @@ public sealed partial class AppModel : IDisposable
     /// <summary>The profile that a device, SoundMacro or VoiceMacro uses now.</summary>
     /// <param name="part">One of <see cref="DeviceIds"/>.</param>
     public Profile ProfileOf(string part) => Config.CurrentOf(part);
+
+    readonly Dictionary<ChangeWarning, DateTime> _accepted = [];
+    public void Accept(ChangeWarning warning) => _accepted[warning] = DateTime.UtcNow;
+    /// <summary>Whether this warning was accepted so short a while ago that it need not be shown again.</summary>
+    public bool Accepted(ChangeWarning warning, DateTime? now = null) => _accepted.TryGetValue(warning, out var at) && (now ?? DateTime.UtcNow) - at < ChangeWarning.Rest;
     /// <summary>What the window calls a device.</summary>
     public Func<string, string> TitleOf { get; set; } = id => id;
 
@@ -128,6 +134,9 @@ public sealed partial class AppModel : IDisposable
             Voice.Noted += (_, text) => Log.Write($"Voice: {text}");
             Sound.Noted += (_, text) => Log.Write($"Sound: {text}");
         }
+        _taken = new(watcher, _player);
+        _lockTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _lockTimer.Tick += (_, _) => SetKeyboards();
         SetHotKeys();
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
@@ -168,6 +177,7 @@ public sealed partial class AppModel : IDisposable
     {
         if (s.Present) Post(() => { if (Config.MakeFolder(device)) Touch(); });
         if (DeviceIds.KindOf(device) == DeviceIds.K95) Post(SetRipple);
+        if (DeviceIds.KindOf(device) is DeviceIds.SideWinder or DeviceIds.LogiKeys or DeviceIds.Bragi or DeviceIds.BlackWidow or DeviceIds.Via) Post(SetKeyboards);
     }
 
     string ShortcutName(HotKeys.Use use) => use switch
@@ -295,7 +305,7 @@ public sealed partial class AppModel : IDisposable
             ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
             DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
             DeviceIds.Sound => $"SoundMacro Sound {Config.Profiles.SelectMany(p => p.Sound.Clips).FirstOrDefault(c => c.Id == id)?.Name}".TrimEnd(),
-            DeviceIds.K95 when !HasKin(from) => $"DeviceMacro K95 {id}",
+            DeviceIds.K95 when !HasKin(from) && !KeyMap.IsKey(id) => $"DeviceMacro K95 {id}",
             DeviceIds.G502X when !HasKin(from) => $"DeviceMacro {NameOf(from) ?? Mouse?.Model.Name ?? "Mouse"} {MacroText.Lower(G502X.Find(id).Name)}",
             _ => $"DeviceMacro {ButtonTitle(ProfileOf(from), from, id)}"
         };
@@ -313,6 +323,8 @@ public sealed partial class AppModel : IDisposable
     /// <summary>What the kind of device is called, and its button.</summary>
     static (string Device, string Button) ButtonName(Profile profile, string kind, string button) => kind switch
     {
+        DeviceIds.K95 or DeviceIds.OldK95 or DeviceIds.SideWinder or DeviceIds.LogiKeys or DeviceIds.Bragi or DeviceIds.BlackWidow or DeviceIds.Via when KeyMap.IsKey(button) =>
+            (kind switch { DeviceIds.K95 => "K95", DeviceIds.OldK95 => "K95 RGB", DeviceIds.SideWinder => "SideWinder X4", DeviceIds.Bragi => "Corsair keyboard", DeviceIds.BlackWidow => "BlackWidow", DeviceIds.Via => "Keychron", _ => "G915" }, MacroText.Lower(OrdinaryKeys.Button(button).Name)),
         DeviceIds.G502X => ("mouse", G502X.Find(button).Name),
         DeviceIds.OldK95 => ("K95 RGB", button),
         DeviceIds.Scimitar => ("Scimitar", MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)),
@@ -341,6 +353,23 @@ public sealed partial class AppModel : IDisposable
         // While recording, a shortcut belongs to what is recorded.
         var macros = Recorder.Aside || Recorder.State == RecorderState.Recording ? [] : Config.Macros.Where(m => m.HotKey != null).ToDictionary(m => m.Id, m => m.HotKey!.Keys);
         _keys.SetMacros(macros, SetOwnKeys);
+        SetKeyboards();
+    }
+
+    /// <summary>
+    /// Decides which ordinary keys start what is set on them. None do while a window asks for keys or a macro is recorded.
+    /// A K95 also gives them back on the lock screen, because it keeps them from Windows itself. The other way never works there.
+    /// </summary>
+    internal void SetKeyboards()
+    {
+        if (_disposed) return;
+        bool aside = Recorder.Aside || Recorder.State == RecorderState.Recording;
+        _taken.Use(aside ? [] : Devices.Where(d => d is SideWinderSession or LogiKeysSession or BragiSession or BlackWidowSession or ViaSession && d.Status.Connected).Select(d => (d.Device, Config.SetupFor(d.Device).Buttons)));
+        var corsair = Devices.OfType<KeyboardSession>().ToList();
+        bool any = corsair.Any(k => ProfileOf(k.Device).ButtonsOf(k.Device).Keys.Any(KeyMap.IsKey));
+        _lockTimer.IsEnabled = any && Desktop != null;
+        bool locked = any && Desktop?.IsLocked() == true;
+        foreach (var k in corsair) k.KeysAside = aside || locked;
     }
 
     void SetOwnKeys()
@@ -892,6 +921,8 @@ public sealed partial class AppModel : IDisposable
         Save();
         _disposed = true;
         _frontTimer.Stop();
+        _lockTimer.Stop();
+        _taken.Dispose();
         _ripple?.Dispose();
         _keys.Dispose();
         Voice?.Dispose();

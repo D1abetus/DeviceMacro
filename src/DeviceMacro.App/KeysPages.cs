@@ -72,12 +72,12 @@ public sealed class BragiPage : BoxPage
     public override IReadOnlyList<SupportedModel> Models => Model.NameOf(_session.Device) is { } name ? [new(name, Support)] : [.. Bragi.Models.Select(m => new SupportedModel(m.Name, Support))];
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E9C23D");
 
-    public BragiPage(AppModel model, BragiSession session) : base(model, session, "Corsair keyboard", ("Keys", MacroKeysLook.Of(session.Model)))
+    public BragiPage(AppModel model, BragiSession session) : base(model, session, "Corsair keyboard", null, b => new(model, session.Device, b, EveryKeyboard), ("Macro keys", MacroKeysLook.Of(session.Model)))
     {
         _session = session;
         session.StatusChanged += _ => Dispatcher.UIThread.Post(() =>
         {
-            Change(("Keys", MacroKeysLook.Of(session.Model)));
+            Change(("Macro keys", MacroKeysLook.Of(session.Model)));
             ShowInfo();
         });
         ShowInfo();
@@ -104,7 +104,7 @@ public sealed class BlackWidowPage : BoxPage
 {
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#44D62C");
 
-    public BlackWidowPage(AppModel model, BlackWidowSession session) : base(model, session, BlackWidow.Name, ("Keys", MacroKeysLook.BlackWidow)) =>
+    public BlackWidowPage(AppModel model, BlackWidowSession session) : base(model, session, BlackWidow.Name, null, b => new(model, session.Device, b, EveryKeyboard), ("Macro keys", MacroKeysLook.BlackWidow)) =>
         Info.Children.Add(Ui.Hint("Click a key to choose what it does. While one of them is set here, the others stop doing what is stored in the keyboard, its Fn combinations do not work and the dial may scroll instead of changing the volume. With nothing set, the keyboard is left alone. The lights stay as they are."));
 }
 
@@ -119,7 +119,7 @@ public sealed class ViaPage : BoxPage
     public override IReadOnlyList<SupportedModel> Models => [new(_session.Status.Connected ? _session.Name : "Keychron and Lemokey with VIA", Support)];
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E07B39");
 
-    public ViaPage(AppModel model, ViaSession session) : base(model, session, "Keychron", ("Keys", MacroKeysLook.Slots))
+    public ViaPage(AppModel model, ViaSession session) : base(model, session, "Keychron", null, b => new(model, session.Device, b, "For more than twelve keys, or keys that the first page can't choose. " + EveryKeyboard), ("Picked keys", MacroKeysLook.Slots))
     {
         _session = session;
         View.Describe = id =>

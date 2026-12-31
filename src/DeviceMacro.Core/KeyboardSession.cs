@@ -58,7 +58,7 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
     int _reports;
     readonly ConcurrentQueue<(Action<KeyboardMemory> Run, TaskCompletionSource Done)> _jobs = new();
     readonly BlockingCollection<byte[]> _replies = [];
-    volatile bool _working, _quit, _lost, _again, _keyModeChanged, _winLocked, _off;
+    volatile bool _working, _quit, _lost, _again, _keyModeChanged, _winLocked, _off, _aside;
 
     public string Device { get; }
     public bool Off
@@ -66,6 +66,27 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
         get => _off;
         set { _off = value; _wake.Set(); }
     }
+
+    /// <summary>
+    /// While this is true, the ordinary keys type as usual although something is set on them. G-keys go on working.
+    /// For the lock screen of Windows, where a macro could not type the password, and for windows that ask for keys.
+    /// </summary>
+    public bool KeysAside
+    {
+        get => _aside;
+        set
+        {
+            if (_aside == value) return;
+            _aside = value;
+            if (TakesKeys(_setup)) _keyModeChanged = true;
+            _wake.Set();
+        }
+    }
+
+    static bool TakesKeys(DeviceSetup setup) => setup.Buttons.Keys.Any(KeyMap.IsKey);
+    /// <summary>Whether something is set on an ordinary key, so that the keyboard tells it to this app alone.</summary>
+    bool IsTaken(string id) => KeyMap.IsKey(id) && !_aside && _setup.Buttons.ContainsKey(id);
+    bool IsAppKey(int k) => _model.IsAppKey(k) || KeyMap.KeyAt(k) is { } id && IsTaken(id);
 
     /// <summary>The rings of the ripple effect, which the picture of the keyboard shows too.</summary>
     public Ripples Ripples { get; } = new();
@@ -112,7 +133,9 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
 
     public void SetUp(DeviceSetup setup)
     {
+        var old = _setup;
         _setup = setup;
+        if (!old.Buttons.Keys.Where(KeyMap.IsKey).ToHashSet().SetEquals(setup.Buttons.Keys.Where(KeyMap.IsKey))) _keyModeChanged = true;
         _wake.Set();
     }
 
@@ -199,6 +222,7 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
         _again = false;
         _firmware = null;
         _reports = 0;
+        _keyModeChanged = false;
         link.Report += r => OnReport(link, r);
         link.Lost += () => { _lost = true; _wake.Set(); };
         link.Start();
@@ -266,9 +290,17 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
 
     void SendKeyMode(IKeyboardLink link)
     {
-        foreach (var p in Protocol.SoftwareKeyInput(_winLocked, _model.IsAppKey)) link.Write(p);
+        foreach (var p in Protocol.SoftwareKeyInput(_winLocked, IsAppKey)) link.Write(p);
         link.Write(Protocol.LightingSoftware());
         Thread.Sleep(30);
+        // A key that is a plain one again does not tell this app when it is let go.
+        int[] gone;
+        lock (_held)
+        {
+            gone = [.. _held.Where(k => !IsAppKey(k))];
+            _held.ExceptWith(gone);
+        }
+        foreach (int k in gone) Release(k);
     }
 
     void ShowConnected(IKeyboardLink link) =>
@@ -277,9 +309,14 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
     /// <summary>The start of the first few reports, to help when a keyboard behaves differently. No typing passes here.</summary>
     public event Action<string>? ReportSeen;
 
+    void Release(int key)
+    {
+        if (_model.Key(key) is { } id) _player.Release(MacroPlayer.Slot(Device, id));
+    }
+
     void OnReport(IKeyboardLink link, byte[] report)
     {
-        if (Interlocked.Increment(ref _reports) <= 5) ReportSeen?.Invoke($"{report.Length} bytes: {Convert.ToHexString(report.AsSpan(0, Math.Min(24, report.Length)))}");
+        if (!TakesKeys(_setup) && Interlocked.Increment(ref _reports) <= 5) ReportSeen?.Invoke($"{report.Length} bytes: {Convert.ToHexString(report.AsSpan(0, Math.Min(24, report.Length)))}");
         if (_working && Protocol.IsReply(report)) _replies.Add(Protocol.Body(report).ToArray());
         if (Protocol.TryReadFirmware(report, out var fw))
         {
@@ -297,14 +334,14 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
             _held.Clear();
             _held.UnionWith(now);
         }
-        foreach (int k in released)
-            if (_model.Button(k) is { } id) _player.Release(MacroPlayer.Slot(Device, id));
+        foreach (int k in released) Release(k);
         foreach (int k in pressed) OnPressed(k);
     }
 
     void OnPressed(int key)
     {
-        if (_model.Button(key) is { } id)
+        if (_winLocked && KeyMap.IsWindowsKey(key)) return;
+        if (_model.Key(key) is { } id && (_model.Button(key) != null || IsTaken(id)))
         {
             Ripple(id);
             GKeyPressed?.Invoke(id);

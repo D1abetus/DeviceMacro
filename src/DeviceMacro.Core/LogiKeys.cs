@@ -85,10 +85,13 @@ public sealed class LogiKeysSession(IMouseFinder finder, MacroPlayer player, Dev
 
     protected override void Forget() => _taken = false;
 
+    /// <summary>The ordinary keys are taken elsewhere, see <see cref="TakenKeys"/>.</summary>
+    bool Takes(DeviceSetup setup) => setup.Buttons.Keys.Any(Model.Keys.Contains);
+
     /// <summary>The keyboard gives all its G-keys and M-keys to programs or none. With nothing set, nothing is changed.</summary>
     protected override void Apply(HidppChannel keys, DeviceSetup setup)
     {
-        bool want = setup.Buttons.Count > 0;
+        bool want = Takes(setup);
         if (Model.TypesOwn)
         {
             // Nothing is sent to these. Their G-keys are taken from what is typed.
@@ -120,7 +123,7 @@ public sealed class LogiKeysSession(IMouseFinder finder, MacroPlayer player, Dev
 
     protected override void OnEvent(byte feature, int number, byte[] data)
     {
-        if (feature == 0 || number != 0 || !_taken && Setup.Buttons.Count == 0) return;
+        if (feature == 0 || number != 0 || !_taken && !Takes(Setup)) return;
         if (feature == _g) Hold(LogiKeys.GKeys, data[0]);
         else if (feature == _m) Hold(LogiKeys.MKeys, data[0]);
         else if (feature == _record) Hold([LogiKeys.Record], data[0]);

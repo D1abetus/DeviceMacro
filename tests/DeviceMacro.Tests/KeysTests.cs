@@ -488,6 +488,15 @@ public partial class UiTests
         Choose(w.Bragi.Buttons, "Media buttons", "Play or pause");
         await Wait.Until(() => corsair.Table != null && corsair.IsOurs(132), "key");
         w.Bragi.Buttons.CloseMenu();
+        // An ordinary key is taken from Windows and does not reach the keyboard's own table.
+        Assert.NotNull(w.Bragi.Keys);
+        model.Profile.ButtonsOf(DeviceIds.Bragi)["KeyB"] = new() { Kind = ActionKind.Disabled };
+        model.Touch();
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return watcher.Key("KeyB", true); }, "an ordinary key");
+        Assert.True(watcher.Key("KeyB", false));
+        Assert.False(corsair.IsOurs(5));
+        model.Profile.ButtonsOf(DeviceIds.Bragi).Remove("KeyB");
+        model.Touch();
         Shot(w, "130-vanguard");
         Tab("BlackWidow V4 Pro");
         ClickAll(w, w.BlackWidow!.View, w.BlackWidow.Buttons, BlackWidow.Controls.Select(c => c.Id));

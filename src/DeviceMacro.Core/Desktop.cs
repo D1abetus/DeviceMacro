@@ -10,6 +10,8 @@ public interface IDesktop
     Area? FrontWindow();
     /// <summary>The program in front, or null when there is none or it is this app.</summary>
     FrontProgram? ProgramInFront();
+    /// <summary>Windows shows its lock screen, or asks for the rights of an administrator. No program can type there.</summary>
+    bool IsLocked() => false;
     /// <summary>A copy of what shows in an area of the screen.</summary>
     Picture Look(Area area);
     /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
@@ -50,7 +52,13 @@ public enum SeenKind { Key, Button, Move, Wheel }
 /// <param name="Key">Key id, or null for a key that macros don't know.</param>
 /// <param name="Amount">For the wheel: 120 for each notch, up and right being positive.</param>
 /// <param name="Made">Made by a program and not by a hand.</param>
-public readonly record struct SeenInput(SeenKind Kind, string? Key, MouseButton Button, bool Down, int X, int Y, int Amount, bool Sideways, bool Made, bool Ours, long Time);
+public readonly record struct SeenInput(SeenKind Kind, string? Key, MouseButton Button, bool Down, int X, int Y, int Amount, bool Sideways, bool Made, bool Ours, long Time)
+{
+    /// <summary>The left Ctrl that Windows adds to AltGr in many languages.</summary>
+    public const string AltGr = "AltGr";
+    /// <summary>What macros have no key for: a media key by its id in <see cref="KeyMap"/>, or <see cref="AltGr"/>.</summary>
+    public string? Other { get; init; }
+}
 
 /// <summary>Watches the keyboard and mouse for as long as somebody needs it, and not longer.</summary>
 public interface IInputWatcher
