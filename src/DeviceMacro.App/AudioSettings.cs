@@ -109,6 +109,17 @@ static class AudioSettings
         string About(int rate) => rate switch { 16000 => "speech, smallest file", 22050 => "low", 44100 => "CD", 48000 => "recommended", _ => "largest file" };
         var quality = Named(Ui.Choice<int>(ClipRecorder.Rates.Select(r => ($"{r} Hz ({About(r)})", r)), c.ClipRate, v => { c.ClipRate = v; model.SoundsChosen(from); }), "Quality");
         ToolTip.SetTip(quality, "The sample rate. A higher one keeps higher sounds, and makes a larger file.");
+        string Louder() => c.ClipBoost == 0 ? "Off" : $"+{c.ClipBoost} dB";
+        var boost = new Slider { Minimum = 0, Maximum = Boost.Most, Value = c.ClipBoost, TickFrequency = 1, IsSnapToTickEnabled = true };
+        Avalonia.Automation.AutomationProperties.SetName(boost, "Volume boost");
+        ToolTip.SetTip(boost, "Records the sound louder, for example when music is too quiet in the clips. Loud sounds are held back, so that they do not break up. Background noise gets louder too.");
+        var boosted = new TextBlock { Text = Louder(), Width = 50, VerticalAlignment = VerticalAlignment.Center };
+        boost.ValueChanged += (_, e) =>
+        {
+            c.ClipBoost = (int)Math.Round(e.NewValue);
+            boosted.Text = Louder();
+            model.Touch();
+        };
         var level = new Slider { Minimum = -60, Maximum = 0, Value = c.ClipLevel, TickFrequency = 1, IsSnapToTickEnabled = true, IsEnabled = c.ClipActivated };
         Avalonia.Automation.AutomationProperties.SetName(level, "Level");
         var decibels = new TextBlock { Text = $"{c.ClipLevel} dB", Width = 50, VerticalAlignment = VerticalAlignment.Center };
@@ -146,7 +157,7 @@ static class AudioSettings
             }
             catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
         }
-        return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Sound activated", activated, null), ("Level", level, decibels), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open))), ("ClipMacro plays on", output, null)),
+        return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Volume boost", boost, boosted), ("Sound activated", activated, null), ("Level", level, decibels), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open))), ("ClipMacro plays on", output, null)),
             Ui.Hint("The same settings are used by Record in ClipMacro, and by the recording lines of ClipMacro in the menu of a button. The first press of \"Start / stop recording\" starts recording, and the next one stops it. "
                 + (c.ClipTimed ? "It also ends when the time is up. " : "") + "\"Play the latest clip\" plays it from another button. "
                 + "Each button and each \"Record sound\" step of a macro can also have a device, a folder and a file format of its own. When the audio input is None, the microphone that Windows uses is recorded.")];

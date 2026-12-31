@@ -97,6 +97,8 @@ public sealed class ClipPart : AppPart
 
     /// <summary>Another window was asked for.</summary>
     public event Action? NewWindow;
+    /// <summary>A recording, and a note about it, that needs another window, because the sound here is not saved.</summary>
+    public event Action<string, string?>? OpenBeside;
     /// <summary>What is open, for the title of the window.</summary>
     public event Action<string>? NameChanged;
 
@@ -468,6 +470,7 @@ public sealed class ClipPart : AppPart
         _leave.Clear();
         _playing?.Cancel();
         _job?.Cancel();
+        if (_take is { } take) take.Left = true;
         if (_recording) _ = _model.Clips?.Do(Turn.Off, by: this);
         // Nobody tells this page any more that the recording has ended.
         _recording = false;
@@ -1244,13 +1247,18 @@ public sealed class ClipPart : AppPart
 
     /// <summary>
     /// Opens the newest recording. While the page is not in sight it waits, so that recording clips all day does not fill the memory.
-    /// Edits that are not saved are not pushed aside by a recording that a button made.
+    /// What is not saved is not pushed aside: a new recording of this page then opens in a window of its own, and one that a button made is left in its folder.
     /// </summary>
     void OpenRecorded()
     {
         if (_recorded is not var (file, note, mine) || !_timer.IsEnabled || _busy || _recording) return;
         _recorded = null;
-        if (mine || _doc is not { Saved: false, Sound.Length: > 0 }) _ = File.Exists(file) ? OpenSound(file, note) : Task.CompletedTask;
+        bool unsaved = _doc is { Saved: false, Sound.Length: > 0 };
+        if (!File.Exists(file)) return;
+        // Another try for SoundMacro takes the place of the one before, which Undo brings back.
+        if (mine && unsaved && _order == null && OpenBeside is { } beside) beside(file, note);
+        else if (mine) _ = OpenRecording(file, note);
+        else if (!unsaved) _ = OpenSound(file, note);
         else Tell($"A new clip was recorded: {file}. It was not opened, because this sound has edits that are not saved. File > Open opens it.");
     }
 
@@ -1456,6 +1464,14 @@ public sealed class ClipPart : AppPart
         if (note != null) Tell(note);
         else if (video) Tell("This is the sound of the video. Choose File > Export as to make a sound file of it.");
     });
+
+    /// <summary>Opens a recording that only the person saves. Its file was there so that nothing is lost while it is recorded, and it stays if it can't be opened.</summary>
+    public async Task OpenRecording(string file, string? note = null, IReadOnlyList<SoundFix>? fixes = null)
+    {
+        if (!await OpenSound(file, note, fixes, true)) return;
+        try { File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"The recording {file} was not removed: {e.Message}"); }
+    }
 
     static IReadOnlyList<SoundLabel> LabelsOf(string file, SoundData sound)
     {

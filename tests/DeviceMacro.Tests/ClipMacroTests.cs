@@ -620,6 +620,7 @@ public partial class UiTests
         settings.Close();
         Dispatcher.UIThread.RunJobs();
 
+        int filesBefore = Directory.Exists(model.ClipFolder) ? Directory.GetFiles(model.ClipFolder).Length : 0;
         // Speech-like: tones with pauses and some hiss.
         var chance = new Random(2);
         audio.Play(Enumerable.Range(0, 5 * 48000).Select(i => (float)((chance.NextDouble() - 0.5) * 0.02 + 0.45 * Math.Sin(i / 48000.0 * 2 * Math.PI * 300) * Math.Pow(Math.Max(0, Math.Sin(i / 48000.0 * 4.4)), 2) * (0.6 + 0.4 * Math.Sin(i / 1700.0)))));
@@ -629,9 +630,10 @@ public partial class UiTests
         Shot(w, "121-clipmacro-recording");
         Press(Find("Stop"));
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Sound != null && !page.Busy; }, "the recorded clip");
-        Assert.True(page.Saved);
-        Assert.StartsWith(model.ClipFolder, page.OpenFile);
-        string recorded = page.OpenFile!;
+        // Nothing is saved before the person does it, and closing asks first.
+        await Wait.Until(() => !Directory.Exists(model.ClipFolder) || Directory.GetFiles(model.ClipFolder).Length == filesBefore, "the file to go");
+        Assert.Equal((false, null), (page.Saved, page.OpenFile));
+        Assert.Contains("not saved yet", model.Notice);
         int length = page.Sound!.Length;
         Assert.True(length >= 5 * 48000);
 
@@ -657,7 +659,6 @@ public partial class UiTests
         await Key(Avalonia.Input.Key.V, PhysicalKey.V, RawInputModifiers.Control);
         Assert.Equal(length, page.Sound.Length);
         for (int i = 0; i < 5; i++) await Key(Avalonia.Input.Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
-        Assert.True(page.Saved);
         Assert.Equal(length, page.Sound.Length);
         await Key(Avalonia.Input.Key.Y, PhysicalKey.Y, RawInputModifiers.Control);
         Assert.Equal(length - part, page.Sound.Length);
@@ -904,8 +905,6 @@ public partial class UiTests
         Assert.Null(page.View.Playing);
         page.View.Select(0, 0);
 
-        // The recording itself is as it was.
-        Assert.Equal(length, SoundFiles.Load(recorded).Length);
         string folder = Directory.CreateTempSubdirectory().FullName, saved = Path.Combine(folder, "Horn.wav");
         Assert.True(await page.SaveTo(saved));
         Assert.Equal((true, saved), (page.Saved, page.OpenFile));

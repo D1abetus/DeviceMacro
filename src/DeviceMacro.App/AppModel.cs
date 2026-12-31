@@ -138,7 +138,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
             SetClips();
             Clips.Started += take => Post(() => Say(Clips.Takes.Count is > 1 and var n ? $"Recording {take.Name}, {n} recordings at the same time" : $"Recording {take.Name}"));
             Clips.PauseChanged += take => Post(() => Say(take.Paused ? $"The recording is paused: {take.Name}" : $"The recording goes on: {take.Name}"));
-            Clips.Saved += (take, file, why) => Post(() => Say($"{(take.End?.After == ClipAfter.Open ? take.End.Minimized ? "The recording waits in a ClipMacro window on the taskbar. It is not saved yet." : "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
+            Clips.Saved += (take, file, why) => Post(() => Say($"{(take.OnlyOpens ? take.End?.Minimized == true ? "The recording waits in a ClipMacro window on the taskbar. It is not saved yet." : "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
             Clips.Failed += (_, why) => Post(() => Say($"No clip was saved. {why}"));
         }
         if (audio != null && speech != null)
@@ -174,7 +174,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public Task Preview(string file, CancellationToken stop) => _sounds?.Preview(file, Config.ClipOutput, stop) ?? Task.CompletedTask;
 
     void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
-        { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Finish = SoundFiles.Finish };
+        { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Boost = Config.ClipBoost, Finish = SoundFiles.Finish };
 
     DeckSetup DeckSetup(string device) => Config.DeckSetup(id => MacroText.Describe(Config, device, id, ""), device);
 

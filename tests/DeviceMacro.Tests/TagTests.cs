@@ -146,6 +146,24 @@ public partial class UiTests
         await Task.Delay(100);
         Press(Find(three, "Stop"));
         await Until(() => third.Sound != null && !third.Busy, "the clip");
+        Assert.False(third.Saved);
+        // Another recording does not take the place of one that is not saved.
+        var kept = third.Sound;
+        PartWindow? beside = null;
+        void Opened(PartWindow x) => beside = x;
+        w.ClipWindowOpened += Opened;
+        Press(Find(three, "Record"));
+        await Until(() => model.Clips!.Recording && Find(three, "Stop").IsEnabled, "recording again");
+        await Task.Delay(100);
+        Press(Find(three, "Stop"));
+        await Until(() => beside?.Part is ClipPart { Sound: not null, Busy: false, Saved: false }, "the window for the second recording");
+        w.ClipWindowOpened -= Opened;
+        Assert.Same(kept, third.Sound);
+        beside!.Close();
+        Dispatcher.UIThread.RunJobs();
+        Click(beside, "Don't save");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(beside.IsVisible);
         Assert.Equal((one, other), (first.OpenFile, second.OpenFile));
         await model.Clips!.Do(Turn.On);
         Dispatcher.UIThread.RunJobs();
@@ -157,6 +175,10 @@ public partial class UiTests
 
         // Closing asks only when edits would be lost.
         three.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(three.IsVisible);
+        Click(three, "Don't save");
+        Dispatcher.UIThread.RunJobs();
         Assert.False(three.IsVisible);
         two.Close();
         Dispatcher.UIThread.RunJobs();
