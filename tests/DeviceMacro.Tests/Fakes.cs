@@ -140,6 +140,9 @@ sealed class FakeDesktop : IDesktop
         Done.Add((admin ? "admin powershell " : "powershell ") + command);
         return Command?.Invoke(stop) ?? Task.FromResult<string?>(null);
     }
+    /// <summary>The servers that answer.</summary>
+    public readonly HashSet<string> Servers = [];
+    public Task<bool> Ping(string host, int timeout, CancellationToken stop) { Done.Add($"ping {host} {timeout}"); return Task.FromResult(Servers.Contains(host)); }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 

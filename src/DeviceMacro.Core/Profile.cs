@@ -8,7 +8,7 @@ public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
-    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office }
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
@@ -39,7 +39,7 @@ public sealed class MacroStep
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
-    /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change.</summary>
+    /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change, or the server to ping.</summary>
     public string? Target { get; set; }
     public string? Arguments { get; set; }
     /// <summary>Part of the window title. Empty matches any window of the program.</summary>
@@ -156,7 +156,7 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText or StepKind.IfPing;
 
     public MacroStep Copy()
     {

@@ -57,6 +57,8 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
             {
                 var s = steps[i];
                 int end = Math.Min(partner[i], to);
+                // Nobody knows how soon a server answers.
+                if ((s.If ?? s).Kind == StepKind.IfPing) sum += new Part(0, 0, Open: true);
                 if (s.IsCondition)
                 {
                     var yes = Steps(steps, partner, i + 1, end, inRepeat);
