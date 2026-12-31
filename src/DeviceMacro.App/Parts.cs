@@ -448,7 +448,12 @@ public sealed class ListenPart : AppPart
     }
 
     public override string WindowTitle => _page.Number > 1 ? $"{Title} {_page.Number}" : Title;
-    public override void Entered() => _model.SetInUse(_page.Listener, true);
+    public override void Entered()
+    {
+        _model.Config.StartFromHome(_page.Part, _page.Number);
+        _model.SetInUse(_page.Listener, true);
+        _model.SoundsChosen(null);
+    }
     /// <summary>Nobody could see what a closed window listens to, so it stops.</summary>
     public override void Left() => _model.SetInUse(_page.Listener, false);
 

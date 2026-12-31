@@ -540,7 +540,7 @@ public partial class UiTests
         Choose(w.Mouse.Buttons, "Disable");
         Click(Asked<ChangeWarningWindow>(w)!, "I know what I'm doing");
         Assert.Equal(ActionKind.Disabled, actions[G502X.Left].Kind);
-        await Wait.Until(() => mouse.Mode == 2 && mouse.Map is { } map && map[0] == 0 && map[1] == 2, "the left button silent");
+        await Wait.Until(() => mouse.Mode == 2 && mouse.Map is [0, 2, ..], "the left button silent");
         Choose(w.Mouse.Buttons, "Media buttons", "Play or pause");
         Assert.Null(Asked<ChangeWarningWindow>(w)); // asked only once
         Assert.Equal(ActionKind.Media, actions[G502X.Left].Kind);

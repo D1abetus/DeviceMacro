@@ -429,7 +429,6 @@ public sealed partial class Config
         c.DeviceOrder = [.. (c.DeviceOrder ?? []).Where(d => d != null).Distinct()];
         c.BatteryWarningsOff ??= [];
         c.VoiceInput ??= "";
-        c.RepairWindows();
         c.DeckBrightness = Math.Clamp(c.DeckBrightness, 0, 100);
         c.PadBrightness = Math.Clamp(c.PadBrightness, LeastPadBrightness, 100);
         c.ClipSeconds = Math.Clamp(c.ClipSeconds, 1, 3600);

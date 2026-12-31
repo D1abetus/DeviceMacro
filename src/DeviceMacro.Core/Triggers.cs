@@ -101,39 +101,41 @@ public sealed partial class Config
     public bool SoundKey { get; set; } = true;
     public List<string> VoiceKeys { get; set; } = ["F7"];
     public List<string> SoundKeys { get; set; } = ["F8"];
-    /// <summary>What the second, third and later window of SoundMacro listen to. The first one has it in the profile.</summary>
-    public List<SoundSettings> MoreSoundSources { get; set; } = [];
+    /// <summary>What the second, third and later window of SoundMacro listen to, while they are open. The first one has it in the profile.</summary>
+    readonly Dictionary<int, SoundSettings> _soundSources = [];
     /// <summary>The microphones of the second, third and later window of VoiceMacro.</summary>
-    public List<string> MoreVoiceInputs { get; set; } = [];
+    readonly Dictionary<int, string> _voiceInputs = [];
 
     /// <summary>What a window of SoundMacro listens to. Its sounds are always those of the profile.</summary>
-    /// <param name="window">Counted from 1.</param>
+    /// <param name="window">Counted from 1. The settings on the home page are those of the first one.</param>
     public SoundSettings SoundSourceOf(int window)
     {
-        if (window <= 1) return CurrentOf(DeviceIds.Sound).Sound;
-        while (MoreSoundSources.Count < window - 1) MoreSoundSources.Add(new());
-        return MoreSoundSources[window - 2];
+        var home = CurrentOf(DeviceIds.Sound).Sound;
+        if (window <= 1) return home;
+        if (!_soundSources.TryGetValue(window, out var own))
+            _soundSources[window] = own = new() { OneWindow = home.OneWindow, Device = home.Device, Microphone = home.Microphone, Program = home.Program, Title = home.Title };
+        return own;
     }
 
-    public string VoiceInputOf(int window) => window <= 1 ? VoiceInput : MoreVoiceInputs.ElementAtOrDefault(window - 2) ?? "";
+    public string VoiceInputOf(int window)
+    {
+        if (window <= 1) return VoiceInput;
+        if (!_voiceInputs.TryGetValue(window, out var own)) _voiceInputs[window] = own = VoiceInput;
+        return own;
+    }
 
     public void SetVoiceInput(int window, string input)
     {
-        if (window <= 1)
-        {
-            VoiceInput = input;
-            return;
-        }
-        while (MoreVoiceInputs.Count < window - 1) MoreVoiceInputs.Add("");
-        MoreVoiceInputs[window - 2] = input;
+        if (window <= 1) VoiceInput = input;
+        else _voiceInputs[window] = input;
     }
 
-    void RepairWindows()
+    /// <summary>A window that opens starts from the settings on the home page.</summary>
+    /// <param name="part">SoundMacro or VoiceMacro, one of <see cref="DeviceIds"/>.</param>
+    public void StartFromHome(string part, int window)
     {
-        // Places count, so what is broken is emptied and not taken away.
-        MoreSoundSources = [.. (MoreSoundSources ?? []).Select(s => s ?? new())];
-        foreach (var s in MoreSoundSources) (s.Device, s.Clips) = (s.Device ?? "", []);
-        MoreVoiceInputs = [.. (MoreVoiceInputs ?? []).Select(v => v ?? "")];
+        if (part == DeviceIds.Sound) _soundSources.Remove(window);
+        else _voiceInputs.Remove(window);
     }
 
     public VoiceSetup VoiceSetup(int window = 1)

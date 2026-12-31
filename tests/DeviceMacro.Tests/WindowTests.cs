@@ -72,13 +72,13 @@ public class SharedListeningTests
         var c = Config.Parse("{}");
         c.VoiceInput = "Headset";
         c.SetVoiceInput(3, "Webcam");
-        c.SoundSourceOf(2).Device = "Speakers";
-        c = Config.Parse(c.ToJson());
-        Assert.Equal(("Headset", "", "Webcam"), (c.VoiceSetup().Input, c.VoiceSetup(2).Input, c.VoiceSetup(3).Input));
-        Assert.Equal(("", "Speakers"), (c.SoundSetup().Source.Device, c.SoundSetup(2).Source.Device));
-        c = Config.Parse("""{"MoreSoundSources":[null,{"Device":null,"Clips":null}],"MoreVoiceInputs":[null,"USB"]}""");
-        Assert.Equal(("", "USB"), (c.VoiceInputOf(2), c.VoiceInputOf(3)));
-        Assert.Equal("", c.SoundSetup(3).Source.Device);
+        Assert.Equal(("Headset", "Headset", "Webcam"), (c.VoiceSetup().Input, c.VoiceSetup(2).Input, c.VoiceSetup(3).Input));
+        c.SoundSourceOf(1).Device = "Speakers";
+        c.SoundSourceOf(2).Device = "Line";
+        Assert.Equal(("Speakers", "Line", "Speakers"), (c.SoundSetup().Source.Device, c.SoundSetup(2).Source.Device, c.SoundSetup(3).Source.Device));
+        c.StartFromHome(DeviceIds.Sound, 2);
+        c.StartFromHome(DeviceIds.Voice, 3);
+        Assert.Equal(("Speakers", "Headset"), (c.SoundSetup(2).Source.Device, c.VoiceSetup(3).Input));
     }
 }
 
@@ -95,7 +95,7 @@ public partial class UiTests
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: audio, speech: new FakeSpeech());
         model.Profile.Sound.Clips.Add(new() { Id = "bell", Name = "Bell", File = model.Sound!.Save(FakeAudio.Tone(1500, 1200)) });
         model.Profile.Voice.Words.Add(new() { Id = "jump", Text = "jump" });
-        (model.Config.VoiceInput, model.Config.MoreVoiceInputs, model.Profile.Sound.Device, model.Config.MoreSoundSources) = ("Headset", ["Webcam"], "Speakers", [new() { Device = "Line", Microphone = true }]);
+        (model.Config.VoiceInput, model.Profile.Sound.Device) = ("Headset", "Speakers");
         var w = new MainWindow(model);
         w.Show();
         model.Start();
@@ -106,12 +106,17 @@ public partial class UiTests
         var two = w.PopOut("VoiceMacro");
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(("VoiceMacro", "VoiceMacro 3"), (one.Title, two.Title));
+        model.Config.SetVoiceInput(2, "Webcam");
+        model.Config.SetVoiceInput(3, "Webcam");
         two.Close();
         Dispatcher.UIThread.RunJobs();
         two = w.PopOut("VoiceMacro"); // the closed one is used again
         Assert.Equal("VoiceMacro 3", two.Title);
         await Task.Delay(50);
         Dispatcher.UIThread.RunJobs();
+        // A window starts from the settings of the home page, also when an earlier one had something else.
+        Assert.Equal("Headset", model.Config.VoiceInputOf(3));
+        Assert.Equal(1, BoxOf(two, "Microphone").SelectedIndex);
         BoxOf(two, "Microphone").SelectedIndex = 0;
         Assert.Equal(("Headset", "Webcam", ""), (model.Config.VoiceInput, model.Config.VoiceInputOf(2), model.Config.VoiceInputOf(3)));
 
@@ -135,6 +140,10 @@ public partial class UiTests
         var (sound, more) = (w.PopOut("SoundMacro"), w.PopOut("SoundMacro"));
         await Task.Delay(50);
         Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Speakers", model.Config.SoundSourceOf(2).Device);
+        (model.Config.SoundSourceOf(2).Device, model.Config.SoundSourceOf(2).Microphone) = ("Line", true);
+        model.SoundsChosen(null);
+        Assert.Equal("Speakers", model.Profile.Sound.Device);
         Click(more, "▶ Listen");
         await Until(() => model.SoundOf(2).State == ListenState.On, "the second SoundMacro");
         Assert.Equal((ListenState.Off, new AudioSource("Line", false)), (model.SoundOf(1).State, audio.Opened.Single()));
