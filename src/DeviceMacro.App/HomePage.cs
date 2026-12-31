@@ -215,7 +215,7 @@ public sealed class HomePage : Page
         else if (await new RestoreWindow(backup).Open(this)) await _model.Restore(backup);
     }
 
-    const string FirstWindow = "This is what the first window uses, and what every new window starts with. A choice made in a new window is only for that window.";
+    const string FirstWindow = "This is what the main window uses, and what every new window starts with. A choice made in a new window is only for that window.";
 
     void ShowSettings()
     {

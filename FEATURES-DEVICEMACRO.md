@@ -22,11 +22,11 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 
 ## Many windows
 
-Every part can be open in many windows at the same time. The small button beside its name on the left edge opens one more each time. When the left edge is small, right-click the picture.
+Every part can be open in many windows at the same time. The small button beside its name on the left edge opens one more each time, and the part stays in the main window too. When the left edge is small, right-click the picture.
 
-- **DeviceMacro:** each window shows another device. A device is open in one window at a time, and its tab in the other windows brings that window to the front.
+- **DeviceMacro:** each window shows another device. A device is open in one window at a time, and its tab in the other windows brings that window to the front. The device that the main window shows moves to the new window, and the main window goes on to the next one.
 - **Macro Recorder:** each window edits a macro of its own, and they can play at the same time. The recorder's shortcuts are for the window that you used last. One macro is recorded at a time.
-- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them. A new window starts with the source or microphone in **Settings > Sounds** on the home page, and what you choose in it is only for that window until you close it. The first window uses the settings of the home page itself. The shortcut stops all open windows when any of them listens, and otherwise starts them all. When two windows hear the same thing at the same time, its macro runs once. Closing an extra window stops its listening.
+- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them. A new window starts with the source or microphone in **Settings > Sounds** on the home page, and what you choose in it is only for that window until you close it. The main window uses the settings of the home page itself. The shortcut stops all of them when any listens, and otherwise starts all the open windows. The main window starts with them only when it shows that part, or when the part has no other window. When two windows hear the same thing at the same time, its macro runs once. Closing a window of its own stops its listening.
 - **ClipMacro:** each window has its own recording or file.
 
 ## Buttons

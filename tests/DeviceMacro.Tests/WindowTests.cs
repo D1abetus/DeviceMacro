@@ -101,11 +101,10 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "Home");
 
-        var one = w.PopOut("VoiceMacro");
-        Press(Named(w, "VoiceMacro in its own window")); // still there for one more
+        Press(Named(w, "VoiceMacro in its own window"));
         var two = w.PopOut("VoiceMacro");
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(("VoiceMacro", "VoiceMacro 3"), (one.Title, two.Title));
+        Assert.Equal("VoiceMacro 3", two.Title); // the main window is the first
         model.Config.SetVoiceInput(2, "Webcam");
         model.Config.SetVoiceInput(3, "Webcam");
         two.Close();
@@ -120,7 +119,16 @@ public partial class UiTests
         BoxOf(two, "Microphone").SelectedIndex = 0;
         Assert.Equal(("Headset", "Webcam", ""), (model.Config.VoiceInput, model.Config.VoiceInputOf(2), model.Config.VoiceInputOf(3)));
 
+        // The shortcut leaves the main window alone while that shows something else.
+        model.OnHotKey(HotKeys.Use.Voice);
+        await Until(() => model.VoiceOf(2).State == ListenState.On && model.VoiceOf(3).State == ListenState.On, "the two windows");
+        Assert.Equal(ListenState.Off, model.VoiceOf(1).State);
+        model.OnHotKey(HotKeys.Use.Voice);
+        await Until(() => Enumerable.Range(1, 3).All(n => model.VoiceOf(n).State == ListenState.Off), "the two windows off");
+        audio.Opened.Clear();
+
         // The shortcut starts and stops all open windows.
+        OpenPart(w, "VoiceMacro");
         model.OnHotKey(HotKeys.Use.Voice);
         await Until(() => Enumerable.Range(1, 3).All(n => model.VoiceOf(n).State == ListenState.On), "all three");
         Assert.Equal(["", "Headset", "Webcam"], audio.Opened.Select(o => o.Device).Order());
@@ -137,7 +145,8 @@ public partial class UiTests
         await Until(() => model.VoiceOf(1).State == ListenState.Off && model.VoiceOf(2).State == ListenState.Off, "off again");
 
         audio.Opened.Clear();
-        var (sound, more) = (w.PopOut("SoundMacro"), w.PopOut("SoundMacro"));
+        OpenPart(w, "SoundMacro");
+        var more = w.PopOut("SoundMacro");
         await Task.Delay(50);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("Speakers", model.Config.SoundSourceOf(2).Device);
@@ -153,12 +162,11 @@ public partial class UiTests
         model.Profile.Sound.Clips[0].Name = "Doorbell";
         model.Touch();
         Dispatcher.UIThread.RunJobs();
-        foreach (var x in new[] { sound, more }) Assert.Contains(x.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Doorbell");
+        foreach (var x in new Window[] { w, more }) Assert.Contains(x.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Doorbell");
 
         // Every window of ClipMacro has a sound of its own.
         PartWindow clip = w.PopOut("ClipMacro"), another = w.PopOut("ClipMacro");
-        Assert.Same(w.ClipMacro, clip.Part);
-        Assert.NotSame(clip.Part, Assert.IsType<ClipPart>(another.Part));
+        Assert.Equal(3, new[] { w.ClipMacro, clip.Part, Assert.IsType<ClipPart>(another.Part) }.Distinct().Count());
         another.Close();
         clip.Close();
         w.Close();
@@ -258,6 +266,10 @@ public partial class UiTests
         // A device that is open elsewhere stays there.
         Press(Tab(two, keyboard)!);
         Assert.True(Has(one, w.Keyboard) && Has(two, w.Mouse!));
+        // The main window has none left, and a press there brings the right window to the front.
+        Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Every connected device is open in another window");
+        Shot(w, "205-main-without-devices");
+        OpenPart(w, "Home");
         // There are no devices left for a third window until one is closed.
         var three = w.PopOut("DeviceMacro");
         Dispatcher.UIThread.RunJobs();
@@ -271,7 +283,7 @@ public partial class UiTests
         Assert.True(Has(one, w.Mouse!));
         one.Close();
         OpenPart(w, "DeviceMacro");
-        Assert.True(Has(w, w.Mouse!));
+        Assert.True(Has(w, w.Keyboard) || Has(w, w.Mouse!));
         // A window can take a device from the main window while that shows something else.
         OpenPart(w, "Home");
         one = w.PopOut("DeviceMacro");
