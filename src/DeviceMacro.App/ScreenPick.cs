@@ -18,7 +18,7 @@ static class ScreenPick
 
     public static WriteableBitmap ToBitmap(Picture p)
     {
-        var b = new WriteableBitmap(new PixelSize(p.Width, p.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+        var b = new WriteableBitmap(new PixelSize(p.Width, p.Height), new Vector(96, 96), PixelFormat.Bgra8888, p.HasHoles ? AlphaFormat.Unpremul : AlphaFormat.Opaque);
         using var f = b.Lock();
         for (int y = 0; y < p.Height; y++) Marshal.Copy(p.Pixels, y * p.Width * 4, f.Address + y * f.RowBytes, p.Width * 4);
         return b;

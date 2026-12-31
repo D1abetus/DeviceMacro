@@ -285,7 +285,7 @@ public static class MacroText
     static string Front(MacroStep s) => string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) ? "in front" : Window(s);
     static string Notches(MacroStep s) => Math.Abs(s.Y ?? 1) > 1 ? $" {Math.Abs(s.Y!.Value)} notches" : "";
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
-    static string Image(MacroStep s) => s.Image?.Split(':')[0] is { Length: > 0 } size ? $"the image ({size})" : "an image (none chosen)";
+    static string Image(MacroStep s) => s.Image?.Split(':')[0].TrimEnd('a') is { Length: > 0 } size ? $"the image ({(s.Frame is [_, _, var w, var h] ? $"{w}x{h}" : size)})" : "an image (none chosen)";
 
     /// <summary>The settings that <see cref="Describe(MacroStep)"/> leaves out.</summary>
     public static string Details(MacroStep s)

@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeviceMacro.App;
 using DeviceMacro.Core;
+using SkiaSharp;
 using MouseButton = DeviceMacro.Core.MouseButton;
 
 namespace DeviceMacro.Tests;
@@ -81,6 +82,22 @@ public class RecorderTests
             new() { Kind = StepKind.FindPixel, Color = "#123456", TimeoutMs = 10 }, Say("never")], Draw);
         Assert.Equal(["move:150,80", "move:160,85", "text:near", "text:there"], input.Log);
         Assert.Contains("#123456", Assert.Single(failed));
+    }
+
+    [Fact]
+    public void See_through_pixels_match_anything()
+    {
+        var desk = new FakeDesktop();
+        desk.Fill(new(50, 40, 4, 4), new(200, 30, 30));
+        desk.Fill(new(51, 41, 2, 2), new(9, 99, 199));
+        var pixels = desk.Look(new(50, 40, 4, 4)).Pixels;
+        for (int i = 0; i < pixels.Length; i += 4) pixels[i + 3] = 255;
+        // The first corner and the middle, with colors that are not on the screen.
+        foreach (int i in new[] { 0, 5, 6, 9, 10 }) pixels.AsSpan(i * 4, 4).Clear();
+        var image = Picture.Parse(new Picture(4, 4, pixels, true).ToText())!;
+        Assert.True(image.HasHoles);
+        Assert.Equal((50, 40), desk.Look(desk.Screens()).Find(image));
+        Assert.Null(desk.Look(desk.Screens()).Find(new Picture(4, 4, pixels)));
     }
 
     [Fact]
@@ -215,6 +232,122 @@ public partial class UiTests
 
     static Button Named(Window w, string name) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
     static Button WithText(Window w, string text) => w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text));
+
+    [AvaloniaFact]
+    public void An_image_to_find_can_come_from_a_file()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        string Make(string name, int w, int h, SKEncodedImageFormat format, Action<SKBitmap>? draw = null)
+        {
+            using var b = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Unpremul));
+            b.Erase(new SKColor(200, 30, 30));
+            draw?.Invoke(b);
+            using var data = b.Encode(format, 90);
+            string path = Path.Combine(folder, name);
+            File.WriteAllBytes(path, data.ToArray());
+            return path;
+        }
+        var desk = new FakeDesktop();
+        desk.Fill(new(150, 80, 20, 10), new(200, 30, 30));
+        using var model = Model(new FakeInput(), desk, new FakeWatcher());
+        string plain = Make("kännykkä.png", 20, 10, SKEncodedImageFormat.Png);
+
+        foreach (string name in new[] { "Find an image", "IF image is found" })
+        {
+            var d = new StepDialog(model, StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == name).Make(), name);
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(d.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Choose a file");
+            d.Step.Frame = [1, 1, 5, 5];
+            d.UseImage(plain);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(SearchArea.Screen, d.Step.Area);
+            Assert.Equal(new Area(150, 80, 20, 10), desk.FindImage(d.Step));
+            Shot(d, name == "Find an image" ? "45-image-file" : "45-if-image-file");
+
+            Assert.Null(d.Step.Frame);
+
+            // What can't be used leaves the image as it was, and says why.
+            string kept = d.Step.Image!, broken = Path.Combine(folder, "broken.png");
+            File.WriteAllText(broken, "not an image");
+            foreach (var (path, why) in new[] { (broken, "can't be read"), (Path.Combine(folder, "gone.png"), "gone.png"), (Make("big.png", 601, 5, SKEncodedImageFormat.Png), "at most 600"),
+                (Make("empty.png", 5, 5, SKEncodedImageFormat.Png, b => b.Erase(SKColors.Transparent)), "see-through") })
+            {
+                d.UseImage(path);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Contains(d.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains(why) == true);
+                Assert.Equal(kept, d.Step.Image);
+            }
+            d.UseImage(Make("photo.jpg", 20, 10, SKEncodedImageFormat.Jpeg));
+            d.Step.Tolerance = 5;
+            Assert.Equal(new Area(150, 80, 20, 10), desk.FindImage(d.Step));
+            d.Close();
+        }
+
+        // A coordinate that is chosen already stays.
+        var place = new StepDialog(model, new() { Kind = StepKind.IfImage, Area = SearchArea.Place, X = 150, Y = 80 }, "IF");
+        place.UseImage(Make("hole.png", 20, 10, SKEncodedImageFormat.Png, b => { b.SetPixel(3, 3, SKColors.Transparent); b.SetPixel(4, 3, new SKColor(0, 255, 0, 128)); }));
+        Assert.Equal(SearchArea.Place, place.Step.Area);
+        Assert.Equal(new Area(150, 80, 20, 10), desk.FindImage(place.Step));
+        Directory.Delete(folder, true);
+    }
+
+    [AvaloniaFact]
+    public void The_frame_limits_the_image_to_find()
+    {
+        // A logo with a text below it, and on the screen now only the logo.
+        var before = new FakeDesktop();
+        before.Fill(new(110, 60, 40, 30), new(90, 120, 240));
+        before.Fill(new(120, 70, 10, 10), new(255, 255, 255));
+        before.Fill(new(112, 96, 36, 6), new(200, 200, 200));
+        var desk = new FakeDesktop();
+        desk.Fill(new(210, 160, 40, 30), new(90, 120, 240));
+        desk.Fill(new(220, 170, 10, 10), new(255, 255, 255));
+        using var model = Model(new FakeInput(), desk, new FakeWatcher());
+        var d = new StepDialog(model, new() { Kind = StepKind.IfImage, Area = SearchArea.Screen, Image = before.Look(new(100, 50, 60, 60)).ToText() }, "IF image is found");
+        d.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(desk.FindImage(d.Step));
+        var view = d.GetVisualDescendants().OfType<FrameView>().Single();
+        void Drag(Point from, Point to)
+        {
+            Point At(Point p) => view.TranslatePoint(p, d)!.Value;
+            d.MouseDown(At(from), Avalonia.Input.MouseButton.Left);
+            d.MouseMove(At(from + (to - from) / 2), RawInputModifiers.LeftMouseButton);
+            d.MouseMove(At(to), RawInputModifiers.LeftMouseButton);
+            d.MouseUp(At(to), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Point Spot(int x, int y) => view.Shown(new(x, y, 0, 0)).TopLeft;
+
+        // The corners.
+        Drag(Spot(60, 60), Spot(50, 40));
+        Assert.Equal([0, 0, 50, 40], d.Step.Frame);
+        Drag(Spot(0, 0), Spot(10, 10));
+        Assert.Equal([10, 10, 40, 30], d.Step.Frame);
+        Assert.Equal(new Area(210, 160, 40, 30), desk.FindImage(d.Step));
+        Assert.Contains("(40x30)", MacroText.Describe(d.Step));
+        Shot(d, "46-image-frame");
+        // The coordinate is still that of the whole image.
+        var place = d.Step.Copy();
+        (place.Area, place.X, place.Y) = (SearchArea.Place, 200, 150);
+        Assert.Equal(new Area(210, 160, 40, 30), desk.FindImage(place));
+
+        // Moving stops at the edges of the image, and one edge can go alone.
+        Drag(Spot(30, 25), Spot(60, 27));
+        Assert.Equal([20, 12, 40, 30], d.Step.Frame);
+        Drag(Spot(20, 27), Spot(25, 40));
+        Assert.Equal([25, 12, 35, 30], d.Step.Frame);
+        // Outside the frame a new one is drawn, and a click alone does nothing.
+        Drag(Spot(5, 55), Spot(5, 55));
+        Assert.Equal([25, 12, 35, 30], d.Step.Frame);
+        Drag(Spot(15, 58), Spot(3, 50));
+        Assert.Equal([3, 50, 12, 8], d.Step.Frame);
+
+        Click(d, "Whole image");
+        Assert.Null(d.Step.Frame);
+        d.Close();
+    }
 
     [AvaloniaFact]
     public async Task How_a_macro_plays_is_chosen_for_the_button()
