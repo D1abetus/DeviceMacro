@@ -107,7 +107,7 @@ public sealed class RecorderSettingsWindow : Dialog
         _model = model;
         var tabs = new TabControl
         {
-            Width = 560, Height = 430, Padding = new Thickness(0, 14, 0, 0),
+            Width = 560, Height = 480, Padding = new Thickness(0, 14, 0, 0),
             Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", Shortcuts()) }
         };
         tabs.SelectionChanged += (_, _) => { foreach (var p in _pickers) p.Stop(); };
