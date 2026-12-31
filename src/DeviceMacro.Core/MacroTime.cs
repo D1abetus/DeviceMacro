@@ -138,7 +138,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Text when ms > 0:
                     double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
-                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.FindPixel or StepKind.FindImage: return new(0, 0, Open: true);
+                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText: return new(0, 0, Open: true);
                 case StepKind.Launch or StepKind.CopyFile or StepKind.MoveFile: return new(0, 0, Open: s.Finish == true);
                 default: return default;
             }

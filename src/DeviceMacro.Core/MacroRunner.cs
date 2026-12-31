@@ -217,6 +217,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         await Go(spot, s.Wander);
     }
 
+    Task GoToText(MacroStep s, FoundText found) =>
+        s.MoveThere == true && ScreenText.Choose(found.Places, s.Which ?? WhichPlace.Top, Desk.AreaOf(s), Desk.MousePosition()) is { } place ? GoToFound(s, place) : Task.CompletedTask;
+
     // --- keys --------------------------------------------------------------------------
 
     async Task Hold(object what, int ms)
@@ -333,6 +336,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfPixel:
                 if (!Desk.PixelMatches(s)) return false;
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
+                return true;
+            case StepKind.IfText:
+                if (Desk.FindText(s, stop) is not { } text) return false;
+                await GoToText(s, text);
                 return true;
             default:
                 if (Desk.FindImage(s, stop) is not { } found) return false;
@@ -454,6 +461,11 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 Area? image = null;
                 await Expect(s, () => (image = Desk.FindImage(s, stop)) != null, "The image was not found on the screen.");
                 if (image is { } found) await GoToFound(s, found);
+                break;
+            case StepKind.FindText:
+                FoundText? text = null;
+                await Expect(s, () => (text = Desk.FindText(s, stop)) != null, $"The text {string.Join(" or ", (s.Texts ?? []).Where(t => t.Trim().Length > 0).Select(t => $"\"{t.Trim()}\""))} was not found on the screen.");
+                if (text != null) await GoToText(s, text);
                 break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;

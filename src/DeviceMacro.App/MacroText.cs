@@ -158,6 +158,8 @@ public static class MacroText
         StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
         StepKind.IfPixel => $"IF the pixel at {s.X ?? 0}, {s.Y ?? 0} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
+        StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",
+        StepKind.IfText => $"IF {Texts(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.Else => "ELSE",
         StepKind.EndIf => "END IF",
@@ -287,6 +289,14 @@ public static class MacroText
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
     static string Image(MacroStep s) => s.Image?.Split(':')[0] is { Length: > 0 } size ? $"the image ({size})" : "an image (none chosen)";
 
+    static string Texts(MacroStep s) => s.Texts is { Count: > 0 } all ? $"the text {string.Join(" or ", all.Select(t => $"\"{t}\""))}" : "a text (none given)";
+
+    public static readonly (string Name, WhichPlace Value)[] Places =
+    [
+        ("the first from the top", WhichPlace.Top), ("the first from the bottom", WhichPlace.Bottom), ("the first from the left", WhichPlace.Left), ("the first from the right", WhichPlace.Right),
+        ("the one nearest to the center", WhichPlace.Center), ("the one nearest to the mouse", WhichPlace.Mouse), ("a random one", WhichPlace.Any), ("none: do not move", WhichPlace.None)
+    ];
+
     /// <summary>The settings that <see cref="Describe(MacroStep)"/> leaves out.</summary>
     public static string Details(MacroStep s)
     {
@@ -307,7 +317,8 @@ public static class MacroText
         Add(s.Area == SearchArea.Region && s.Region is { Count: 4 }, s.Region is [var x, var y, var w, var h] ? $"area {x}, {y}, {w} x {h}" : "");
         Add(s.Area == SearchArea.Place, $"at {s.X}, {s.Y}");
         Add(s.AnySpot == true, "random spot");
-        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.FindPixel or StepKind.FindImage;
+        Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
+        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText;
         Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {(s.GoOn == true ? "goes on" : "stops")}" : "without a time limit");
         Add(s.Volume is { } v && v != 100, $"volume {s.Volume}%");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");

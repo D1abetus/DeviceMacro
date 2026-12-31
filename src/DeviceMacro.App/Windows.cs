@@ -53,18 +53,45 @@ public static unsafe partial class Windows
         return 1;
     }
 
+    /// <summary>All windows, front to back.</summary>
+    static List<nint> Handles()
+    {
+        var handles = new List<nint>();
+        var state = GCHandle.Alloc(handles);
+        try { EnumWindows(&Collect, GCHandle.ToIntPtr(state)); }
+        finally { state.Free(); }
+        return handles;
+    }
+
+    /// <summary>Makes what shows of this app's own windows black in a picture of the screen.</summary>
+    public static void HideOurs(DeviceMacro.Core.Area area, byte[] pixels)
+    {
+        // Windows that let the mouse through are the see-through ones that some programs keep on top of everything.
+        const long seeThrough = 0x20;
+        var shown = new List<(bool Ours, DeviceMacro.Core.Area Area)>();
+        foreach (nint w in Handles())
+        {
+            if (!IsWindowVisible(w) || IsIconic(w) || DwmGetWindowAttribute(w, Cloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0) continue;
+            GetWindowThreadProcessId(w, out uint id);
+            bool ours = id == Environment.ProcessId;
+            if (!ours && (GetWindowLong(w, ExtendedStyle) & seeThrough) != 0 || Measure(w)?.Seen.Within(area) is not { IsEmpty: false } seen) continue;
+            shown.Add((ours, seen));
+        }
+        if (!shown.Any(s => s.Ours)) return;
+        // From back to front, so that a window on top of ours stays.
+        var hide = new bool[area.Width * area.Height];
+        foreach (var (ours, a) in Enumerable.Reverse(shown))
+            for (int y = 0; y < a.Height; y++) hide.AsSpan((a.Y - area.Y + y) * area.Width + a.X - area.X, a.Width).Fill(ours);
+        for (int i = 0; i < hide.Length; i++) if (hide[i]) pixels.AsSpan(i * 4, 3).Clear();
+    }
+
     /// <summary>Windows that a person would see in Alt+Tab, front to back.</summary>
     public static List<OpenWindow> List()
     {
         var found = new List<OpenWindow>();
         if (!OperatingSystem.IsWindows()) return found;
-        var handles = new List<nint>();
-        var state = GCHandle.Alloc(handles);
-        try { EnumWindows(&Collect, GCHandle.ToIntPtr(state)); }
-        finally { state.Free(); }
-
         char* text = stackalloc char[512];
-        foreach (nint w in handles)
+        foreach (nint w in Handles())
         {
             if (!IsWindowVisible(w) || (GetWindowLong(w, ExtendedStyle) & ToolWindow) != 0) continue;
             // Store apps keep hidden windows around that still count as visible.

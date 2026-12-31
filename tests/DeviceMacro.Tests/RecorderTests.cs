@@ -326,6 +326,14 @@ public partial class UiTests
         Assert.Equal([StepKind.IfPixel, StepKind.TypeDate, StepKind.EndIf], macro.Steps.TakeLast(3).Select(s => s.Kind)); // inside the IF
         AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
         AddStep(w, "Repeat", "REPEAT");
+        AddStep(w, "Image", "Find a text", d =>
+        {
+            var texts = d.GetVisualDescendants().OfType<TextBox>().First(t => t.AcceptsReturn);
+            texts.Text = "Accept\n\n Join game ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["Accept", "Join game"], d.Step.Texts!);
+            Shot(d, "45-text");
+        });
         AddStep(w, "Mouse", "Move mouse", d => Shot(d, "46-move"));
         AddStep(w, "Mouse", "Mouse click", d =>
         {

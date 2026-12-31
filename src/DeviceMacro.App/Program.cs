@@ -86,6 +86,9 @@ static class Program
             var desk = new WindowsDesktop();
             var seen = desk.Look(new DeviceMacro.Core.Area(desk.Screens().X, desk.Screens().Y, 120, 80));
             if (seen.Find(seen.Cut(new(20, 10, 60, 40))) == null) throw new InvalidOperationException("A part of the screen was not found on the screen");
+            var reading = System.Diagnostics.Stopwatch.StartNew();
+            var text = desk.ReadText(desk.Screens());
+            Log.Write($"Check: read {text.Sum(l => l.Count)} words from {desk.Screens().Width} x {desk.Screens().Height} pixels in {reading.ElapsedMilliseconds} ms");
             string kept = desk.ClipboardText();
             desk.SetClipboard("Åäö check");
             if (desk.ClipboardText() != "Åäö check") throw new InvalidOperationException("The clipboard did not keep its text");

@@ -97,6 +97,8 @@ sealed class FakeDesktop : IDesktop
     public FrontProgram? Program;
     public FrontProgram? ProgramInFront() => Program;
     public Picture Look(Area area) => Screen.Cut(area);
+    public readonly List<ScreenWord[]> Lines = [];
+    public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default) => [.. Lines.Select(l => l.Where(w => w.Area.Within(area) == w.Area).ToArray())];
     public bool IsWindowOpen(string program, string title) => Open.Contains(program);
     public bool IsWindowInFront(string program, string title) => InFront == program;
     public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;

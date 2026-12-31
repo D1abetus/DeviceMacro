@@ -97,6 +97,22 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         }
     }
 
+    readonly Lock _readLock = new();
+    (Area Area, byte[] Print, IReadOnlyList<IReadOnlyList<ScreenWord>> Lines)? _read;
+
+    public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area a, CancellationToken stop = default)
+    {
+        var picture = Look(a);
+        Windows.HideOurs(a, picture.Pixels);
+        // Reading is slow, and while a macro waits for a text, the screen often stays as it is.
+        byte[] print = System.Security.Cryptography.SHA256.HashData(picture.Pixels);
+        lock (_readLock) if (_read is var (area, old, lines) && area == a && old.AsSpan().SequenceEqual(print)) return lines;
+        IReadOnlyList<IReadOnlyList<ScreenWord>> now =
+            [.. WindowsText.Read(picture, stop).Select(l => l.Select(w => w with { Area = w.Area with { X = w.Area.X + a.X, Y = w.Area.Y + a.Y } }).ToList())];
+        lock (_readLock) _read = (a, print, now);
+        return now;
+    }
+
     public bool IsWindowOpen(string program, string title) => Windows.Match(Windows.List(), program, title) != null;
     public bool IsWindowInFront(string program, string title) => Windows.IsInFront(program, title);
     public Area? WindowArea(string program, string title) => Windows.AreaOf(program, title);
