@@ -89,8 +89,9 @@ public sealed class BatteryView : StackPanel
     /// <param name="listen">Is given what to call, from any thread, when the level changes.</param>
     public void Follow(Func<BatteryLevel?> level, Action<Action> listen)
     {
-        Show(level());
+        // Listens first, because the level can come while the page is being made.
         listen(() => Dispatcher.UIThread.Post(() => Show(level())));
+        Show(level());
     }
 
     public void Show(BatteryLevel? level)
