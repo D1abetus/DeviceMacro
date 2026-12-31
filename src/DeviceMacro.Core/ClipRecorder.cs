@@ -127,7 +127,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             else if (pauses || turn == Turn.On)
             {
                 if (found == null) await Begin(null);
-                else if (pauses || found.Paused) Pause(found, !found.Paused);
+                else if (pauses || found.Paused) SetPaused(found, !found.Paused);
             }
             // Record sound of a button, which has no settings of its own, can also stop what a window records.
             else if ((found ?? (by == null && source == null && end == null ? now.FirstOrDefault(t => t.By != null) : null)) is { } running) Stop(running);
@@ -156,6 +156,14 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         await take.Work;
     }
 
+    /// <summary>Pauses one recording, or lets it go on. Nothing happens when it is ending.</summary>
+    public async Task Pause(ClipTake take, bool paused)
+    {
+        await _one.WaitAsync();
+        try { if (!take._ending && take.Paused != paused) SetPaused(take, paused); }
+        finally { _one.Release(); }
+    }
+
     /// <summary>What buttons and macros record from the device, or with the settings.</summary>
     ClipTake? Find(IReadOnlyList<ClipTake> now, AudioSource? source)
     {
@@ -165,7 +173,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         return ours.Find(t => t.Source == source);
     }
 
-    void Pause(ClipTake take, bool paused)
+    void SetPaused(ClipTake take, bool paused)
     {
         take._paused = paused;
         PauseChanged?.Invoke(take);
@@ -329,8 +337,31 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     }
 }
 
+/// <summary>The shortcuts of ClipMacro. All are empty until the person chooses them.</summary>
+public sealed class ClipKeys
+{
+    /// <summary>These start something, pause it and let it go on.</summary>
+    public List<string> RecordPause { get; set; } = [];
+    public List<string> PlayPause { get; set; } = [];
+    /// <summary>These start something and stop it.</summary>
+    public List<string> RecordStop { get; set; } = [];
+    public List<string> PlayStop { get; set; } = [];
+    /// <summary>These do only one thing. Stop and Pause are for a recording and for a clip that plays.</summary>
+    public List<string> Record { get; set; } = [];
+    public List<string> Play { get; set; } = [];
+    public List<string> Stop { get; set; } = [];
+    public List<string> Pause { get; set; } = [];
+
+    internal void Repair()
+    {
+        (RecordPause, PlayPause, RecordStop, PlayStop) = (RecorderSettings.Known(RecordPause), RecorderSettings.Known(PlayPause), RecorderSettings.Known(RecordStop), RecorderSettings.Known(PlayStop));
+        (Record, Play, Stop, Pause) = (RecorderSettings.Known(Record), RecorderSettings.Known(Play), RecorderSettings.Known(Stop), RecorderSettings.Known(Pause));
+    }
+}
+
 public sealed partial class Config
 {
+    public ClipKeys ClipKeys { get; set; } = new();
     /// <summary>What "Record sound" records. Null follows the audio input.</summary>
     public string? ClipDevice { get; set; }
     /// <summary>The device is an output, and what it plays is recorded.</summary>

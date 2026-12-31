@@ -479,6 +479,8 @@ public sealed partial class Config
         c.IsoLayout = null;
         c.Recorder ??= new();
         c.Recorder.Repair();
+        c.ClipKeys ??= new();
+        c.ClipKeys.Repair();
         (c.VoiceKeys, c.SoundKeys) = (RecorderSettings.Known(c.VoiceKeys), RecorderSettings.Known(c.SoundKeys));
         c.RepairFolders();
         c.RepairTallies();

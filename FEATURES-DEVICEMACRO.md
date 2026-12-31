@@ -112,7 +112,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 | Tab | What it has |
 | --- | --- |
 | Sounds | The sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. |
-| Shortcuts | The keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing, pausing and stopping macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
+| Shortcuts | The keys that start and stop VoiceMacro and SoundMacro, and the keys of the Macro Recorder and ClipMacro for recording, playing, pausing and stopping. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
 | Connections | Sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). |
 | Battery | The level of the [battery warning](README.md#good-to-know). |
 | Theme | Changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them. |
