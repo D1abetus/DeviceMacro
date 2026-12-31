@@ -102,7 +102,7 @@ public static class G502XLook
 }
 
 /// <summary>Draws a mouse from above and from its left side, side by side, with a line to every button.</summary>
-public sealed class MouseView(MouseLook look) : Control
+public sealed class MouseView(MouseLook look) : Control, IButtonPicture
 {
     const double CanvasWidth = 1140, CanvasHeight = 436, LabelWidth = 180, Radius = 7;
 
@@ -111,8 +111,12 @@ public sealed class MouseView(MouseLook look) : Control
     static readonly Typeface Face = new("Inter"), Bold = new("Inter", FontStyle.Normal, FontWeight.SemiBold);
 
     string? _over;
+    bool _all;
     public string Selected { get; private set; } = look.Buttons[0].Id;
+    /// <summary>The chosen button, or all of them. The buttons of another picture are left out.</summary>
+    public IReadOnlyList<string> Group => [.. look.Spots.Select(s => s.Id).Where(id => _all || id == Selected)];
     public event Action? SelectionChanged;
+    public event Action<Point>? MenuAsked;
     /// <summary>A button was clicked, also when it was chosen already. Carries the point below its text.</summary>
     public event Action<string, Point>? Clicked;
     /// <summary>What a button does now.</summary>
@@ -125,16 +129,22 @@ public sealed class MouseView(MouseLook look) : Control
     public void Show(MouseLook other)
     {
         if (other == look) return;
-        look = other;
+        (look, _all) = (other, false);
         if (look.Spots.All(s => s.Id != Selected)) Select(look.Spots[0].Id);
         InvalidateVisual();
     }
 
     public void Select(string id)
     {
-        if (id == Selected) return;
-        Selected = id;
+        if (id == Selected && !_all) return;
+        (Selected, _all) = (id, false);
         SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    public void SelectAll()
+    {
+        _all = true;
         InvalidateVisual();
     }
 
@@ -166,7 +176,7 @@ public sealed class MouseView(MouseLook look) : Control
 
     void Draw(DrawingContext dc, MouseSpot s)
     {
-        bool chosen = s.Id == Selected;
+        bool chosen = _all || s.Id == Selected;
         var pen = chosen ? ChosenLine : Line;
         double right = s.LabelX + LabelWidth;
         if (s.Side == LabelSide.Top)
@@ -196,12 +206,20 @@ public sealed class MouseView(MouseLook look) : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (Hit(e.GetPosition(this)) is { } id) Select(id);
+        if (Hit(e.GetPosition(this)) is not { } id) return;
+        // Among all of them, the right mouse button keeps them.
+        if (!_all || e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) Select(id);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (Hit(e.GetPosition(this)) is not { } id || id != Selected) return;
+        if (Hit(e.GetPosition(this)) is not { } id || !_all && id != Selected) return;
+        if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Right)
+        {
+            MenuAsked?.Invoke(e.GetPosition(this));
+            return;
+        }
+        if (id != Selected) return;
         var s = look.Spots.First(x => x.Id == id);
         Clicked?.Invoke(id, new Point(s.LabelX, s.LineY + 4) * Scale + Shift);
     }

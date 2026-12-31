@@ -562,8 +562,9 @@ public partial class UiTests
         w.MouseDown(leftSpot, Avalonia.Input.MouseButton.Right);
         w.MouseUp(leftSpot, Avalonia.Input.MouseButton.Right);
         Dispatcher.UIThread.RunJobs();
-        w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-        w.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Shot(w, "9-mouse-right-click");
+        Assert.Equal(["Undo", "Copy", "Cut", "Paste", "Clear", "Select all"], w.GetVisualDescendants().OfType<MenuItem>().Where(i => i.IsEffectivelyVisible).Select(HeaderOf));
+        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
         Dispatcher.UIThread.RunJobs();
         Assert.False(actions.ContainsKey(G502X.Left));
         Assert.Null(Asked<ChangeWarningWindow>(w));
@@ -576,6 +577,64 @@ public partial class UiTests
         Assert.False(model.Accepted(ChangeWarning.LeftButton, DateTime.UtcNow + ChangeWarning.Rest + TimeSpan.FromMinutes(1)));
         Assert.False(model.Accepted(new("Another", "one")));
         model.Touch();
+
+        // The shortcuts, also while the menu of a button is open.
+        void Ctrl(Key key, PhysicalKey physical) { w.KeyPress(key, RawInputModifiers.Control, physical, null); Dispatcher.UIThread.RunJobs(); }
+        void ClickOn(string id, Avalonia.Input.MouseButton button = Avalonia.Input.MouseButton.Left)
+        {
+            var p = w.Mouse!.View.TranslatePoint(w.Mouse.View.PointOf(id), w)!.Value;
+            w.MouseDown(p, button);
+            w.MouseUp(p, button);
+            Dispatcher.UIThread.RunJobs();
+        }
+        string Now() => string.Join(";", actions.OrderBy(a => a.Key).Select(a => $"{a.Key} {a.Value.Kind}"));
+        string start = Now();
+        w.Mouse.Buttons.Pick("Back");
+        Choose(w.Mouse.Buttons, "Shortcuts", "Copy (Ctrl + C)");
+        string set = Now();
+        Assert.NotEqual(start, set);
+        ClickOn("Back");
+        Ctrl(Key.C, PhysicalKey.C);
+        Assert.Empty(w.GetVisualDescendants().OfType<OverlayPopupHost>());
+        ClickOn("Forward");
+        Ctrl(Key.V, PhysicalKey.V);
+        Assert.Same(actions["Back"], actions["Forward"]);
+        Ctrl(Key.X, PhysicalKey.X);
+        Assert.Equal(set, Now());
+        Ctrl(Key.Z, PhysicalKey.Z);
+        Assert.True(actions.ContainsKey("Forward"));
+        Ctrl(Key.Z, PhysicalKey.Z);
+        Assert.Equal(set, Now());
+        // All of them at once. The right mouse button keeps them, and a click chooses one again.
+        Ctrl(Key.A, PhysicalKey.A);
+        Assert.Equal(w.Mouse.View.Look.Spots.Count, w.Mouse.View.Group.Count);
+        ClickOn("Middle", Avalonia.Input.MouseButton.Right);
+        Assert.Equal(w.Mouse.View.Look.Spots.Count, w.Mouse.View.Group.Count);
+        Shot(w, "9-mouse-select-all");
+        Ctrl(Key.X, PhysicalKey.X);
+        Assert.Empty(actions);
+        ClickOn("Middle");
+        Assert.Equal(["Middle"], w.Mouse.View.Group);
+        Ctrl(Key.V, PhysicalKey.V);
+        Assert.Equal(set, Now());
+        // Pasting on the left button asks first.
+        ClickOn("Back");
+        Ctrl(Key.C, PhysicalKey.C);
+        var rested = DateTime.UtcNow - ChangeWarning.Rest - TimeSpan.FromMinutes(1);
+        model.Accept(ChangeWarning.LeftButton, rested);
+        ClickOn(G502X.Left);
+        Ctrl(Key.V, PhysicalKey.V);
+        Click(Asked<ChangeWarningWindow>(w)!, "Cancel");
+        Assert.Equal(set, Now());
+        Ctrl(Key.V, PhysicalKey.V);
+        Click(Asked<ChangeWarningWindow>(w)!, "I know what I'm doing");
+        Assert.Equal(ActionKind.Shortcut, actions[G502X.Left].Kind);
+        w.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+        Assert.Equal(set, Now());
+        actions.Remove("Back");
+        model.Touch();
+        Assert.Equal(start, Now());
+
         foreach (var c in G502X.Controls.Reverse())
         {
             var at = w.Mouse.View.TranslatePoint(w.Mouse.View.PointOf(c.Id), w)!.Value;
@@ -1420,7 +1479,7 @@ public partial class UiTests
             w.MouseUp(At(x, y), Avalonia.Input.MouseButton.Right);
             Dispatcher.UIThread.RunJobs();
             var items = w.GetVisualDescendants().OfType<MenuItem>().Where(i => i.IsEffectivelyVisible).ToList();
-            Assert.Equal(["Copy", "Cut", "Paste", "Clear"], items.Select(i => i.Header as string));
+            Assert.Equal(["Undo", "Copy", "Cut", "Paste", "Clear", "Select all"], items.Select(i => i.Header as string));
             if (choice == "Copy") Shot(w, "31-launchpad-right-click");
             var item = items.Single(i => i.Header as string == choice);
             Assert.True(item.IsEnabled);
@@ -1458,6 +1517,44 @@ public partial class UiTests
         Assert.Null(LookAt(8, 6));
         for (int i = 0; i < 3; i++) Click(w, "Undo");
         Assert.Equal(before, Looks());
+
+        // The shortcuts work and close the menu, also when a click on a pad or the right mouse button has just opened one.
+        void Ctrl(Key key, PhysicalKey physical) { w.KeyPress(key, RawInputModifiers.Control, physical, null); Dispatcher.UIThread.RunJobs(); }
+        page.View.Select(6, 6);
+        ClickPad(0, 1);
+        Assert.Equal(1, Menus());
+        Ctrl(Key.C, PhysicalKey.C);
+        Assert.Equal(0, Menus());
+        ClickPad(5, 7);
+        Ctrl(Key.V, PhysicalKey.V);
+        Assert.Equal("A", LookAt(5, 7)?.Label);
+        w.MouseDown(At(5, 7), Avalonia.Input.MouseButton.Right);
+        w.MouseUp(At(5, 7), Avalonia.Input.MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, Menus());
+        Ctrl(Key.X, PhysicalKey.X);
+        Assert.Equal((0, null), (Menus(), LookAt(5, 7)));
+        Ctrl(Key.Z, PhysicalKey.Z);
+        Assert.Equal("A", LookAt(5, 7)?.Label);
+        Right(5, 7, "Undo");
+        Shut();
+        Assert.Equal(before, Looks());
+        Right(5, 7, "Select all");
+        Shut();
+        Assert.Equal(PadPlace.All.Count(), page.View.Group.Count);
+        page.View.Select(5, 7);
+        // Everything is chosen, taken away and brought back.
+        Ctrl(Key.A, PhysicalKey.A);
+        Assert.Equal(PadPlace.All.Count(), page.View.Group.Count);
+        Shot(w, "32-launchpad-select-all");
+        string all = Actions();
+        Ctrl(Key.X, PhysicalKey.X);
+        Assert.DoesNotContain(buttons().Keys, k => k.StartsWith("1/"));
+        Ctrl(Key.V, PhysicalKey.V);
+        Assert.Equal((before, all), (Looks(), Actions()));
+        Ctrl(Key.Z, PhysicalKey.Z);
+        Ctrl(Key.Z, PhysicalKey.Z);
+        Assert.Equal((before, all), (Looks(), Actions()));
 
         // The slider dims every light and stays while it is dragged.
         page.View.Select(6, 6);

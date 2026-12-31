@@ -21,6 +21,7 @@ public sealed class LaunchpadPage : DevicePage
         ("Blue", "#2563EB"), ("Purple", "#8B5CF6"), ("Pink", "#EC4899"), ("White", "#D4D4D8")
     ];
     const int MostUndo = 100, MostShown = 12;
+    readonly KeyMenu _menu;
 
     readonly AppModel _model;
     readonly LaunchpadSession _session;
@@ -105,13 +106,16 @@ public sealed class LaunchpadPage : DevicePage
 
         model.MemoryBusyChanged += () => Dispatcher.UIThread.Post(ShowSave);
         session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowSave);
+        _menu = new(Copy, Cut, Paste, Undo, SelectAll, Clear);
+        _menu.KeyPressed += e => OnKey(e, true);
+        Buttons.MenuKeyPressed += e => OnKey(e, true);
         View.SelectionChanged += Follow;
         // One click is enough to go on to another pad or to its colors.
         View.Clicked += at => Buttons.ShowMenu(View, at, this);
         View.MenuAsked += at =>
         {
             Buttons.CloseMenu();
-            KeyMenu.Show(View, at, Chosen.Any(p => ActionOf(p) != null || Profile.LookOf(p) != null), _copied.Count > 0, Copy, Cut, Paste, Clear);
+            _menu.Show(View, at, Chosen.Any(p => ActionOf(p) != null || Profile.LookOf(p) != null), _copied.Count > 0, _undo.Count > 0);
         };
         View.Dropped += (a, b) =>
         {
@@ -312,7 +316,7 @@ public sealed class LaunchpadPage : DevicePage
         undo.IsEnabled = _undo.Count > 0;
         var paste = Ui.Button("Paste", Paste, "Ctrl+V");
         paste.IsEnabled = _copied.Count > 0;
-        var edit = Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo);
+        var edit = Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo, Ui.Button("Select all", SelectAll, "Ctrl+A"));
         if (pads.Count > 1)
         {
             var all = pads.Select(p => MacroText.Describe(_model.Config, _session.Device, p.Id, "Nothing")).Distinct().ToList();
@@ -413,6 +417,8 @@ public sealed class LaunchpadPage : DevicePage
         else _sinceEdit.Reset();
         _last = now;
     }
+
+    void SelectAll() => View.SelectMany(PadPlace.All);
 
     void Undo()
     {
@@ -582,19 +588,16 @@ public sealed class LaunchpadPage : DevicePage
     {
         Buttons.OnKey(e, down);
         if (!down || e.Handled || IsOpen || SettingsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
-        Action? act = (e.Key, e.KeyModifiers) switch
-        {
-            (Key.C, KeyModifiers.Control) => Copy,
-            (Key.X, KeyModifiers.Control) => Cut,
-            (Key.V, KeyModifiers.Control) => Paste,
-            (Key.Z, KeyModifiers.Control) => Undo,
-            (Key.Delete, KeyModifiers.None) => Clear,
-            _ => null
-        };
-        if (act == null) return;
+        if (_menu.For(e) is not { } act) return;
+        Buttons.CloseMenu();
+        _menu.Close();
         act();
         e.Handled = true;
     }
 
-    public override void StopCapture() => Buttons.StopCapture();
+    public override void StopCapture()
+    {
+        _menu.Close();
+        Buttons.StopCapture();
+    }
 }

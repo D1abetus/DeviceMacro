@@ -56,6 +56,23 @@ Click a button or key on the picture of a device, and a menu opens next to it. T
 - **App volume**, under **Media buttons** in that menu and under **Sounds and media** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
 - What a device can do beyond this is under [Devices](#devices).
 
+### Copy, paste and undo
+
+These work in the picture of every device that has buttons. The right mouse button on a button opens the same choices as a menu.
+
+| Shortcut | What it does |
+| --- | --- |
+| Ctrl+C | **Copy**: copies what the chosen button does. |
+| Ctrl+X | **Cut**: copies it, and the button goes back to its default. |
+| Ctrl+V | **Paste**: gives it to the chosen button, also on another device. |
+| Ctrl+Z | **Undo**: takes back the last change of the buttons in this profile. |
+| Ctrl+A | **Select all**: chooses every button in the picture. A click chooses one again. |
+| Delete | **Clear**: the button goes back to its default. |
+
+- When all buttons are copied, Paste puts each back in its own place, for example in another profile. That works on the same kind of device.
+- The left mouse button and ordinary keys ask before a paste changes them, as they do in the menu.
+- The [Launchpad](#launchpad) and the [Stream Deck](#stream-deck) also copy colors, texts and pictures, so they have their own copies.
+
 ## Ordinary keys
 
 Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB, SideWinder X4, G915 and the other keyboards with macro keys, any key can have a macro or be disabled: letters, Enter, Ctrl, the numpad and the media keys. Keys with something set are bright.
@@ -248,7 +265,7 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
 - G9 on its default switches that mouse to the next profile while any button is set.
-- The left button can be changed too, but DeviceMacro warns first, because the mouse then no longer clicks. After you accept the warning, it stays away for 10 minutes. To change it back without a left click, right-click the left button in the picture and press Enter, which chooses **Default**.
+- The left button can be changed too, but DeviceMacro warns first, because the mouse then no longer clicks. After you accept the warning, it stays away for 10 minutes. To change it back without a left click, right-click the left button in the picture and press Delete, which chooses **Default**.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 
 ## Other G502 mice, G203, G305, G402, G403, G900 and G PRO Wireless
@@ -326,7 +343,7 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 - **Ripple** sends a ring of light in the pad's color over the other pads when you press it, and **Lines** send lines of light in all directions, up and down, or to the sides. Each also has an **Off** version, such as **Ripple Off**: the pad itself is always dark, also while its macro runs, and only a press sends out light.
 - Each profile has up to 16 pages. The "Go to page" step of a macro opens one.
 - Drop a sound file on a pad, and the pad plays it. If the pad does something already, you are asked first. More files at once go to the next free pads.
-- Drag a pad onto another to swap them. The right mouse button on a pad opens **Copy**, **Cut**, **Paste** and **Clear**, and Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work too. With many pads chosen, they work on all of them: the copied pads keep their places beside each other, and the first one goes on the pad you choose.
+- Drag a pad onto another to swap them. The right mouse button on a pad opens **Undo** (Ctrl+Z), **Copy** (Ctrl+C), **Cut** (Ctrl+X), **Paste** (Ctrl+V), **Clear** (Delete) and **Select all** (Ctrl+A), and the shortcuts work without the menu too. **Select all** takes every pad of the open page. To copy a whole page, press Ctrl+A and Ctrl+C, open the other page, and press Ctrl+A and Ctrl+V. With many pads chosen, they work on all of them: the copied pads keep their places beside each other, and the first one goes on the pad you choose.
 - A pad turns white while its macro runs (unless its light is off), and pressing it again stops the macro.
 - "Change pad color" in a macro gives its pad another look, or its own look back when it has that one already.
 - **Stealth** turns all lights off while the pads keep working. 
@@ -367,7 +384,7 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
   - **Timer** starts and stops with a press, and its time is set on the right. When it is up, the key blinks and Windows plays a sound. Hold the key down to start over.
   - They keep what they have reached when the app is closed, and a running stopwatch goes on.
   - **Clock** shows the time, the time with seconds, or the time and date, in the format of your Windows settings.
-- Drop a picture on a key, or drag a key onto another to swap them. The right mouse button on a key opens **Copy**, **Cut**, **Paste** and **Clear**, and Ctrl+C, Ctrl+X, Ctrl+V, Delete and Ctrl+Z work too.
+- Drop a picture on a key, or drag a key onto another to swap them. The right mouse button on a key opens **Undo** (Ctrl+Z), **Copy** (Ctrl+C), **Cut** (Ctrl+X), **Paste** (Ctrl+V), **Clear** (Delete) and **Select all** (Ctrl+A), and the shortcuts work without the menu too. **Select all** takes every key of the open page. To copy a whole page, press Ctrl+A and Ctrl+C, open the other page, and press Ctrl+A and Ctrl+V.
 - To choose many keys at once, draw a box over them with the mouse, starting beside the keys or on an empty key. Hold Ctrl or Shift to start anywhere, or to add keys by clicking. A color and **Macro** are then for all of them, and so are **Copy**, **Cut**, **Paste** and **Clear**. The copied keys keep their places beside each other.
 - A key has a white edge while its macro runs, and pressing it again stops the macro.
 - Dials have three places: turning left, pressing and turning right. The touch strip above them works as one key for each dial, and swiping it changes the page.

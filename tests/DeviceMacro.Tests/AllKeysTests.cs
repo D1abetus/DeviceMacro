@@ -193,6 +193,22 @@ public class AllKeysTests
         Assert.Empty(w.OwnedWindows.OfType<ChangeWarningWindow>());
         Assert.Equal(2, model.Profile.ButtonsOf(DeviceIds.K95).Count);
         UiTests.Shot(w, "172-all-keys-set");
+        // The right mouse button opens the menu for copying, on G-keys too, and copies go from one device to another.
+        void Right(string id)
+        {
+            var at = w.Keyboard.View.TranslatePoint(w.Keyboard.View.PointOf(id), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Right);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Right);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Right("Enter");
+        UiTests.Shot(w, "176-keyboard-right-click");
+        w.KeyPress(Avalonia.Input.Key.X, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.X, null);
+        Right("G2");
+        w.KeyPress(Avalonia.Input.Key.V, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.V, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["G2", "KeyA"], model.Profile.ButtonsOf(DeviceIds.K95).Keys.Order());
+        Assert.Equal("Disabled", model.CopiedButtons!.Buttons.Single().Action!.Kind.ToString());
         Assert.Equal("K95 key A", model.ButtonTitle(model.Profile, DeviceIds.K95, "KeyA"));
 
         desktop.Locked = true;
@@ -219,6 +235,22 @@ public class AllKeysTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(ActionKind.Disabled, model.Profile.ButtonsOf(device)["KeyJ"].Kind);
             UiTests.Shot(w, shot);
+
+            // Copied from one keyboard to all chosen keys of it, and back.
+            var set = model.Profile.ButtonsOf(device);
+            void Ctrl(Avalonia.Input.Key key, Avalonia.Input.PhysicalKey physical) { w.KeyPress(key, Avalonia.Input.RawInputModifiers.Control, physical, null); Dispatcher.UIThread.RunJobs(); }
+            Ctrl(Avalonia.Input.Key.C, Avalonia.Input.PhysicalKey.C);
+            Click(keys.View, "KeyK");
+            Ctrl(Avalonia.Input.Key.V, Avalonia.Input.PhysicalKey.V);
+            Assert.Equal(ActionKind.Disabled, set["KeyK"].Kind);
+            Ctrl(Avalonia.Input.Key.A, Avalonia.Input.PhysicalKey.A);
+            Assert.True(keys.View.Group.Count > 90);
+            w.KeyPress(Avalonia.Input.Key.Delete, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Delete, null);
+            Assert.DoesNotContain(set.Keys, KeyMap.IsKey);
+            Ctrl(Avalonia.Input.Key.Z, Avalonia.Input.PhysicalKey.Z);
+            Assert.Equal(ActionKind.Disabled, set["KeyJ"].Kind);
+            Ctrl(Avalonia.Input.Key.Z, Avalonia.Input.PhysicalKey.Z);
+            Assert.False(set.ContainsKey("KeyK"));
         }
         Assert.True(watcher.Key("KeyJ", true));
         Assert.True(watcher.Key("KeyJ", false));

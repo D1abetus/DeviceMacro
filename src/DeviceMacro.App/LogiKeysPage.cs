@@ -91,7 +91,7 @@ public sealed class LogiKeysPage : PicturePage
         Grid.SetColumnSpan(hint, 2);
         Grid.SetColumnSpan(_place, 2);
         Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
-        Fill(model, grid);
+        Fill(model, grid, Keys);
         session.ButtonPressed += JumpTo;
         session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowModel);
         ShowModel();

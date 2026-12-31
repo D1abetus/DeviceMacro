@@ -80,7 +80,7 @@ public sealed record ChangeWarning(string Title, string Text)
 
     public static readonly ChangeWarning LeftButton = new("The left button will stop clicking",
         "The left button will only do what you choose here. You can't click, select or drag anything with it, in DeviceMacro, Windows or other programs, until you change it back.\n\n"
-        + "To change it back without a left click, right-click the left button in the mouse picture and press Enter. Default is the first line, so it is already chosen. Another mouse or a touchpad works too.");
+        + "To change it back without a left click, right-click the left button in the mouse picture and press Delete. Another mouse or a touchpad works too.");
 }
 
 /// <summary>Asks before a button with a <see cref="ChangeWarning"/> is changed.</summary>
