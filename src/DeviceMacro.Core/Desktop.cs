@@ -16,6 +16,8 @@ public interface IDesktop
     Picture Look(Area area);
     /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
     IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default);
+    /// <summary>Lets the person draw an area on the screen, and returns when the screen looks as it did before. Null when they gave up or did not begin in this many milliseconds. 0 is without a limit.</summary>
+    Task<Area?> DrawArea(int timeout, CancellationToken stop);
     /// <summary>The barcodes and QR codes in an area of the screen. The windows of this app are left out.</summary>
     IReadOnlyList<ScreenCode> ReadCodes(Area area);
     bool IsWindowOpen(string program, string title);
@@ -159,13 +161,28 @@ public static class DesktopQuestions
         return area.IsEmpty ? null : ScreenText.Find(desk.ReadText(area, stop), s.Texts, s.WholeWords == true);
     }
 
+    /// <summary>One of the codes in an area.</summary>
+    static ScreenCode? CodeIn(this IDesktop desk, Area area, WhichPlace which)
+    {
+        var codes = desk.ReadCodes(area);
+        return ScreenText.Choose([.. codes.Select(c => c.Area)], which, area, desk.MousePosition()) is { } place ? codes.First(c => c.Area == place) : null;
+    }
+
+    /// <summary>The topmost code of an area that a step reads.</summary>
+    public static ScreenCode? CodeToRead(this IDesktop desk, MacroStep s, Area area)
+    {
+        if (area.IsEmpty) return null;
+        // A code needs some of the empty space around it, and people draw close to its edges.
+        const int edge = 20;
+        if (s.Area == SearchArea.Drawn) area = new Area(area.X - edge, area.Y - edge, area.Width + 2 * edge, area.Height + 2 * edge).Within(desk.Screens());
+        return desk.CodeIn(area, WhichPlace.Top);
+    }
+
     /// <summary>The barcode or QR code that the step wants of those that are in its part of the screen.</summary>
     public static ScreenCode? FindCode(this IDesktop desk, MacroStep s)
     {
         var area = desk.AreaOf(s);
-        if (area.IsEmpty) return null;
-        var codes = desk.ReadCodes(area);
-        return ScreenText.Choose([.. codes.Select(c => c.Area)], s.Which ?? WhichPlace.Top, area, desk.MousePosition()) is { } place ? codes.First(c => c.Area == place) : null;
+        return area.IsEmpty ? null : desk.CodeIn(area, s.Which ?? WhichPlace.Top);
     }
 
     /// <summary>Whether the pixel at the step's own spot has its color.</summary>

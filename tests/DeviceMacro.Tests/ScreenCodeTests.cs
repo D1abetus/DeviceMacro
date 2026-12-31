@@ -152,4 +152,61 @@ public class ScreenCodeTests
         Assert.Equal((SaveTo.Clipboard, null), (d.Step.SaveTo, d.Step.Variable));
         d.Close();
     }
+
+    [Fact]
+    public async Task Codes_are_read_from_the_area_that_the_person_draws()
+    {
+        MacroStep Read(Action<MacroStep>? change = null) => Scan((s => (s.Kind, s.Area, s.TimeoutMs) = (StepKind.ReadCode, SearchArea.Drawn, 700)) + change);
+        var desk = new FakeDesktop();
+        Draw(desk, 10, 10, BarcodeFormat.QRCode, "top");
+        var stripes = Draw(desk, 60, 160, BarcodeFormat.Code128, "ABC-123");
+        int limit = 0;
+        // Drawn so close that the empty space on the sides of the stripes is left out.
+        desk.Draws = (ms, _) => { limit = ms; return Task.FromResult<Area?>(new(stripes.X + 20, stripes.Y + 20, stripes.Width - 40, 40)); };
+        Assert.Empty((await Play(desk, Read())).Failed);
+        Assert.Equal((700, "ABC-123"), (limit, desk.Clipboard));
+        Assert.Empty((await Play(desk, Read(s => (s.Area, s.TimeoutMs) = (SearchArea.Screen, null)))).Failed);
+        Assert.Equal("top", desk.Clipboard);
+        var (input, failed) = await Play(desk, Read(s => (s.SaveTo, s.Variable) = (SaveTo.Variable, "code_text")), new() { Kind = StepKind.Text, Text = "{code_text}" });
+        Assert.Empty(failed);
+        Assert.Equal(["text:ABC-123"], input.Log);
+
+        // An area without a code, and nobody drawing: both follow the same choice.
+        foreach (Area? drawn in new Area?[] { new(300, 200, 50, 50), null })
+        {
+            desk.Draws = (_, _) => Task.FromResult(drawn);
+            Assert.Equal(drawn == null ? "No area was drawn on the screen." : "No barcode or QR code was found on the screen.", Assert.Single((await Play(desk, Read())).Failed));
+            (input, failed) = await Play(desk, Read(s => s.Label = "end"), new() { Kind = StepKind.Text, Text = "skipped" }, new() { Kind = StepKind.Label, Label = "end" }, new() { Kind = StepKind.Text, Text = "end" });
+            Assert.Empty(failed);
+            Assert.Equal(["text:end"], input.Log);
+        }
+        Assert.Equal("top", desk.Clipboard);
+        Assert.Contains("No variable is chosen on line 1", MacroBlocks.Problem([Read(s => s.SaveTo = SaveTo.Variable)]));
+    }
+
+    [AvaloniaFact]
+    public void Scanning_begins_with_user_capture()
+    {
+        using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        const string name = "Scan barcode / QR code";
+        var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Image").Choices.Single(c => c.Name == name).Make(), name, ["Not found"]);
+        d.Show();
+        void Choose(string what)
+        {
+            Dispatcher.UIThread.RunJobs();
+            d.GetVisualDescendants().OfType<ComboBox>().First(c => c.Items.Contains(what)).SelectedItem = what;
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.Equal((SearchArea.Drawn, SaveTo.Clipboard, 30_000), (d.Step.Area, d.Step.SaveTo, d.Step.TimeoutMs));
+        Assert.Equal("Scan a barcode or QR code from the area you draw to the clipboard", MacroText.Describe(d.Step));
+        UiTests.Shot(d, "220-scan-user-capture");
+        Choose("The whole screen");
+        Assert.Null(d.Step.TimeoutMs);
+        Choose("go on with the next step");
+        Assert.Contains("goes on if there is no code", MacroText.Details(d.Step));
+        Choose("Variable");
+        Assert.Equal((SaveTo.Variable, "code_text"), (d.Step.SaveTo, d.Step.Variable));
+        UiTests.Shot(d, "221-scan-screen");
+        d.Close();
+    }
 }

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace DeviceMacro.Core;
 
 /// <summary>A word that was read from the screen, and where it is.</summary>
@@ -10,7 +12,7 @@ public enum WhichPlace { Top, Bottom, Left, Right, Center, Mouse, Any, None }
 public sealed record FoundText(string Text, IReadOnlyList<Area> Places);
 
 /// <summary>Finds texts among the words that were read from the screen.</summary>
-public static class ScreenText
+public static partial class ScreenText
 {
     /// <summary>The first text of the list that is there. The order of the list decides, not the place on the screen.</summary>
     public static FoundText? Find(IReadOnlyList<IReadOnlyList<ScreenWord>> lines, IEnumerable<string> texts, bool wholeWords)
@@ -58,6 +60,41 @@ public static class ScreenText
         bool Goes(int a, int b) => a >= 0 && b < all.Length && at[a].Word == at[b].Word && char.IsLetterOrDigit(all[a]) && char.IsLetterOrDigit(all[b]);
         static int Along((string Text, Area Area) w, int letters) => w.Area.X + w.Area.Width * letters / w.Text.Length;
     }
+
+    // --- reading all of it -------------------------------------------------------------
+
+    /// <summary>Everything that was read, as one text with a line for each line on the screen.</summary>
+    /// <param name="clean">Takes out what reading a picture adds, and puts together the sentences and words that were cut at the end of a line.</param>
+    public static string Of(IReadOnlyList<IReadOnlyList<ScreenWord>> lines, bool clean)
+    {
+        var all = lines.Select(l => string.Join(' ', l.Select(w => w.Text)));
+        if (!clean) return string.Join(Environment.NewLine, all.Where(l => !string.IsNullOrWhiteSpace(l)));
+        var whole = new List<string>();
+        foreach (string line in all.Select(CleanLine).Where(l => l.Length > 0))
+        {
+            // A line that begins with a small letter goes on from the one above, unless that ended its sentence.
+            if (whole.Count == 0 || !char.IsLower(line[0]) || ".!?:;".Contains(whole[^1][^1])) whole.Add(line);
+            // A word that was cut in two. A hyphen with a space before it is a dash.
+            else if (whole[^1] is [.., var letter, '-' or '\u00AD' or '\u2010'] && char.IsLetter(letter)) whole[^1] = whole[^1][..^1] + line;
+            else whole[^1] += " " + line;
+        }
+        return string.Join(Environment.NewLine, whole);
+    }
+
+    /// <summary>Edges, bullets and dirt that reading takes for letters. Only alone: inside a word or an address they belong there.</summary>
+    const string Stray = "|\u00A6\u2022\u00B7\u25CF\u25CB\u25A0\u25A1\u25AA\u25AB\u25BA\u25B6~^`\u00B4\u00A8\u00AC\u00AF_\uFFFD";
+
+    static string CleanLine(string line)
+    {
+        string text = string.Concat(line.Where(c => !char.IsControl(c) || c == '\t'));
+        text = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(w => !w.All(Stray.Contains)));
+        return AfterBracket().Replace(BeforeMark().Replace(text, "$1"), "$1");
+    }
+
+    [GeneratedRegex(@" ([,.;:!?)\]]+)(?= |$)")]
+    private static partial Regex BeforeMark();
+    [GeneratedRegex(@"((?:^| )[(\[]) ")]
+    private static partial Regex AfterBracket();
 
     static string Plain(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)).Select(c => Bare(char.ToUpperInvariant(c))));
 

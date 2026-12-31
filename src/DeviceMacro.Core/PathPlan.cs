@@ -62,6 +62,8 @@ public static class PathPlan
                 case StepKind.MousePath: foreach (var p in MouseTrail.Parse(s.Trail)) Go((p.X, p.Y)); break;
                 case StepKind.IfPixel when s.MoveThere == true: Go(SpotOf(s), false, 0, wander); break;
                 case StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.IfImage or StepKind.IfText when s.MoveThere == true: Jump(null); break;
+                // The person has the mouse meanwhile.
+                case StepKind.ReadText or StepKind.ReadCode when s.Area == SearchArea.Drawn: Jump(null); break;
                 case StepKind.Focus: _front = desktop?.WindowArea(s.Target ?? "", s.Title ?? ""); break;
                 case StepKind.Launch or StepKind.Url or StepKind.PlaceWindow or StepKind.CloseWindow or StepKind.WaitWindow or StepKind.Message or StepKind.PowerShell or StepKind.Office or StepKind.VirtualDesktop or StepKind.Print: _front = null; break;
             }

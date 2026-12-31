@@ -131,6 +131,8 @@ public sealed class StepDialog : Dialog
         StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.ScanCode => ScanParts(s),
+        StepKind.ReadText => ReadParts(s),
+        StepKind.ReadCode => [.. AreaToRead(s, "Read the code of", "code"), .. SaveChoice(s, "Save the content to", "code_text"), Test("Test", ReadCodeNow)],
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
         StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
@@ -1074,16 +1076,20 @@ public sealed class StepDialog : Dialog
     static Control Accuracy(MacroStep s) =>
         Ui.Row(new TextBlock { Text = "Accuracy" }, Ui.Number(s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
 
-    Control[] AreaChoice(MacroStep s, bool withPlace, string label = "Search in")
+    Control[] AreaChoice(MacroStep s, bool withPlace, string label = "Search in", bool drawn = false)
     {
         var now = s.Area ?? SearchArea.Screen;
         (string, SearchArea)[] all = [("The whole screen", SearchArea.Screen), ("The active window", SearchArea.Window), ("A chosen area", SearchArea.Region), .. withPlace ? [("Only the coordinate", SearchArea.Place)] : Array.Empty<(string, SearchArea)>()];
+        if (drawn) all = [.. all, ("User capture", SearchArea.Drawn)];
         var list = Field(label, Ui.Choice<SearchArea>(all, now, v => Redraw(() =>
         {
             s.Area = v;
             if (v == SearchArea.Region) s.Region ??= [0, 0, 400, 300];
+            // Only drawing takes time. Without a limit a macro would wait for somebody who has left.
+            if (drawn) s.TimeoutMs = v == SearchArea.Drawn ? s.TimeoutMs ?? 30_000 : null;
         })));
         if (now == SearchArea.Place) return [list, Coordinates(s)];
+        if (now == SearchArea.Drawn) return [list, Hint("When the macro comes to this step, the screen goes darker and you drag over the area with the left mouse button held down. Esc or a right click gives up.")];
         if (now != SearchArea.Region) return [list];
         var r = s.Region ??= [0, 0, 400, 300];
         var row = Ui.Row();
@@ -1190,14 +1196,37 @@ public sealed class StepDialog : Dialog
         .. SaveChoice(s), Limit(s), Test("Test", ScanNow)
     ];
 
-    /// <summary>Where the content of the code goes. The variables come beside the choice, and the settings of a file below it.</summary>
-    Control[] SaveChoice(MacroStep s)
+    /// <summary>The part of the screen that a step reads, or "User capture" with its time limit, and what happens when nothing was read.</summary>
+    /// <param name="what">What is read, such as "text".</param>
+    Control[] AreaToRead(MacroStep s, string label, string what) =>
+    [
+        .. AreaChoice(s, false, label, true),
+        .. s.Area == SearchArea.Drawn
+            ? new[] { Limit(s), Hint($"The same happens if you give up or there is no {what} in the area.") }
+            : [Otherwise(s, $"If there is no {what}")]
+    ];
+
+    /// <summary>The area for a test, which the person draws if the step asks for it. Null when they gave up.</summary>
+    static async Task<Area?> AreaNow(IDesktop d, MacroStep s) => (s.Area == SearchArea.Drawn ? await d.DrawArea(0, default) : d.AreaOf(s))?.Within(d.Screens());
+
+    Control[] ReadParts(MacroStep s) =>
+    [
+        .. AreaToRead(s, "Read the text of", "text"), .. SaveChoice(s, "Save the text to", "ocr_text"),
+        Check("Clean text", s.CleanText, v => s.CleanText = v),
+        Hint("Takes out extra spaces and stray marks such as | and \u2022, and joins sentences and words that were cut at the end of a line."),
+        Test("Test", ReadNow)
+    ];
+
+    /// <summary>Where what was read goes. The variables come beside the choice, and the settings of a file below it.</summary>
+    /// <param name="own">The name of the new variable that is offered first, so that the step does not write over that of another. Null offers the first one there is.</param>
+    Control[] SaveChoice(MacroStep s, string label = "Save the content to", string? own = null)
     {
         var now = s.SaveTo ?? SaveTo.Clipboard;
-        var to = Field("Save the content to", Ui.Choice<SaveTo>([("Clipboard", SaveTo.Clipboard), ("Variable", SaveTo.Variable), ("File", SaveTo.File)], now, v => Redraw(() =>
+        var to = Field(label, Ui.Choice<SaveTo>([("Clipboard", SaveTo.Clipboard), ("Variable", SaveTo.Variable), ("File", SaveTo.File)], now, v => Redraw(() =>
         {
             // A name that is left behind would stay in the lists of variables.
             (s.SaveTo, s.Variable) = (v, v == SaveTo.Variable ? s.Variable ?? "" : null);
+            if (v == SaveTo.Variable && own != null && MacroVariables.Clean(s.Variable).Length == 0) s.Variable = MacroVariables.Free(own, MacroVariables.Of(_steps));
             if (v == SaveTo.File && s.To == null) (s.To, s.Append, s.CreateMissing) = ("", true, true);
         })));
         return now switch
@@ -1325,6 +1354,37 @@ public sealed class StepDialog : Dialog
             var s = Now(Step).Copy();
             _result.Text = await ScreenPick.Behind(this, () => Task.Run(() => d.FindCode(s) is { } c
                 ? $"Found {c.Kind} at {c.Area.Middle.X}, {c.Area.Middle.Y}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found."));
+        }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    async void ReadCodeNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        try
+        {
+            var s = Now(Step);
+            _result.Text = await ScreenPick.Behind(this, async () =>
+            {
+                if (await AreaNow(d, s) is not { } area) return "No area was drawn.";
+                return await Task.Run(() => d.CodeToRead(s, area)) is { } c ? $"Found {c.Kind}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found.";
+            });
+        }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    async void ReadNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        try
+        {
+            var s = Now(Step);
+            _result.Text = await ScreenPick.Behind(this, async () =>
+            {
+                if (await AreaNow(d, s) is not { } area) return "No area was drawn.";
+                string text = area.IsEmpty ? "" : await Task.Run(() => ScreenText.Of(d.ReadText(area), s.CleanText == true));
+                return text.Length == 0 ? "There is no text that could be read." : $"This was read:\n{(text.Length > 300 ? text[..300] + "..." : text)}";
+            });
         }
         catch (Exception e) { _result.Text = e.Message; }
     }
