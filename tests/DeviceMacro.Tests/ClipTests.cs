@@ -69,7 +69,8 @@ public class ClipTests
         await clips.Do(Turn.Toggle);
         await Task.Delay(50);
         _audio.Problem = "Desk microphone stopped sending sound.";
-        await Wait.Until(() => !clips.Recording, "the end");
+        // The recording ends first, and is told about when the file is ready.
+        await Wait.Until(() => !clips.Recording && why != null, "the end");
         Assert.Equal(_audio.Problem, why);
         Assert.NotEmpty(Wav.Read(Assert.Single(Files()), ClipRecorder.Rate));
 

@@ -112,6 +112,9 @@ public static class SoundRepair
         float before = from > 0 ? x[from - 1] : 0, after = to < x.Length ? x[to] : 0;
         for (int i = 0; i < n; i++) x[from + i] = before + (after - before) * (i + 1) / (n + 1);
         int order = Math.Min(Math.Clamp(3 * n, Order, 200), (b - a) / 4);
+        // A sound can be louder than the top until it is saved.
+        double top = 1;
+        for (int i = a; i < b; i++) top = Math.Max(top, Math.Abs(x[i]));
         if (order < 1) return;
         // The second time the filled gap no longer disturbs what is learned.
         for (int round = 0; round < 2; round++)
@@ -145,7 +148,7 @@ public static class SoundRepair
                 for (int j = i + 1; j <= Math.Min(n - 1, i + order); j++) y[i] -= lower[j, j - i] * y[j];
                 y[i] /= lower[i, 0];
             }
-            for (int i = 0; i < n; i++) x[from + i] = (float)Math.Clamp(y[i], -1, 1);
+            for (int i = 0; i < n; i++) x[from + i] = (float)Math.Clamp(y[i], -top, top);
         }
     }
 }

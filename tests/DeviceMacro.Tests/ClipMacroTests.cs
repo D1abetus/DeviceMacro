@@ -335,6 +335,11 @@ public class ClipMacroTests(Xunit.Abstractions.ITestOutputHelper log)
         var filled = SoundRepair.Repair(new([gap], Rate), 20000, 20480).Sound.Channels[0];
         Assert.True(Loud(Enumerable.Range(20000, 480).Select(i => filled[i] - tone[i])) < 0.03);
         Assert.Equal(gap[..20000], filled[..20000]);
+        // A sound louder than the top keeps its peaks.
+        var loud = Sine(440, 1, 1.8);
+        float[] hole = [.. loud];
+        Array.Clear(hole, 20000, 480);
+        Assert.True(SoundRepair.Repair(new([hole], Rate), 20000, 20480).Sound.Channels[0][20000..20480].Max() > 1.7);
         foreach (int n in new[] { 1, 5, 40 }) Assert.Equal(n, SoundRepair.Repair(new([Sine(440, 1)[..n]], Rate), 0, n).Sound.Length);
     }
 

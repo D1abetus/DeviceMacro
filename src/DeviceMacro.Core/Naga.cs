@@ -424,8 +424,8 @@ public sealed class NagaSession(IRazerFinder finder, MacroPlayer player, IInputW
                 }
             Problem?.Invoke(back ? $"The side buttons of the Naga were not changed. {e.Message}"
                 : $"Changing the side buttons of the Naga stopped half way. Move the mouse and try again. {e.Message}");
-            if (back) SetButtons(AreTaken(before!) ? NagaButtons.Taken : NagaButtons.Ready);
-            else SetButtons(NagaButtons.Ready);
+            // Without an answer nothing was written, so what was known still holds.
+            if (before != null) SetButtons(back && AreTaken(before) ? NagaButtons.Taken : NagaButtons.Ready);
         }
     }
 
