@@ -66,7 +66,7 @@ public static unsafe partial class Windows
     /// <summary>Makes what shows of this app's own windows black in a picture of the screen.</summary>
     public static void HideOurs(DeviceMacro.Core.Area area, byte[] pixels)
     {
-        // Windows that let the mouse through are the see-through ones that some programs keep on top of everything.
+        // Windows that let the mouse through are the see-through ones that some programs, and our mouse path, keep on top of everything.
         const long seeThrough = 0x20;
         var shown = new List<(bool Ours, DeviceMacro.Core.Area Area)>();
         foreach (nint w in Handles())
@@ -74,7 +74,7 @@ public static unsafe partial class Windows
             if (!IsWindowVisible(w) || IsIconic(w) || DwmGetWindowAttribute(w, Cloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0) continue;
             GetWindowThreadProcessId(w, out uint id);
             bool ours = id == Environment.ProcessId;
-            if (!ours && (GetWindowLong(w, ExtendedStyle) & seeThrough) != 0 || Measure(w)?.Seen.Within(area) is not { IsEmpty: false } seen) continue;
+            if ((GetWindowLong(w, ExtendedStyle) & seeThrough) != 0 || Measure(w)?.Seen.Within(area) is not { IsEmpty: false } seen) continue;
             shown.Add((ours, seen));
         }
         HideOurs(area, pixels, shown);

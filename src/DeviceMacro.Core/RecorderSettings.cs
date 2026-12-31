@@ -14,6 +14,8 @@ public sealed class RecorderSettings
     public bool BlockMouse { get; set; }
     public bool PauseOnMouse { get; set; }
     public bool RestoreMouse { get; set; }
+    /// <summary>The Mouse Path Overlay: the movements are drawn on the screen.</summary>
+    public bool ShowMousePath { get; set; }
 
     public bool RecordKeyboard { get; set; } = true;
     public bool RecordMouse { get; set; } = true;

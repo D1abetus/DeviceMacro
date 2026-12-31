@@ -107,7 +107,7 @@ public sealed class RecorderSettingsWindow : Dialog
         _model = model;
         var tabs = new TabControl
         {
-            Width = 560, Height = 430, Padding = new Thickness(0, 14, 0, 0),
+            Width = 560, Height = 480, Padding = new Thickness(0, 14, 0, 0),
             Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", Shortcuts()) }
         };
         tabs.SelectionChanged += (_, _) => { foreach (var p in _pickers) p.Stop(); };
@@ -153,6 +153,7 @@ public sealed class RecorderSettingsWindow : Dialog
             _keyboard, _mouse, _note,
             Check("Pause while you move the mouse", S.PauseOnMouse, v => S.PauseOnMouse = v),
             Check("Put the mouse back where it was afterwards", S.RestoreMouse, v => S.RestoreMouse = v),
+            Check("Mouse Path Overlay: show the macro's mouse movements on the screen", S.ShowMousePath, v => S.ShowMousePath = v),
             Ui.Hint("These are for Play in the Macro Recorder. A device's button follows the choice made for it where its macro is chosen."));
     }
 

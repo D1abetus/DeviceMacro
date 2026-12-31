@@ -40,6 +40,68 @@ public class RecorderTests
     }
 
     [Fact]
+    public async Task The_way_of_the_mouse_is_written_down()
+    {
+        var path = new MousePath();
+        MacroStep click = new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 100, Y = 50 };
+        var (input, _, failed) = await Play([new() { Kind = StepKind.RunMacro, MacroId = "m" }, click], d => d.Mouse = (100, 50), new(2, 1, false, false, false, true, [], path),
+            new Macro { Id = "m", Steps = [new() { Kind = StepKind.MousePath, Trail = MouseTrail.ToText([new(200, 80, 0), new(201, 80, 0), new(260, 90, 0)]) }] });
+        Assert.Empty(failed);
+        // Only the last of the two rounds, without a step too short to see and without bringing the mouse back at the end.
+        Assert.Equal([new(100, 50), new(200, 80), new(260, 90), new(100, 50), new(100, 50, true)], path.Points);
+        Assert.Equal("move:100,50", input.Log.Last());
+
+        for (int i = 0; i < MousePath.Most * 2; i++) path.Add(new(i * 5, 0));
+        Assert.InRange(path.Points.Length, MousePath.Most / 2, MousePath.Most);
+        Assert.Equal((MousePath.Most * 2 - 1) * 5, path.Points[^1].X);
+    }
+
+    [AvaloniaFact]
+    public async Task Mouse_path_is_shown_only_when_chosen()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: new FakeDesktop { Mouse = (900, 500) }, watcher: new FakeWatcher());
+            var open = new List<MousePathOverlay>();
+            int shown = 0;
+            MousePathOverlay.Linger = 300;
+            MousePathOverlay.Watch(model, o => { shown++; open.Add(o); o.Closed += (_, _) => open.Remove(o); });
+            var macro = new Macro { Id = "m", Name = "M", Steps = [
+                new() { Kind = StepKind.MouseMove, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 500, Y = 600 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 900, Y = 500 }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
+
+            Assert.False(model.Config.Recorder.ShowMousePath);
+            model.Recorder.StartPlaying(macro);
+            Assert.Null(model.Recorder.Path);
+            model.Recorder.StopPlaying();
+            await Until(() => model.Recorder.State == RecorderState.Idle, "the end");
+            Assert.Equal(0, shown);
+
+            var settings = new RecorderSettingsWindow(model);
+            settings.Show();
+            Dispatcher.UIThread.RunJobs();
+            var box = settings.GetVisualDescendants().OfType<CheckBox>().Single(c => (c.Content as string)?.StartsWith("Mouse Path Overlay") == true);
+            Assert.False(box.IsChecked);
+            box.IsChecked = true;
+            UiTests.Shot(settings, "160-mouse-path-setting");
+            settings.Close();
+            Assert.True(model.Config.Recorder.ShowMousePath);
+
+            model.Recorder.StartPlaying(macro);
+            await Until(() => open.Count == 1 && open[0].Drawn.Length > 0 && open[0].Drawn[^1].Click, "the path");
+            Assert.NotEqual("HWND", open[0].TryGetPlatformHandle()!.HandleDescriptor);
+            UiTests.Shot(open[0], "161-mouse-path");
+            model.Recorder.StopPlaying();
+            await Until(() => model.Recorder.State == RecorderState.Idle, "the end");
+            Assert.Single(open);
+            await Until(() => open.Count == 0, "the path to go");
+            Assert.Equal(1, shown);
+        }
+        finally { MousePathOverlay.Linger = 2000; File.Delete(Paths.Config); }
+    }
+
+    [Fact]
     public async Task Conditions_loops_and_other_macros()
     {
         MacroStep If(string program, bool not = false) => new() { Kind = StepKind.IfWindow, Target = program, Not = not ? true : null };

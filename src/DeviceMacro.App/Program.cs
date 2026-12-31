@@ -17,6 +17,11 @@ static class Program
     {
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Crash: {e.ExceptionObject}");
         if (args is ["--check", var sound]) return Check(sound);
+        if (args is ["--check-overlay"])
+        {
+            App.Checking = true;
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+        }
         using var single = new Mutex(true, @"Local\DeviceMacro.Running", out bool first);
         EventWaitHandle? show = null, quit = null;
         if (OperatingSystem.IsWindows())
@@ -157,6 +162,8 @@ static class Program
 public sealed class App : Application
 {
     public static EventWaitHandle? ShowRequested, QuitRequested;
+    /// <summary>Only the mouse path is tried, and then the program ends.</summary>
+    public static bool Checking;
     AppModel? _model;
     MainWindow? _window;
 
@@ -171,7 +178,23 @@ public sealed class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        if (Checking && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime check)
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                try
+                {
+                    await MousePathOverlay.Check();
+                    check.Shutdown();
+                }
+                catch (Exception e)
+                {
+                    Log.Write($"Check failed: {e}");
+                    check.Shutdown(1);
+                }
+            });
+        }
+        else if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             WindowsClock.Use();
             _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
@@ -181,6 +204,7 @@ public sealed class App : Application
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);
+            MousePathOverlay.Watch(_model);
             _window.Closing += (_, e) =>
             {
                 if (e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown) return;
