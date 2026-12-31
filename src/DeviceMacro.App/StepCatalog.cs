@@ -119,7 +119,7 @@ public static class StepCatalog
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }),
             new("Shut down, restart, sleep or lock", () => new() { Kind = StepKind.Power, Power = PowerAction.Lock }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Variables, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Clipboard, Text, Variables, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
