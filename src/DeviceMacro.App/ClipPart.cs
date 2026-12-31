@@ -312,7 +312,8 @@ public sealed class ClipPart : AppPart
                 TellShortcuts();
             }));
             if (inside != null) inside.Activated += Used;
-            if (_inSight) model.ClipParts.Use(this);
+            // One that opens minimized is not used yet, so the shortcuts stay with the window that was used last.
+            if (_inSight && inside is not { WindowState: WindowState.Minimized }) model.ClipParts.Use(this);
             model.Changed += ShowTips;
             ShowTips();
         };
@@ -1436,14 +1437,22 @@ public sealed class ClipPart : AppPart
     }
 
     /// <summary>What was open before comes back with Undo.</summary>
-    public Task<bool> OpenSound(string file, string? note = null) => Work($"Opening {Path.GetFileName(file)}", async () =>
+    /// <param name="fixes">Cleaned at once. Undo brings the sound back as it was.</param>
+    /// <param name="unsaved">The sound is not saved yet, and saving it asks for a place.</param>
+    public Task<bool> OpenSound(string file, string? note = null, IReadOnlyList<SoundFix>? fixes = null, bool unsaved = false) => Work($"Opening {Path.GetFileName(file)}", async () =>
     {
         var (sound, peaks, tags, labels) = await Task.Run(() => SoundFiles.Load(file) is var s ? (s, new SoundPeaks(s), SoundFiles.Tags(file), LabelsOf(file, s)) : default);
         bool video = SoundFiles.IsVideo(file);
-        // The sound of a video has no file of its own yet.
+        // The sound of a video has no file of its own yet either.
+        bool own = !video && !unsaved;
         _separated = null;
-        Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), video ? null : file, !video) { Tags = tags, Labels = labels, InFile = video ? null : new(sound) });
+        Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), own ? file : null, own) { Tags = tags, Labels = labels, InFile = own ? new(sound) : null });
         ShowDoc(true);
+        if (fixes is { Count: > 0 } && _doc is { } opened)
+        {
+            await Change(opened, await Task.Run(() => SoundFixes.Apply(sound, fixes)));
+            ShowDoc(true);
+        }
         if (note != null) Tell(note);
         else if (video) Tell("This is the sound of the video. Choose File > Export as to make a sound file of it.");
     });

@@ -463,9 +463,11 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         await Wait.Until(() => Showing(w), "the keyboard");
-        foreach (var (text, turn) in new[] { ("Start recording sound", Turn.On), ("Stop recording sound", Turn.Off) })
+        foreach (var (text, turn) in new[] { ("Start recording", Turn.On), ("Stop recording", Turn.Off) })
         {
-            Choose(w.Keyboard.Buttons, "ClipMacro", text);
+            Choose(w.Keyboard.Buttons, "ClipMacro", text + "…");
+            Click(w.OwnedWindows.OfType<StepDialog>().Single(), "OK");
+            Dispatcher.UIThread.RunJobs();
             Assert.Equal((StepKind.Record, turn), (model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!.Kind, model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!.Turn));
             Assert.Equal(text, MacroText.Describe(model.Config, DeviceIds.K95, "G1", ""));
         }

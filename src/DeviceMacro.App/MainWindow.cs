@@ -123,7 +123,7 @@ public sealed class MainWindow : Window
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
-                if (take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => ShowClip(file, why));
+                if (take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => _ = ShowClip(file, why, take.End));
             };
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
@@ -322,13 +322,16 @@ public sealed class MainWindow : Window
     public event Action<PartWindow>? ClipWindowOpened;
 
     /// <summary>One more ClipMacro, with a sound of its own.</summary>
-    public PartWindow NewClipWindow()
+    /// <param name="minimized">It waits on the taskbar, and the program in front stays in front.</param>
+    public PartWindow NewClipWindow(bool minimized = false)
     {
         var part = new ClipPart(_model, false);
         var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon };
-        var last = _clipWindows.LastOrDefault() ?? (Window)this;
-        w.WindowStartupLocation = WindowStartupLocation.Manual;
-        w.Position = Below(last);
+        // Windows keeps a minimized window far outside the screen, so its place can't be followed.
+        var last = new Window?[] { _clipWindows.LastOrDefault(c => c.WindowState != WindowState.Minimized), this }.FirstOrDefault(x => x is { WindowState: not WindowState.Minimized });
+        w.WindowStartupLocation = last == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.Manual;
+        if (last != null) w.Position = Below(last);
+        if (minimized) (w.ShowActivated, w.WindowState) = (false, WindowState.Minimized);
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         part.NewWindow += () => NewClipWindow();
         bool sure = false;
@@ -354,12 +357,15 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>A recording that a macro made gets a ClipMacro window of its own, so what was open before stays open.</summary>
-    void ShowClip(string file, string? note)
+    async Task ShowClip(string file, string? note, ClipEnd how)
     {
         if (!File.Exists(file)) return;
-        var w = NewClipWindow();
-        w.Activate();
-        _ = ((ClipPart)w.Part).OpenSound(file, note);
+        var w = NewClipWindow(how.Minimized);
+        if (!how.Minimized) w.Activate();
+        // Only the person saves it. The file was there so that nothing is lost while it is recorded, and it stays if it can't be opened.
+        if (!await ((ClipPart)w.Part).OpenSound(file, note, how.Fixes, true)) return;
+        try { File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"The recording {file} was not removed: {e.Message}"); }
     }
 
     async Task UpdateNow()

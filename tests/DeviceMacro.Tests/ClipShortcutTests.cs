@@ -122,10 +122,14 @@ public class ClipShortcutTests
         await Until(() => !clips.Recording, "Stop for the other window");
         await Until(() => Find((ClipPart)two.Part, "Record").IsEnabled && !Find((ClipPart)two.Part, "Stop").IsEnabled, "the end of that recording");
         model.ClipParts.Use((ClipPart)two.Part);
+        // One that opens minimized, with a recording of a button, does not take the shortcuts.
+        var waiting = w.NewClipWindow(true);
+        Dispatcher.UIThread.RunJobs();
         Hit(HotKeys.Use.ClipRecordStop);
-        await Until(() => clips.Recording && Find((ClipPart)two.Part, "Pause").IsEnabled, "recording again");
+        await Until(() => clips.Takes is [{ By: var by }] && by == two.Part && Find((ClipPart)two.Part, "Pause").IsEnabled, "recording again");
         // A window that closes lets go of the keys, also when it was recording.
         two.Close();
+        waiting.Close();
         w.Open("Home");
         await Until(() => !clips.Recording, "the end with the window");
         Assert.False(model.ClipParts.Any);

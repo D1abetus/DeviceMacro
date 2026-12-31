@@ -144,16 +144,18 @@ public sealed class MacroStep
     public SaveTo? SaveTo { get; set; }
 
     // For recording sound. To is the folder that the recording is saved to.
-    /// <summary>The device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping, every recording.</summary>
+    /// <summary>The device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping and pausing, every recording.</summary>
     public string? Device { get; set; }
     /// <summary>The device is an output, and what it plays is recorded.</summary>
     public bool? Playing { get; set; }
-    /// <summary>Pauses a recording that runs, and goes on with one that is paused, instead of stopping it.</summary>
+    /// <summary>Pauses a recording that runs, and goes on with one that is paused, instead of stopping it. With Turn.On it only pauses.</summary>
     public bool? Pauses { get; set; }
     /// <summary>What happens to the recording that the step stops. Null, as in the steps of version 0.36 and older, keeps it in the folder of the clips, and it is open in ClipMacro when the person goes there.</summary>
     public ClipAfter? After { get; set; }
+    /// <summary>The ClipMacro window that opens waits on the taskbar, so that it does not come in front of a game.</summary>
+    public bool? OpensMinimized { get; set; }
     public SoundFormat? SoundAs { get; set; }
-    /// <summary>What is cleaned before the recording is saved.</summary>
+    /// <summary>What is cleaned before the recording is saved, or when it opens in ClipMacro.</summary>
     public List<SoundFix>? Fixes { get; set; }
     /// <summary>The step can stop a recording, so it matters what is done with it.</summary>
     [JsonIgnore] public bool EndsRecording => Kind == StepKind.Record && Pauses != true && Turn != Core.Turn.On;

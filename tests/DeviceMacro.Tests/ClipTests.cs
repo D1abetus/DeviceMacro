@@ -23,7 +23,7 @@ public class ClipTests
         var c = Config.Fresh();
         c.Current.ButtonsOf(DeviceIds.K95)["G1"] = new() { Kind = ActionKind.Step, Step = new() { Kind = StepKind.Record } };
         c = Config.Parse(c.ToJson());
-        Assert.Equal("Record sound", MacroText.Describe(c, DeviceIds.K95, "G1", ""));
+        Assert.Equal("Start / stop recording", MacroText.Describe(c, DeviceIds.K95, "G1", ""));
         var macro = c.SetupFor(DeviceIds.K95).Buttons["G1"]!;
         string? saved = null, ended = "not yet";
         clips.Saved += (_, file, why) => (ended, saved) = (why, file);
@@ -266,6 +266,41 @@ public class ClipTests
     }
 
     [Fact]
+    public async Task Pause_only_pauses_and_start_goes_on()
+    {
+        using var clips = Recorder();
+        MacroStep pause = Step(turn: Turn.On, pauses: true), start = Step(turn: Turn.On);
+        bool[] Paused() => [.. clips.Takes.Select(t => t.Paused)];
+        await clips.Do(pause);
+        Assert.False(clips.Recording);
+        await clips.Do(Step("Headset", turn: Turn.On));
+        await clips.Do(Step("Speakers", turn: Turn.On));
+        await clips.Do(Turn.On, by: this);
+        await clips.Do(Step("Speakers", turn: Turn.On, pauses: true));
+        await clips.Do(Step("Speakers", turn: Turn.On, pauses: true));
+        Assert.Equal([false, true, false], Paused());
+        // Without a device it is for every recording, and nothing new starts.
+        await clips.Do(pause);
+        await clips.Do(pause);
+        Assert.Equal([true, true, true], Paused());
+        await clips.Do(Step("Headset", turn: Turn.On));
+        Assert.Equal([false, true, true], Paused());
+        await clips.Do(start);
+        Assert.Equal([false, false, false], Paused());
+        await clips.Do(start);
+        Assert.Equal(4, clips.Takes.Count);
+        await clips.Do(Step(turn: Turn.Off));
+        Assert.Empty(clips.Takes);
+
+        // A button can pause what a window records.
+        await clips.Do(Turn.On, by: this);
+        await clips.Do(Step(pauses: true));
+        Assert.Equal([true], Paused());
+        await clips.Do(Step(pauses: true));
+        Assert.Equal([false], Paused());
+    }
+
+    [Fact]
     public async Task A_recording_is_saved_as_the_step_that_stops_it_wants()
     {
         string other = Path.Combine(Path.GetDirectoryName(_folder)!, "ready");
@@ -336,12 +371,15 @@ public class ClipTests
         var c = Config.Fresh();
         c.Macros.Add(new() { Id = "a", Steps = [new() { Kind = StepKind.Record, Device = "Speakers", Playing = true, After = ClipAfter.Save, SoundAs = SoundFormat.Flac, To = "D:\\Clips", Fixes = [SoundFix.Hum, SoundFix.Normalize] }] });
         var s = Config.Parse(c.ToJson()).Macros.Single(m => m.Id == "a").Steps[0];
-        Assert.Equal("Start or stop recording sound", MacroText.Describe(s));
+        Assert.Equal("Start / stop recording sound", MacroText.Describe(s));
         Assert.Equal("computer sound: Speakers, saves as FLAC to D:\\Clips, normalize, remove hum", MacroText.Details(s));
-        Assert.Equal("Start or pause recording sound", MacroText.Describe(Step(pauses: true)));
+        Assert.Equal("Start / pause recording sound", MacroText.Describe(Step(pauses: true)));
         Assert.Equal("Start recording sound", MacroText.Describe(Step(turn: Turn.On)));
         Assert.Equal("Stop recording sound", MacroText.Describe(Step(turn: Turn.Off)));
+        Assert.Equal("Pause recording sound", MacroText.Describe(Step(turn: Turn.On, pauses: true)));
         Assert.Equal("every recording", MacroText.Details(Step(turn: Turn.Off)));
+        Assert.Equal("every recording", MacroText.Details(Step(turn: Turn.On, pauses: true)));
+        Assert.Equal("", MacroText.Details(Step(turn: Turn.On)));
     }
 
     [Fact]
@@ -372,28 +410,47 @@ public partial class UiTests
         IEnumerable<CheckBox> Fixes() => d.GetVisualDescendants().OfType<CheckBox>();
         bool Has(string text) => d.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == text);
         ComboBox Device() => d.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record from");
+        string[] Ways() => [.. d.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string ?? "").Where(t => t is "Start" or "Pause" or "Stop" || t.StartsWith("Start /"))];
+        Assert.Equal(["Start", "Pause", "Stop"], Ways());
+        Assert.True(d.Step is { Turn: Turn.On, Pauses: null, After: null });
+        Assert.False(Has("Save") || Has("Open ClipMacro"));
+        Device().SelectedIndex = 2;
+        Shot(d, "202-record-start");
+        Go("Pause");
+        Assert.False(Has("Save") || Has("Open ClipMacro"));
+        Assert.True(d.Step is { Turn: Turn.On, Pauses: true });
+        Shot(d, "203-record-pause");
+        Go("Stop");
+        Assert.True(d.Step is { Turn: Turn.Off, Pauses: null, After: ClipAfter.Open });
         Shot(d, "200-record-open");
-        Assert.Empty(Fixes());
+        Assert.Equal(6, Fixes().Count());
+        Assert.Equal("Open as minimized", Fixes().First().Content);
+        Fixes().First().IsChecked = true;
+        Assert.True(d.Step.OpensMinimized);
+        // What is chosen stays when the other way is looked at.
+        Fixes().Last().IsChecked = true;
         Go("Save");
+        Assert.Equal([SoundFix.Clicks], d.Step.Fixes);
+        Fixes().Last().IsChecked = false;
         Assert.Equal(["Normalize", "Remove hum", "Remove breaths", "Remove silence", "Remove clicks and crackles"], Fixes().Select(c => c.Content));
         foreach (var c in Fixes().Take(2)) c.IsChecked = true;
         Fixes().First().IsChecked = false;
         Go("MP3");
-        Device().SelectedIndex = 2;
         Shot(d, "201-record-save");
-        Assert.True(d.Step is { Turn: null, Pauses: null, Device: "", Playing: true, After: ClipAfter.Save, SoundAs: SoundFormat.Mp3, Fixes: [SoundFix.Hum] });
-        Go("Start / Pause");
-        Assert.False(Has("Save") || Has("Open ClipMacro"));
-        Assert.True(d.Step is { Turn: null, Pauses: true });
-        Shot(d, "202-record-pause");
-        Go("Start");
-        Assert.False(Has("Save"));
-        Assert.Equal((Turn.On, null), (d.Step.Turn, d.Step.Pauses));
-        Go("Stop");
-        Assert.True(Has("Save") && Fixes().Count() == 5);
-        Assert.Equal(Turn.Off, d.Step.Turn);
-        Shot(d, "203-record-stop");
+        Assert.True(d.Step is { Turn: Turn.Off, Pauses: null, Device: "", Playing: true, After: ClipAfter.Save, SoundAs: SoundFormat.Mp3, Fixes: [SoundFix.Hum] });
         d.Close();
+
+        // A step from an older version keeps its way until another one is chosen.
+        foreach (var (name, pauses) in new[] { ("Start / Stop", (bool?)null), ("Start / Pause", true) })
+        {
+            d = new StepDialog(model, new() { Kind = StepKind.Record, Pauses = pauses }, "Record sound", []);
+            d.Show();
+            Assert.Equal([name, "Start", "Pause", "Stop"], Ways());
+            Assert.Equal((null, pauses), (d.Step.Turn, d.Step.Pauses));
+            Go("Pause");
+            Assert.Equal(["Start", "Pause", "Stop"], Ways());
+            d.Close();
+        }
     }
 
     [AvaloniaFact]
@@ -419,15 +476,75 @@ public partial class UiTests
         await Task.Delay(100);
         for (int i = 0; i < 2; i++)
         {
-            model.Test(Of(devices[i]));
+            // The second one waits on the taskbar.
+            var end = Of(devices[i]);
+            end.Steps[0].OpensMinimized = i == 1;
+            model.Test(end);
             await Until(() => made.Count == i + 1 && made[i].Part is ClipPart { Busy: false, Sound: not null }, "the window");
             // The other one goes on, and what was open stays open.
             Assert.Equal(1 - i, model.Clips!.Takes.Count);
         }
-        Assert.NotEqual(((ClipPart)made[0].Part).OpenFile, ((ClipPart)made[1].Part).OpenFile);
+        Assert.All(made, m => Assert.False(((ClipPart)m.Part).Saved));
         Assert.True(made.All(m => m.IsVisible));
+        Assert.Equal([(WindowState.Normal, true), (WindowState.Minimized, false)], made.Select(m => (m.WindowState, m.ShowActivated)));
+        // The next one follows a window that has a place on the screen.
+        var next = w.NewClipWindow();
+        Assert.Equal(made[0].Position + new Avalonia.PixelPoint(40, 40), next.Position);
+        next.Close();
+        made.Remove(next);
+        made[1].BringForward();
+        Assert.Equal(WindowState.Normal, made[1].WindowState);
         Assert.Null(w.ClipMacro.Sound);
-        foreach (var m in made) m.Close();
+        foreach (var m in made)
+        {
+            m.Close();
+            Click(m, "Don't save");
+        }
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_recording_opens_cleaned_and_Undo_brings_it_back()
+    {
+        File.Delete(Paths.Config);
+        var audio = new FakeAudio();
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: audio);
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        PartWindow? made = null;
+        string place = Directory.CreateTempSubdirectory().FullName;
+        if (Directory.Exists(model.ClipFolder)) foreach (string old in Directory.GetFiles(model.ClipFolder)) File.Delete(old);
+        w.ClipWindowOpened += x => made = x;
+        async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+        var step = new MacroStep { Kind = StepKind.Record, After = ClipAfter.Open, Fixes = [SoundFix.Normalize, SoundFix.Silence] };
+        Assert.Equal("opens ClipMacro, normalize, remove silence", MacroText.Details(step));
+        await model.Clips!.Do(step);
+        audio.Play([.. ClipMacroTests.Sine(440, 1).Select(v => v * 0.2f), .. new float[2 * 48000], .. ClipMacroTests.Sine(440, 1).Select(v => v * 0.2f)]);
+        await Until(() => audio.Left == 0, "the sound");
+        await model.Clips.Do(step);
+        await Until(() => made?.Part is ClipPart { Busy: false, Sound: not null }, "the window");
+        var page = (ClipPart)made!.Part;
+        // Nothing is left in the folder until the person saves it.
+        await Until(() => !Directory.Exists(model.ClipFolder) || Directory.GetFiles(model.ClipFolder).Length == 0, "the empty folder");
+        Assert.Equal((null, false), (page.OpenFile, page.Saved));
+        // Two seconds of sound and at most three short silences of 0.2 seconds, which end at whole blocks.
+        Assert.InRange(page.Sound!.Seconds, 2, 2.8);
+        Assert.InRange(SoundEdit.Peak(page.Sound, 0, page.Sound.Length), 0.85f, 1);
+        Press(made.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Undo"));
+        Dispatcher.UIThread.RunJobs();
+        // The whole recording, with the silence that the fake device gives until it is stopped.
+        Assert.True(page.Sound.Seconds >= 4, $"{page.Sound.Seconds} s");
+        Assert.InRange(SoundEdit.Peak(page.Sound, 0, page.Sound.Length), 0.09f, 0.11f);
+        Assert.False(page.Saved);
+        // Closing asks first, and saving asks for a place.
+        made.Close();
+        Assert.True(made.IsVisible);
+        string wanted = Path.Combine(place, "Mine.wav");
+        page.AskPlace = _ => Task.FromResult<string?>(wanted);
+        Click(made, "Save");
+        await Until(() => !made.IsVisible, "the save");
+        Assert.True(File.Exists(wanted));
         w.Close();
     }
 
@@ -442,8 +559,29 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         await Wait.Until(() => Showing(w), "the keyboard");
-        Choose(w.Keyboard.Buttons, "ClipMacro", "Record sound");
-        Assert.Equal(StepKind.Record, model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step?.Kind);
+        foreach (var (text, turn, pauses) in new (string, Turn?, bool?)[] { ("Start / stop recording", null, null), ("Start / pause recording", null, true), ("Start recording", Turn.On, null), ("Pause recording", Turn.On, true), ("Stop recording", Turn.Off, null) })
+        {
+            Choose(w.Keyboard.Buttons, "ClipMacro", text + "…");
+            var d = w.OwnedWindows.OfType<StepDialog>().Single();
+            bool Has(string t) => d.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == t);
+            // The way was chosen in the menu, so only the device and what happens at the end are asked.
+            Assert.False(Has("Start") || Has("Pause") || Has("Stop"));
+            Assert.Equal(turn != Turn.On && pauses != true, Has("Open ClipMacro") && Has("Save"));
+            Shot(d, $"205-quick-{text.Replace(" / ", "-").Replace(' ', '-').ToLowerInvariant()}");
+            Click(d, "OK");
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !d.IsVisible; }, "the button");
+            var given = model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!;
+            Assert.Equal((StepKind.Record, turn, pauses), (given.Kind, given.Turn, given.Pauses));
+            Assert.Equal(text, MacroText.Describe(model.Config, DeviceIds.K95, "G1", ""));
+        }
+        var menu = w.Keyboard.Buttons.BuildMenu();
+        menu.ShowAt(w.Keyboard.Buttons);
+        Dispatcher.UIThread.RunJobs();
+        var group = menu.Items.OfType<MenuItem>().Single(i => HeaderOf(i) == "ClipMacro");
+        Assert.Equal(["Start / stop recording…", "Start / pause recording…", "Start recording…", "Pause recording…", "Stop recording…", "Play the latest clip"], group.Items.OfType<MenuItem>().Select(HeaderOf));
+        group.IsSubMenuOpen = true;
+        Shot(w, "204-clipmacro-quick-menu");
+        menu.Hide();
         Choose(w.Keyboard.Buttons, "ClipMacro", "Play the latest clip");
         Assert.Equal("Play the latest clip", MacroText.Describe(model.Config, DeviceIds.K95, "G1", ""));
         var step = new MacroStep { Kind = StepKind.Record };
