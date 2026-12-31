@@ -8,7 +8,8 @@ public sealed class HidDeckFinder : IDeckFinder
 {
     readonly Seen _described = new();
 
-    static IEnumerable<HidDevice> Devices() => DeviceList.Local.GetHidDevices(DeckModel.Vendor).Where(d => DeckModel.Find(d.ProductID) != null);
+    static IEnumerable<HidDevice> Devices() => DeviceList.Local.GetHidDevices(DeckModel.Vendor).Concat(DeviceList.Local.GetHidDevices(DeckModel.Corsair))
+        .Where(d => DeckModel.Find(d.VendorID, d.ProductID) is { } m && (m.Maker == DeckModel.Vendor || d.GetMaxOutputReportLength() >= 1024));
 
     public IReadOnlyList<Unit> Units() => Containers.Units(Devices(), d => DeckModel.Find(d.ProductID)!.Name);
     public IDeckLink? Open(out string problem) => Open(null, out problem);
@@ -22,7 +23,7 @@ public sealed class HidDeckFinder : IDeckFinder
             if (_described.Add(d.DevicePath))
                 Log.Write($"Found Stream Deck {d.ProductID:X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}");
             if (d.TryOpen(out HidStream s)) return new HidDeckLink(DeckModel.Find(d.ProductID)!, s, d.GetMaxOutputReportLength(), d.GetMaxFeatureReportLength());
-            problem = "The Stream Deck is there, but another program keeps it. Quit the Stream Deck app of Elgato and press Reconnect.";
+            problem = "The Stream Deck is there, but another program keeps it. Quit the Stream Deck app of Elgato, and iCUE, and press Reconnect.";
         }
         return null;
     }

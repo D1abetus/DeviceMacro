@@ -180,9 +180,9 @@ public sealed record SupportedModel(string Name, string Support, bool Here = tru
 public static class DeviceScan
 {
     public static bool IsSupported(int vendor, int product) =>
-        vendor == Protocol.VendorId && (product is Protocol.PlatinumPid or Protocol.PlatinumSePid or Protocol.OldK95Pid || Scimitar.Products.Contains(product)) || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product) || LogiKeys.IsCable(product) || product == Powerplay.Product)
-        || vendor == Naga.Vendor && (product is Naga.Cable or Naga.Wireless)
-        || vendor == DeckModel.Vendor && DeckModel.Find(product) != null
+        vendor == Protocol.VendorId && (product is Protocol.PlatinumPid or Protocol.PlatinumSePid or Protocol.OldK95Pid || Scimitar.Products.Contains(product) || Bragi.Find(product) != null) || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product) || LogiKeys.IsCable(product) || product == Powerplay.Product)
+        || vendor == Naga.Vendor && (product is Naga.Cable or Naga.Wireless or BlackWidow.Product)
+        || DeckModel.Find(vendor, product) != null
         || vendor == G27.Vendor && product == G27.Full || vendor == SideWinder.Vendor && product == SideWinder.X4
         || Controllers.KindOf(vendor, product) != null || vendor == Controllers.Microsoft && XboxControllers.Contains(product)
         || vendor == NovaPro.VendorId && NovaPro.Is(product);
@@ -212,7 +212,7 @@ public static class DeviceScan
             string name = g.Select(d => Read(d.GetProductName)).FirstOrDefault(n => n.Length > 0) ?? "Unnamed device";
             string maker = g.Select(d => Read(d.GetManufacturer)).FirstOrDefault(n => n.Length > 0) ?? "";
             if (maker.Length > 0 && !name.Contains(maker, StringComparison.OrdinalIgnoreCase)) name = $"{maker} {name}";
-            return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID), IsTested(g.Key.VendorID, g.Key.ProductID));
+            return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID) || g.Any(HidViaFinder.IsKeyboard), IsTested(g.Key.VendorID, g.Key.ProductID));
         }).OrderByDescending(d => d.Supported).ThenBy(d => d.Name);
 
     static string Read(Func<string> what)

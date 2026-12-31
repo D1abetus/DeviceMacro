@@ -15,6 +15,15 @@ public interface IBoxLink : IDisposable
     void Write(byte[] report);
 }
 
+/// <summary>A device that answers each command.</summary>
+public interface IAskLink : IBoxLink
+{
+    /// <summary>What the device calls itself.</summary>
+    string Name { get; }
+    /// <summary>Sends a report as <see cref="IBoxLink.Write"/> does and gives the answer without its number, or null when none came.</summary>
+    byte[]? Ask(byte[] report);
+}
+
 public interface IBoxFinder : IUnitFinder<IBoxLink>;
 
 /// <summary>
@@ -55,6 +64,8 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
     protected virtual void Begin(IBoxLink link) { }
     /// <summary>The device is let go while it is still there, so that it can get its own settings back.</summary>
     protected virtual void End(IBoxLink link) { }
+    /// <summary>The longest time in milliseconds between two calls of <see cref="Work"/>.</summary>
+    protected virtual int Rest => 1000;
     /// <summary>Runs on the session's thread after connecting and after each <see cref="Wake"/>.</summary>
     protected virtual void Work(IBoxLink link) { }
 
@@ -129,7 +140,7 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
             while (!_quit && !_lost && !_off && !_again)
             {
                 Work(link);
-                _wake.WaitOne(1000);
+                _wake.WaitOne(Rest);
             }
             if (_lost) SetStatus(new(false, $"The {name} was disconnected", false));
             else End(link);
@@ -148,7 +159,7 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
                 Hold(id, down);
     }
 
-    void Hold(string id, bool down)
+    protected void Hold(string id, bool down)
     {
         lock (_down)
         {

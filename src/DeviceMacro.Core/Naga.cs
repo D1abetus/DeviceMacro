@@ -51,7 +51,7 @@ public static class Naga
 
     public static int Speed(int dpi) => Math.Clamp((dpi + DpiStep / 2) / DpiStep * DpiStep, LeastDpi, MostDpi);
 
-    static byte[] Command(byte group, byte id, byte size, byte sender, params byte[] values)
+    internal static byte[] Command(byte group, byte id, byte size, byte sender, params byte[] values)
     {
         var p = new byte[Length];
         (p[1], p[5], p[6], p[7]) = (sender, size, group, id);
@@ -316,7 +316,7 @@ public sealed class NagaSession(IRazerFinder finder, MacroPlayer player, IInputW
     }
 
     /// <summary>Sends a command and waits for its answer, without the head.</summary>
-    static byte[] Ask(IRazerLink link, byte[] command)
+    internal static byte[] Ask(IRazerLink link, byte[] command)
     {
         const byte busy = 1, good = 2, failed = 3, unknown = 5;
         for (int attempt = 0; attempt < 3; attempt++)
@@ -329,11 +329,11 @@ public sealed class NagaSession(IRazerFinder finder, MacroPlayer player, IInputW
                 // The answer to an earlier question can still be there.
                 if (a.Length < Naga.Length || a[6] != command[6] || a[7] != command[7]) continue;
                 if (a[0] == good) return a[8..88];
-                if (a[0] is failed or unknown) throw new RazerException($"The mouse does not take the command {command[6]:X2}/{command[7]:X2}.");
+                if (a[0] is failed or unknown) throw new RazerException($"The device does not take the command {command[6]:X2}/{command[7]:X2}.");
                 if (a[0] != busy && i > 6) break;
             }
         }
-        throw new RazerException("The mouse did not answer.", true);
+        throw new RazerException("The device did not answer.", true);
     }
 
     void ReadDpi(IRazerLink link)

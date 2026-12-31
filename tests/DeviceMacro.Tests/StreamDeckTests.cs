@@ -46,6 +46,32 @@ public class StreamDeckTests
         Assert.Null(Of(0x84).Decode([1, 3]));
     }
 
+    [AvaloniaFact]
+    public async Task Galleon_plays_macros_and_hears_that_the_app_is_there()
+    {
+        Assert.Same(DeckModel.Galleon, DeckModel.Find(0x1B1C, 0x2B18));
+        Assert.Null(DeckModel.Find(0x1B1C, 0x0080));
+        Assert.Null(DeckModel.Find(0x0FD9, 0x2B18));
+        var (c, _) = With(("1/2,3", Run()), ("1/d2+", Run()), ("1/d1", Run()), ("1/t1", new() { Kind = ActionKind.Clock }));
+        var deck = new FakeDeck(0x2B18);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 12 && deck.Window != null, "images");
+        using (var screen = SKBitmap.Decode(deck.Window)) Assert.Equal((720, 384), (screen.Width, screen.Height));
+        using (var key = SKBitmap.Decode(deck.Images[0])) Assert.Equal((160, 160), (key.Width, key.Height));
+        deck.Key(11, true);
+        deck.Key(11, false);
+        await Wait.Until(() => Presses(input) == 1, "key");
+        deck.Turn(1, 1);
+        await Wait.Until(() => Presses(input) == 2, "dial");
+        deck.Dial(0, true);
+        deck.Dial(0, false);
+        await Wait.Until(() => Presses(input) == 3, "dial press");
+        await Wait.Until(() => deck.Features.Count(f => f[0] == 3 && f[1] == 0x27) >= 3, "pings");
+    }
+
     [Fact]
     public void Images_are_cut_into_reports()
     {
@@ -378,7 +404,7 @@ public class StreamDeckTests
     }
 
     [AvaloniaTheory]
-    [InlineData(0x006C), InlineData(0x009A), InlineData(0x0084)]
+    [InlineData(0x006C), InlineData(0x009A), InlineData(0x0084), InlineData(0x2B18)]
     public async Task Stealth_darkens_everything_and_keys_still_work(int product)
     {
         var (c, _) = With(("1/0,0", new() { Kind = ActionKind.Stealth }), ("1/1,0", Run()), ("1/t1", new() { Kind = ActionKind.Clock }));

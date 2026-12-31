@@ -50,6 +50,9 @@ public sealed class MainWindow : Window
     public ScimitarPage? Scimitar => First<ScimitarPage>();
     public G27Page? Wheel => First<G27Page>();
     public SideWinderPage? SideWinder => First<SideWinderPage>();
+    public BragiPage? Bragi => First<BragiPage>();
+    public BlackWidowPage? BlackWidow => First<BlackWidowPage>();
+    public ViaPage? Via => First<ViaPage>();
     public ControllerPage? Controller => First<ControllerPage>();
     public LogiKeysPage? LogiKeys => First<LogiKeysPage>();
     public PowerplayPage? Powerplay => First<PowerplayPage>();
@@ -137,6 +140,9 @@ public sealed class MainWindow : Window
         KeyboardSession k when DeviceIds.KindOf(k.Device) == DeviceIds.OldK95 => new OldK95Page(_model, k),
         KeyboardSession k => new KeyboardPage(_model, k),
         LogiKeysSession keys => new LogiKeysPage(_model, keys),
+        BragiSession corsair => new BragiPage(_model, corsair),
+        BlackWidowSession razer => new BlackWidowPage(_model, razer),
+        ViaSession via => new ViaPage(_model, via),
         SideWinderSession x4 => new SideWinderPage(_model, x4),
         MouseSession mouse => new MousePage(_model, mouse),
         NagaSession naga => new NagaPage(_model, naga),

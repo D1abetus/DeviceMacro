@@ -96,6 +96,12 @@ public sealed class DeckView : Control
         _window = default;
         var m = Model;
         double tall = m.HasImages ? (double)m.KeyHeight / m.KeyWidth : 1, wide = m.Columns + (m.Columns - 1) * Gap, y = 0;
+        double part = m.Dials > 0 ? wide / m.Dials : 0;
+        if (m.HasScreen)
+        {
+            Dials();
+            Strip();
+        }
         for (int row = 0; row < m.Rows; row++, y += tall + Gap)
             for (int x = 0; x < m.Columns; x++) _places[$"{x},{row}"] = new(x * (1 + Gap), y, 1, tall);
         if (m.TouchKeys > 0)
@@ -106,23 +112,33 @@ public sealed class DeckView : Control
             _places["n2"] = new(wide - 0.8, y + height * 0.2, 0.6, height * 0.6);
             y += height + Gap;
         }
-        double part = m.Dials > 0 ? wide / m.Dials : 0;
-        if (m.HasStrip)
+        if (!m.HasScreen)
         {
+            Strip();
+            Dials();
+        }
+        _size = new(wide, y - Gap);
+
+        void Strip()
+        {
+            if (!m.HasStrip) return;
             double height = wide * m.WindowHeight / m.WindowWidth;
             for (int i = 0; i < m.Dials; i++) _places[$"t{i + 1}"] = new(i * part, y, part, height);
             y += height + Gap;
         }
+
         // Turning left, pressing and turning right, side by side.
-        for (int i = 0; i < m.Dials; i++)
+        void Dials()
         {
-            double middle = (i + 0.5) * part;
-            _places[$"d{i + 1}-"] = new(middle - 0.51, y + 0.07, 0.24, 0.36);
-            _places[$"d{i + 1}"] = new(middle - 0.25, y, 0.5, 0.5);
-            _places[$"d{i + 1}+"] = new(middle + 0.27, y + 0.07, 0.24, 0.36);
+            for (int i = 0; i < m.Dials; i++)
+            {
+                double middle = (i + 0.5) * part;
+                _places[$"d{i + 1}-"] = new(middle - 0.51, y + 0.07, 0.24, 0.36);
+                _places[$"d{i + 1}"] = new(middle - 0.25, y, 0.5, 0.5);
+                _places[$"d{i + 1}+"] = new(middle + 0.27, y + 0.07, 0.24, 0.36);
+            }
+            if (m.Dials > 0) y += 0.5 + Gap;
         }
-        if (m.Dials > 0) y += 0.5 + Gap;
-        _size = new(wide, y - Gap);
     }
 
     double Scale => Math.Clamp(Math.Min((Bounds.Width - 48) / _size.Width, (Bounds.Height - 48) / _size.Height), 1, MostCell);

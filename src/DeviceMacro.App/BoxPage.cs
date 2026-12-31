@@ -130,42 +130,49 @@ public sealed class SideWinderPage : BoxPage
 /// <summary>The tab of the older K95 RGB. Its lights follow the same settings as the ones of the K95 Platinum, without colors for single keys.</summary>
 public sealed class OldK95Page : BoxPage
 {
-    static readonly (string, LightEffect)[] Effects =
-        [("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave), ("Color cycle", LightEffect.Cycle), ("Lights off", LightEffect.Off)];
-    readonly AppModel _model;
 
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E9C23D");
 
-    public OldK95Page(AppModel model, KeyboardSession session) : base(model, session, "K95 RGB", ("Keys", OldK95Look.Look))
-    {
-        _model = model;
-        Load();
-    }
+    public OldK95Page(AppModel model, KeyboardSession session) : base(model, session, "K95 RGB", ("Keys", OldK95Look.Look)) =>
+        ShowLights(model, session.Device);
 
-    Lighting Light => _model.SettingsOf(Session.Device).Lighting;
-
-    void Load()
+    void ShowLights(AppModel model, string device)
     {
-        void Change(Action change)
-        {
-            change();
-            _model.Touch();
-        }
-        var bright = new Slider { Minimum = 0, Maximum = 100, Width = 180, Value = Light.Brightness };
-        bright.ValueChanged += (_, _) => Change(() => Light.Brightness = (int)bright.Value);
-        var row = Ui.Row(
-            Ui.Field("Lights", Ui.Choice(Effects, Light.Effect == LightEffect.Ripple ? LightEffect.Static : Light.Effect, v => Change(() => Light.Effect = v))),
-            Ui.Field("Color", Ui.PickColor(Light.BaseColor, v => Change(() => Light.BaseColor = v))),
-            Ui.Field("Brightness", bright));
-        row.Spacing = 20;
         Info.Children.Clear();
-        Info.Children.AddRange([Ui.Hint("Click a key to choose what it does. This keyboard shows 512 colors, so some shades change a little."), row]);
+        Info.Children.AddRange([Ui.Hint("Click a key to choose what it does. This keyboard shows 512 colors, so some shades change a little."), LightRow.Make(model, device, true)]);
     }
 
     public override void Reload()
     {
         base.Reload();
-        Load();
+        ShowLights(Model, Session.Device);
+    }
+}
+
+/// <summary>The light settings of a keyboard without colors for single keys.</summary>
+static class LightRow
+{
+    static readonly (string, LightEffect)[] Effects =
+        [("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave), ("Color cycle", LightEffect.Cycle), ("Lights off", LightEffect.Off)];
+
+    /// <param name="waves">False when all lights have the same color.</param>
+    public static Control Make(AppModel model, string device, bool waves)
+    {
+        Lighting Light() => model.SettingsOf(device).Lighting;
+        void Change(Action change)
+        {
+            change();
+            model.Touch();
+        }
+        var bright = new Slider { Minimum = 0, Maximum = 100, Width = 180, Value = Light().Brightness };
+        bright.ValueChanged += (_, _) => Change(() => Light().Brightness = (int)bright.Value);
+        var now = Light().Effect switch { LightEffect.Ripple => LightEffect.Static, LightEffect.Wave when !waves => LightEffect.Cycle, var e => e };
+        var row = Ui.Row(
+            Ui.Field("Lights", Ui.Choice([.. Effects.Where(e => waves || e.Item2 != LightEffect.Wave)], now, v => Change(() => Light().Effect = v))),
+            Ui.Field("Color", Ui.PickColor(Light().BaseColor, v => Change(() => Light().BaseColor = v))),
+            Ui.Field("Brightness", bright));
+        row.Spacing = 20;
+        return row;
     }
 }
 

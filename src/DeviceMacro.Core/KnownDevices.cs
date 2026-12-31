@@ -66,7 +66,7 @@ public sealed partial class Profile
         {
             case DeviceIds.G502X: own.Mouse = c.Mouse; break;
             case DeviceIds.MxMaster4: (own.MxDpi, own.MxTuning) = (c.MxDpi, c.MxTuning); break;
-            case DeviceIds.K95 or DeviceIds.OldK95: own.Lighting = c.Lighting; break;
+            case DeviceIds.K95 or DeviceIds.OldK95 or DeviceIds.Bragi: own.Lighting = c.Lighting; break;
             case DeviceIds.G27: (own.WheelTuning, own.PedalPoints) = (c.WheelTuning, c.PedalPoints); break;
             case DeviceIds.Launchpad: own.PadPages = c.PadPages; break;
             case DeviceIds.StreamDeck:

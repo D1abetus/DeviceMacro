@@ -32,6 +32,9 @@ public sealed partial class AppModel
     public KeyboardSession Session => First<KeyboardSession>(DeviceIds.K95)!;
     public KeyboardSession? OldK95 => First<KeyboardSession>(DeviceIds.OldK95);
     public LogiKeysSession? LogiKeys => First<LogiKeysSession>(DeviceIds.LogiKeys);
+    public BragiSession? Bragi => First<BragiSession>(DeviceIds.Bragi);
+    public BlackWidowSession? BlackWidow => First<BlackWidowSession>(DeviceIds.BlackWidow);
+    public ViaSession? Via => First<ViaSession>(DeviceIds.Via);
     public SideWinderSession? SideWinder => First<SideWinderSession>(DeviceIds.SideWinder);
     /// <summary>The first gaming mouse. Its session is there also while no mouse is.</summary>
     public MouseSession? Mouse => First<MouseSession>(DeviceIds.G502X);
@@ -165,8 +168,12 @@ public sealed partial class AppModel
         Post(() => Say(text));
     };
 
+    /// <summary>The mouse or keyboard whose buttons come as this key from F13 to F24, or null.</summary>
+    string? HiddenKeyUser(string key) => Naga is { Buttons: NagaButtons.Taken } ? "Naga"
+        : All<LogiKeysSession>().FirstOrDefault(k => k.Status.Connected && k.Model.TypesOwn && DeviceMacro.Core.LogiKeys.KeyOf(key) != null)?.Model.Name;
+
     void MakeDevices(MacroPlayer player, IInputSender input, IInputWatcher? watcher, IKeyboardFinder keyboard, IKeyboardFinder? oldK95, IMouseFinder? logiKeys, IBoxFinder? sideWinder, IMouseFinder? mouse, IRazerFinder? naga,
-        IBoxFinder? scimitar, IMouseFinder? mx, IMouseFinder? marathon, INamelessButtons? nameless, IMouseFinder? powerplay, IBoxFinder? wheel, IBoxFinder? controller, ILaunchpadFinder? launchpad, IDeckFinder? deck, IHeadsetFinder? headset)
+        IBoxFinder? scimitar, IMouseFinder? mx, IMouseFinder? marathon, INamelessButtons? nameless, IMouseFinder? powerplay, IBoxFinder? wheel, IBoxFinder? controller, ILaunchpadFinder? launchpad, IDeckFinder? deck, IHeadsetFinder? headset, IBoxFinder? bragi, IBoxFinder? blackWidow, IBoxFinder? via)
     {
         void AddKeyboard(IKeyboardFinder finder, KeyboardModel model)
         {
@@ -203,13 +210,35 @@ public sealed partial class AppModel
             var hub = new HidppHub(logiKeys, DeviceMacro.Core.LogiKeys.Family);
             AddKind(DeviceIds.LogiKeys, hub, (id, _) =>
             {
-                var s = new LogiKeysSession(hub.For(id), player, Config.SetupFor(id), id);
+                var s = new LogiKeysSession(hub.For(id), player, Config.SetupFor(id), id, watcher);
                 s.Detail += Log.Write;
                 s.StatusChanged += now => Log.Write($"G-keys {id}: {now.Text}");
                 Warn(s, OtherSoftware.GHubRunning, "Logitech G HUB is running and will fight over the G-keys. Quit it from the tray.");
                 return s;
             });
         }
+        AddBox(DeviceIds.Bragi, bragi, (f, id) =>
+        {
+            var s = new BragiSession(f, player, Config.SetupFor(id), id, DeviceMacro.Core.Bragi.ByName(Config.KnownAs(id)?.Model));
+            Warn(s, OtherSoftware.ICueRunning, "iCUE is running and will fight over the keys and lights of the Corsair keyboard. Close it.");
+            return s;
+        });
+        AddBox(DeviceIds.BlackWidow, blackWidow, (f, id) =>
+        {
+            var s = new BlackWidowSession(f, player, Config.SetupFor(id), id);
+            Warn(s, OtherSoftware.SynapseRunning, "Razer Synapse is running and will fight over the macro keys of the BlackWidow. Quit it from its icon by the clock.");
+            return s;
+        });
+        if (via != null)
+            // Its picked keys come as keys that don't tell which keyboard they are from. So only one is used.
+            AddKind(DeviceIds.Via, null, (id, _) =>
+            {
+                var s = new ViaSession(via, player, watcher, Config.SetupFor(id), Paths.ViaBackups, id) { UsedBy = HiddenKeyUser };
+                s.Detail += Log.Write;
+                s.Problem += text => Post(() => Say(text));
+                s.StatusChanged += now => Log.Write($"{id}: {now.Text}");
+                return s;
+            });
         AddBox(DeviceIds.SideWinder, sideWinder, (f, id) => new SideWinderSession(f, player, Config.SetupFor(id), id));
         if (mouse != null)
         {

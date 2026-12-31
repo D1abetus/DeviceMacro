@@ -47,7 +47,7 @@ public class LogitechTests
         await Wait.Until(() => k.Calls.Contains("take 0"), "keys given back");
     }
 
-    [Theory, InlineData("G915 TKL LIGHTSPEED"), InlineData("G502 X PLUS"), InlineData("G915 X LIGHTSPEED")]
+    [Theory, InlineData("G915 TKL LIGHTSPEED"), InlineData("G502 X PLUS"), InlineData("G915 X LIGHTSPEED TKL")]
     public void Keyboards_without_known_G_keys_are_left_alone(string name) => Assert.Null(LogiKeys.ByName(name));
 
     [Fact]
