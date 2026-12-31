@@ -47,6 +47,7 @@ public static class G502XLook
     {
         "G900" => SymmetricLook.G900,
         "G PRO Wireless" => SymmetricLook.GPro,
+        "G305" or "G203" or "G403" or "G403 Wireless" or "G402" => PlainLook.Of(model),
         _ => model.Wheel ? Look : _noWheel ??= Look with { Spots = [.. Spots.Where(s => s.Id is not (G502X.WheelUp or G502X.WheelDown))] }
     };
 
@@ -96,7 +97,7 @@ public static class G502XLook
         new(G("M 1008,248 L 1022,244 C 1028,262 1032,280 1036,298 L 1024,300 C 1016,284 1010,266 1008,248 Z"), Small, Groove)
     ];
 
-    public static readonly MouseLook Look = new([.. G502X.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default, c.Id == G502X.Left))], Spots, FromAbove, FromSide,
+    public static readonly MouseLook Look = new([.. G502X.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default))], Spots, FromAbove, FromSide,
         [.. Enumerable.Range(0, 12).Select(i => (new Point(358, 114 + i * 6), 21.0))], new Rect(234, 45, 236, 388));
 }
 
@@ -187,7 +188,7 @@ public sealed class MouseView(MouseLook look) : Control
         string does = Describe?.Invoke(s.Id) ?? control.Default;
         dc.DrawText(Text(does, Bold, 14, chosen ? Accent : Brushes.White), new(s.LabelX, s.LineY - 21));
         // Only when the name tells something more. The line of a label on top goes down from it, so the name is above.
-        if (does != control.Name) dc.DrawText(Text(control.Name, Face, 11, Ui.Muted), new(s.LabelX, s.LineY + (s.Side == LabelSide.Top ? -35 : 3)));
+        if (does != control.Name) dc.DrawText(Text(control.Name, Face, 11, Ui.DarkMuted), new(s.LabelX, s.LineY + (s.Side == LabelSide.Top ? -35 : 3)));
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

@@ -39,7 +39,7 @@ public sealed class ButtonAction
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
 public static partial class DeviceIds
 {
-    public const string K95 = "k95", OldK95 = "k95old", Scimitar = "scimitar", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", Naga = "naga", G27 = "g27", SideWinder = "sidewinder", Controller = "controller", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Voice = "voice", Sound = "sound";
+    public const string K95 = "k95", OldK95 = "k95old", Scimitar = "scimitar", G502X = "g502x", MxMaster4 = "mxmaster4", Marathon = "m705", Naga = "naga", KeyMouse = "keymouse", G27 = "g27", Stick = "stick", SideWinder = "sidewinder", Controller = "controller", LogiKeys = "logikeys", Powerplay = "powerplay", Launchpad = "launchpad", StreamDeck = "streamdeck", Headset = "novapro", Bragi = "corsairkeys", BlackWidow = "blackwidow", Via = "viakeys", Voice = "voice", Sound = "sound";
 }
 
 /// <summary>
@@ -60,6 +60,15 @@ public sealed partial class Config
         string name = wanted;
         for (int i = 2; Macros.Any(m => m.Name == name); i++) name = $"{wanted} {i}";
         return name;
+    }
+
+    /// <summary>A copy in the same folder. It has no shortcut, because one shortcut can play only one macro.</summary>
+    public Macro Duplicate(Macro macro)
+    {
+        var m = macro.Copy();
+        (m.Id, m.Name, m.HotKey) = (Macro.NewId(), FreeMacroName($"{macro.Name} copy"), null);
+        Macros.Add(m);
+        return m;
     }
 
     /// <summary>Removes a macro from the list. Buttons that used it go back to their default.</summary>

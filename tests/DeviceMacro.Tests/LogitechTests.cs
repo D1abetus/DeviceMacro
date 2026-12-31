@@ -47,7 +47,7 @@ public class LogitechTests
         await Wait.Until(() => k.Calls.Contains("take 0"), "keys given back");
     }
 
-    [Theory, InlineData("G915 TKL LIGHTSPEED"), InlineData("G502 X PLUS"), InlineData("G915 X LIGHTSPEED")]
+    [Theory, InlineData("G915 TKL LIGHTSPEED"), InlineData("G502 X PLUS"), InlineData("G915 X LIGHTSPEED TKL")]
     public void Keyboards_without_known_G_keys_are_left_alone(string name) => Assert.Null(LogiKeys.ByName(name));
 
     [Fact]
@@ -200,6 +200,58 @@ public class LogitechTests
         }
     }
 
+    // Left, right, middle, back, forward, and then what the DPI buttons do.
+    const string Five = "8001000180010002800100048001000880010010";
+
+    [Theory, InlineData("G305 Lightspeed Wireless Gaming Mouse", 0x4074, true, "G305"), InlineData("G403 Prodigy Wireless Gaming Mouse", 0x405D, true, "G403 Wireless"),
+        InlineData("G203 LIGHTSYNC Gaming Mouse", 0xC09D, false, "G203"), InlineData("G403 HERO Gaming Mouse", 0xC08F, false, "G403")]
+    public async Task Small_gaming_mice_run_macros_and_keep_their_dpi_button(string name, int id, bool wireless, string model)
+    {
+        var m = wireless ? FakeLogi.Mouse(name, id, Five + "90050000") : FakeLogi.Mouse(name, 0, Five + "90050000", 0xFF, false, id);
+        Assert.Equal(model, G502X.ByProduct(id)!.Name);
+        Assert.Equal(!wireless, G502X.IsCable(id));
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new MouseSession(m, player, input, Setup(("Forward", Text("go"))));
+        await Up(s, s.Start);
+        Assert.Equal($"{model}, {(wireless ? "wireless" : "cable")}", s.Status.Text);
+        Assert.Contains("map 1,2,3,4,0,0", m.Calls);
+        m.Buttons(1 << 4);
+        m.Buttons(0);
+        await Wait.Until(() => input.Log.Contains("text:go"), "macro");
+        m.Buttons(1 << 5);
+        m.Buttons(0);
+        await Wait.Until(() => m.Calls.Last() == "dpi 800", "next DPI");
+        s.SetUp(Setup(("DpiCycle", Text("dpi"))));
+        m.Buttons(1 << 5);
+        m.Buttons(0);
+        await Wait.Until(() => input.Log.Contains("text:dpi"), "macro on the DPI button");
+        Assert.DoesNotContain(m.Calls, c => c.StartsWith("refused"));
+    }
+
+    [Fact]
+    public async Task G402_has_a_shift_button_and_two_for_the_speed()
+    {
+        // The two are the other way around here, and the factory profile tells it.
+        var m = FakeLogi.Mouse("Ultra Fast FPS Gaming Mouse G402", 0, Five + "900700009003000090040000", 0xFF, false, 0xC07E);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        using var s = new MouseSession(m, player, input, Setup(("DpiUp", Text("up"))));
+        await Up(s, s.Start);
+        Assert.Equal("G402, cable", s.Status.Text);
+        m.Buttons(1 << 6);
+        m.Buttons(0);
+        await Wait.Until(() => input.Log.Contains("text:up"), "DPI up");
+        s.SetUp(Setup(("Back", null)));
+        m.Buttons(1 << 6);
+        m.Buttons(0);
+        await Wait.Until(() => m.Calls.Last() == "dpi 800", "one step up");
+        m.Buttons(1 << 5);
+        await Wait.Until(() => m.Calls.Last() == "dpi 400", "slow while held");
+        m.Buttons(0);
+        await Wait.Until(() => m.Calls.Last() == "dpi 800", "back to its speed");
+    }
+
     internal const string G502 = "8001000180010002800100048001000880010010900700009004000090030000900A00009001000090020000";
 
     [Fact]
@@ -307,7 +359,9 @@ public class LogitechTests
     }
 
     [Theory, InlineData("G502 HERO Gaming Mouse", "G502 HERO"), InlineData("G502 LIGHTSPEED Wireless Gaming Mouse", "G502 LIGHTSPEED"), InlineData("Tunable RGB Gaming Mouse G502", "G502 Proteus Spectrum"),
-        InlineData("Gaming Mouse G502", "G502 Proteus Core"), InlineData("G502 X LIGHTSPEED", "G502 X LIGHTSPEED"), InlineData("G900 Chaos Spectrum Gaming Mouse", "G900"), InlineData("G Pro Wireless Gaming Mouse", "G PRO Wireless")]
+        InlineData("Gaming Mouse G502", "G502 Proteus Core"), InlineData("G502 X LIGHTSPEED", "G502 X LIGHTSPEED"), InlineData("G900 Chaos Spectrum Gaming Mouse", "G900"), InlineData("G Pro Wireless Gaming Mouse", "G PRO Wireless"),
+        InlineData("G305 Lightspeed Wireless Gaming Mouse", "G305"), InlineData("G203 LIGHTSYNC Gaming Mouse", "G203"), InlineData("G102 Prodigy Gaming Mouse", "G203"), InlineData("G403 HERO Gaming Mouse", "G403"),
+        InlineData("G403 Prodigy Wireless Gaming Mouse", "G403 Wireless"), InlineData("Ultra Fast FPS Gaming Mouse G402", "G402")]
     public void Gaming_mice_are_told_apart_by_name(string name, string model)
     {
         Assert.True(G502X.IsName(name));

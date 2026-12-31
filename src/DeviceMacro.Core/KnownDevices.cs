@@ -66,7 +66,7 @@ public sealed partial class Profile
         {
             case DeviceIds.G502X: own.Mouse = c.Mouse; break;
             case DeviceIds.MxMaster4: (own.MxDpi, own.MxTuning) = (c.MxDpi, c.MxTuning); break;
-            case DeviceIds.K95 or DeviceIds.OldK95: own.Lighting = c.Lighting; break;
+            case DeviceIds.K95 or DeviceIds.OldK95 or DeviceIds.Bragi: own.Lighting = c.Lighting; break;
             case DeviceIds.G27: (own.WheelTuning, own.PedalPoints) = (c.WheelTuning, c.PedalPoints); break;
             case DeviceIds.Launchpad: own.PadPages = c.PadPages; break;
             case DeviceIds.StreamDeck:
@@ -115,9 +115,11 @@ public sealed partial class Config
         if (id != kind && kind is (DeviceIds.Launchpad or DeviceIds.StreamDeck)) made.Brightness = BrightnessOf(kind);
         Devices.Add(made);
         if (id == kind) return made;
+        // A flight stick has no use for the buttons of a wheel, so these copy only from the same model.
+        string? from = kind != DeviceIds.Stick ? kind : kin.FirstOrDefault(d => d.Model == model)?.Id;
         foreach (var p in Profiles)
         {
-            p.Share(kind, id);
+            if (from != null) p.Share(from, id);
             foreach (var r in p.Programs) if (r.Parts?.Contains(kind) == true) r.Parts.Add(id);
         }
         if (OtherProgramsParts?.Contains(kind) == true) OtherProgramsParts.Add(id);

@@ -1,52 +1,25 @@
 # DeviceMacro
 
-Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G502, G900, G PRO Wireless, M705 and MX Master mice, the G-keys of a G915, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck or a game controller into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
+Sets macros on the G-keys and changes every light of a Corsair K95 RGB Platinum, sets the buttons of Logitech G203, G305, G402, G403, G502, G900, G PRO Wireless, M705 and MX Master mice and of many Razer, SteelSeries and ASUS mice, the G-keys of a G915, the macro keys of newer Corsair keyboards, a Razer BlackWidow V4 Pro and keyboards of Keychron and Lemokey, a G27 wheel, the side buttons of a Corsair Scimitar and a Razer Naga Epic Chroma mouse, and the macro keys of a Microsoft SideWinder X4, looks after a Powerplay mat, turns a Novation Launchpad, an Elgato Stream Deck, a game controller, a steering wheel or a flight stick into a macro keyboard, and changes the settings of a SteelSeries Arctis Nova Pro Wireless, without iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app or SteelSeries GG.
 It also runs macros when you say a word (**VoiceMacro**) or when a sound plays (**SoundMacro**).
 It uses the USB and MIDI support built into Windows and installs no driver. Only macros that press a [game controller](#game-controllers) need one, which you install yourself.
 
 ## Supported devices
 
-| Maker | Device | Support |
-| --- | --- | --- |
-| Corsair | K95 RGB Platinum | ✅ Supported, tested |
-| Corsair | K95 RGB Platinum SE | Supported, not tested |
-| Corsair | K95 RGB (the older one with 18 G-keys) | Supported, not tested |
-| Corsair | Scimitar RGB, PRO RGB and RGB Elite (with a cable) | Supported, not tested |
-| Logitech | G502 X PLUS, G502 LIGHTSPEED | ✅ Supported, tested |
-| Logitech | G502 X, G502 X LIGHTSPEED, G502 HERO, G502 Proteus Spectrum, G502 Proteus Core | Supported, not tested |
-| Logitech | G900, G PRO Wireless | Supported, not tested |
-| Logitech | MX Master 4, 3S, 3, 2S and the original | Supported, not tested |
-| Logitech | M705 (M-R0009) | ✅ Supported, tested |
-| Logitech | M705 (M-R0073) | Supported, not tested |
-| Logitech | G915, G913, G815 (not the TKL or X models) | Supported, not tested |
-| Logitech | Powerplay (the first one, with a receiver inside) | Supported, not tested |
-| Logitech | G27 wheel with its pedals and shifter | ✅ Supported, tested |
-| Razer | Naga Epic Chroma | Supported, not tested |
-| Microsoft | SideWinder X4 | ✅ Supported, tested |
-| Novation | Launchpad Mini MK3 | ✅ Supported, tested |
-| Novation | Launchpad X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S | Supported, not tested |
-| Elgato | Stream Deck XL | ✅ Supported, tested |
-| Elgato | Stream Deck (15 keys), Mini, Neo, +, + XL, Studio, Pedal | Supported, not tested |
-| SteelSeries | Arctis Nova Pro Wireless | Supported, not tested |
-| Microsoft | Xbox 360, One, Elite and Series controllers, and others that work like them | Supported, not tested |
-| Sony | DualShock 4, DualSense and DualSense Edge | Supported, not tested |
-| Nintendo | Switch Pro Controller | Supported, not tested |
-| Valve | Steam Controller (2015) with its receiver | ✅ Supported, tested |
-| Valve | Steam Controller (2015) with a cable, and Steam Controller (2026) with its puck, a cable or Bluetooth | Supported, not tested |
-
-**Tested** means tried on a real device. The others are made from what is known of how they work, and may need fixes.
+Keyboards, mice, game controllers, wheels, flight sticks, Launchpads, Stream Decks and more: see the **[list of all supported devices](SUPPORTED-DEVICES.md)**.
 
 ## Many devices at once
 
 You can use many devices at the same time, also of the same make and the same model. Each has its own tab, buttons and settings, and the macros are shared. Hold the mouse pointer on a tab to see the name of the model. The second one of the same model is called "2".
-A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
+A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. A wheel or a flight stick copies only from one of the same model. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
 
 Some devices don't tell a number of their own, or can't be used many at once:
 
-- Some devices without a serial number are known by their USB port, such as a G27, a SideWinder X4 and a Switch Pro controller on its cable. Two of the same model can swap settings if you swap their ports.
-- Two Xbox controllers are known by the order in which Windows lists them, which can change when they are switched off and on. An Xbox controller is not used while a PlayStation, Switch Pro or Steam controller is, because other programs show those as Xbox controllers too.
+- Some devices without a serial number are known by their USB port, such as a G27 and other wheels, a SideWinder X4 and a Switch Pro controller on its cable. Two of the same model can swap settings if you swap their ports.
+- Two Xbox controllers are known by the order in which Windows lists them, which can change when they are switched off and on. An Xbox controller is not used while a PlayStation, Switch Pro, 8BitDo (in its D mode), Logitech (switch on D) or Steam controller is, because other programs show those as Xbox controllers too.
 - Of two old M705 (M-R0009) mice behind the same receiver, Windows does not tell whose thumb button was pressed. Give each its own receiver.
-- One Naga, Powerplay mat, Arctis base station and one Steam Controller for each receiver is used at a time.
+- The Naga Epic Chroma and the [mice whose buttons send keys](#razer-steelseries-and-asus-mice) all use the keys F13 to F24, so only one of them can have macros at a time.
+- One Keychron or Lemokey keyboard, Naga, Powerplay mat, Arctis base station and one Steam Controller for each receiver is used at a time.
 
 ## Install it
 
@@ -56,7 +29,7 @@ Some devices don't tell a number of their own, or can't be used many at once:
 3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds, **VoiceMacro** for spoken words and **[ClipMacro](#clipmacro)** for making sound clips. The arrow on top shrinks it to pictures.
    The row at the bottom of **Home** shows which macros are running and which devices are connected, with the battery of the wireless ones. The big red emergency button beside the logo stops every running macro and sound at once, and lets go of their keys and mouse buttons. The macros can be started again right after.
    The small button on each opens that part in a window of its own. Its place turns grey then, and a click there brings the window to the front. Closing the window puts the part back.
-4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Drag the tabs with the mouse to put them in the order you like. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [table above](#supported-devices).
+4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Drag the tabs with the mouse to put them in the order you like. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [list of supported devices](SUPPORTED-DEVICES.md).
 5. **Disable**, at the top right, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
 
 To remove it, open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`; delete that folder to remove them too.
@@ -69,7 +42,8 @@ The keyboard then goes back to the lights stored in its own memory.
 
 - **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle, Ripple from pressed keys, or Off.
 - **Lights in the keyboard's memory:** save the lights to one of the keyboard's three profiles, and they show without the app.
-- **Buttons:** click a G-key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
+- **Buttons:** click a key or mouse button on the picture, and a menu opens next to it: default, disable, a macro, a media button, a shortcut, a key or a mouse click.
+- **All keys:** every key of a K95 and the other supported keyboards can be set, not only the G-keys. See [Ordinary keys](#ordinary-keys).
 - **App volume**, under **Media buttons** in that menu and under **Sounds and media** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
 - **Macros:** shared by all devices and kept in folders, which can be sorted by date or name. See [Macro Recorder](#macro-recorder).
   A macro can run once, repeat while held, start and stop, or keep its keys down while the button is held.
@@ -77,10 +51,10 @@ The keyboard then goes back to the lights stored in its own memory.
 - **Automatic** on the profile row changes the profile by the program or game in front. Nothing changes until you add programs there and choose a profile for each. See [Automatic profiles](#automatic-profiles).
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
-**Settings** on the home page has six tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). **Battery** has the level of the [battery warning](#good-to-know). **Backup** is [below](#backup). **Windows** has the choice to open DeviceMacro when Windows starts. It is off until you turn it on. When it is on, you can also choose a macro that plays once right after that.
+**Settings** on the home page has seven tabs. **Sounds** has the sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. **Shortcuts** has the keys that start and stop VoiceMacro and SoundMacro, and the Macro Recorder's keys for recording, playing and stopping all macros. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. **Connections** sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). **Battery** has the level of the [battery warning](#good-to-know). **Theme** changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them. **Backup** is [below](#backup). **Windows** has the choice to open DeviceMacro when Windows starts. It is off until you turn it on. When it is on, you can also choose a macro that plays once right after that.
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
 
-Normally only the G-keys and the profile, brightness and lock keys report to the app. It follows all keys only while you record, while the Ripple effect is on, and while a macro that
+Normally only the G-keys, the profile, brightness and lock keys and the keys you have set on a K95 report to the app. It follows all keys only while an ordinary key is set on a SideWinder X4 or G915, while you record, while the Ripple effect is on, and while a macro that
 waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
 
 ## Automatic profiles
@@ -99,27 +73,47 @@ Press **Automatic** on the profile row, add a program and choose its profile. Wh
 ## Macro Recorder
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
-- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it. While the macro runs or a sound that it started plays, Play is **Stop**, also when a shortcut or a device's button started it. After a click on Play the window stays in sight and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, and then only the Stop button stays.
+- **Right-click a macro** in a folder for a menu: Edit, Rename, Duplicate, Delete, Move to (with the folders beside it), Select all, Export and [Compile macro to exe](#a-macro-as-a-program). On a checked macro the menu is for all the checked ones. A duplicate has no shortcut, because one shortcut can play only one macro.
+- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and stops it. While the macro runs or a sound that it started plays, Play is **Stop**, also when a shortcut or a device's button started it. After a click on Play the window stays in sight and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, and then only the Stop button stays. To keep the window in sight then too, turn on **Keep the window in sight while playing** in **Settings > Playback**.
 - While a macro runs or its sound plays, a small bar at the top of the screen shows what started it and its name, such as **SoundMacro Sound fish1: fish** or **DeviceMacro M705 thumb button: A**, which round is going on, such as **Round 3 / 10**, and a **Stop** button. Macros that end within 3 seconds do not bring it up. It leaves the keyboard to the program in front, moves to a corner when the macro uses the middle of the top edge, and can be dragged. A game that uses exclusive full screen covers it.
   The keys work while a macro is open, also inside another program.
 - The pictures on the left add steps: keys, text, mouse, waiting, windows, programs, files, clipboard, finding a color or an image on the screen, screenshots, IF and REPEAT blocks, labels, sounds and more.
 - Double-click a step to change it and drag over many to select them. Drag the selected ones to move them. The buttons beside **Save** copy, paste, cut, delete, edit, undo, redo and select all, and Ctrl+C, Ctrl+V, Ctrl+X, Delete, Enter, Ctrl+Z, Ctrl+Y and Ctrl+A do the same. Copied steps can be pasted into another macro. With many steps selected, **Edit** gives all their waits the same time.
 - The arrow after the line number closes an IF or REPEAT to one line and opens it again. A closed block is selected, moved, copied and deleted as a whole. On **Move the mouse as recorded** the arrow shows every movement of the recording, with its spot on the screen and its time.
 - **Run time**, at the bottom, is how long one round of the macro takes at its own speed, and **Random** in brackets the longest that it can take with its random times. Steps that wait for something, such as a window, are not counted, and then it says **at least**.
-- **Settings**, when a macro is open, has the playback (repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse, the Mouse Path Overlay), what is recorded, and the shortcuts. The playback settings are for **Play** here; how a device's button plays the macro is chosen for that button, above its macro folders: once, repeat while held, start and stop, or keep the keys down.
-- **Mouse Path Overlay**, in **Settings > Playback**, draws the macro's mouse movements on the screen while **Play** plays it, with a ring where it clicks. It is off until you turn it on. The path stays for 2 seconds after the macro has ended, and each round draws a new one. Clicks go through it, and steps that look at the screen do not see it. Screenshots, screen recordings and shared screens leave it out too, and a game that uses exclusive full screen covers it. It needs Windows 10 version 2004 or newer.
+- **Settings**, when a macro is open, has the playback (repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse, keeping the window in sight, the Mouse Path Overlay), what is recorded, and the shortcuts. Before the keyboard or mouse is blocked, a window warns about it, lets you change the shortcut that stops the macro, and asks you to test it. The playback settings are for **Play** here; how a device's button plays the macro is chosen for that button, above its macro folders: once, repeat while held, start and stop, or keep the keys down.
+- **Keep the window in sight while playing**, in **Settings > Playback**, is off until you turn it on. The window then stays also when you play a macro that uses the mouse or looks at the screen, with Play or its shortcut. The clicks go through the window to the program behind it, and the steps that look at the screen see what is behind it. That goes for your own clicks too, so stop the macro with the Stop button at Play or with the shortcut. Screenshots, screen recordings and shared screens leave the window out while such a macro plays. Leaving it out needs Windows 10 version 2004 or newer.
+- **Mouse Path Overlay**, in **Settings > Playback**, draws the macro's mouse movements on the screen while **Play** plays it, with a ring where it clicks. All the movements to come are there in blue from the start, and turn orange as the macro makes them. Both sides of an IF are drawn, and random movements as an area that the mouse stays in. The more random they are, the larger the area. Places that are found on the screen or in a window that the macro opens first are not known before, so they only come up in orange. **Mouse Path Overlay All**, at the top of an open macro, shows all of its movements on the screen in blue without playing it, until you press it again. It follows the changes that you make to the macro. It is off until you turn it on. The path stays for 2 seconds after the macro has ended, and each round draws a new one. Clicks go through it, and steps that look at the screen do not see it. Screenshots, screen recordings and shared screens leave it out too, and a game that uses exclusive full screen covers it. It needs Windows 10 version 2004 or newer.
 - **Pixel color > Wait for pixel color** waits until the pixel at a chosen place of the screen gets a color, or changes to another one. **Pick a color** takes both the color and the place under the mouse. With a time limit you can choose what happens when the time runs out.
 - **Image > Find an image** and **IF image is found** look for an image that you capture from the screen or choose from a file (PNG, JPG, BMP, GIF, WebP or ICO, at most 600 x 600 pixels). The image must be the same size as on the screen. See-through parts of it match anything. The macro keeps its own copy, so the file can go. JPG changes colors a little, so it may need a bigger **Accuracy**. The red frame in the preview limits what is looked for: drag its edges or corners to resize it, its middle to move it, or outside it to draw a new one. **Whole image** brings all of it back.
 - **Repeat > REPEAT IF** repeats the steps up to END REPEAT only as long as a condition is so. Give the most rounds at the top (0 is no limit), choose one of the IFs from the menu, and its settings come below it. **Check the IF** says when: **On every repeat** ends the repeating when the condition is not so any more, and **Only the first time** plays all the rounds or none.
 - **Labels > Label** marks a place in the macro, and **Go to label** jumps there, up or down. Steps that have a time limit can also go to a label when the time runs out: choose **go to label** and then the label. When a label gets a new name, the steps that go to it follow.
-- **Image > Find a text** reads the text on the screen and finds the ones on your list. If many of them are there, the one that is highest in the list counts. Move them in the list with the arrows or by dragging. It looks at the whole screen, the active window or an area that you choose, and can move the mouse there, straight or by a random way. If the text is in many places, choose which one: the first from the top, bottom, left or right, the one nearest to the center or to the mouse, a random one, or do not move. **IF text is found** does the same as a condition. **Test** tells what was found, or what was read instead.
+- **Variables** keeps texts and numbers under a name while macros play. **Create a variable** makes one, **Set a variable** gives it a text or what is on the clipboard, and **Calculate** puts the answer of a calculation in it, such as `{count} + 1`. **Save a variable** puts it on the clipboard or in a file, which can be made if it does not exist. **Data list** gives a variable the next line of a list or a text file every time, for example inside a REPEAT.
+  In the texts, names, paths and web addresses of other steps, write the name in braces, such as `{count}`, or press **Insert a variable**. A name that is not a variable stays as it is. PowerShell commands are left alone, so that a text from outside never runs as a command. All macros share the variables, and the values are gone when DeviceMacro closes.
+- **Image > Find a text (OCR)** reads the text on the screen and finds the ones on your list. If many of them are there, the one that is highest in the list counts. Move them in the list with the arrows or by dragging. It looks at the whole screen, the active window or an area that you choose, and can move the mouse there, straight or by a random way. If the text is in many places, choose which one: the first from the top, bottom, left or right, the one nearest to the center or to the mouse, a random one, or do not move. **IF text is found** does the same as a condition. **Test** tells what was found, or what was read instead.
   The text recognition is a part of Windows, works on your computer and sends nothing anywhere. It reads the first of your Windows languages that it knows. Small, decorated or very pale text can be misread. A small area is read faster and better than the whole screen, and DeviceMacro's own windows are left out.
+- **Image > Scan Barcode / QR code** reads a code from the whole screen, the active window or an area that you choose, and saves its content to the clipboard, a variable or a file. **Variable** opens the list of your variables beside it, and you can also make a new one there. With **File** you choose whether the content is added to the end or replaces what is in the file, and whether the file is made if it does not exist. The step reads QR codes, the barcodes of products (EAN and UPC), Code 128, Code 39, Data Matrix, Aztec, PDF417 and others, also when they are turned. QR codes can also be light on dark, but barcodes with stripes must be dark on light. It can move the mouse to the code, straight or by a random way. If there are many codes, choose which one to take. With a time limit you can choose what happens when no code is found in time. **Test** tells what the code says. The reading works on your computer and sends nothing anywhere, and a web address in a code is not opened. DeviceMacro's own windows are left out.
 - **Files > Run PowerShell command** runs a command, or many lines of them, in Windows PowerShell without a window. **Run as administrator** is off until you turn it on, and then Windows asks for permission every time. With **Wait until it is done** the next step waits for the command, and you choose whether the macro stops, goes on or goes to a label if it fails. Stopping the macro also ends the command and the programs it has started, but not a command that runs as administrator. A button does not repeat a macro that has one of those.
+- **Computer** has **Shut down**, **Restart**, **Sleep**, **Lock**, **Log out**, **Virtual desktop** and **Print a file**. Shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work. **Virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View. **Print a file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. A button does not repeat a macro that prints.
+- **Office** has a page for **Excel**, **Word**, **PowerPoint** and **Teams** with what their shortcuts do, such as Bold, New slide or Microphone on or off. Search or scroll, choose one, and it goes to the macro. The program comes to the front first, and the macro stops there if it is not open; without **Bring to the front first** the keys go to the window that is in front. The keys are those of the English Office. If yours uses others, change them in the same window.
+- **Web > Ping server** asks a server, by its name or IP address, whether it answers. It adds an IF block: with **IF True** the steps inside are played when the server answers, with **IF False** when it does not, and with **ELSE** between them you have steps for both. **REPEAT IF** has it too, for example to wait until a server is back. You choose how long the answer is waited for, 4 seconds at first. The same server is pinged at most once a second. Some servers never answer a ping, although they work, so try yours with **Test**.
 - **Windows > Move or resize a window** puts a program's window in its place. Set the window where you want it once, press **Capture** or F2, and the macro takes it there every time.
 - **Image > Take a screenshot** saves a picture of the whole screen (all screens together), the active window or a chosen area as PNG, JPG, WebP or BMP. The folder is yours to choose, and is `DeviceMacro screenshots` in your Pictures when you don't. The file gets the name you write, and after it the date and time, only the time, a number, letters or something random, such as `Screenshot_1`. It never replaces another file.
 - Changes are saved by themselves. **Save**, beside the macro's name, or Ctrl+S saves at once and tells that it is done.
 - **Add shortcut**, on the right of each macro in the list, gives the macro keys that play it in any program: once per press, or until you press them again. No macro has a shortcut until you add one.
 - A recording holds everything you type, passwords too, as plain text on this computer.
+
+## A macro as a program
+
+Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. It makes one exe file that plays the macro when you open it and then closes itself. It works on other Windows computers too, also without DeviceMacro.
+
+- It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. If it can't go on, it tells why.
+- The macros that it runs and the sounds that it plays come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses.
+- The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Activate or close a window** or **Open a file or program** if it types something.
+- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the Steam Controller's mouse and keyboard, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
+- The file is about 32 MB, because all of DeviceMacro is in it. It does not follow later changes of the macro: compile it again.
+- It is not signed, so Windows may warn on another computer: choose **More info**, then **Run anyway**. Some antivirus programs may stop it.
+- Anyone who has the file can find out what the macro does and types, so do not share one that has a password in it.
 
 ## Good to know
 
@@ -138,10 +132,10 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
 - G9 on its default switches that mouse to the next profile while any button is set.
-- The left button always stays a left click, so that the mouse can always be used.
+- The left button can be changed too, but DeviceMacro warns first, because the mouse then no longer clicks. After you accept the warning, it stays away for 10 minutes. To change it back without a left click, right-click the left button in the picture and press Enter, which chooses **Default**.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 
-## Other G502 mice, G900 and G PRO Wireless
+## Other G502 mice, G203, G305, G402, G403, G900 and G PRO Wireless
 
 They work like the G502 X PLUS above, with these differences:
 
@@ -157,6 +151,17 @@ The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only c
 - A mouse that is paired with the mat works as it does with its own receiver, and has its own tab.
 - **Pair a mouse** opens pairing for 30 seconds. Switch the mouse off and on close to the mat. The mat has room for one mouse, so the new one probably replaces the old one.
 - **Light** has the effect, color and brightness of the mat's light, for each profile. Nothing is written to the mat's memory.
+
+## Ordinary keys
+
+Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB, SideWinder X4, G915 and the other keyboards with macro keys, any key can have a macro or be disabled: letters, Enter, Ctrl, the numpad and the media keys. Keys with something set are bright.
+
+- DeviceMacro warns before a key loses its own work. After you accept the warning, it stays away for 10 minutes. **Default** in the key's menu brings the key back, and needs only the mouse.
+- On a K95, only that keyboard's key changes. On the others the key changes on every keyboard you type with, because Windows does not tell which one a key came from.
+- On the lock screen, and when Windows asks for administrator rights, the keys type as usual. A K95 needs a moment for it. They also type as usual while a macro is recorded, while a window of DeviceMacro asks for a key, and while a macro played in the Macro Recorder blocks the keyboard or mouse, so that its shortcut always stops it.
+- Macros can press a key that has something set. It then works as usual.
+- If the app is ended by force, the set keys of a K95 stay silent until you start the app again or unplug the keyboard and plug it back in. Other keyboards type as usual at once.
+- The volume roller of the K95 can't be set.
 
 ## G915, G913 and G815
 
@@ -191,6 +196,16 @@ Works with its USB receiver. There are two versions, and the app shows which but
 - F13 to F24 of any other keyboard start the same macros. While DeviceMacro is not running, the side buttons type no numbers.
 - Quit Razer Synapse, because it writes the buttons again.
 
+## Razer, SteelSeries and ASUS mice
+
+These mice can only be told to send keys. DeviceMacro gives the buttons that you set the keys F13 to F24, takes those keys from Windows and starts your macros. The left and right button stay as they are. Speeds and lights are not changed here.
+
+- **Razer** mice keep the keys in their own memory, so nothing is written before you press **Store the buttons on the mouse**. What the buttons had is copied to `%APPDATA%\DeviceMacro\mouse-backup` first, and comes back when you set a button to Default and store again. While DeviceMacro is not running, the stored buttons do nothing. The app asks each mouse first which buttons can be changed, and says so if it has no command for it. The command has been confirmed by others only on some Razer mice, not on these models.
+- **SteelSeries** mice get the keys only for as long as DeviceMacro runs, and their memory is not changed. The mouse can't tell what its buttons had, so while something is set, the other buttons have the maker's own functions instead of what you chose in SteelSeries GG. Switch the mouse off and on to get those back. The numbered buttons can be in another place than in the picture.
+- **ASUS ROG Spatha X** gets the keys in its working memory too, and what it had is put back when DeviceMacro closes. It is not known whether it takes F13 to F24. The app reads them back and says so if it does not. The places in the picture are not certain.
+- F13 to F24 of any other keyboard start the same macros. A button can't have a macro if a G-key that is set on a [G915 X](#g915-x), or a picked key of a [Keychron or Lemokey](#keychron-lemokey-and-gmmk-numpad), uses the same key.
+- Quit Razer Synapse, SteelSeries GG or Armoury Crate, because they write the buttons again.
+
 ## G27
 
 The wheel, the shifter and the pedals each have a picture. Press a button on the real wheel, and it is chosen in the app.
@@ -210,6 +225,51 @@ The wheel, the shifter and the pedals each have a picture. Press a button on the
   - Degrees of rotation: from 40 to 900 degrees from end to end.
 - The forces need the shifter and clutch turned on. They are the same in every game, and nothing is stored in the wheel. Quitting the app gives the wheel its own spring and 900 degrees back.
 - The strength of a game's own effects, combined pedals and the sensitivity of the pedals are settings of Logitech's driver, so they are not here. If Logitech Gaming Software is running, it and DeviceMacro can change each other's forces.
+
+## K100, K55 RGB PRO and Vanguard Air 99
+
+- The six G-keys or S-keys can be set, on the Vanguard also the Stream Deck key, and on the K100 and the Vanguard the dial: turning left, turning right and pressing.
+- All lights have one color: Static, Breathing, Color cycle or Off, with a brightness. Single keys have no colors of their own.
+- While DeviceMacro runs, the keyboard does not use the lights and macros that are stored in it. The dial of the Vanguard changes the volume until you set something else, and the dial of the K100 does nothing. Quitting the app gives the keyboard back to its own settings, and nothing is stored in it.
+- If an ordinary key stops typing, press **Disable** at the top right and tell which key it was. The extra keys of European Vanguards are the least certain.
+- Quit iCUE, because it uses the same commands.
+
+The **Galleon 100 SD** has no G-keys. Its twelve display keys, two dials and big display work as a [Stream Deck](#stream-deck), and the rest is an ordinary keyboard. Quit iCUE and the Stream Deck app.
+
+## G915 X
+
+- G1 to G9 can be set on the G915 X and G915 X LIGHTSPEED, with a cable or a receiver, not over Bluetooth. The G913 X and G815 X are recognized by their names.
+- These G-keys type F13 to F21 by themselves, and DeviceMacro takes those. Nothing is sent to the keyboard. F13 to F21 of any other keyboard start the same macros. A G-key with nothing set goes on typing its own key.
+
+## BlackWidow V4 Pro
+
+- M1 to M5, the three side buttons and pressing the dial can be set. The lights are not changed.
+- While one of them is set, the keyboard is in the mode that Razer Synapse uses: its Fn combinations do not work, and the dial may scroll instead of changing the volume. With nothing set, the keyboard is left alone. Quitting the app ends the mode.
+- Quit Razer Synapse, because it uses the same keys.
+
+## Keychron, Lemokey and GMMK Numpad
+
+These have no macro keys of their own, so you pick up to twelve keys that start macros.
+
+- Click a place in the picture, press **Choose the key**, and then press the key on the keyboard. The keyboard stores a hidden key from F13 to F24 on it, in its own memory, and DeviceMacro takes that. Only this keyboard changes.
+- What the key had is copied to `%APPDATA%\DeviceMacro\keyboard-backup\via` first, and **Give back** restores it. Nothing is written before you choose a key.
+- A picked key with nothing set types what it always has. While DeviceMacro is not running, picked keys do not type, so give them back before you remove the app.
+- A key that does two things in the keyboard, such as a different thing when it is held, can't be picked.
+- It works with a cable, and also with the receiver if the receiver lets VIA through. Bluetooth does not work.
+- Models without VIA, such as the first K and C series, can't be used this way. A GMMK Numpad with its first firmware can't either.
+- F13 to F24 are shared with the side buttons of a [Naga](#razer-naga-epic-chroma), the [mice whose buttons send keys](#razer-steelseries-and-asus-mice) and the G-keys of a [G915 X](#g915-x). The app does not let you choose a key for a place that one of them uses.
+## Other wheels and flight sticks
+
+The wheels, shifters and flight sticks of the [list](SUPPORTED-DEVICES.md) share a kind of tab. Their buttons are in a plain box by their numbers, with a name when it is known, and the D-pad and the pedals have a page of their own. Press a button on the device, and it is chosen in the app.
+
+- A pedal starts its macro half way down. Steering, sticks and levers can't start macros.
+- By default each button is itself, and games go on seeing it also when it has a macro.
+- DeviceMacro only listens to these devices. It never sends them anything, so their forces, lights and screens stay with the maker's own software.
+- **Logitech G920 and G923** start in a console mode, and G HUB switches them to the PC mode that DeviceMacro reads. Set the switch of a G29 to PS3.
+- **Thrustmaster** wheels must be in their PC mode, not PlayStation or Xbox. The TH8S needs a USB cable of its own. The pedals of the T98 are left out, because it is not known how it tells about them.
+- **Sol-R** sticks and throttles are also known by the name that they tell.
+- A **Moza R5** has room for 128 buttons, and which of them do something depends on the rim.
+- If a name is on the wrong button, go by the number. `log.txt` tells what the device has.
 
 ## SideWinder X4
 
@@ -290,12 +350,14 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 **Your own controller starts macros.** Its tab has a picture of it, and every button, arrow and trigger can have a macro.
 
 - Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. Many can be used at once, each with [macros of its own](#many-devices-at-once).
-- The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.
+- The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A. The same goes for 8BitDo controllers with Nintendo's names.
+- 8BitDo controllers work in their X and D modes, and the S mode shows them as a Switch Pro controller. In the D mode their back buttons have macros of their own. In the X mode, and on the Razer, GameSir, Nacon and Turtle Beach controllers, Windows does not tell about the back buttons: they press what the controller itself has been set to press.
+- A GameSir T4n Pro Super Nova works with a cable or its receiver, not over Bluetooth.
 - A button that you have not changed works as itself: B is B and Y is Y. **Default** in its menu brings that back.
 - Games go on seeing the buttons of these controllers also when they have a macro, because hiding them would need a driver. The sticks can't start macros.
 - Games don't see a Steam Controller without Steam. DeviceMacro passes its buttons, sticks and triggers on to them, except the buttons that you have given something else to do. This needs the driver that is told about below. Without it, those buttons do nothing in games, but macros work. On the first Steam Controller the right pad is the right stick. When you play through Steam, switch **Let games see the Steam Controller as a game controller** off on its page, or games get every press twice.
 - The first Steam Controller (2015) has its own picture, with its two round pads, one stick and grips. Its left pad works as arrows.
-- **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers and the DualSense Edge, and the quick access button and pressed pads of the Steam Controllers.
+- **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers, the DualSense Edge and 8BitDo controllers, the C buttons of the 8BitDo 64, and the quick access button and pressed pads of the Steam Controllers.
 - Without Steam, a Steam Controller works as a mouse and keyboard, so its buttons also click and type. A choice on its page stops that while DeviceMacro uses it. A button of any device can turn the same choice on and off while you play (**Steam Controller** in its menu), and so can a step of a macro (**Game controller**). Steam can change the same setting, so close Steam if the choice does not hold.
 
 **Macros can press a controller.** In the Macro Recorder, **Game controller** has steps for the buttons, such as Circle, Cross, R1 and R2, and for the sticks. Games on this computer see a controller of their own. It does not reach a console.
@@ -437,9 +499,10 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
 A new device needs its own finder and link (such as `IMouseFinder`, `IHidppLink`, `ILaunchpadFinder`, `ILaunchpadLink` or `IDeckFinder`, `IDeckLink`), a session (`IDeviceSession`) that plays its `DeviceSetup`, and a `DevicePage` for its tab.
 Settings of older versions are converted when they are first read, and the old file is kept as `settings.json.before-0.12`.
 
-Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The order of the G27's axes and buttons comes from [ps5-wheel-adapter](https://github.com/Meudo31/ps5-wheel-adapter). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code.
+Mouse protocol knowledge (HID++ 2.0) comes from the [Solaar](https://github.com/pwr-Solaar/Solaar), [libratbag](https://github.com/libratbag/libratbag) and [hidpp](https://github.com/cvuchener/hidpp) projects, and for the MX Master 4 also from [OpenLogi](https://github.com/AprilNea/OpenLogi). The places of the buttons on the G900 and G PRO Wireless come from [Piper](https://github.com/libratbag/piper), the G-keys of the G915 also from [these notes](https://gist.github.com/myaiexp/ce62498e0d702f2a3b289be58218822c), and the buttons of the old M705 from the Linux kernel. The force commands of the G27 come from [new-lg4ff](https://github.com/berarma/new-lg4ff). The order of the G27's axes and buttons comes from [ps5-wheel-adapter](https://github.com/Meudo31/ps5-wheel-adapter). The other commands of the G27 and the keys of the SideWinder X4 come from the Linux kernel too. The keys of the G915 X come from the OpenGHub-g915-910 project. The reports of the SideWinder X4 come from [sidewinderd](https://github.com/tolga9009/sidewinderd). The commands of the SteelSeries mice come from [rivalcfg](https://github.com/flozz/rivalcfg), those of the ROG Spatha X from libratbag, and the buttons of the Razer mice from [openrazer-win](https://pypi.org/project/openrazer-win/). The commands of the Naga come from [OpenRazer](https://openrazer.github.io) and [OpenMouse](https://www.npmjs.com/package/@openmouse/protocol); only facts were used, no code. The numbers and buttons of the game controllers from other makers, and of the wheels and flight sticks, come from [SDL](https://github.com/libsdl-org/SDL), [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB), the Linux kernel, [these notes about wheels](https://docs.librecorsa.org/porting/wheel-hardware/), [hid-tmff2](https://github.com/Kimplul/hid-tmff2) and [Oversteer](https://github.com/berarma/oversteer).
 Headset protocol knowledge comes from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [nova-chatmix-linux](https://github.com/Dymstro/nova-chatmix-linux) and [OpenChatMix](https://github.com/Omjihn/OpenChatMix).
-Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project.
-Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Separating vocals uses the UVR-MDX-NET-Voc_FT model of [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) by Anjok07 and its developers. Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
+Stream Deck protocol knowledge comes from [Elgato](https://docs.elgato.com/streamdeck/hid/) and the [python-elgato-streamdeck](https://github.com/abcminiuser/python-elgato-streamdeck) project, and for the Galleon 100 SD from [node-elgato-stream-deck](https://github.com/Julusian/node-elgato-stream-deck).
+Recognizing sounds comes from SoundClicker by remon2208, and speech uses NVIDIA's Parakeet and Silero VAD with ONNX Runtime. Separating vocals uses the UVR-MDX-NET-Voc_FT model of [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) by Anjok07 and its developers. Barcodes and QR codes are read with [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp). Licenses are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 Sounds are played with [NAudio](https://github.com/naudio/NAudio).
+The K100, K55 RGB PRO and Vanguard Air 99 are known from [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub) and ckb-next, the macro keys of the BlackWidow from [openrazer-win](https://pypi.org/project/openrazer-win/), and the keyboards of Keychron from [VIA](https://www.caniusevia.com/docs/specification) and QMK. Only facts were used, no code.
 Keyboard protocol knowledge comes from the reverse engineering done by the ckb-next, OpenRGB and [corsair-protocol](https://github.com/davidedg/corsair-protocol) projects.

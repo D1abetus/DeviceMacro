@@ -49,7 +49,7 @@ public sealed class ControllerPage : BoxPage
             }
             bool old = Last() == ControllerKind.Steam2015;
             hint.Text = Names + (Last() is ControllerKind.Steam or ControllerKind.Steam2015 ? "" : "Games go on seeing the buttons too. ") + (old ? "The left pad works as arrows: press it down at its edge."
-                : "The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A.");
+                : "The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A. The same goes for 8BitDo controllers with Nintendo's names.");
             // A macro that is being edited stays open.
             if (!Buttons.IsOpen) Change(old ? Old : Common);
         }
@@ -147,13 +147,15 @@ public static class ControllerLook
     public static readonly MouseLook Back = new(Buttons(Controllers.Extras),
     [
         Left(GamepadButton.L4, 372, 226, 2), Left(GamepadButton.L5, 362, 282, 4), Left(GamepadButton.PadLeft, 500, 232, 6),
-        Right(GamepadButton.R4, 768, 226, 2), Right(GamepadButton.R5, 778, 282, 4), Right(GamepadButton.PadRight, 640, 232, 6),
+        Right(GamepadButton.R4, 768, 226, 4), Right(GamepadButton.R5, 778, 282, 6), Right(GamepadButton.PadRight, 640, 232, 8),
+        Right(GamepadButton.CUp, 710, 122, 0), Right(GamepadButton.CRight, 738, 150, 1), Right(GamepadButton.CLeft, 682, 150, 2), Right(GamepadButton.CDown, 710, 178, 3),
         Spot(GamepadButton.Quick, 570, 140, LabelSide.Top, 40, 480)
     ],
     [
         new(Body, Shell, Edge),
         new(R(360, 204, 24, 44, 8), Small, Edge), new(R(350, 260, 24, 44, 8), Small, Edge), new(R(756, 204, 24, 44, 8), Small, Edge), new(R(766, 260, 24, 44, 8), Small, Edge),
-        new(R(458, 190, 84, 84, 14), Dark, Edge), new(R(598, 190, 84, 84, 14), Dark, Edge), new(R(554, 131, 32, 18, 8), Small, Edge)
+        new(R(458, 190, 84, 84, 14), Dark, Edge), new(R(598, 190, 84, 84, 14), Dark, Edge), new(R(554, 131, 32, 18, 8), Small, Edge),
+        .. new[] { (710, 122), (738, 150), (682, 150), (710, 178) }.Select(p => new MouseShape(Ellipse(p.Item1, p.Item2, 12, 12), Dark, Edge))
     ], [], [], new Rect(310, 46, 520, 330));
 }
 
@@ -161,7 +163,7 @@ public static class ControllerLook
 public sealed class ControllerIcon : DeviceIcon
 {
     static readonly IBrush Shell = Brush("#2A2E34"), Light = Brush("#A9B2BD");
-    static readonly IPen Outline = new Pen(Light, 2.5);
+    static readonly IPen Outline = new Pen(Ui.Outline, 2.5);
     static readonly Geometry Body = G("M 22,10 C 30,7 36,12 40,12 L 48,12 C 52,12 58,7 66,10 C 76,14 84,36 85,46 C 86,56 78,58 72,52 L 63,42 L 25,42 L 16,52 C 10,58 2,56 3,46 C 4,36 12,14 22,10 Z"),
         Arrows = G("M 24,18 h 5 v 5 h 5 v 5 h -5 v 5 h -5 v -5 h -5 v -5 h 5 Z");
 

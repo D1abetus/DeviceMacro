@@ -57,6 +57,8 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
             {
                 var s = steps[i];
                 int end = Math.Min(partner[i], to);
+                // Nobody knows how soon a server answers.
+                if ((s.If ?? s).Kind == StepKind.IfPing) sum += new Part(0, 0, Open: true);
                 if (s.IsCondition)
                 {
                     var yes = Steps(steps, partner, i + 1, end, inRepeat);
@@ -132,8 +134,9 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Wait:
                     int least = MacroRunner.Clamp(s.RandomMinMs);
                     return new((double)ms + least, (double)ms + Math.Max(least, MacroRunner.Clamp(s.RandomMs)));
-                case StepKind.KeyPress or StepKind.Shortcut or StepKind.PasteClipboard: return Just(MacroPlayer.Tap);
+                case StepKind.KeyPress or StepKind.Shortcut or StepKind.Office or StepKind.PasteClipboard: return Just(MacroPlayer.Tap);
                 case StepKind.KeyDown or StepKind.GamepadDown or StepKind.GamepadStick: return Just(ms);
+                case StepKind.VirtualDesktop: return s.Desktop == DesktopAction.GoTo ? new(0, 0, Open: true) : Just(MacroPlayer.Tap);
                 case StepKind.GamepadPress: return Just(2 * MacroPlayer.GamepadTap);
                 case StepKind.Click: return ToSpot(s) + Just(s.Count == 2 ? 2 * MacroPlayer.Tap + MacroPlayer.DoubleClickGap : MacroPlayer.Tap);
                 case StepKind.MouseDown: return ToSpot(s) + Just(ms);
@@ -146,8 +149,10 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Text when ms > 0:
                     double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
-                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.AppVolume when s.Label != null: return new(0, 0, Open: true, MayStop: true);
+                // Nobody knows in which round the list ends.
+                case StepKind.DataList when s.StartOver != true && s.GoOn != true: return new(0, 0, Open: s.Label != null, MayStop: true);
                 case StepKind.PowerShell: return new(0, 0, Open: s.Finish == true, MayStop: s.Finish == true && s.Label != null);
                 case StepKind.Launch or StepKind.CopyFile or StepKind.MoveFile: return new(0, 0, Open: s.Finish == true);
                 default: return default;

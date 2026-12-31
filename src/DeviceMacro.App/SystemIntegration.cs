@@ -42,6 +42,8 @@ public static class Paths
     public static readonly string MouseBackups = Path.Combine(Folder, "mouse-backup");
     /// <summary>What a Razer Naga had before DeviceMacro changed it.</summary>
     public static readonly string NagaBackup = Path.Combine(MouseBackups, "naga-epic-chroma.txt");
+    /// <summary>What the keys of keyboards with VIA were before DeviceMacro changed them.</summary>
+    public static readonly string ViaBackups = Path.Combine(KeyboardBackups, "via");
     /// <summary>Where the separate Launchpad Macro app keeps its pads. Only read, never changed.</summary>
     public static readonly string OldLaunchpad = Environment.GetEnvironmentVariable("LAUNCHPADMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaunchpadMacro");
@@ -83,6 +85,8 @@ public static class Secrets
 public static class Log
 {
     internal const int Full = 1_000_000;
+    /// <summary>A macro that is a program of its own writes somewhere else.</summary>
+    internal static string File { get; set; } = Paths.LogFile;
     static readonly Lock Gate = new();
     static readonly HashSet<string> Told = [];
 
@@ -99,11 +103,11 @@ public static class Log
         {
             lock (Gate)
             {
-                Directory.CreateDirectory(Paths.Folder);
-                var f = new FileInfo(Paths.LogFile);
+                Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+                var f = new FileInfo(File);
                 // The last full log stays beside the new one.
-                if (f.Exists && f.Length > Full) f.MoveTo(Paths.LogFile + ".old", true);
-                File.AppendAllText(Paths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}");
+                if (f.Exists && f.Length > Full) f.MoveTo(File + ".old", true);
+                System.IO.File.AppendAllText(File, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}");
             }
         }
         catch (IOException) { }
@@ -201,6 +205,7 @@ public static class OtherSoftware
     public static bool OptionsRunning() => Running("logioptionsplus_agent") || Running("LogiOptionsMgr");
 
     public static bool SynapseRunning() => Running("RazerAppEngine") || Running("Razer Synapse 3") || Running("RzSynapse");
+    public static bool ArmouryRunning() => Running("ArmouryCrate") || Running("ArmouryCrate.UserSessionHelper");
     public static bool StreamDeckRunning() => Running("StreamDeck");
     public static bool SteelSeriesRunning() => Running("SteelSeriesGG") || Running("SteelSeriesGGClient") || Running("SteelSeriesEngine");
 

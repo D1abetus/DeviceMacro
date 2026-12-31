@@ -9,6 +9,8 @@ namespace DeviceMacro.App;
 /// <summary>Reads the screen, windows, programs and clipboard for macro steps.</summary>
 public sealed unsafe partial class WindowsDesktop : IDesktop
 {
+    public Task<bool> Ping(string host, int timeout, CancellationToken stop) => ServerPing.Answers(host, timeout, stop);
+
     [LibraryImport("user32.dll")]
     private static partial int GetSystemMetrics(int what);
     [LibraryImport("user32.dll")]
@@ -61,6 +63,9 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool LockWorkStation();
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ExitWindowsEx(uint how, uint why);
     [LibraryImport("powrprof.dll")]
     private static partial byte SetSuspendState(byte hibernate, byte force, byte wakeEventsDisabled);
 
@@ -72,6 +77,23 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public (int X, int Y)? MousePosition() => WindowsInput.MousePosition();
     public Area Screens() => OperatingSystem.IsWindows() ? new(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)) : default;
     public Area? FrontWindow() => Windows.FrontArea();
+    [LibraryImport("user32.dll")]
+    private static partial nint OpenInputDesktop(uint flags, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint access);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseDesktop(nint desktop);
+
+    public bool IsLocked()
+    {
+        const uint read = 1;
+        if (!OperatingSystem.IsWindows()) return false;
+        // The lock screen is on a desktop of its own, which Windows does not open for programs.
+        nint desktop = OpenInputDesktop(0, false, read);
+        if (desktop == 0) return true;
+        CloseDesktop(desktop);
+        return false;
+    }
+
     public FrontProgram? ProgramInFront() => Windows.FrontProgram();
 
     public Picture Look(Area a)
@@ -111,6 +133,13 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
             [.. WindowsText.Read(picture, stop).Select(l => l.Select(w => w with { Area = w.Area with { X = w.Area.X + a.X, Y = w.Area.Y + a.Y } }).ToList())];
         lock (_readLock) _read = (a, print, now);
         return now;
+    }
+
+    public IReadOnlyList<ScreenCode> ReadCodes(Area a)
+    {
+        var picture = Look(a);
+        Windows.HideOurs(a, picture.Pixels);
+        return [.. CodeReader.Read(picture).Select(c => c with { Area = c.Area with { X = c.Area.X + a.X, Y = c.Area.Y + a.Y } })];
     }
 
     public bool IsWindowOpen(string program, string title) => Windows.Match(Windows.List(), program, title) != null;
@@ -192,6 +221,10 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         switch (action)
         {
             case PowerAction.Lock: LockWorkStation(); break;
+            case PowerAction.LogOut:
+                // Open programs can still ask about unsaved work.
+                if (!ExitWindowsEx(0, 0)) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows did not log out.");
+                break;
             case PowerAction.Sleep: SetSuspendState(0, 0, 0); break;
             default:
                 // Ten seconds leave time for "shutdown /a", and open programs can still ask about unsaved work.
@@ -199,6 +232,35 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
                 break;
         }
     }
+
+    public (int Current, int Count)? VirtualDesktops()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        const string explorer = @"Software\Microsoft\Windows\CurrentVersion\Explorer\";
+        using var here = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(explorer + "VirtualDesktops");
+        var current = here?.GetValue("CurrentVirtualDesktop") as byte[];
+        if (current == null)
+        {
+            // Windows 10 keeps it apart for each sign-in.
+            using var me = Process.GetCurrentProcess();
+            using var session = Microsoft.Win32.Registry.CurrentUser.OpenSubKey($@"{explorer}SessionInfo\{me.SessionId}\VirtualDesktops");
+            current = session?.GetValue("CurrentVirtualDesktop") as byte[];
+        }
+        return DesktopOf(here?.GetValue("VirtualDesktopIDs") as byte[], current);
+    }
+
+    /// <summary>Windows keeps the ids of all desktops in a row, 16 bytes each, and none at all before the second desktop is made.</summary>
+    internal static (int Current, int Count)? DesktopOf(byte[]? all, byte[]? current)
+    {
+        int count = (all?.Length ?? 0) / 16;
+        if (count <= 1) return (1, 1);
+        for (int i = 0; i < count; i++) if (current != null && all.AsSpan(i * 16, 16).SequenceEqual(current)) return (i + 1, count);
+        return null;
+    }
+
+    public IReadOnlyList<string> Printers() => WindowsPrinter.Names();
+    // The macro can stop while Windows asks something, such as where the printer of PDF files saves. Pages not sent yet are left out then.
+    public Task Print(string file, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(file, printer, stop), stop).WaitAsync(stop);
 
     public Task Message(string text, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => MessageWindow.Show(text, stop));
 }

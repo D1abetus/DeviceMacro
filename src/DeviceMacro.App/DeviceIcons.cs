@@ -45,7 +45,7 @@ public abstract class PartIcon : Control
 /// <summary>A keyboard with a mouse in front of it.</summary>
 public sealed class DevicesIcon : PartIcon
 {
-    static readonly IBrush Light = Brushes.White, Dark = new SolidColorBrush(Color.Parse("#16181B"));
+    static readonly IBrush Light = Ui.Ink, Dark = Ui.Back;
 
     public override void Render(DrawingContext dc)
     {
@@ -101,7 +101,7 @@ public sealed class SoundIcon : PartIcon
 /// <summary>A green sound wave that scissors cut.</summary>
 public sealed class ClipIcon : PartIcon
 {
-    static readonly IPen Wave = Line("#3CCB7F", 2.8), Scissors = new Pen(Brushes.White, 2.2, lineCap: PenLineCap.Round);
+    static readonly IPen Wave = Line("#3CCB7F", 2.8), Scissors = new Pen(Ui.Ink, 2.2, lineCap: PenLineCap.Round);
 
     public override void Render(DrawingContext dc)
     {
@@ -117,7 +117,7 @@ public sealed class ClipIcon : PartIcon
 public sealed class KeyboardIcon : DeviceIcon
 {
     static readonly IBrush Shell = new SolidColorBrush(Color.Parse("#2A2E34")), Key = new SolidColorBrush(Color.Parse("#A9B2BD"));
-    static readonly IPen Outline = new Pen(Key, 2);
+    static readonly IPen Outline = new Pen(Ui.Outline, 2);
 
     readonly IBrush? _macroKeys;
 
@@ -140,7 +140,7 @@ public sealed class KeyboardIcon : DeviceIcon
 public sealed class PowerplayIcon : DeviceIcon
 {
     static readonly IBrush Plate = new SolidColorBrush(Color.Parse("#17181C")), Module = new SolidColorBrush(Color.Parse("#3A4049")), Flash = new SolidColorBrush(Color.Parse("#3D9BE9"));
-    static readonly IPen Outline = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 2);
+    static readonly IPen Outline = new Pen(Ui.Outline, 2);
     static readonly Geometry Bolt = Geometry.Parse("M46,15 L31,34 L41,34 L37,49 L53,29 L43,29 Z");
 
     public PowerplayIcon() => (Width, Height) = (84, IconHeight);
@@ -156,7 +156,7 @@ public sealed class PowerplayIcon : DeviceIcon
 /// <summary>A steering wheel with three spokes.</summary>
 public sealed class WheelIcon : DeviceIcon
 {
-    static readonly IBrush Light = new SolidColorBrush(Color.Parse("#A9B2BD"));
+    static readonly IBrush Light = Ui.Outline;
     static readonly IPen Rim = new Pen(Light, 7), Spoke = new Pen(Light, 6);
 
     public WheelIcon() => (Width, Height) = (IconHeight, IconHeight);
@@ -175,7 +175,7 @@ public sealed class WheelIcon : DeviceIcon
 /// <summary>The mouse in small, seen from above.</summary>
 public sealed class MouseIcon : DeviceIcon
 {
-    static readonly IPen Outline = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 6);
+    static readonly IPen Outline = new Pen(Ui.Outline, 6);
     MouseLook _look = null!;
 
     public MouseIcon(MouseLook look) => Show(look);
@@ -199,7 +199,7 @@ public sealed class MouseIcon : DeviceIcon
 public sealed class LaunchpadIcon : DeviceIcon
 {
     static readonly IBrush Plate = new SolidColorBrush(Color.Parse("#17181C"));
-    static readonly IPen Outline = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 2);
+    static readonly IPen Outline = new Pen(Ui.Outline, 2);
     static readonly IBrush[] Pads =
         [.. new[] { "#8B5CF6", "#22C55E", "#06B6D4", "#F97316", "#ECEEF1", "#2563EB", "#EF4444", "#EAB308", "#EC4899" }.Select(c => new SolidColorBrush(Color.Parse(c)))];
 
@@ -216,7 +216,7 @@ public sealed class LaunchpadIcon : DeviceIcon
 public sealed class StreamDeckIcon : DeviceIcon
 {
     static readonly IBrush Plate = new SolidColorBrush(Color.Parse("#17181C")), Dark = new SolidColorBrush(Color.Parse("#3A4049"));
-    static readonly IPen Outline = new Pen(new SolidColorBrush(Color.Parse("#A9B2BD")), 2);
+    static readonly IPen Outline = new Pen(Ui.Outline, 2);
     static readonly Dictionary<int, IBrush> Lit = new() { [0] = Brush("#3D9BE9"), [3] = Brush("#8B7CF6"), [6] = Brush("#3CCB7F"), [9] = Brush("#F59E42"), [12] = Brush("#EF5350") };
     static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 

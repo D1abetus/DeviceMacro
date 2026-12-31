@@ -9,6 +9,19 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
+/// <summary>What the <see cref="PlayingBar"/> shows and stops.</summary>
+public interface IRunningMacros
+{
+    IReadOnlyList<RunningMacro> Running { get; }
+    /// <summary>A macro started or ended. Raised on any thread.</summary>
+    event Action? MacrosRunningChanged;
+    /// <summary>What started a macro and what runs.</summary>
+    string RunTitle(RunningMacro r);
+    void StopMacro(RunningMacro macro);
+    /// <summary>The shortcut that stops this one, or null.</summary>
+    IReadOnlyCollection<string>? StopKeys(RunningMacro r);
+}
+
 /// <summary>A small bar at the top of the screen while macros run or their sounds play, with what started them, their rounds and a Stop for each. It never takes the keyboard from the program in front.</summary>
 public sealed class PlayingBar : Window
 {
@@ -18,14 +31,14 @@ public sealed class PlayingBar : Window
 
     sealed record Line(Control View, TextBlock Count, Button Stop);
 
-    readonly AppModel _model;
+    readonly IRunningMacros _model;
     readonly StackPanel _list = new() { Spacing = 6 };
     readonly Dictionary<(string, string, string), Line> _lines = [];
     IReadOnlyList<RunningMacro> _shown = [];
     bool _open, _dragged;
 
     /// <summary>Opens and closes the bar as macros start and end.</summary>
-    public static void Watch(AppModel model, Action<PlayingBar>? shown = null)
+    public static void Watch(IRunningMacros model, Action<PlayingBar>? shown = null)
     {
         PlayingBar? open = null;
         var told = new Dictionary<(string, string, string), string>();
@@ -60,7 +73,7 @@ public sealed class PlayingBar : Window
     static (string, string, string) Key(RunningMacro r) => (r.Slot, r.Id, r.Name);
 
     /// <summary>Writes to the log what is on for long, so that it can be found out later what started it.</summary>
-    static void Tell(AppModel model, Dictionary<(string, string, string), string> told, List<RunningMacro> lasting)
+    static void Tell(IRunningMacros model, Dictionary<(string, string, string), string> told, List<RunningMacro> lasting)
     {
         foreach (var key in told.Keys.Except(lasting.Select(Key)).ToList())
         {
@@ -71,7 +84,7 @@ public sealed class PlayingBar : Window
             if (!told.ContainsKey(Key(r))) Log.Write($"Running: {told[Key(r)] = model.RunTitle(r)}");
     }
 
-    PlayingBar(AppModel model)
+    PlayingBar(IRunningMacros model)
     {
         _model = model;
         Title = "DeviceMacro: running macros";
@@ -100,7 +113,7 @@ public sealed class PlayingBar : Window
             // A macro that plays once has no rounds to count.
             line.Count.Text = r.OnlySound ? "Sound" : r.Round == 0 || r.Rounds == 1 ? "" : r.Rounds > 0 ? $"Round {r.Round} / {r.Rounds}" : $"Round {r.Round}";
             line.Count.IsVisible = line.Count.Text.Length > 0;
-            string stop = r.Slot == Recorder.Slot && _model.Recorder.Plays(r.Id) && _model.Recorder.Settings.PlayKeys is { Count: > 0 } keys ? $"Stop ({MacroText.Keys(keys)})" : "Stop";
+            string stop = _model.StopKeys(r) is { Count: > 0 } keys ? $"Stop ({MacroText.Keys(keys)})" : "Stop";
             if (line.Stop.Content as string != stop) line.Stop.Content = stop;
         }
         bool moved = !_shown.SelectMany(r => r.Spots).SequenceEqual(running.SelectMany(r => r.Spots));

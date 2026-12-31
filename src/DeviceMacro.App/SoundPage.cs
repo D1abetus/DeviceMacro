@@ -147,7 +147,7 @@ public sealed class SoundPage : ListenPage
 public sealed class ScoreView : Control
 {
     static readonly IBrush Back = new SolidColorBrush(Color.Parse("#111316")), Wave = new SolidColorBrush(Color.Parse("#2B3444")), Orange = new SolidColorBrush(Color.Parse("#FFB454"));
-    static readonly IPen Lines = new Pen(Ui.Line), Curve = new Pen(new SolidColorBrush(Color.Parse("#5CB8FF")), 2), Other = new Pen(new SolidColorBrush(Color.Parse("#56606F"))),
+    static readonly IPen Lines = new Pen(Ui.DarkLine), Curve = new Pen(new SolidColorBrush(Color.Parse("#5CB8FF")), 2), Other = new Pen(new SolidColorBrush(Color.Parse("#56606F"))),
         HitLine = new Pen(new SolidColorBrush(Color.Parse("#6FCF7C"))), Limit = new Pen(Orange, 2, new DashStyle([3, 2], 0)), Near = new Pen(new SolidColorBrush(Color.Parse("#56606F")), 1, new DashStyle([2, 3], 0));
 
     sealed record Track(float[] Scores, int Lead, float[] Wave, double Closest, string? ClosestName, string? Problem = null);
@@ -242,7 +242,7 @@ public sealed class ScoreView : Control
         foreach (double v in new[] { 0, 0.5, 1 })
         {
             dc.DrawLine(Lines, new Point(a.Left, Y(v)), new Point(a.Right, Y(v)));
-            dc.DrawText(Text(v == 0.5 ? "0.5" : $"{v:0}", Ui.Muted), new Point(10, Y(v) - 8));
+            dc.DrawText(Text(v == 0.5 ? "0.5" : $"{v:0}", Ui.DarkMuted), new Point(10, Y(v) - 8));
         }
         void Draw(IPen pen, int count, Func<int, Point> at)
         {
@@ -257,7 +257,7 @@ public sealed class ScoreView : Control
         }
         if (_live || _listener.State == ListenState.On) DrawLive(dc, a, Y, Draw);
         else if (_clip != null) DrawTrack(dc, a, Y, Draw);
-        else dc.DrawText(Text("Record a sound to see how well it matches", Ui.Muted), new Point(a.Left + 6, a.Center.Y));
+        else dc.DrawText(Text("Record a sound to see how well it matches", Ui.DarkMuted), new Point(a.Left + 6, a.Center.Y));
         if (_clip == null) return;
         dc.DrawLine(Limit, new Point(a.Left, Y(_clip.Threshold)), new Point(a.Right, Y(_clip.Threshold)));
     }

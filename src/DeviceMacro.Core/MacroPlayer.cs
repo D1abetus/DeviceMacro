@@ -83,6 +83,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
     public Screenshots? Screenshots { get; set; }
+    public MacroVariables Variables { get; } = new();
     /// <summary>The game controller that macros press.</summary>
     public Gamepad? Gamepad { get; set; }
     /// <summary>The macros that "Run macro" steps can start. Replaced as a whole, never changed.</summary>
@@ -251,16 +252,22 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         var runner = new MacroRunner(this, send, slot, down, options, stop);
         (int X, int Y)? start = null;
         IDisposable? guard = null;
+        void Begin()
+        {
+            if (path == null) return;
+            var mouse = Desktop?.MousePosition();
+            path.Begin(mouse, PathPlan.Of(m, Library, Desktop, mouse));
+        }
         try
         {
             if (options?.RestoreMouse == true) start = Desktop?.MousePosition();
             guard = runner.Guard();
-            path?.Begin(Desktop?.MousePosition());
+            Begin();
             if (run.HoldsKeys)
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
                 bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
-                    or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.IfText or StepKind.Repeat or StepKind.RunMacro or StepKind.Message) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
+                    or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.IfText or StepKind.IfPing or StepKind.Repeat or StepKind.RunMacro or StepKind.Message or StepKind.Print) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
                 if (quick) await new MacroRunner(this, send, slot, down, options, CancellationToken.None).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);
@@ -270,7 +277,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             for (int round = 1; ; round++)
             {
                 run.Round = round;
-                if (round > 1) path?.Begin(Desktop?.MousePosition());
+                if (round > 1) Begin();
                 await runner.PlayOnce(m);
                 await runner.Background();
                 down.ReleaseAll();

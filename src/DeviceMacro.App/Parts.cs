@@ -184,7 +184,7 @@ public sealed class DevicesPart : AppPart
         (_model, _pages) = (model, [.. pages]);
         _tabs = [.. pages.Select(p => (p, DeviceTab(p)))];
         _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
-            Ui.Hint("Connect a Corsair K95 RGB or Scimitar, a Logitech G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Razer Naga Epic Chroma, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, a game controller, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+            Ui.Hint("Connect a Corsair K95 RGB, K100, K55 PRO, Vanguard Air 99, Galleon 100 SD or Scimitar, a Logitech G203, G305, G402, G403, G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Razer Naga, Basilisk, Cobra, DeathAdder, Viper or BlackWidow V4 Pro, a SteelSeries Aerox 5 or Rival 5, an ASUS ROG Spatha X, a Keychron or Lemokey keyboard with VIA, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, a game controller, a steering wheel or flight stick from Logitech, Thrustmaster or Moza, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
         var devices = new Button { Content = "Devices" };
         ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
         devices.Click += (_, _) => ShowDevices(devices);
@@ -335,7 +335,7 @@ public sealed class DevicesPart : AppPart
 
     static Control DeviceRow(string name, string state, bool good, string? support = null)
     {
-        var right = new TextBlock { Text = state, Foreground = good ? Brushes.LightGreen : Ui.Muted, MaxWidth = 200, TextWrapping = TextWrapping.Wrap };
+        var right = new TextBlock { Text = state, Foreground = good ? Ui.Good : Ui.Muted, MaxWidth = 200, TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(right, Dock.Right);
         var left = new StackPanel { Children = { new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis } } };
         if (support != null)
@@ -393,7 +393,7 @@ sealed class NoticeBar : Border
 
     public NoticeBar(AppModel model, Action install)
     {
-        Background = new SolidColorBrush(Color.Parse("#4A3A12"));
+        Background = Ui.Notice;
         (CornerRadius, Padding, Margin, IsVisible) = (new(6), new(12, 6), new(0, 0, 0, 10), false);
         _install = Ui.Button("Update now", install);
         _install.IsVisible = false;

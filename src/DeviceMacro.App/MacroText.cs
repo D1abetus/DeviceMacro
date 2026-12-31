@@ -118,6 +118,7 @@ public static class MacroText
         StepKind.KeyDown => s.Ms > 0 ? $"Hold {With(s, KeyLabels.InMacro(s.Key))} for {Time(s.Ms.Value)}" : $"Press {With(s, KeyLabels.InMacro(s.Key))} down",
         StepKind.KeyUp => $"Let {With(s, KeyLabels.InMacro(s.Key))} up",
         StepKind.Shortcut => $"Shortcut {Keys(s.Shortcut)}",
+        StepKind.Office => $"{OfficeCatalog.Find(s.Target)?.Name ?? s.Target}: {(string.IsNullOrWhiteSpace(s.Text) ? "(nothing chosen)" : s.Text)}",
         StepKind.GamepadPress => $"Press {GamepadName(s.Gamepad)} on the controller",
         StepKind.GamepadDown => s.Ms > 0 ? $"Hold {GamepadName(s.Gamepad)} on the controller for {Time(s.Ms.Value)}" : $"Press {GamepadName(s.Gamepad)} down on the controller",
         StepKind.GamepadUp => $"Let {GamepadName(s.Gamepad)} up on the controller",
@@ -160,8 +161,10 @@ public static class MacroText
         StepKind.IfWindowActive => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} in front",
         StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
+        StepKind.IfPing => $"IF the server {(string.IsNullOrWhiteSpace(s.Target) ? "(none given)" : s.Target.Trim())} {(s.Not == true ? "does not answer" : "answers")}",
         StepKind.IfPixel => $"IF the pixel at {s.X ?? 0}, {s.Y ?? 0} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
         StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",
+        StepKind.ScanCode => $"Scan a barcode or QR code to {s.SaveTo switch { SaveTo.Variable => VariableName(s), SaveTo.File => string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To), _ => "the clipboard" }}{Then(s)}",
         StepKind.IfText => $"IF {Texts(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.Else => "ELSE",
@@ -174,9 +177,20 @@ public static class MacroText
         StepKind.GoToLabel => $"Go to label {LabelName(s)}",
         StepKind.StopMacro => "Stop this macro",
         StepKind.RunMacro => $"Run the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
+        StepKind.CreateVariable => $"Create the variable {VariableName(s)}{(string.IsNullOrEmpty(s.Text) ? "" : $" = \"{Short(s.Text)}\"")}",
+        StepKind.SetVariable => $"Set {VariableName(s)} to {(s.FromClipboard == true ? "what is on the clipboard" : $"\"{Short(s.Text)}\"")}",
+        StepKind.Calculate => $"Calculate {VariableName(s)} = {(string.IsNullOrWhiteSpace(s.Text) ? "(nothing yet)" : Short(s.Text.Trim()))}",
+        StepKind.SaveVariable => s.To == null ? $"Put {VariableName(s)} on the clipboard" : $"Save {VariableName(s)} to {(string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To))}",
+        StepKind.DataList => $"Next line of {(s.Target == null ? "the list" : string.IsNullOrWhiteSpace(s.Target) ? "a file (none chosen)" : FileName(s.Target))} to {VariableName(s)}",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
         StepKind.Comment => Short(s.Text),
-        StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", _ => "Lock the computer" },
+        StepKind.VirtualDesktop => (s.Desktop ?? DesktopAction.Next) switch
+        {
+            DesktopAction.GoTo => $"Go to virtual desktop {s.Count ?? 1}",
+            var d => DesktopActions.First(a => a.Value == d).Name
+        },
+        StepKind.Print => $"Print {FileName(s.Target)}",
+        StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", PowerAction.LogOut => "Log out of Windows", _ => "Lock the computer" },
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Y < 0 ? "left" : "right")}{Notches(s)}" : $"Turn the mouse wheel {(s.Y < 0 ? "down" : "up")}{Notches(s)}",
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {volume}%" : LinkText(s),
@@ -194,6 +208,9 @@ public static class MacroText
         StepKind.PadStealth => "Launchpad stealth on or off",
         _ => Media(s.Media)
     };
+
+    public static readonly (string Name, DesktopAction Value)[] DesktopActions = [("Go to the next virtual desktop", DesktopAction.Next), ("Go to the previous virtual desktop", DesktopAction.Previous),
+        ("Go to a virtual desktop by number", DesktopAction.GoTo), ("Make a new virtual desktop", DesktopAction.New), ("Close this virtual desktop", DesktopAction.Close), ("Open Task View", DesktopAction.TaskView)];
 
     public static readonly (string Name, ShotFormat Value)[] ShotFormats = [("PNG", ShotFormat.Png), ("JPG", ShotFormat.Jpg), ("WebP", ShotFormat.WebP), ("BMP", ShotFormat.Bmp)];
 
@@ -306,6 +323,8 @@ public static class MacroText
     /// <summary>What the macro does when the step did not work out.</summary>
     static string Otherwise(MacroStep s) => s.Label != null ? $"goes to label {LabelName(s)}" : s.GoOn == true ? "goes on" : "stops";
 
+    static string VariableName(MacroStep s) => MacroVariables.Clean(s.Variable) is { Length: > 0 } name ? name : "(no variable chosen)";
+
     static string LabelName(MacroStep s) => string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"";
 
     static string Texts(MacroStep s) => s.Texts is { Count: > 0 } all ? $"the text {string.Join(" or ", all.Select(t => $"\"{t}\""))}" : "a text (none given)";
@@ -338,11 +357,18 @@ public static class MacroText
         Add(s.Area == SearchArea.Place, $"at {s.X}, {s.Y}");
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
-        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText;
+        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode;
         Add(waits, s.TimeoutMs > 0 ? $"at most {Time(s.TimeoutMs.Value)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
+        Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
+        Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
+        Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");
+        Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && v != 100, $"volume {s.Volume}%");
+        Add(s.Kind == StepKind.Print, s.Printer == null ? "on the default printer" : $"on {s.Printer}");
+        Add(s.Kind == StepKind.Office, Keys(s.Shortcut));
+        Add(s.Kind == StepKind.Office && s.ToFront != true, "to the window in front");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
         return string.Join(", ", all);
     }

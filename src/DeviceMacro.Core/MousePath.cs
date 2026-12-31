@@ -16,16 +16,25 @@ public sealed class MousePath
     readonly List<PathPoint> _points = [];
     (int X, int Y)? _start;
     bool _begins;
+    PathAhead _ahead = PathAhead.None;
     int _version;
 
     /// <summary>Changes whenever the way does.</summary>
     public int Version => Volatile.Read(ref _version);
     public PathPoint[] Points { get { lock (_lock) return [.. _points]; } }
+    /// <summary>The whole way that this round is going to take, as far as it can be known, see <see cref="PathPlan"/>.</summary>
+    public PathAhead Ahead { get { lock (_lock) return _ahead; } }
+
+    internal static bool Near(PathPoint p, int x, int y) => Math.Abs(p.X - x) + Math.Abs(p.Y - y) < Step;
 
     /// <summary>A new round begins. The way of the one before stays until the mouse is used, so that short rounds do not flicker.</summary>
-    internal void Begin((int X, int Y)? mouse)
+    internal void Begin((int X, int Y)? mouse, PathAhead ahead)
     {
-        lock (_lock) (_start, _begins) = (mouse, true);
+        lock (_lock)
+        {
+            (_start, _begins, _ahead) = (mouse, true, ahead);
+            _version++;
+        }
     }
 
     internal void Add(PathPoint p)
@@ -38,7 +47,7 @@ public sealed class MousePath
                 _points.Clear();
                 if (_start is var (x, y)) _points.Add(new(x, y));
             }
-            if (!p.Click && _points.Count > 0 && _points[^1] is var last && Math.Abs(p.X - last.X) + Math.Abs(p.Y - last.Y) < Step) return;
+            if (!p.Click && _points.Count > 0 && Near(_points[^1], p.X, p.Y)) return;
             if (_points.Count >= Most) _points.RemoveRange(0, Most / 10);
             _points.Add(p);
             _version++;

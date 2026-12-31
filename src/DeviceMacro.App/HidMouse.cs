@@ -180,15 +180,25 @@ public sealed record SupportedModel(string Name, string Support, bool Here = tru
 public static class DeviceScan
 {
     public static bool IsSupported(int vendor, int product) =>
-        vendor == Protocol.VendorId && (product is Protocol.PlatinumPid or Protocol.PlatinumSePid or Protocol.OldK95Pid || Scimitar.Products.Contains(product)) || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product) || LogiKeys.IsCable(product) || product == Powerplay.Product)
-        || vendor == Naga.Vendor && (product is Naga.Cable or Naga.Wireless)
-        || vendor == DeckModel.Vendor && DeckModel.Find(product) != null
+        vendor == Protocol.VendorId && (product is Protocol.PlatinumPid or Protocol.PlatinumSePid or Protocol.OldK95Pid || Scimitar.Products.Contains(product) || Bragi.Find(product) != null) || vendor == 0x046D && (G502X.IsCable(product) || MxMaster4.IsBluetooth(product) || LogiKeys.IsCable(product) || product == Powerplay.Product)
+        || vendor == Naga.Vendor && (product is Naga.Cable or Naga.Wireless or BlackWidow.Product)
+        || KeyMouse.ByProduct(vendor, product) != null
+        || DeckModel.Find(vendor, product) != null
         || vendor == G27.Vendor && product == G27.Full || vendor == SideWinder.Vendor && product == SideWinder.X4
-        || Controllers.KindOf(vendor, product) != null || vendor == Controllers.Microsoft && XboxControllers.Contains(product)
+        || Controllers.KindOf(vendor, product) != null || vendor == Controllers.Microsoft && XboxControllers.Contains(product) || LikeXbox.Contains((vendor, product))
+        || Sticks.Find(vendor, product) != null
         || vendor == NovaPro.VendorId && NovaPro.Is(product);
 
     /// <summary>Xbox 360, One, Elite and Series controllers, on the cable, with an adapter and over Bluetooth. Others that work like them are found through Windows, whatever their number is.</summary>
     static readonly int[] XboxControllers = [0x028E, 0x028F, 0x0291, 0x0719, 0x02A1, 0x02D1, 0x02DD, 0x02E0, 0x02E3, 0x02EA, 0x02FD, 0x02FF, 0x0B00, 0x0B05, 0x0B12, 0x0B13, 0x0B20, 0x0B21, 0x0B22];
+
+    /// <summary>Some that work like Xbox controllers in Windows and keep a number of their own, from the Linux kernel (xpad) and SDL.</summary>
+    static readonly (int, int)[] LikeXbox =
+    [
+        // Logitech F310 and F710 with their switch on X, Razer Wolverine V3 Pro, Turtle Beach Stealth Ultra, GameSir Super Nova, and the X mode of 8BitDo.
+        (0x046D, 0xC21D), (0x046D, 0xC21F), (0x1532, 0x0A3F), (0x1532, 0x0A57), (0x1532, 0x0A59), (0x10F5, 0x7070), (0x10F5, 0x7073), (0x3537, 0x103E),
+        (0x2DC8, 0x3106), (0x2DC8, 0x3109), (0x2DC8, 0x310B)
+    ];
 
     /// <summary>Tried on a real device. The others are made from their protocol and tested only against imitations.</summary>
     public static bool IsTested(int vendor, int product) =>
@@ -212,7 +222,7 @@ public static class DeviceScan
             string name = g.Select(d => Read(d.GetProductName)).FirstOrDefault(n => n.Length > 0) ?? "Unnamed device";
             string maker = g.Select(d => Read(d.GetManufacturer)).FirstOrDefault(n => n.Length > 0) ?? "";
             if (maker.Length > 0 && !name.Contains(maker, StringComparison.OrdinalIgnoreCase)) name = $"{maker} {name}";
-            return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID), IsTested(g.Key.VendorID, g.Key.ProductID));
+            return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID) || g.Any(HidViaFinder.IsKeyboard) || Sticks.Find(g.Key.VendorID, g.Key.ProductID, name) != null, IsTested(g.Key.VendorID, g.Key.ProductID));
         }).OrderByDescending(d => d.Supported).ThenBy(d => d.Name);
 
     static string Read(Func<string> what)

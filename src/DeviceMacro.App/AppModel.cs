@@ -4,10 +4,11 @@ using DeviceMacro.Core;
 namespace DeviceMacro.App;
 
 /// <summary>Holds the settings, saves them, and passes changes to the devices. Used from the UI thread.</summary>
-public sealed partial class AppModel : IDisposable
+public sealed partial class AppModel : IRunningMacros, IDisposable
 {
     readonly MacroPlayer _player;
-    readonly DispatcherTimer _saveTimer, _frontTimer;
+    readonly DispatcherTimer _saveTimer, _frontTimer, _lockTimer;
+    readonly TakenKeys _taken;
     readonly ProfileSwitch _switch = new();
     int _keepProfile;
     bool _dirty;
@@ -18,6 +19,11 @@ public sealed partial class AppModel : IDisposable
     /// <summary>The profile that a device, SoundMacro or VoiceMacro uses now.</summary>
     /// <param name="part">One of <see cref="DeviceIds"/>.</param>
     public Profile ProfileOf(string part) => Config.CurrentOf(part);
+
+    readonly Dictionary<ChangeWarning, DateTime> _accepted = [];
+    public void Accept(ChangeWarning warning) => _accepted[warning] = DateTime.UtcNow;
+    /// <summary>Whether this warning was accepted so short a while ago that it need not be shown again.</summary>
+    public bool Accepted(ChangeWarning warning, DateTime? now = null) => _accepted.TryGetValue(warning, out var at) && (now ?? DateTime.UtcNow) - at < ChangeWarning.Rest;
     /// <summary>What the window calls a device.</summary>
     public Func<string, string> TitleOf { get; set; } = id => id;
 
@@ -70,6 +76,7 @@ public sealed partial class AppModel : IDisposable
     public IReadOnlyList<RunningMacro> Running => _player.Running;
     /// <summary>Stops one macro and its sounds.</summary>
     public void StopMacro(RunningMacro macro) => _player.Stop(macro);
+    public IReadOnlyCollection<string>? StopKeys(RunningMacro r) => r.Slot == Recorder.Slot && Recorder.Plays(r.Id) ? Recorder.Settings.PlayKeys : null;
     /// <summary>What was copied in one window of ClipMacro can be pasted in all of them.</summary>
     public SoundData? CopiedSound { get; private set; }
     public event Action? SoundCopied;
@@ -88,7 +95,7 @@ public sealed partial class AppModel : IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null)
     {
         Vocals = vocals;
         Updater = updater;
@@ -111,7 +118,7 @@ public sealed partial class AppModel : IDisposable
         _player.Ended += _ => MacrosRunningChanged?.Invoke();
         _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
-        MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, scimitar, mx, marathon, nameless, powerplay, wheel, controller, launchpad, deck, headset);
+        MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via);
         Batteries = new(this);
         if (audio != null)
         {
@@ -128,6 +135,9 @@ public sealed partial class AppModel : IDisposable
             Voice.Noted += (_, text) => Log.Write($"Voice: {text}");
             Sound.Noted += (_, text) => Log.Write($"Sound: {text}");
         }
+        _taken = new(watcher, _player);
+        _lockTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _lockTimer.Tick += (_, _) => SetKeyboards();
         SetHotKeys();
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => Save();
@@ -138,6 +148,8 @@ public sealed partial class AppModel : IDisposable
     /// <summary>Read by the recorder on its own thread, so replaced as a whole.</summary>
     volatile RecordingSetup _clipSetup = new(new(""), Paths.Clips);
 
+    /// <summary>The variables of macros and their values now.</summary>
+    public MacroVariables Variables => _player.Variables;
     public Screenshots Screenshots { get; } = new(Paths.Screenshots, PictureFile.Encode);
     public string ClipFolder => string.IsNullOrWhiteSpace(Config.ClipFolder) ? Paths.Clips : Config.ClipFolder;
 
@@ -168,6 +180,7 @@ public sealed partial class AppModel : IDisposable
     {
         if (s.Present) Post(() => { if (Config.MakeFolder(device)) Touch(); });
         if (DeviceIds.KindOf(device) == DeviceIds.K95) Post(SetRipple);
+        if (DeviceIds.KindOf(device) is DeviceIds.SideWinder or DeviceIds.LogiKeys or DeviceIds.Bragi or DeviceIds.BlackWidow or DeviceIds.Via) Post(SetKeyboards);
     }
 
     string ShortcutName(HotKeys.Use use) => use switch
@@ -295,7 +308,7 @@ public sealed partial class AppModel : IDisposable
             ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
             DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
             DeviceIds.Sound => $"SoundMacro Sound {Config.Profiles.SelectMany(p => p.Sound.Clips).FirstOrDefault(c => c.Id == id)?.Name}".TrimEnd(),
-            DeviceIds.K95 when !HasKin(from) => $"DeviceMacro K95 {id}",
+            DeviceIds.K95 when !HasKin(from) && !KeyMap.IsKey(id) => $"DeviceMacro K95 {id}",
             DeviceIds.G502X when !HasKin(from) => $"DeviceMacro {NameOf(from) ?? Mouse?.Model.Name ?? "Mouse"} {MacroText.Lower(G502X.Find(id).Name)}",
             _ => $"DeviceMacro {ButtonTitle(ProfileOf(from), from, id)}"
         };
@@ -313,15 +326,22 @@ public sealed partial class AppModel : IDisposable
     /// <summary>What the kind of device is called, and its button.</summary>
     static (string Device, string Button) ButtonName(Profile profile, string kind, string button) => kind switch
     {
+        DeviceIds.K95 or DeviceIds.OldK95 or DeviceIds.SideWinder or DeviceIds.LogiKeys or DeviceIds.Bragi or DeviceIds.BlackWidow or DeviceIds.Via when KeyMap.IsKey(button) =>
+            (kind switch { DeviceIds.K95 => "K95", DeviceIds.OldK95 => "K95 RGB", DeviceIds.SideWinder => "SideWinder X4", DeviceIds.Bragi => "Corsair keyboard", DeviceIds.BlackWidow => "BlackWidow", DeviceIds.Via => "Keychron", _ => "G915" }, MacroText.Lower(OrdinaryKeys.Button(button).Name)),
         DeviceIds.G502X => ("mouse", G502X.Find(button).Name),
         DeviceIds.OldK95 => ("K95 RGB", button),
         DeviceIds.Scimitar => ("Scimitar", MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)),
         DeviceIds.G27 => ("G27", MacroText.Lower(G27.Find(button).Name)),
+        DeviceIds.Stick => ("Wheel or flight stick", MacroText.Lower(Sticks.NameOf(button))),
         DeviceIds.Controller => ("Game controller", Controllers.Find(button).Name),
         DeviceIds.SideWinder => ("SideWinder X4", MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)),
         DeviceIds.Marathon => ("M705", MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, DeviceMacro.Core.Marathon.OfOld).Name)),
         DeviceIds.Naga => ("Naga", MacroText.Lower(DeviceMacro.Core.Naga.Find(button).Name)),
+        DeviceIds.KeyMouse => (KeyMouse.Models.First(m => m.Buttons.Any(b => b.Id == button)).Name, MacroText.Lower(KeyMouse.Find(button).Name)),
         DeviceIds.LogiKeys => ("G915", button),
+        DeviceIds.Bragi => ("Corsair keyboard", DeviceMacro.Core.Bragi.Control(button).Name),
+        DeviceIds.BlackWidow => ("BlackWidow", DeviceMacro.Core.BlackWidow.Find(button).Name),
+        DeviceIds.Via => ("Keychron", DeviceMacro.Core.Via.Find(button).Name),
         DeviceIds.MxMaster4 => ("MX Master", MacroText.Lower(MxMaster4.Find(button).Name)),
         DeviceIds.Launchpad when PadPlace.Parse(button) is { } p =>
             ("Launchpad", $"{(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}"),
@@ -338,6 +358,24 @@ public sealed partial class AppModel : IDisposable
         // While recording, a shortcut belongs to what is recorded.
         var macros = Recorder.Aside || Recorder.State == RecorderState.Recording ? [] : Config.Macros.Where(m => m.HotKey != null).ToDictionary(m => m.Id, m => m.HotKey!.Keys);
         _keys.SetMacros(macros, SetOwnKeys);
+        SetKeyboards();
+    }
+
+    /// <summary>
+    /// Decides which ordinary keys start what is set on them. None do while a window asks for keys, a macro is recorded, or a macro that blocks the keyboard or mouse plays:
+    /// the shortcut that stops it must get through, also when its key has a macro of its own.
+    /// A K95 also gives them back on the lock screen, because it keeps them from Windows itself. The other way never works there.
+    /// </summary>
+    internal void SetKeyboards()
+    {
+        if (_disposed) return;
+        bool aside = Recorder.Aside || Recorder.State == RecorderState.Recording || Recorder.Blocks;
+        _taken.Use(aside ? [] : Devices.Where(d => d is SideWinderSession or LogiKeysSession or BragiSession or BlackWidowSession or ViaSession && d.Status.Connected).Select(d => (d.Device, Config.SetupFor(d.Device).Buttons)));
+        var corsair = Devices.OfType<KeyboardSession>().ToList();
+        bool any = corsair.Any(k => ProfileOf(k.Device).ButtonsOf(k.Device).Keys.Any(KeyMap.IsKey));
+        _lockTimer.IsEnabled = any && Desktop != null;
+        bool locked = any && Desktop?.IsLocked() == true;
+        foreach (var k in corsair) k.KeysAside = aside || locked;
     }
 
     void SetOwnKeys()
@@ -778,6 +816,22 @@ public sealed partial class AppModel : IDisposable
     public Task ExportMacros(string file, IReadOnlyList<Macro> macros) =>
         WriteBackup(Backup.Prepare(file, Config, macros, Paths.Folder, Updater.CurrentVersion), $"{Count(macros.Count, "macro")} {(macros.Count == 1 ? "was" : "were")} saved to {file}");
 
+    /// <summary>The finished DeviceMacro.exe that macros become programs with, or null when the app runs from source.</summary>
+    internal string? Program { get; set; } = Updater.FinishedProgram;
+
+    /// <summary>Why a macro can't be a program of its own, or null when it can.</summary>
+    public string? CompileProblem(Macro macro)
+    {
+        if (Program == null) return "Only the finished DeviceMacro.exe can make macros into programs.";
+        if (macro.Steps.Count == 0) return $"\"{macro.Name}\" has no steps yet.";
+        var unfit = MacroExe.Unfit(Config, macro).Select(MacroText.Short).Distinct().ToList();
+        return unfit.Count == 0 ? null : $"\"{macro.Name}\" can't be made into an exe, because these steps work only inside DeviceMacro: {string.Join(", ", unfit)}.";
+    }
+
+    /// <summary>Makes a program that plays the macro, on this or another computer, also without DeviceMacro.</summary>
+    public Task CompileMacro(string file, Macro macro) =>
+        WriteBackup(MacroExe.Prepare(file, Program!, Config, macro, Paths.Folder, Updater.CurrentVersion), $"\"{macro.Name}\" was made into {file}");
+
     public static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 
     async Task WriteBackup(Action write, string success)
@@ -889,6 +943,8 @@ public sealed partial class AppModel : IDisposable
         Save();
         _disposed = true;
         _frontTimer.Stop();
+        _lockTimer.Stop();
+        _taken.Dispose();
         _ripple?.Dispose();
         _keys.Dispose();
         Voice?.Dispose();

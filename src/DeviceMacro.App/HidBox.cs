@@ -70,7 +70,7 @@ public abstract class HidBoxFinder(int vendor, Func<HidDevice, bool> isOurs, Fun
     }
 }
 
-public sealed class HidBoxLink(int product, List<(HidStream Stream, Func<byte[], IReadOnlyList<BoxValue>> Read)> parts) : IBoxLink
+public class HidBoxLink(int product, List<(HidStream Stream, Func<byte[], IReadOnlyList<BoxValue>> Read)> parts) : IBoxLink
 {
     volatile bool _closed;
 
@@ -118,6 +118,85 @@ public sealed class HidBoxLink(int product, List<(HidStream Stream, Func<byte[],
         _closed = true;
         foreach (var (s, _) in parts) s.Dispose();
     }
+}
+
+/// <summary>Finds the wheels, shifters and flight sticks in <see cref="Sticks"/>. It only reads, and never sends anything to them.</summary>
+public sealed class HidStickFinder : IBoxFinder
+{
+    readonly Seen _described = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _names = new();
+
+    /// <summary>The name is asked only once, and only when the number of the device does not tell what it is.</summary>
+    StickModel? ModelOf(HidDevice d)
+    {
+        if (!Sticks.IsMaker(d.VendorID) || HidUsage.IsXbox(d)) return null;
+        if (Sticks.Find(d.VendorID, d.ProductID) is { } known) return known;
+        if (d.VendorID != Sticks.Thrustmaster) return null;
+        if (!_names.TryGetValue(d.DevicePath, out string? name))
+            try { _names[d.DevicePath] = name = d.GetProductName() ?? ""; }
+            catch (Exception e)
+            {
+                Log.Once($"No name for {d.DevicePath}: {e.Message}");
+                return null;
+            }
+        return Sticks.Find(d.VendorID, d.ProductID, name);
+    }
+
+    IEnumerable<(HidDevice Device, StickModel Model)> Mine() =>
+        DeviceList.Local.GetHidDevices().Select(d => (Device: d, Model: ModelOf(d))).Where(d => d.Model != null && HidUsage.Of(d.Device) is { } usage && Sticks.IsStick(usage)).Select(d => (d.Device, d.Model!));
+
+    public IReadOnlyList<Unit> Units() => [.. Mine().Select(m => new Unit(Containers.KeyOf(m.Device.DevicePath), m.Model.Name)).DistinctBy(u => u.Key)];
+    public IBoxLink? Open(out string problem)
+    {
+        problem = "";
+        return null;
+    }
+
+    public IBoxLink? Open(string key, out string problem)
+    {
+        problem = "";
+        var mine = Mine().Where(m => Containers.KeyOf(m.Device.DevicePath) == key).ToList();
+        if (mine.Count == 0) return null;
+        var parts = new List<(HidStream, Func<byte[], IReadOnlyList<BoxValue>>)>();
+        foreach (var (d, _) in mine)
+            try
+            {
+                var about = d.GetReportDescriptor();
+                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.VendorID:X4}:{d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, in {d.GetMaxInputReportLength()}");
+                if (d.TryOpen(out HidStream s)) parts.Add((s, new OnlyChanges(new BoxReader(about).Read).Read));
+            }
+            catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
+        if (parts.Count > 0) return new HidStickLink(mine[0].Model, Sticks.Code(mine[0].Device.VendorID, mine[0].Device.ProductID), parts);
+        problem = $"The {mine[0].Model.Name} is there, but it can't be opened. Unplug it and plug it back in.";
+        return null;
+    }
+}
+
+sealed class HidStickLink(StickModel model, int product, List<(HidStream, Func<byte[], IReadOnlyList<BoxValue>>)> parts) : HidBoxLink(product, parts), IStickLink
+{
+    public StickModel Model => model;
+}
+
+/// <summary>What a part of a device is by its own description, such as a joystick or a keyboard.</summary>
+static class HidUsage
+{
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, uint> Known = new();
+
+    /// <summary>Null when it can't be read now.</summary>
+    public static uint? Of(HidDevice d)
+    {
+        if (Known.TryGetValue(d.DevicePath, out uint known)) return known;
+        try { return Known[d.DevicePath] = d.GetReportDescriptor().DeviceItems.SelectMany(i => i.Usages.GetAllValues()).FirstOrDefault(); }
+        catch (Exception e)
+        {
+            Log.Once($"No description of {d.DevicePath}: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Windows marks the ones that it shows as Xbox controllers. Those are read through XInput.</summary>
+    public static bool IsXbox(HidDevice d) => IsXbox(d.DevicePath);
+    public static bool IsXbox(string path) => path.Contains("&ig_", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>Turns a report into values, with the device's own description of it.</summary>

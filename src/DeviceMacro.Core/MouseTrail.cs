@@ -47,13 +47,16 @@ public static class MouseTrail
         return length < 2 ? (0, 0) : (Steps(length, 0) * StepMs, Steps(length, 1) * StepMs);
     }
 
+    /// <summary>How far to the side the two points that pull the curve can be.</summary>
+    internal static double MostBend(double length, int wander) => length * Math.Clamp(wander, 0, 100) / 100 * 0.6;
+
     /// <summary>A way between two spots. It bends more the more it may wander, and never goes the same way twice.</summary>
     public static List<TrailPoint> Between((int X, int Y) from, (int X, int Y) to, int wander, Random random)
     {
         double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
         if (length < 2) return [new(to.X, to.Y, 0)];
-        double bend = length * Math.Clamp(wander, 0, 100) / 100;
-        double Side() => (random.NextDouble() * 2 - 1) * bend * 0.6;
+        double bend = MostBend(length, wander);
+        double Side() => (random.NextDouble() * 2 - 1) * bend;
         // Two points beside the straight line pull the curve.
         double sx = -dy / length, sy = dx / length, first = Side(), second = Side();
         double ax = from.X + dx * 0.3 + sx * first, ay = from.Y + dy * 0.3 + sy * first, bx = from.X + dx * 0.7 + sx * second, by = from.Y + dy * 0.7 + sy * second;

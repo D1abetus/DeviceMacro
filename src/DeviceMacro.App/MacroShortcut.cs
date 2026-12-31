@@ -30,7 +30,7 @@ public sealed class MacroShortcutWindow : Dialog
             Avalonia.Automation.AutomationProperties.SetName(choice, "How the shortcut plays it");
             how = Ui.Row(choice, pause);
         }
-        else how = Ui.Hint("Plays once per press, because it opens something.");
+        else how = Ui.Hint("Plays once per press, because it opens or prints something.");
         var hint = Ui.Hint("Works in every program and game while DeviceMacro is running, also from the tray. The other program does not get the keys. Clear removes the shortcut.");
         (hint.Width, _note.Width) = (530, 530);
         SetBody(Ui.Column(Ui.Field("Keys", _picker), _note, Ui.Field("When pressed", how), hint));
@@ -48,7 +48,7 @@ public sealed class MacroShortcutWindow : Dialog
     {
         string problem = ListenShortcut.Problem(_model.Config, _keys, _macro.HotKey?.Keys ?? _keys);
         OkButton.IsEnabled = problem.Length == 0;
-        _note.Foreground = problem.Length > 0 ? Brushes.Orange : Ui.Muted;
+        _note.Foreground = problem.Length > 0 ? Ui.Warning : Ui.Muted;
         _note.Text = problem.Length > 0 ? problem : Types(_keys) ? $"{MacroText.Keys(_keys)} then only plays the macro and can't be used for typing. Adding Ctrl or Alt avoids that." : "";
     }
 

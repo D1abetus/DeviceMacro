@@ -56,6 +56,133 @@ public class RecorderTests
         Assert.Equal((MousePath.Most * 2 - 1) * 5, path.Points[^1].X);
     }
 
+    [Fact]
+    public void The_way_ahead_is_known_before_playing()
+    {
+        MacroStep Move(int x) => new() { Kind = StepKind.MouseMove, X = x, Y = 0 };
+        MacroStep click = new() { Kind = StepKind.Click, Button = MouseButton.Left };
+        MacroStep If() => new() { Kind = StepKind.IfWindow, Target = "a" };
+        string Ahead(params MacroStep[] steps)
+        {
+            var library = new Dictionary<string, Macro> { ["self"] = new() { Id = "self" }, ["m"] = new() { Id = "m", Steps = [Move(70)] } };
+            library["self"].Steps = [Move(80), new() { Kind = StepKind.RunMacro, MacroId = "self" }];
+            var lines = PathPlan.Of(new() { Steps = [.. steps] }, library, new FakeDesktop { Mouse = (0, 0) }, (0, 0));
+            return string.Join(" | ", lines.Lines.Select(l => string.Join(" ", l.Select(p => p.X + (p.Click ? "!" : "")))));
+        }
+        Assert.Equal("", Ahead(Say("a")));
+        Assert.Equal("0 10 10! 20", Ahead(Move(10), click, new() { Kind = StepKind.Wait, Ms = 60_000 }, Move(20)));
+        // A loop once, and other macros too, also one that runs itself.
+        Assert.Equal("0 10 70 80 90", Ahead(new() { Kind = StepKind.Repeat, Count = 0 }, Move(10), new() { Kind = StepKind.RunMacro, MacroId = "m" }, Only(StepKind.EndRepeat), new() { Kind = StepKind.RunMacro, MacroId = "self" }, Move(90)));
+        // Both sides of an IF begin at the same place.
+        Assert.Equal("0 10 20 | 10 30 | 20 40", Ahead(Move(10), If(), Move(20), Only(StepKind.Else), Move(30), Only(StepKind.EndIf), Move(40)));
+        // What is after a side that ends the macro is reached from the other one.
+        Assert.Equal("0 10 20 | 10 40", Ahead(Move(10), If(), Move(20), Only(StepKind.StopMacro), Move(99), If(), Move(99), Only(StepKind.EndIf), Only(StepKind.EndIf), Move(40)));
+        Assert.Equal("0 10 | 40", Ahead(Move(10), new() { Kind = StepKind.GoToLabel, Label = "a" }, Move(99), new() { Kind = StepKind.Label, Label = "a" }, Move(40)));
+        // Found places are not known, and neither are those in a window that opens first.
+        Assert.Equal("0 10 | 40", Ahead(Move(10), new() { Kind = StepKind.FindImage, MoveThere = true }, click, Move(40)));
+        Assert.Equal("0 10 | 40", Ahead(Move(10), new() { Kind = StepKind.ScanCode, MoveThere = true }, click, Move(40)));
+        foreach (var kind in new[] { StepKind.Office, StepKind.VirtualDesktop, StepKind.Print })
+            Assert.Equal("0 105 | 40", Ahead(new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, Only(kind), new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, Move(40)));
+        Assert.Equal("0 105 | 40", Ahead(new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, new() { Kind = StepKind.Launch, Target = "a" }, new() { Kind = StepKind.MouseMove, X = 5, Y = 0, InWindow = true }, Move(40)));
+
+        var far = PathPlan.Of(new() { Steps = [new() { Kind = StepKind.MousePath, Trail = MouseTrail.ToText(Enumerable.Range(1, 35_000).Select(i => new TrailPoint(i * 5, 0, 8))) }] }, new Dictionary<string, Macro>(), null, null);
+        Assert.InRange(Assert.Single(far.Lines).Length, 1000, MousePath.Most + 1);
+        Assert.Equal(175_000, far.Lines[0][^1].X);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 60, 0), InlineData(0, 0, 100, 0), InlineData(0, 80, 0, 0), InlineData(40, 90, 70, 0), InlineData(40, 90, 70, 1)]
+    public void Random_movements_stay_in_their_area(int before, int random, int wander, int down)
+    {
+        // What the steps say and what really comes out of them.
+        (int X, int Y) from = (300, 400), to = down == 1 ? (500, 1200) : (1100, 250);
+        var ahead = PathPlan.Of(new() { Steps = [new() { Kind = StepKind.MouseMove, X = from.X, Y = from.Y, RandomPixels = before }, new() { Kind = StepKind.Click, X = to.X, Y = to.Y, RandomPixels = random, Wander = wander == 0 ? null : wander }] }, new Dictionary<string, Macro>(), null, null);
+        using var area = new SKPath { FillType = SKPathFillType.Winding };
+        foreach (var a in ahead.Areas) area.AddPoly([.. a.Select(p => new SKPoint(p.X, p.Y))]);
+        // Rounded pixels, and a way that is a little longer than the straight one.
+        using var edge = new SKPaint { Style = SKPaintStyle.StrokeAndFill, StrokeWidth = 8 };
+        using var wide = edge.GetFillPath(area);
+        var chance = new Random(1);
+        int Off(int r) => chance.Next(-r, r + 1);
+        for (int i = 0; i < 400; i++)
+        {
+            var (a, b) = ((from.X + Off(before), from.Y + Off(before)), (to.X + Off(random), to.Y + Off(random)));
+            foreach (var p in MouseTrail.Between(a, b, wander, chance)) Assert.True(wide.Contains(p.X, p.Y), $"{p} is outside");
+        }
+        Assert.False(wide.Contains(from.X - 200, from.Y));
+    }
+
+    [Fact]
+    public void More_random_is_a_larger_area()
+    {
+        double Size(int random, int? wander)
+        {
+            var areas = PathPlan.Of(new() { Steps = [new() { Kind = StepKind.MouseMove, X = 0, Y = 0 }, new() { Kind = StepKind.MouseMove, X = 600, Y = 300, RandomPixels = random, Wander = wander }] }, new Dictionary<string, Macro>(), null, null).Areas;
+            // All of them turn the same way, or filling them as one would leave holes.
+            double[] sizes = [.. areas.Select(a => a.Select((p, i) => (double)p.X * a[(i + 1) % a.Length].Y - (double)a[(i + 1) % a.Length].X * p.Y).Sum() / 2)];
+            Assert.All(sizes, s => Assert.True(s >= 0));
+            return sizes.Sum();
+        }
+        Assert.Equal(0, Size(0, null));
+        Assert.True(Size(10, null) < Size(50, null));
+        Assert.True(Size(0, 10) > 0 && Size(0, 10) < Size(0, 50) && Size(0, 50) < Size(20, 50));
+    }
+
+    [AvaloniaFact]
+    public async Task All_movements_are_shown_without_playing()
+    {
+        File.Delete(Paths.Config);
+        var open = new List<MousePathOverlay>();
+        try
+        {
+            var input = new FakeInput();
+            using var model = new AppModel(new FakeKeyboard(), input, desktop: new FakeDesktop(), watcher: new FakeWatcher());
+            MacroEditor.PreviewShown = o => { open.Add(o); o.Closed += (_, _) => open.Remove(o); };
+            var macro = new Macro { Id = "m", Name = "Route", Steps = [
+                new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 700, Y = 600 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 1300, Y = 300 }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            model.Config.Macros.Add(macro);
+            var w = new Window { Width = 1390, Height = 760, Content = new MacroEditor(model, macro) };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var button = w.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => b.Content as string == "Mouse Path Overlay All");
+            int[] Drawn() => [.. Assert.Single(open).DrawnAhead.Lines.SelectMany(l => l).Select(p => p.X)];
+            Assert.Empty(open);
+            button.IsChecked = true;
+            Assert.Equal([300, 700, 1300], Drawn());
+            Assert.Empty(open[0].Drawn);
+            UiTests.Shot(w, "163-mouse-path-all-button");
+            UiTests.Shot(open[0], "164-mouse-path-all");
+
+            // It follows the macro, and makes room for playing.
+            macro.Steps = [.. macro.Steps.Skip(1)];
+            model.Touch();
+            Assert.Equal([700, 1300], Drawn());
+            Assert.Empty(input.Log);
+            model.Recorder.StartPlaying(macro);
+            Assert.Empty(open);
+            model.Recorder.StopPlaying();
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return open.Count == 1; }, "the movements to come back");
+            // Random ones are an area.
+            Assert.Empty(open[0].DrawnAhead.Areas);
+            macro.Steps = [new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 700, Y = 600, RandomPixels = 60 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 1300, Y = 300, Wander = 40 },
+                new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 1500, Y = 900, Wander = 90, RandomPixels = 100 }];
+            model.Touch();
+            Assert.NotEmpty(open[0].DrawnAhead.Areas);
+            UiTests.Shot(open[0], "165-mouse-path-random");
+            button.IsChecked = false;
+            Assert.Empty(open);
+
+            // Nothing stays on the screen after the macro is closed.
+            button.IsChecked = true;
+            Assert.Single(open);
+            w.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(open);
+            w.Close();
+        }
+        finally { MacroEditor.PreviewShown = null; File.Delete(Paths.Config); }
+    }
+
     [AvaloniaFact]
     public async Task Mouse_path_is_shown_only_when_chosen()
     {
@@ -68,7 +195,8 @@ public class RecorderTests
             MousePathOverlay.Linger = 300;
             MousePathOverlay.Watch(model, o => { shown++; open.Add(o); o.Closed += (_, _) => open.Remove(o); });
             var macro = new Macro { Id = "m", Name = "M", Steps = [
-                new() { Kind = StepKind.MouseMove, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 500, Y = 600 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 900, Y = 500 }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+                new() { Kind = StepKind.MouseMove, X = 300, Y = 200 }, new() { Kind = StepKind.MouseMove, X = 500, Y = 600 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 900, Y = 500 }, new() { Kind = StepKind.Wait, Ms = 60_000 },
+                new() { Kind = StepKind.MouseMove, X = 1300, Y = 250 }, new() { Kind = StepKind.Click, Button = MouseButton.Left, X = 1500, Y = 700 }] };
             async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
 
             Assert.False(model.Config.Recorder.ShowMousePath);
@@ -90,8 +218,9 @@ public class RecorderTests
 
             model.Recorder.StartPlaying(macro);
             await Until(() => open.Count == 1 && open[0].Drawn.Length > 0 && open[0].Drawn[^1].Click, "the path");
+            Assert.Equal([900, 300, 500, 900, 1300, 1500], Assert.Single(open[0].DrawnAhead.Lines).Select(p => p.X));
             Assert.NotEqual("HWND", open[0].TryGetPlatformHandle()!.HandleDescriptor);
-            UiTests.Shot(open[0], "161-mouse-path");
+            UiTests.Shot(open[0], "162-mouse-path-ahead");
             model.Recorder.StopPlaying();
             await Until(() => model.Recorder.State == RecorderState.Idle, "the end");
             Assert.Single(open);
@@ -191,7 +320,7 @@ public class RecorderTests
         [
             new() { Kind = StepKind.WaitWindow, Target = "gone" }, new() { Kind = StepKind.WaitProcess, Target = "gone" }, new() { Kind = StepKind.WaitInput },
             new() { Kind = StepKind.FindPixel, Color = "#123456" }, new() { Kind = StepKind.FindImage, Image = new FakeDesktop().Look(new(0, 0, 4, 4)).ToText(), Area = SearchArea.Region, Region = [0, 0, 2, 2] },
-            new() { Kind = StepKind.FindText, Texts = ["gone"] }, new() { Kind = StepKind.WaitPixel, Color = "#123456", X = 5, Y = 5 }
+            new() { Kind = StepKind.FindText, Texts = ["gone"] }, new() { Kind = StepKind.WaitPixel, Color = "#123456", X = 5, Y = 5 }, new() { Kind = StepKind.ScanCode }
         ];
         foreach (var s in limited)
         {
@@ -474,7 +603,7 @@ public class RecorderTests
 
 public partial class UiTests
 {
-    static AppModel Model(FakeInput input, FakeDesktop desk, FakeWatcher watcher, FakeMouse? mouse = null) =>
+    internal static AppModel Model(FakeInput input, FakeDesktop desk, FakeWatcher watcher, FakeMouse? mouse = null) =>
         new(new FakeKeyboard(), input, null, mouse, null, new FakeSounds(), new FakeAudio(), new FakeSpeech(), desk, watcher);
 
     static Button Named(Window w, string name) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
@@ -653,6 +782,96 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public void Right_click_on_a_macro_opens_its_menu()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        foreach (string n in new[] { "One", "Two", "Three" }) model.Config.Macros.Add(new() { Id = n, Name = n, Folder = Config.General, Steps = [new() { Kind = StepKind.KeyPress, Key = "KeyQ" }] });
+        var one = model.Config.Macros[0];
+        one.HotKey = new() { Keys = ["ControlLeft", "KeyJ"] };
+        var games = model.Config.AddFolder("Games");
+        model.Touch();
+        var w = new MainWindow(model);
+        w.Show();
+        OpenPart(w, "Macro Recorder");
+        void Draw() { Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); }
+        bool On(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check " + name).IsChecked == true;
+        Button Tool(string text) => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content as string == text);
+        List<MenuItem> Lines() => [.. w.GetVisualDescendants().OfType<MenuItem>().Where(i => i.IsEffectivelyVisible)];
+        MenuItem Line(string text) => Lines().Single(i => (i.Header as TextBlock)?.Text == text || i.Header as string == text);
+        void Right(string name)
+        {
+            Draw();
+            var at = WithText(w, name).TranslatePoint(new Point(250, 20), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Right);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Right);
+            Draw();
+        }
+        void Pick(string text)
+        {
+            var at = Line(text).TranslatePoint(new Point(20, 12), w)!.Value;
+            w.MouseMove(at);
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Draw();
+        }
+        string[] Names() => [.. model.Config.Macros.Select(m => m.Name)];
+
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Open");
+        Assert.False(Tool("Duplicate").IsEnabled);
+        Right("One");
+        Assert.Equal(["Edit", "Rename", "Duplicate", "Delete", "Move to", "Select all", "Export", "Compile macro to exe"], Lines().Select(i => i.Header as string));
+        Assert.All(Lines(), i => Assert.True(i.IsEnabled));
+        Shot(w, "43-compile-macro");
+        Pick("Move to");
+        Assert.DoesNotContain(Lines(), i => (i.Header as TextBlock)?.Text == "General"); // it is there already
+        Shot(w, "42-macro-menu");
+        Pick("Games");
+        Assert.Equal((games.Id, Config.General), (one.Folder, model.Config.Macros[1].Folder));
+        Assert.Empty(Lines());
+        one.Folder = Config.General;
+        model.Touch();
+
+        // The name can be written at once.
+        Right("One");
+        Pick("Rename");
+        Assert.IsType<TextBox>(w.FocusManager!.GetFocusedElement());
+        w.KeyTextInput("First");
+        w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Assert.Equal("First", one.Name);
+
+        // The copy is its own macro, without the shortcut.
+        Right("First");
+        Pick("Duplicate");
+        var copy = model.Config.Macros[^1];
+        Assert.Equal(("First copy", Config.General, null), (copy.Name, copy.Folder, copy.HotKey));
+        Assert.NotEqual(one.Id, copy.Id);
+        Assert.NotSame(one.Steps[0], copy.Steps[0]);
+        Assert.NotNull(one.HotKey);
+        Press(Tool("Duplicate")); // the copy is marked
+        Assert.Equal(["First", "Two", "Three", "First copy", "First copy copy"], Names());
+
+        Right("Two");
+        Pick("Select all");
+        Assert.All(Names(), n => Assert.True(On(n)));
+        // On a checked macro the menu is for all of them, on another for that one alone.
+        Right("Two");
+        Assert.Equal((false, false, true, false), (Line("Edit").IsEnabled, Line("Rename").IsEnabled, Line("Delete").IsEnabled, Line("Compile macro to exe").IsEnabled));
+        w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check Two").IsChecked = false;
+        Right("Two");
+        Assert.All(Names(), n => Assert.False(On(n)));
+        Pick("Delete");
+        Click(w, "Delete macro");
+        Assert.Equal(["First", "Three", "First copy", "First copy copy"], Names());
+
+        Right("Three");
+        Pick("Edit");
+        Assert.Contains(w.GetVisualDescendants().OfType<MacroEditor>(), e => e.IsEffectivelyVisible);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Macro_Recorder_has_folders_records_and_plays()
     {
         File.Delete(Paths.Config);
@@ -742,7 +961,7 @@ public partial class UiTests
             Shot(d, "151-screenshot-area");
         });
         AddStep(w, "Repeat", "REPEAT");
-        AddStep(w, "Image", "Find a text", d =>
+        AddStep(w, "Image", "Find a text (OCR)", d =>
         {
             var list = d.GetVisualDescendants().OfType<TextList>().Single();
             void Now(params string[] texts)
@@ -909,6 +1128,15 @@ public partial class UiTests
         });
         AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
         AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
+        // Without settings to choose, the step goes to the macro at once.
+        AddStep(w, "Computer", "Log out");
+        Assert.Contains(macro.Steps, s => s is { Kind: StepKind.Power, Power: PowerAction.LogOut });
+        AddStep(w, "Computer", "Print a file", d => d.Step.Printer = "HP LaserJet");
+        Assert.Contains(macro.Steps, s => s is { Kind: StepKind.Print, Printer: "HP LaserJet" });
+        var computer = w.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Computer");
+        computer.Flyout!.ShowAt(computer);
+        Shot(w, "191-computer-menu");
+        computer.Flyout.Hide();
         Shot(w, "42-editor");
 
         var shoot = new StepDialog(model, macro.Steps.Single(s => s.Kind == StepKind.Screenshot), "Take a screenshot");
@@ -933,15 +1161,66 @@ public partial class UiTests
         var block = settings.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content as string == "Block the keyboard while playing");
         Press(block);
         Assert.False(model.Config.Recorder.BlockKeyboard);
-        block.IsChecked = true;
-        block.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        model.OnHotKey(HotKeys.Use.Play);
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Recorder.BlockKeyboard; }, "tested shortcut");
+        BlockWindow AskBlock()
+        {
+            block.IsChecked = true;
+            block.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            return Asked<BlockWindow>(settings)!;
+        }
+        void PressIn(Avalonia.Controls.Window d, Avalonia.Input.PhysicalKey key)
+        {
+            Click(d, "Set by pressing keys");
+            d.KeyPressQwerty(key, Avalonia.Input.RawInputModifiers.None);
+            d.KeyReleaseQwerty(key, Avalonia.Input.RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Button In(Avalonia.Controls.Window d, string text) => d.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == text);
+        async Task Tested(Avalonia.Controls.Window d)
+        {
+            Click(d, "Test the shortcut");
+            Assert.False(In(d, "Block the keyboard").IsEnabled);
+            model.OnHotKey(HotKeys.Use.Play);
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return In(d, "Block the keyboard").IsEnabled; }, "tested shortcut");
+        }
+
+        // Cancel changes nothing, not even the shortcut that was chosen and tested.
+        var ask = AskBlock();
+        Assert.False(In(ask, "Block the keyboard").IsEnabled);
+        Shot(ask, "53-block-keyboard");
+        PressIn(ask, Avalonia.Input.PhysicalKey.F4);
+        await Tested(ask);
+        Click(ask, "Cancel");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(model.Config.Recorder.BlockKeyboard || block.IsChecked == true);
+        Assert.Equal(["F10"], model.Config.Recorder.PlayKeys);
+
+        // A shortcut that is missing or in use can't be tested, and a new one needs a new test, also when a test is going on.
+        ask = AskBlock();
+        Click(ask, "Clear");
+        Assert.False(In(ask, "Test the shortcut").IsEnabled);
+        PressIn(ask, Avalonia.Input.PhysicalKey.F7);
+        Assert.False(In(ask, "Test the shortcut").IsEnabled);
+        PressIn(ask, Avalonia.Input.PhysicalKey.F4);
+        await Tested(ask);
+        PressIn(ask, Avalonia.Input.PhysicalKey.F5);
+        Assert.False(In(ask, "Block the keyboard").IsEnabled);
+        Click(ask, "Test the shortcut");
+        PressIn(ask, Avalonia.Input.PhysicalKey.F6);
+        Assert.True(In(ask, "Test the shortcut").IsEnabled);
+        Assert.False(In(ask, "Block the keyboard").IsEnabled);
+        await Tested(ask);
+        Shot(ask, "54-block-tested");
+        Click(ask, "Block the keyboard");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Recorder.BlockKeyboard; }, "blocking");
+        Assert.True(block.IsChecked);
+        Assert.Equal(["F6"], model.Config.Recorder.PlayKeys);
         var tabs = settings.GetVisualDescendants().OfType<TabControl>().Single();
         tabs.SelectedIndex = 1;
         Shot(settings, "51-record");
         tabs.SelectedIndex = 2;
         Shot(settings, "52-shortcuts");
+        Assert.Contains(settings.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "F6");
         Click(settings, "Close");
         File.Delete(Paths.Config);
         Click(w, "Save");
@@ -1481,6 +1760,83 @@ public partial class UiTests
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing; }, "playing");
             model.Recorder.StopPlaying();
             await Idle();
+            w.Close();
+        }
+        finally { (ScreenPick.Settle, RecorderBar.DoubleClick) = (settle, 300); File.Delete(Paths.Config); }
+    }
+
+    [AvaloniaFact]
+    public async Task The_window_stays_in_sight_when_the_settings_say_so()
+    {
+        File.Delete(Paths.Config);
+        var settle = ScreenPick.Settle;
+        ScreenPick.Settle = TimeSpan.FromMilliseconds(1);
+        RecorderBar.DoubleClick = 0;
+        try
+        {
+            var desk = new FakeDesktop();
+            using var model = Model(new FakeInput(), desk, new FakeWatcher());
+            Assert.False(model.Config.Recorder.KeepWindow);
+            var macro = new Macro { Id = "long", Name = "Long", Steps = [new() { Kind = StepKind.Click }, new() { Kind = StepKind.Wait, Ms = 60_000 }] };
+            var w = new Window { Width = 1100, Height = 700 };
+            var editor = new MacroEditor(model, macro);
+            w.Content = editor;
+            w.Show();
+            w.Activate();
+            Dispatcher.UIThread.RunJobs();
+            async Task Playing() => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Playing; }, "playing");
+            async Task Back()
+            {
+                await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Recorder.State == RecorderState.Idle && editor.Bar == null; }, "the end");
+                Assert.Equal((WindowState.Normal, false, false), (w.WindowState, w.Topmost, editor.Through));
+            }
+
+            model.Config.Recorder.KeepWindow = true;
+            Press(WithText(w, "PLAY"));
+            await Playing();
+            Assert.Equal((WindowState.Normal, true, true), (w.WindowState, w.Topmost, editor.Through));
+            Press(editor.Bar!.GetVisualDescendants().OfType<Button>().Single());
+            await Back();
+
+            // The shortcut does the same.
+            editor.Play();
+            await Playing();
+            Assert.Equal((WindowState.Normal, true), (w.WindowState, editor.Through));
+            model.Recorder.StopPlaying();
+            await Back();
+
+            // From another program it does not come on top of that.
+            w.Content = null;
+            var behind = new Window { Width = 1100, Height = 700, ShowActivated = false };
+            behind.Content = editor = new MacroEditor(model, macro);
+            behind.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(behind.IsActive);
+            editor.Play();
+            await Playing();
+            Assert.Equal((WindowState.Normal, false, true, null), (behind.WindowState, behind.Topmost, editor.Through, editor.Bar));
+            model.Recorder.StopPlaying();
+            await Back();
+            behind.Content = null;
+            behind.Close();
+            w.Content = editor = new MacroEditor(model, macro);
+            Dispatcher.UIThread.RunJobs();
+
+            // Closed in the middle.
+            Press(WithText(w, "PLAY"));
+            await Playing();
+            w.Content = null;
+            await Back();
+
+            // Off, as before.
+            model.Config.Recorder.KeepWindow = false;
+            w.Content = editor = new MacroEditor(model, macro);
+            Dispatcher.UIThread.RunJobs();
+            Press(WithText(w, "PLAY"));
+            await Playing();
+            Assert.Equal((WindowState.Minimized, false), (w.WindowState, editor.Through));
+            model.Recorder.StopPlaying();
+            await Back();
             w.Close();
         }
         finally { (ScreenPick.Settle, RecorderBar.DoubleClick) = (settle, 300); File.Delete(Paths.Config); }

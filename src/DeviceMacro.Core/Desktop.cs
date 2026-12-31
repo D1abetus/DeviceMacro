@@ -10,10 +10,14 @@ public interface IDesktop
     Area? FrontWindow();
     /// <summary>The program in front, or null when there is none or it is this app.</summary>
     FrontProgram? ProgramInFront();
+    /// <summary>Windows shows its lock screen, or asks for the rights of an administrator. No program can type there.</summary>
+    bool IsLocked() => false;
     /// <summary>A copy of what shows in an area of the screen.</summary>
     Picture Look(Area area);
     /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
     IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default);
+    /// <summary>The barcodes and QR codes in an area of the screen. The windows of this app are left out.</summary>
+    IReadOnlyList<ScreenCode> ReadCodes(Area area);
     bool IsWindowOpen(string program, string title);
     bool IsWindowInFront(string program, string title);
     void CloseWindow(string program, string title);
@@ -35,11 +39,19 @@ public interface IDesktop
     /// <summary>Null empties the clipboard.</summary>
     void SetClipboard(string? text);
     void Power(PowerAction action);
+    /// <summary>Which virtual desktop is open, from 1, and how many there are. Null when Windows does not tell.</summary>
+    (int Current, int Count)? VirtualDesktops();
+    /// <summary>The names of the printers in Windows.</summary>
+    IReadOnlyList<string> Printers();
+    /// <summary>Prints a file and returns when Windows has it all, or when another program has been asked to print it. Without a printer it goes to the default one.</summary>
+    Task Print(string file, string? printer, CancellationToken stop);
     /// <summary>
     /// Runs a PowerShell command without a window and returns when it has ended. Null when it went well, and otherwise what went wrong.
     /// Stopping ends the command too, unless it runs as administrator: this app has no right to end that.
     /// </summary>
     Task<string?> PowerShell(string command, bool admin, CancellationToken stop);
+    /// <summary>Whether a server, by its name or IP address, answers a ping in this many milliseconds.</summary>
+    Task<bool> Ping(string host, int timeout, CancellationToken stop);
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
 }
@@ -50,7 +62,13 @@ public enum SeenKind { Key, Button, Move, Wheel }
 /// <param name="Key">Key id, or null for a key that macros don't know.</param>
 /// <param name="Amount">For the wheel: 120 for each notch, up and right being positive.</param>
 /// <param name="Made">Made by a program and not by a hand.</param>
-public readonly record struct SeenInput(SeenKind Kind, string? Key, MouseButton Button, bool Down, int X, int Y, int Amount, bool Sideways, bool Made, bool Ours, long Time);
+public readonly record struct SeenInput(SeenKind Kind, string? Key, MouseButton Button, bool Down, int X, int Y, int Amount, bool Sideways, bool Made, bool Ours, long Time)
+{
+    /// <summary>The left Ctrl that Windows adds to AltGr in many languages.</summary>
+    public const string AltGr = "AltGr";
+    /// <summary>What macros have no key for: a media key by its id in <see cref="KeyMap"/>, or <see cref="AltGr"/>.</summary>
+    public string? Other { get; init; }
+}
 
 /// <summary>Watches the keyboard and mouse for as long as somebody needs it, and not longer.</summary>
 public interface IInputWatcher
@@ -124,12 +142,30 @@ public static class DesktopQuestions
         return desk.Look(area).Find(image, s.Tolerance ?? 0, stop) is var (x, y) ? new(area.X + x, area.Y + y, image.Width, image.Height) : null;
     }
 
+    /// <summary>Whether the step's server answers.</summary>
+    public static Task<bool> ServerAnswers(this IDesktop desk, MacroStep s, CancellationToken stop)
+    {
+        if (string.IsNullOrWhiteSpace(s.Target)) throw new InvalidOperationException("No server to ping is given.");
+        string host = ServerPing.HostOf(s.Target);
+        if (host.Length == 0) throw new InvalidOperationException($"{s.Target.Trim()} is not the address of a server.");
+        return desk.Ping(host, MacroRunner.Clamp(s.TimeoutMs) is > 0 and var ms ? ms : ServerPing.UsualTime, stop);
+    }
+
     /// <summary>The first text of the step's list that is on the screen.</summary>
     public static FoundText? FindText(this IDesktop desk, MacroStep s, CancellationToken stop = default)
     {
         if (s.Texts?.Any(t => !string.IsNullOrWhiteSpace(t)) != true) throw new InvalidOperationException("No text to look for is given.");
         var area = desk.AreaOf(s);
         return area.IsEmpty ? null : ScreenText.Find(desk.ReadText(area, stop), s.Texts, s.WholeWords == true);
+    }
+
+    /// <summary>The barcode or QR code that the step wants of those that are in its part of the screen.</summary>
+    public static ScreenCode? FindCode(this IDesktop desk, MacroStep s)
+    {
+        var area = desk.AreaOf(s);
+        if (area.IsEmpty) return null;
+        var codes = desk.ReadCodes(area);
+        return ScreenText.Choose([.. codes.Select(c => c.Area)], s.Which ?? WhichPlace.Top, area, desk.MousePosition()) is { } place ? codes.First(c => c.Area == place) : null;
     }
 
     /// <summary>Whether the pixel at the step's own spot has its color.</summary>

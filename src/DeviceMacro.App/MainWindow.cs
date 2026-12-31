@@ -13,7 +13,7 @@ namespace DeviceMacro.App;
 public sealed class MainWindow : Window
 {
     const double Wide = 212, Narrow = 72;
-    static readonly IBrush Edge = new SolidColorBrush(Color.Parse("#4A5058")), Away = new SolidColorBrush(Color.Parse("#141619"));
+    static readonly IBrush Away = Themes.Brush(t => t.Away), Side = Themes.Brush(t => t.Edge);
 
     /// <summary>A line on the left edge. Home has no part, because it stays in this window.</summary>
     sealed class Entry
@@ -30,7 +30,7 @@ public sealed class MainWindow : Window
     readonly AppModel _model;
     readonly HomePage _home;
     readonly List<Entry> _entries = [];
-    readonly Border _main = new(), _edge = new() { Background = new SolidColorBrush(Color.Parse("#0C0D0F")) };
+    readonly Border _main = new(), _edge = new() { Background = Side };
     readonly Button _shrink;
     readonly NoticeBar _notice;
     Entry _open;
@@ -45,11 +45,16 @@ public sealed class MainWindow : Window
     public MousePage? Mouse => First<MousePage>();
     public MxPage? Mx => First<MxPage>();
     public MarathonPage? Marathon => First<MarathonPage>();
+    public KeyMousePage? KeyMice => First<KeyMousePage>();
     public NagaPage? Naga => First<NagaPage>();
     public OldK95Page? OldK95 => First<OldK95Page>();
     public ScimitarPage? Scimitar => First<ScimitarPage>();
     public G27Page? Wheel => First<G27Page>();
+    public StickPage? Stick => First<StickPage>();
     public SideWinderPage? SideWinder => First<SideWinderPage>();
+    public BragiPage? Bragi => First<BragiPage>();
+    public BlackWidowPage? BlackWidow => First<BlackWidowPage>();
+    public ViaPage? Via => First<ViaPage>();
     public ControllerPage? Controller => First<ControllerPage>();
     public LogiKeysPage? LogiKeys => First<LogiKeysPage>();
     public PowerplayPage? Powerplay => First<PowerplayPage>();
@@ -68,6 +73,7 @@ public sealed class MainWindow : Window
     public MainWindow(AppModel model)
     {
         _model = model;
+        Themes.Use(Themes.Find(model.Config.Theme));
         Title = "DeviceMacro";
         (Width, Height, MinWidth, MinHeight) = (1390, 900, 1090, 640);
         KeyLabels.Layout = model.Config.KeyboardNow;
@@ -137,14 +143,19 @@ public sealed class MainWindow : Window
         KeyboardSession k when DeviceIds.KindOf(k.Device) == DeviceIds.OldK95 => new OldK95Page(_model, k),
         KeyboardSession k => new KeyboardPage(_model, k),
         LogiKeysSession keys => new LogiKeysPage(_model, keys),
+        BragiSession corsair => new BragiPage(_model, corsair),
+        BlackWidowSession razer => new BlackWidowPage(_model, razer),
+        ViaSession via => new ViaPage(_model, via),
         SideWinderSession x4 => new SideWinderPage(_model, x4),
         MouseSession mouse => new MousePage(_model, mouse),
         NagaSession naga => new NagaPage(_model, naga),
+        KeyMouseSession keys => new KeyMousePage(_model, keys),
         ScimitarSession scimitar => new ScimitarPage(_model, scimitar),
         MxSession mx => new MxPage(_model, mx),
         MarathonSession m705 => new MarathonPage(_model, m705),
         PowerplaySession mat => new PowerplayPage(_model, mat),
         G27Session wheel => new G27Page(_model, wheel),
+        StickSession stick => new StickPage(_model, stick),
         ControllerSession pad => new ControllerPage(_model, pad),
         LaunchpadSession launchpad => new LaunchpadPage(_model, launchpad),
         DeckSession deck => new StreamDeckPage(_model, deck),
@@ -217,7 +228,7 @@ public sealed class MainWindow : Window
             bool away = e.Window != null;
             e.Label.IsVisible = !small;
             if (e.PopOut != null) e.PopOut.IsVisible = !small && !away;
-            e.Button.BorderBrush = e == _open ? Ui.Accent : away ? Brushes.Transparent : Edge;
+            e.Button.BorderBrush = e == _open ? Ui.Accent : away ? Brushes.Transparent : Ui.Edge;
             e.Button.Background = away ? Away : Ui.Panel;
             ((Control)e.Button.Content!).Opacity = away ? 0.35 : 1;
             ToolTip.SetTip(e.Button, away ? $"{e.Name} is in its own window. A click brings it to the front." : small ? e.Name : null);

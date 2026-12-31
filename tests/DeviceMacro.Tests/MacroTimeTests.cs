@@ -58,6 +58,7 @@ public class MacroTimeTests
         Assert.Equal("at least 3sec", Time(Of(StepKind.Repeat, 0), repeat, check, stop, endIf, Wait(1000), end, end));
         Assert.Equal("at least 1sec", Time(Of(StepKind.WaitWindow), Wait(1000)));
         Assert.Equal("at least 1sec", Time(Of(StepKind.WaitPixel), Wait(1000)));
+        Assert.Equal("at least 1sec", Time(Of(StepKind.IfPing), Wait(1000), Of(StepKind.EndIf)));
         MacroStep RepeatIf(int count) => new() { Kind = StepKind.Repeat, Count = count, If = check };
         Assert.Equal("4sec", Time(RepeatIf(3), Wait(1000), end, Wait(1000)));
         Assert.Equal("at least 2sec", Time(RepeatIf(0), Wait(1000), end, Wait(1000)));

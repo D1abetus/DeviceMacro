@@ -522,7 +522,47 @@ public partial class UiTests
         Assert.True(w.Mouse!.IsEffectivelyVisible); // the open tab stays
         Shot(w, "9-mouse");
 
-        Assert.All(w.Mouse.Buttons.BuildMenu().Items.OfType<MenuItem>().Skip(1), i => Assert.False(i.IsEnabled)); // left click is safe
+        // The left button asks before it stops clicking.
+        var actions = model.Profile.ButtonsOf(DeviceIds.G502X);
+        actions.Remove(G502X.Left);
+        w.Mouse.Buttons.Pick(G502X.Left);
+        Choose(w.Mouse.Buttons, "Disable");
+        var sure = Asked<ChangeWarningWindow>(w)!;
+        Shot(sure, "9-left-button");
+        sure.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(actions.ContainsKey(G502X.Left));
+        if (Asked<ChangeWarningWindow>(w) is { } still) Click(still, "Cancel");
+        Assert.False(actions.ContainsKey(G502X.Left));
+        Choose(w.Mouse.Buttons, "Macro");
+        Click(Asked<ChangeWarningWindow>(w)!, "Cancel");
+        Assert.False(w.Mouse.Buttons.IsOpen);
+        Choose(w.Mouse.Buttons, "Disable");
+        Click(Asked<ChangeWarningWindow>(w)!, "I know what I'm doing");
+        Assert.Equal(ActionKind.Disabled, actions[G502X.Left].Kind);
+        await Wait.Until(() => mouse.Mode == 2 && mouse.Map is { } map && map[0] == 0 && map[1] == 2, "the left button silent");
+        Choose(w.Mouse.Buttons, "Media buttons", "Play or pause");
+        Assert.Null(Asked<ChangeWarningWindow>(w)); // asked only once
+        Assert.Equal(ActionKind.Media, actions[G502X.Left].Kind);
+        // The way back that the window tells of: a right click and the keyboard.
+        var leftSpot = w.Mouse.View.TranslatePoint(w.Mouse.View.PointOf(G502X.Left), w)!.Value;
+        w.MouseDown(leftSpot, Avalonia.Input.MouseButton.Right);
+        w.MouseUp(leftSpot, Avalonia.Input.MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        w.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(actions.ContainsKey(G502X.Left));
+        Assert.Null(Asked<ChangeWarningWindow>(w));
+        await Wait.Until(() => mouse.Mode == 1, "the left button clicks");
+        // The accepted warning rests for a while, and comes again after that.
+        Choose(w.Mouse.Buttons, "Disable");
+        Assert.Null(Asked<ChangeWarningWindow>(w));
+        Assert.True(actions.Remove(G502X.Left));
+        Assert.True(model.Accepted(ChangeWarning.LeftButton, DateTime.UtcNow + ChangeWarning.Rest - TimeSpan.FromMinutes(1)));
+        Assert.False(model.Accepted(ChangeWarning.LeftButton, DateTime.UtcNow + ChangeWarning.Rest + TimeSpan.FromMinutes(1)));
+        Assert.False(model.Accepted(new("Another", "one")));
+        model.Touch();
         foreach (var c in G502X.Controls.Reverse())
         {
             var at = w.Mouse.View.TranslatePoint(w.Mouse.View.PointOf(c.Id), w)!.Value;
@@ -604,7 +644,7 @@ public partial class UiTests
     }
 
     /// <summary>Clicks every button of the picture, and checks that each opens itself.</summary>
-    static void ClickAll(Window w, MouseView view, ActionPanel buttons, IEnumerable<string> ids)
+    internal static void ClickAll(Window w, MouseView view, ActionPanel buttons, IEnumerable<string> ids)
     {
         foreach (string id in ids)
         {
@@ -620,7 +660,8 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    [AvaloniaTheory, InlineData("G900 Chaos Spectrum", 0x4053, 11, "90-g900"), InlineData("G Pro Wireless Gaming Mouse", 0x4079, 8, "91-g-pro-wireless"), InlineData("G502 HERO", 0x407F, 11, "92-g502-hero")]
+    [AvaloniaTheory, InlineData("G900 Chaos Spectrum", 0x4053, 11, "90-g900"), InlineData("G Pro Wireless Gaming Mouse", 0x4079, 8, "91-g-pro-wireless"), InlineData("G502 HERO", 0x407F, 11, "92-g502-hero"),
+        InlineData("G305 Lightspeed", 0x4074, 6, "93-g305"), InlineData("Gaming Mouse G402", 0x4079, 8, "94-g402")]
     public async Task Other_gaming_mice_show_their_own_picture(string name, int id, int count, string shot)
     {
         File.Delete(Paths.Config);
@@ -1018,6 +1059,42 @@ public partial class UiTests
         w.Close();
         File.Delete(Paths.Config);
         File.Delete(Paths.NagaBackup);
+    }
+
+    [AvaloniaTheory, InlineData("Naga V2 HyperSpeed", true), InlineData("Basilisk V3 Pro 35K", false), InlineData("Cobra Pro", false), InlineData("Viper V3 HyperSpeed", false), InlineData("Aerox 5 Wireless", false), InlineData("Rival 5", false), InlineData("ROG Spatha X", false)]
+    public async Task Mice_that_send_keys_have_their_own_picture_and_ask_before_they_store(string name, bool store)
+    {
+        File.Delete(Paths.Config);
+        var known = KeyMouse.Models.First(m => m.Name == name);
+        var mouse = new FakeKeyMouse(known);
+        using var model = new AppModel(new FakeKeyboard { Present = false }, new FakeInput(), watcher: new FakeWatcher(), keyMouse: mouse);
+        var w = new MainWindow(model);
+        w.Show();
+        model.Start();
+        OpenPart(w, "DeviceMacro");
+        var page = w.KeyMice!;
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.KeyMice!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible; }, "mouse");
+        Assert.Equal(name, page.Title);
+        w.UpdateLayout();
+        ClickAll(w, page.View, page.Buttons, known.Buttons.Select(b => b.Id));
+        string shot = "124-" + name.ToLowerInvariant().Replace(' ', '-');
+        if (store)
+        {
+            model.ProfileOf(DeviceIds.KeyMouse).ButtonsOf(DeviceIds.KeyMouse)[known.Buttons[0].Id] = new() { Kind = ActionKind.Disabled };
+            model.Touch();
+            Button Store() => page.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Store the buttons on the mouse");
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Store().IsEffectivelyVisible; }, "button");
+            Shot(w, shot);
+            Press(Store());
+            Dispatcher.UIThread.RunJobs();
+            Shot(w, shot + "-question");
+            Assert.Equal(0, mouse.Writes);
+            Press(w.GetVisualDescendants().OfType<Button>().Last(b => b.Content as string == "Store"));
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return mouse.Writes == 1 && !Store().IsEffectivelyVisible; }, "stored");
+        }
+        else Shot(w, shot);
+        w.Close();
+        File.Delete(Paths.Config);
     }
 
     [AvaloniaFact]

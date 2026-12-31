@@ -10,7 +10,7 @@ public sealed record StepChoice(string Name, Func<MacroStep> Make, bool HasSetti
 /// <summary>One picture on the left edge of the recorder, with its list of steps.</summary>
 public sealed record StepGroup(string Name, string Color, string Picture, params StepChoice[] Choices)
 {
-    public IBrush Brush { get; } = new SolidColorBrush(Avalonia.Media.Color.Parse(Color)).ToImmutable();
+    public IBrush Brush { get; } = Themes.Tone(Color);
     /// <summary>The background of the step's line.</summary>
     public IBrush Tint { get; } = new SolidColorBrush(Avalonia.Media.Color.Parse(Color), 0.13).ToImmutable();
     /// <summary>Drawn with lines on a canvas of 24 by 24.</summary>
@@ -21,6 +21,7 @@ public sealed record StepGroup(string Name, string Color, string Picture, params
 public static class StepCatalog
 {
     static StepChoice Plain(string name, StepKind kind) => new(name, () => new() { Kind = kind }, false);
+    static StepChoice Power(string name, PowerAction action) => new(name, () => new() { Kind = StepKind.Power, Power = action }, false);
 
     static readonly StepGroup
         Mouse = new("Mouse", "#4CAF6A", "M12,3 a6,6 0 0 1 6,6 v6 a6,6 0 0 1 -12,0 v-6 a6,6 0 0 1 6,-6 Z M12,3 v7 M6,10 h12",
@@ -49,6 +50,14 @@ public static class StepCatalog
             new("Activate or close a window", () => new() { Kind = StepKind.Focus, Target = "", Title = "" }),
             new("Move or resize a window", () => new() { Kind = StepKind.PlaceWindow, Target = "", Title = "", X = 0, Y = 0, Width = 1280, Height = 720 }),
             new("IF window is open or active", () => new() { Kind = StepKind.IfWindow, Target = "", Title = "" })),
+        Computer = new("Computer", "#94A3F0", "M3,4 h18 v12 h-18 Z M12,16 v4 M8,20 h8",
+            Power("Shut down", PowerAction.ShutDown),
+            Power("Restart", PowerAction.Restart),
+            Power("Sleep", PowerAction.Sleep),
+            Power("Lock", PowerAction.Lock),
+            Power("Log out", PowerAction.LogOut),
+            new("Virtual desktop", () => new() { Kind = StepKind.VirtualDesktop, Desktop = DesktopAction.Next }),
+            new("Print a file", () => new() { Kind = StepKind.Print, Target = "" })),
         Clipboard = new("Clipboard", "#C08457", "M6,5 h12 v16 h-12 Z M9,3 h6 v4 h-6 Z M9,12 h6 M9,16 h6",
             new("Set the clipboard text", () => new() { Kind = StepKind.SetClipboard, Text = "" }),
             Plain("Paste", StepKind.PasteClipboard),
@@ -64,11 +73,13 @@ public static class StepCatalog
         Image = new("Image", "#B48CF2", "M3,5 h18 v14 h-18 Z M3,16 l5,-5 l4,4 l3,-3 l6,5 M16,9 h.5",
             new("Find an image", () => new() { Kind = StepKind.FindImage, Tolerance = 0, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
             new("IF image is found", () => new() { Kind = StepKind.IfImage, Tolerance = 0, Area = SearchArea.Place }),
-            new("Find a text", () => new() { Kind = StepKind.FindText, Texts = [], WholeWords = true, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
+            new("Find a text (OCR)", () => new() { Kind = StepKind.FindText, Texts = [], WholeWords = true, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
             new("IF text is found", () => new() { Kind = StepKind.IfText, Texts = [], WholeWords = true, Area = SearchArea.Screen }),
+            new("Scan Barcode / QR code", () => new() { Kind = StepKind.ScanCode, Area = SearchArea.Screen, SaveTo = SaveTo.Clipboard, TimeoutMs = 5000 }),
             new("Take a screenshot", () => new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, SaveAs = ShotFormat.Png, Naming = ShotName.DateTime, Text = Screenshots.FirstName, To = "" })),
         Web = new("Web", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18",
-            new StepChoice("Open a web address", () => new() { Kind = StepKind.Url, Target = "" })),
+            new("Open a web address", () => new() { Kind = StepKind.Url, Target = "" }),
+            new("Ping server", () => new() { Kind = StepKind.IfPing, Target = "", TimeoutMs = ServerPing.UsualTime })),
         Sound = new("Sounds and media", "#8B7CF6", "M4,9.5 h3.5 l5,-4.5 v14 l-5,-4.5 h-3.5 Z M16,9 q2.5,3 0,6 M18.5,6.5 q5,5.5 0,11",
             new("Play a sound", () => new() { Kind = StepKind.Sound, Target = "", Volume = 100 }),
             Plain("Stop sounds", StepKind.StopSounds),
@@ -103,17 +114,24 @@ public static class StepCatalog
             new("REPEAT IF", () => new() { Kind = StepKind.Repeat, Count = 2, If = Conditions[0].Make() }),
             Plain("END REPEAT", StepKind.EndRepeat),
             Plain("Leave the REPEAT", StepKind.LeaveRepeat)),
+        Office = new("Office", "#E8743B", "M5,3 h9 l5,5 v13 h-14 Z M14,3 v5 h5 M8,12 h8 M8,15 h8 M8,18 h5",
+            [.. OfficeCatalog.Apps.Select(a => new StepChoice(a.Name, () => new() { Kind = StepKind.Office, Target = a.Program, Text = "", Shortcut = [], ToFront = true }))]),
         Labels = new("Labels", "#A3C644", "M6,21 v-17 M6,4.5 h12 l-3.5,4 l3.5,4 h-12",
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" })),
+        Variables = new("Variables", "#38BDF8", "M8,4 q-3,0 -3,3 v2.5 q0,2.5 -2,2.5 q2,0 2,2.5 v2.5 q0,3 3,3 M16,4 q3,0 3,3 v2.5 q0,2.5 2,2.5 q-2,0 -2,2.5 v2.5 q0,3 -3,3 M9.5,9 l5,6 M14.5,9 l-5,6",
+            new("Create a variable", () => new() { Kind = StepKind.CreateVariable, Variable = "", Text = "" }),
+            new("Set a variable", () => new() { Kind = StepKind.SetVariable, Variable = "", Text = "", CreateMissing = true }),
+            new("Calculate", () => new() { Kind = StepKind.Calculate, Variable = "", Text = "", CreateMissing = true }),
+            new("Save a variable to a file or the clipboard", () => new() { Kind = StepKind.SaveVariable, Variable = "", To = "", Append = true, CreateMissing = true }),
+            new("Data list", () => new() { Kind = StepKind.DataList, Variable = "", Text = "" })),
         Other = new("Other", "#D0B354", "M12,3 a9,9 0 1 0 .01,0 Z M12,8 v.5 M12,11.5 v5.5",
             new("Run another macro", () => new() { Kind = StepKind.RunMacro }),
             Plain("Stop this macro", StepKind.StopMacro),
             new("Show a message", () => new() { Kind = StepKind.Message, Text = "" }),
-            new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }),
-            new("Shut down, restart, sleep or lock", () => new() { Kind = StepKind.Power, Power = PowerAction.Lock }));
+            new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Computer, Office, Clipboard, Text, Variables, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -122,15 +140,17 @@ public static class StepCatalog
         [StepKind.GamepadPress] = Controller, [StepKind.GamepadDown] = Controller, [StepKind.GamepadUp] = Controller, [StepKind.GamepadStick] = Controller, [StepKind.SteamMouse] = Controller,
         [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Wait, [StepKind.WaitProcess] = Wait,
         [StepKind.Launch] = Files, [StepKind.PowerShell] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
-        [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
-        [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.FindText] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
+        [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.Power] = Computer, [StepKind.Print] = Computer, [StepKind.VirtualDesktop] = Computer, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
+        [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.FindText] = Image, [StepKind.ScanCode] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
         [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
-        [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels
+        [StepKind.Office] = Office,
+        [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels,
+        [StepKind.CreateVariable] = Variables, [StepKind.SetVariable] = Variables, [StepKind.Calculate] = Variables, [StepKind.SaveVariable] = Variables, [StepKind.DataList] = Variables
     };
 
     /// <summary>Every IF, in the order of the IF menu.</summary>
-    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Files, Clipboard, Color, Image }.SelectMany(g => g.Choices).Where(c => c.Name.StartsWith("IF "))];
+    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Files, Clipboard, Color, Image, Web }.SelectMany(g => g.Choices).Where(c => c.Make().IsCondition)];
 
     public static StepGroup GroupOf(MacroStep s) => ByKind.GetValueOrDefault(s.Kind) ?? (s.IsCondition || s.Kind is StepKind.Else or StepKind.EndIf ? If : Other);
 

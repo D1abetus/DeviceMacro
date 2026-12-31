@@ -2,10 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
-using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
-using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 
 namespace DeviceMacro.App;
@@ -16,6 +14,8 @@ static class Program
     static int Main(string[] args)
     {
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Crash: {e.ExceptionObject}");
+        if (CompiledMacro.Find() is { } compiled) return compiled.Run(args);
+        if (args is ["--check-compile", var made, var from, var to]) return CompiledMacro.Check(made, from, to);
         if (args is ["--check", var sound]) return Check(sound);
         if (args is ["--check-overlay"])
         {
@@ -72,6 +72,8 @@ static class Program
             foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
                 if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");
             Log.Write("Check: speech library works");
+            DeviceMacro.Core.CodeReader.Read(new(8, 8, new byte[8 * 8 * 4]));
+            Log.Write("Check: barcode library works");
             string secrets = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.dat");
             Secrets.Store(secrets).Change(s => s.ObsPassword = "check");
             if (Secrets.Store(secrets).Get().ObsPassword != "check" || System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(secrets)).Contains("check")) throw new InvalidOperationException("The passwords were not kept safely");
@@ -164,21 +166,27 @@ public sealed class App : Application
     public static EventWaitHandle? ShowRequested, QuitRequested;
     /// <summary>Only the mouse path is tried, and then the program ends.</summary>
     public static bool Checking;
+    /// <summary>This program is a macro that was compiled, and only plays it.</summary>
+    internal static CompiledMacro? Compiled;
     AppModel? _model;
     MainWindow? _window;
 
     public override void Initialize()
     {
-        RequestedThemeVariant = ThemeVariant.Dark;
-        var accent = Color.Parse("#3D9BE9");
-        Styles.Add(new FluentTheme { Palettes = { [ThemeVariant.Dark] = new ColorPaletteResources { Accent = accent, RegionColor = Color.Parse("#16181B") } } });
+        RequestedThemeVariant = Themes.VariantOf(Themes.Now);
+        Styles.Add(Themes.Styles(Themes.Now));
         var uri = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml");
         Styles.Add(new StyleInclude(uri) { Source = uri });
     }
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (Checking && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime check)
+        if (Compiled != null && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime alone)
+        {
+            alone.Exit += (_, _) => Compiled.Dispose();
+            Dispatcher.UIThread.Post(() => _ = Compiled.Play(alone.Shutdown));
+        }
+        else if (Checking && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime check)
         {
             Dispatcher.UIThread.Post(async () =>
             {
@@ -200,7 +208,8 @@ public sealed class App : Application
             _model = new AppModel(new HidKeyboardFinder(), new WindowsInput(), CreateUpdater(), new HidMouseFinder(), new MidiLaunchpadFinder(), new Sounds(),
                 new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
                 new WindowsDesktop(), OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder(),
-                new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), new HidNagaFinder(), controller: new ControllerFinder(), nameless: OperatingSystem.IsWindows() ? new NamelessButtons() : null);
+                new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), new HidNagaFinder(), new HidKeyMouseFinder(), controller: new ControllerFinder(), stick: new HidStickFinder(), nameless: OperatingSystem.IsWindows() ? new NamelessButtons() : null,
+                bragi: new HidBragiFinder(), blackWidow: new HidBlackWidowFinder(), via: new HidViaFinder());
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);
@@ -255,10 +264,7 @@ public sealed class App : Application
     }
 
     /// <summary>Only the published program updates itself, not a build that runs from source.</summary>
-    static Updater? CreateUpdater() =>
-        OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe && Path.GetFileName(exe).Equals("DeviceMacro.exe", StringComparison.OrdinalIgnoreCase)
-            && !File.Exists(Path.Combine(AppContext.BaseDirectory, "DeviceMacro.dll"))
-            ? new Updater(Updater.CreateHttp(), exe, Updater.CurrentVersion) : null;
+    static Updater? CreateUpdater() => Updater.FinishedProgram is { } exe ? new Updater(Updater.CreateHttp(), exe, Updater.CurrentVersion) : null;
 
     void ShowWindow()
     {

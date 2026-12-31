@@ -131,7 +131,13 @@ public sealed unsafe partial class InputHooks : IInputWatcher, IDisposable
         0x13 => "Pause", 0x90 => "NumLock", 0xA1 => "ShiftRight", 0x2C => "PrintScreen",
         // AltGr also makes a left Ctrl that nobody pressed. It has a scan code of its own.
         _ when e.Scan == 0x21D => null,
+        _ when Media(e.Code) != null => null,
         _ => KeysByScan.GetValueOrDefault((e.Scan & 0xFF, (e.Flags & 1) != 0)) ?? WindowsInput.KeyByCode((int)e.Code)
+    };
+
+    static string? Media(uint code) => code switch
+    {
+        0xAD => "Mute", 0xB0 => "MediaTrackNext", 0xB1 => "MediaTrackPrevious", 0xB2 => "MediaStop", 0xB3 => "MediaPlayPause", _ => null
     };
 
     [UnmanagedCallersOnly]
@@ -141,7 +147,8 @@ public sealed unsafe partial class InputHooks : IInputWatcher, IDisposable
         {
             var e = *(KeyEvent*)l;
             const uint madeFlag = 0x10, up = 0x80;
-            if (one.Tell(new(SeenKind.Key, KeyOf(e), default, (e.Flags & up) == 0, 0, 0, 0, false, (e.Flags & madeFlag) != 0, e.Extra == WindowsInput.Ours, Environment.TickCount64))) return 1;
+            if (one.Tell(new(SeenKind.Key, KeyOf(e), default, (e.Flags & up) == 0, 0, 0, 0, false, (e.Flags & madeFlag) != 0, e.Extra == WindowsInput.Ours, Environment.TickCount64)
+                { Other = e.Scan == 0x21D ? SeenInput.AltGr : Media(e.Code) })) return 1;
         }
         return CallNextHookEx(0, code, w, l);
     }

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -32,6 +33,11 @@ public sealed class MacroEditor : UserControl
     readonly Border _top = new();
     readonly Button _record, _play, _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all;
     readonly Grid _tools;
+    /// <summary>Shows all the mouse movements of the macro on the screen without playing it.</summary>
+    readonly ToggleButton _paths = new() { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = "Mouse Path Overlay All", Focusable = false };
+    readonly MousePathOverlay.Preview _preview;
+    /// <summary>For the tests.</summary>
+    internal static Action<MousePathOverlay>? PreviewShown { get; set; }
     readonly TextBlock _note = Ui.Hint(""), _empty = Ui.Hint("No steps yet. Press RECORD, or add steps from the pictures on the left.");
     /// <summary>Shows where dragged steps land.</summary>
     readonly Border _dropLine = new()
@@ -79,6 +85,10 @@ public sealed class MacroEditor : UserControl
             else model.Recorder.Stop(Macro);
         };
 
+        _preview = new(model, w => PreviewShown?.Invoke(w));
+        ToolTip.SetTip(_paths, "Shows all the mouse movements of this macro on the screen without playing it. Press again to hide them.");
+        _paths.IsCheckedChanged += (_, _) => { if (ShowPaths() is { Length: > 0 } problem) model.Say(problem); };
+
         _save = Ui.Button("Save", Save, "Saves the macro now (Ctrl+S). Changes are also saved by themselves.");
         (_save.Height, _save.MinWidth, _save.HorizontalContentAlignment, _save.VerticalContentAlignment) = (46, 84, HorizontalAlignment.Center, VerticalAlignment.Center);
         _savedShown.Tick += (_, _) => ShowUnsaved();
@@ -121,7 +131,7 @@ public sealed class MacroEditor : UserControl
         _empty.Margin = new Thickness(14);
         var table = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#111316")), CornerRadius = new CornerRadius(6), ClipToBounds = true,
+            Background = Ui.Well, CornerRadius = new CornerRadius(6), ClipToBounds = true,
             Child = new DockPanel { Children = { Dock_(new Border { Background = Ui.Line, Child = header }, Dock.Top), new Panel { Children = { _empty, _list, _dropLine, _paint.Box } } } }
         };
         var side = new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new ScrollViewer { Content = tools } };
@@ -139,7 +149,7 @@ public sealed class MacroEditor : UserControl
         AttachedToVisualTree += (_, _) =>
         {
             model.Recorder.Open(this);
-            host = (TopLevel.GetTopLevel(this) as Window)?.GetObservable(IsVisibleProperty).Subscribe(new Seen(on => { if (model.Recorder.IsOpen(this)) model.Recorder.WindowShown(on); }));
+            host = (TopLevel.GetTopLevel(this) as Window)?.GetObservable(IsVisibleProperty).Subscribe(new Seen(on => { if (!on) _paths.IsChecked = false; if (model.Recorder.IsOpen(this)) model.Recorder.WindowShown(on); }));
             model.Recorder.StateChanged += OnRecorder;
             model.Recorder.RunningChanged += ShowPlay;
             model.Changed += OnChanged;
@@ -150,6 +160,7 @@ public sealed class MacroEditor : UserControl
         DetachedFromVisualTree += (_, _) =>
         {
             host?.Dispose();
+            _paths.IsChecked = false;
             model.Recorder.Close(this);
             model.Recorder.StateChanged -= OnRecorder;
             model.Recorder.RunningChanged -= ShowPlay;
@@ -170,6 +181,14 @@ public sealed class MacroEditor : UserControl
         public void OnNext(bool value) => next(value);
         public void OnCompleted() { }
         public void OnError(Exception error) { }
+    }
+
+    /// <summary>Playing and recording have the screen for themselves. What is wrong, or an empty text.</summary>
+    string ShowPaths()
+    {
+        if (_paths.IsChecked == true && _model.Recorder.State == RecorderState.Idle) return _preview.Show(Macro);
+        _preview.Hide();
+        return "";
     }
 
     // --- how it looks ------------------------------------------------------------------
@@ -348,7 +367,7 @@ public sealed class MacroEditor : UserControl
         };
         var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
         (_record.Parent as Panel)?.Children.Clear();
-        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, right, _save, _tools);
+        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, settings, _paths, right, _save, _tools);
         wrap.ItemSpacing = 10;
         foreach (var c in wrap.Children) c.VerticalAlignment = VerticalAlignment.Center;
         _top.Child = wrap;
@@ -467,7 +486,7 @@ public sealed class MacroEditor : UserControl
         _redoButton.IsEnabled = _redo.Count > 0;
         _all.IsEnabled = selected.Count < Macro.Steps.Count;
         string? wrong = MacroBlocks.Problem(Macro.Steps);
-        _note.Foreground = wrong != null ? Brushes.Orange : Ui.Muted;
+        _note.Foreground = wrong != null ? Ui.Warning : Ui.Muted;
         string steps = selected.Count > 1 ? $"{selected.Count} of {Macro.Steps.Count} steps selected" : $"{Macro.Steps.Count} {(Macro.Steps.Count == 1 ? "step" : "steps")}";
         _note.Text = $"{wrong ?? steps + "."} Run time: {_time}";
     }
@@ -508,6 +527,7 @@ public sealed class MacroEditor : UserControl
             CountTime();
             ShowTools();
         }
+        ShowPaths();
     }
 
     /// <summary>New steps go below the selected ones, so a macro can be filled in from the middle.</summary>
@@ -532,7 +552,7 @@ public sealed class MacroEditor : UserControl
         if (step.Kind == StepKind.Label) step.Label = Enumerable.Range(1, labels.Count + 1).Select(n => $"Label {n}").First(n => !labels.Contains(n, StringComparer.OrdinalIgnoreCase));
         if (c.HasSettings)
         {
-            var dialog = new StepDialog(_model, step, c.Name, labels);
+            var dialog = new StepDialog(_model, step, c.Name, labels, Macro.Steps);
             if (!await dialog.Open(this)) return;
             step = dialog.Step;
         }
@@ -545,7 +565,7 @@ public sealed class MacroEditor : UserControl
     async void EditSelected()
     {
         if (SelectedRows is not [var row] || _lines[row] is not { Step: var old, Number: var i } || !StepCatalog.HasSettings(old)) return;
-        var dialog = new StepDialog(_model, old, $"Step {i + 1}: {StepCatalog.GroupOf(old).Name}", MacroBlocks.Labels(Macro.Steps));
+        var dialog = new StepDialog(_model, old, $"Step {i + 1}: {StepCatalog.GroupOf(old).Name}", MacroBlocks.Labels(Macro.Steps), Macro.Steps);
         if (!await dialog.Open(this)) return;
         // It may have moved meanwhile, when a recording ended.
         int at = Macro.Steps.IndexOf(old);
@@ -720,6 +740,7 @@ public sealed class MacroEditor : UserControl
     void OnRecorder()
     {
         var r = _model.Recorder;
+        ShowPaths();
         SetText(_record, r.State == RecorderState.Recording ? "STOP" : "RECORD");
         ShowPlay();
         _record.IsEnabled = r.CanRecord && r.State != RecorderState.Playing;
@@ -757,27 +778,51 @@ public sealed class MacroEditor : UserControl
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
     static bool CanStay(Macro m) => m.Steps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
-        or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.Screenshot or StepKind.RunMacro or StepKind.Message));
+        or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.Screenshot or StepKind.RunMacro or StepKind.Message));
 
-    /// <summary>Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.</summary>
-    async Task<bool> PlayHere()
+    /// <summary>
+    /// Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.
+    /// When the settings keep the window for a macro that uses the mouse or looks at the screen, that goes through the window, and a Stop of its own comes to Play's place.
+    /// </summary>
+    async Task<bool> PlayHere(bool pressed)
     {
         var r = _model.Recorder;
-        if (_model.Desktop is not { } desk || !CanStay(Macro) || TopLevel.GetTopLevel(this) is not Window w) return false;
+        bool through = !CanStay(Macro);
+        if (_model.Desktop is not { } desk || through && !r.Settings.KeepWindow || TopLevel.GetTopLevel(this) is not Window w) return false;
         _away = (w, w.WindowState, w.IsActive, w.Topmost);
         (_stays, _started) = (true, 0);
-        w.Topmost = true;
+        // Started with the shortcut from another program, the window stays where it is, also behind that program.
+        bool onTop = pressed || w.IsActive;
+        if (onTop) w.Topmost = true;
         bool left = await Task.Run(desk.LeaveFront);
         // Closed meanwhile.
         if (!_stays) return true;
+        if (left && through)
+        {
+            LetThrough(w, true);
+            if (onTop) ShowBar("Playing", r.Settings.PlayKeys, r.StopPlaying, StopSpot());
+        }
         if (left) r.StartPlaying(Macro);
         if (r.State == RecorderState.Playing)
         {
             _started = Environment.TickCount64;
             return true;
         }
+        _bar?.Close();
+        _bar = null;
         ComeBack();
         return left;
+    }
+
+    /// <summary>The mouse and what reads the screen go through the window.</summary>
+    internal bool Through { get; private set; }
+
+    void LetThrough(Window w, bool on)
+    {
+        if (Through == on) return;
+        Through = on;
+        // The windows of the tests are not real ones.
+        if (w.TryGetPlatformHandle() is { HandleDescriptor: "HWND" } its) Windows.LetThrough(its.Handle, on);
     }
 
     /// <summary>The window goes out of the way, but only when a shortcut can bring it back.</summary>
@@ -795,6 +840,7 @@ public sealed class MacroEditor : UserControl
         if (_away is not var (w, state, active, topmost)) return;
         _away = null;
         _stays = false;
+        LetThrough(w, false);
         if (w.Topmost != topmost) w.Topmost = topmost;
         if (w.WindowState != state) w.WindowState = state;
         if (active) w.Activate();
@@ -829,8 +875,8 @@ public sealed class MacroEditor : UserControl
     {
         var r = _model.Recorder;
         if (r.State != RecorderState.Idle || Macro.Steps.Count == 0 || _away != null) return;
-        if (pressed && await PlayHere()) return;
         var keys = r.Settings.PlayKeys;
+        if ((pressed || r.Settings.KeepWindow) && await PlayHere(pressed)) return;
         bool stopped = false;
         // Without a shortcut the window stays, and the button itself says STOP. Shown before the window goes, so that there is always something to press.
         if (pressed && keys.Count > 0) ShowBar("Playing", keys, () => { stopped = true; r.StopPlaying(); }, StopSpot());

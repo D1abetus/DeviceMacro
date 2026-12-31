@@ -7,11 +7,14 @@ namespace DeviceMacro.Core;
 public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
-    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell }
+    FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
 public enum SearchArea { Screen, Window, Region, Place }
 public enum TextTest { Equals, Contains, Empty }
-public enum PowerAction { ShutDown, Restart, Sleep, Lock }
+public enum PowerAction { ShutDown, Restart, Sleep, Lock, LogOut }
+/// <summary>What happens with the virtual desktops of Windows. For GoTo, Count is the number of the desktop, from 1.</summary>
+public enum DesktopAction { Next, Previous, GoTo, New, Close, TaskView }
 public enum MouseButton { Left, Right, Middle, Forward, Back }
 /// <summary>What is printed on the keys of the keyboard.</summary>
 public enum Keyboards { Nordic, UnitedStates, UnitedKingdom, German, French, Spanish }
@@ -36,7 +39,7 @@ public sealed class MacroStep
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
-    /// <summary>What to open, the sound file to play, or the program whose window to bring to the front or whose volume to change.</summary>
+    /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change, or the server to ping.</summary>
     public string? Target { get; set; }
     public string? Arguments { get; set; }
     /// <summary>Part of the window title. Empty matches any window of the program.</summary>
@@ -96,7 +99,7 @@ public sealed class MacroStep
     public List<string>? Texts { get; set; }
     /// <summary>A text that is only a part of a longer word does not count.</summary>
     public bool? WholeWords { get; set; }
-    /// <summary>Where the mouse goes when the text is in many places. Null is the topmost.</summary>
+    /// <summary>Where the mouse goes when the text is in many places, or which one of many codes is read. Null is the topmost.</summary>
     public WhichPlace? Which { get; set; }
     /// <summary>Goes to any spot of the image or text instead of its middle.</summary>
     public bool? AnySpot { get; set; }
@@ -110,6 +113,9 @@ public sealed class MacroStep
     /// <summary>A date format of .NET.</summary>
     public string? Format { get; set; }
     public PowerAction? Power { get; set; }
+    public DesktopAction? Desktop { get; set; }
+    /// <summary>The name of the printer in Windows. Null is the default printer.</summary>
+    public string? Printer { get; set; }
     /// <summary>What changes on the headset. Count is the new value, or <see cref="HeadsetSession.Next"/>.</summary>
     public HeadsetChange? Headset { get; set; }
     /// <summary>What happens in OBS. Target is the scene, sound or source, and Title the scene that the source is in, or empty for the open one.</summary>
@@ -125,6 +131,24 @@ public sealed class MacroStep
     /// <summary>For a screenshot. To is the folder, Text the start of the file's name, and Count the quality of the file.</summary>
     public ShotFormat? SaveAs { get; set; }
     public ShotName? Naming { get; set; }
+    /// <summary>Where the content of a scanned code goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>.</summary>
+    public SaveTo? SaveTo { get; set; }
+
+    // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
+    /// <summary>The name of the variable that the step makes, changes or saves.</summary>
+    public string? Variable { get; set; }
+    /// <summary>The value comes from the clipboard instead of from Text.</summary>
+    public bool? FromClipboard { get; set; }
+    /// <summary>For a new variable: one that exists keeps its value. For a data list: it goes on from the next line when the macro is played again.</summary>
+    public bool? Keep { get; set; }
+    /// <summary>Makes the variable, or the file that it is saved to, when it does not exist. Otherwise the macro stops.</summary>
+    public bool? CreateMissing { get; set; }
+    /// <summary>Adds to the end of the file instead of replacing what is in it.</summary>
+    public bool? Append { get; set; }
+    /// <summary>A data list starts again after its last line.</summary>
+    public bool? StartOver { get; set; }
+    /// <summary>For the shortcuts of Office: Target is the program and Text the name of what the shortcut does. The program's window comes to the front first.</summary>
+    public bool? ToFront { get; set; }
 
     /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
     public bool? Folded { get; set; }
@@ -132,7 +156,7 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfText or StepKind.IfPing;
 
     public MacroStep Copy()
     {
@@ -186,8 +210,8 @@ public sealed class Macro
     [JsonInclude] internal string? Arguments { get; set; }
     [JsonInclude] internal MediaAction? Media { get; set; }
 
-    /// <summary>Opening a program, or Windows asking for administrator rights, over and over is never what someone wants.</summary>
-    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url) && s is not { Kind: StepKind.PowerShell, AsAdmin: true });
+    /// <summary>Opening a program, printing a file, making or closing desktops, or Windows asking for administrator rights, over and over is never what someone wants.</summary>
+    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url or StepKind.Print) && s is not ({ Kind: StepKind.PowerShell, AsAdmin: true } or { Kind: StepKind.VirtualDesktop, Desktop: DesktopAction.New or DesktopAction.Close }));
 
     /// <summary>The button stands in for a key or mouse button: down together, up together.</summary>
     [JsonIgnore] public bool HoldsUntilRelease { get; private set; }
@@ -347,6 +371,9 @@ public sealed partial class Config
     public bool SteamInGames { get; set; } = true;
     /// <summary>The page shows this controller also while it is off.</summary>
     public ControllerKind? LastController { get; set; }
+
+    /// <summary>The colors of the windows, by the name that the app gives them. Null is the first ones.</summary>
+    public string? Theme { get; set; }
 
     /// <summary>Id of the macro that plays when Windows has opened the app, or null for none.</summary>
     public string? StartMacro { get; set; }

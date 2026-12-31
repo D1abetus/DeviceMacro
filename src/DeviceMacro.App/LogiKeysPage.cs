@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using DeviceMacro.Core;
 using static DeviceMacro.App.MouseLook;
 
@@ -38,7 +39,21 @@ public static class LogiKeysLook
     public static readonly MouseLook Look = new([.. LogiKeys.All.Select(id => new DeviceButton(id, id == LogiKeys.Record ? "MR key" : $"{id} key", "Nothing"))], [.. Spots()], [.. Keys()], [], [], new Rect(286, 118, 800, 290));
 }
 
-/// <summary>The tab of a G915, G913 or G815.</summary>
+/// <summary>How the G915 X looks: G1 to G5 down the left side and G6 to G9 above the F-keys.</summary>
+public static class LogiKeysXLook
+{
+    static Point At(int i) => i < 5 ? new(316, 196 + i * 42) : new(368 + (i - 5) * 42, 146);
+
+    public static readonly MouseLook Look = LogiKeysLook.Look with
+    {
+        Buttons = [.. LogiKeys.NineKeys.Select((id, i) => new DeviceButton(id, $"{id} key", $"F{13 + i}"))],
+        Spots = [.. LogiKeys.NineKeys.Select((id, i) => i < 5 ? new MouseSpot(id, At(i), LabelSide.Left, 150 + i * 58, 40) : new MouseSpot(id, At(i), LabelSide.Top, 60, 290 + (i - 5) * 200))]
+    };
+
+    public static MouseLook Of(LogiKeysModel model) => model.TypesOwn ? Look : LogiKeysLook.Look;
+}
+
+/// <summary>The tab of a G915, G913, G815 or one of their X models.</summary>
 public sealed class LogiKeysPage : PicturePage
 {
     readonly AppModel _model;
@@ -46,6 +61,10 @@ public sealed class LogiKeysPage : PicturePage
 
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; } = new(LogiKeysLook.Look);
+    public OrdinaryKeys Keys { get; }
+    readonly SectionBar<bool> _bar;
+    readonly Border _place = new();
+    readonly TextBlock _hint = Ui.Hint("");
     public BatteryView Battery { get; } = new();
 
     public override string Title => _model.TitleFor(_session.Device, _session.Model.Name);
@@ -55,19 +74,45 @@ public sealed class LogiKeysPage : PicturePage
     public LogiKeysPage(AppModel model, LogiKeysSession session)
     {
         (_model, _session) = (model, session);
-        View.Describe = id => (id[0] == 'M' ? $"{id}: " : "") + MacroText.Describe(model.Config, session.Device, id, "Nothing");
-        Buttons = new ActionPanel(model, session.Device, LogiKeysLook.Look.Buttons) { IsVisible = false };
-        var hint = Ui.Hint("Click a G-key or M-key to choose what it does. When one of them is set here, the others stop doing what is stored in the keyboard.");
+        DeviceButton Find(string id) => KeyMap.IsKey(id) ? OrdinaryKeys.Button(id) : LogiKeysXLook.Of(session.Model).Buttons.FirstOrDefault(b => b.Id == id) ?? new(id, $"{id} key", "Nothing");
+        View.Describe = id => (id[0] == 'M' ? $"{id}: " : "") + MacroText.Describe(model.Config, session.Device, id, Find(id).Default);
+        Buttons = new ActionPanel(model, session.Device, Find, "G1") { IsVisible = false };
+        Keys = new(model, session.Device, Buttons, BoxPage.EveryKeyboard);
+        _bar = new(Show, ("G-keys", false), ("All keys", true));
+        var hint = _hint;
         hint.MaxWidth = 900;
         hint.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         hint.MinHeight = 24;
         var battery = new BatteryCorner(model, session.Device, Battery);
-        var grid = new Grid { RowDefinitions = new("Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { hint, battery, View } };
+        var grid = new Grid { RowDefinitions = new("Auto,Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { _bar, battery, hint, _place } };
         Grid.SetColumn(battery, 1);
-        Grid.SetRow(View, 1);
-        Grid.SetColumnSpan(View, 2);
+        Grid.SetRow(hint, 1);
+        Grid.SetRow(_place, 2);
+        Grid.SetColumnSpan(hint, 2);
+        Grid.SetColumnSpan(_place, 2);
         Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
         Fill(model, grid);
         session.ButtonPressed += JumpTo;
+        session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowModel);
+        ShowModel();
+        Show(false);
+    }
+
+    /// <summary>Shows the ordinary keys, or the G-keys and M-keys.</summary>
+    public void Show(bool keys)
+    {
+        Buttons.StopCapture();
+        _bar.Mark(keys);
+        _hint.IsVisible = !keys;
+        _place.Child = keys ? Keys : View;
+    }
+
+    void ShowModel()
+    {
+        View.Show(LogiKeysXLook.Of(_session.Model));
+        _hint.Text = _session.Model.TypesOwn
+            ? "Click a G-key to choose what it does. One with nothing set goes on typing its own key, from F13 to F21. Put the G-keys back to their first setting in G HUB if they type something else."
+            : "Click a G-key or M-key to choose what it does. When one of them is set here, the others stop doing what is stored in the keyboard.";
+        Buttons.Reload();
     }
 }

@@ -69,6 +69,31 @@ public sealed class LayoutWindow : Dialog
     }
 }
 
+/// <summary>What a person is told before a button is changed that the computer is hard to use without. Buttons with an equal one are asked about together.</summary>
+public sealed record ChangeWarning(string Title, string Text)
+{
+    /// <summary>After a yes, the same warning stays away for this long.</summary>
+    public static readonly TimeSpan Rest = TimeSpan.FromMinutes(10);
+
+    public static readonly ChangeWarning LeftButton = new("The left button will stop clicking",
+        "The left button will only do what you choose here. You can't click, select or drag anything with it, in DeviceMacro, Windows or other programs, until you change it back.\n\n"
+        + "To change it back without a left click, right-click the left button in the mouse picture and press Enter. Default is the first line, so it is already chosen. Another mouse or a touchpad works too.");
+}
+
+/// <summary>Asks before a button with a <see cref="ChangeWarning"/> is changed.</summary>
+public sealed class ChangeWarningWindow : Dialog
+{
+    public ChangeWarningWindow(ChangeWarning warning) : base("Are you sure?", ok: "I know what I'm doing")
+    {
+        // Enter must not say yes to this.
+        OkButton.IsDefault = false;
+        TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 };
+        var title = Line($"⚠ Warning: {MacroText.Lower(warning.Title)}");
+        (title.FontSize, title.FontWeight, title.Foreground) = (17, FontWeight.Bold, Ui.Warning);
+        SetBody(Ui.Column(title, Line(warning.Text), Ui.Hint($"This is not asked again for {ChangeWarning.Rest.TotalMinutes:0} minutes after you accept it.")));
+    }
+}
+
 /// <summary>What a "Show message" step shows. It waits for OK.</summary>
 public sealed class MessageWindow : Dialog
 {
@@ -98,7 +123,7 @@ public sealed class RecorderSettingsWindow : Dialog
     readonly List<ShortcutPicker> _pickers = [];
     readonly TextBlock _note = Ui.Hint("");
     CheckBox _keyboard = new(), _mouse = new();
-    bool _testing;
+    ShortcutPicker? _play;
 
     RecorderSettings S => _model.Config.Recorder;
 
@@ -107,7 +132,7 @@ public sealed class RecorderSettingsWindow : Dialog
         _model = model;
         var tabs = new TabControl
         {
-            Width = 560, Height = 480, Padding = new Thickness(0, 14, 0, 0),
+            Width = 560, Height = 570, Padding = new Thickness(0, 14, 0, 0),
             Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", Shortcuts()) }
         };
         tabs.SelectionChanged += (_, _) => { foreach (var p in _pickers) p.Stop(); };
@@ -145,20 +170,22 @@ public sealed class RecorderSettingsWindow : Dialog
         ShowSpeed();
         var reset = Ui.Button("0", () => speed.Value = 0, "Back to the recorded speed");
 
-        _keyboard = Block("Block the keyboard while playing", S.BlockKeyboard, v => S.BlockKeyboard = v);
-        _mouse = Block("Block the mouse while playing", S.BlockMouse, v => S.BlockMouse = v);
+        _keyboard = Block("Block the keyboard while playing", false, S.BlockKeyboard, v => S.BlockKeyboard = v);
+        _mouse = Block("Block the mouse while playing", true, S.BlockMouse, v => S.BlockMouse = v);
         return Ui.Column(
             Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(S.Repeat, 0, 1_000_000, 1, v => Change(() => S.Repeat = v)), Ui.Hint("times (0 = until stopped)")),
             Ui.Field("Speed", Ui.Row(new TextBlock { Text = "−" }, speed, new TextBlock { Text = "+" }, reset, speedText)),
             _keyboard, _mouse, _note,
             Check("Pause while you move the mouse", S.PauseOnMouse, v => S.PauseOnMouse = v),
             Check("Put the mouse back where it was afterwards", S.RestoreMouse, v => S.RestoreMouse = v),
+            Check("Keep the window in sight while playing", S.KeepWindow, v => S.KeepWindow = v),
+            Ui.Hint("When off, the window is minimized while a macro that uses the mouse or looks at the screen plays. When on, such a macro clicks and sees through the window."),
             Check("Mouse Path Overlay: show the macro's mouse movements on the screen", S.ShowMousePath, v => S.ShowMousePath = v),
             Ui.Hint("These are for Play in the Macro Recorder. A device's button follows the choice made for it where its macro is chosen."));
     }
 
     /// <summary>Blocking is only allowed after the shortcut that stops it has been seen to work.</summary>
-    CheckBox Block(string text, bool now, Action<bool> set)
+    CheckBox Block(string text, bool mouse, bool now, Action<bool> set)
     {
         var c = new CheckBox { Content = text, IsChecked = now };
         c.Click += async (_, _) =>
@@ -169,23 +196,10 @@ public sealed class RecorderSettingsWindow : Dialog
                 return;
             }
             c.IsChecked = false;
-            if (_testing) return;
-            string keys = MacroText.Keys(S.PlayKeys);
-            if (S.PlayKeys.Count == 0)
-            {
-                _note.Text = "Set the shortcut for Play and stop first, on the Shortcuts tab. Without it nothing could stop the macro.";
-                return;
-            }
-            _testing = true;
-            _note.Text = $"Press {keys} now, to test that it stops a macro. You have 10 seconds.";
-            _note.Foreground = Brushes.Orange;
-            bool works = await _model.Recorder.TestStopKey(TimeSpan.FromSeconds(10));
-            _testing = false;
-            _note.Foreground = Ui.Muted;
-            _note.Text = works ? $"{keys} works. It is the only thing that stops a macro while the keyboard or mouse is blocked."
-                : $"{keys} did not come through, so nothing is blocked. Another program may be using it. Choose another shortcut and try again.";
-            if (!works) return;
+            if (!await new BlockWindow(_model, mouse).Open(c)) return;
             Change(() => set(true));
+            _play?.Show(S.PlayKeys);
+            _note.Text = $"{MacroText.Keys(S.PlayKeys)} stops the macro.";
             c.IsChecked = true;
         };
         return c;
@@ -223,11 +237,9 @@ public sealed class RecorderSettingsWindow : Dialog
         var problem = Ui.Hint("");
         Control Picker(HotKeys.Use use)
         {
-            var now = ShortcutRow.Keys(_model.Config, use);
-            var p = new ShortcutPicker(now, keys =>
+            var p = new ShortcutPicker(ShortcutRow.Keys(_model.Config, use), keys =>
             {
-                problem.Text = ListenShortcut.Problem(_model.Config, keys, now);
-                now = keys;
+                problem.Text = ListenShortcut.Problem(_model.Config, keys, ShortcutRow.Keys(_model.Config, use));
                 string more = "";
                 Change(() => more = ShortcutRow.Set(_model.Config, use, keys));
                 if (more == "") return;
@@ -235,6 +247,7 @@ public sealed class RecorderSettingsWindow : Dialog
                 _note.Text = more;
             });
             _pickers.Add(p);
+            if (use == HotKeys.Use.Play) _play = p;
             return Ui.Field(ShortcutRow.NameOf(use), p);
         }
         return Ui.Column(

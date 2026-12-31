@@ -60,7 +60,7 @@ sealed class StatusRow : Grid
     {
         var names = _model.RunningMacros;
         _dot.Fill = names.Count > 0 ? On : Ui.Muted;
-        _macro.Foreground = names.Count > 0 ? Brushes.White : Ui.Muted;
+        _macro.Foreground = names.Count > 0 ? Ui.Ink : Ui.Muted;
         _macro.Text = names.Count == 0 ? "No macro is running" : $"Running: {string.Join(", ", names)}";
         ToolTip.SetTip(_macro, names.Count == 0 ? null : string.Join("\n", names));
     }

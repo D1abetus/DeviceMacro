@@ -96,9 +96,12 @@ sealed class FakeDesktop : IDesktop
     public Area? FrontWindow() => Front;
     public FrontProgram? Program;
     public FrontProgram? ProgramInFront() => Program;
+    public bool Locked;
+    public bool IsLocked() => Locked;
     public Picture Look(Area area) => Screen.Cut(area);
     public readonly List<ScreenWord[]> Lines = [];
     public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default) => [.. Lines.Select(l => l.Where(w => w.Area.Within(area) == w.Area).ToArray())];
+    public IReadOnlyList<ScreenCode> ReadCodes(Area area) => [.. CodeReader.Read(Look(area)).Select(c => c with { Area = c.Area with { X = c.Area.X + area.X, Y = c.Area.Y + area.Y } })];
     public bool IsWindowOpen(string program, string title) => Open.Contains(program);
     public bool IsWindowInFront(string program, string title) => InFront == program;
     public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
@@ -122,6 +125,14 @@ sealed class FakeDesktop : IDesktop
     public string ClipboardText() => Clipboard;
     public void SetClipboard(string? text) => Clipboard = text ?? "";
     public void Power(PowerAction action) => Done.Add(action.ToString());
+    public Func<(int, int)?> Desktops = () => (1, 1);
+    public (int Current, int Count)? VirtualDesktops() => Desktops();
+    public IReadOnlyList<string> Printers() => ["HP LaserJet", "Microsoft Print to PDF"];
+    public Task Print(string file, string? printer, CancellationToken stop)
+    {
+        Done.Add($"print {Path.GetFileName(file)} on {printer ?? "the default"}");
+        return Task.CompletedTask;
+    }
     /// <summary>What a PowerShell command does. Null is that it goes well.</summary>
     public Func<CancellationToken, Task<string?>>? Command;
     public Task<string?> PowerShell(string command, bool admin, CancellationToken stop)
@@ -129,6 +140,9 @@ sealed class FakeDesktop : IDesktop
         Done.Add((admin ? "admin powershell " : "powershell ") + command);
         return Command?.Invoke(stop) ?? Task.FromResult<string?>(null);
     }
+    /// <summary>The servers that answer.</summary>
+    public readonly HashSet<string> Servers = [];
+    public Task<bool> Ping(string host, int timeout, CancellationToken stop) { Done.Add($"ping {host} {timeout}"); return Task.FromResult(Servers.Contains(host)); }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 
