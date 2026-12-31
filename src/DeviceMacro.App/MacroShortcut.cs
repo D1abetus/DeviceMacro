@@ -13,6 +13,8 @@ public sealed class MacroShortcutWindow : Dialog
     readonly ShortcutPicker _picker;
     readonly TextBlock _note = Ui.Hint("");
     List<string> _keys;
+    /// <summary>Takes the chosen keys from what has them now. Null when nothing was chosen here.</summary>
+    Action? _room;
     bool _repeats;
     int _delay;
 
@@ -20,7 +22,8 @@ public sealed class MacroShortcutWindow : Dialog
     {
         (_model, _macro) = (model, macro);
         (_keys, _repeats, _delay) = ([.. macro.HotKey?.Keys ?? []], macro.HotKey?.Repeats ?? false, macro.HotKey?.RepeatDelayMs ?? 50);
-        _picker = new ShortcutPicker(_keys, keys => { _keys = keys; Check(); });
+        _picker = new ShortcutPicker(_keys, keys => { _keys = keys; Check(); },
+            async keys => await Shortcuts.MakeRoom(model.Config, this, keys, macro.HotKey?.Keys ?? []) is { } room && (_room = room) != null);
         Control how;
         if (macro.CanRepeat)
         {
@@ -46,7 +49,7 @@ public sealed class MacroShortcutWindow : Dialog
 
     void Check()
     {
-        string problem = ListenShortcut.Problem(_model.Config, _keys, _macro.HotKey?.Keys ?? _keys);
+        string problem = _room != null ? Shortcuts.Shape(_keys) : Shortcuts.Problem(_model.Config, _keys, _macro.HotKey?.Keys ?? _keys);
         OkButton.IsEnabled = problem.Length == 0;
         _note.Foreground = problem.Length > 0 ? Ui.Warning : Ui.Muted;
         _note.Text = problem.Length > 0 ? problem : Types(_keys) ? $"{MacroText.Keys(_keys)} then only plays the macro and can't be used for typing. Adding Ctrl or Alt avoids that." : "";
@@ -58,6 +61,7 @@ public sealed class MacroShortcutWindow : Dialog
 
     protected override bool Accept()
     {
+        _room?.Invoke();
         _macro.HotKey = _keys.Count == 0 ? null : new() { Keys = _keys, Repeats = _repeats && _macro.CanRepeat, RepeatDelayMs = _delay };
         _model.Touch();
         return true;

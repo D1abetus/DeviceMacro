@@ -57,8 +57,8 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
             {
                 var s = steps[i];
                 int end = Math.Min(partner[i], to);
-                // Nobody knows how soon a server answers.
-                if ((s.If ?? s).Kind == StepKind.IfPing) sum += new Part(0, 0, Open: true);
+                // Nobody knows how soon a server or DNS answers.
+                if ((s.If ?? s).Kind is StepKind.IfPing or StepKind.IfDns) sum += new Part(0, 0, Open: true);
                 if (s.IsCondition)
                 {
                     var yes = Steps(steps, partner, i + 1, end, inRepeat);
@@ -152,7 +152,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Text when ms > 0:
                     double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
-                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.AppVolume when s.Label != null: return new(0, 0, Open: true, MayStop: true);
                 // Nobody knows in which round the list ends.
                 case StepKind.DataList when s.StartOver != true && s.GoOn != true: return new(0, 0, Open: s.Label != null, MayStop: true);

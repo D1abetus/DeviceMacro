@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step, Clock, Counter, Stopwatch, Timer, Stealth, Load, Axis }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step, Clock, Counter, Stopwatch, Timer, Stealth, Load, Axis, Midi }
 
 /// <summary>What one button of a device does.</summary>
 public sealed class ButtonAction
@@ -30,6 +30,8 @@ public sealed class ButtonAction
     public Load? Load { get; set; }
     /// <summary>What a pedal moves on the game controller, as deep as the pedal is.</summary>
     public GamepadAxis? Axis { get; set; }
+    /// <summary>What a Launchpad pad sends to music programs from the Launchpad's own memory. It does nothing while the app uses the Launchpad.</summary>
+    public PadMidi? Midi { get; set; }
     /// <summary>Under which name a counter, stopwatch or timer keeps what it has reached.</summary>
     public string? Tool { get; set; }
     /// <summary>How long a timer runs.</summary>
@@ -90,7 +92,7 @@ public sealed partial class Config
         var buttons = new Dictionary<string, Macro?>();
         foreach (var (id, a) in profile.AllButtons.FirstOrDefault(b => b.Key == device).Value ?? [])
         {
-            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock or ActionKind.Load or ActionKind.Axis } || DeckTool.Is(a.Kind)) buttons[id] = null;
+            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock or ActionKind.Load or ActionKind.Axis or ActionKind.Midi } || DeckTool.Is(a.Kind)) buttons[id] = null;
             else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
             else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
             else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });

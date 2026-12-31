@@ -9,7 +9,7 @@ namespace DeviceMacro.App;
 static unsafe partial class WinMidi
 {
     public const int Allocated = 4, StillPlaying = 65;
-    public const uint UseFunction = 0x30000, MessageArrived = 0x3C3, HeaderDone = 1;
+    public const uint UseFunction = 0x30000, MessageArrived = 0x3C3, LongArrived = 0x3C4, LongBroken = 0x3C6, HeaderDone = 1;
 
     // Windows packs these structures tightly, on 64-bit too.
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -40,6 +40,9 @@ static unsafe partial class WinMidi
     [LibraryImport("winmm.dll")] public static partial int midiInStop(nint handle);
     [LibraryImport("winmm.dll")] public static partial int midiInReset(nint handle);
     [LibraryImport("winmm.dll")] public static partial int midiInClose(nint handle);
+    [LibraryImport("winmm.dll")] public static partial int midiInPrepareHeader(nint handle, Header* header, uint size);
+    [LibraryImport("winmm.dll")] public static partial int midiInUnprepareHeader(nint handle, Header* header, uint size);
+    [LibraryImport("winmm.dll")] public static partial int midiInAddBuffer(nint handle, Header* header, uint size);
     [LibraryImport("winmm.dll")] public static partial int midiOutOpen(out nint handle, uint id, nuint function, nuint user, uint flags);
     [LibraryImport("winmm.dll")] public static partial int midiOutShortMsg(nint handle, uint message);
     [LibraryImport("winmm.dll")] public static partial int midiOutLongMsg(nint handle, Header* header, uint size);
@@ -188,13 +191,70 @@ public sealed unsafe class MidiLaunchpadLink : ILaunchpadLink
         // An error that got out of here would end the whole app.
         try
         {
-            if (kind == WinMidi.MessageArrived && Open.TryGetValue(number, out var link))
-                link.Message?.Invoke((byte)message, (byte)(message >> 8), (byte)(message >> 16));
+            if (!Open.TryGetValue(number, out var link)) return;
+            if (kind == WinMidi.MessageArrived) link.Message?.Invoke((byte)message, (byte)(message >> 8), (byte)(message >> 16));
+            else if (kind is WinMidi.LongArrived or WinMidi.LongBroken)
+            {
+                // Windows does not allow giving the buffer back from here.
+                link._filled.Enqueue(((nint)message, kind == WinMidi.LongBroken));
+                link._arrived.Set();
+            }
         }
         catch (Exception) { }
     }
 
-    public void Start() => Check(WinMidi.midiInStart(_in), "Listening to the pads");
+    // Long messages come in memory that Windows is given for them. A custom mode is less than 1 KB.
+    const int BufferSize = 4096, BufferCount = 4;
+    readonly List<nint> _buffers = [];
+    readonly ConcurrentQueue<(nint Buffer, bool Broken)> _filled = new();
+    readonly AutoResetEvent _arrived = new(false);
+    readonly List<byte> _part = [];
+
+    public void Start()
+    {
+        uint size = (uint)sizeof(WinMidi.Header);
+        for (int i = 0; i < BufferCount; i++)
+        {
+            var header = (WinMidi.Header*)NativeMemory.AllocZeroed(size + BufferSize);
+            header->Data = (byte*)header + size;
+            header->Length = BufferSize;
+            int code = WinMidi.midiInPrepareHeader(_in, header, size);
+            if (code != 0)
+            {
+                // The pads work without this. Only their memory can't be read then.
+                NativeMemory.Free(header);
+                Log.Write($"Launchpad: no room for long messages, Windows MIDI error {code}");
+                break;
+            }
+            _buffers.Add((nint)header);
+            WinMidi.midiInAddBuffer(_in, header, size);
+        }
+        Check(WinMidi.midiInStart(_in), "Listening to the pads");
+    }
+
+    public byte[]? Receive(int milliseconds)
+    {
+        long until = Environment.TickCount64 + milliseconds;
+        while (true)
+        {
+            while (_filled.TryDequeue(out var f))
+            {
+                var header = (WinMidi.Header*)f.Buffer;
+                var data = new ReadOnlySpan<byte>(header->Data, (int)Math.Min(header->Recorded, BufferSize));
+                if (f.Broken || data is [0xF0, ..]) _part.Clear();
+                if (!f.Broken) _part.AddRange(data);
+                header->Recorded = 0;
+                WinMidi.midiInAddBuffer(_in, header, (uint)sizeof(WinMidi.Header));
+                if (_part is not [0xF0, .., 0xF7]) continue;
+                byte[] whole = [.. _part];
+                _part.Clear();
+                return whole;
+            }
+            int rest = (int)(until - Environment.TickCount64);
+            if (rest <= 0) return null;
+            _arrived.WaitOne(rest);
+        }
+    }
 
     public void Send(byte[] message)
     {
@@ -233,6 +293,10 @@ public sealed unsafe class MidiLaunchpadLink : ILaunchpadLink
         {
             WinMidi.midiInStop(_in);
             WinMidi.midiInReset(_in);
+            foreach (nint b in _buffers)
+                // Losing a few bytes is better than freeing memory that Windows still uses.
+                if (WinMidi.midiInUnprepareHeader(_in, (WinMidi.Header*)b, (uint)sizeof(WinMidi.Header)) != WinMidi.StillPlaying) NativeMemory.Free((void*)b);
+            _buffers.Clear();
             WinMidi.midiInClose(_in);
         }
         if (_out != 0)

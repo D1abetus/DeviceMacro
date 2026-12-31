@@ -46,6 +46,9 @@ public sealed class ActionPanel : UserControl
     /// <summary>Whether the button has a depth that a game can follow, such as a pedal.</summary>
     public Func<string, bool> HasDepth { get; init; } = _ => false;
 
+    /// <summary>Whether the button can send MIDI from the device's own memory.</summary>
+    public Func<string, bool> SendsMidi { get; init; } = _ => false;
+
     public string Button => _button.Id;
     /// <summary>The macro tool, while it is open.</summary>
     public MacroEditor? Editor { get; private set; }
@@ -198,6 +201,9 @@ public sealed class ActionPanel : UserControl
         if (HasDepth(_button.Id))
             menu.Items.Insert(3, Sub("Game controller", a?.Kind == ActionKind.Axis, MacroText.Axes.Select(x =>
                 Item(x.Name, a?.Kind == ActionKind.Axis && a.Axis == x.Value, () => Set(new() { Kind = ActionKind.Axis, Axis = x.Value })))));
+        if (SendsMidi(_button.Id))
+            menu.Items.Add(Sub("MIDI", a?.Kind == ActionKind.Midi, MacroText.MidiKinds.Select(k =>
+                Item($"{k.Name}…", a?.Midi?.Kind == k.Value, () => _ = SetMidi(a?.Midi is { } now && now.Kind == k.Value ? now : new() { Kind = k.Value, Number = k.Value == MidiKind.Note ? 60 : 0 })))));
         // Without a macro. What has a name, or is not a plain on and off, is chosen in the settings window of the step.
         MenuItem Do(string name, MacroStep step, bool asks)
         {
@@ -264,6 +270,15 @@ public sealed class ActionPanel : UserControl
             if (button != _button.Id || profile != _model.ProfileOf(_device)) return;
         }
         pick();
+    }
+
+    async Task SetMidi(PadMidi midi)
+    {
+        string button = _button.Id;
+        var profile = _model.ProfileOf(_device);
+        var dialog = new MidiWindow(midi, _button.Name);
+        if (!await dialog.Open(this)) return;
+        if (button == _button.Id && profile == _model.ProfileOf(_device)) Set(new() { Kind = ActionKind.Midi, Midi = dialog.Midi });
     }
 
     async Task SetStep(MacroStep step, string name, bool asks)

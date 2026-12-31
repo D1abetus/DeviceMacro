@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace DeviceMacro.Core;
 
 /// <summary>Finds which steps belong together: IF with its ELSE and END IF, and REPEAT with its END.</summary>
@@ -107,7 +109,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -135,7 +137,7 @@ public static class MacroFiles
 }
 
 /// <summary>Plays the steps of one macro.</summary>
-sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, CancellationToken stop)
+sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, PauseGate gate, CancellationToken stop)
 {
     /// <summary>A "Stop macro" step was reached.</summary>
     public sealed class EndException : Exception;
@@ -159,11 +161,14 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (options is not { } o || player.Watcher is not { } watcher || !(o.BlockKeyboard || o.BlockMouse || o.PauseOnMouse)) return null;
         // Without a way to stop, nothing may be blocked.
         bool keys = o.BlockKeyboard && o.StopKeys.Count > 0, mouse = o.BlockMouse && o.StopKeys.Count > 0;
+        HashSet<string> through = [.. o.StopKeys, .. o.OtherKeys ?? []];
         var swallowed = new HashSet<object>();
         (int X, int Y)? at = null;
         return watcher.Watch(keys, mouse || o.PauseOnMouse, e =>
         {
             if (e.Made || e.Ours || _drawing) return false;
+            // A paused macro leaves the computer to the person. Only what went down before that and was kept must not come up now.
+            if (gate.On && (e.Down || e.Kind is not (SeenKind.Key or SeenKind.Button))) return false;
             if (e.Kind == SeenKind.Move && o.PauseOnMouse)
             {
                 // A desk that shakes is not a hand.
@@ -176,18 +181,50 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             }
             if (e.Kind == SeenKind.Key)
             {
-                if (!keys || e.Key != null && o.StopKeys.Contains(e.Key)) return false;
+                if (!keys || e.Key != null && through.Contains(e.Key)) return false;
                 // A key that was down before must be allowed to come up.
-                return e.Key == null || (e.Down ? swallowed.Add(e.Key) || true : swallowed.Remove(e.Key));
+                return e.Key == null ? !gate.On : (e.Down ? swallowed.Add(e.Key) || true : swallowed.Remove(e.Key));
             }
             if (!mouse) return false;
             return e.Kind != SeenKind.Button || (e.Down ? swallowed.Add(e.Button) || true : swallowed.Remove(e.Button));
         });
     }
 
-    /// <summary>Waits while the person moves the mouse, and a little longer.</summary>
-    async Task WhileMouseMoves()
+    /// <summary>Waits while the macro is paused, with its keys up. The answer is how many milliseconds that took.</summary>
+    async Task<long> WhilePaused(CancellationToken until)
     {
+        if (!gate.On) return 0;
+        long since = Environment.TickCount64;
+        held.Rest();
+        while (gate.On) await gate.Going.WaitAsync(until);
+        held.GoOn();
+        return Environment.TickCount64 - since;
+    }
+
+    /// <summary>Waits this long, or without an end. A pause of the macro comes on top of it.</summary>
+    public async Task Rest(double ms, CancellationToken until)
+    {
+        bool endless = ms < 0;
+        while (true)
+        {
+            await WhilePaused(until);
+            long since = Stopwatch.GetTimestamp();
+            using var over = CancellationTokenSource.CreateLinkedTokenSource(until);
+            var wait = Task.Delay(endless ? Timeout.Infinite : (int)Math.Round(ms), over.Token);
+            if (wait.IsCompleted || await Task.WhenAny(wait, gate.Pausing) == wait)
+            {
+                await wait;
+                return;
+            }
+            over.Cancel();
+            if (!endless) ms = Math.Max(0, ms - Stopwatch.GetElapsedTime(since).TotalMilliseconds);
+        }
+    }
+
+    /// <summary>Waits while the macro is paused, and while the person moves the mouse and a little longer. The answer is how long the pause was.</summary>
+    async Task<long> Halt()
+    {
+        long paused = await WhilePaused(stop);
         while (Volatile.Read(ref _mouseMoved) is var last && last != long.MinValue)
         {
             if (Environment.TickCount64 - last >= StillTime.TotalMilliseconds)
@@ -197,6 +234,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             }
             await Task.Delay(50, stop);
         }
+        return paused;
     }
 
     // --- time --------------------------------------------------------------------------
@@ -205,9 +243,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     async Task Pause(int ms)
     {
         double left = Math.Min(ms * _factor, int.MaxValue / 2);
-        await WhileMouseMoves();
-        await Task.Delay((int)Math.Round(left), stop);
-        await WhileMouseMoves();
+        await Halt();
+        await Rest(left, stop);
+        await Halt();
     }
 
     internal static int Clamp(int? ms) => Math.Clamp(ms ?? 0, 0, 86_400_000);
@@ -222,7 +260,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             if (done()) return true;
             if (timeout > 0 && Environment.TickCount64 - start >= timeout) return false;
             await Task.Delay(Look, stop);
-            await WhileMouseMoves();
+            // The time limit stands still too.
+            start += await Halt();
         }
     }
 
@@ -394,7 +433,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         for (int i = 0; i < steps.Count; i++)
         {
             stop.ThrowIfCancellationRequested();
-            await WhileMouseMoves();
+            await Halt();
             var s = steps[i];
             switch (s.Kind)
             {
@@ -496,6 +535,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfVariable: return player.Variables.Matches(s);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
+            case StepKind.IfDns:
+                if (await Desk.AddressFromDns(s, stop) is not { } ip) return false;
+                if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, ip.ToString());
+                return true;
             case StepKind.IfPixel:
                 if (!Desk.PixelMatches(s)) return false;
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
@@ -564,7 +607,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.Headset: (player.Headset ?? throw new InvalidOperationException("The headset is not connected.")).Change(s.Headset ?? HeadsetChange.Noise, s.Count ?? HeadsetSession.Next); break;
             case StepKind.Obs: await (player.Obs ?? throw new InvalidOperationException("OBS can't be used here.")).Do(s, stop); break;
             case StepKind.Discord: await (player.Discord ?? throw new InvalidOperationException("Discord can't be used here.")).Do(s, stop); break;
-            case StepKind.Record: await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s.Turn ?? Turn.Toggle, stop); break;
+            case StepKind.Record: await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s, stop); break;
             case StepKind.PlayClip:
                 string clip = player.Clips?.Latest() ?? throw new InvalidOperationException("There is no clip to play yet. Record one first.");
                 player.PlaySound(slot, clip, Math.Clamp(s.Volume ?? 100, 0, 100));
@@ -648,6 +691,11 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await GoToFound(s, code.Area);
                 break;
             case StepKind.ReadText: await ReadText(s); break;
+            case StepKind.ReadCode:
+                if (await AreaToRead(s) is not { } part) break;
+                if (Desk.CodeToRead(s, part) is { } read) SaveFound(s, read.Text);
+                else TimeRanOut(s, "No barcode or QR code was found on the screen.");
+                break;
             case StepKind.FindObject: await FindObject(s); break;
             case StepKind.ScanObjects: await ScanObjects(s); break;
             case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
@@ -681,6 +729,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.DataList: NextLine(s); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
             case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
+            case StepKind.PrintWindow: await Desk.Print(Desk.LookAtFront(), "DeviceMacro page", s.Printer, stop); break;
             case StepKind.Print: await Desk.Print(MacroFiles.ToPrint(s.Target), s.Printer, stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
@@ -734,14 +783,36 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     async Task<Area?> AreaToRead(MacroStep s)
     {
         if (s.Area != SearchArea.Drawn) return Desk.AreaOf(s);
-        _drawing = true;
-        Area? drawn;
-        try { drawn = await Desk.DrawArea(Clamp(s.TimeoutMs), stop); }
-        finally { _drawing = false; }
-        stop.ThrowIfCancellationRequested();
+        var drawn = await Drawn(Clamp(s.TimeoutMs));
         if (drawn is { } a) return a.Within(Desk.Screens());
         TimeRanOut(s, "No area was drawn on the screen.");
         return null;
+    }
+
+    /// <summary>A pause takes the sheet that is drawn on away, because the computer is the person's own meanwhile. After it they can draw in the time that was left.</summary>
+    /// <param name="timeout">In milliseconds. 0 is without a limit.</param>
+    async Task<Area?> Drawn(int timeout)
+    {
+        double left = timeout;
+        while (true)
+        {
+            await Halt();
+            using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            long since = Environment.TickCount64;
+            Area? drawn = null;
+            _drawing = true;
+            try
+            {
+                var drawing = Desk.DrawArea((int)left, over.Token);
+                if (await Task.WhenAny(drawing, gate.Pausing) != drawing) over.Cancel();
+                drawn = await drawing;
+            }
+            catch (OperationCanceledException) when (over.IsCancellationRequested) { }
+            finally { _drawing = false; }
+            stop.ThrowIfCancellationRequested();
+            if (drawn != null || !over.IsCancellationRequested) return drawn;
+            if (timeout > 0) left = Math.Max(1000, left - (Environment.TickCount64 - since));
+        }
     }
 
     /// <summary>Saves all the text of an area. What was saved before stays when there is none.</summary>
@@ -781,14 +852,18 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     {
         if (player.Watcher is not { } watcher) throw new InvalidOperationException("This step needs Windows.");
         var came = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Pausing the macro is not what it waits for.
+        HashSet<string> own = s.Key == null ? [.. options?.StopKeys ?? [], .. options?.OtherKeys ?? []] : [];
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
         using (watcher.Watch(s.Button == null, s.Key == null, e =>
         {
-            if (!e.Ours && e.Down && (e.Kind == SeenKind.Key && (s.Key == null ? s.Button == null : e.Key == s.Key) || e.Kind == SeenKind.Button && (s.Button == null ? s.Key == null : e.Button == s.Button))) came.TrySetResult();
+            if (!e.Ours && !gate.On && !(e.Key != null && own.Contains(e.Key)) && e.Down && (e.Kind == SeenKind.Key && (s.Key == null ? s.Button == null : e.Key == s.Key) || e.Kind == SeenKind.Button && (s.Button == null ? s.Key == null : e.Button == s.Button))) came.TrySetResult();
             return false;
         }))
         {
             int timeout = Clamp(s.TimeoutMs);
-            var first = await Task.WhenAny(came.Task, Task.Delay(timeout > 0 ? timeout : Timeout.Infinite, stop));
+            var first = await Task.WhenAny(came.Task, Rest(timeout > 0 ? timeout : Timeout.Infinite, over.Token));
+            over.Cancel();
             stop.ThrowIfCancellationRequested();
             if (first != came.Task) TimeRanOut(s, "Nothing was pressed in time.");
         }

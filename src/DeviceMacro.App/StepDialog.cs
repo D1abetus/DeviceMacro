@@ -58,7 +58,12 @@ public sealed class StepDialog : Dialog
     {
         _onCapture.Clear();
         _shortcut = null;
-        var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step, Step.Kind == StepKind.IfPing ? "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both." : null), .. Parts(Step)] : Parts(Step));
+        var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step, Step.Kind switch
+        {
+            StepKind.IfPing => "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both.",
+            StepKind.IfDns => "IF True plays the steps inside when DNS gives an IP address for the name, IF False when it does not. Put ELSE between them to have steps for both.",
+            _ => null
+        }), .. Parts(Step)] : Parts(Step));
         body.Spacing = 14;
         body.MinWidth = 420;
         SetBody(body);
@@ -101,9 +106,14 @@ public sealed class StepDialog : Dialog
             Check("Run as administrator", s.AsAdmin, v => s.AsAdmin = v), Check("Wait until it is open", s.Finish, v => s.Finish = v), Test("Test", OpenNow)],
         StepKind.PowerShell => PowerShell(s),
         StepKind.Url => [Field("Web address", Fillable(Box(s.Target, "Such as youtube.com", v => s.Target = v)))],
-        StepKind.IfPing => [Field("Server", Box(s.Target, "Such as google.com or 192.168.1.1", v => s.Target = v)),
-            Ui.Row(new TextBlock { Text = "Wait for the answer" }, Ui.Number(s.TimeoutMs ?? ServerPing.UsualTime, 500, 60_000, 500, v => s.TimeoutMs = v), Ui.Hint("ms at most")),
-            Hint("Some servers never answer a ping, although they work. Try yours with Test."), Test("Test", () => PingNow(s))],
+        StepKind.IfPing => [Field("Server", Fillable(Box(s.Target, "Such as google.com or 192.168.1.1", v => s.Target = v))),
+            AnswerTime(s),
+            Hint("Some servers never answer a ping, although they work. Try yours with Test."), Test("Test", () => AskNow("Pinging…", async (d, stop) => await d.ServerAnswers(Now(s).Copy(), stop) ? "The server answers." : "The server does not answer."))],
+        StepKind.IfDns => [Field("Name", Fillable(Box(s.Target, "Such as google.com", v => s.Target = v))), AnswerTime(s),
+            Field("Save the IP address to the variable", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
+            Hint("The variable comes by itself with this step. In the steps after it, write its name in braces, such as {dns_ip}, or choose it with Insert a variable. Leave the name empty if you don't need it."),
+            Hint("The DNS server of your network is asked every time, not the memory of Windows."),
+            Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AddressFromDns(Now(s).Copy(), stop) is { } ip ? $"DNS gave {ip}." : "DNS gave no IP address."))],
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
         StepKind.DeleteFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
@@ -135,6 +145,7 @@ public sealed class StepDialog : Dialog
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.ScanCode => ScanParts(s),
         StepKind.ReadText => ReadParts(s),
+        StepKind.ReadCode => [.. AreaToRead(s, "Read the code of", "code"), .. SaveChoice(s, "Save the content to", "code_text"), Test("Test", ReadCodeNow)],
         StepKind.FindObject => FindObjectParts(s),
         StepKind.ScanObjects => ScanObjectParts(s),
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
@@ -169,12 +180,22 @@ public sealed class StepDialog : Dialog
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
         StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v),
             Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],
-        StepKind.Print => Print(s),
+        StepKind.Print =>
+        [
+            Field("File", Path(s.Target, v => s.Target = v, "Choose what to print")), PrinterChoice(s),
+            Hint("PDF files, pictures and text files are printed by DeviceMacro. Other files, such as Word documents, are printed by their own program, if it can do it."),
+            Test("Print now", () => PrintNow((d, stop) => d.Print(MacroFiles.ToPrint(Step.Target), Step.Printer, stop)))
+        ],
+        StepKind.PrintWindow =>
+        [
+            PrinterChoice(s),
+            Hint("Prints what shows in the active window on one page, like a picture of it. What must be scrolled to is left out. For a whole web page or document, use the program's own printing, such as with a Ctrl + P shortcut."),
+            Test("Print now", () => PrintNow(async (d, stop) => await d.Print(await ScreenPick.Behind(this, () => Task.Run(d.LookAtFront)), "DeviceMacro page", Step.Printer, stop)))
+        ],
         StepKind.VirtualDesktop => VirtualDesktop(s),
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
             Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
-        StepKind.Record => [Field("What to do", Pick<Turn>([("Start, and stop the next time", Turn.Toggle), ("Start", Turn.On), ("Stop and save", Turn.Off)], s.Turn ?? Turn.Toggle, v => s.Turn = v == Turn.Toggle ? null : v)),
-            Hint("What is recorded, and the folder of the clips, are chosen in ClipMacro, in Audio settings. The macro goes on while the recording runs, and the clip opens in ClipMacro.")],
+        StepKind.Record => RecordParts(s),
         StepKind.SteamMouse => [TurnTo(s, ("On", "Off")),
             Hint("Without Steam, a Steam Controller moves the pointer, clicks and types. Off stops that while DeviceMacro uses the controller, and its buttons still start macros.")],
         StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
@@ -834,7 +855,7 @@ public sealed class StepDialog : Dialog
 
     // --- PowerShell --------------------------------------------------------------------
 
-    /// <summary>Ends the command or ping that the Test button started.</summary>
+    /// <summary>Ends the command or question that the Test button started.</summary>
     CancellationTokenSource? _command;
 
     Control[] PowerShell(MacroStep s) =>
@@ -853,14 +874,18 @@ public sealed class StepDialog : Dialog
         Test("Test", CommandNow)
     ];
 
-    async void PingNow(MacroStep s)
+    Control AnswerTime(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "Wait for the answer" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? ServerPing.UsualTime, 500, 60_000, 500, v => s.TimeoutMs = v), Ui.Hint("ms at most"));
+
+    /// <summary>For questions whose answer comes from the network.</summary>
+    async void AskNow(string wait, Func<IDesktop, CancellationToken, Task<string>> question)
     {
         if (_model.Desktop is not { } d) return;
         _command?.Cancel();
         var mine = _command = new();
-        _result.Text = "Pinging…";
+        _result.Text = wait;
         string said;
-        try { said = await d.ServerAnswers(s.Copy(), mine.Token) ? "The server answers." : "The server does not answer."; }
+        try { said = await question(d, mine.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception e) { said = e.Message; }
         if (_command == mine) _result.Text = said;
@@ -898,7 +923,7 @@ public sealed class StepDialog : Dialog
         ];
     }
 
-    Control[] Print(MacroStep s)
+    Control PrinterChoice(MacroStep s)
     {
         IReadOnlyList<string> printers = [];
         try { printers = _model.Desktop?.Printers() ?? []; }
@@ -906,23 +931,17 @@ public sealed class StepDialog : Dialog
         List<(string, string?)> choices = [("The default printer of Windows", null), .. printers.Select(p => (p, (string?)p))];
         // A printer that is not there now stays chosen.
         if (s.Printer is { } chosen && !printers.Contains(chosen)) choices.Add(($"{chosen} (not found)", chosen));
-        return
-        [
-            Field("File", Path(s.Target, v => s.Target = v, "Choose what to print")),
-            Field("Printer", Ui.Choice(choices, s.Printer, v => s.Printer = v)),
-            Hint("PDF files, pictures and text files are printed by DeviceMacro. Other files, such as Word documents, are printed by their own program, if it can do it."),
-            Test("Print now", PrintNow)
-        ];
+        return Field("Printer", Ui.Choice(choices, s.Printer, v => s.Printer = v));
     }
 
-    async void PrintNow()
+    async void PrintNow(Func<IDesktop, CancellationToken, Task> print)
     {
         if (_model.Desktop is not { } d) return;
         _command?.Cancel();
         var mine = _command = new();
         _result.Text = "Printing…";
         string said = "Sent to the printer.";
-        try { await d.Print(MacroFiles.ToPrint(Step.Target), Step.Printer, mine.Token); }
+        try { await print(d, mine.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception e) { said = e.Message; }
         if (_command == mine) _result.Text = said;
@@ -1296,6 +1315,73 @@ public sealed class StepDialog : Dialog
         return [.. all];
     }
 
+    enum Recording { StartStop, StartPause, Start, Stop }
+
+    /// <summary>The inputs and outputs of the computer, once Windows has told them.</summary>
+    (List<string> Inputs, List<string> Outputs)? _sounds;
+
+    async Task FindSounds()
+    {
+        try { _sounds = await AudioSettings.Find(); }
+        catch (Exception e)
+        {
+            _sounds = ([], []);
+            Log.Write($"The sound devices could not be read: {e.Message}");
+        }
+    }
+
+    Control[] RecordParts(MacroStep s)
+    {
+        var now = s.Pauses == true ? Recording.StartPause : s.Turn switch { Turn.On => Recording.Start, Turn.Off => Recording.Stop, _ => Recording.StartStop };
+        // Only filled in again, because drawing the whole window anew would take the focus from what is being written.
+        var place = new ContentControl();
+        void ShowDevices() => place.Content = AudioSettings.Recorded(_sounds?.Inputs ?? [], _sounds?.Outputs ?? [], s.Device, s.Playing == true,
+            now == Recording.Stop ? "Every recording that is running" : "Same as in ClipMacro's audio settings", (device, playing) => (s.Device, s.Playing) = (device, playing ? true : null));
+        ShowDevices();
+        if (_sounds == null) _ = Load();
+        async Task Load()
+        {
+            await FindSounds();
+            ShowDevices();
+        }
+        List<Control> all =
+        [
+            Field("What to do", Pick<Recording>([("Start / Stop", Recording.StartStop), ("Start / Pause", Recording.StartPause), ("Start", Recording.Start), ("Stop", Recording.Stop)], now, v => Redraw(() =>
+                (s.Turn, s.Pauses) = (v switch { Recording.Start => Turn.On, Recording.Stop => Turn.Off, _ => null }, v == Recording.StartPause ? true : null)))),
+            Hint(now switch
+            {
+                Recording.StartStop => "The first time starts the recording, and the next time stops it.",
+                Recording.StartPause => "The first time starts the recording, the next one pauses it, and the one after that goes on with the same recording. A Stop step ends it.",
+                Recording.Start => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs. A Stop step ends it.",
+                _ => "Ends the recording, also a paused one."
+            }),
+            Field(now == Recording.Stop ? "Stop the recording of" : "Record from", place)
+        ];
+        if (now != Recording.Stop) all.Add(Hint("Many devices can be recorded at the same time, each with a step of its own."));
+        if (s.EndsRecording)
+        {
+            // A step from an older version is shown as what it is closest to.
+            var after = s.After ??= ClipAfter.Open;
+            all.Add(Field("When it stops", Pick<ClipAfter>([("Open ClipMacro", ClipAfter.Open), ("Save", ClipAfter.Save)], after, v => Redraw(() => s.After = v))));
+            if (after == ClipAfter.Open) all.Add(Hint("Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open."));
+            else
+            {
+                all.Add(Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)));
+                all.Add(Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)));
+                var fixes = Ui.Column([.. MacroText.SoundFixNames.Select(f => Check(f.Name, s.Fixes?.Contains(f.Value), v =>
+                {
+                    List<SoundFix> chosen = [.. (s.Fixes ?? []).Where(x => x != f.Value), .. v == true ? new[] { f.Value } : []];
+                    s.Fixes = chosen.Count > 0 ? chosen : null;
+                }))]);
+                fixes.Spacing = 2;
+                all.Add(Field("Before saving", fixes));
+                all.Add(Hint("The file is named by the date and time, and a file that is there already is never replaced."));
+            }
+        }
+        if (now != Recording.Stop) all.Add(Hint("Mono or stereo, the quality, the length and sound activation come from the audio settings of ClipMacro."));
+        return [.. all];
+    }
+
     Control[] ToImage(MacroStep s, string what = "image")
     {
         var where = Ui.Choice<bool>([($"to the middle of the {what}", false), ($"to a random spot on the {what}", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null);
@@ -1399,6 +1485,21 @@ public sealed class StepDialog : Dialog
             var s = Now(Step).Copy();
             _result.Text = await ScreenPick.Behind(this, () => Task.Run(() => d.FindCode(s) is { } c
                 ? $"Found {c.Kind} at {c.Area.Middle.X}, {c.Area.Middle.Y}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found."));
+        }
+        catch (Exception e) { _result.Text = e.Message; }
+    }
+
+    async void ReadCodeNow()
+    {
+        if (_model.Desktop is not { } d) return;
+        try
+        {
+            var s = Now(Step);
+            _result.Text = await ScreenPick.Behind(this, async () =>
+            {
+                if (await AreaNow(d, s) is not { } area) return "No area was drawn.";
+                return await Task.Run(() => d.CodeToRead(s, area)) is { } c ? $"Found {c.Kind}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found.";
+            });
         }
         catch (Exception e) { _result.Text = e.Message; }
     }

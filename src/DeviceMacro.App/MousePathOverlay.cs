@@ -215,6 +215,8 @@ public sealed partial class MousePathOverlay : Window
                 ended = Environment.TickCount64;
                 return;
             }
+            // Another window started or ended something.
+            if (path != null && ended == null && model.Recorder.Path == path) return;
             End();
             if (model.Recorder.State != RecorderState.Playing || model.Recorder.Path is not { } next) return;
             (path, version, ended, screens) = (next, 0, null, AllScreens());

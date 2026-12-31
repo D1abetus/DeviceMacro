@@ -111,7 +111,7 @@ public class BackupTests
         var from = new Config { Macros = [Keyed("a", "F7"), Keyed("b", "F8"), Keyed("c", "F8")] };
         var here = Config.Fresh();
         here.Macros.Add(Keyed("mine", "F7"));
-        bool Taken(List<string> keys) => ListenShortcut.Problem(here, keys, []).Length > 0;
+        bool Taken(List<string> keys) => Shortcuts.Problem(here, keys, []).Length > 0;
         Assert.Equal(3, Backup.AddMacros(here, from, Taken));
         Assert.Null(here.FindMacro("a")!.HotKey);
         Assert.Equal(["ControlLeft", "F8"], here.FindMacro("b")!.HotKey!.Keys);

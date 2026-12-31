@@ -53,19 +53,7 @@ public sealed class ListenShortcut : UserControl
         _on.Content = keys.Count == 0 ? "No shortcut" : $"{MacroText.Keys(keys)} starts and stops";
         _on.IsEnabled = keys.Count > 0;
         _on.IsChecked = IsOn(_model.Config, _voice);
-        _clash.Text = IsOn(_model.Config, _voice) ? Problem(_model.Config, keys, keys, true) : "";
-    }
-
-    /// <summary>What is wrong with a shortcut, or nothing.</summary>
-    /// <param name="mine">The keys that the same action has now, which are not a clash.</param>
-    /// <param name="inUse">Leaves out those of VoiceMacro and SoundMacro that are turned off.</param>
-    public static string Problem(Config c, IReadOnlyList<string> keys, IReadOnlyList<string> mine, bool inUse = false)
-    {
-        if (keys.Count == 0) return "";
-        if (HotKeys.Parse(keys) is not { } wanted) return "A shortcut needs one key, and Ctrl, Shift, Alt or Win can be with it.";
-        (string Name, List<string> Keys)[] all = [("VoiceMacro", inUse && !c.VoiceKey ? [] : c.VoiceKeys), ("SoundMacro", inUse && !c.SoundKey ? [] : c.SoundKeys), ("Record in the Macro Recorder", c.Recorder.RecordKeys), ("Play in the Macro Recorder", c.Recorder.PlayKeys), ("Stop all macros", c.Recorder.StopAllKeys),
-            .. c.Macros.Where(m => m.HotKey != null).Select(m => ($"the macro \"{m.Name}\"", m.HotKey!.Keys))];
-        return all.FirstOrDefault(a => !ReferenceEquals(a.Keys, mine) && HotKeys.Parse(a.Keys) == wanted).Name is { } other ? $"This shortcut is already used for: {other}." : "";
+        _clash.Text = IsOn(_model.Config, _voice) ? Shortcuts.Problem(_model.Config, keys, keys, true) : "";
     }
 }
 
@@ -77,16 +65,16 @@ public sealed class ShortcutRow : UserControl
         var now = new TextBlock { MinWidth = 90, FontWeight = FontWeight.SemiBold };
         var clash = Clash();
         var change = new Button { Content = "Change" };
-        Avalonia.Automation.AutomationProperties.SetName(change, $"Change the shortcut: {NameOf(use)}");
-        change.Click += (_, _) => _ = new ShortcutWindow(model, NameOf(use), () => Keys(model.Config, use), keys => Set(model.Config, use, keys), use == HotKeys.Use.StopAll
-            ? "Works always, also inside a game. The key does not reach other programs."
-            : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then.").Open(change);
+        Avalonia.Automation.AutomationProperties.SetName(change, $"Change the shortcut: {Shortcuts.NameOf(use)}");
+        change.Click += (_, _) => _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys), $"{Shortcuts.About(use)} " + (use == HotKeys.Use.StopAll
+            ? "The key does not reach other programs."
+            : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then.")).Open(change);
         Content = Ui.Row(now, change, clash);
         void Show()
         {
-            var keys = Keys(model.Config, use);
+            var keys = Shortcuts.Keys(model.Config, use);
             now.Text = keys.Count == 0 ? "No shortcut" : MacroText.Keys(keys);
-            clash.Text = ListenShortcut.Problem(model.Config, keys, keys, true);
+            clash.Text = Shortcuts.Problem(model.Config, keys, keys, true);
         }
         Show();
         AttachedToVisualTree += (_, _) => { model.Changed += Show; Show(); };
@@ -94,27 +82,6 @@ public sealed class ShortcutRow : UserControl
     }
 
     internal static TextBlock Clash() => new() { Foreground = new SolidColorBrush(Color.Parse("#E0A030")), TextWrapping = TextWrapping.Wrap, MaxWidth = 430 };
-
-    public static string NameOf(HotKeys.Use use) => use switch { HotKeys.Use.Record => "Record, and stop recording", HotKeys.Use.Play => "Play, and stop playing", _ => "Stop all macros" };
-
-    public static List<string> Keys(Config c, HotKeys.Use use) => use switch { HotKeys.Use.Record => c.Recorder.RecordKeys, HotKeys.Use.Play => c.Recorder.PlayKeys, _ => c.Recorder.StopAllKeys };
-
-    /// <summary>The answer is what else changed because of it, or nothing.</summary>
-    public static string Set(Config c, HotKeys.Use use, List<string> keys)
-    {
-        var s = c.Recorder;
-        if (use == HotKeys.Use.Record) s.RecordKeys = keys;
-        else if (use == HotKeys.Use.StopAll) s.StopAllKeys = keys;
-        else
-        {
-            s.PlayKeys = keys;
-            if (!s.BlockKeyboard && !s.BlockMouse) return "";
-            // The new one has not been tested.
-            s.BlockKeyboard = s.BlockMouse = false;
-            return "Blocking was turned off, because the shortcut changed.";
-        }
-        return "";
-    }
 }
 
 /// <summary>Asks for one shortcut. It is kept as it is chosen.</summary>
@@ -126,12 +93,13 @@ public class ShortcutWindow : Dialog
     public ShortcutWindow(AppModel model, string label, Func<List<string>> now, Func<List<string>, string> set, string about, string? title = null) : base(title ?? "Macro Recorder shortcut", false, "Close")
     {
         var problem = Ui.Hint("");
+        Action? room = null;
         _picker = new ShortcutPicker(now(), keys =>
         {
-            string clash = ListenShortcut.Problem(model.Config, keys, now());
-            problem.Text = $"{clash} {set(keys)}".Trim();
+            room?.Invoke();
+            problem.Text = $"{Shortcuts.Shape(keys)} {set(keys)}".Trim();
             model.Touch();
-        });
+        }, async keys => (room = await Shortcuts.MakeRoom(model.Config, this, keys, now())) != null);
         var hint = Ui.Hint(about);
         (hint.Width, problem.Width) = (530, 530);
         SetBody(Ui.Column(Ui.Field(label, _picker), problem, hint));

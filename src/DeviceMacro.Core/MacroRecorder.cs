@@ -13,9 +13,28 @@ public sealed class MacroRecorder(RecorderSettings settings, IReadOnlyCollection
 
     public int Count => _steps.Count + (_trail.Count > 0 ? 1 : 0);
 
+    public bool Paused { get; private set; }
+    /// <summary>How long nothing had happened when the pause began.</summary>
+    long _gap;
+
+    /// <summary>What happens during a pause is not recorded, and its time is left out.</summary>
+    /// <param name="now">The time, by the clock of the events.</param>
+    public void Pause(bool on, long now)
+    {
+        if (on == Paused) return;
+        Paused = on;
+        if (!on)
+        {
+            if (_last >= 0) _last = _trailLast = now - _gap;
+            return;
+        }
+        LetGo();
+        _gap = Math.Max(0, now - _last);
+    }
+
     public void Add(SeenInput e)
     {
-        if (e.Ours) return;
+        if (e.Ours || Paused) return;
         if (_last < 0) _last = _trailLast = e.Time;
         switch (e.Kind)
         {
@@ -86,8 +105,14 @@ public sealed class MacroRecorder(RecorderSettings settings, IReadOnlyCollection
     /// <summary>Ends the recording. Nothing stays pressed.</summary>
     public List<MacroStep> Finish()
     {
+        LetGo();
+        return _steps;
+    }
+
+    void LetGo()
+    {
         if (_trail.Count > 0) Pause(_trailLast);
-        // The beginning of the shortcut that ended the recording is not part of it.
+        // The beginning of the shortcut that ended or paused the recording is not part of it.
         while (_steps is [.., { Kind: StepKind.KeyDown } last] && InputKeys.IsModifier(last.Key!) && _keys.Remove(last.Key!)) DropLast();
         // The button that ended it was pressed, but never let go here.
         while (_steps is [.., { Kind: StepKind.MouseDown } last] && _buttons.Remove(last.Button!.Value)) DropLast();
@@ -95,12 +120,14 @@ public sealed class MacroRecorder(RecorderSettings settings, IReadOnlyCollection
         foreach (var b in _buttons) _steps.Add(new() { Kind = StepKind.MouseUp, Button = b });
         _keys.Clear();
         _buttons.Clear();
-        return _steps;
     }
 
     void DropLast()
     {
         _steps.RemoveAt(_steps.Count - 1);
-        if (_steps is [.., { Kind: StepKind.Wait }]) _steps.RemoveAt(_steps.Count - 1);
+        if (_steps is not [.., { Kind: StepKind.Wait, Ms: var ms }]) return;
+        _steps.RemoveAt(_steps.Count - 1);
+        // After a pause the recording goes on, and this time is a part of its next wait.
+        _last -= ms ?? 0;
     }
 }

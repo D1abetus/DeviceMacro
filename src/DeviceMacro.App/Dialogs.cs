@@ -13,6 +13,9 @@ public abstract class Dialog : Window
 {
     readonly ContentControl _body = new();
     protected Button OkButton { get; }
+    protected Button? CancelButton { get; }
+    /// <summary>The row of buttons at the bottom.</summary>
+    protected StackPanel Ends { get; }
     static int _open;
     /// <summary>True while a window asks the person something.</summary>
     public static bool AnyOpen => _open > 0;
@@ -24,12 +27,12 @@ public abstract class Dialog : Window
         OkButton = new Button { Content = ok, IsDefault = true, MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
         OkButton.Classes.Add("accent");
         OkButton.Click += (_, _) => { if (Accept()) Close(true); };
-        var ends = Ui.Row(OkButton);
+        var ends = Ends = Ui.Row(OkButton);
         if (cancel)
         {
             var no = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
             no.Click += (_, _) => Close(false);
-            ends.Children.Add(no);
+            ends.Children.Add(CancelButton = no);
         }
         ends.HorizontalAlignment = HorizontalAlignment.Right;
         ends.Margin = new Thickness(0, 18, 0, 0);
@@ -123,7 +126,7 @@ public sealed class RecorderSettingsWindow : Dialog
     readonly List<ShortcutPicker> _pickers = [];
     readonly TextBlock _note = Ui.Hint("");
     CheckBox _keyboard = new(), _mouse = new();
-    ShortcutPicker? _play;
+    readonly Dictionary<HotKeys.Use, ShortcutPicker> _uses = [];
 
     RecorderSettings S => _model.Config.Recorder;
 
@@ -133,7 +136,7 @@ public sealed class RecorderSettingsWindow : Dialog
         var tabs = new TabControl
         {
             Width = 560, Height = 570, Padding = new Thickness(0, 14, 0, 0),
-            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", Shortcuts()) }
+            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()) }
         };
         tabs.SelectionChanged += (_, _) => { foreach (var p in _pickers) p.Stop(); };
         SetBody(tabs);
@@ -198,8 +201,8 @@ public sealed class RecorderSettingsWindow : Dialog
             c.IsChecked = false;
             if (!await new BlockWindow(_model, mouse).Open(c)) return;
             Change(() => set(true));
-            _play?.Show(S.PlayKeys);
-            _note.Text = $"{MacroText.Keys(S.PlayKeys)} stops the macro.";
+            foreach (var (use, p) in _uses) p.Show(Shortcuts.Keys(_model.Config, use));
+            _note.Text = $"{MacroText.Keys(S.BlockStopKeys())} stops the macro.";
             c.IsChecked = true;
         };
         return c;
@@ -232,30 +235,37 @@ public sealed class RecorderSettingsWindow : Dialog
             Ui.Hint("A recording also holds everything you type, passwords too. It is saved as plain text on this computer."));
     }
 
-    Control Shortcuts()
+    Control ShortcutPickers()
     {
-        var problem = Ui.Hint("");
+        var note = Ui.Hint("");
+        // Making room for one can change another, and what is blocked.
+        void ShowAll()
+        {
+            foreach (var (use, p) in _uses) p.Show(Shortcuts.Keys(_model.Config, use));
+            (_keyboard.IsChecked, _mouse.IsChecked) = (S.BlockKeyboard, S.BlockMouse);
+        }
         Control Picker(HotKeys.Use use)
         {
-            var p = new ShortcutPicker(ShortcutRow.Keys(_model.Config, use), keys =>
+            Action? room = null;
+            var p = new ShortcutPicker(Shortcuts.Keys(_model.Config, use), keys =>
             {
-                problem.Text = ListenShortcut.Problem(_model.Config, keys, ShortcutRow.Keys(_model.Config, use));
-                string more = "";
-                Change(() => more = ShortcutRow.Set(_model.Config, use, keys));
-                if (more == "") return;
-                (_keyboard.IsChecked, _mouse.IsChecked) = (false, false);
-                _note.Text = more;
-            });
+                bool blocks = S.BlockKeyboard || S.BlockMouse;
+                Change(() =>
+                {
+                    room?.Invoke();
+                    Shortcuts.Set(_model.Config, use, keys);
+                });
+                note.Text = Shortcuts.Shape(keys);
+                if (blocks && !S.BlockKeyboard && !S.BlockMouse) note.Text = _note.Text = "Blocking was turned off, because the shortcut that stops the macro changed.";
+                ShowAll();
+            }, async keys => (room = await Shortcuts.MakeRoom(_model.Config, this, keys, Shortcuts.Keys(_model.Config, use))) != null);
+            ToolTip.SetTip(p, Shortcuts.About(use));
             _pickers.Add(p);
-            if (use == HotKeys.Use.Play) _play = p;
-            return Ui.Field(ShortcutRow.NameOf(use), p);
+            _uses[use] = p;
+            return Ui.Field(Shortcuts.NameOf(use), p);
         }
-        return Ui.Column(
-            Picker(HotKeys.Use.Record),
-            Picker(HotKeys.Use.Play),
-            Picker(HotKeys.Use.StopAll),
-            problem,
-            Ui.Hint("Record and Play work while a macro is open here, also inside another program. Stop all macros works always. The other program does not get the key then."));
+        return Ui.Column([note, .. Shortcuts.OfRecorder.Append(HotKeys.Use.StopAll).Select(Picker),
+            Ui.Hint("These work while a macro is open here, also inside another program, and only for what was started in the Macro Recorder. Stop all macros works always and stops everything. The other program does not get the key then.")]);
     }
 
     protected override void OnKey(KeyEventArgs e, bool down)

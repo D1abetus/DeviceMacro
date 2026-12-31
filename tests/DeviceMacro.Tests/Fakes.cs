@@ -140,6 +140,11 @@ sealed class FakeDesktop : IDesktop
         Done.Add($"print {Path.GetFileName(file)} on {printer ?? "the default"}");
         return Task.CompletedTask;
     }
+    public Task Print(Picture picture, string name, string? printer, CancellationToken stop)
+    {
+        Done.Add($"print {picture.Width}x{picture.Height} on {printer ?? "the default"}");
+        return Task.CompletedTask;
+    }
     /// <summary>What a PowerShell command does. Null is that it goes well.</summary>
     public Func<CancellationToken, Task<string?>>? Command;
     public Task<string?> PowerShell(string command, bool admin, CancellationToken stop)
@@ -150,6 +155,9 @@ sealed class FakeDesktop : IDesktop
     /// <summary>The servers that answer.</summary>
     public readonly HashSet<string> Servers = [];
     public Task<bool> Ping(string host, int timeout, CancellationToken stop) { Done.Add($"ping {host} {timeout}"); return Task.FromResult(Servers.Contains(host)); }
+    /// <summary>What DNS knows.</summary>
+    public readonly Dictionary<string, string> Names = [];
+    public Task<System.Net.IPAddress?> Lookup(string name, int timeout, CancellationToken stop) { Done.Add($"dns {name} {timeout}"); return Task.FromResult(Names.TryGetValue(name, out var ip) ? System.Net.IPAddress.Parse(ip) : null); }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 

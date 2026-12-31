@@ -148,8 +148,9 @@ public partial class UiTests
         await Until(() => third.Sound != null && !third.Busy, "the clip");
         Assert.Equal((one, other), (first.OpenFile, second.OpenFile));
         await model.Clips!.Do(Turn.On);
-        await Until(() => Find(w, "Stop").IsEnabled, "the recording of a button");
-        Assert.False(Find(three, "Stop").IsEnabled);
+        Dispatcher.UIThread.RunJobs();
+        // It covers nothing that is open.
+        Assert.All(new Window[] { w, three }, x => Assert.False(Find(x, "Stop").IsEnabled));
         await Task.Delay(100);
         await model.Clips.Do(Turn.Off);
         await Until(() => first.OpenFile != one && !first.Busy, "the clip of the button");

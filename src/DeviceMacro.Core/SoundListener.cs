@@ -2,7 +2,7 @@ namespace DeviceMacro.Core;
 
 /// <summary>Listens to a device or a program and runs the macro of each recorded sound it hears.</summary>
 /// <param name="folder">Where the recordings are.</param>
-public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string folder, SoundSetup setup) : Listener(player, DeviceIds.Sound)
+public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string folder, SoundSetup setup, HeardLately? heard = null) : Listener(player, DeviceIds.Sound, heard)
 {
     const int Rate = SoundFeatures.Rate, Block = Rate / 50;
     /// <summary>How many frames of 10 ms the monitor shows.</summary>

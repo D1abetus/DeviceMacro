@@ -129,7 +129,7 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         List<string> names = MacroVariables.Spot(s) is var (x, y) ? [x, y] : [];
-        if (s.Kind == StepKind.FindObject && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (s.Kind is StepKind.FindObject or StepKind.IfDns && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
         return names.Count > 0 ? $" → {string.Join(", ", names)}" : "";
     }
 
@@ -184,13 +184,15 @@ public static class MacroText
         StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
         StepKind.IfPing => $"IF the server {(string.IsNullOrWhiteSpace(s.Target) ? "(none given)" : s.Target.Trim())} {(s.Not == true ? "does not answer" : "answers")}",
+        StepKind.IfDns => $"IF DNS {(s.Not == true ? "gives no IP address" : "gives an IP address")} for {(string.IsNullOrWhiteSpace(s.Target) ? "(no name given)" : s.Target.Trim())}",
         StepKind.IfVariable => $"IF {VariableName(s)} {(Tests[(int)(s.Test ?? TextTest.Equals)] is var (so, not) && s.Not == true ? not : so)}{(s.Test == TextTest.Empty ? "" : s.Test is null or TextTest.Equals or TextTest.Contains ? $" \"{Short(s.Text)}\"" : $" {Short(s.Text)}")}",
         StepKind.IfPixel => $"IF the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
         StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",
-        StepKind.ScanCode => $"Scan a barcode or QR code to {SavedTo(s)}{Then(s)}",
-        StepKind.ReadText => $"Read the text of {ReadArea(s)} to {SavedTo(s)}",
+        StepKind.ScanCode => $"Find a barcode or QR code and save it to {SavedTo(s)}{Then(s)}",
+        StepKind.ReadText => $"Read the text of {ReadFrom(s)} to {SavedTo(s)}",
+        StepKind.ReadCode => $"Scan a barcode or QR code from {ReadFrom(s)} to {SavedTo(s)}",
         StepKind.FindObject => $"Find {Objects(s)} on the screen{Then(s)}",
-        StepKind.ScanObjects => $"Recognize the objects in {ReadArea(s)}, and save {ObjectLists.First(o => o.Value == (s.Objects ?? ObjectList.NamesAndNumbers)).Name} to {SavedTo(s)}",
+        StepKind.ScanObjects => $"Recognize the objects in {ReadFrom(s)}, and save {ObjectLists.First(o => o.Value == (s.Objects ?? ObjectList.NamesAndNumbers)).Name} to {SavedTo(s)}",
         StepKind.IfText => $"IF {Texts(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.Else => "ELSE",
@@ -215,12 +217,14 @@ public static class MacroText
             DesktopAction.GoTo => $"Go to virtual desktop {Number(s, StepNumbers.Count, s.Count ?? 1)}",
             var d => DesktopActions.First(a => a.Value == d).Name
         },
+        StepKind.PrintWindow => "Print the active window",
         StepKind.Print => $"Print {FileName(s.Target)}",
         StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", PowerAction.LogOut => "Log out of Windows", _ => "Lock the computer" },
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Notches < 0 ? "left" : "right")}{Notches(s)}{At(s)}" : $"Turn the mouse wheel {(s.Notches < 0 ? "down" : "up")}{Notches(s)}{At(s)}",
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
         StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {volume}%" : LinkText(s),
         StepKind.StopSounds => "Stop sounds",
+        StepKind.Record when s.Pauses != true && s.Turn is null or Turn.Toggle => "Start or stop recording sound",
         StepKind.Record or StepKind.PlayClip => LinkText(s),
         StepKind.SteamMouse => $"Steam Controller: {Lower(LinkText(s))}",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
@@ -237,6 +241,11 @@ public static class MacroText
 
     public static readonly (string Name, DesktopAction Value)[] DesktopActions = [("Go to the next virtual desktop", DesktopAction.Next), ("Go to the previous virtual desktop", DesktopAction.Previous),
         ("Go to a virtual desktop by number", DesktopAction.GoTo), ("Make a new virtual desktop", DesktopAction.New), ("Close this virtual desktop", DesktopAction.Close), ("Open Task View", DesktopAction.TaskView)];
+
+    public static readonly (string Name, SoundFormat Value)[] SoundFormats = [("WAV", SoundFormat.Wav), ("MP3", SoundFormat.Mp3), ("M4A", SoundFormat.M4a), ("FLAC", SoundFormat.Flac)];
+
+    public static readonly (string Name, SoundFix Value)[] SoundFixNames =
+        [("Normalize", SoundFix.Normalize), ("Remove hum", SoundFix.Hum), ("Remove breaths", SoundFix.Breaths), ("Remove silence", SoundFix.Silence), ("Remove clicks and crackles", SoundFix.Clicks)];
 
     public static readonly (string Name, ShotFormat Value)[] ShotFormats = [("PNG", ShotFormat.Png), ("JPG", ShotFormat.Jpg), ("WebP", ShotFormat.WebP), ("BMP", ShotFormat.Bmp)];
 
@@ -286,6 +295,7 @@ public static class MacroText
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
         if (s.Kind == StepKind.AppVolume) return s.Volume is { } volume ? $"{AppName(s)} volume {volume}%" : By($"Unmute {AppName(s)}", $"Mute {AppName(s)}", $"Mute or unmute {AppName(s)}");
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
+        if (s is { Kind: StepKind.Record, Pauses: true }) return "Start or pause recording sound";
         if (s.Kind == StepKind.Record) return By("Start recording sound", "Stop recording sound", "Record sound");
         if (s.Kind == StepKind.SteamMouse)
             return By("Mouse and keys on", "Mouse and keys off", "Mouse and keys on or off");
@@ -340,7 +350,7 @@ public static class MacroText
         return Lower(StickWays.First(w => w.Value == way).Name) + (s.Count < 100 || StepNumbers.Any(s, StepNumbers.Count) ? $" {Number(s, StepNumbers.Count, s.Count)} %" : "") + (s.Ms > 0 ? $" for {Time(s, StepNumbers.Ms, s.Ms)}" : "");
     }
 
-    static string ReadArea(MacroStep s) => s.Area switch { SearchArea.Window => "the active window", SearchArea.Region => "an area", SearchArea.Drawn => "the area you draw", _ => "the whole screen" };
+    static string ReadFrom(MacroStep s) => s.Area switch { SearchArea.Window => "the active window", SearchArea.Region => "an area", SearchArea.Drawn => "the area you draw", _ => "the whole screen" };
     static string Objects(MacroStep s) => s.Texts is { Count: > 0 } all ? string.Join(" or ", all.Take(4)) + (all.Count > 4 ? $" or {all.Count - 4} others" : "") : "any object";
     public static readonly (string Name, ObjectList Value)[] ObjectLists = [("the names and numbers", ObjectList.NamesAndNumbers), ("the names", ObjectList.Names), ("the number of all", ObjectList.Number)];
 
@@ -386,11 +396,22 @@ public static class MacroText
         Add(s.Area == SearchArea.Window, "in the window in front");
         Add(s.Area == SearchArea.Region && s.Region is { Count: 4 }, s.Region is [var x, var y, var w, var h] ? $"area {Number(s, StepNumbers.Region[0], x)}, {Number(s, StepNumbers.Region[1], y)}, {Number(s, StepNumbers.Region[2], w)} x {Number(s, StepNumbers.Region[3], h)}" : "");
         Add(s.Area == SearchArea.Place, $"at {Spot(s)}");
+        if (s.Kind == StepKind.Record)
+        {
+            Add(s.Device != null, $"{(s.Playing == true ? "computer sound" : "microphone")}: {(s.Device is { Length: > 0 } device ? device : "Windows default")}");
+            Add(s is { Turn: Turn.Off, Device: null }, "every recording");
+            if (s.EndsRecording && s.After == ClipAfter.Open) all.Add("opens ClipMacro");
+            if (s.EndsRecording && s.After == ClipAfter.Save)
+            {
+                all.Add($"saves as {SoundFormats.First(f => f.Value == (s.SoundAs ?? SoundFormat.Wav)).Name}{(string.IsNullOrWhiteSpace(s.To) ? "" : $" to {s.To.Trim()}")}");
+                all.AddRange(SoundFixNames.Where(f => s.Fixes?.Contains(f.Value) == true).Select(f => Lower(f.Name)));
+            }
+        }
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
-        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ScanObjects, Area: SearchArea.Drawn };
+        bool waits = s.Kind is StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, Area: SearchArea.Drawn };
         Add(waits, s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs) ? $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {Otherwise(s)}" : "without a time limit");
-        Add(s.Kind == StepKind.ReadText && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there is no text");
+        Add(s.Kind is StepKind.ReadText or StepKind.ReadCode && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there is no {(s.Kind == StepKind.ReadCode ? "code" : "text")}");
         Add(s.Kind == StepKind.ScanObjects && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there are no objects");
         Add(s is { Kind: StepKind.ReadText, CleanText: true }, "clean text");
         Add(s is { Kind: StepKind.ScanObjects, Tell: true }, "shows it too");
@@ -398,11 +419,11 @@ public static class MacroText
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
         Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
-        Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ScanObjects, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
+        Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
         Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");
         Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && (v != 100 || StepNumbers.Any(s, StepNumbers.Volume)), $"volume {Number(s, StepNumbers.Volume, s.Volume)}%");
-        Add(s.Kind == StepKind.Print, s.Printer == null ? "on the default printer" : $"on {s.Printer}");
+        Add(s.Kind is StepKind.Print or StepKind.PrintWindow, s.Printer == null ? "on the default printer" : $"on {s.Printer}");
         Add(s.Kind == StepKind.Office, Keys(s.Shortcut));
         Add(s.Kind == StepKind.Office && s.ToFront != true, "to the window in front");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");
@@ -415,6 +436,17 @@ public static class MacroText
     public static string Click(MouseButton? b) => b is MouseButton.Forward or MouseButton.Back ? $"{b}" : $"{b ?? MouseButton.Left} click";
 
     public static string Media(MediaAction? a) => MediaActions.First(x => x.Value == (a ?? MediaAction.PlayPause)).Name;
+
+    public static readonly (string Name, MidiKind Value)[] MidiKinds =
+        [("Note", MidiKind.Note), ("Control change (CC)", MidiKind.Control), ("Program change", MidiKind.Program), ("Fader", MidiKind.Fader)];
+
+    public static string MidiText(PadMidi m) => m.Kind switch
+    {
+        MidiKind.Note => $"Note {PadMidi.NoteName(m.Number)}",
+        MidiKind.Control => $"CC {m.Number}",
+        MidiKind.Program => $"Program {m.Number}",
+        _ => $"Fader CC {m.Number}"
+    };
 
     /// <summary>The short text for a button on the device picture.</summary>
     public static string Describe(Config config, string device, string button, string standard)
@@ -430,6 +462,7 @@ public static class MacroText
             ActionKind.Page => DeckPageText(a.Page),
             ActionKind.Step when a.Step is { } step => LinkText(step),
             ActionKind.Axis => $"Controller: {Lower(AxisName(a.Axis))}",
+            ActionKind.Midi when a.Midi is { } midi => MidiText(midi),
             ActionKind.Stealth => "Stealth",
             ActionKind.Load => $"{(a.Load ?? Load.Cpu).Name()} {(a.Load == Load.GpuTemperature ? "temperature" : "load")}",
             ActionKind.Counter => "Counter",
