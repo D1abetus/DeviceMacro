@@ -39,7 +39,7 @@ public static class StepCatalog
         Wait = new("Wait", "#A9B2BD", "M7,3 h10 M7,21 h10 M8,3 v4 l4,5 l-4,5 v4 M16,3 v4 l-4,5 l4,5 v4",
             new("Wait", () => new() { Kind = StepKind.Wait, Ms = 1000 }),
             new("Wait for a window", () => new() { Kind = StepKind.WaitWindow, Target = "", Title = "", TimeoutMs = 0 }),
-            new("Wait for your input", () => new() { Kind = StepKind.WaitInput, TimeoutMs = 0 }),
+            new("Wait for user input", () => new() { Kind = StepKind.WaitInput, TimeoutMs = 0 }),
             new("Wait for a program", () => new() { Kind = StepKind.WaitProcess, Target = "", TimeoutMs = 0 })),
         Files = new("Files", "#E0A030", "M3,6 h6 l2,2.5 h10 v10.5 h-18 Z",
             new("Open a file or program", () => new() { Kind = StepKind.Launch, Target = "", Arguments = "" }),

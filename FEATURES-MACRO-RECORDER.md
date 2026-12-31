@@ -88,7 +88,7 @@ The first two need a driver. See [Game controllers](FEATURES-DEVICEMACRO.md#game
 | --- | --- |
 | Wait | Waits for a time. A random time can be added. |
 | Wait for a window | Waits until a window appears or is gone. |
-| Wait for your input | Waits until you press any key or mouse button, or the one that you choose. |
+| Wait for user input | Waits until you press any key or mouse button, or the one that you choose. |
 | Wait for a program | Waits until a program is running or has closed. |
 
 The last three can have a time limit, and you choose what happens when it runs out: the macro stops, goes on or goes to a label.
