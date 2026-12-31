@@ -8,9 +8,9 @@ public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
-    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing }
-/// <summary>Where a color or an image is looked for. Place is the spot it was captured from.</summary>
-public enum SearchArea { Screen, Window, Region, Place }
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, ReadText }
+/// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
+public enum SearchArea { Screen, Window, Region, Place, Drawn }
 public enum TextTest { Equals, Contains, Empty }
 public enum PowerAction { ShutDown, Restart, Sleep, Lock, LogOut }
 /// <summary>What happens with the virtual desktops of Windows. For GoTo, Count is the number of the desktop, from 1.</summary>
@@ -131,7 +131,9 @@ public sealed class MacroStep
     /// <summary>For a screenshot. To is the folder, Text the start of the file's name, and Count the quality of the file.</summary>
     public ShotFormat? SaveAs { get; set; }
     public ShotName? Naming { get; set; }
-    /// <summary>Where the content of a scanned code goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>.</summary>
+    /// <summary>Extra spaces, stray marks and broken lines are taken out of the text that was read, see <see cref="ScreenText.Of"/>.</summary>
+    public bool? CleanText { get; set; }
+    /// <summary>Where the content of a scanned code or the text that was read goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>.</summary>
     public SaveTo? SaveTo { get; set; }
 
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
