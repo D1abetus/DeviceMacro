@@ -96,7 +96,7 @@ public sealed class RecorderSettingsWindow : Dialog
 {
     readonly AppModel _model;
     readonly List<ShortcutPicker> _pickers = [];
-    TextBlock _note = Ui.Hint("");
+    readonly TextBlock _note = Ui.Hint("");
     CheckBox _keyboard = new(), _mouse = new();
     bool _testing;
 

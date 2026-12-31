@@ -61,7 +61,6 @@ public sealed partial class AppModel : IDisposable
     public event Action<string>? NoticeChanged;
     /// <summary>A macro started or ended. Raised on any thread.</summary>
     public event Action? MacrosRunningChanged;
-    /// <summary>The names of the macros that run now, whatever started them.</summary>
     /// <summary>The names of the macros that run now, each once. What a button does without a macro is told with the button.</summary>
     public IReadOnlyList<string> RunningMacros => [.. Running.Select(r => r.Name.Length > 0 ? r.Name : RunTitle(r)).Distinct()];
     public IReadOnlyList<RunningMacro> Running => _player.Running;

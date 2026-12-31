@@ -31,6 +31,45 @@ public abstract class DevicePage : Page
     public SessionStatus Status => Session.Status;
 }
 
+/// <summary>A device with a picture, whose buttons are clicked to choose what they do.</summary>
+public abstract class PicturePage : DevicePage
+{
+    public abstract ActionPanel Buttons { get; }
+    public abstract MouseView View { get; }
+    /// <summary>False while some other settings of the device are open.</summary>
+    protected virtual bool Picking => true;
+
+    /// <summary>Joins the picture and the settings of its buttons, which take the place of everything else while they are open.</summary>
+    protected void Fill(AppModel model, Control rest)
+    {
+        Content = new Panel { Children = { rest, Buttons } };
+        View.SelectionChanged += () => Buttons.Pick(View.Selected);
+        Buttons.ButtonChanged += View.Select;
+        View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
+        Buttons.OpenChanged += () => (rest.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
+        model.Changed += View.InvalidateVisual;
+    }
+
+    /// <summary>Pressing a button of the real device chooses it here. Can be called from any thread.</summary>
+    protected void JumpTo(string id) => Dispatcher.UIThread.Post(() =>
+    {
+        if (Picking && IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
+    });
+
+    public override void Reload()
+    {
+        Buttons.Reload();
+        View.InvalidateVisual();
+    }
+
+    public override void Refresh() => Buttons.Refresh();
+    public override void OnKey(KeyEventArgs e, bool down)
+    {
+        if (Picking) Buttons.OnKey(e, down);
+    }
+    public override void StopCapture() => Buttons.StopCapture();
+}
+
 /// <summary>A small battery with its percentage. Hidden while the level is not known, so also for devices without a battery.</summary>
 public sealed class BatteryView : StackPanel
 {
@@ -46,6 +85,13 @@ public sealed class BatteryView : StackPanel
     }
 
     public string? Text => IsVisible ? _text.Text : null;
+
+    /// <param name="listen">Is given what to call, from any thread, when the level changes.</param>
+    public void Follow(Func<BatteryLevel?> level, Action<Action> listen)
+    {
+        Show(level());
+        listen(() => Dispatcher.UIThread.Post(() => Show(level())));
+    }
 
     public void Show(BatteryLevel? level)
     {
@@ -215,7 +261,7 @@ public sealed class KeyboardPage : DevicePage
 
 public enum MouseSection { Macro, Sensitivity, Lights }
 
-public sealed class MousePage : DevicePage
+public sealed class MousePage : PicturePage
 {
     readonly AppModel _model;
     readonly MouseSession _session;
@@ -225,8 +271,9 @@ public sealed class MousePage : DevicePage
     readonly Border _place = new();
 
     public MouseSection Section { get; private set; }
-    public ActionPanel Buttons { get; }
-    public MouseView View { get; }
+    protected override bool Picking => Section == MouseSection.Macro;
+    public override ActionPanel Buttons { get; }
+    public override MouseView View { get; }
     public BatteryView Battery { get; } = new();
 
     public override string Title => _model.NameOf(_session.Device) ?? _session.Model.Name;
@@ -249,21 +296,11 @@ public sealed class MousePage : DevicePage
         _sections = new(Show, ("Macro", MouseSection.Macro), ("Sensitivity", MouseSection.Sensitivity), ("Lights", MouseSection.Lights));
         var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, session.Device, Battery), _place } };
         Grid.SetRow(_place, 1);
-        Content = new Panel { Children = { grid, Buttons } };
-        Battery.Show(session.Battery);
-        session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
-        View.SelectionChanged += () => Buttons.Pick(View.Selected);
-        Buttons.ButtonChanged += View.Select;
-        View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
-        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
-        model.Changed += View.InvalidateVisual;
+        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
+        Fill(model, grid);
         session.StatusChanged += _ => Dispatcher.UIThread.Post(() => { View.Show(G502XLook.Of(session.Model)); ((MouseIcon)Icon).Show(G502XLook.Of(session.Model)); Buttons.Reload(); _speed.Load(); _lights.Load(); });
-        session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
-        {
-            // Pressing a real button jumps to it, but the main ones are needed for using this window.
-            if (id is G502X.Left or "Right" || Section != MouseSection.Macro || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not Window { IsActive: true }) return;
-            Buttons.Pick(id);
-        });
+        // The main ones are needed for using this window.
+        session.ButtonPressed += id => { if (id is not (G502X.Left or "Right")) JumpTo(id); };
         Show(MouseSection.Macro);
     }
 
@@ -277,16 +314,8 @@ public sealed class MousePage : DevicePage
 
     public override void Reload()
     {
-        Buttons.Reload();
+        base.Reload();
         _speed.Load();
         _lights.Load();
-        View.InvalidateVisual();
     }
-
-    public override void Refresh() => Buttons.Refresh();
-    public override void OnKey(KeyEventArgs e, bool down)
-    {
-        if (Section == MouseSection.Macro) Buttons.OnKey(e, down);
-    }
-    public override void StopCapture() => Buttons.StopCapture();
 }

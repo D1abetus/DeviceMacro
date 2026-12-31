@@ -24,7 +24,7 @@ public sealed class StepDialog : Dialog
     public StepDialog(AppModel model, MacroStep step, string title) : base(title)
     {
         _model = model;
-        Step = Macro.Copy(step);
+        Step = step.Copy();
         var aside = model.Recorder.StepAside();
         IDisposable? capture = null;
         void Captured() { foreach (var a in _onCapture.ToArray()) a(); }
@@ -736,10 +736,10 @@ public sealed class StepDialog : Dialog
     async void FindNow()
     {
         if (_model.Desktop is not { } d) return;
-        var s = Macro.Copy(Step);
+        var s = Step.Copy();
         try
         {
-            var found = await ScreenPick.Behind(this, () => Task.Run(() => s.Color != null ? d.FindPixel(s) is var (x, y) ? new Area(x, y, 1, 1) : (Area?)null : d.FindImage(s)));
+            var found = await ScreenPick.Behind(this, () => Task.Run(() => s.Color != null ? d.FindPixel(s) is var (x, y) ? new Area(x, y, 1, 1) : null : d.FindImage(s)));
             _result.Text = found is { } a ? $"Found at {a.X}, {a.Y}." : "Not found.";
         }
         catch (Exception e) { _result.Text = e.Message; }

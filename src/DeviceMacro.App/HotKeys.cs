@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 

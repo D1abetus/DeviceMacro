@@ -1,19 +1,18 @@
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Threading;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
 /// <summary>The tab of an M705.</summary>
-public sealed class MarathonPage : DevicePage
+public sealed class MarathonPage : PicturePage
 {
     readonly AppModel _model;
     readonly MarathonSession _session;
     readonly TextBlock _hint = Ui.Hint("");
 
-    public ActionPanel Buttons { get; }
-    public MouseView View { get; }
+    public override ActionPanel Buttons { get; }
+    public override MouseView View { get; }
     public BatteryView Battery { get; } = new();
 
     public override string Title => _model.TitleFor(_session.Device, Marathon.Name);
@@ -35,20 +34,10 @@ public sealed class MarathonPage : DevicePage
         Grid.SetColumn(battery, 1);
         Grid.SetRow(View, 1);
         Grid.SetColumnSpan(View, 2);
-        Content = new Panel { Children = { grid, Buttons } };
-        Battery.Show(session.Battery);
-        session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
-        View.SelectionChanged += () => Buttons.Pick(View.Selected);
-        Buttons.ButtonChanged += View.Select;
-        View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
-        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
-        model.Changed += View.InvalidateVisual;
+        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
+        Fill(model, grid);
         session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowVersion);
-        session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
-        {
-            // Pressing a real button jumps to it.
-            if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
-        });
+        session.ButtonPressed += JumpTo;
         ShowVersion();
     }
 
@@ -60,14 +49,4 @@ public sealed class MarathonPage : DevicePage
             : "The left and right buttons can't be changed. This version has no thumb button.";
         Buttons.Reload();
     }
-
-    public override void Reload()
-    {
-        Buttons.Reload();
-        View.InvalidateVisual();
-    }
-
-    public override void Refresh() => Buttons.Refresh();
-    public override void OnKey(KeyEventArgs e, bool down) => Buttons.OnKey(e, down);
-    public override void StopCapture() => Buttons.StopCapture();
 }

@@ -14,7 +14,7 @@ public interface IKeyboardLink : IDisposable
 
 public interface IKeyboardFinder : IUnitFinder<IKeyboardLink>
 {
-    /// <summary>True when the last <see cref="Open"/> saw the keyboard, even if it could not be used.</summary>
+    /// <summary>True when the last <see cref="IUnitFinder{T}.Open"/> saw the keyboard, even if it could not be used.</summary>
     bool Present { get; }
 }
 

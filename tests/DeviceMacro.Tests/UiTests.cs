@@ -1337,4 +1337,21 @@ public partial class UiTests
         w.Close();
         File.Delete(Paths.Config);
     }
+
+    [AvaloniaFact]
+    public void The_keyboard_is_drawn_also_after_many_sizes()
+    {
+        var light = new Lighting { Effect = LightEffect.Wave };
+        var view = new KeyboardView { Lighting = () => light };
+        var w = new Window { Content = view, Width = 700, Height = 400 };
+        w.Show();
+        // Enough for the kept letters to be dropped several times, while the frame before is still being drawn.
+        for (int width = 700; width < 1000; width += 6)
+        {
+            w.Width = width;
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(w.CaptureRenderedFrame());
+        }
+        w.Close();
+    }
 }

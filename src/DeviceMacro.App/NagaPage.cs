@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Threading;
 using DeviceMacro.Core;
 
@@ -16,7 +15,7 @@ public static class NagaLook
 }
 
 /// <summary>The tab of a Naga Epic Chroma.</summary>
-public sealed class NagaPage : DevicePage
+public sealed class NagaPage : PicturePage
 {
     readonly AppModel _model;
     readonly NagaSession _session;
@@ -27,8 +26,9 @@ public sealed class NagaPage : DevicePage
     readonly Button _take;
 
     public MouseSection Section { get; private set; }
-    public ActionPanel Buttons { get; }
-    public MouseView View { get; } = new(NagaLook.Look);
+    protected override bool Picking => Section == MouseSection.Macro;
+    public override ActionPanel Buttons { get; }
+    public override MouseView View { get; } = new(NagaLook.Look);
     public BatteryView Battery { get; } = new();
 
     public override string Title => Naga.Name;
@@ -53,21 +53,11 @@ public sealed class NagaPage : DevicePage
         _sections = new(Show, ("Macro", MouseSection.Macro), ("Sensitivity", MouseSection.Sensitivity), ("Lights", MouseSection.Lights));
         var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, DeviceIds.Naga, Battery), _place } };
         Grid.SetRow(_place, 1);
-        Content = new Panel { Children = { grid, Buttons } };
-        Battery.Show(session.Battery);
-        session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
-        View.SelectionChanged += () => Buttons.Pick(View.Selected);
-        Buttons.ButtonChanged += View.Select;
-        View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
-        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
-        model.Changed += View.InvalidateVisual;
+        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
+        Fill(model, grid);
         session.StatusChanged += _ => Dispatcher.UIThread.Post(() => { ShowButtons(); if (Section == MouseSection.Sensitivity) Show(Section); });
         session.Changed += () => Dispatcher.UIThread.Post(ShowButtons);
-        session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
-        {
-            // Pressing a real button jumps to it.
-            if (Section == MouseSection.Macro && IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
-        });
+        session.ButtonPressed += JumpTo;
         Show(MouseSection.Macro);
         ShowButtons();
     }
@@ -135,15 +125,7 @@ public sealed class NagaPage : DevicePage
 
     public override void Reload()
     {
-        Buttons.Reload();
-        View.InvalidateVisual();
+        base.Reload();
         if (Section != MouseSection.Macro) Show(Section);
     }
-
-    public override void Refresh() => Buttons.Refresh();
-    public override void OnKey(KeyEventArgs e, bool down)
-    {
-        if (Section == MouseSection.Macro) Buttons.OnKey(e, down);
-    }
-    public override void StopCapture() => Buttons.StopCapture();
 }

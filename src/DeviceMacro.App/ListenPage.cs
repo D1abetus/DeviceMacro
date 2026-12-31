@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -426,6 +425,4 @@ public abstract class ListenPage : Page
         var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, AllowMultiple = many, FileTypeFilter = [new(title) { Patterns = patterns }] });
         return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
     }
-
-    /// <summary>A list of devices. One that is unplugged now stays chosen.</summary>
 }

@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Threading;
 using DeviceMacro.Core;
 using static DeviceMacro.App.MouseLook;
 
@@ -41,13 +39,13 @@ public static class LogiKeysLook
 }
 
 /// <summary>The tab of a G915, G913 or G815.</summary>
-public sealed class LogiKeysPage : DevicePage
+public sealed class LogiKeysPage : PicturePage
 {
     readonly AppModel _model;
     readonly LogiKeysSession _session;
 
-    public ActionPanel Buttons { get; }
-    public MouseView View { get; } = new(LogiKeysLook.Look);
+    public override ActionPanel Buttons { get; }
+    public override MouseView View { get; } = new(LogiKeysLook.Look);
     public BatteryView Battery { get; } = new();
 
     public override string Title => _model.TitleFor(_session.Device, _session.Model.Name);
@@ -68,28 +66,8 @@ public sealed class LogiKeysPage : DevicePage
         Grid.SetColumn(battery, 1);
         Grid.SetRow(View, 1);
         Grid.SetColumnSpan(View, 2);
-        Content = new Panel { Children = { grid, Buttons } };
-        Battery.Show(session.Battery);
-        session.BatteryChanged += () => Dispatcher.UIThread.Post(() => Battery.Show(session.Battery));
-        View.SelectionChanged += () => Buttons.Pick(View.Selected);
-        Buttons.ButtonChanged += View.Select;
-        View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
-        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
-        model.Changed += View.InvalidateVisual;
-        session.ButtonPressed += id => Dispatcher.UIThread.Post(() =>
-        {
-            // Pressing a real key jumps to it.
-            if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
-        });
+        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
+        Fill(model, grid);
+        session.ButtonPressed += JumpTo;
     }
-
-    public override void Reload()
-    {
-        Buttons.Reload();
-        View.InvalidateVisual();
-    }
-
-    public override void Refresh() => Buttons.Refresh();
-    public override void OnKey(KeyEventArgs e, bool down) => Buttons.OnKey(e, down);
-    public override void StopCapture() => Buttons.StopCapture();
 }

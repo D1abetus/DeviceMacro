@@ -326,4 +326,47 @@ public class CoreTests
         Assert.Equal((RepeatMode.Toggle, 20), (setup["G2"]!.Repeat, setup["G2"]!.RepeatDelayMs));
         Assert.Equal(RepeatMode.WhileHeld, c.Macros[0].Repeat);
     }
+
+    /// <summary>Gives every setting a value, so that one added later is looked at too.</summary>
+    static T Filled<T>() where T : new()
+    {
+        var made = new T();
+        foreach (var p in Settings(typeof(T)))
+        {
+            var type = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+            p.SetValue(made, type == typeof(string) ? p.Name : type == typeof(int) ? 7 : type == typeof(bool) ? true
+                : type.IsEnum ? Enum.GetValues(type).GetValue(1) : type == typeof(List<string>) ? new List<string> { "KeyA" } : type == typeof(List<int>) ? new List<int> { 1, 2, 3, 4 }
+                : type == typeof(List<MacroStep>) ? new List<MacroStep> { Filled<MacroStep>() } : type == typeof(MacroHotKey) ? Filled<MacroHotKey>() : throw new NotSupportedException($"{p.Name} is new: copy it in Copy(), and fill it here"));
+        }
+        return made;
+    }
+
+    static IEnumerable<System.Reflection.PropertyInfo> Settings(Type type) =>
+        type.GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).Where(p => p.CanWrite && p.Name != nameof(Macro.HoldsUntilRelease));
+
+    static void SharesNothing(object a, object b)
+    {
+        Assert.NotSame(a, b);
+        foreach (var p in Settings(a.GetType()).Where(p => p.PropertyType != typeof(string) && p.PropertyType.IsClass)) Assert.NotSame(p.GetValue(a), p.GetValue(b));
+    }
+
+    [Fact]
+    public void A_copied_macro_has_everything_and_shares_nothing()
+    {
+        var m = Filled<Macro>();
+        var copy = m.Copy();
+        static string Text(Macro x) => System.Text.Json.JsonSerializer.Serialize(x, ConfigJson.Default.Macro);
+        Assert.Equal(Text(m), Text(copy));
+        SharesNothing(m, copy);
+        SharesNothing(m.Steps[0], copy.Steps[0]);
+        SharesNothing(m.HotKey!, copy.HotKey!);
+
+        var empty = new Macro().Copy();
+        Assert.Equal(Text(new()), Text(empty));
+        var hold = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = "KeyA" });
+        Assert.False(hold.Copy().HoldsUntilRelease);
+        var tap = hold.ForNotch();
+        Assert.Equal((RepeatMode.Once, 30, false), (tap.Repeat, tap.Steps[0].Ms, tap.HoldsUntilRelease));
+        Assert.Equal((RepeatMode.WhileHeld, (int?)null, true), (hold.Repeat, hold.Steps[0].Ms, hold.HoldsUntilRelease));
+    }
 }

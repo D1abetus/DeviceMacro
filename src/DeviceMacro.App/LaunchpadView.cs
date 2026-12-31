@@ -23,6 +23,7 @@ public sealed class LaunchpadView : Control
 
     static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color)).ToImmutable();
 
+    readonly Cursor _hand = new(StandardCursorType.Hand);
     readonly Dictionary<(int, int), PadFace> _shown = [];
     (int X, int Y)? _pressed, _over;
     Point _from;
@@ -190,7 +191,7 @@ public sealed class LaunchpadView : Control
         if (_pressed is { } p && !_dragging && Point.Distance(at, _from) > DragStart && _shown.GetValueOrDefault(p).Used) _dragging = true;
         if (over == _over) return;
         _over = over;
-        Cursor = over == null ? Cursor.Default : new Cursor(StandardCursorType.Hand);
+        Cursor = over == null ? Cursor.Default : _hand;
         if (_dragging) InvalidateVisual();
     }
 

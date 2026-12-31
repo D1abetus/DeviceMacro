@@ -90,7 +90,7 @@ public sealed partial class Config
             else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
             else if (a.Kind == ActionKind.Stealth) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckStealth }] };
             else if (a.Kind == ActionKind.Page) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckPage, Page = a.Page ?? DeckPage.Next }] };
-            else if (a is { Kind: ActionKind.Step, Step: { } step }) buttons[id] = new() { Steps = [Macro.Copy(step)] };
+            else if (a is { Kind: ActionKind.Step, Step: { } step }) buttons[id] = new() { Steps = [step.Copy()] };
             else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m)
             {
                 var copy = m.Copy();

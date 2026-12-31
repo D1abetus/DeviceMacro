@@ -1,6 +1,5 @@
 using DeviceMacro.Core;
 using HidSharp;
-using HidSharp.Reports;
 
 namespace DeviceMacro.App;
 

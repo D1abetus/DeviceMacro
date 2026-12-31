@@ -17,7 +17,7 @@ public static class Dereverb
         {
             Channels = [.. s.Channels.Select(x =>
             {
-                if (x.AsSpan(from, to - from).IndexOfAnyExceptInRange(-1e-4f, 1e-4f) < 0) return (float[])[.. x];
+                if (x.AsSpan(from, to - from).IndexOfAnyExceptInRange(-1e-4f, 1e-4f) < 0) return [.. x];
                 sound = true;
                 var steps = new Steps(s.Rate);
                 if (Room(x, from, to, steps, s.Rate) is not { } room) return [.. x];
