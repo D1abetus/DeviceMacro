@@ -22,7 +22,7 @@ public sealed record ClipOrder(string For, string Text, Func<AudioSource> Source
 public sealed class ClipPart : AppPart
 {
     /// <summary>What is open. File is null until it has one, and Saved tells whether the file has all the edits.</summary>
-    sealed record Doc(SoundData Sound, SoundPeaks Peaks, string Name, string? File, bool Saved, Shape? Shape = null)
+    internal sealed record Doc(SoundData Sound, SoundPeaks Peaks, string Name, string? File, bool Saved, Shape? Shape = null)
     {
         public SoundTags Tags { get; init; } = SoundTags.None;
         public IReadOnlyList<SoundLabel> Labels { get; init; } = [];
@@ -32,7 +32,25 @@ public sealed class ClipPart : AppPart
     }
 
     /// <summary>The sound as it was before the envelope, and the points of it. They can be moved until something else is changed.</summary>
-    sealed record Shape(SoundData Sound, SoundPeaks Peaks, IReadOnlyList<EnvelopePoint> Points);
+    internal sealed record Shape(SoundData Sound, SoundPeaks Peaks, IReadOnlyList<EnvelopePoint> Points);
+
+    /// <summary>One tab: what is open in it, its own Undo, and the place where it was left.</summary>
+    internal sealed class Tab
+    {
+        public Doc? Doc { get; set; }
+        public List<Doc> Past { get; } = [];
+        public List<Doc> Future { get; } = [];
+        public int From { get; set; }
+        public int To { get; set; }
+        public double First { get; set; }
+        /// <summary>0 until it has been left once. Then all of it shows.</summary>
+        public double Shown { get; set; }
+        public bool Empty => Doc is not { Sound.Length: > 0 };
+        public bool Saved => Doc?.Saved ?? true;
+
+        (SoundPeaks Of, IImage Picture)? _picture;
+        public IImage? Picture => Empty ? null : (_picture is { } p && p.Of == Doc!.Peaks ? p : (_picture = (Doc!.Peaks, WaveView.Small(Doc.Sound, Doc.Peaks))).Value).Picture;
+    }
 
     /// <summary>Edits that can be undone keep the old sound in memory, so there is a limit.</summary>
     const long UndoBytes = 600_000_000;
@@ -41,20 +59,26 @@ public sealed class ClipPart : AppPart
     readonly WaveView _view = new();
     readonly ScrollBar _scroll = new() { Orientation = Orientation.Horizontal, AllowAutoHide = false, Minimum = 0 };
     readonly ContentControl _source = new();
-    readonly TextBlock _name = new() { FontSize = 16, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, _about = Ui.Hint(""), _now = new() { FontSize = 26, Text = "0:00.000", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }, _length = Ui.Hint("");
+    readonly TextBlock _about = Ui.Hint(""), _now = new() { FontSize = 26, Text = "0:00.000", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }, _length = Ui.Hint("");
     readonly TextBox _from = new() { Width = 104 }, _to = new() { Width = 104 };
     readonly LevelMeter _heard = new(), _played = new();
     readonly SelectableTextBlock _tell = new() { TextWrapping = TextWrapping.Wrap };
-    readonly Button _record, _pause, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool, _stretchTool, _close;
+    readonly Button _record, _pause, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool, _stretchTool, _close, _newTab;
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuPause, _menuStop, _menuRecord, _menuSettings, _clearEnvelope;
+    readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuPause, _menuStop, _menuRecord, _menuSettings, _clearEnvelope, _menuClose, _menuNewTab;
     readonly Control[] _needSound, _needSelection, _needRest;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
-    readonly List<Doc> _past = [], _future = [];
+    readonly PartTabs _tabRow = new();
+    readonly List<Tab> _tabs = [new()];
+    /// <summary>The tab that shows. Everything on the page is for it.</summary>
+    Tab _tab;
+    IReadOnlyList<PartTab> _tabsShown = [];
+    List<Doc> _past => _tab.Past;
+    List<Doc> _future => _tab.Future;
+    Doc? _doc { get => _tab.Doc; set => _tab.Doc = value; }
     readonly List<float> _levels = [];
     readonly BoostLevels _boosted = new();
     IReadOnlyList<string> _inputs = [], _outputs = [];
-    Doc? _doc;
     SoundData? _noiseSample;
     /// <summary>Cancels a long work that can be stopped.</summary>
     CancellationTokenSource? _job;
@@ -96,16 +120,18 @@ public sealed class ClipPart : AppPart
     public SoundData? Sound => _doc?.Sound;
     public string? OpenFile => _doc?.File;
     public IReadOnlyList<SoundLabel> Labels => _doc?.Labels ?? [];
-    public bool Saved => _doc?.Saved ?? true;
+    /// <summary>Also the sounds in the other tabs.</summary>
+    public bool Saved => _tabs.All(t => t.Saved);
     public bool Busy => _busy;
-    /// <summary>A file can be opened without taking the place of anything.</summary>
-    public bool Free => !_busy && !_recording && _doc is not { Sound.Length: > 0 };
+    /// <summary>Another tab can be shown or opened. A recording, a long work and a sound for another part hold the page.</summary>
+    public bool Free => !_busy && !_recording && _order == null;
+    public int TabCount => _tabs.Count;
     public string Told => _tell.Text ?? "";
 
     /// <summary>Another window was asked for.</summary>
     public event Action? NewWindow;
-    /// <summary>A recording, and a note about it, that needs another window, because the sound here is not saved.</summary>
-    public event Action<string, string?>? OpenBeside;
+    /// <summary>A tab was taken out of here, and needs a window of its own.</summary>
+    internal event Action<Tab>? TabTaken;
     /// <summary>A new recording was asked for in another window, so that the sound here stays open.</summary>
     public event Action? RecordBeside;
     /// <summary>What is open, for the title of the window.</summary>
@@ -114,7 +140,7 @@ public sealed class ClipPart : AppPart
     /// <param name="first">False for the pages in the extra windows.</param>
     public ClipPart(AppModel model, bool first = true)
     {
-        (_model, _first) = (model, first);
+        (_model, _first, _tab) = (model, first, _tabs[0]);
         _record = ClipTools.Tool("Record", ClipTools.Record, "Records a new clip", StartRecording, true, new SolidColorBrush(Color.Parse("#EF5350")));
         _pause = ClipTools.Tool("Pause", ClipTools.Pause, "", Pause, true);
         _stop = ClipTools.Tool("Stop", ClipTools.Stop, "Stops playing or recording", Stop, true);
@@ -148,11 +174,22 @@ public sealed class ClipPart : AppPart
         var menuLabel = Item("Add label…", () => AskLabel(), "Ctrl+B", "Puts a text or a comment at the cursor, or over the selection. Click a label twice to change it.");
         var level = ClipTools.Tool("Auto normalize", ClipTools.AutoLevel, "Sets the selection, or everything, to a good loudness by itself, without breaking up", AutoLevel);
 
-        _close = Ui.Button("Close", Close, "Closes the sound that is open (Ctrl+W)");
-        var menuClose = Item("Close", Close, "Ctrl+W", "Closes the sound that is open. Undo brings it back.");
+        _close = Ui.Button("Close", Close, "Closes the tab that is open (Ctrl+W)");
+        _menuClose = Item("Close", Close, "Ctrl+W", "Closes the tab that is open");
+        _newTab = ClipTools.Tool("New tab", "M10,3 V17 M3,10 H17", "For another sound, beside this one (Ctrl+T)", NewTab);
+        _menuNewTab = Item("New tab", NewTab, "Ctrl+T", "For another sound, beside this one");
+        _tabRow.Chosen += key => Go((Tab)key);
+        _tabRow.CloseAsked += key => CloseTab((Tab)key);
+        _tabRow.WindowAsked += key => TakeOut((Tab)key);
+        _tabRow.Moved += (key, before) =>
+        {
+            _tabs.Remove((Tab)key);
+            _tabs.Insert(before is Tab b ? _tabs.IndexOf(b) : _tabs.Count, (Tab)key);
+            ShowTabs();
+        };
 
         // Everything is in the menus, and what is used most is also in the buttons below them.
-        MenuItem open = Item("Open…", () => _ = PickAndOpen(), "Ctrl+O", "Opens a sound, or takes the sound of a video such as MP4"),
+        MenuItem open = Item("Open…", () => _ = PickAndOpen(), "Ctrl+O", "Opens a sound, or takes the sound of a video such as MP4. Each one gets a tab."),
             save = Item("Save", () => _ = Save(), "Ctrl+S", "Saves the edits to the same file. A new sound asks for a place."),
             saveAs = Item("Save as…", () => _ = SaveAs(), "Ctrl+Shift+S", "Saves to a place, name and file type that you choose. The sound that was opened stays as it is."),
             export = Sub("Export as", [.. Kinds.Select(k => Item(k.Name, () => _ = PickAndSave(k.Kind)))]),
@@ -205,7 +242,7 @@ public sealed class ClipPart : AppPart
         if (model.Vocals == null) vocals.IsVisible = false;
         foreach (var menu in new[]
         {
-            Sub("File", window, open, menuClose, save, saveAs, export, metadata, new Separator(), convert, macro),
+            Sub("File", _menuNewTab, window, open, _menuClose, save, saveAs, export, metadata, new Separator(), convert, macro),
             Sub("Edit", _menuUndo, _menuRedo, new Separator(), menuCut, menuCopy, _menuPaste, menuDelete, new Separator(), menuKeep, menuSilence, menuAddSilence, new Separator(), menuLabel),
             Sub("Select", all, none, new Separator(), before, after),
             Sub("View", closer, farther, new Separator(), lookPart, lookAll, new Separator(), clipping),
@@ -217,11 +254,12 @@ public sealed class ClipPart : AppPart
         _menu.Closed += (_, _) => _view.Focus();
 
         _needSelection = [cut, copy, delete, keep, silence, _zoomPart, menuCut, menuCopy, menuDelete, menuKeep, menuSilence, none, lookPart];
-        _needSound = [_close, menuClose, zoomIn, zoomOut, _all, _start, _end, _from, _to, save, saveAs, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, metadata, removeSilence, level, addLabel, menuLabel, menuAddSilence, .. effects];
+        _needSound = [zoomIn, zoomOut, _all, _start, _end, _from, _to, save, saveAs, export, macro, all, before, after, closer, farther, lookAll, toStart, toEnd, speed, vocals, metadata, removeSilence, level, addLabel, menuLabel, menuAddSilence, .. effects];
         _needRest = [open, convert];
         _view.EnvelopeChanged += ChangeEnvelope;
         _view.Stretched += Stretch;
         _view.LabelOpened += AskLabel;
+        _view.CloseAsked += Close;
 
         _view.SelectionChanged += () =>
         {
@@ -269,7 +307,9 @@ public sealed class ClipPart : AppPart
         }
         var time = new Border { Background = Ui.Well, CornerRadius = new(6), Width = 170, Height = 48, Child = _now };
         ToolTip.SetTip(time, "Where the cursor, the playing or the recording is");
-        var bottom = Ui.Row(time, Ui.Hint("Selection"), _from, Ui.Hint("–"), _to, _length);
+        _about.Margin = new Thickness(24, 0, 0, 0);
+        (_about.VerticalAlignment, _about.HorizontalAlignment) = (VerticalAlignment.Center, HorizontalAlignment.Right);
+        var bottom = new DockPanel { Children = { Docked(Ui.Row(time, Ui.Hint("Selection"), _from, Ui.Hint("–"), _to, _length), Dock.Left), _about } };
         var grid = new Grid
         {
             RowDefinitions = new("Auto,*,Auto,Auto,Auto"), RowSpacing = 10,
@@ -278,8 +318,9 @@ public sealed class ClipPart : AppPart
         foreach (var (i, c) in grid.Children.Index()) Grid.SetRow(c, i);
 
         var title = new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
-        _close.VerticalAlignment = VerticalAlignment.Center;
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), Docked(_close, Dock.Right), new StackPanel { Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _about } } } };
+        foreach (var b in new[] { _close, _newTab }) (b.VerticalAlignment, b.Margin) = (VerticalAlignment.Center, new Thickness(8, 0, 0, 0));
+        (_tabRow.Margin, _tabRow.VerticalAlignment) = (new Thickness(24, 0, 0, 0), VerticalAlignment.Center);
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), Docked(_close, Dock.Right), Docked(_newTab, Dock.Right), _tabRow } };
         _about.TextWrapping = TextWrapping.NoWrap;
         _about.TextTrimming = TextTrimming.CharacterEllipsis;
         _done = Ui.Button("Done", () => _ = Finish());
@@ -297,7 +338,7 @@ public sealed class ClipPart : AppPart
         {
             bool fits = !_busy && !_recording && FilesIn(e).Count > 0;
             e.DragEffects = fits ? DragDropEffects.Copy : DragDropEffects.None;
-            _view.Drop = fits && _doc is { Sound.Length: > 0 } ? PlaceOf(e) : null;
+            _view.Drop = fits && _doc is { Sound.Length: > 0 } && !OnTabs(e) ? PlaceOf(e) : null;
             e.Handled = true;
         });
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => _view.Drop = null);
@@ -305,7 +346,9 @@ public sealed class ClipPart : AppPart
         {
             _view.Drop = null;
             e.Handled = true;
-            if (FilesIn(e) is { Count: > 0 } files) _ = Add(files, PlaceOf(e));
+            if (FilesIn(e) is not { Count: > 0 } files) return;
+            if (OnTabs(e)) _ = OpenTabs(files);
+            else _ = Add(files, PlaceOf(e));
         });
         void Used(object? sender, EventArgs e) => model.ClipParts.Use(this);
         Window? inside = null;
@@ -460,16 +503,162 @@ public sealed class ClipPart : AppPart
         _view.Labels = _doc?.Labels ?? [];
         if (_doc is { } d)
         {
-            _name.Text = _view.Title = d.Name;
+            _view.Title = d.Name;
             string about = $"{WaveView.Time(d.Sound.Seconds)}  ·  {(d.Sound.Channels.Length == 2 ? "stereo" : "mono")}  ·  {(d.Sound.Rate / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)} kHz  ·  {(d.Saved ? "saved" : "not saved")}";
             _about.Text = about;
             bool tooLoud = d.Peaks.Loudest > 1.0001f;
             if (tooLoud) Tell(TooLoud, true);
             else if (_tell.Text == TooLoud) Tell("");
         }
-        else (_name.Text, _about.Text) = ("No sound open", "Record a clip, or open or drop a sound or a video here");
+        else _about.Text = "No sound open";
+        ShowTabs();
         NameChanged?.Invoke(_doc == null ? "" : _doc.Saved ? _doc.Name : _doc.Name + " *");
         ShowPlace();
+    }
+
+    // --- tabs --------------------------------------------------------------------------
+
+    /// <summary>There is no row before something is open.</summary>
+    void ShowTabs()
+    {
+        PartTab[] tabs = _recording || _tabs.Count > 1 || !_tab.Empty ? [.. _tabs.Select(t => _recording && t == _tab ? new PartTab(t, "Recording", "Press Stop to end it", t.Picture)
+            : t.Empty ? new PartTab(t, "New tab", "Nothing is open here yet") : new PartTab(t, t.Doc!.Name, $"{t.Doc.File ?? t.Doc.Name}{(t.Saved ? "" : "\nIt has changes that are not saved")}", t.Picture, !t.Saved))] : [];
+        // Made again only when something changed, or a press on a tab could lose its button.
+        if (tabs.SequenceEqual(_tabsShown) && _shownTab == _tab) return;
+        (_tabsShown, _shownTab) = (tabs, _tab);
+        _tabRow.Show(tabs, _tab);
+    }
+
+    Tab? _shownTab;
+
+    /// <summary>Shows another tab. What played in the old one stops.</summary>
+    bool Go(Tab tab)
+    {
+        if (tab == _tab) return true;
+        if (!Free)
+        {
+            Tell(_recording ? "Press Stop first." : "Another tab can be shown when this is ready.", true);
+            return false;
+        }
+        LeaveTab();
+        ShowTab(tab);
+        return true;
+    }
+
+    /// <summary>Remembers the place in the tab, for the next time.</summary>
+    void LeaveTab()
+    {
+        _asking?.Hide();
+        (_tab.From, _tab.To, _tab.First, _tab.Shown) = (_view.From, _view.To, _view.First, _view.Shown);
+        _playing?.Cancel();
+        (_paused, _view.Playing) = (null, null);
+    }
+
+    void ShowTab(Tab tab)
+    {
+        _tab = tab;
+        Tell("");
+        ShowDoc(true, tab.From, tab.To);
+        if (tab.Shown > 0 && !tab.Empty && _view.Tool != WaveTool.Stretch) _view.Look(tab.First, tab.Shown);
+        _view.Focus();
+    }
+
+    /// <summary>An empty tab is enough for the next sound, so there is never more than one that was asked for.</summary>
+    void NewTab()
+    {
+        if (!Free) return;
+        var empty = _tabs.FirstOrDefault(t => t.Empty);
+        if (empty == null) _tabs.Insert(_tabs.IndexOf(_tab) + 1, empty = new());
+        if (!Go(empty)) return;
+        ShowTabs();
+        ShowButtons();
+    }
+
+    void NextTab(int step) => Go(_tabs[(_tabs.IndexOf(_tab) + step + _tabs.Count) % _tabs.Count]);
+
+    /// <summary>Changes that are not saved are asked about first, with that tab in sight.</summary>
+    void CloseTab(Tab tab)
+    {
+        if (_busy || _recording || tab.Empty && _tabs.Count == 1) return;
+        if (tab.Saved) Remove(tab);
+        else if (Go(tab)) AskSaved(_close, () => Remove(tab));
+    }
+
+    void Remove(Tab tab)
+    {
+        if (_busy || _recording || !_tabs.Contains(tab)) return;
+        // The last one stays, and Undo brings its sound back.
+        if (_tabs.Count == 1 || _order != null)
+        {
+            if (tab == _tab) Clear();
+            return;
+        }
+        int at = _tabs.IndexOf(tab);
+        if (tab == _tab) LeaveTab();
+        _tabs.Remove(tab);
+        // It would keep the sound in the memory.
+        _separated = null;
+        if (tab == _tab) ShowTab(_tabs[Math.Min(at, _tabs.Count - 1)]);
+        else ShowTabs();
+        ShowButtons();
+    }
+
+    /// <summary>Gives the tab to a window of its own, with its changes and its Undo.</summary>
+    void TakeOut(Tab tab)
+    {
+        if (!Free || !_tabs.Contains(tab)) return;
+        if (!_first && _tabs.Count == 1)
+        {
+            Tell("This sound is in a window of its own already.");
+            return;
+        }
+        if (tab == _tab) LeaveTab();
+        int at = _tabs.IndexOf(tab);
+        _tabs.Remove(tab);
+        if (_tabs.Count == 0) _tabs.Add(new());
+        if (tab == _tab) ShowTab(_tabs[Math.Min(at, _tabs.Count - 1)]);
+        else ShowTabs();
+        ShowButtons();
+        TabTaken?.Invoke(tab);
+    }
+
+    /// <summary>Shows a tab that was taken out of another window. Only for a page where nothing is open yet.</summary>
+    internal void Take(Tab tab)
+    {
+        _tabs.Clear();
+        _tabs.Add(tab);
+        ShowTab(tab);
+    }
+
+    bool OnTabs(DragEventArgs e) => _order == null && _tabRow.IsVisible && new Rect(_tabRow.Bounds.Size).Contains(e.GetPosition(_tabRow));
+
+    async Task OpenTabs(IReadOnlyList<string> files)
+    {
+        foreach (string file in files)
+            if (!await OpenTab(file)) return;
+    }
+
+    /// <summary>Shows the tab where the file is open. False when it is in none of them, or they can't be changed now.</summary>
+    public bool ShowFile(string file) => _tabs.FirstOrDefault(t => string.Equals(t.Doc?.File, file, StringComparison.OrdinalIgnoreCase)) is { } open && Go(open);
+
+    /// <summary>Opens a file beside the other sounds. One that is open already only comes in sight.</summary>
+    public async Task<bool> OpenTab(string file, string? note = null, bool unsaved = false)
+    {
+        if (_busy || _recording) return false;
+        // A sound for another part is made in the tab that shows.
+        if (_order != null) return await OpenSound(file, note, null, unsaved);
+        if (!unsaved && ShowFile(file)) return true;
+        var was = _tab;
+        if (!_tab.Empty) NewTab();
+        var tab = _tab;
+        if (await OpenSound(file, note, null, unsaved)) return true;
+        if (tab == was) return false;
+        // Nothing came into the new tab, so the old one shows again with the reason.
+        string why = Told;
+        Remove(tab);
+        Go(was);
+        Tell(why, true);
+        return false;
     }
 
     /// <summary>For an extra window that closes. A recording that it started is saved.</summary>
@@ -567,13 +756,17 @@ public sealed class ClipPart : AppPart
     {
         if (_doc is not { } d || _busy || _recording || _model.Clips == null) return;
         // What asks something must be seen, and the shortcut may have been pressed in another program.
-        if ((how == ClipOver.Ask || how == ClipOver.Save && !Saved) && TopLevel.GetTopLevel(this) is Window w) PartWindow.BringForward(w);
+        if ((how == ClipOver.Ask || how == ClipOver.Save && !_tab.Saved) && TopLevel.GetTopLevel(this) is Window w) PartWindow.BringForward(w);
         void Close() { if (Clear()) _ = Record(); }
         switch (how)
         {
             case ClipOver.Cancel: Tell("Nothing was recorded, because a sound is open. Settings > General > Record default changes what Record does then."); break;
             case ClipOver.Save: IfSavedNow(Close); break;
             case ClipOver.DontSave: Close(); break;
+            case ClipOver.NewTab:
+                NewTab();
+                if (_tab.Empty) _ = Record();
+                break;
             case ClipOver.NewWindow:
                 _playing?.Cancel();
                 RecordBeside?.Invoke();
@@ -603,6 +796,7 @@ public sealed class ClipPart : AppPart
         var drop = Choice("Don't save", ClipOver.DontSave, "This sound is closed without saving. Undo brings it back.");
         drop.IsVisible = !d.Saved;
         fly.Content = Ui.Column(text, close, drop,
+            Choice("Record in a new tab", ClipOver.NewTab, "This sound stays open in its own tab"),
             Choice("Record in a new window", ClipOver.NewWindow, "This sound stays open here"),
             Choice("Record to beginning", ClipOver.Start, "The new recording goes before this sound"),
             Choice($"Record to selection, {WaveView.Time((double)_view.From / d.Sound.Rate, 3)}", ClipOver.Cursor, "The new recording goes to the cursor, or where the selection starts. What is after that place moves later."),
@@ -614,7 +808,7 @@ public sealed class ClipPart : AppPart
     /// <summary>Saves first when something is not saved. A save that failed or was cancelled stops here.</summary>
     async void IfSavedNow(Action then)
     {
-        if (Saved || await Save()) then();
+        if (_tab.Saved || await Save()) then();
     }
 
     /// <summary>The Play button. After a pause it goes on.</summary>
@@ -682,6 +876,8 @@ public sealed class ClipPart : AppPart
         _source.IsEnabled = free;
         _settings.IsEnabled = _menuSettings.IsEnabled = free && _order == null;
         _done.IsEnabled = sound;
+        _tabRow.IsEnabled = _newTab.IsEnabled = _menuNewTab.IsEnabled = Free;
+        _close.IsEnabled = _menuClose.IsEnabled = sound || Free && _tabs.Count > 1;
         bool plays = _playing != null;
         _play.IsEnabled = _menuPlay.IsEnabled = sound && !plays;
         _playPart.IsEnabled = _menuPlayPart.IsEnabled = sound && !plays && _view.HasSelection;
@@ -755,7 +951,9 @@ public sealed class ClipPart : AppPart
         _past.Add(_doc ?? Nothing);
         _future.Clear();
         _doc = next;
-        while (_past.Count > 1 && (_past.Count > 100 || _past.Append(next).SelectMany(d => new[] { d?.Sound, d?.Shape?.Sound }).OfType<SoundData>().Distinct(ReferenceEqualityComparer.Instance).Cast<SoundData>().Sum(s => s.Bytes) > UndoBytes)) _past.RemoveAt(0);
+        // The limit is for all tabs together.
+        var others = _tabs.Where(t => t != _tab).SelectMany(t => t.Past.Concat(t.Future).Append(t.Doc)).ToList();
+        while (_past.Count > 1 && (_past.Count > 100 || others.Concat(_past).Append(next).SelectMany(d => new[] { d?.Sound, d?.Shape?.Sound }).OfType<SoundData>().Distinct(ReferenceEqualityComparer.Instance).Cast<SoundData>().Sum(s => s.Bytes) > UndoBytes)) _past.RemoveAt(0);
     }
 
     static readonly SoundData Empty = new([[]], 48000);
@@ -1313,7 +1511,8 @@ public sealed class ClipPart : AppPart
         _boosted.Clear();
         _recording = true;
         TellShortcuts();
-        (_name.Text, _about.Text) = ("Recording", RecordingHelp);
+        _about.Text = RecordingHelp;
+        ShowTabs();
         Tell("");
         _view.ShowLive(_levels);
         ShowButtons();
@@ -1321,7 +1520,7 @@ public sealed class ClipPart : AppPart
 
     /// <summary>
     /// Opens the newest recording. While the page is not in sight it waits, so that recording clips all day does not fill the memory.
-    /// One of this page goes into the open sound when that was chosen. What is not saved is not pushed aside: a recording then opens in a window of its own, and one that a button made is left in its folder.
+    /// One of this page goes into the open sound when that was chosen. What is not saved is not pushed aside: a recording then opens in a tab of its own, and one that a button made is left in its folder.
     /// </summary>
     void OpenRecorded()
     {
@@ -1330,7 +1529,7 @@ public sealed class ClipPart : AppPart
         bool unsaved = _doc is { Saved: false, Sound.Length: > 0 };
         if (!File.Exists(file)) return;
         if (mine && _addTo is var (to, at) && _doc?.Sound == to) _ = AddRecording(file, note, at);
-        else if (mine && unsaved && _order == null && OpenBeside is { } beside) beside(file, note);
+        else if (mine && unsaved && _order == null) _ = RecordingInTab(file, note);
         else if (mine) _ = OpenRecording(file, note);
         else if (!unsaved) _ = OpenSound(file, note);
         else Tell($"A new clip was recorded: {file}. It was not opened, because this sound has edits that are not saved. File > Open opens it.");
@@ -1343,12 +1542,17 @@ public sealed class ClipPart : AppPart
         if (!await Add([file], at))
         {
             // Too long together, for example. The recording is not lost.
-            OpenBeside?.Invoke(file, $"The recording was not added to the other sound. {_tell.Text}");
+            await RecordingInTab(file, $"The recording was not added to the other sound. {_tell.Text}");
             return;
         }
         GoTo(_view.To);
         if (note != null) Tell(note);
         Remove(file);
+    }
+
+    async Task RecordingInTab(string file, string? note)
+    {
+        if (await OpenTab(file, note, true)) Remove(file);
     }
 
     void EndRecording()
@@ -1494,7 +1698,7 @@ public sealed class ClipPart : AppPart
 
     async Task PickAndOpen()
     {
-        if (await Pick("Open a sound or a video", false) is [var file]) await OpenSound(file);
+        await OpenTabs(await Pick("Open sounds or videos", true));
     }
 
     static List<string> FilesIn(DragEventArgs e) =>
@@ -1534,7 +1738,7 @@ public sealed class ClipPart : AppPart
         });
     }
 
-    /// <summary>What was open before comes back with Undo.</summary>
+    /// <summary>Opens it in the tab that shows. What was open before comes back with Undo.</summary>
     /// <param name="fixes">Cleaned at once. Undo brings the sound back as it was.</param>
     /// <param name="unsaved">The sound is not saved yet, and saving it asks for a place.</param>
     public Task<bool> OpenSound(string file, string? note = null, IReadOnlyList<SoundFix>? fixes = null, bool unsaved = false) => Work($"Opening {Path.GetFileName(file)}", async () =>
@@ -1594,12 +1798,8 @@ public sealed class ClipPart : AppPart
         return await PickAndSave([first, .. Kinds.Select(k => k.Kind).Where(k => k != first)]) != null;
     }
 
-    /// <summary>Leaves the page empty. Edits that are not saved are asked about first.</summary>
-    void Close()
-    {
-        if (_busy || _recording || _doc is not { Sound.Length: > 0 }) return;
-        IfSaved(_close, () => Clear());
-    }
+    /// <summary>Closes the tab that shows. Edits that are not saved are asked about first.</summary>
+    void Close() => CloseTab(_tab);
 
     bool Clear()
     {
@@ -1612,15 +1812,25 @@ public sealed class ClipPart : AppPart
         return true;
     }
 
-    /// <summary>Goes on at once when everything is saved. Otherwise it asks, and goes on after a save or without one.</summary>
+    /// <summary>Goes on at once when everything is saved. Otherwise it asks about each tab that is not, and goes on after the last answer.</summary>
     /// <param name="from">What the question opens at.</param>
-    public void IfSaved(Control from, Action then)
+    public void IfSaved(Control from, Action then) => IfSaved(from, then, []);
+
+    void IfSaved(Control from, Action then, HashSet<Tab> answered)
     {
-        if (Saved)
+        if (_tabs.Where(t => !t.Saved && !answered.Contains(t)).OrderBy(t => t != _tab).FirstOrDefault() is not { } tab) then();
+        else if (Go(tab)) AskSaved(from, () =>
         {
-            then();
-            return;
-        }
+            answered.Add(tab);
+            // After this question has closed, so that the next one can open.
+            if (_tabs.Any(t => !t.Saved && !answered.Contains(t))) Dispatcher.UIThread.Post(() => IfSaved(from, then, answered));
+            else then();
+        });
+    }
+
+    /// <summary>Asks about the sound that shows, and goes on after a save or without one.</summary>
+    void AskSaved(Control from, Action then)
+    {
         var fly = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
         var text = Ui.Hint($"Do you want to save the changes to \"{_doc?.Name}\"?");
         text.MaxWidth = 360;
@@ -1674,9 +1884,11 @@ public sealed class ClipPart : AppPart
                 SoundLabels.Save(file, d.Labels, d.Sound.Rate);
             });
             // The older versions are not what is in this file any more.
-            foreach (var list in new[] { _past, _future })
+            foreach (var list in _tabs.SelectMany(t => new[] { t.Past, t.Future }))
                 for (int i = 0; i < list.Count; i++)
                     if (string.Equals(list[i].File, file, StringComparison.OrdinalIgnoreCase)) list[i] = list[i] with { Saved = list[i].Sound == d.Sound && list[i].Tags == d.Tags && list[i].Labels.SequenceEqual(d.Labels), InFile = new(d.Sound) };
+            foreach (var t in _tabs)
+                if (t != _tab && t.Doc is { } o && string.Equals(o.File, file, StringComparison.OrdinalIgnoreCase)) t.Doc = o with { Saved = false, InFile = new(d.Sound) };
             _doc = d with { File = file, Name = Path.GetFileNameWithoutExtension(file), Saved = true, InFile = new(d.Sound) };
             _model.Remember(RecentKind.Sound, file);
             ShowDoc(false, _view.From, _view.To);
@@ -1750,6 +1962,9 @@ public sealed class ClipPart : AppPart
             (Key.S, KeyModifiers.Control | KeyModifiers.Shift) => () => { if (!_busy && !_recording) _ = SaveAs(); },
             (Key.S, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = Save(); },
             (Key.W, KeyModifiers.Control) => Close,
+            (Key.T, KeyModifiers.Control) => NewTab,
+            (Key.Tab, KeyModifiers.Control) => () => NextTab(1),
+            (Key.Tab, KeyModifiers.Control | KeyModifiers.Shift) => () => NextTab(-1),
             (Key.N, KeyModifiers.Control) => () => NewWindow?.Invoke(),
             (Key.O, KeyModifiers.Control) => () => { if (!_busy && !_recording) _ = PickAndOpen(); },
             (Key.B, KeyModifiers.Control) => () => AskLabel(),

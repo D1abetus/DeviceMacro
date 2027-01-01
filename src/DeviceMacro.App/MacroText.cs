@@ -99,8 +99,8 @@ public static class MacroText
     public static Func<string?, string?> ProfileName { get; set; } = _ => null;
     public static Func<string, string> PartName { get; set; } = part => part;
 
-    static string ProfileOf(MacroStep s) => ProfileName(s.Profile) is { } name ? $"\"{name}\"" : s.Profile == null ? "(none chosen)" : "(deleted)";
-    static string PartOf(MacroStep s) => s.Part is { Length: > 0 } part ? PartName(part) : "(none chosen)";
+    static string ProfileOf(MacroStep s) => V(ProfileName(s.Profile) is { } name ? $"\"{name}\"" : s.Profile == null ? "(none chosen)" : "(deleted)");
+    static string PartOf(MacroStep s) => V(s.Part is { Length: > 0 } part ? PartName(part) : "(none chosen)");
 
     /// <summary>The name in the settings window, and the one in the line of the step.</summary>
     public static readonly (NetworkKind Value, string Choice, string Name)[] Networks =
@@ -108,21 +108,21 @@ public static class MacroText
 
     static string BatteryOf(MacroStep s) => s.Part switch { null => "the battery of any device", DeviceIds.Computer => "the battery of the computer", _ => $"the battery of {PartOf(s)}" };
 
-    static string FileName(string? path) => string.IsNullOrWhiteSpace(path) ? "(none chosen)" : path[(path.TrimEnd('\\', '/').LastIndexOfAny(['\\', '/']) + 1)..];
-    static string Window(MacroStep s) => string.IsNullOrEmpty(s.Target) ? string.IsNullOrEmpty(s.Title) ? "(none chosen)" : s.Title : s.Target;
-    static string Short(string? text) => (text ?? "").ReplaceLineEndings(" ") is var t && t.Length > 80 ? t[..80] + "…" : t;
-    static string With(MacroStep s, string what) => s.Modifiers is { Count: > 0 } m ? $"{Keys(m)} + {what}" : what;
+    static string FileName(string? path) => V(string.IsNullOrWhiteSpace(path) ? "(none chosen)" : path[(path.TrimEnd('\\', '/').LastIndexOfAny(['\\', '/']) + 1)..]);
+    static string Window(MacroStep s) => V(string.IsNullOrEmpty(s.Target) ? string.IsNullOrEmpty(s.Title) ? "(none chosen)" : s.Title : s.Target);
+    static string Short(string? text) => V((text ?? "").ReplaceLineEndings(" ") is var t && t.Length > 80 ? t[..80] + "…" : t);
+    static string With(MacroStep s, string what) => V(s.Modifiers is { Count: > 0 } m ? $"{Keys(m)} + {what}" : what);
     /// <summary>Clicks can go to a spot first.</summary>
     static string At(MacroStep s) => s.X == null ? "" : $" at {Spot(s)}";
 
     /// <summary>A number of a step, or the calculation that takes its place.</summary>
-    static string Number(MacroStep s, string name, int? number) => StepNumbers.Of(s, name) is { } calculation ? calculation.Trim() : $"{number ?? 0}";
+    static string Number(MacroStep s, string name, int? number) => V(StepNumbers.Of(s, name) is { } calculation ? calculation.Trim() : $"{number ?? 0}");
 
-    static string Spot(MacroStep s) => $"{Number(s, StepNumbers.X, s.X)}, {Number(s, StepNumbers.Y, s.Y)}";
+    static string Spot(MacroStep s) => V($"{Number(s, StepNumbers.X, s.X)}, {Number(s, StepNumbers.Y, s.Y)}");
 
-    static string Time(MacroStep s, string name, int? ms) => StepNumbers.Of(s, name) is { } calculation ? $"{calculation.Trim()} ms" : Time(ms ?? 0);
+    static string Time(MacroStep s, string name, int? ms) => V(StepNumbers.Of(s, name) is { } calculation ? $"{calculation.Trim()} ms" : Time(ms ?? 0));
 
-    static string Rounds(MacroStep s) => $"{Number(s, StepNumbers.Count, s.Count)} {(s.Count == 1 && !StepNumbers.Any(s, StepNumbers.Count) ? "time" : "times")}";
+    static string Rounds(MacroStep s) => V($"{Number(s, StepNumbers.Count, s.Count)} {(s.Count == 1 && !StepNumbers.Any(s, StepNumbers.Count) ? "time" : "times")}");
 
     static readonly (string So, string Not)[] Tests = [("is", "is not"), ("contains", "does not contain"), ("is empty", "is not empty"), ("is more than", "is not more than"), ("is less than", "is not less than"), ("is at least", "is not at least"), ("is at most", "is not at most")];
 
@@ -155,12 +155,59 @@ public static class MacroText
 
     public static string Describe(MacroStep s) => What(s) + Into(s);
 
+    // Around the values of a step, such as a key or a time, while its parts are asked for.
+    const char Begin = '\u0001', End = '\u0002';
+    [ThreadStatic] static bool _parts;
+    static string V(string value) => _parts && value.Length > 0 ? $"{Begin}{value}{End}" : value;
+
+    /// <summary>The same text in parts, so that its values can be shown in boxes. They have no quotation marks there.</summary>
+    public static List<(string Text, bool Value)> Parts(MacroStep s)
+    {
+        string text;
+        _parts = true;
+        try { text = Describe(s); }
+        finally { _parts = false; }
+        var parts = new List<(string Text, bool Value)>();
+        var now = new System.Text.StringBuilder();
+        int depth = 0;
+        void Cut(bool value)
+        {
+            if (now.Length > 0) parts.Add((now.ToString(), value));
+            now.Clear();
+        }
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == Begin && depth++ == 0)
+            {
+                // What belongs around the value is not needed with a box.
+                int last = i;
+                for (int open = 1; open > 0;) open += text[++last] switch { Begin => 1, End => -1, _ => 0 };
+                if (now.Length > 0 && last + 1 < text.Length && (now[^1], text[last + 1]) is (('"', '"') or ('(', ')')))
+                {
+                    now.Length--;
+                    text = text.Remove(last + 1, 1);
+                }
+                Cut(false);
+            }
+            else if (c == End && --depth == 0)
+            {
+                if (i + 1 < text.Length && text[i + 1] == '%') { now.Append('%'); i++; }
+                if (now.Length > 2 && now[0] == '"' && now[^1] == '"') now.Remove(now.Length - 1, 1).Remove(0, 1);
+                Cut(true);
+            }
+            else if (c is not (Begin or End)) now.Append(c);
+        }
+        Cut(false);
+        return parts;
+    }
+
     /// <summary>The variables that a step fills by itself, so that of many alike it is seen which one has which.</summary>
     static string Into(MacroStep s)
     {
         List<string> names = MacroVariables.Spot(s) is var (x, y) ? [x, y] : [];
         if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
-        return names.Count > 0 ? $" → {string.Join(", ", names)}" : "";
+        return names.Count > 0 ? $" → {string.Join(", ", names.Select(V))}" : "";
     }
 
     static string Limits(MacroStep s) => (s.Least, s.Most) switch
@@ -177,7 +224,7 @@ public static class MacroText
         StepKind.KeyPress => $"Press {With(s, KeyLabels.InMacro(s.Key))}",
         StepKind.KeyDown => s.Ms > 0 ? $"Hold {With(s, KeyLabels.InMacro(s.Key))} for {Time(s, StepNumbers.Ms, s.Ms)}" : $"Press {With(s, KeyLabels.InMacro(s.Key))} down",
         StepKind.KeyUp => $"Let {With(s, KeyLabels.InMacro(s.Key))} up",
-        StepKind.Shortcut => $"Shortcut {Keys(s.Shortcut)}",
+        StepKind.Shortcut => $"Shortcut {V(Keys(s.Shortcut))}",
         StepKind.Office => $"{OfficeCatalog.Find(s.Target)?.Name ?? s.Target}: {(string.IsNullOrWhiteSpace(s.Text) ? "(nothing chosen)" : s.Text)}",
         StepKind.GamepadPress => $"Press {GamepadName(s.Gamepad)} on the controller",
         StepKind.GamepadDown => s.Ms > 0 ? $"Hold {GamepadName(s.Gamepad)} on the controller for {Time(s, StepNumbers.Ms, s.Ms)}" : $"Press {GamepadName(s.Gamepad)} down on the controller",
@@ -189,24 +236,24 @@ public static class MacroText
         StepKind.WaitWindow => $"Wait until the window {Window(s)} {(s.Not == true ? "is gone" : "appears")}",
         StepKind.WaitProcess => $"Wait until the program {FileName(s.Target)} {(s.Not == true ? "has closed" : "is running")}",
         StepKind.WaitInput => s.Key != null ? $"Wait until you press {KeyLabels.InMacro(s.Key)}" : s.Button != null ? $"Wait until you press the {Name(s.Button)} mouse button" : "Wait until you press any key or mouse button",
-        StepKind.WaitVoice => $"Wait until you say {(s.Texts is { Count: > 0 } words ? string.Join(" or ", words.Take(4).Select(w => $"\"{w}\"")) + (words.Count > 4 ? $" or {words.Count - 4} others" : "") : "a word (none given)")}",
+        StepKind.WaitVoice => $"Wait until you say {(s.Texts is { Count: > 0 } words ? string.Join(" or ", words.Take(4).Select(w => V($"\"{w}\""))) + (words.Count > 4 ? $" or {words.Count - 4} others" : "") : "a word (none given)")}",
         StepKind.Dictate => s.SaveTo == SaveTo.File ? $"Write what you say to {SavedTo(s)}" : s.SaveTo == SaveTo.Typed ? "Type what you say" : "Write down what you say",
-        StepKind.WaitSound => s.Hear is { Clips: { Count: > 0 } clips } ? $"Wait until the sound {string.Join(" or ", clips.Take(4).Select(c => $"\"{c.Name}\""))}{(clips.Count > 4 ? $" or {clips.Count - 4} others" : "")} is heard" : "Wait for a sound (none given)",
+        StepKind.WaitSound => s.Hear is { Clips: { Count: > 0 } clips } ? $"Wait until the sound {string.Join(" or ", clips.Take(4).Select(c => V($"\"{c.Name}\"")))}{(clips.Count > 4 ? $" or {clips.Count - 4} others" : "")} is heard" : "Wait for a sound (none given)",
         StepKind.WaitScreen => $"Wait until something changes in {ReadFrom(s)}",
         StepKind.WaitClipboard => "Wait until something is copied to the clipboard",
         StepKind.WaitFile => $"Wait until the file {FileName(s.Target)} {s.Event switch { FileEvent.Appears => "exists", FileEvent.Gone => "is gone", _ => "changes" }}",
-        StepKind.WaitTime => $"Wait until the time is {(string.IsNullOrWhiteSpace(s.Text) ? "(none given)" : s.Text.Trim())}{(DaysText(s) is { Length: > 0 } days ? $" on {days}" : "")}",
+        StepKind.WaitTime => $"Wait until the time is {(string.IsNullOrWhiteSpace(s.Text) ? "(none given)" : V(s.Text.Trim()))}{(DaysText(s) is { Length: > 0 } days ? $" on {days}" : "")}",
         StepKind.Click => $"{(s.Count == 2 ? "Double click" : "Click")} the {Name(s.Button)} mouse button{At(s)}",
         StepKind.MouseDown => (s.Ms > 0 ? $"Hold the {Name(s.Button)} mouse button for {Time(s, StepNumbers.Ms, s.Ms)}" : $"Press the {Name(s.Button)} mouse button down") + At(s),
         StepKind.MouseUp => $"Let the {Name(s.Button)} mouse button up{At(s)}",
         StepKind.MouseMove => $"Move the mouse to {Spot(s)}",
         StepKind.MousePath => "Move the mouse as recorded",
         StepKind.MouseDpi => $"Change the mouse speed to {Number(s, StepNumbers.Count, s.Count ?? 800)} DPI",
-        StepKind.Launch => string.IsNullOrWhiteSpace(s.Target) ? "Open a file (none chosen)" : $"Open {s.Target}",
+        StepKind.Launch => string.IsNullOrWhiteSpace(s.Target) ? "Open a file (none chosen)" : $"Open {V(s.Target)}",
         StepKind.PowerShell => string.IsNullOrWhiteSpace(s.Text) ? "Run a PowerShell command (none given)" : $"Run PowerShell: {Short(s.Text.Trim())}",
-        StepKind.Url => string.IsNullOrWhiteSpace(s.Target) ? "Open a web address (none set)" : $"Open {s.Target}",
-        StepKind.CopyFile => $"Copy {FileName(s.Target)} to {(string.IsNullOrWhiteSpace(s.To) ? "(nowhere yet)" : s.To)}",
-        StepKind.MoveFile => $"Move {FileName(s.Target)} to {(string.IsNullOrWhiteSpace(s.To) ? "(nowhere yet)" : s.To)}",
+        StepKind.Url => string.IsNullOrWhiteSpace(s.Target) ? "Open a web address (none set)" : $"Open {V(s.Target)}",
+        StepKind.CopyFile => $"Copy {FileName(s.Target)} to {(string.IsNullOrWhiteSpace(s.To) ? "(nowhere yet)" : V(s.To))}",
+        StepKind.MoveFile => $"Move {FileName(s.Target)} to {(string.IsNullOrWhiteSpace(s.To) ? "(nowhere yet)" : V(s.To))}",
         StepKind.DeleteFile => $"Delete {FileName(s.Target)} to the Recycle Bin",
         StepKind.Focus => $"Activate the window {Window(s)}",
         StepKind.PlaceWindow => (s.X != null, s.Width != null) switch
@@ -229,11 +276,11 @@ public static class MacroText
         StepKind.ClearClipboard => "Clear the clipboard",
         StepKind.SetClipboard => $"Put \"{Short(s.Text)}\" on the clipboard",
         StepKind.PasteClipboard => "Paste from the clipboard",
-        StepKind.WaitPixel => $"Wait until the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
-        StepKind.FindPixel => $"Find the color {s.Color ?? "(none chosen)"}{Then(s)}",
+        StepKind.WaitPixel => $"Wait until the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {V(s.Color ?? "(no color chosen)")}{Then(s)}",
+        StepKind.FindPixel => $"Find the color {V(s.Color ?? "(none chosen)")}{Then(s)}",
         StepKind.WaitImage => $"Wait until {Image(s)} {(s.Not == true ? "is gone from" : "is on")} the screen{(s.Not == true ? "" : Then(s))}",
         StepKind.FindImage => $"Find {Image(s)} on the screen{Then(s)}",
-        StepKind.Screenshot => $"Take a screenshot of {ReadFrom(s)} as {ShotFormats.First(f => f.Value == (s.SaveAs ?? ShotFormat.Png)).Name}",
+        StepKind.Screenshot => $"Take a screenshot of {ReadFrom(s)} as {V(ShotFormats.First(f => f.Value == (s.SaveAs ?? ShotFormat.Png)).Name)}",
         StepKind.IfWindow => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} open",
         StepKind.IfWindowActive => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} in front",
         StepKind.ChangeProfile => s.Part == null ? $"Change all to the profile {ProfileOf(s)}" : $"Change the profile of {PartOf(s)} to {ProfileOf(s)}",
@@ -252,16 +299,16 @@ public static class MacroText
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
         StepKind.IfPing => $"IF the server {(string.IsNullOrWhiteSpace(s.Target) ? "(none given)" : s.Target.Trim())} {(s.Not == true ? "does not answer" : "answers")}",
         StepKind.IfDns => $"IF DNS {(s.Not == true ? "gives no IP address" : "gives an IP address")} for {(string.IsNullOrWhiteSpace(s.Target) ? "(no name given)" : s.Target.Trim())}",
-        StepKind.IfWifi => $"IF Wi-Fi {(s.Not == true ? "is not" : "is")} connected{(string.IsNullOrWhiteSpace(s.Target) ? "" : $" to {s.Target.Trim()}")}",
-        StepKind.IfBluetooth => string.IsNullOrWhiteSpace(s.Target) ? $"IF {(s.Not == true ? "no" : "a")} Bluetooth device is connected" : $"IF the Bluetooth device {s.Target.Trim()} {(s.Not == true ? "is not" : "is")} connected",
+        StepKind.IfWifi => $"IF Wi-Fi {(s.Not == true ? "is not" : "is")} connected{(string.IsNullOrWhiteSpace(s.Target) ? "" : $" to {V(s.Target.Trim())}")}",
+        StepKind.IfBluetooth => string.IsNullOrWhiteSpace(s.Target) ? $"IF {(s.Not == true ? "no" : "a")} Bluetooth device is connected" : $"IF the Bluetooth device {V(s.Target.Trim())} {(s.Not == true ? "is not" : "is")} connected",
         StepKind.Wifi or StepKind.Bluetooth => $"Turn {(s.Kind == StepKind.Wifi ? "Wi-Fi" : "Bluetooth")} {s.Turn switch { Turn.On => "on", Turn.Off => "off", _ => "on or off" }}",
         StepKind.ScreenKeyboard => $"Turn the On-Screen Keyboard {s.Turn switch { Turn.On => "on", Turn.Off => "off", _ => "on or off" }}",
         StepKind.ConnectWifi => $"Connect to the Wi-Fi network {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
         StepKind.ConnectBluetooth => $"Connect the Bluetooth device {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
         StepKind.ScanWifi => $"Scan for {(s.KnownOnly == true ? "saved " : "")}Wi-Fi networks{(s.Security is { } safe ? $" with {NetworkSteps.Securities.First(x => x.Value == safe).Name} security" : "")}",
         StepKind.ScanBluetooth => $"Scan for {(s.KnownOnly == true ? "paired " : "")}Bluetooth devices",
-        StepKind.IfNearWifi => $"IF {(string.IsNullOrWhiteSpace(s.Target) ? "a saved Wi-Fi network" : $"the Wi-Fi network {s.Target.Trim()}")} {(s.Not == true ? "is not" : "is")} found",
-        StepKind.IfNearBluetooth => $"IF {(string.IsNullOrWhiteSpace(s.Target) ? "a paired Bluetooth device" : $"the Bluetooth device {s.Target.Trim()}")} {(s.Not == true ? "is not" : "is")} found",
+        StepKind.IfNearWifi => $"IF {(string.IsNullOrWhiteSpace(s.Target) ? "a saved Wi-Fi network" : $"the Wi-Fi network {V(s.Target.Trim())}")} {(s.Not == true ? "is not" : "is")} found",
+        StepKind.IfNearBluetooth => $"IF {(string.IsNullOrWhiteSpace(s.Target) ? "a paired Bluetooth device" : $"the Bluetooth device {V(s.Target.Trim())}")} {(s.Not == true ? "is not" : "is")} found",
         StepKind.ReadSignal => "Read the signal strength of Wi-Fi",
         StepKind.WaitSignal => $"Wait until the signal of Wi-Fi {(s.Not == true ? "is not" : "is")} {Limits(s)}",
         StepKind.IfSignal => $"IF the signal of Wi-Fi {(s.Not == true ? "is not" : "is")} {Limits(s)}",
@@ -269,7 +316,7 @@ public static class MacroText
         StepKind.IfAsk => $"IF the answer to {Question(s)} is {(s.Not == true ? "No" : "Yes")}",
         StepKind.IfVoice => $"IF the spoken answer to {Question(s)} is {(s.Not == true ? "No" : "Yes")}",
         StepKind.IfVariable => $"IF {VariableName(s)} {(Tests[(int)(s.Test ?? TextTest.Equals)] is var (so, not) && s.Not == true ? not : so)}{(s.Test == TextTest.Empty ? "" : s.Test is null or TextTest.Equals or TextTest.Contains ? $" \"{Short(s.Text)}\"" : $" {Short(s.Text)}")}",
-        StepKind.IfPixel => $"IF the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {s.Color ?? "(no color chosen)"}{Then(s)}",
+        StepKind.IfPixel => $"IF the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {V(s.Color ?? "(no color chosen)")}{Then(s)}",
         StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",
         StepKind.ScanCode => $"Find a barcode or QR code and save it to {SavedTo(s)}{Then(s)}",
         StepKind.ReadText => $"Read the text of {ReadFrom(s)} to {SavedTo(s)}",
@@ -292,9 +339,9 @@ public static class MacroText
         StepKind.Label => string.IsNullOrWhiteSpace(s.Label) ? "Label (no name)" : $"Label {LabelName(s)}",
         StepKind.GoToLabel => $"Go to label {LabelName(s)}",
         StepKind.StopMacro => "Stop this macro",
-        StepKind.RunMacro => $"Run the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
-        StepKind.StartMacro => $"Start the macro {MacroName(s.MacroId) ?? "(none chosen)"} beside this one",
-        StepKind.StopOtherMacro => $"Stop the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
+        StepKind.RunMacro => $"Run the macro {V(MacroName(s.MacroId) ?? "(none chosen)")}",
+        StepKind.StartMacro => $"Start the macro {V(MacroName(s.MacroId) ?? "(none chosen)")} beside this one",
+        StepKind.StopOtherMacro => $"Stop the macro {V(MacroName(s.MacroId) ?? "(none chosen)")}",
         StepKind.Fork => $"Fork: start {BranchName(s)}",
         StepKind.WaitBranch => $"Wait until {BranchName(s)} has ended",
         StepKind.StopBranch => s.Branch == null ? "Stop this branch" : $"Stop {BranchName(s)}",
@@ -322,7 +369,7 @@ public static class MacroText
         StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", PowerAction.LogOut => "Log out of Windows", _ => "Lock the computer" },
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Notches < 0 ? "left" : "right")}{Notches(s)}{At(s)}" : $"Turn the mouse wheel {(s.Notches < 0 ? "down" : "up")}{Notches(s)}{At(s)}",
         StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
-        StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {volume}%" : LinkText(s),
+        StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {V($"{volume}%")}" : LinkText(s),
         StepKind.StopSounds => "Stop sounds",
         StepKind.Record => LinkText(s) + " sound",
         StepKind.PlayClip => LinkText(s),
@@ -394,7 +441,7 @@ public static class MacroText
     /// <summary>What an OBS, Discord, recording, speech to text, app volume or Steam Controller step does, short enough for a key of the Stream Deck.</summary>
     public static string LinkText(MacroStep s)
     {
-        string name = string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target;
+        string name = V(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target);
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
         if (s.Kind == StepKind.AppVolume) return s.Volume is { } volume ? $"{AppName(s)} volume {volume}%" : By($"Unmute {AppName(s)}", $"Mute {AppName(s)}", $"Mute or unmute {AppName(s)}");
         if (s.Kind == StepKind.Dictate) return "Speech to text";
@@ -445,7 +492,7 @@ public static class MacroText
         { } a => a.ToString().Replace("Stick", " stick ") is var t ? t[0] + t[1..].ToLowerInvariant() : ""
     };
 
-    static string GamepadName(GamepadButton? b) => Controllers.NameOf(b ?? GamepadButton.Cross) is var name && name.StartsWith("Arrow") ? Lower(name) : name;
+    static string GamepadName(GamepadButton? b) => V(Controllers.NameOf(b ?? GamepadButton.Cross) is var name && name.StartsWith("Arrow") ? Lower(name) : name);
 
     static string StickText(MacroStep s)
     {
@@ -454,8 +501,8 @@ public static class MacroText
         return Lower(StickWays.First(w => w.Value == way).Name) + (s.Count < 100 || StepNumbers.Any(s, StepNumbers.Count) ? $" {Number(s, StepNumbers.Count, s.Count)} %" : "") + (s.Ms > 0 ? $" for {Time(s, StepNumbers.Ms, s.Ms)}" : "");
     }
 
-    static string ReadFrom(MacroStep s) => s.Area switch { SearchArea.Window => "the active window", SearchArea.Region => "an area", SearchArea.Drawn => "the area you draw", _ => "the whole screen" };
-    static string Objects(MacroStep s) => s.Texts is { Count: > 0 } all ? string.Join(" or ", all.Take(4)) + (all.Count > 4 ? $" or {all.Count - 4} others" : "") : "any object";
+    static string ReadFrom(MacroStep s) => V(s.Area switch { SearchArea.Window => "the active window", SearchArea.Region => "an area", SearchArea.Drawn => "the area you draw", _ => "the whole screen" });
+    static string Objects(MacroStep s) => s.Texts is { Count: > 0 } all ? string.Join(" or ", all.Take(4).Select(V)) + (all.Count > 4 ? $" or {all.Count - 4} others" : "") : "any object";
     public static readonly (string Name, ObjectList Value)[] ObjectLists = [("the names and numbers", ObjectList.NamesAndNumbers), ("the names", ObjectList.Names), ("the number of all", ObjectList.Number)];
 
     /// <summary>The days of a clock time in words, or nothing when it is for every day.</summary>
@@ -479,13 +526,13 @@ public static class MacroText
     }
 
     static string DateOrTime(MacroStep s) => Choices.FormatOf(s) is var f && !Choices.HasDate(f) ? "a time" : Choices.HasTime(f) ? "a date and time" : "a date";
-    static string Question(MacroStep s) => string.IsNullOrWhiteSpace(s.Text) ? "(no question given)" : $"\"{Short(s.Text)}\"";
+    static string Question(MacroStep s) => V(string.IsNullOrWhiteSpace(s.Text) ? "(no question given)" : $"\"{Short(s.Text)}\"");
     static string SavedTo(MacroStep s) => s.SaveTo switch { SaveTo.Variable => VariableName(s), SaveTo.File => string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To), _ => "the clipboard" };
-    static string AppName(MacroStep s) => ProgramRule.NameOf(s.Target ?? "") is { Length: > 0 } name ? name : "(no app chosen)";
+    static string AppName(MacroStep s) => V(ProgramRule.NameOf(s.Target ?? "") is { Length: > 0 } name ? name : "(no app chosen)");
     static string Front(MacroStep s) => string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) ? "in front" : Window(s);
     static string Notches(MacroStep s) => StepNumbers.Any(s, StepNumbers.Count) || Math.Abs(s.Notches) != 1 ? $" {Number(s, StepNumbers.Count, Math.Abs(s.Notches))} notches" : "";
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
-    static string Image(MacroStep s) => s.Image?.Split(':')[0].TrimEnd('a') is { Length: > 0 } size ? $"the image ({(s.Frame is [_, _, var w, var h] ? $"{w}x{h}" : size)})" : "an image (none chosen)";
+    static string Image(MacroStep s) => s.Image?.Split(':')[0].TrimEnd('a') is { Length: > 0 } size ? $"the image ({V(s.Frame is [_, _, var w, var h] ? $"{w}x{h}" : size)})" : "an image (none chosen)";
 
     /// <summary>What the macro does when the step did not work out.</summary>
     static string Otherwise(MacroStep s) => (s.LateBranch != null ? $"starts {BranchName(s.LateBranch)} and " : "") + (s.Label != null ? $"goes to label {LabelName(s)}" : s.GoOn == true ? "goes on" : s.LateBranch != null ? "stops this branch" : "stops");
@@ -493,17 +540,17 @@ public static class MacroText
     /// <summary>The step does something else than stop the macro when it did not work out.</summary>
     static bool HasOtherwise(MacroStep s) => s.GoOn == true || s.Label != null || s.LateBranch != null;
 
-    static string VariableName(MacroStep s) => MacroVariables.Clean(s.Variable) is { Length: > 0 } name ? name : "(no variable chosen)";
+    static string VariableName(MacroStep s) => V(MacroVariables.Clean(s.Variable) is { Length: > 0 } name ? name : "(no variable chosen)");
 
     static string BranchName(MacroStep s) => BranchName(s.Branch);
-    static string BranchName(string? name) => string.IsNullOrWhiteSpace(name) ? "a branch (none chosen)" : $"\"{name.Trim()}\"";
+    static string BranchName(string? name) => V(string.IsNullOrWhiteSpace(name) ? "a branch (none chosen)" : $"\"{name.Trim()}\"");
 
-    static string LabelName(MacroStep s) => string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"";
+    static string LabelName(MacroStep s) => V(string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"");
 
     /// <summary>Where the lines of a data list are.</summary>
     static string ListName(MacroStep s) => s.Target == null ? "the list" : string.IsNullOrWhiteSpace(s.Target) ? "a file (none chosen)" : FileName(s.Target);
 
-    static string Texts(MacroStep s) => s.Texts is { Count: > 0 } all ? $"the text {string.Join(" or ", all.Select(t => $"\"{t}\""))}" : "a text (none given)";
+    static string Texts(MacroStep s) => s.Texts is { Count: > 0 } all ? $"the text {string.Join(" or ", all.Select(t => V($"\"{t}\"")))}" : "a text (none given)";
 
     public static readonly (string Name, WhichPlace Value)[] Places =
     [

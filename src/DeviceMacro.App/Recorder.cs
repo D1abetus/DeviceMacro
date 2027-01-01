@@ -247,7 +247,8 @@ public sealed class Recorder
     // --- playing -----------------------------------------------------------------------
 
     /// <param name="debug">Plays it one step at a time, once.</param>
-    public void StartPlaying(Macro macro, MacroDebugger? debug = null)
+    /// <param name="once">One round, whatever the settings say.</param>
+    public void StartPlaying(Macro macro, MacroDebugger? debug = null, bool once = false)
     {
         if (State == RecorderState.Recording || Plays(macro.Id) || !macro.AllSteps.Any()) return;
         var s = Settings;
@@ -256,11 +257,15 @@ public sealed class Recorder
         // The random parts at their shortest, so that a macro that may end soon is not said to last.
         var time = MacroTime.Of(macro, _model.Config.FindMacro);
         double factor = RecorderSettings.PauseFactor(s.Speed);
-        bool lasts = time.Endless || s.Repeat == 0 || time.Least * factor * s.Repeat >= PlayingBar.UsualWait;
+        int repeat = once ? 1 : s.Repeat;
+        bool lasts = time.Endless || repeat == 0 || time.Least * factor * repeat >= PlayingBar.UsualWait;
         _playing.Add(new(macro.Id, debug == null && (s.BlockKeyboard || s.BlockMouse), path, lasts, debug));
         Tell();
-        _player.Press(SlotOf(macro.Id), macro.Copy(), options: debug != null ? s.DebugOptions(debug, path) : s.Options(s.BlockStopKeys(), path));
+        _player.Press(SlotOf(macro.Id), macro.Copy(), options: debug != null ? s.DebugOptions(debug, path) : s.Options(s.BlockStopKeys(), path) with { Repeat = repeat });
     }
+
+    /// <summary>Where what Play has started is now. See <see cref="MacroPlayer.Progress"/>.</summary>
+    public (int Round, int Rounds, IReadOnlyDictionary<int, PlayPlace> Places)? Progress(string macro) => _player.Progress(SlotOf(macro));
 
     /// <summary>Stops what Play has started, with its sounds. The same macro goes on when something else has started it.</summary>
     /// <param name="macro">Null is all of them.</param>

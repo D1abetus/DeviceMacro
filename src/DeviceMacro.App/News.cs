@@ -6,6 +6,16 @@ public sealed record News(Version Version, params string[] Lines)
     /// <summary>The newest first. Every release adds its own, and the home page shows it after the update.</summary>
     public static readonly IReadOnlyList<News> All =
     [
+        new(new(0, 47, 0),
+            "The macro editor has a new look: steps are cards with their values in boxes, and lines show what is inside an IF or REPEAT.",
+            "The step menus have their names beside the pictures. « above them leaves only the pictures.",
+            "Steps get smaller by themselves when a macro does not fit in the window. Settings > Look has other sizes.",
+            "The selected step has Play, Edit, Copy and Delete, and + between two steps adds a new one there.",
+            "The step that is played glows, and you see which round it is.",
+            "A macro that sounds or words play shows SoundMacro or VoiceMacro on its card.",
+            "ClipMacro keeps many sounds open in tabs, and a cross removes the open sound.",
+            "ImageMacro has tabs, barcodes, a code reader, ready sizes for new images, and text that is written straight on the image.",
+            "Shortcuts in the home page's settings have a page for each part, now also for ImageMacro."),
         new(new(0, 46, 0),
             "The home page has a card for each connected device and for each part of the app. A click opens it.",
             "Recent takes you back to the macros, sounds and images that you opened or changed last.",

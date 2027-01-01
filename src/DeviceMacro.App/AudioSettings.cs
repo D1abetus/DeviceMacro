@@ -124,7 +124,7 @@ static class AudioSettings
     {
         var c = model.Config;
         var over = Named(Ui.Choice<ClipOver>([("Ask", ClipOver.Ask), ("Cancel", ClipOver.Cancel), ("Save", ClipOver.Save), ("Don't save", ClipOver.DontSave), ("Record to beginning", ClipOver.Start),
-            ("Record to selection", ClipOver.Cursor), ("Record to end", ClipOver.End), ("Record in a new window", ClipOver.NewWindow)], c.ClipOver, v => { c.ClipOver = v; model.SoundsChosen(from); reload(); }), "Record default");
+            ("Record to selection", ClipOver.Cursor), ("Record to end", ClipOver.End), ("Record in a new tab", ClipOver.NewTab), ("Record in a new window", ClipOver.NewWindow)], c.ClipOver, v => { c.ClipOver = v; model.SoundsChosen(from); reload(); }), "Record default");
         ToolTip.SetTip(over, "What Record in ClipMacro does when a sound is open already");
         string about = c.ClipOver switch
         {
@@ -134,6 +134,7 @@ static class AudioSettings
             ClipOver.Start => "the recording is added before it.",
             ClipOver.Cursor => "the recording is added at the cursor, or where the selection starts. Nothing is removed: what is after that place moves later.",
             ClipOver.End => "the recording is added after it.",
+            ClipOver.NewTab => "the recording is made in a new tab, and the open sound stays in its own.",
             ClipOver.NewWindow => "the recording is made in a new window, and the open sound stays as it is.",
             _ => "ClipMacro asks what to do."
         };

@@ -472,11 +472,18 @@ public sealed class MacroFolderPage : UserControl
             string told = string.Join("\n", events.Select(e => $"When {MacroText.Event(e)}{(e.On ? "" : " (off)")}"));
             all.Add(new("#F59E42", FolderLooks.Icons["Lightning"], events is [var one] ? any ? MacroText.Event(one) : "Event off" : any ? $"{events.Count(e => e.On)} events" : "Events off", told, !any, $"Events for {m.Name}", here ? c => AskEvents(m, c) : null));
         }
-        foreach (var g in users[m.Id].GroupBy(u => (u.Device, u.Button)))
+        string Told(IEnumerable<(string Device, string Button, string Title, string Profile)> who) =>
+            string.Join("\n", who.GroupBy(u => (u.Device, u.Button)).Select(g => $"{char.ToUpperInvariant(g.First().Title[0])}{g.First().Title[1..]} plays this macro in the profile {string.Join(", ", g.Select(u => u.Profile).Distinct())}"));
+        // All words and all sounds have one badge with the name of their app, and its tip tells which they are.
+        foreach (var g in users[m.Id].GroupBy(u => DeviceIds.KindOf(u.Device) is DeviceIds.Voice or DeviceIds.Sound ? (DeviceIds.KindOf(u.Device), "") : (u.Device, u.Button)))
         {
-            string kind = DeviceIds.KindOf(g.Key.Device), title = g.First().Title;
-            string icon = kind is DeviceIds.Voice or DeviceIds.Sound ? kind == DeviceIds.Voice ? "Voice" : "Sound" : FolderLooks.Of(new() { Id = g.Key.Device }).Icon;
-            all.Add(new("#B48CF2", FolderLooks.Icons[icon == "Folder" ? "Pads" : icon], title, $"{title} plays this macro in the profile {string.Join(", ", g.Select(u => u.Profile).Distinct())}"));
+            var (hex, icon) = FolderLooks.Of(new() { Id = g.Key.Item1 });
+            all.Add(g.Key.Item1 switch
+            {
+                DeviceIds.Voice => new(hex, FolderLooks.Icons[icon], "VoiceMacro", Told(g)),
+                DeviceIds.Sound => new(hex, FolderLooks.Icons[icon], "SoundMacro", Told(g)),
+                _ => new("#B48CF2", FolderLooks.Icons[icon == "Folder" ? "Pads" : icon], g.First().Title, Told(g))
+            });
         }
         if (Config.StartMacro == m.Id) all.Add(new("#3CCB7F", FolderLooks.Icons["Home"], "Windows start", "Plays when Windows starts"));
         return all;

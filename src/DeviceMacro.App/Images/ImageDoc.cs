@@ -89,6 +89,19 @@ public sealed record ImageDoc(int Width, int Height, ImmutableList<ImageLayer> L
         return to == Active ? this : this with { Layers = Layers.RemoveAt(Active).Insert(to, Layer), Active = to };
     }
 
+    /// <summary>Takes a layer to another place in the pile, and it becomes the active one.</summary>
+    /// <param name="to">Its place when it is there, counted from the lowest.</param>
+    public ImageDoc MoveTo(int from, int to) => this with { Layers = Layers.RemoveAt(from).Insert(to, Layers[from]), Active = to };
+
+    /// <summary>The layer that changes of an image are for. A mark has no pixels, so it is then the nearest image under it, or above it when there is none.</summary>
+    public ImageDoc OnPixels()
+    {
+        if (Layer.Pixels != null) return this;
+        int at = Layers.FindLastIndex(Active, l => l.Pixels != null);
+        if (at < 0) at = Layers.FindIndex(l => l.Pixels != null);
+        return at >= 0 ? this with { Active = at } : throw new InvalidOperationException("There is no layer with an image. Choose Image > Join all layers first.");
+    }
+
     public ImageDoc MergeDown()
     {
         if (Active == 0) throw new InvalidOperationException("There is no layer below this one.");

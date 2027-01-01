@@ -73,6 +73,11 @@ public sealed partial class ImagePart
         _options.Children.Clear();
         void Add(params Control[] all) => _options.Children.AddRange(all.Select(c => { c.VerticalAlignment = VerticalAlignment.Center; return c; }));
         var tool = _view.Tool;
+        if (_written is { } written)
+        {
+            ShowMark(written, Add);
+            return;
+        }
         // With the move tool the row is for the mark that is chosen.
         if (tool == ImageTool.Move)
         {
@@ -84,25 +89,79 @@ public sealed partial class ImagePart
         Control Brush() => Number("Size", "", s.BrushSize, 1, 500, v => { s.BrushSize = v; _view.InvalidateVisual(); });
         Control Opacity() => Number("Opacity", "%", s.Opacity, 1, 100, v => s.Opacity = v, 80);
         Control Hard() => Number("Hardness", "%", s.Hardness, 0, 100, v => s.Hardness = v, 80);
-        Control How() => Ui.Choice([("New selection", SelectHow.New), ("Add to it", SelectHow.Add), ("Take away from it", SelectHow.Subtract)], s.How, v => s.How = v);
-        Control[] Near() => [Number("Tolerance", "%", s.Tolerance, 0, 100, v => s.Tolerance = v), Check("Only what touches", s.Touching, v => s.Touching = v, "Off takes the color from the whole image")];
+        Control How() => Group(Enum.GetValues<SelectHow>().Select(h => ImageTools.HowButton(h, h == s.How, () => { s.How = h; ShowOptions(); })));
+        static StackPanel Group(IEnumerable<Control> buttons)
+        {
+            var row = Ui.Row([.. buttons]);
+            row.Spacing = 3;
+            return row;
+        }
+        Button Pick(string name, string tip, bool now, Action set)
+        {
+            var b = Ui.Button(name, () => { set(); ShowOptions(); }, tip);
+            if (now) b.Background = Ui.Chosen;
+            return b;
+        }
+        Control Side(string name, int now, Action<int> set)
+        {
+            var n = new NumericUpDown { Value = now, Minimum = 1, Maximum = ImageDoc.MostSide, Increment = 1, FormatString = "0", Width = 74, ShowButtonSpinner = false };
+            AutomationProperties.SetName(n, name);
+            n.ValueChanged += (_, e) => { if (e.NewValue is { } v) set((int)v); };
+            return n;
+        }
+        Control Size()
+        {
+            var how = Ui.Choice([("Any size", SelectSize.Any), ("Fixed size", SelectSize.Fixed), ("Fixed ratio", SelectSize.Ratio)], s.Size, v => { s.Size = v; ShowOptions(); });
+            AutomationProperties.SetName(how, "Size of the selection");
+            (how.MinWidth, how.Width) = (0, 124);
+            if (s.Size == SelectSize.Any) return how;
+            bool ratio = s.Size == SelectSize.Ratio;
+            var (w, h) = ratio ? s.FixedRatio : s.FixedSize;
+            void Set(int wide, int high) { if (ratio) s.FixedRatio = (wide, high); else s.FixedSize = (wide, high); }
+            return Group([how, Side("Selection width", w, v => Set(w = v, h)), Ui.Hint(ratio ? ":" : "x"), Side("Selection height", h, v => Set(w, h = v)),
+                ClipTools.Tool("Turn", ImageTools.Swap, "Changes the width and the height with each other", () => { Set(h, w); ShowOptions(); })]);
+        }
+        Control[] Near() => [Number("Tolerance", "%", s.Tolerance, 0, 100, v => { s.Tolerance = v; if (tool == ImageTool.Wand) _view.Rewand(); }), Check("Only what touches", s.Touching, v => { s.Touching = v; if (tool == ImageTool.Wand) _view.Rewand(); }, "Off takes the color from the whole image")];
         Control[] Writing() => [Color(), Number("Text size", "", s.FontSize, 6, 400, v => s.FontSize = v, 80), FontChoice(s.Font, v => s.Font = v), Check("Bold", s.Bold, v => s.Bold = v)];
         switch (tool)
         {
-            case ImageTool.SelectBox or ImageTool.SelectEllipse or ImageTool.Lasso: Add(How(), Ui.Hint("Shift adds and Alt takes away. A click outside clears the selection.")); break;
+            case ImageTool.SelectBox or ImageTool.SelectEllipse: Add(How(), Size(), Ui.Hint(s.Size == SelectSize.Fixed ? "Click the place of the selection, or drag it there." : "Shift adds and Alt takes away.")); break;
+            case ImageTool.Lasso: Add(How(), Ui.Hint("Shift adds and Alt takes away.")); break;
+            case ImageTool.MoveSelection: Add(Ui.Hint("Drag the selection to another place, or its small squares to change its size. Shift keeps the shape, and the arrow keys move it too. The image stays as it is.")); break;
             case ImageTool.Wand: Add([How(), .. Near()]); break;
             case ImageTool.Fill: Add([Color(), .. Near(), Opacity()]); break;
             case ImageTool.Crop: ShowCrop(); break;
             case ImageTool.Picker: Add(Color()); break;
             case ImageTool.Brush: Add(Color(), Brush(), Hard(), Opacity()); break;
-            case ImageTool.Eraser or ImageTool.Clone: Add(Brush(), Hard(), Opacity()); break;
+            case ImageTool.Eraser:
+                Button Tip(string name, string shape, bool square)
+                {
+                    var b = ClipTools.Tool(name, shape, "The shape of the eraser", () => { s.SquareEraser = square; ShowOptions(); });
+                    if (s.SquareEraser == square) b.Background = Ui.Chosen;
+                    return b;
+                }
+                Add(Group([Tip("Round", "M18,10 A8,8 0 1 1 2,10 A8,8 0 1 1 18,10 Z", false), Tip("Box", "M3,3 H17 V17 H3 Z", true)]), Brush(), Hard(), Opacity());
+                break;
+            case ImageTool.Clone: Add(Brush(), Hard(), Opacity()); break;
             case ImageTool.Heal: Add(Brush()); break;
             case ImageTool.Text or ImageTool.Step or ImageTool.Bubble: Add(Writing()); break;
             case ImageTool.Arrow or ImageTool.Line: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v)); break;
             case ImageTool.Rectangle or ImageTool.Ellipse: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v), Check("Filled", s.Filled, v => s.Filled = v)); break;
             case ImageTool.Highlight: Add(Color()); break;
-            case ImageTool.Blur: Add(Number("Strength", "pixels", s.Strength, 2, 100, v => s.Strength = v)); break;
-            case ImageTool.Pixelate: Add(Number("Squares", "pixels", s.Strength, 2, 100, v => s.Strength = v)); break;
+            case ImageTool.Hide:
+                Add(Group([Pick("Pixelate", "Big squares hide secrets better than blur", !s.Blurs, () => s.Blurs = false), Pick("Blur", "Makes it unclear", s.Blurs, () => s.Blurs = true)]),
+                    Group([Pick("Pen", "Draw over what you want to hide", s.HideWith == HideWith.Pen, () => s.HideWith = HideWith.Pen), Pick("Box", "Drag a box over what you want to hide", s.HideWith == HideWith.Box, () => s.HideWith = HideWith.Box), Pick("Layer", "The whole layer, or the selected part of it", s.HideWith == HideWith.Layer, () => s.HideWith = HideWith.Layer)]));
+                if (s.HideWith == HideWith.Layer)
+                {
+                    var apply = Ui.Button("Apply", HideLayer, "Changes the chosen layer, or the selected part of it");
+                    apply.Classes.Add("accent");
+                    Add(apply);
+                }
+                Add(Number("Strength", "pixels", s.Strength, 2, 100, v => { s.Strength = v; if (s.HideWith == HideWith.Layer) PreviewHide(); }));
+                if (s.HideWith == HideWith.Pen) Add(Brush());
+                if (s.HideWith == HideWith.Layer) PreviewHide();
+                else EndHidePreview();
+                break;
         }
     }
 
@@ -112,6 +171,41 @@ public sealed partial class ImagePart
         box.MaxDropDownHeight = 360;
         AutomationProperties.SetName(box, "Font");
         return box;
+    }
+
+    int _hideAsked;
+    bool _hideShown;
+
+    /// <summary>Shows how the layer would look. Nothing changes before Apply.</summary>
+    async void PreviewHide()
+    {
+        int mine = ++_hideAsked;
+        await Task.Delay(40);
+        if (mine != _hideAsked || Image is not { } d || _busy || _inPanel || _view.Busy) return;
+        var (blurs, strength) = (_view.Settings.Blurs, _view.Settings.Strength);
+        try
+        {
+            var made = await Task.Run(() => Changed(d, b => ImageView.Hidden(b, blurs, strength)));
+            if (mine != _hideAsked || Image != d || _inPanel || _view.Tool != ImageTool.Hide) return;
+            _hideShown = true;
+            _view.Preview(made);
+        }
+        catch (InvalidOperationException e) { Tell(e.Message, true); }
+    }
+
+    void EndHidePreview()
+    {
+        _hideAsked++;
+        if (!_hideShown) return;
+        _hideShown = false;
+        _view.Preview(null);
+    }
+
+    void HideLayer()
+    {
+        EndHidePreview();
+        var (blurs, strength) = (_view.Settings.Blurs, _view.Settings.Strength);
+        Change(blurs ? "Blur" : "Pixelate", b => ImageView.Hidden(b, blurs, strength));
     }
 
     void ShowCrop()
@@ -131,6 +225,13 @@ public sealed partial class ImagePart
         // Follows the newest version, because the row is not made again while a slider in it moves.
         void Set(Func<Mark, Mark> change)
         {
+            if (_written is { } text)
+            {
+                var (next, s) = (change(text), _view.Settings);
+                (s.Color, s.Font, s.FontSize, s.Bold) = (next.Color, next.Font, (int)next.FontSize, next.Bold);
+                SetWriting(next);
+                return;
+            }
             if (Image is not { Layer.Mark: { } now } d) return;
             var mark = change(now);
             _keepOptions = true;
@@ -144,53 +245,14 @@ public sealed partial class ImagePart
             all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 80));
             all.Add(FontChoice(m.Font, v => Set(x => x with { Font = v })));
             all.Add(Check("Bold", m.Bold, v => Set(x => x with { Bold = v })));
-            all.Add(Ui.Button("Change the text", () => { if (Image?.Layer.Mark is { } now) AskText(now, false); }, "Two clicks on the text do the same"));
+            if (_written != null) all.Add(Ui.Hint("Esc or a click outside is ready"));
+            else all.Add(Ui.Button("Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, "Two clicks on the text do the same"));
         }
         else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v })));
         if (m.Kind is MarkKind.Rectangle or MarkKind.Ellipse) all.Add(Check("Filled", m.Filled, v => Set(x => x with { Filled = v })));
         add([.. all]);
     }
     bool _keepOptions;
-
-    /// <summary>Asks for the text of a mark at its place.</summary>
-    void AskText(Mark mark, bool isNew)
-    {
-        var box = new TextBox { Text = mark.Text, AcceptsReturn = true, MinWidth = 260, MaxWidth = 420, MinHeight = 64, MaxHeight = 240, TextWrapping = TextWrapping.NoWrap };
-        AutomationProperties.SetName(box, "Text");
-        var fly = new Flyout { Placement = PlacementMode.Pointer };
-        void Ready()
-        {
-            fly.Hide();
-            string text = (box.Text ?? "").TrimEnd();
-            if (Image is not { } d) return;
-            if (isNew)
-            {
-                if (text.Length == 0) return;
-                _view.AddMark(d, mark with { Text = text });
-            }
-            else if (d.Layer.Mark is { } now && text != now.Text)
-            {
-                if (text.Length == 0) Delete();
-                else Do("Change the text", x => x.With(x.Layer with { Mark = now with { Text = text }, Name = (now with { Text = text }).Name }));
-            }
-        }
-        box.AddHandler(KeyDownEvent, (_, e) =>
-        {
-            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.Control) return;
-            e.Handled = true;
-            Ready();
-        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        var ok = Ui.Button("OK", Ready, "Ctrl+Enter");
-        ok.Classes.Add("accent");
-        fly.Content = Ui.Column(box, Ui.Row(ok, Ui.Button("Cancel", fly.Hide), Ui.Hint("Ctrl+Enter is OK")));
-        // The mouse button that opened it is still down, and its release would close it.
-        Dispatcher.UIThread.Post(() =>
-        {
-            fly.ShowAt(_view);
-            box.Focus();
-            box.SelectAll();
-        }, DispatcherPriority.Background);
-    }
 
     // --- layers ------------------------------------------------------------------------
 
@@ -204,7 +266,7 @@ public sealed partial class ImagePart
     {
         Button Tool(string name, string shape, string tip, Action act)
         {
-            var b = ClipTools.Tool(name, shape, tip, act);
+            var b = ClipTools.Tool(name, shape, tip, () => Run(act));
             _needImage.Add(b);
             return b;
         }
@@ -212,9 +274,10 @@ public sealed partial class ImagePart
             Tool("New layer", ImageTools.Plus, "An empty layer on top of the chosen one", () => Do("New layer", d => d.Add(new() { Name = $"Layer {d.Layers.Count + 1}", Pixels = Pixel.New(d.Width, d.Height) }))),
             Tool("Copy the layer", ClipTools.Copy, "Makes another one like it", () => Do("Copy the layer", d => d.Add(d.Layer with { Name = d.Layer.Name + " copy" }))),
             Tool("Layer up", ImageTools.Up, "Over the next one", () => Do("Move the layer", d => d.Move(1))), Tool("Layer down", ImageTools.Down, "Under the next one", () => Do("Move the layer", d => d.Move(-1))),
-            Tool("Join with the one below", ImageTools.Merge, "Makes one layer of the two", () => Do("Join layers", d => d.MergeDown())), Tool("Delete the layer", ClipTools.Delete, "Ctrl+Z brings it back", () => Do("Delete the layer", d => d.Delete())));
+            Tool("Join with the one below", ImageTools.Merge, "Makes one layer of the two", () => Do("Join layers", d => d.MergeDown())),
+            Tool("Join all layers", ImageTools.MergeAll, "Makes one layer of all of them, as the image looks now", () => Whole("Join all layers", d => d.Flatten(), true)), Tool("Delete the layer", ClipTools.Delete, "Ctrl+Z brings it back", () => Do("Delete the layer", d => d.Delete())));
         buttons.Spacing = 4;
-        var list = new Border { Background = Ui.Well, CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Child = new ScrollViewer { Content = _layers } };
+        var list = new Border { Background = Ui.Well, CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Child = new ScrollViewer { Content = new RowDrag(_layers, (from, to) => Run(() => Do("Move the layer", d => d.MoveTo(d.Layers.Count - 1 - from, d.Layers.Count - 1 - to)))) } };
         var all = new Grid { RowDefinitions = new("Auto,*,Auto,Auto"), RowSpacing = 8, Children = { Ui.Heading("Layers"), list, buttons, _layerSettings } };
         foreach (var (i, c) in all.Children.Index()) Grid.SetRow(c, i);
         return all;
@@ -222,6 +285,7 @@ public sealed partial class ImagePart
 
     void Choose(int layer)
     {
+        FinishText();
         if (_history == null || Image is not { } d || layer == d.Active || _busy || _inPanel) return;
         _history.Replace(d with { Active = layer });
         // The saved version is the same image.
@@ -307,6 +371,8 @@ public sealed partial class ImagePart
             }
             if (i == Image?.Active) SetOnMask(false);
             else Choose(i);
+            // The shortcuts are for the image from now on.
+            _view.Focus();
         };
         return all;
     }
@@ -337,6 +403,8 @@ public sealed partial class ImagePart
     /// <param name="ok">Returns whether the panel closes.</param>
     void Panel(string title, string okText, Func<bool> ok, params Control[] body)
     {
+        FinishText();
+        EndHidePreview();
         if (_busy || _inPanel || _view.Busy) return;
         _view.Cancel();
         _inPanel = true;
@@ -346,7 +414,7 @@ public sealed partial class ImagePart
             _cancelPanel = null;
             (_side.Content, _side.Width, _cover.IsVisible, _cover.Child) = (_layerPanel, 272, false, null);
             _closed?.Invoke();
-            (_closed, _copyPanel) = (null, null);
+            (_closed, _copyPanel, _view.Frames) = (null, null, []);
             _view.Locked = false;
             _view.Preview(null);
             ShowButtons();
@@ -391,7 +459,7 @@ public sealed partial class ImagePart
     Action Live(string title, Func<Func<SKBitmap, SKBitmap>?> make, params Control[] body)
     {
         if (Image is not { } d || _busy || _inPanel || _view.Busy) return () => { };
-        try { PixelsOf(d); }
+        try { d.OnPixels(); }
         catch (InvalidOperationException e)
         {
             Tell(e.Message, true);
@@ -453,11 +521,13 @@ public sealed partial class ImagePart
 
     void AskLevels()
     {
-        if (Image is not { Layer.Pixels: { } pixels } d)
+        if (Image is not { } d) return;
+        if (d.Layers.All(l => l.Pixels == null))
         {
             Live("Levels", () => null);
             return;
         }
+        var pixels = PixelsOf(d.OnPixels());
         int black = 0, white = 255, middle = 100;
         int[] histogram = Pixel.Histogram(pixels, d.Selected);
         var picture = new HistogramView(histogram);
@@ -485,11 +555,13 @@ public sealed partial class ImagePart
 
     void AskCurves()
     {
-        if (Image is not { Layer.Pixels: { } pixels } d)
+        if (Image is not { } d) return;
+        if (d.Layers.All(l => l.Pixels == null))
         {
             Live("Curves", () => null);
             return;
         }
+        var pixels = PixelsOf(d.OnPixels());
         var curve = new CurveView(Pixel.Histogram(pixels, d.Selected));
         var show = Live("Curves", () => { if (curve.Plain) return null; var c = curve.Change; return b => Pixel.Each(b, c); },
             Ui.Choice([("Light", 0), ("Red", 1), ("Green", 2), ("Blue", 3)], 0, v => curve.Channel = v), curve, Ui.Hint("Click the line to add a point and drag it. Drag a point out of the box to delete it."), Ui.Button("Straight again", curve.Reset));
@@ -508,21 +580,6 @@ public sealed partial class ImagePart
         AutomationProperties.SetName(n, name);
         n.HorizontalAlignment = HorizontalAlignment.Left;
         return n;
-    }
-
-    void AskNew()
-    {
-        int w = 1280, h = 720;
-        string back = "white";
-        NumericUpDown wide = Size("Width", w, v => w = v), high = Size("Height", h, v => h = v);
-        var ready = Ui.Choice([("Choose a size", (0, 0)), ("1920 x 1080 (screen)", (1920, 1080)), ("1280 x 720", (1280, 720)), ("1080 x 1080 (square)", (1080, 1080)), ("512 x 512 (icon)", (512, 512)), ("288 x 288 (Stream Deck key)", (288, 288))], (0, 0), v => { if (v.Item1 > 0) (wide.Value, high.Value) = (v.Item1, v.Item2); });
-        Panel("New image", "Make", () =>
-        {
-            var doc = ImageDoc.Empty(w, h, back switch { "white" => SKColors.White, "black" => SKColors.Black, "color" => _view.Settings.Color, _ => SKColors.Transparent });
-            ClosePanel();
-            Take(doc, "New image", null);
-            return true;
-        }, ready, Ui.Field("Width in pixels", wide), Ui.Field("Height in pixels", high), Ui.Field("Background", Ui.Choice([("White", "white"), ("See-through", "none"), ("Black", "black"), ("The chosen color", "color")], back, v => back = v)));
     }
 
     void AskResize()
@@ -627,6 +684,8 @@ public sealed partial class ImagePart
         using var job = _job = new();
         await Work("Removing the background", async () =>
         {
+            // With a mark chosen it is the image under it that is meant.
+            d = d.OnPixels();
             var pixels = PixelsOf(d);
             int shown = -1;
             await Task.Run(() => remover.Prepare(part =>
@@ -636,9 +695,12 @@ public sealed partial class ImagePart
             }, job.Token));
             Tell("Removing the background…");
             var mask = await Task.Run(() => MaskOf(remover.Look(ToPicture(pixels), job.Token), d));
+            if (Pixel.Bounds(mask).IsEmpty) throw new InvalidOperationException("Nothing was found that stands out from the background.");
             Push(d.With(d.Layer with { Mask = mask }), "Remove the background");
             SetOnMask(true);
-            Tell("The background is hidden. If something is missing, paint it back with the brush, or hide more with the eraser.");
+            // Others under it can still show the same things.
+            bool more = d.Layers.Take(d.Active).Any(l => l is { Visible: true, Pixels: not null });
+            Tell("The background is hidden. If something is missing, paint it back with the brush, or hide more with the eraser." + (more ? $" The layers under \"{d.Layer.Name}\" still show behind it. Hide them with the eye, if you want only this one." : ""));
         });
         _job = null;
     }
@@ -682,10 +744,12 @@ public sealed partial class ImagePart
     // --- out of here -------------------------------------------------------------------
 
     /// <summary>What comes behind see-through parts in a file that can't have them. Null chooses it from the image.</summary>
-    SKColor? _back;
+    SKColor? _back { get => _tab != null ? _tab.Back : _looseBack; set { if (_tab != null) _tab.Back = value; else _looseBack = value; } }
+    /// <summary>For Convert files, when nothing is open.</summary>
+    SKColor? _looseBack;
     SKColor _ownBack = SKColors.White;
     /// <summary>It was chosen for the image that is open.</summary>
-    bool _backChosen;
+    bool _backChosen { get => _tab?.BackChosen == true; set { if (_tab != null) _tab.BackChosen = value; } }
 
     /// <summary>Automatic or a color of one's own.</summary>
     Control BackChoice(Action changed, out Action<string> tell)

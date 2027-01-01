@@ -2,7 +2,8 @@ using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 
-public enum SelectHow { New, Add, Subtract }
+/// <summary>What happens to the old selection: it goes away, grows, shrinks, keeps what is in both, or keeps what is in only one of them.</summary>
+public enum SelectHow { New, Add, Subtract, Both, One }
 
 /// <summary>A part of the image. Its edge can be soft.</summary>
 public sealed unsafe class Selection
@@ -31,13 +32,39 @@ public sealed unsafe class Selection
 
     public static Selection? Join(Selection? old, Selection? more, SelectHow how)
     {
-        if (how == SelectHow.New || old == null) return how == SelectHow.Subtract ? null : more;
+        if (how == SelectHow.New) return more;
         if (more == null) return old;
-        var mask = Pixel.Copy(old.Mask);
+        if (old == null) return how is SelectHow.Add or SelectHow.One ? more : null;
+        var mask = how == SelectHow.Both ? Pixel.NewMask(old.Mask.Width, old.Mask.Height) : Pixel.Copy(old.Mask);
         for (int y = more.Bounds.Top; y < more.Bounds.Bottom; y++)
         {
-            byte* a = Pixel.Row(mask, y), b = Pixel.Row(more.Mask, y);
-            for (int x = more.Bounds.Left; x < more.Bounds.Right; x++) a[x] = how == SelectHow.Add ? Math.Max(a[x], b[x]) : Math.Min(a[x], (byte)(255 - b[x]));
+            byte* to = Pixel.Row(mask, y), a = Pixel.Row(old.Mask, y), b = Pixel.Row(more.Mask, y);
+            for (int x = more.Bounds.Left; x < more.Bounds.Right; x++)
+                to[x] = how switch
+                {
+                    SelectHow.Add => Math.Max(a[x], b[x]), SelectHow.Subtract => Math.Min(a[x], (byte)(255 - b[x])), SelectHow.Both => Math.Min(a[x], b[x]),
+                    _ => (byte)(a[x] + b[x] - 2 * a[x] * b[x] / 255)
+                };
+        }
+        return Of(mask);
+    }
+
+    /// <summary>The same shape in another place and size. What goes over the edge of the image is left out.</summary>
+    public Selection? Moved(SKRect to)
+    {
+        int w = Mask.Width, h = Mask.Height;
+        if (Contours is [{ Length: 4 }])
+        {
+            using var box = new SKPath();
+            box.AddRect(to);
+            return Of(box, w, h);
+        }
+        var mask = Pixel.NewMask(w, h);
+        using (var canvas = new SKCanvas(mask))
+        {
+            bool same = to.Width == Bounds.Width && to.Height == Bounds.Height;
+            using var paint = new SKPaint { FilterQuality = same ? SKFilterQuality.None : SKFilterQuality.High, Color = SKColors.White };
+            canvas.DrawBitmap(Mask, (SKRect)Bounds, to, paint);
         }
         return Of(mask);
     }
@@ -119,33 +146,70 @@ public sealed unsafe class Selection
         return Of(mask);
     }
 
-    List<(int X1, int Y1, int X2, int Y2)>? _outline;
+    List<SKPointI[]>? _contours;
 
-    /// <summary>The lines around what is at least half selected, along the sides of the pixels.</summary>
-    public IReadOnlyList<(int X1, int Y1, int X2, int Y2)> Outline => _outline ??= Lines();
+    /// <summary>The corners of each closed line around what is at least half selected, along the sides of the pixels.</summary>
+    public IReadOnlyList<SKPointI[]> Contours => _contours ??= Trace();
 
-    List<(int, int, int, int)> Lines()
+    List<SKPointI[]> Trace()
     {
-        var all = new List<(int, int, int, int)>();
-        bool In(int x, int y) => x >= 0 && y >= 0 && x < Mask.Width && y < Mask.Height && Pixel.Row(Mask, y)[x] > 127;
-        for (int y = Bounds.Top; y <= Bounds.Bottom; y++)
-            for (int x = Bounds.Left, start = -1; x <= Bounds.Right; x++)
+        var all = new List<SKPointI[]>();
+        int w = Mask.Width, h = Mask.Height;
+        byte* first = Pixel.Row(Mask, 0);
+        long row = Mask.RowBytes;
+        bool In(int x, int y) => x >= 0 && y >= 0 && x < w && y < h && first[y * row + x] > 127;
+        // Every closed line goes to the right along the top of some pixel, so those are where they are looked for.
+        var seen = new System.Collections.BitArray(Bounds.Width * Bounds.Height);
+        var line = new List<SKPointI>();
+        for (int top = Bounds.Top; top < Bounds.Bottom; top++)
+            for (int left = Bounds.Left; left < Bounds.Right; left++)
             {
-                bool edge = x < Bounds.Right && In(x, y - 1) != In(x, y);
-                if (edge && start < 0) start = x;
-                if (edge || start < 0) continue;
-                all.Add((start, y, x, y));
-                start = -1;
-            }
-        for (int x = Bounds.Left; x <= Bounds.Right; x++)
-            for (int y = Bounds.Top, start = -1; y <= Bounds.Bottom; y++)
-            {
-                bool edge = y < Bounds.Bottom && In(x - 1, y) != In(x, y);
-                if (edge && start < 0) start = y;
-                if (edge || start < 0) continue;
-                all.Add((x, start, x, y));
-                start = -1;
+                if (!In(left, top) || In(left, top - 1) || seen[(top - Bounds.Top) * Bounds.Width + left - Bounds.Left]) continue;
+                line.Clear();
+                int x = left, y = top, dx = 1, dy = 0;
+                do
+                {
+                    if (dx == 1) seen[(y - Bounds.Top) * Bounds.Width + x - Bounds.Left] = true;
+                    (x, y) = (x + dx, y + dy);
+                    // What is selected stays on the right-hand side.
+                    var (rx, ry) = (-dy, dx);
+                    bool right = In(x + (dx + rx - 1) / 2, y + (dy + ry - 1) / 2), ahead = In(x + (dx - rx - 1) / 2, y + (dy - ry - 1) / 2);
+                    if (right && !ahead) continue;
+                    line.Add(new(x, y));
+                    (dx, dy) = right ? (-rx, -ry) : (rx, ry);
+                }
+                while (x != left || y != top || dx != 1);
+                all.Add([.. line]);
             }
         return all;
+    }
+
+    /// <summary>Leaves out the corners that are not seen, so that a slanted or round edge does not look like stairs.</summary>
+    /// <param name="far">How far from the true line the new one may go, in pixels.</param>
+    public static SKPointI[] Smooth(SKPointI[] line, float far)
+    {
+        if (line.Length <= 8) return line;
+        var keep = new bool[line.Length + 1];
+        SKPointI At(int i) => line[i % line.Length];
+        // It is closed, so it is cut in two at the corner that is the farthest from the first one.
+        int half = Enumerable.Range(1, line.Length - 1).MaxBy(i => Math.Abs(line[i].X - line[0].X) + Math.Abs(line[i].Y - line[0].Y));
+        keep[0] = keep[half] = keep[line.Length] = true;
+        var parts = new Stack<(int From, int To)>([(0, half), (half, line.Length)]);
+        while (parts.TryPop(out var p))
+        {
+            SKPointI a = At(p.From), b = At(p.To);
+            float dx = b.X - a.X, dy = b.Y - a.Y, length = MathF.Sqrt(dx * dx + dy * dy), most = far;
+            int worst = -1;
+            for (int i = p.From + 1; i < p.To; i++)
+            {
+                float d = length == 0 ? MathF.Abs(At(i).X - a.X) + MathF.Abs(At(i).Y - a.Y) : MathF.Abs((At(i).X - a.X) * dy - (At(i).Y - a.Y) * dx) / length;
+                if (d > most) (most, worst) = (d, i);
+            }
+            if (worst < 0) continue;
+            keep[worst] = true;
+            parts.Push((p.From, worst));
+            parts.Push((worst, p.To));
+        }
+        return [.. line.Where((_, i) => keep[i])];
     }
 }

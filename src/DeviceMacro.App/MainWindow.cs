@@ -98,7 +98,7 @@ public sealed class MainWindow : Window
         ClipMacro = new ClipPart(model);
         ImageMacro = new ImagePart(model);
         model.TitleOf = id => _pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
-        _home = new HomePage(model, [.. _pages]);
+        _home = new HomePage(model, [.. _pages]) { ImageMacro = ImageMacro };
         _home.PartChosen += Open;
         _home.DeviceChosen += page =>
         {
@@ -129,10 +129,11 @@ public sealed class MainWindow : Window
         if (Voice != null) Follow(Add(list, new ListenPart(model, Voice)), Voice.Listener);
         Add(list, ClipMacro);
         ClipMacro.NewWindow += () => NewClipWindow();
-        ClipMacro.OpenBeside += (file, note) => _ = ShowClip(file, note, new(ClipAfter.Open));
+        ClipMacro.TabTaken += tab => NewClipWindow(tab);
         ClipMacro.RecordBeside += () => ((ClipPart)NewClipWindow().Part).StartRecording();
         Add(list, ImageMacro);
         ImageMacro.NewWindow += with => NewImageWindow(with);
+        ImageMacro.MovedOut += tab => ((ImagePart)NewImageWindow().Part).TakeTab(tab);
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
@@ -317,18 +318,21 @@ public sealed class MainWindow : Window
         bool Same(string? file) => string.Equals(file, item.Id, StringComparison.OrdinalIgnoreCase);
         if (item.Kind == RecentKind.Sound)
         {
-            if (_clipWindows.FirstOrDefault(w => Same(((ClipPart)w.Part).OpenFile)) is { } its) its.BringForward();
-            else if (Same(ClipMacro.OpenFile)) Open("ClipMacro");
+            if (_clipWindows.FirstOrDefault(w => ((ClipPart)w.Part).ShowFile(item.Id)) is { } its) its.BringForward();
+            else if (ClipMacro.ShowFile(item.Id)) Open("ClipMacro");
             else if (!ClipMacro.Free) await ((ClipPart)NewClipWindow().Part).OpenSound(item.Id);
             else
             {
                 Open("ClipMacro");
-                await ClipMacro.OpenSound(item.Id);
+                await ClipMacro.OpenTab(item.Id);
             }
         }
-        else if (_imageWindows.FirstOrDefault(w => Same(((ImagePart)w.Part).OpenFile)) is { } its) its.BringForward();
-        else if (Same(ImageMacro.OpenFile)) Open("ImageMacro");
-        else if (!ImageMacro.Empty) await ((ImagePart)NewImageWindow().Part).OpenImage(item.Id);
+        else if (_imageWindows.FirstOrDefault(w => ((ImagePart)w.Part).HasFile(item.Id)) is { } its)
+        {
+            its.BringForward();
+            ((ImagePart)its.Part).ShowFile(item.Id);
+        }
+        else if (!ImageMacro.Free) await ((ImagePart)NewImageWindow().Part).OpenImage(item.Id);
         else
         {
             Open("ImageMacro");
@@ -387,7 +391,10 @@ public sealed class MainWindow : Window
 
     /// <summary>One more ClipMacro, with a sound of its own.</summary>
     /// <param name="minimized">It waits on the taskbar, and the program in front stays in front.</param>
-    public PartWindow NewClipWindow(bool minimized = false)
+    public PartWindow NewClipWindow(bool minimized = false) => NewClipWindow(null, minimized);
+
+    /// <param name="tab">What shows in it, when it was a tab of another window.</param>
+    PartWindow NewClipWindow(ClipPart.Tab? tab, bool minimized = false)
     {
         var part = new ClipPart(_model, false);
         var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon };
@@ -398,7 +405,8 @@ public sealed class MainWindow : Window
         if (minimized) (w.ShowActivated, w.WindowState) = (false, WindowState.Minimized);
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         part.NewWindow += () => NewClipWindow();
-        part.OpenBeside += (file, note) => _ = ShowClip(file, note, new(ClipAfter.Open));
+        part.TabTaken += taken => NewClipWindow(taken);
+        if (tab != null) part.Take(tab);
         part.RecordBeside += () => ((ClipPart)NewClipWindow().Part).StartRecording();
         bool sure = false;
         w.Closing += (_, e) =>
@@ -432,12 +440,13 @@ public sealed class MainWindow : Window
         var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon, WindowStartupLocation = WindowStartupLocation.Manual, Position = Below(_imageWindows.LastOrDefault() ?? (Window)this) };
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         part.NewWindow += more => NewImageWindow(more);
+        part.MovedOut += tab => ((ImagePart)NewImageWindow().Part).TakeTab(tab);
         bool sure = false;
         w.Closing += (_, e) =>
         {
-            if (sure || part.Saved || e.CloseReason != WindowCloseReason.WindowClosing) return;
+            if (sure || part.AllSaved || e.CloseReason != WindowCloseReason.WindowClosing) return;
             e.Cancel = true;
-            part.IfSaved(part.View, () =>
+            part.IfAllSaved(part.View, () =>
             {
                 sure = true;
                 w.Close();

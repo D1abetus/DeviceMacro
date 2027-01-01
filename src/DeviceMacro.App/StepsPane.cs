@@ -26,7 +26,11 @@ sealed class StepsPane : Border
     /// <param name="Last">The last step that the line stands for. A closed block goes with its first line, so it is moved, copied and deleted as a whole.</param>
     /// <param name="Folded">Null when there is nothing to open or close.</param>
     /// <param name="Point">Which point of a recorded mouse movement this is, from 1. 0 for a step.</param>
-    sealed record Line(int Number, MacroStep Step, int Depth, int Last, bool? Folded = null, int Point = 0, TrailPoint At = default);
+    sealed record Line(int Number, MacroStep Step, int Depth, int Last, bool? Folded = null, int Point = 0, TrailPoint At = default)
+    {
+        /// <summary>The colors of the blocks around it, the outermost first.</summary>
+        public IReadOnlyList<IBrush> Rails { get; init; } = [];
+    }
 
     readonly Func<bool> _inBlocks;
     bool InBlocks => _inBlocks();
@@ -43,7 +47,19 @@ sealed class StepsPane : Border
     readonly PaintSelect _paint;
     readonly DispatcherTimer _dragScroll = new() { Interval = TimeSpan.FromMilliseconds(20) };
     readonly Border _head = new() { IsVisible = false, Background = Ui.Line, BorderBrush = Ui.Well, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(10, 4), MinHeight = 41 };
-    readonly Border _columns = new() { Background = Ui.Line };
+    readonly Func<RowSize> _rows;
+    RowLook _look = RowLook.Large;
+    /// <summary>Adds a step between two lines. It is where the mouse is, or below the selected step.</summary>
+    readonly Button _plus = new()
+    {
+        Content = new Icon(Geometry.Parse("M12,5 V19 M5,12 H19"), Brushes.White, 14, 3), Width = PlusSize, Height = PlusSize, Padding = new(0), MinWidth = 0, MinHeight = 0, CornerRadius = new(PlusSize / 2),
+        HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, IsVisible = false, Focusable = false
+    };
+    const double PlusSize = 22;
+    /// <summary>The line that the plus is above, and where the mouse is. No mouse is NaN.</summary>
+    int _plusAt = -1;
+    double _mouseY = double.NaN;
+    bool _plusOpen;
     readonly TextBlock _starts = Ui.Hint("");
     readonly TextBox? _nameBox;
     List<Line> _lines = [];
@@ -87,37 +103,50 @@ sealed class StepsPane : Border
     /// <summary>The steps were changed somewhere else after they were shown here.</summary>
     public bool IsOld => _shownStart != Start || !_shown.SequenceEqual(Steps);
 
-    public event Action? SelectionChanged, EditAsked, RemoveAsked;
+    public event Action? SelectionChanged, EditAsked, RemoveAsked, PlayAsked, CopyAsked, DeleteAsked;
+    /// <summary>The plus was pressed: the button, and the step that the new one comes before. Null is the end.</summary>
+    public event Action<Button, MacroStep?>? AddAsked;
     /// <summary>A line was opened or closed.</summary>
     public event Action? Folded;
     /// <summary>Steps were dragged to another place: all steps, and which of them are selected.</summary>
     public event Action<List<MacroStep>, IReadOnlyCollection<int>>? Dropped;
     public event Action<string>? Renamed;
 
-    public StepsPane(Macro macro, string? id, Func<bool> inBlocks)
+    public StepsPane(Macro macro, string? id, Func<bool> inBlocks, Func<RowSize> rows)
     {
-        (Macro, Id, _inBlocks) = (macro, id, inBlocks);
+        (Macro, Id, _inBlocks, _rows) = (macro, id, inBlocks, rows);
         (Background, CornerRadius, ClipToBounds, BorderThickness) = (Ui.Well, new CornerRadius(6), true, new Thickness(0));
         _blocks.SelectionChanged += () => SelectionChanged?.Invoke();
         _blocks.Opened += _ => EditAsked?.Invoke();
         _list = new ListBox
         {
-            SelectionMode = SelectionMode.Multiple, Background = Brushes.Transparent, Padding = new Thickness(0), Focusable = true, FocusAdorner = null,
+            SelectionMode = SelectionMode.Multiple, Background = Brushes.Transparent, Padding = new Thickness(8, 5), Focusable = true, FocusAdorner = null,
             ItemTemplate = new FuncDataTemplate<Line>((l, _) => l == null ? null : LineView(l)),
-            ItemContainerTheme = RowTheme()
+            ItemContainerTheme = CardTheme
         };
+        ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         _paint = new PaintSelect(_list, () => _list.Scroll as ScrollViewer, () => _list.GetRealizedContainers().Select(r => (_list.IndexFromContainer(r), r)), () => _lines.Count, SelectRows);
         // The points of a movement are only there to be seen.
         _list.ContainerPrepared += (_, e) =>
         {
             e.Container.IsEnabled = e.Index >= _lines.Count || _lines[e.Index].Point == 0;
-            MarkRow(e.Container, e.Index);
         };
         _list.AddHandler(PointerPressedEvent, ListPressed, RoutingStrategies.Tunnel);
         _list.AddHandler(PointerMovedEvent, ListMoved, RoutingStrategies.Tunnel, true);
         _list.AddHandler(PointerReleasedEvent, ListReleased, RoutingStrategies.Tunnel, true);
         _list.PointerCaptureLost += (_, _) => EndDrag();
-        _list.SelectionChanged += (_, _) => SelectionChanged?.Invoke();
+        _list.SelectionChanged += (_, _) =>
+        {
+            ShowRows();
+            SelectionChanged?.Invoke();
+        };
+        _list.SizeChanged += (_, _) => { if (!InBlocks && LookNow() != _look) Dispatcher.UIThread.Post(() => { if (!InBlocks && LookNow() != _look) Show(Selected); }); };
+        _list.LayoutUpdated += (_, _) =>
+        {
+            // Lines that were scrolled or put into sight do not know yet that they are selected.
+            ShowRows();
+            PlacePlus();
+        };
         _dragScroll.Tick += (_, _) => ScrollWhileDragging();
         _empty.Margin = new Thickness(14);
 
@@ -145,10 +174,15 @@ sealed class StepsPane : Border
         name.Children.Add(_starts);
         _head.Child = name;
         DockPanel.SetDock(_head, Dock.Top);
-        DockPanel.SetDock(_columns, Dock.Top);
-        _table = new DockPanel { Children = { _columns, new Panel { Children = { _empty, _list, _dropLine, _paint.Box } } } };
+        Avalonia.Automation.AutomationProperties.SetName(_plus, "Add a step here");
+        ToolTip.SetTip(_plus, "Add a step here");
+        MacroCard.Fill(_plus, Ui.Accent, Ui.Accent);
+        _plus.Click += (_, _) => AddAsked?.Invoke(_plus, StepAt(_plusAt) is var at && at < Steps.Count ? Steps[at] : null);
+        var table = new Panel { Background = Brushes.Transparent, Children = { _empty, _list, _dropLine, _paint.Box, _plus } };
+        table.AddHandler(PointerMovedEvent, (_, e) => MouseAt(e.GetPosition(_list).Y), RoutingStrategies.Tunnel, true);
+        table.PointerExited += (_, _) => MouseAt(double.NaN);
+        _table = table;
         Child = new DockPanel { Children = { _head, new Panel { Children = { _table, _blocks } } } };
-        ShowColumns();
     }
 
     void TakeName()
@@ -162,13 +196,6 @@ sealed class StepsPane : Border
     /// <summary>There are other lists beside this one.</summary>
     bool _many;
 
-    void ShowColumns()
-    {
-        var header = Columns(Head("#"), new Panel(), Head("Command"), Head("What it does"), Head("Settings"));
-        header.Margin = new Thickness(10, 6);
-        _columns.Child = header;
-    }
-
     /// <param name="active">New steps come to this list.</param>
     public void ShowPlace(bool many, bool active)
     {
@@ -180,7 +207,6 @@ sealed class StepsPane : Border
         ToolTip.SetTip(_starts, Branch == null ? "The first list of the macro" : "A branch starts together with the macro, or when a Fork step that names it is played or the time of a step that names it runs out.");
         if (_many == many) return;
         _many = many;
-        ShowColumns();
         Show(Selected);
     }
 
@@ -194,7 +220,22 @@ sealed class StepsPane : Border
         Show(selected, selected.Count > 0);
     }
 
-    static TextBlock Head(string text) => new() { Text = text, Foreground = Ui.Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+    /// <summary>The cards show by themselves what is selected, so their containers have no colors.</summary>
+    static readonly Avalonia.Styling.ControlTheme CardTheme = new(typeof(ListBoxItem))
+    {
+        Setters =
+        {
+            new Avalonia.Styling.Setter(FocusAdornerProperty, null),
+            new Avalonia.Styling.Setter(ListBoxItem.TemplateProperty, new FuncControlTemplate<ListBoxItem>((item, names) =>
+            {
+                var inside = new Avalonia.Controls.Presenters.ContentPresenter { Name = "PART_ContentPresenter", Background = Brushes.Transparent };
+                inside[!Avalonia.Controls.Presenters.ContentPresenter.ContentProperty] = item[!ContentControl.ContentProperty];
+                inside[!Avalonia.Controls.Presenters.ContentPresenter.ContentTemplateProperty] = item[!ContentControl.ContentTemplateProperty];
+                inside.RegisterInNameScope(names);
+                return inside;
+            }))
+        }
+    };
 
     internal static Avalonia.Styling.ControlTheme RowTheme()
     {
@@ -207,28 +248,16 @@ sealed class StepsPane : Border
         };
     }
 
-    Grid Columns(params Control[] cells)
-    {
-        var g = new Grid { ColumnDefinitions = new(_many ? "30,18,112,3*,2*" : "44,18,150,3*,2*"), ColumnSpacing = _many ? 6 : 8 };
-        for (int i = 0; i < cells.Length; i++)
-        {
-            Grid.SetColumn(cells[i], i);
-            cells[i].VerticalAlignment = VerticalAlignment.Center;
-            g.Children.Add(cells[i]);
-        }
-        return g;
-    }
-
     static readonly Geometry Up = Geometry.Parse("M4,16 L12,8 L20,16"), Down = Geometry.Parse("M4,8 L12,16 L20,8");
 
     /// <summary>The arrow that opens and closes a line. It points up when there is something to close.</summary>
-    Control Arrow(Line l)
+    Control? Arrow(Line l)
     {
-        if (l.Folded is not { } folded) return new Panel();
+        if (l.Folded is not { } folded) return null;
         // Without the focus, so that the keys keep working on the list.
         var b = new Button
         {
-            Content = new Icon(folded ? Down : Up, Ui.Muted, 18, 3.5), Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Focusable = false
+            Content = new Icon(folded ? Down : Up, Ui.Muted, 15, 3.2), Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Focusable = false, HorizontalAlignment = HorizontalAlignment.Center
         };
         string tip = folded ? "Expand" : "Collapse";
         Avalonia.Automation.AutomationProperties.SetName(b, $"{tip} step {l.Number + 1}");
@@ -248,32 +277,102 @@ sealed class StepsPane : Border
         Folded?.Invoke();
     }
 
-    Control PointView(Line l)
+    static Control PointView(Line l) => new TextBlock
     {
-        var line = Columns(new Panel(), new Panel(), new TextBlock { Text = $"{l.Point}", Foreground = Ui.Muted, FontSize = 12, Margin = new Thickness(26, 0, 0, 0) },
-            new TextBlock { Text = $"Move the mouse to {l.At.X}, {l.At.Y}", Foreground = Ui.Muted, FontSize = 12, Margin = new Thickness((l.Depth + 1) * 24, 0, 0, 0) },
-            new TextBlock { Text = l.At.Ms > 0 ? $"after {MacroText.Time(l.At.Ms)}" : "", Foreground = Ui.Muted, FontSize = 12 });
-        return new Border { Background = StepCatalog.GroupOf(l.Step).Tint, Padding = new Thickness(10, 2), Child = line };
-    }
+        Text = $"{l.Point}   Move the mouse to {l.At.X}, {l.At.Y}{(l.At.Ms > 0 ? $"   after {MacroText.Time(l.At.Ms)}" : "")}", Foreground = Ui.Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
+        Margin = new Thickness(Math.Min(l.Depth, 8) * 24 + 62, 2, 0, 2)
+    };
 
     Control LineView(Line l)
     {
         if (l.Point > 0) return PointView(l);
-        var g = StepCatalog.GroupOf(l.Step);
-        var sign = new Icon(g.Shape, g.Brush, 18) { Margin = new Thickness(0, 0, 8, 0) };
-        DockPanel.SetDock(sign, Dock.Left);
-        var command = new DockPanel { Children = { sign, new TextBlock { Text = g.Name, Foreground = g.Brush, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } } };
-        bool block = l.Step.IsCondition || l.Step.Kind is StepKind.Else or StepKind.EndIf or StepKind.Repeat or StepKind.EndRepeat or StepKind.Label;
-        var what = new TextBlock
-        {
-            Text = MacroText.Describe(l.Step), Margin = new Thickness(l.Depth * 24, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = block ? FontWeight.SemiBold : FontWeight.Normal,
-            FontStyle = l.Step.Kind == StepKind.Comment ? FontStyle.Italic : FontStyle.Normal
-        };
         string details = MacroText.Details(l.Step);
         if (l.Last > l.Number) details = $"{(details.Length > 0 ? details + ", " : "")}{l.Last - l.Number} {(l.Last - l.Number == 1 ? "step" : "steps")} hidden";
-        var more = new TextBlock { Text = details, Foreground = Ui.Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
-        var line = Columns(new TextBlock { Text = $"{l.Number + 1}", Foreground = Ui.Muted }, Arrow(l), command, what, more);
-        return new Border { Background = g.Tint, Padding = new Thickness(10, 5), BorderBrush = Ui.Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = line };
+        var row = new StepRow(l.Step, l.Number + 1, l.Rails, _look, _many, Arrow(l), details, () => QuickTools(l));
+        return row;
+    }
+
+    /// <summary>What is done most often to a step, on its own line.</summary>
+    Control QuickTools(Line l)
+    {
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = _many ? 0 : 2 };
+        void Add(string name, string shape, string tip, Action? act, bool on = true)
+        {
+            var b = ClipTools.Tool($"{name} step {l.Number + 1}", shape, tip, () => act?.Invoke());
+            (b.Width, b.Height, b.MinHeight, b.Focusable, b.IsEnabled) = (_many ? 24 : 28, Math.Min(26, _look.Height - 2), 0, false, on);
+            MacroCard.Fill(b, Brushes.Transparent, Ui.Chosen);
+            b.Resources["ButtonBackgroundDisabled"] = Brushes.Transparent;
+            tools.Children.Add(b);
+        }
+        Add("Play", ClipTools.Play, "Plays only this step once. An IF and a REPEAT are played with the steps inside them.", () => PlayAsked?.Invoke(), CanPlay(l.Step));
+        Add("Edit", ClipTools.Edit, "Opens its settings (Enter or a double click)", () => EditAsked?.Invoke(), StepCatalog.HasSettings(l.Step));
+        Add("Copy", ClipTools.Copy, "Keeps it for Paste (Ctrl+C)", () => CopyAsked?.Invoke());
+        Add("Delete", ClipTools.Delete, "Takes it away (Delete)", () => DeleteAsked?.Invoke());
+        return tools;
+    }
+
+    /// <summary>These do nothing without the steps around them.</summary>
+    static bool CanPlay(MacroStep s) => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.LeaveRepeat or StepKind.Label or StepKind.GoToLabel or StepKind.StopMacro or StepKind.Comment or StepKind.CatchFailure or StepKind.WaitBranch or StepKind.StopBranch);
+
+    void ShowRows()
+    {
+        bool one = _list.Selection.Count == 1;
+        foreach (var c in _list.GetRealizedContainers())
+        {
+            if (c is not ListBoxItem { Presenter.Child: StepRow row } || _list.IndexFromContainer(c) is not (>= 0 and var i)) continue;
+            bool selected = _list.Selection.IsSelected(i);
+            row.Show(selected, selected && one, i == _marked ? RowMark.Next : i == _playing ? RowMark.Playing : RowMark.None);
+        }
+    }
+
+    /// <summary>The size of the lines that fits the macro and the window.</summary>
+    RowLook LookNow() => RowLook.Of(_rows(), _lines.Count(l => l.Point == 0), _list.Bounds.Height - 10);
+
+    /// <summary>After the settings were changed.</summary>
+    public void ShowSize() { if (!InBlocks && LookNow() != _look) Show(Selected); }
+
+    // --- the plus between the lines ----------------------------------------------------
+
+    void MouseAt(double y)
+    {
+        _mouseY = y;
+        PlacePlus();
+    }
+
+    /// <summary>The plus stays where it is while its menu is open.</summary>
+    public bool PlusOpen { set { _plusOpen = value; PlacePlus(); } }
+
+    void PlacePlus()
+    {
+        if (_plusOpen) return;
+        int at = -1;
+        double y = 0;
+        if (!InBlocks && _lines.Count > 0 && _pressed < 0 && !_paint.Active)
+        {
+            // Close to the edge of a line, and a little further when it is there already, so that the mouse can go to it.
+            double best = Math.Min(8, _look.Height / 3);
+            foreach (var row in _list.GetRealizedContainers())
+            {
+                int i = _list.IndexFromContainer(row);
+                if (i < 0 || i >= _lines.Count || !row.IsVisible || row.TranslatePoint(default, _list) is not { } top) continue;
+                // Nothing goes between the points of a movement.
+                foreach (var (n, edge) in new[] { (i, top.Y), (i + 1, top.Y + row.Bounds.Height) })
+                {
+                    if (n < _lines.Count && _lines[n].Point > 0) continue;
+                    double far = Math.Abs(_mouseY - edge) - (n == _plusAt ? 5 : 0);
+                    // No mouse is near nothing.
+                    if (!(far < best)) continue;
+                    (best, at, y) = (far, n, edge);
+                }
+            }
+            if (at < 0 && _look == RowLook.Large && SelectedRows is [var one] && _list.ContainerFromIndex(one) is { } chosen && chosen.TranslatePoint(default, _list) is { } its
+                && (one + 1 >= _lines.Count || _lines[one + 1].Point == 0)) (at, y) = (one + 1, its.Y + chosen.Bounds.Height);
+        }
+        bool on = at >= 0 && y > -2 && y < _list.Bounds.Height + 2;
+        _plusAt = on ? at : -1;
+        if (_plus.IsVisible != on) _plus.IsVisible = on;
+        var place = new Thickness(0, Math.Max(0, y - PlusSize / 2), 0, 0);
+        if (on && Math.Abs(_plus.Margin.Top - place.Top) > 0.5) _plus.Margin = place;
     }
 
     List<int> SelectedRows => [.. _list.Selection.SelectedIndexes.Where(i => i >= 0 && i < _lines.Count && _lines[i].Point == 0).Order()];
@@ -296,6 +395,8 @@ sealed class StepsPane : Border
         var steps = Steps;
         var (partners, depths) = (MacroBlocks.Partners(steps), MacroBlocks.Depths(steps));
         var lines = new List<Line>();
+        // The color of the block that is open at each depth.
+        var colors = new List<IBrush>();
         for (int i = 0; i < steps.Count; i++)
         {
             var s = steps[i];
@@ -303,7 +404,9 @@ sealed class StepsPane : Border
             // A block without an end reaches to the end of the macro. Closing it would hide every step that is added.
             bool? folded = end > 0 || s.Kind == StepKind.MousePath ? s.IsFolded : null;
             int last = end > 0 && folded == true ? end : i;
-            lines.Add(new(i, s, depths[i], last, folded));
+            while (colors.Count <= depths[i]) colors.Add(Ui.Muted);
+            lines.Add(new(i, s, depths[i], last, folded) { Rails = colors[..depths[i]] });
+            if (end > 0 || s.IsCondition || s.Kind is StepKind.Repeat or StepKind.Else) colors[depths[i]] = StepCatalog.GroupOf(s).Brush;
             if (s.Kind == StepKind.MousePath && folded == false) lines.AddRange(MouseTrail.Parse(s.Trail).Select((p, n) => new Line(i, s, depths[i], i, null, n + 1, p)));
             i = last;
         }
@@ -324,6 +427,14 @@ sealed class StepsPane : Border
             return;
         }
         var place = (_list.Scroll as ScrollViewer)?.Offset;
+        if (LookNow() is var look && look != _look)
+        {
+            _look = look;
+            // The old panel would still count with the old height of the lines, and leave gaps.
+            _list.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
+        }
+        _marked = _markedStep < 0 ? -1 : RowOf(_markedStep);
+        _playing = _playingStep < 0 ? -1 : RowOf(_playingStep);
         _list.ItemsSource = _lines;
         Select(selected);
         _empty.IsVisible = _lines.Count == 0;
@@ -366,28 +477,32 @@ sealed class StepsPane : Border
 
     // --- the step that a debugged macro does next --------------------------------------
 
-    /// <summary>Its line, or -1.</summary>
-    int _marked = -1;
+    /// <summary>The line of the step that a debugged macro does next, and of the one that is played now. -1 is none.</summary>
+    int _marked = -1, _playing = -1;
+    int _markedStep = -1, _playingStep = -1;
 
     /// <param name="step">-1 for none.</param>
     public void Mark(int step)
     {
         int old = _marked;
+        _markedStep = step;
         _blocks.Mark(InBlocks && step >= 0 ? step : null);
         _marked = InBlocks || step < 0 ? -1 : RowOf(step);
         if (_marked >= 0 && _marked != old) _list.ScrollIntoView(_marked);
-        foreach (var row in _list.GetRealizedContainers()) MarkRow(row, _list.IndexFromContainer(row));
+        ShowRows();
     }
 
-    void MarkRow(Control row, int index)
+    /// <summary>The step that is played now glows.</summary>
+    /// <param name="step">-1 for none.</param>
+    public void Play(int step)
     {
-        if (row is not ListBoxItem item) return;
-        if (index == _marked && index >= 0) (item.BorderBrush, item.BorderThickness) = (BigButton.Orange, new Thickness(4, 0, 0, 0));
-        else
-        {
-            item.ClearValue(BorderBrushProperty);
-            item.ClearValue(BorderThicknessProperty);
-        }
+        if (step == _playingStep) return;
+        _playingStep = step;
+        // The list follows, but not while the person looks at something in it.
+        _blocks.Play(InBlocks && step >= 0 ? step : null, !_blocks.IsPointerOver);
+        _playing = InBlocks || step < 0 ? -1 : RowOf(step);
+        if (_playing >= 0 && !_list.IsPointerOver) _list.ScrollIntoView(_playing);
+        ShowRows();
     }
 
     // --- dragging ----------------------------------------------------------------------
