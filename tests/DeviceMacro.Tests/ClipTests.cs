@@ -198,6 +198,8 @@ public class ClipTests
             how = how with { Boost = 20 };
             await Hears(test, 0.01f, 0.1f);
             how = how with { Source = new("Second", true), Channels = 2 };
+            // Otherwise the first device could still hear the next sound.
+            await Wait.Until(() => _audio.Opened.Count == 2, "the second device");
             await Hears(test, 0.01f, 0.1f);
             Assert.Equal([new("First"), new("Second", true)], _audio.Opened);
             Assert.False(clips.Recording);
