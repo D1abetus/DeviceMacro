@@ -277,6 +277,8 @@ public sealed class Macro
     public int RepeatDelayMs { get; set; } = 50;
     /// <summary>Plays the macro from the keyboard. Null until the person gives it one.</summary>
     public MacroHotKey? HotKey { get; set; }
+    /// <summary>What starts the macro by itself. Null until the person adds something.</summary>
+    public List<MacroEvent>? Events { get; set; }
 
     // Up to version 0.2 a macro was one action with a kind. These are read once and turned into steps.
     [JsonInclude] internal string? Kind { get; set; }
@@ -313,6 +315,7 @@ public sealed class Macro
         var m = (Macro)MemberwiseClone();
         m.Steps = [.. Steps.Select(s => s.Copy())];
         m.HotKey = HotKey?.Copy();
+        m.Events = Events?.Select(e => e.Copy()).ToList();
         if (Shortcut != null) m.Shortcut = [.. Shortcut];
         // A copy plays its steps like any other macro.
         m.HoldsUntilRelease = false;
@@ -330,6 +333,9 @@ public sealed class Macro
             HotKey.RepeatDelayMs = Math.Clamp(HotKey.RepeatDelayMs, 10, 60000);
             if (HotKey.Keys.Count == 0) HotKey = null;
         }
+        Events?.RemoveAll(e => e == null);
+        foreach (var e in Events ?? []) e.Target ??= "";
+        if (Events is { Count: 0 }) Events = null;
         Steps = Steps?.Where(s => s != null).ToList() ?? [];
         foreach (var s in Steps) s.Hear?.Repair();
         MacroStep? old = Kind switch

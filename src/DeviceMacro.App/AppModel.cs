@@ -105,7 +105,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null, IEventSource? events = null)
     {
         Vocals = vocals;
         Updater = updater;
@@ -165,6 +165,10 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         _saveTimer.Tick += (_, _) => Save();
         _frontTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _frontTimer.Tick += (_, _) => FollowProgram();
+        Events = events;
+        if (events != null) _events = new(events);
+        _eventTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _eventTimer.Tick += (_, _) => _ = LookAtEvents();
     }
 
     /// <summary>Read by the recorder on its own thread, so replaced as a whole.</summary>
@@ -392,7 +396,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     {
         if (Recorder.IsSlot(slot)) return "Macro stopped";
         var parts = slot.Split(':', 2);
-        if (parts is [ShortcutSlot or StartSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
+        if (parts is [ShortcutSlot or StartSlot or EventSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
         return parts.Length == 2 ? ButtonTitle(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
     }
 
@@ -407,6 +411,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         return from switch
         {
             StartSlot => "Windows start",
+            EventSlot => _eventTexts.TryGetValue(id, out string? what) ? $"Event {what}" : "Event",
             ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
             DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
             DeviceIds.Sound => $"SoundMacro Sound {Config.Profiles.SelectMany(p => p.Sound.Clips).FirstOrDefault(c => c.Id == id)?.Name}".TrimEnd(),
@@ -659,6 +664,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         LendMacros();
         (Startup as WindowsStartup)?.Repair();
         WatchPrograms();
+        WatchEvents();
         if (Notice == null && !Session.Off && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);
     }
@@ -747,6 +753,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         SetHotKeys();
         SetRipple();
         WatchPrograms();
+        WatchEvents();
         Changed?.Invoke();
     }
 
@@ -1042,7 +1049,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public async Task ImportMacros(string file)
     {
         if (await OpenBackup(file) is not { } backup) return;
-        int found = backup.Config.Macros.Count, added, without = 0;
+        int found = backup.Config.Macros.Count, added, without = 0, before = Config.Macros.Count;
         try
         {
             // The sounds of the other parts and the pictures of keys are not needed.
@@ -1064,7 +1071,8 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         Reloaded?.Invoke();
         Say(found == 0 ? "The file has no macros." : $"{Count(added, "macro")} {(added == 1 ? "was" : "were")} brought in."
             + (added < found ? $" {found - added} {(found - added == 1 ? "was" : "were")} here already." : "")
-            + (without > 0 ? $" {Count(without, "shortcut")} {(without == 1 ? "was" : "were")} left out, because the keys are in use here." : ""));
+            + (without > 0 ? $" {Count(without, "shortcut")} {(without == 1 ? "was" : "were")} left out, because the keys are in use here." : "")
+            + (Config.Macros.Skip(before).Any(m => m.Events != null) ? " Events that start the new macros are turned off. Turn them on with the event button of the macro." : ""));
     }
 
     /// <summary>Writes the settings and macros now instead of in a moment. False when it did not work, which the person has then been told.</summary>
@@ -1091,6 +1099,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         if (Save() && !_replaced) DropRecordings(_stepRecordings);
         _disposed = true;
         _frontTimer.Stop();
+        _eventTimer.Stop();
         _lockTimer.Stop();
         _taken.Dispose();
         _ripple?.Dispose();

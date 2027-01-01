@@ -64,11 +64,11 @@ public sealed partial class Config
         return name;
     }
 
-    /// <summary>A copy in the same folder. It has no shortcut, because one shortcut can play only one macro.</summary>
+    /// <summary>A copy in the same folder. It has no shortcut, because one shortcut can play only one macro, and no events, because both would start at the same time.</summary>
     public Macro Duplicate(Macro macro)
     {
         var m = macro.Copy();
-        (m.Id, m.Name, m.HotKey) = (Macro.NewId(), FreeMacroName($"{macro.Name} copy"), null);
+        (m.Id, m.Name, m.HotKey, m.Events) = (Macro.NewId(), FreeMacroName($"{macro.Name} copy"), null, null);
         Macros.Add(m);
         return m;
     }
