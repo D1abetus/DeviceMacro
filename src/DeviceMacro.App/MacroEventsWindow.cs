@@ -136,7 +136,7 @@ public sealed class MacroEventsWindow : Dialog
         OkButton.IsEnabled = empty == null;
         _note.Text = empty != null ? empty.IsProgram ? "Choose the program, or remove its line." : empty.IsDevice ? "Choose the device, or remove its line." : "Choose the file or folder, or remove its line."
             : _events.Exists(e => e.IsProgram && ProgramRule.NameOf(e.Target).Equals(ProgramsWindow.StoreApps, StringComparison.OrdinalIgnoreCase)) ? "All apps from the Microsoft Store are in this program, so it is not the app itself. Write the name of the app's program, which the Details page of the Task Manager shows."
-            : _macro.Steps.Count == 0 && _events.Count > 0 ? "The macro has no steps yet, so there is nothing to play."
+            : !_macro.AllSteps.Any() && _events.Count > 0 ? "The macro has no steps yet, so there is nothing to play."
             : "";
         _note.IsVisible = _note.Text.Length > 0;
     }

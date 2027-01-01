@@ -390,9 +390,9 @@ public abstract class ListenPage : Page
 
         var list = new StackPanel { Spacing = 3 };
         if (macro != null)
-            foreach (var (i, s) in macro.Steps.Index())
+            foreach (var (i, s) in macro.AllSteps.Index())
                 list.Children.Add(new Border { Background = Ui.Line, CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 5), Child = new TextBlock { Text = $"{i + 1}   {MacroText.Describe(s)}", TextTrimming = TextTrimming.CharacterEllipsis } });
-        if (macro == null || macro.Steps.Count == 0)
+        if (macro == null || !macro.AllSteps.Any())
             list.Children.Add(new Border { Padding = new Thickness(8), Child = Ui.Hint(macro != null ? "The macro has no steps yet." : action == null ? "Nothing yet. Press Add to choose or make a macro." : "") });
         var steps = new Border { Background = Dark, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new ScrollViewer { Content = list } };
         steps.DoubleTapped += (_, _) => { if (macro != null) Buttons.EditMacro(); };

@@ -427,7 +427,7 @@ public sealed class RecorderPart : AppPart
         Editor.Closed += () =>
         {
             // Opened by mistake: nothing was put in it, so nothing should remain.
-            if (made && !Editor.Saved && m.Steps.Count == 0 && m.Name == name) _model.Config.DeleteMacro(m);
+            if (made && !Editor.Saved && !m.AllSteps.Any() && m.Name == name) _model.Config.DeleteMacro(m);
             Editor = null;
             _head.IsVisible = true;
             _place.Child = Ui.Card(_folders);
