@@ -260,7 +260,7 @@ sealed class RecentList : UserControl
     }
 }
 
-/// <summary>The macros that run now, with their times and a Stop button for each.</summary>
+/// <summary>The macros that run now, with their times and a Stop button for each, and the big button that stops them all.</summary>
 sealed class RunningCard : Border
 {
     readonly AppModel _model;
@@ -274,11 +274,18 @@ sealed class RunningCard : Border
     {
         _model = model;
         (Background, CornerRadius, Padding, BorderBrush, BorderThickness) = (Ui.Panel, new(10), new(14, 12), Ui.Line, new(1.5));
-        (VerticalAlignment, MinHeight) = (VerticalAlignment.Top, 130);
+        VerticalAlignment = VerticalAlignment.Top;
         var head = Ui.Heading("Running now");
         head.Margin = new(0, 0, 0, 10);
-        DockPanel.SetDock(head, Dock.Top);
-        Child = new DockPanel { Children = { head, new ScrollViewer { Content = new Panel { Children = { _none, _list } } } } };
+        // The list has room for two macros and scrolls after that, so that the big button is always in the same place.
+        var list = new ScrollViewer { Height = 92, Content = new Panel { Children = { _none, _list } } };
+        var add = ShortcutRow.ChangeButton(model, HotKeys.Use.StopAll);
+        (add.Content, add.HorizontalAlignment, add.Margin) = ("Add a shortcut", HorizontalAlignment.Center, new(0, 6, 0, 0));
+        ToolTip.SetTip(add, "Choose a shortcut that stops all macros");
+        void ShowAdd() => add.IsVisible = Shortcuts.Keys(model.Config, HotKeys.Use.StopAll).Count == 0;
+        ShowAdd();
+        model.Changed += ShowAdd;
+        Child = new StackPanel { Children = { head, list, new EmergencyButton(model) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 8, 0, 0) }, add } };
         _timer.Tick += (_, _) => Load();
         model.MacrosRunningChanged += () => Dispatcher.UIThread.Post(Load);
         AttachedToVisualTree += (_, _) => { _here = true; Load(); };

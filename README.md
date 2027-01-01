@@ -71,7 +71,7 @@ Good to know about both:
 
 ## If the lights or G-keys stop
 
-Press **Reconnect** at the top. **Stop all macros**, on the profile row of the devices, SoundMacro and VoiceMacro, ends every running macro and lets go of its keys. Its shortcut is the same in every part of the app. Choose it on the home page, below the red button or in **Settings > Shortcuts**, or in the settings of each part.
+Press **Reconnect** at the top. **Stop all macros**, on the profile row of the devices, SoundMacro and VoiceMacro, ends every running macro and lets go of its keys. Its shortcut is the same in every part of the app. Choose it on the home page, with a right-click on the red button or in **Settings > Shortcuts**, or in the settings of each part.
 
 ## Updates
 
