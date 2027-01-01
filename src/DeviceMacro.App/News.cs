@@ -6,6 +6,10 @@ public sealed record News(Version Version, params string[] Lines)
     /// <summary>The newest first. Every release adds its own, and the home page shows it after the update.</summary>
     public static readonly IReadOnlyList<News> All =
     [
+        new(new(0, 48, 0),
+            "ClipMacro's tabs are on one row beside the menus, and + is right after the last one.",
+            "The Rec and Play meters of ClipMacro are at the bottom, with the length and the other details of the sound beside them.",
+            "The color of the open tab no longer covers its picture, name and buttons, also in ImageMacro."),
         new(new(0, 47, 0),
             "The macro editor has a new look: steps are cards with their values in boxes, and lines show what is inside an IF or REPEAT.",
             "The step menus have their names beside the pictures. « above them leaves only the pictures.",
