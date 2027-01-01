@@ -704,11 +704,14 @@ public sealed class ImageView : Control
     /// <summary>The mouse shows what the square under it does.</summary>
     void Hover(Point p)
     {
-        (int X, int Y)? now = Locked || _panning || _spaceDown || _down != null ? _over : HandleAt(p)?.Side;
+        (int X, int Y)? now = Locked || _panning || _spaceDown || _down != null ? _over : HandleAt(p)?.Side ?? (MovesText(p) ? (0, 0) : null);
         if (now == _over) return;
         _over = now;
         SetCursor();
     }
+
+    /// <summary>The frame around a text moves it. Inside it, the field for writing has the mouse.</summary>
+    bool MovesText(Point p) => (_writing ?? (_tool == ImageTool.Move && _doc?.Layer is { Visible: true, Mark: { Kind: MarkKind.Text } m } ? m : null)) is { } text && OnFrame(text, p);
 
     /// <summary>The square at a place, and whether it changes the canvas.</summary>
     ((int X, int Y) Side, bool Canvas)? HandleAt(Point p)
@@ -722,7 +725,7 @@ public sealed class ImageView : Control
     void SetCursor()
     {
         if (_over is { } side && !_spaceDown)
-            Cursor = new Cursor(side == Turns ? StandardCursorType.Hand : side.X == 0 ? StandardCursorType.SizeNorthSouth : side.Y == 0 ? StandardCursorType.SizeWestEast : side.X == side.Y ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner);
+            Cursor = new Cursor(side == Turns ? StandardCursorType.Hand : side == (0, 0) ? StandardCursorType.SizeAll : side.X == 0 ? StandardCursorType.SizeNorthSouth : side.Y == 0 ? StandardCursorType.SizeWestEast : side.X == side.Y ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner);
         else SetToolCursor();
     }
 

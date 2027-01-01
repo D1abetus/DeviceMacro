@@ -598,6 +598,45 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
+    public void The_frame_of_a_text_shows_that_it_moves()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        string On(Point p)
+        {
+            w.MouseMove(p);
+            Jobs();
+            var at = w.InputHitTest(p) as InputElement;
+            while (at is { Cursor: null }) at = at.GetVisualParent<InputElement>();
+            return at?.Cursor?.ToString() ?? "";
+        }
+        part.Use(ImageTool.Text);
+        part.View.Settings.FontSize = 60;
+        Drag(w, 200, 200, 200, 200);
+        Jobs();
+        w.KeyTextInput("Hello you");
+        Jobs();
+        var b = part.View.Writing!.Bounds;
+        Point Left() => Spot(w, b.Left, b.Top + b.Height / 4) - new Point(8, 0);
+        Point Right() => Spot(w, b.Right, b.Top + b.Height / 4) + new Point(8, 0);
+        Point Above() => Spot(w, b.Left + b.Width / 4, b.Top) - new Point(0, 8);
+        foreach (var p in new[] { Left(), Right(), Above() }) Assert.Equal("SizeAll", On(p));
+        Assert.Equal("Ibeam", On(Spot(w, b.MidX + 20, b.MidY)));
+        Assert.Equal("SizeWestEast", On(Spot(w, b.Right, b.MidY) + new Point(8, 0)));
+        // It moves from there, and the writing goes on.
+        Pull(w, Right(), Right() + new Point(40, 30));
+        var now = part.View.Writing!.Bounds;
+        Assert.InRange(now.Left - b.Left, 30, 80);
+        Assert.Equal("Hello you", part.View.Writing.Text);
+        b = now;
+        Push(w, Key.Escape);
+        part.Use(ImageTool.Move);
+        Assert.Equal("SizeAll", On(Above()));
+        Assert.Equal("Arrow", On(Spot(w, 700, 500)));
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Pan_moves_an_image_that_fits_in_the_view()
     {
         var (model, w, part) = OpenScene();
