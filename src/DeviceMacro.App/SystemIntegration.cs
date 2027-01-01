@@ -90,7 +90,9 @@ public static class Secrets
 
 public static class Log
 {
-    internal const int Full = 1_000_000;
+    static LogSettings _settings = new();
+    /// <summary>The size in bytes at which a new file is started. There are two files, so each gets a half.</summary>
+    internal static long Full => _settings.Megabytes * 500_000L;
     /// <summary>A macro that is a program of its own writes somewhere else.</summary>
     internal static string File { get; set; } = Paths.LogFile;
     static readonly Lock Gate = new();
@@ -101,6 +103,51 @@ public static class Log
     {
         lock (Gate) if (!Told.Add(line)) return;
         Write(line);
+    }
+
+    /// <summary>What a device is and what it sends. Also small faults with it, because these tell most when it does not work.</summary>
+    public static void Device(string line) { if (_settings.Devices) Write(line); }
+
+    /// <summary>What macros do. A macro that fails is always told.</summary>
+    public static void Macro(string line) { if (_settings.Macros) Write(line); }
+
+    /// <summary>Takes the person's choices in use. With a smaller size the oldest lines go at once.</summary>
+    public static void Use(LogSettings settings)
+    {
+        lock (Gate)
+        {
+            _settings = settings;
+            try
+            {
+                // A line may take a file a little over the limit, which is fine.
+                if (new FileInfo(File) is { Exists: true } now && now.Length > Full + 100_000)
+                {
+                    now.MoveTo(File + ".old", true);
+                    Shorten(File + ".old");
+                }
+                else if (new FileInfo(File + ".old") is { Exists: true } old && old.Length > Full + 100_000) Shorten(old.FullName);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Keeps the newest whole lines.</summary>
+    static void Shorten(string file)
+    {
+        byte[] end;
+        using (var from = System.IO.File.OpenRead(file))
+        {
+            from.Seek(-Full, SeekOrigin.End);
+            from.ReadExactly(end = new byte[Full]);
+        }
+        System.IO.File.WriteAllBytes(file, end[(Array.IndexOf(end, (byte)'\n') + 1)..]);
+    }
+
+    /// <summary>How many bytes the log takes now.</summary>
+    public static long Size()
+    {
+        lock (Gate) return new[] { File, File + ".old" }.Select(f => new FileInfo(f)).Sum(f => f.Exists ? f.Length : 0);
     }
 
     public static void Write(string line)

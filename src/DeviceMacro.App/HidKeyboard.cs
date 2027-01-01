@@ -69,7 +69,7 @@ public class CorsairFinder(string name, params int[] products) : IKeyboardFinder
             // Helps to sort out a keyboard that behaves differently from the ones this was written for.
             _described = true;
             foreach (var d in mine)
-                Log.Write($"Found {d.ProductID:X4}, page {UsagePage(d):X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}");
+                Log.Device($"Found {d.ProductID:X4}, page {UsagePage(d):X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}");
         }
         var vendor = mine.Select(d => (Device: d, Page: UsagePage(d))).Where(x => x.Page >= 0xFF00).ToArray();
         var control = vendor.FirstOrDefault(x => IsControl(x.Page, x.Device.GetMaxOutputReportLength())).Device;

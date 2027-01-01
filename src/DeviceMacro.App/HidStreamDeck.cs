@@ -21,7 +21,7 @@ public sealed class HidDeckFinder : IDeckFinder
         foreach (var d in Devices().Where(d => key == null || Containers.KeyOf(d.DevicePath) == key).OrderByDescending(d => d.GetMaxOutputReportLength()))
         {
             if (_described.Add(d.DevicePath))
-                Log.Write($"Found Stream Deck {d.ProductID:X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}");
+                Log.Device($"Found Stream Deck {d.ProductID:X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}");
             if (d.TryOpen(out HidStream s)) return new HidDeckLink(DeckModel.Find(d.ProductID)!, s, d.GetMaxOutputReportLength(), d.GetMaxFeatureReportLength());
             problem = "The Stream Deck is there, but another program keeps it. Quit the Stream Deck app of Elgato, and iCUE, and press Reconnect.";
         }

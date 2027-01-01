@@ -136,6 +136,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 | Battery | The level of the [battery warning](README.md#good-to-know). |
 | Theme | Changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them. |
 | Backup | Saves everything to a file, and restores it. See [Backup](#backup). |
+| Log | Chooses whether the log tells when macros start and end and the details of devices, and how much space it takes: 2, 10 or 50 MB. **Open the log folder** shows `log.txt` in File Explorer. Crashes, faults and messages are always written. |
 | Windows | Opens DeviceMacro when Windows starts. It is off until you turn it on. When it is on, you can also choose a macro that plays once right after that. |
 
 **Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.

@@ -33,7 +33,7 @@ public sealed class HidKeyMouseFinder : IKeyMouseFinder
         try
         {
             int size = model.Way == KeyMouseWay.Razer ? d.GetMaxFeatureReportLength() : d.GetMaxOutputReportLength();
-            if (_described.Add(d.DevicePath)) Log.Write($"Found {d.VendorID:X4}:{d.ProductID:X4}, page {HidKeyboardFinder.UsagePage(d):X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}, {d.DevicePath}");
+            if (_described.Add(d.DevicePath)) Log.Device($"Found {d.VendorID:X4}:{d.ProductID:X4}, page {HidKeyboardFinder.UsagePage(d):X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}, {d.DevicePath}");
             if (model.Part >= 0 && !d.DevicePath.Contains($"mi_{model.Part:X2}", StringComparison.OrdinalIgnoreCase)) return false;
             // The report has its number in front.
             return model.Way == KeyMouseWay.Razer ? size == Naga.Length + 1 : size >= 65 && (model.Way == KeyMouseWay.SteelSeries || d.GetMaxInputReportLength() >= 65 && HidKeyboardFinder.UsagePage(d) >= 0xFF00);
