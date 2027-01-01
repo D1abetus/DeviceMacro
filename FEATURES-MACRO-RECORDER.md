@@ -254,10 +254,14 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Wi-Fi on or off, Bluetooth on or off | Turns it on, off or the other way, like the button in Windows. |
 | IF Wi-Fi is connected | An IF that tests whether any Wi-Fi network, or the one that you choose, is connected. |
 | Connect to Wi-Fi | Connects to a network that Windows has saved. |
+| Wi-Fi signal strength | Saves the strength of the Wi-Fi signal, in percent, to a variable. |
+| Wait for Wi-Fi signal strength | Waits until the signal is strong or weak enough. |
+| IF Wi-Fi signal strength | An IF that compares the strength of the signal. |
 | IF Bluetooth is connected | An IF that tests whether any Bluetooth device, or the one that you choose, is connected. |
 | Connect a Bluetooth device | Connects paired headphones, speakers and other sound devices, and waits for the others. |
 
 - **Connect to Wi-Fi** needs no password, because it uses what Windows has saved. Connect to a new network once in Windows first. The next step begins when the network has given the computer an address.
+- **Wi-Fi signal strength**: the IF and the wait compare it with at least, at most or between the percents that you give. All three steps save the percent to the variable `wifi_signal`, or another one that you choose. It is 0 when Wi-Fi is off or not connected.
 - **Connect a Bluetooth device** works for devices that are paired with the computer. Windows lets programs connect only sound devices. Others, such as mice and controllers, connect by themselves when you turn them on, and the step waits for that.
 - Both are tried again until the time limit, 30 seconds at first, runs out. Then the macro stops, goes on or goes to a label.
 - **Choose** lists the saved networks and the paired devices. Turning Bluetooth off also cuts a Bluetooth mouse and keyboard.

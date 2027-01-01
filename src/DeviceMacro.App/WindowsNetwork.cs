@@ -24,6 +24,8 @@ sealed unsafe partial class WindowsNetwork : INetworkControl
     [LibraryImport("wlanapi.dll")]
     private static partial uint WlanEnumInterfaces(nint client, nint reserved, out nint list);
     [LibraryImport("wlanapi.dll")]
+    private static partial uint WlanQueryInterface(nint client, in Guid card, uint what, nint reserved, out uint size, out nint data, nint kind);
+    [LibraryImport("wlanapi.dll")]
     private static partial uint WlanGetProfileList(nint client, in Guid card, nint reserved, out nint list);
     [LibraryImport("wlanapi.dll")]
     private static partial uint WlanConnect(nint client, in Guid card, in WlanWish wish, nint reserved);
@@ -133,7 +135,11 @@ sealed unsafe partial class WindowsNetwork : INetworkControl
         return names;
     }
 
-    readonly record struct Card(Guid Id, bool Ready);
+    readonly record struct Card(Guid Id, int State)
+    {
+        public bool Ready => State != 0;
+        public bool Connected => State == 1;
+    }
 
     /// <summary>A connection to the Wi-Fi service of Windows.</summary>
     sealed class Wlan : IDisposable
@@ -154,7 +160,7 @@ sealed unsafe partial class WindowsNetwork : INetworkControl
         {
             const int first = 8, size = 532, state = 528;
             Check(WlanEnumInterfaces(_client, 0, out nint list));
-            try { return [.. Enumerable.Range(0, Marshal.ReadInt32(list)).Select(i => list + first + i * size).Select(c => new Card(Marshal.PtrToStructure<Guid>(c), Marshal.ReadInt32(c, state) != 0))]; }
+            try { return [.. Enumerable.Range(0, Marshal.ReadInt32(list)).Select(i => list + first + i * size).Select(c => new Card(Marshal.PtrToStructure<Guid>(c), Marshal.ReadInt32(c, state)))]; }
             finally { WlanFreeMemory(list); }
         }
 
@@ -164,6 +170,15 @@ sealed unsafe partial class WindowsNetwork : INetworkControl
             Check(WlanGetProfileList(_client, in card, 0, out nint list));
             try { return [.. Enumerable.Range(0, Marshal.ReadInt32(list)).Select(i => Marshal.PtrToStringUni(list + first + i * size) ?? "")]; }
             finally { WlanFreeMemory(list); }
+        }
+
+        /// <summary>In dBm. Null when the card does not tell. Unlike the name of the network, Windows gives this without the person's location.</summary>
+        public int? Strength(Guid card)
+        {
+            const uint strength = 0x10000102;
+            if (WlanQueryInterface(_client, in card, strength, 0, out uint size, out nint data, 0) != 0) return null;
+            try { return size >= 4 ? Marshal.ReadInt32(data) : null; }
+            finally { WlanFreeMemory(data); }
         }
 
         static void Check(uint error)
@@ -223,6 +238,19 @@ sealed unsafe partial class WindowsNetwork : INetworkControl
         // Windows can try again after a failed try, and tells at the end how it all went.
         if (news->Code == done || why != 0) outcome.Reason = why;
         if (news->Code == done) outcome.Came.Set();
+    }
+
+    public int WifiSignal()
+    {
+        Wlan wifi;
+        try { wifi = new Wlan(); }
+        catch (InvalidOperationException) { return 0; } // No Wi-Fi is no signal.
+        using (wifi)
+        {
+            var used = wifi.Cards().Where(c => c.Connected).ToList();
+            if (used.Count == 0) return 0;
+            return used.Max(c => wifi.Strength(c.Id) is { } dBm ? (int?)NetworkSteps.Percent(dBm) : null) ?? throw new InvalidOperationException("The Wi-Fi of this computer does not tell how strong its signal is.");
+        }
     }
 
     static string? ConnectWifi(string name, CancellationToken stop)

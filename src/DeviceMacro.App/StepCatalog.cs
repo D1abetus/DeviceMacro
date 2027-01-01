@@ -122,6 +122,9 @@ public static class StepCatalog
             new("Wi-Fi on or off", () => new() { Kind = StepKind.Wifi }),
             new("IF Wi-Fi is connected", () => new() { Kind = StepKind.IfWifi, Target = "" }),
             new("Connect to Wi-Fi", () => new() { Kind = StepKind.ConnectWifi, Target = "", TimeoutMs = NetworkSteps.UsualTime }),
+            new("Wi-Fi signal strength", () => new() { Kind = StepKind.ReadSignal }),
+            new("Wait for Wi-Fi signal strength", () => new() { Kind = StepKind.WaitSignal, Least = 50, TimeoutMs = 0 }),
+            new("IF Wi-Fi signal strength", () => new() { Kind = StepKind.IfSignal, Least = 50 }),
             new("Bluetooth on or off", () => new() { Kind = StepKind.Bluetooth }),
             new("IF Bluetooth is connected", () => new() { Kind = StepKind.IfBluetooth, Target = "" }),
             new("Connect a Bluetooth device", () => new() { Kind = StepKind.ConnectBluetooth, Target = "", TimeoutMs = NetworkSteps.UsualTime })),
@@ -193,7 +196,7 @@ public static class StepCatalog
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.WaitImage] = Image, [StepKind.FindText] = Image, [StepKind.ScanCode] = Image, [StepKind.ReadText] = Image, [StepKind.ReadCode] = Image, [StepKind.FindObject] = Image, [StepKind.WaitObject] = Image, [StepKind.ScanObjects] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
         [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Speak] = Sound, [StepKind.WaitSound] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
-        [StepKind.Wifi] = Radios, [StepKind.ConnectWifi] = Radios, [StepKind.Bluetooth] = Radios, [StepKind.ConnectBluetooth] = Radios, [StepKind.WakeComputer] = Computer,
+        [StepKind.Wifi] = Radios, [StepKind.ConnectWifi] = Radios, [StepKind.ReadSignal] = Radios, [StepKind.WaitSignal] = Radios, [StepKind.Bluetooth] = Radios, [StepKind.ConnectBluetooth] = Radios, [StepKind.WakeComputer] = Computer,
         [StepKind.Office] = Office,
         [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels,
         [StepKind.CreateVariable] = Variables, [StepKind.SetVariable] = Variables, [StepKind.Calculate] = Variables, [StepKind.SaveVariable] = Variables, [StepKind.DataList] = Variables
