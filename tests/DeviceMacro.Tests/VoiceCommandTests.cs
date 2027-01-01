@@ -270,7 +270,7 @@ public partial class UiTests
     public void The_menus_and_lines_of_the_new_steps()
     {
         StepGroup Group(string name) => StepCatalog.Groups.Single(g => g.Name == name);
-        Assert.Equal(["Wait for user input", "Wait for user voice command", "Ask for a text", "Ask Yes or No", "Voice command Yes or No"], Group("User input").Choices.Select(c => c.Name));
+        Assert.Equal(["Wait for user input", "Wait for user voice command", "Ask for a text", "Choose from a list", "Choose a file or folder", "Choose a date or time", "Choose a color", "Ask Yes or No", "Voice command Yes or No"], Group("User input").Choices.Select(c => c.Name));
         Assert.All(Group("User input").Choices.Where(c => !c.Make().IsCondition), c => Assert.Equal("User input", StepCatalog.GroupOf(c.Make()).Name));
         Assert.DoesNotContain(Group("Wait").Choices.Concat(Group("Other").Choices), c => c.Name.StartsWith("Ask") || c.Name == "Wait for user input");
         Assert.Equal("Audio", StepCatalog.GroupOf(new() { Kind = StepKind.Speak }).Name);

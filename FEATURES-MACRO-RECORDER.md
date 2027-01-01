@@ -114,6 +114,10 @@ All but the first and the last can have a time limit, and you choose what happen
 | Wait for user input | Waits until you press any key or mouse button, or the one that you choose. |
 | Wait for user voice command | Waits until you say one of the words on your list. |
 | Ask for a text | Shows a question with a text field, and saves your answer to a variable. |
+| Choose from a list | Shows a list of your lines, and saves the one that you choose to a variable. |
+| Choose a file or folder | Lets you choose a file or a folder, and saves its path to a variable. |
+| Choose a date or time | Shows a calendar, a clock time or both, and saves your choice to a variable. |
+| Choose a color | Shows a color picker, and saves the color to a variable. |
 | Ask Yes or No | An IF that shows a question with the buttons Yes and No, and plays the steps by your answer. |
 | Voice command Yes or No | An IF that asks in a window or aloud, listens to your answer and plays the steps by it. |
 
@@ -121,6 +125,11 @@ All of them can have a time limit, and you choose what happens when it runs out.
 
 - **User input > Wait for user voice command** listens to the microphone that you choose until you say one of your words. A word can also be a short phrase, and forms that mean the same go together with a comma, such as `stop, halt`. What you said goes to the variable `command`, or another one that you choose, as the first form of that word, so **IF variable** can do different things for different words. When the time limit runs out, the macro stops, goes on or goes to a label.
 - **User input > Ask for a text** stops the macro at a question until you write an answer and press OK. The answer goes to the variable `answer`, or another one that you choose, and the next steps can use it as `{answer}`, for example to type it, to open a web address with it or to compare it with **IF variable**. You can give an answer that is in the field at first. If you press Cancel or the time limit runs out, the macro stops, goes on or goes to a label, as you choose.
+- **The four Choose steps** wait, like **Ask for a text**, until you choose and press OK. The choice goes to the variable `choice`, `file`, `date` or `color`, or another one that you choose. If you press Cancel or the time limit runs out, the macro stops, goes on or goes to a label, as you choose.
+  - **Choose from a list:** a line can have a variable in it, and a variable with many lines brings all of them to the list. The arrow keys and Enter, or a double click, choose a line.
+  - **Choose a file or folder:** you can allow only some file types, such as png and jpg, and say which folder is open at first. You can also write or paste the path.
+  - **Choose a date or time:** the format, such as `2027-01-31` or `31.1.2027 14:30`, tells what is asked and how it is saved.
+  - **Choose a color:** the color is saved as `#RRGGBB`, such as `#FF0000` for red.
 - **User input > Ask Yes or No** adds an IF block: with **IF True** the steps inside are played when you answer Yes, with **IF False** when you answer No, and with **ELSE** between them you have steps for both. It is also in the IF menu, and in **REPEAT IF** and **REPEAT UNTIL**, for example to ask after every round whether to go on. Closing the question is a No. When a time limit runs out, the answer is No, the macro stops or it goes to a label, as you choose.
 - **User input > Voice command Yes or No** is the same kind of IF block, but you say the answer. The question comes in a window, which also has the buttons Yes and No, or is read aloud with a voice of Windows. In English yes, yeah, yep, sure and okay are a Yes, and no, nope, nah and no thanks a No. In Finnish they are kyllä, joo, juu and jep, and ei, en and ei kiitos. An answer that has both is a No. When the time limit runs out, the answer is No, the macro stops or it goes to a label.
 - **Threshold Level**, in both voice steps, sets how exact the match must be, in the same way as in VoiceMacro. Make it higher if the step reacts to other words, and lower if it does not hear yours. When none of your words is heard, **Test** in **Wait for user voice command** tells which one was nearest and how well it matched. **Also react when a word is part of a longer sentence** is on at first. Then a word counts in a sentence whatever the level is. Turn it off if the word must be said on its own.
@@ -384,7 +393,10 @@ See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting it
 | Run another macro | Plays another macro, and goes on when it has ended. |
 | Stop this macro | Ends the macro. |
 | Show a message | Shows a text in a window, and goes on when you close it. |
+| Show a Windows notification | Shows a notification of Windows, and goes on at once. |
 | Comment | A note for yourself. It does nothing. |
+
+- **Other > Show a Windows notification** has a title, a text and a choice to come without a sound. It comes to the corner of the screen and then waits in the notification center of Windows, and it never stops the macro. While Do not disturb is on, it goes straight to the notification center. If you turn off the notifications of DeviceMacro in the settings of Windows, **Test** tells so.
 
 ## A macro as a program
 

@@ -111,7 +111,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if ((steps[i].If ?? steps[i]).Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -864,7 +864,16 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.SaveVariable when s.To == null: Desk.SetClipboard(ValueOf(s.Variable)); break;
             case StepKind.SaveVariable: SaveToFile(s, ValueOf(s.Variable)); break;
             case StepKind.DataList: NextLine(s); break;
-            case StepKind.Ask: await Ask(s); break;
+            case StepKind.Ask: await Ask(s, over => Desk.AskText(s.Text ?? "", s.Arguments ?? "", over)); break;
+            case StepKind.Choose:
+                if (s.Choice is null or ChoiceOf.List && Choices.Lines(s).Count == 0) throw new InvalidOperationException("The list has nothing to choose from.");
+                await Ask(s, over => Desk.Choose(s, over));
+                break;
+            case StepKind.Notify:
+                // It is only news, so a macro that can't tell it goes on. The problem is told when the macro ends.
+                try { Desk.Notify(s.Title ?? "", s.Text ?? "", s.Silent == true); }
+                catch (Exception e) { _background.Add(Task.FromException(e)); }
+                break;
             case StepKind.WaitVoice: await WaitVoice(s); break;
             case StepKind.WaitSound:
                 var hearing = player.Hearing ?? throw new InvalidOperationException("Sounds can't be heard here.");
@@ -1043,9 +1052,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     }
 
     /// <summary>Puts the answer in the variable of the step. Without an answer the variable stays as it was.</summary>
-    async Task Ask(MacroStep s)
+    async Task Ask(MacroStep s, Func<CancellationToken, Task<string?>> question)
     {
-        var (inTime, answer) = await Answered(s, over => Desk.AskText(s.Text ?? "", s.Arguments ?? "", over));
+        var (inTime, answer) = await Answered(s, question);
         if (answer != null) SetVariable(s.Variable, answer);
         else if (!inTime) TimeRanOut(s, "The question was not answered in time.");
         // Giving up is what the person wanted, so it is not told as a problem.

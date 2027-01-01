@@ -183,6 +183,10 @@ sealed class FakeDesktop : IDesktop
     public Func<string, string, CancellationToken, Task<string?>> Answers = (_, _, _) => Task.FromResult<string?>(null);
     public Task<string?> AskText(string question, string first, CancellationToken stop) { lock (Done) Done.Add("ask " + question); return Answers(question, first, stop); }
     public async Task<bool> AskYesNo(string question, CancellationToken stop, Task? listening = null) { lock (Done) Done.Add("yes or no " + question); return await Answers(question, "", stop) == "yes"; }
+    public Task<string?> Choose(MacroStep s, CancellationToken stop) { lock (Done) Done.Add($"choose {s.Choice} {s.Text}"); return Answers(s.Text ?? "", string.Join("|", Choices.Lines(s)), stop); }
+    /// <summary>Why Windows shows no notifications.</summary>
+    public Func<string?> Notifies = () => null;
+    public string? Notify(string title, string text, bool silent) { lock (Done) Done.Add($"notify {title}: {text}{(silent ? " silently" : "")}"); return Notifies(); }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 

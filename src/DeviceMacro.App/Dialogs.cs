@@ -119,35 +119,67 @@ public sealed class MessageWindow : Dialog
     }
 }
 
+/// <summary>A question of a macro. It comes over other programs in the middle of the screen, and ends by itself when the macro stops or its time runs out.</summary>
+public abstract class QuestionWindow(string ok) : Dialog("DeviceMacro", ok: ok)
+{
+    protected bool Accepted { get; private set; }
+
+    /// <param name="tallest">How much room a long question may take.</param>
+    /// <param name="body">What is below the question.</param>
+    protected void Show(string question, double tallest, params Control[] body)
+    {
+        (Topmost, ShowInTaskbar, WindowStartupLocation) = (true, true, WindowStartupLocation.CenterScreen);
+        var text = new SelectableTextBlock { Text = question, TextWrapping = TextWrapping.Wrap, MinWidth = 260, MaxWidth = 560, FontSize = 15 };
+        // A long question must leave the buttons on the screen.
+        SetBody(Ui.Column([new ScrollViewer { Content = text, MaxHeight = tallest, IsVisible = question.Length > 0 }, .. body]));
+    }
+
+    protected override bool Accept() => Accepted = true;
+
+    /// <summary>The macro does not wait for the answer any more.</summary>
+    protected virtual void GiveUp() => Close();
+
+    protected async Task Wait(CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        var closed = new TaskCompletionSource();
+        Closed += (_, _) => closed.TrySetResult();
+        using var stops = stop.Register(() => Avalonia.Threading.Dispatcher.UIThread.Post(GiveUp));
+        Show();
+        Activate();
+        // Another program is in front, and Windows would leave the keyboard to it.
+        if (TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var own }) _ = Task.Run(() => Windows.GiveFront(own), CancellationToken.None);
+        await closed.Task;
+        // What was answered just before the time ran out counts.
+        if (!Accepted) stop.ThrowIfCancellationRequested();
+    }
+}
+
 /// <summary>What the steps "Ask for a text", "Ask Yes or No" and "Voice command Yes or No" show.</summary>
-public sealed class AskWindow : Dialog
+public sealed class AskWindow : QuestionWindow
 {
     readonly TextBox? _answer;
-    bool _accepted;
 
     /// <param name="first">The answer that is in the field at first. Null asks for a Yes or a No.</param>
     /// <param name="listening">Done when the answer can be said too. Null when it can't.</param>
-    AskWindow(string question, string? first, Task? listening = null) : base("DeviceMacro", ok: first == null ? "Yes" : "OK")
+    AskWindow(string question, string? first, Task? listening = null) : base(first == null ? "Yes" : "OK")
     {
-        (Topmost, ShowInTaskbar, WindowStartupLocation) = (true, true, WindowStartupLocation.CenterScreen);
         if (first == null) CancelButton!.Content = "No";
-        var text = new SelectableTextBlock { Text = question, TextWrapping = TextWrapping.Wrap, MinWidth = 260, MaxWidth = 560, FontSize = 15 };
-        // A long question must leave the buttons on the screen.
-        var body = Ui.Column(new ScrollViewer { Content = text, MaxHeight = 480 });
+        List<Control> body = [];
         if (first != null)
         {
             _answer = Ui.Input(first, "", _ => { });
             (_answer.Width, _answer.HorizontalAlignment) = (420, HorizontalAlignment.Left);
             Avalonia.Automation.AutomationProperties.SetName(_answer, "Answer");
-            body.Children.Add(_answer);
+            body.Add(_answer);
         }
         if (listening != null)
         {
             var hint = Ui.Hint("Getting ready to listen…");
-            body.Children.Add(hint);
+            body.Add(hint);
             listening.ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() => hint.Text = "🎤 Listening. Say your answer, or press a button."), TaskContinuationOptions.OnlyOnRanToCompletion);
         }
-        SetBody(body);
+        Show(question, 480, [.. body]);
         Opened += (_, _) =>
         {
             if (_answer == null) OkButton.Focus();
@@ -156,21 +188,19 @@ public sealed class AskWindow : Dialog
         };
     }
 
-    protected override bool Accept() => _accepted = true;
-
     /// <summary>The text that the person wrote, or null when they gave up.</summary>
     public static async Task<string?> Text(string question, string first, CancellationToken stop)
     {
         var w = new AskWindow(question, first);
         await w.Wait(stop);
-        return w._accepted ? w._answer!.Text ?? "" : null;
+        return w.Accepted ? w._answer!.Text ?? "" : null;
     }
 
     public static async Task<bool> YesNo(string question, CancellationToken stop, Task? listening = null)
     {
         var w = new AskWindow(question, null, listening);
         await w.Wait(stop);
-        return w._accepted;
+        return w.Accepted;
     }
 
     /// <summary>What the macro types next goes to the same program as before.</summary>
@@ -184,21 +214,6 @@ public sealed class AskWindow : Dialog
             // The question must be gone from the screen before the next step reads it.
             await Task.Delay(ScreenPick.Settle, CancellationToken.None);
         }
-    }
-
-    async Task Wait(CancellationToken stop)
-    {
-        stop.ThrowIfCancellationRequested();
-        var closed = new TaskCompletionSource();
-        Closed += (_, _) => closed.TrySetResult();
-        using var stops = stop.Register(() => Avalonia.Threading.Dispatcher.UIThread.Post(Close));
-        Show();
-        Activate();
-        // Another program is in front, and Windows would leave the keyboard to it.
-        if (TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var own }) _ = Task.Run(() => Windows.GiveFront(own), CancellationToken.None);
-        await closed.Task;
-        // What was answered just before the time ran out counts.
-        if (!_accepted) stop.ThrowIfCancellationRequested();
     }
 }
 

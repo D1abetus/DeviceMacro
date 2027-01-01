@@ -29,6 +29,7 @@ public static class StepCatalog
     static readonly StepChoice WaitClipboard = new("Wait for a change on the clipboard", () => new() { Kind = StepKind.WaitClipboard, TimeoutMs = 0 });
     static readonly StepChoice WaitVoice = new("Wait for user voice command", () => new() { Kind = StepKind.WaitVoice, Texts = [], TimeoutMs = 0 });
     static readonly StepChoice WaitObject = new("Wait for an object", () => new() { Kind = StepKind.WaitObject, Texts = [], Area = SearchArea.Screen, TimeoutMs = 0 });
+    static StepChoice Choose(string name, ChoiceOf what, string? format = null) => new(name, () => new() { Kind = StepKind.Choose, Choice = what, Text = "", Format = format, TimeoutMs = 0 });
     /// <summary>It is a wait, and it listens, so it is in both of those menus.</summary>
     static readonly StepChoice WaitSound = new("Wait for sound", () => new() { Kind = StepKind.WaitSound, Hear = new(), TimeoutMs = 0 });
 
@@ -62,6 +63,10 @@ public static class StepCatalog
             new("Wait for user input", () => new() { Kind = StepKind.WaitInput, TimeoutMs = 0 }),
             WaitVoice,
             new("Ask for a text", () => new() { Kind = StepKind.Ask, Text = "", TimeoutMs = 0 }),
+            Choose("Choose from a list", ChoiceOf.List),
+            Choose("Choose a file or folder", ChoiceOf.File),
+            Choose("Choose a date or time", ChoiceOf.Date, Choices.UsualDate),
+            Choose("Choose a color", ChoiceOf.Color),
             new("Ask Yes or No", () => new() { Kind = StepKind.IfAsk, Text = "", TimeoutMs = 0 }),
             new("Voice command Yes or No", () => new() { Kind = StepKind.IfVoice, Text = "", TimeoutMs = 0 })),
         Files = new("Files", "#E0A030", "M3,6 h6 l2,2.5 h10 v10.5 h-18 Z",
@@ -163,6 +168,7 @@ public static class StepCatalog
             new("Run another macro", () => new() { Kind = StepKind.RunMacro }),
             Plain("Stop this macro", StepKind.StopMacro),
             new("Show a message", () => new() { Kind = StepKind.Message, Text = "" }),
+            new("Show a Windows notification", () => new() { Kind = StepKind.Notify, Title = "", Text = "" }),
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" })),
         If = new("IF and ELSE", "#F08A4B", "M12,3 v5 M12,8 l-6,5 v7 M12,8 l6,5 v7 M3.5,17.5 l2.5,2.5 l2.5,-2.5 M15.5,17.5 l2.5,2.5 l2.5,-2.5",
             (StepChoice[])[.. Conditions, Plain("ELSE", StepKind.Else), Plain("END IF", StepKind.EndIf)]),
@@ -186,7 +192,7 @@ public static class StepCatalog
         [StepKind.Click] = Mouse, [StepKind.MouseDown] = Mouse, [StepKind.MouseUp] = Mouse, [StepKind.MouseMove] = Mouse, [StepKind.MousePath] = Mouse, [StepKind.MouseDpi] = Mouse, [StepKind.Scroll] = Mouse,
         [StepKind.KeyPress] = Keyboard, [StepKind.KeyDown] = Keyboard, [StepKind.KeyUp] = Keyboard, [StepKind.Shortcut] = Keyboard,
         [StepKind.GamepadPress] = Controller, [StepKind.GamepadDown] = Controller, [StepKind.GamepadUp] = Controller, [StepKind.GamepadStick] = Controller, [StepKind.SteamMouse] = Controller,
-        [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Input, [StepKind.WaitVoice] = Input, [StepKind.Ask] = Input, [StepKind.WaitProcess] = Wait,
+        [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Input, [StepKind.WaitVoice] = Input, [StepKind.Ask] = Input, [StepKind.Choose] = Input, [StepKind.WaitProcess] = Wait,
         [StepKind.WaitScreen] = Wait, [StepKind.WaitClipboard] = Wait, [StepKind.WaitFile] = Wait, [StepKind.WaitTime] = Wait,
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ChangeWindow] = Window, [StepKind.Power] = Computer, [StepKind.Print] = Computer, [StepKind.PrintWindow] = Computer, [StepKind.PowerShell] = Computer, [StepKind.VirtualDesktop] = Computer, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,

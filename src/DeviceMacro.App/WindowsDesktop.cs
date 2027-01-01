@@ -294,5 +294,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     public Task Message(string text, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => MessageWindow.Show(text, stop));
     public Task<string?> AskText(string question, string first, CancellationToken stop) => AskWindow.ForMacro(() => AskWindow.Text(question, first, stop));
+    public Task<string?> Choose(MacroStep s, CancellationToken stop) => AskWindow.ForMacro(() => ChooseWindow.Ask(s, stop));
+    public string? Notify(string title, string text, bool silent) => WindowsNotifier.Show(title, text, silent);
     public Task<bool> AskYesNo(string question, CancellationToken stop, Task? listening = null) => AskWindow.ForMacro(() => AskWindow.YesNo(question, stop, listening));
 }
