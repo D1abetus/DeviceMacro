@@ -103,6 +103,10 @@ public static class MacroBlocks
                     wrong = string.IsNullOrWhiteSpace(steps[i].Branch) ? $"No branch is chosen on line {i + 1}."
                         : !macro.Lists.Any(l => SameLabel(l.Name, steps[i].Branch)) ? $"Line {i + 1} needs the branch \"{steps[i].Branch!.Trim()}\", which is not in this macro."
                         : steps[i].Kind == StepKind.WaitBranch && SameLabel(name, steps[i].Branch) ? $"Line {i + 1} waits for the end of its own branch, which never comes." : null;
+            for (int i = 0; wrong == null && i < steps.Count; i++)
+                if (steps[i].Kind != StepKind.Fork && steps[i].Starts is { } late)
+                    wrong = string.IsNullOrWhiteSpace(late) ? $"No branch is chosen on line {i + 1}."
+                        : !macro.Lists.Any(l => SameLabel(l.Name, late)) ? $"Line {i + 1} needs the branch \"{late.Trim()}\", which is not in this macro." : null;
             if (wrong != null) return macro.Branches == null ? wrong : $"{name}: {wrong}";
         }
         return null;
@@ -181,6 +185,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     {
         public string Label => label;
     }
+
+    /// <summary>A step started a branch in its place, so the list that it is in ends here and the other branches go on.</summary>
+    sealed class EndListException : Exception;
 
     const int Look = 100, MostDepth = 10, OpenTime = 30_000;
     /// <summary>In letters. This takes about a tenth of a second.</summary>
@@ -362,8 +369,18 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     /// <summary>The label that the macro goes to after this step, because its time ran out, its app is not open or its command failed.</summary>
     string? _goTo;
 
+    /// <summary>The branches of the macro whose step is played now, or null when it has none.</summary>
+    Together? _together;
+
+    Together Branches => _together ?? throw new InvalidOperationException("This macro has no branches.");
+
     void TimeRanOut(MacroStep s, string failure)
     {
+        if (s.LateBranch != null)
+        {
+            Branches.Start(s.LateBranch);
+            if (s.Label == null && s.GoOn != true) throw new EndListException();
+        }
         if (s.Label != null) _goTo = s.Label;
         else if (s.GoOn != true) throw new InvalidOperationException(failure);
     }
@@ -655,7 +672,6 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     async Task PlaySteps(Macro m, List<MacroStep> steps, Together? together, bool keep, int depth)
     {
-        Together Branches() => together ?? throw new InvalidOperationException("This macro has no branches.");
         // What to do with the next failure, or null to end the macro.
         MacroStep? caught = null;
         var partner = MacroBlocks.Partners(steps);
@@ -706,6 +722,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             // While a macro is debugged, it is paused before every step.
             if (await Halt() > 0 && options?.Debug == null) _before = null;
             debug?.Begin(player.Variables.All());
+            // Another macro that was run has changed it.
+            _together = together;
             // The steps of another macro take care of themselves.
             try { i = s.Kind == StepKind.RunMacro ? await Do(i, s) : await Sure(() => Do(i, s)); }
             catch (GoToException e)
@@ -713,6 +731,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 _before = null;
                 i = await GoTo(e.Label);
             }
+            catch (EndListException) { break; }
             catch (Exception e) when (caught != null && e is not (OperationCanceledException or EndException))
             {
                 // Only once, or a failure after the label would go round for ever.
@@ -752,13 +771,13 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 case StepKind.GoToLabel: i = await GoTo(s.Label); break;
                 case StepKind.StopMacro: throw new EndException();
                 case StepKind.CatchFailure: caught = s; break;
-                case StepKind.Fork: Branches().Start(s.Branch); break;
+                case StepKind.Fork: Branches.Start(s.Branch); break;
                 // The end of its own list ends the branch.
                 case StepKind.StopBranch when s.Branch == null: i = steps.Count; break;
-                case StepKind.StopBranch: Branches().Stop(s.Branch); break;
+                case StepKind.StopBranch: Branches.Stop(s.Branch); break;
                 case StepKind.WaitBranch:
                     _goTo = null;
-                    await Expect(Filled(s), () => !Branches().Runs(s.Branch), $"The branch \"{s.Branch?.Trim()}\" did not end in time.");
+                    await Expect(Filled(s), () => !Branches.Runs(s.Branch), $"The branch \"{s.Branch?.Trim()}\" did not end in time.");
                     if (_goTo is { } late) i = await GoTo(late);
                     break;
                 case StepKind.RunMacro:
@@ -909,7 +928,15 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     }
 
     /// <summary>No answer in time is a No, like closing the window, unless the step says something else.</summary>
-    static bool NotAnswered(MacroStep s) => s.Label != null ? throw new GoToException(s.Label) : s.GoOn == false ? throw new InvalidOperationException("The question was not answered in time.") : false;
+    bool NotAnswered(MacroStep s)
+    {
+        if (s.LateBranch != null)
+        {
+            Branches.Start(s.LateBranch);
+            if (s.Label == null && s.GoOn == false) throw new EndListException();
+        }
+        return s.Label != null ? throw new GoToException(s.Label) : s.GoOn == false ? throw new InvalidOperationException("The question was not answered in time.") : false;
+    }
 
     public static bool FileExists(string? path) => FilePath(path) is { Length: > 0 } p && (File.Exists(p) || Directory.Exists(p));
 
@@ -1329,6 +1356,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         var (inTime, answer) = await Answered(s, question);
         if (answer != null) SetVariable(s.Variable, answer);
         else if (!inTime) TimeRanOut(s, "The question was not answered in time.");
+        else if (s.LateBranch != null) TimeRanOut(s, "");
         // Giving up is what the person wanted, so it is not told as a problem.
         else if (s.Label != null) _goTo = s.Label;
         else if (s.GoOn != true) throw new EndException();

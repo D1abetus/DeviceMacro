@@ -1,16 +1,30 @@
 namespace DeviceMacro.Core;
 
 /// <summary>The order of the macros in the folders.</summary>
-public enum MacroSort { Oldest, Newest, Name, NameBack }
+public enum MacroSort { Oldest, Newest, Name, NameBack, Own }
 
 public sealed partial class Config
 {
     public MacroSort MacroSort { get; set; }
+    /// <summary>The ids of the macros in the order that the person has dragged them to. A macro that is not in it is after the others.</summary>
+    public List<string> MacroOrder { get; set; } = [];
+    /// <summary>The folders show the macros as rows instead of cards.</summary>
+    public bool MacroRows { get; set; }
 
-    /// <summary>The macros of a folder, or all of them for null. New macros go to the end of the list, so its order is that of their dates.</summary>
+    /// <summary>The macros of a folder, or all of them for null, with the favourites first. New macros go to the end of the list, so its order is that of their dates.</summary>
     public IEnumerable<Macro> MacrosOf(string? folder)
     {
         var macros = Macros.Where(m => folder == null || m.Folder == folder);
+        return Sorted(macros).OrderByDescending(m => m.Starred == true);
+    }
+
+    IEnumerable<Macro> Sorted(IEnumerable<Macro> macros)
+    {
+        if (MacroSort == MacroSort.Own)
+        {
+            var at = MacroOrder.Index().ToDictionary(i => i.Item, i => i.Index);
+            return macros.OrderBy(m => at.GetValueOrDefault(m.Id, int.MaxValue));
+        }
         return MacroSort switch
         {
             MacroSort.Newest => macros.Reverse(),
@@ -18,6 +32,17 @@ public sealed partial class Config
             MacroSort.NameBack => macros.OrderByDescending(m => m.Name, NameOrder.Instance),
             _ => macros
         };
+    }
+
+    /// <summary>Puts macros to another place among the others. From then on the order is the person's own, and it begins from the one that was in use.</summary>
+    /// <param name="before">The one that comes after them, or null when they go to the end.</param>
+    /// <param name="last">The one that they come after when there is none to come before.</param>
+    public void PlaceMacros(IReadOnlyList<Macro> moved, Macro? before, Macro? last = null)
+    {
+        var order = Sorted(Macros).Except(moved).ToList();
+        int at = before != null ? order.IndexOf(before) : last != null ? order.IndexOf(last) + 1 : order.Count;
+        order.InsertRange(at < 0 ? order.Count : at, moved);
+        (MacroOrder, MacroSort) = ([.. order.Select(m => m.Id)], MacroSort.Own);
     }
 }
 
