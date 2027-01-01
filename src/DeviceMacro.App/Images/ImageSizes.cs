@@ -7,7 +7,6 @@ static class ImageSizes
 
     public static readonly (string Name, Size[] Sizes)[] All =
     [
-        ("Common", [new("HD", 1280, 720), new("Full HD", 1920, 1080), new("4K", 3840, 2160), new("Square", 1080, 1080), new("Standing", 1080, 1920), new("Photo 3 : 2", 3000, 2000), new("Photo 4 : 3", 4000, 3000), new("Small square", 512, 512)]),
         ("Computer screens", [new("Full HD, the most common", 1920, 1080), new("Full HD at 125 %", 1536, 864), new("Small laptop", 1366, 768), new("HD", 1280, 720), new("QHD, 1440p", 2560, 1440), new("Older 16 : 10", 1440, 900), new("HD+", 1600, 900),
             new("Laptop 16 : 10", 1920, 1200), new("Laptop 16 : 10, sharp", 2560, 1600), new("MacBook", 2880, 1800), new("4K", 3840, 2160), new("5K", 5120, 2880), new("Ultrawide", 2560, 1080), new("Ultrawide, 1440p", 3440, 1440), new("Ultrawide, large", 3840, 1600),
             new("Super ultrawide", 5120, 1440), new("Ultrawide 5K", 5120, 2160), new("Two Full HD screens", 3840, 1080), new("Two QHD screens", 5120, 1440)]),
@@ -27,6 +26,6 @@ static class ImageSizes
         ("Spotify", [new("Cover art", 3000, 3000), new("Artist header", 2660, 1140), new("Artist picture", 750, 750), new("Gallery", 1380, 1000)]),
         ("App stores", [new("Google Play icon", 512, 512), new("Google Play feature graphic", 1024, 500), new("Google Play screenshot", 1080, 1920), new("App Store icon", 1024, 1024), new("App Store, iPhone", 1320, 2868), new("App Store, iPad", 2064, 2752), new("App Store, Mac", 2880, 1800)]),
         ("Icons and Stream Deck", [new("Stream Deck key", 288, 288), new("Stream Deck key, small", 144, 144), new("Windows icon", 256, 256), new("Large icon", 1024, 1024), new("Icon of a web page", 48, 48)]),
-        ("Paper, 300 dpi", [new("A4", 2480, 3508), new("A3", 3508, 4961), new("A5", 1748, 2480), new("Letter", 2550, 3300), new("Photo 10 x 15 cm", 1181, 1772), new("Business card", 1004, 650)])
+        ("Photos and paper", [new("Photo 3 : 2", 3000, 2000), new("Photo 4 : 3", 4000, 3000), new("A4, 300 dpi", 2480, 3508), new("A3, 300 dpi", 3508, 4961), new("A5, 300 dpi", 1748, 2480), new("Letter, 300 dpi", 2550, 3300), new("Photo 10 x 15 cm, 300 dpi", 1181, 1772), new("Business card, 300 dpi", 1004, 650)])
     ];
 }

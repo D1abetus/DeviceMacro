@@ -435,6 +435,7 @@ public class ImageWishTests
     {
         var (model, w, part) = OpenScene();
         using var _ = model;
+        foreach (var (g, all) in ImageSizes.All) Assert.Equal(all.Length, all.Select(s => s.Name).Distinct().Count());
         part.AskSize = ask =>
         {
             ask.Show();
@@ -446,6 +447,20 @@ public class ImageWishTests
                 Jobs();
                 UiTests.Shot(ask, $"wish-new-{i}");
             }
+            // A star takes a size to the favorites, and away from there.
+            groups.SelectedItem = "Favorites";
+            Jobs();
+            Assert.True(Says(ask, "Click the star"));
+            groups.SelectedItem = "Instagram";
+            Jobs();
+            Press(ask, "Star Instagram: Story or Reel");
+            Press(ask, "Star Instagram: Profile picture");
+            UiTests.Shot(ask, "wish-new-stars");
+            groups.SelectedItem = "Favorites";
+            Jobs();
+            UiTests.Shot(ask, "wish-new-favorites");
+            Press(ask, "Star Instagram: Profile picture");
+            Assert.Equal(["Instagram: Story or Reel"], model.Config.ImageSizes);
             ask.GetVisualDescendants().OfType<Button>().First(b => b.Tag is (int, int)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             One<NumericUpDown>(ask, "Height").Value = 333;
             Jobs();
@@ -453,7 +468,7 @@ public class ImageWishTests
             return Task.FromResult(true);
         };
         Menu(part, "New…");
-        Assert.Equal((2, 333), (part.Tabs, part.Image!.Height));
+        Assert.Equal((2, 1080, 333), (part.Tabs, part.Image!.Width, part.Image.Height));
         w.Close();
     }
 

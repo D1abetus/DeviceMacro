@@ -233,7 +233,7 @@ public sealed partial class ImagePart
     async void AskNew()
     {
         if (_busy || _inPanel || _view.Busy) return;
-        var ask = new NewFileWindow();
+        var ask = new NewFileWindow(_model);
         if (!await (AskSize?.Invoke(ask) ?? ask.Open(this))) return;
         try
         {
