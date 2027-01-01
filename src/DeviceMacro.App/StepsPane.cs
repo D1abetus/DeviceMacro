@@ -111,6 +111,12 @@ sealed class StepsPane : Border
     /// <summary>Steps were dragged to another place: all steps, and which of them are selected.</summary>
     public event Action<List<MacroStep>, IReadOnlyCollection<int>>? Dropped;
     public event Action<string>? Renamed;
+    /// <summary>Tells which other list the mouse is over while steps are dragged.</summary>
+    public Func<StepsPane, PointerEventArgs, StepsPane?>? Beside;
+    /// <summary>Steps were dragged to another list: which ones, the list, the step there that they go before, and in Block mode the places of their boxes.</summary>
+    public event Action<IReadOnlyList<int>, StepsPane, int, IReadOnlyDictionary<int, (int X, int Y)>?>? Given;
+    /// <summary>The list that steps are being dragged to.</summary>
+    StepsPane? _other;
 
     public StepsPane(Macro macro, string? id, Func<bool> inBlocks, Func<RowSize> rows)
     {
@@ -118,6 +124,18 @@ sealed class StepsPane : Border
         (Background, CornerRadius, ClipToBounds, BorderThickness) = (Ui.Well, new CornerRadius(6), true, new Thickness(0));
         _blocks.SelectionChanged += () => SelectionChanged?.Invoke();
         _blocks.Opened += _ => EditAsked?.Invoke();
+        _blocks.Away = e =>
+        {
+            Over(e == null ? null : Beside?.Invoke(this, e));
+            if (_other != null) _other._blocks.Visit(e!, _blocks.Carried);
+            return _other != null;
+        };
+        _blocks.LeftTo = () =>
+        {
+            if (_other is not { } to || to._blocks.Landing is not var (at, places)) return null;
+            var moved = _blocks.Whole;
+            return () => Given?.Invoke(moved, to, at, places);
+        };
         _list = new ListBox
         {
             SelectionMode = SelectionMode.Multiple, Background = Brushes.Transparent, Padding = new Thickness(8, 5), Focusable = true, FocusAdorner = null,
@@ -203,8 +221,16 @@ sealed class StepsPane : Border
         BorderBrush = many && active ? Ui.Accent : Brushes.Transparent;
         _head.IsVisible = many;
         if (_nameBox is { IsFocused: false } box) box.Text = BranchName;
-        _starts.Text = Branch is not { } b || !Macro.StartsByFork(b) ? "starts with the macro" : "starts from a step";
-        ToolTip.SetTip(_starts, Branch == null ? "The first list of the macro" : "A branch starts together with the macro, or when a Fork step that names it is played or the time of a step that names it runs out.");
+        bool never = false;
+        if (Branch is { } b)
+        {
+            var from = Macro.Lists.Where(l => l.Steps != b.Steps).SelectMany(l => l.Steps.Index().Where(s => s.Item.Starts is { } name && MacroBlocks.SameLabel(name, b.Name)).Select(s => (l.Name, Line: s.Index + 1))).ToList();
+            never = from.Count == 0;
+            _starts.Text = never ? "no step starts this" : from is [var one] ? $"starts on line {one.Line} of {one.Name}" : $"starts on {from.Count} lines";
+        }
+        else _starts.Text = "starts with the macro";
+        _starts.Foreground = never ? Ui.Warning : Ui.Muted;
+        ToolTip.SetTip(_starts, Branch == null ? "The first list of the macro" : "A branch starts when the macro comes to the line Start branch that names it, or when the time of a step that names it runs out. Without such a line it does not play: add Start branch from the Macro menu.");
         if (_many == many) return;
         _many = many;
         Show(Selected);
@@ -547,6 +573,18 @@ sealed class StepsPane : Border
             return;
         }
         if (_pressed < 0) return;
+        Over(Beside?.Invoke(this, e));
+        if (_other != null)
+        {
+            _dropAt = -1;
+            _dropLine.IsVisible = false;
+            _dragScroll.Stop();
+            _other._dragY = e.GetPosition(_other._list).Y;
+            _other._dragScroll.Start();
+            _other.ShowDrop();
+            e.Handled = true;
+            return;
+        }
         _dragY = e.GetPosition(_list).Y;
         // A hand that shakes a little during a click is not dragging.
         if (_dropAt < 0 && Math.Abs(_dragY - _pressedAt.Y) < 8) return;
@@ -559,6 +597,17 @@ sealed class StepsPane : Border
     {
         var (from, to, kept) = (_pressed, _dropAt, _keepOnPress);
         var (painted, opening) = (_paint.Active, _opening);
+        // What is dragged. A closed block goes as a whole.
+        List<int> Held() => Selected is var all && all.Contains(_lines[from].Number) ? all : [.. Enumerable.Range(_lines[from].Number, _lines[from].Last - _lines[from].Number + 1)];
+        if (from >= 0 && from < _lines.Count && _other is { _dropAt: >= 0 } other)
+        {
+            int before = other.StepAt(other._dropAt);
+            EndDrag();
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            Given?.Invoke(Held(), other, before, null);
+            return;
+        }
         EndDrag();
         if (painted)
         {
@@ -582,9 +631,8 @@ sealed class StepsPane : Border
         }
         e.Handled = true;
         to = StepAt(to);
-        var moved = Selected;
         if (from >= _lines.Count) return;
-        if (!moved.Contains(_lines[from].Number)) moved = [.. Enumerable.Range(_lines[from].Number, _lines[from].Last - _lines[from].Number + 1)];
+        var moved = Held();
         var steps = moved.Select(i => Steps[i]).ToList();
         var rest = Steps.Where((_, i) => !moved.Contains(i)).ToList();
         int at = to - moved.Count(i => i < to);
@@ -603,11 +651,27 @@ sealed class StepsPane : Border
         _dropLine.IsVisible = false;
         _dragScroll.Stop();
         _blocks.Cancel();
+        Over(null);
+    }
+
+    /// <summary>Another list shows where the dragged steps would land, and the one before it stops showing that.</summary>
+    void Over(StepsPane? other)
+    {
+        if (other == _other) return;
+        var old = _other;
+        _other = other;
+        if (old == null) return;
+        old._dropAt = -1;
+        old._dropLine.IsVisible = false;
+        old._dragScroll.Stop();
+        old._blocks.Visit(null, []);
     }
 
     void ShowDrop()
     {
         double? line = null;
+        // Steps from another list can come to an empty one.
+        if (_lines.Count == 0) (_dropAt, line) = (0, 8);
         foreach (var row in _list.GetRealizedContainers().OrderBy(_list.IndexFromContainer))
         {
             if (row.TranslatePoint(default, _list) is not { } top) continue;

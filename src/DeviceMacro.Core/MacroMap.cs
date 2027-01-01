@@ -44,8 +44,8 @@ public sealed class MacroMap
     public IReadOnlyCollection<BlockBox> Boxes => _boxes.Values;
     public IReadOnlyList<BlockLine> Lines => _lines;
     public BlockBox? Find(int step) => _boxes.TryGetValue(step, out var b) ? b : null;
-    /// <summary>Right and bottom edge of everything.</summary>
-    public (int X, int Y) Size { get; }
+    /// <summary>The edges of everything. The left and top ones are below zero when boxes were moved there.</summary>
+    public (int Left, int Top, int Right, int Bottom) Edges { get; }
 
     /// <param name="start">The place of the first box, when the person has moved it.</param>
     /// <param name="held">The places of all boxes, by step, while some of them are being dragged.</param>
@@ -63,15 +63,15 @@ public sealed class MacroMap
         int first = parts.Count > 0 ? parts[0].Step : -2;
         if (first >= 0) Join(Start, BlockPort.Next, new(first, null), 0);
         Link(parts, null, null);
-        Size = (_boxes.Values.Max(b => b.X) + Width, _boxes.Values.Max(b => b.Y) + Height);
-        foreach (var (px, py) in _lines.SelectMany(l => l.Points)) Size = (Math.Max(Size.X, px), Math.Max(Size.Y, py));
+        Edges = (_boxes.Values.Min(b => b.X), _boxes.Values.Min(b => b.Y), _boxes.Values.Max(b => b.X) + Width, _boxes.Values.Max(b => b.Y) + Height);
+        foreach (var (px, py) in _lines.SelectMany(l => l.Points)) Edges = (Math.Min(Edges.Left, px), Math.Min(Edges.Top, py), Math.Max(Edges.Right, px), Math.Max(Edges.Bottom, py));
     }
 
     /// <summary>A place from the settings, or null when it is not one.</summary>
     static (int X, int Y)? Place(IReadOnlyList<int>? at) => at is [var x, var y] ? Snap(x, y) : null;
     public static (int X, int Y) Snap(double x, double y)
     {
-        static int Near(double v) => (int)Math.Round(Math.Clamp(v, 0, Farthest) / Grid) * Grid;
+        static int Near(double v) => (int)Math.Round(Math.Clamp(v, -Farthest, Farthest) / Grid) * Grid;
         return (Near(x), Near(y));
     }
 

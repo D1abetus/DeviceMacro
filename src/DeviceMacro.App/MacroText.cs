@@ -342,7 +342,7 @@ public static class MacroText
         StepKind.RunMacro => $"Run the macro {V(MacroName(s.MacroId) ?? "(none chosen)")}",
         StepKind.StartMacro => $"Start the macro {V(MacroName(s.MacroId) ?? "(none chosen)")} beside this one",
         StepKind.StopOtherMacro => $"Stop the macro {V(MacroName(s.MacroId) ?? "(none chosen)")}",
-        StepKind.Fork => $"Fork: start {BranchName(s)}",
+        StepKind.Fork => $"Start branch {BranchName(s)}",
         StepKind.WaitBranch => $"Wait until {BranchName(s)} has ended",
         StepKind.StopBranch => s.Branch == null ? "Stop this branch" : $"Stop {BranchName(s)}",
         StepKind.CatchFailure => "Catch the next failure",

@@ -96,7 +96,7 @@ public class BlockTests
         steps[1].BlockAt = [5];
         Assert.False(new MacroMap(steps).Find(1)!.Value.Moved);
         steps[1].BlockAt = [int.MinValue, int.MaxValue];
-        Assert.True(new MacroMap(steps).Find(1)!.Value is { X: 0, Y: > 0 });
+        Assert.True(new MacroMap(steps).Find(1)!.Value is { X: -1_000_000, Y: 1_000_000 });
     }
 
     static string Connect(MacroStep[] steps, int from, BlockPort port, int to)
@@ -177,6 +177,8 @@ public class BlockTests
             Assert.True(view.IsVisible && model.Config.Recorder.Blocks);
             board = view.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetName(c) == "Blocks");
             UiTests.Shot(w, "300-blocks");
+            // The boxes are in the middle, so there is room on every side.
+            Assert.True(Math.Abs(Place((view.Map.Edges.Left + view.Map.Edges.Right) / 2.0, 0).X - board.TranslatePoint(new(board.Bounds.Width / 2, 0), w)!.Value.X) < 2);
             view.ZoomBy(0.5);
             Dispatcher.UIThread.RunJobs();
             UiTests.Shot(w, "301-blocks-small");
@@ -222,6 +224,37 @@ public class BlockTests
             Assert.Null(macro.StartBlockAt);
             Assert.NotNull(macro.Steps[1].BlockAt);
 
+            // The area has no edges: the view goes as far as one likes, and a box over the corner where the places begin.
+            void Pan(Vector by)
+            {
+                var from = new Point(800, 480);
+                w.MouseDown(from, MouseButton.Right);
+                w.MouseMove(from + by / 2);
+                w.MouseMove(from + by);
+                w.MouseUp(from + by, MouseButton.Right);
+                Dispatcher.UIThread.RunJobs();
+            }
+            var corner = Place(0, 0);
+            for (int i = 0; i < 20; i++) Pan(new(400, 250));
+            Assert.Equal(corner + new Vector(8000, 5000), Place(0, 0));
+            UiTests.Shot(w, "311-blocks-far-away");
+            for (int i = 0; i < 20; i++) Pan(new(-400, -250));
+            Assert.Equal(corner, Place(0, 0));
+            Pan(new(500, 300));
+            var first = view.Map.Find(0)!.Value;
+            Drag(Middle(0), Middle(0) - new Vector(400, 300));
+            Assert.Equal([first.X - 400, first.Y - 300], macro.Steps[0].BlockAt!);
+            Assert.True(first.Y - 300 < 0);
+            UiTests.Shot(w, "312-blocks-below-zero");
+            // Home shows all of them, and the same button is above the boxes.
+            w.KeyPress(Avalonia.Input.Key.Home, RawInputModifiers.None, PhysicalKey.Home, null);
+            Dispatcher.UIThread.RunJobs();
+            var sight = new Rect(board.TranslatePoint(default, w)!.Value, board.Bounds.Size);
+            Assert.All(view.Map.Boxes, b => Assert.True(sight.Contains(Place(b.X, b.Y)) && sight.Contains(Place(b.X + MacroMap.Width, b.Y + MacroMap.Height))));
+            UiTests.Shot(w, "313-blocks-show-all");
+            Key(Avalonia.Input.Key.Z, KeyModifiers.Control);
+            Assert.Null(macro.Steps[0].BlockAt);
+            view.ZoomBy(1 / view.Zoom);
             // New steps after a moved box are under it. Everything can be put back in order.
             Press(Middle(1));
             editor.AddRecorded([Say("new")]);

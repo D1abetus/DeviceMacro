@@ -15,6 +15,7 @@ namespace DeviceMacro.App;
 /// <summary>
 /// Block mode of the macro editor: the steps as boxes that are joined with lines. The places come from <see cref="MacroMap"/>.
 /// It is drawn as one picture and only where it is in sight, because a recording can have thousands of steps.
+/// The area has no edges: the view and the boxes can be moved to every side without an end.
 /// </summary>
 sealed class BlockView : Panel
 {
@@ -28,7 +29,6 @@ sealed class BlockView : Panel
     }
 
     readonly Board _board;
-    readonly ScrollViewer _scroll;
     readonly TextBlock _percent = new() { MinWidth = 44, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly DispatcherTimer _along = new() { Interval = TimeSpan.FromMilliseconds(20) };
     readonly HashSet<int> _picked = [];
@@ -46,10 +46,10 @@ sealed class BlockView : Panel
     bool _only;
     /// <summary>The right button has moved the view, so no menu opens when it is let go.</summary>
     bool _panned;
-    /// <summary>Empty room on every side of the boxes, so that the view can be moved also when all of them fit in it.</summary>
-    Vector _room;
+    /// <summary>Where the place 0, 0 of the map is in the view. Moving the view changes only this.</summary>
+    Vector _origin;
     Point _from, _now, _inView;
-    Vector _offset;
+    Vector _before;
     Point _grip;
     HashSet<int> _kept = [];
     Dictionary<int, (int X, int Y)> _places = [];
@@ -73,11 +73,32 @@ sealed class BlockView : Panel
     /// <summary>A right click on a box, or on the empty area with the place there (-2). The place is null when a key asked for the menu.</summary>
     public event Action<int, (int X, int Y)?>? MenuAsked;
 
+    /// <summary>Tells whether the mouse has dragged boxes over another list, which then shows them. Null ends that.</summary>
+    public Func<PointerEventArgs?, bool>? Away;
+    /// <summary>What to do when the boxes are let go there.</summary>
+    public Func<Action?>? LeftTo;
+    bool _away;
+    /// <summary>Boxes of another list that are over this one: the mouse, and how far from it each box is.</summary>
+    (Point At, IReadOnlyList<(int Step, Vector By)> Boxes)? _guests;
+
+    /// <summary>The dragged boxes, with those inside a dragged IF or REPEAT, from where the mouse took hold of them.</summary>
+    public IReadOnlyList<(int Step, Vector By)> Carried => [.. _places.Where(p => p.Key >= 0 && _with.Contains(p.Key)).Select(p => (p.Key, new Vector(p.Value.X - _from.X, p.Value.Y - _from.Y)))];
+
+    public void Visit(PointerEventArgs? e, IReadOnlyList<(int Step, Vector By)> boxes)
+    {
+        if (e == null && _guests == null) return;
+        _guests = e == null ? null : (OnMap(e), boxes);
+        _board.InvalidateVisual();
+    }
+
+    /// <summary>Where the boxes of another list land: on a box after it, and on the empty area last, in the places where they are seen.</summary>
+    public (int Before, IReadOnlyDictionary<int, (int X, int Y)>? Places)? Landing => _guests is not var (at, boxes) || boxes.Count == 0 ? null
+        : TargetAt(at) is > -2 and var box ? (box + 1, null) : (_steps.Count, boxes.ToDictionary(b => b.Step, b => MacroMap.Snap(at.X + b.By.X, at.Y + b.By.Y)));
+
     public BlockView()
     {
-        _board = new(this) { Focusable = true, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, FocusAdorner = null };
+        _board = new(this) { Focusable = true, ClipToBounds = true, FocusAdorner = null };
         Avalonia.Automation.AutomationProperties.SetName(_board, "Blocks");
-        _scroll = new() { Content = _board, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Button Small(string text, string tip, Action act)
         {
             var b = Ui.Button(text, act, tip);
@@ -85,17 +106,24 @@ sealed class BlockView : Panel
             Avalonia.Automation.AutomationProperties.SetName(b, tip);
             return b;
         }
-        var tools = Ui.Row(Small("Arrange", "Puts all boxes back in order", () => ArrangePressed?.Invoke()), Small("−", "Smaller (the wheel)", () => ZoomBy(1 / 1.25)), _percent, Small("+", "Bigger (the wheel)", () => ZoomBy(1.25)));
-        Children.Add(_scroll);
+        var all = Small("", "Show all boxes (Home)", ShowAll);
+        all.Content = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(ClipTools.ZoomAll), Width = 13, Height = 13, Stretch = Stretch.Uniform, Stroke = Ui.Ink, StrokeThickness = 1.6 };
+        all.VerticalAlignment = VerticalAlignment.Stretch;
+        var tools = Ui.Row(Small("Arrange", "Puts all boxes back in order", () => ArrangePressed?.Invoke()), all, Small("−", "Smaller (the wheel)", () => ZoomBy(1 / 1.25)), _percent, Small("+", "Bigger (the wheel)", () => ZoomBy(1.25)));
+        Children.Add(_board);
         Children.Add(new Border
         {
-            Child = tools, Background = Ui.Panel, BorderBrush = Ui.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Margin = new Thickness(0, 10, 24, 0),
+            Child = tools, Background = Ui.Panel, BorderBrush = Ui.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Margin = new Thickness(0, 10, 10, 0),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
         });
-        _scroll.ScrollChanged += (_, _) => _board.InvalidateVisual();
-        // After the layout, which would not let the view move in the middle of it.
-        _scroll.SizeChanged += (_, _) => Dispatcher.UIThread.Post(Resize, DispatcherPriority.Render);
-        _scroll.AddHandler(PointerWheelChangedEvent, Wheel, RoutingStrategies.Tunnel);
+        _board.PointerWheelChanged += Wheel;
+        _board.KeyDown += Keys;
+        _board.SizeChanged += (_, e) =>
+        {
+            // What is in the middle stays there when the window changes its size.
+            if (!_placed) Center();
+            else if (e.PreviousSize is { Width: > 0, Height: > 0 } old && !Busy) MoveView(new(Math.Round((e.NewSize.Width - old.Width) / 2), Math.Round((e.NewSize.Height - old.Height) / 2)));
+        };
         ActualThemeVariantChanged += (_, _) => _board.InvalidateVisual();
         _board.PointerPressed += Pressed;
         _board.PointerMoved += (_, e) => Move(e);
@@ -115,11 +143,13 @@ sealed class BlockView : Panel
     public void Show(IReadOnlyList<MacroStep> steps, IReadOnlyList<int>? start)
     {
         Cancel();
+        bool seen = AnyInSight;
         (_steps, _start) = (steps, start);
         Map = new(steps, start);
         _picked.RemoveWhere(i => Map.Find(i) == null);
-        Resize();
         CountWith();
+        // After Arrange or Undo the boxes can be far away, and nobody would know where.
+        if (seen && !AnyInSight) Center();
     }
 
     public void Select(IEnumerable<int> steps)
@@ -173,41 +203,68 @@ sealed class BlockView : Panel
     public void ScrollTo(int step)
     {
         if (Map.Find(step) is not { } b) return;
-        _scroll.UpdateLayout();
-        Resize();
-        var (view, room) = (_scroll.Viewport, 40 * _zoom);
-        double Near(double now, double size, double from, double to) => to + room > now + size ? Math.Min(from - room, to + room - size) : from - room < now ? from - room : now;
+        _board.UpdateLayout();
+        var (view, room) = (_board.Bounds.Size, 40 * _zoom);
+        if (view.Width <= 0 || view.Height <= 0) return;
+        if (!_placed) Center();
+        // How far the view has to move so that the box and some room around it are in sight.
+        double By(double size, double from, double to) => to + room > size ? Math.Min(from - room, to + room - size) : from - room < 0 ? from - room : 0;
         var (from, to) = (PlaceOf(b.X, b.Y), PlaceOf(b.X + MacroMap.Width, b.Y + MacroMap.Height));
-        _scroll.Offset = new Vector(Math.Max(0, Near(_scroll.Offset.X, view.Width, from.X, to.X)), Math.Max(0, Near(_scroll.Offset.Y, view.Height, from.Y, to.Y)));
+        MoveView(-new Vector(By(view.Width, from.X, to.X), By(view.Height, from.Y, to.Y)));
     }
 
-    // --- size --------------------------------------------------------------------------
+    // --- the view ----------------------------------------------------------------------
 
-    void Resize()
+    void MoveView(Vector by)
     {
-        // Room around the boxes, so that there is somewhere to drag them to.
-        var (x, y) = Map.Size;
-        var room = new Vector(Math.Round(_scroll.Viewport.Width * 0.8), Math.Round(_scroll.Viewport.Height * 0.8));
-        _board.Width = 2 * room.X + (x + 200) * _zoom;
-        _board.Height = 2 * room.Y + (y + 160) * _zoom;
-        if (room != _room)
-        {
-            // The boxes stay where they are in the view.
-            var by = room - _room;
-            _room = room;
-            _scroll.UpdateLayout();
-            _scroll.Offset = new Vector(Math.Max(0, _scroll.Offset.X + by.X), Math.Max(0, _scroll.Offset.Y + by.Y));
-        }
+        _origin += by;
         _board.InvalidateVisual();
     }
 
-    /// <summary>Where a place of the map is on the board.</summary>
-    public Point PlaceOf(double x, double y) => new Point(x, y) * _zoom + _room;
-    Point OnMap(PointerEventArgs e) => (e.GetPosition(_board) - _room) / _zoom;
+    /// <summary>The part of the map that is in the view.</summary>
+    Rect Seen => new(ToMap(default), ToMap(new(_board.Bounds.Width, _board.Bounds.Height)));
+    bool AnyInSight => Seen is { Width: > 0, Height: > 0 } seen && Map.Boxes.Any(b => seen.Intersects(RectOf(b)));
+
+    /// <summary>All boxes in the view, in their own size at most. Of a very long macro its beginning.</summary>
+    public void ShowAll()
+    {
+        if (Busy) return;
+        var (left, top, right, bottom) = Map.Edges;
+        var view = _board.Bounds.Size;
+        if (view.Width <= 0 || view.Height <= 0) return;
+        _zoom = Math.Clamp(Math.Min((view.Width - 2 * Beside) / (right - left), (view.Height - Over - Beside) / (bottom - top)), Smallest, 1);
+        ShowZoom();
+        Center();
+    }
+
+    /// <summary>Empty room around the boxes in the middle. Above them are the buttons.</summary>
+    const double Beside = 30, Over = 70;
+    /// <summary>The boxes have been put in the middle once. After that the view moves only when something moves it.</summary>
+    bool _placed;
+
+    /// <summary>The boxes go to the middle of the view. When they do not fit, the Start box is in the middle, at the top.</summary>
+    void Center()
+    {
+        var view = _board.Bounds.Size;
+        if (view.Width <= 0 || view.Height <= 0 || Map.Find(MacroMap.Start) is not { } s) return;
+        _placed = true;
+        var (left, top, right, bottom) = Map.Edges;
+        bool wide = (right - left) * _zoom > view.Width - 2 * Beside + 1, tall = (bottom - top) * _zoom > view.Height - Over - Beside + 1;
+        double x = wide ? s.X + MacroMap.Width / 2.0 : (left + right) / 2.0;
+        double y = tall ? Over - s.Y * _zoom : Math.Max(Over - top * _zoom, view.Height / 2 - (top + bottom) / 2.0 * _zoom);
+        // Whole pixels, so that the lines are sharp.
+        _origin = new Vector(Math.Round(view.Width / 2 - x * _zoom), Math.Round(y));
+        _board.InvalidateVisual();
+    }
+
+    /// <summary>Where a place of the map is in the view.</summary>
+    public Point PlaceOf(double x, double y) => new Point(x, y) * _zoom + _origin;
+    Point ToMap(Point p) => (p - _origin) / _zoom;
+    Point OnMap(PointerEventArgs e) => ToMap(e.GetPosition(_board));
 
     void ShowZoom() => _percent.Text = $"{Math.Round(_zoom * 100)} %";
 
-    public void ZoomBy(double by) => ZoomBy(by, new Point(_scroll.Viewport.Width / 2, _scroll.Viewport.Height / 2));
+    public void ZoomBy(double by) => ZoomBy(by, new Point(_board.Bounds.Width / 2, _board.Bounds.Height / 2));
 
     /// <param name="around">This place of the view stays where it is.</param>
     void ZoomBy(double by, Point around)
@@ -215,20 +272,35 @@ sealed class BlockView : Panel
         double next = Math.Clamp(_zoom * by, Smallest, Biggest);
         if (Math.Abs(next - 1) < 0.02) next = 1;
         if (next == _zoom || Busy) return;
-        var place = (_scroll.Offset + around - _room) / _zoom;
+        var place = ToMap(around);
         _zoom = next;
         ShowZoom();
-        Resize();
-        _scroll.UpdateLayout();
-        _scroll.Offset = new Vector(Math.Max(0, place.X * _zoom + _room.X - around.X), Math.Max(0, place.Y * _zoom + _room.Y - around.Y));
+        MoveView(around - PlaceOf(place.X, place.Y));
     }
 
     void Wheel(object? sender, PointerWheelEventArgs e)
     {
-        // With Shift the view scrolls sideways.
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return;
         e.Handled = true;
-        if (e.Delta.Y != 0) ZoomBy(Math.Pow(1.12, e.Delta.Y), e.GetPosition(_scroll));
+        // With Shift, and with a wheel that turns sideways, the view moves sideways.
+        double sideways = e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Delta.X == 0 ? e.Delta.Y : e.Delta.X;
+        if (sideways != 0)
+        {
+            if (!Busy) MoveView(new(sideways * 50, 0));
+        }
+        else if (e.Delta.Y != 0) ZoomBy(Math.Pow(1.12, e.Delta.Y), e.GetPosition(_board));
+    }
+
+    void Keys(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || Busy) return;
+        switch (e.Key)
+        {
+            case Key.Home: ShowAll(); break;
+            case Key.PageDown: MoveView(new(0, -_board.Bounds.Height * 0.8)); break;
+            case Key.PageUp: MoveView(new(0, _board.Bounds.Height * 0.8)); break;
+            default: return;
+        }
+        e.Handled = true;
     }
 
     // --- the mouse ---------------------------------------------------------------------
@@ -258,11 +330,11 @@ sealed class BlockView : Panel
         _board.Focus();
         var about = e.GetCurrentPoint(_board).Properties;
         _from = _now = OnMap(e);
-        _inView = e.GetPosition(_scroll);
+        _inView = e.GetPosition(_board);
         _panned = false;
         if (about.IsMiddleButtonPressed || about.IsRightButtonPressed)
         {
-            (_doing, _offset, _grip) = (Doing.Panning, _scroll.Offset, _inView);
+            (_doing, _before, _grip) = (Doing.Panning, _origin, _inView);
             e.Pointer.Capture(_board);
             e.Handled = true;
             return;
@@ -294,7 +366,7 @@ sealed class BlockView : Panel
 
     void Move(PointerEventArgs e)
     {
-        _inView = e.GetPosition(_scroll);
+        _inView = e.GetPosition(_board);
         if (_doing == Doing.Nothing)
         {
             var p = OnMap(e);
@@ -309,10 +381,14 @@ sealed class BlockView : Panel
             if (!_panned && Math.Abs(by.X) < Shake && Math.Abs(by.Y) < Shake) return;
             if (!_panned) _board.Cursor = new Cursor(StandardCursorType.SizeAll);
             _panned = true;
-            _scroll.Offset = new Vector(Math.Max(0, _offset.X - by.X), Math.Max(0, _offset.Y - by.Y));
+            MoveView(_before + by - _origin);
             return;
         }
         Follow(OnMap(e));
+        if (_doing != Doing.Moving) return;
+        _away = Away?.Invoke(e) == true;
+        // They are seen in the other list now.
+        if (_away) Map = new(_steps, _start);
     }
 
     void Follow(Point to)
@@ -331,7 +407,6 @@ sealed class BlockView : Panel
         {
             // The others stand still until the boxes are let go.
             Map = new(_steps, _start, Dragged(true));
-            Resize();
         }
         else if (_doing == Doing.Painting)
         {
@@ -344,10 +419,7 @@ sealed class BlockView : Panel
     Dictionary<int, (int X, int Y)> Dragged(bool all)
     {
         var by = _now - _from;
-        // All of them stop when the first one meets the edge, so that they keep their places to each other.
-        var moved = _places.Where(p => _picked.Contains(p.Key)).ToList();
-        double x = Math.Max(by.X, -moved.Min(p => p.Value.X)), y = Math.Max(by.Y, -moved.Min(p => p.Value.Y));
-        var now = moved.ToDictionary(p => p.Key, p => MacroMap.Snap(p.Value.X + x, p.Value.Y + y));
+        var now = _places.Where(p => _picked.Contains(p.Key)).ToDictionary(p => p.Key, p => MacroMap.Snap(p.Value.X + by.X, p.Value.Y + by.Y));
         if (all) foreach (var (step, place) in _places) now.TryAdd(step, place);
         return now;
     }
@@ -359,9 +431,12 @@ sealed class BlockView : Panel
         e.Handled = true;
         var places = doing == Doing.Moving ? Dragged(false).Where(p => p.Value != _places[p.Key]).ToDictionary() : [];
         int target = doing == Doing.Joining ? TargetAt(_now) : -2;
+        bool away = _away;
+        var leave = away ? LeftTo?.Invoke() : null;
         Cancel();
         e.Pointer.Capture(null);
-        if (doing == Doing.Pressing && port is { } pressed) PortPressed?.Invoke(at, pressed);
+        if (away) leave?.Invoke();
+        else if (doing == Doing.Pressing && port is { } pressed) PortPressed?.Invoke(at, pressed);
         else if (doing == Doing.Pressing && only) Select([at]);
         else if (doing == Doing.Joining && target > -2 && target != at) Joined?.Invoke(at, port!.Value, target);
         else if (places.Count > 0) Moved?.Invoke(places);
@@ -377,7 +452,7 @@ sealed class BlockView : Panel
         }
         if (_panned) return;
         Cancel();
-        var p = (at - _room) / _zoom;
+        var p = ToMap(at);
         int box = PortUnder(p)?.Step ?? BoxAt(p);
         // The menu is for the box under the mouse.
         if (box > -2 && !_picked.Contains(box)) Select([box]);
@@ -393,18 +468,20 @@ sealed class BlockView : Panel
         _along.Stop();
         _board.Cursor = Cursor.Default;
         if (moving) Map = new(_steps, _start);
-        Resize();
+        if (_away) Away?.Invoke(null);
+        _away = false;
+        _board.InvalidateVisual();
     }
 
     /// <summary>Near an edge of the view it moves along.</summary>
     void ScrollAlong()
     {
+        if (_away) return;
         static double By(double at, double size) => Math.Clamp((at < Edge ? at - Edge : Math.Max(0, at - (size - Edge))) / 2, -16, 16);
-        var by = new Vector(By(_inView.X, _scroll.Viewport.Width), By(_inView.Y, _scroll.Viewport.Height));
+        var by = new Vector(By(_inView.X, _board.Bounds.Width), By(_inView.Y, _board.Bounds.Height));
         if (by == default) return;
-        var old = _scroll.Offset;
-        _scroll.Offset = new Vector(Math.Clamp(old.X + by.X, 0, Math.Max(0, _scroll.Extent.Width - _scroll.Viewport.Width)), Math.Clamp(old.Y + by.Y, 0, Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height)));
-        if (_scroll.Offset != old) Follow(_now + (_scroll.Offset - old) / _zoom);
+        MoveView(-by);
+        Follow(_now + by / _zoom);
     }
 
     // --- the picture -------------------------------------------------------------------
@@ -431,11 +508,12 @@ sealed class BlockView : Panel
     {
         // Also the empty parts take the mouse.
         dc.FillRectangle(Brushes.Transparent, new Rect(_board.Bounds.Size));
-        var seen = new Rect((_scroll.Offset.X - _room.X) / _zoom, (_scroll.Offset.Y - _room.Y) / _zoom, _scroll.Viewport.Width / _zoom, _scroll.Viewport.Height / _zoom);
-        using var _ = dc.PushTransform(Matrix.CreateScale(_zoom, _zoom) * Matrix.CreateTranslation(_room));
-        if (_zoom >= 0.5)
-            for (double x = Math.Max(0, Math.Floor(seen.X / 40) * 40); x < seen.Right; x += 40)
-                for (double y = Math.Max(0, Math.Floor(seen.Y / 40) * 40); y < seen.Bottom; y += 40) dc.FillRectangle(Ui.Edge, new Rect(x - 1, y - 1, 2, 2));
+        var seen = Seen;
+        using var _ = dc.PushTransform(Matrix.CreateScale(_zoom, _zoom) * Matrix.CreateTranslation(_origin));
+        // The dots are wherever the view is. When it is small there are fewer of them.
+        double gap = _zoom < 0.5 ? 80 : 40, dot = Math.Max(2, 1.2 / _zoom);
+        for (double x = Math.Floor(seen.X / gap) * gap; x < seen.Right + dot; x += gap)
+            for (double y = Math.Floor(seen.Y / gap) * gap; y < seen.Bottom + dot; y += gap) dc.FillRectangle(Ui.Edge, new Rect(x - dot / 2, y - dot / 2, dot, dot));
 
         foreach (var l in Map.Lines) DrawLine(dc, l, seen);
         foreach (var b in Map.Boxes) if (seen.Intersects(RectOf(b).Inflate(Dot))) DrawBox(dc, b);
@@ -455,6 +533,12 @@ sealed class BlockView : Panel
             dc.DrawLine(Inks[color].Line, PortOf(source, from), _now);
             dc.DrawEllipse(Inks[color].Fill, null, _now, 5, 5);
             if (TargetAt(_now) is > -2 and var t && t != _at && Map.Find(t) is { } target) dc.DrawRectangle(null, new Pen(Inks[color].Fill, 3), new RoundedRect(RectOf(target), 10));
+        }
+        if (_guests is var (mouse, guests))
+        {
+            var edge = new Pen(Ui.Accent, 3);
+            if (TargetAt(mouse) is > -2 and var under && Map.Find(under) is { } on) dc.DrawRectangle(null, edge, new RoundedRect(RectOf(on), 10));
+            else foreach (var (_, by) in guests) dc.DrawRectangle(new SolidColorBrush(Blue, 0.2), edge, new RoundedRect(new Rect(mouse + by, new Size(MacroMap.Width, MacroMap.Height)), 10));
         }
         if (_doing == Doing.Painting) dc.DrawRectangle(new SolidColorBrush(Blue, 0.2), new Pen(Inks[Blue].Fill, 1), new Rect(_from, _now).Normalize());
     }
