@@ -162,7 +162,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Text when ms > 0:
                     double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
-                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.WaitTime: return new(0, 0, Open: true);
                 // Giving up can stop the macro or go to a label.
                 case StepKind.Ask: return new(0, 0, Open: true, MayStop: s.GoOn != true);

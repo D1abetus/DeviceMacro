@@ -161,6 +161,7 @@ public sealed class StepDialog : Dialog
         StepKind.ScanObjects => ScanObjectParts(s),
         StepKind.IfCode => IfCodeParts(s),
         StepKind.IfObject => FindObjectParts(s),
+        StepKind.WaitObject => WaitObjectParts(s),
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
         StepKind.Repeat when s.Each == true => EachLineParts(s),
         StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
@@ -1352,6 +1353,19 @@ public sealed class StepDialog : Dialog
         .. AreaChoice(s, false), Sureness(s), .. ToImage(s, "object"), OneOfMany(s, "If there are many, go to"),
         NumberVariable(s), .. s.IsCondition ? Array.Empty<Control>() : [Limit(s)], .. FirstTime(), Test("Test", FindObjectsNow)
     ];
+
+    Control[] WaitObjectParts(MacroStep s)
+    {
+        var until = Field("Wait until", Ui.Choice<bool>([("The object appears", false), ("The object is gone", true)], s.Not == true, v => Redraw(() =>
+        {
+            // What has gone has no place and no number.
+            (s.Not, s.MoveThere, s.SpotVariable, s.Variable) = (v ? true : null, null, null, null);
+            if (!v) MacroVariables.GiveNames(s, _steps);
+        })));
+        if (s.Not != true) return [until, .. FindObjectParts(s)];
+        return [until, Field("Objects to look for", new ObjectPicker(s.Texts, v => s.Texts = v)), Hint("If you tick many, the macro goes on when none of them is there."),
+            .. AreaChoice(s, false), Sureness(s), Limit(s), .. FirstTime(), Test("Test", FindObjectsNow)];
+    }
 
     Control[] ScanObjectParts(MacroStep s) =>
     [
