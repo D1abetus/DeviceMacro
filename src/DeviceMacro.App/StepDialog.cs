@@ -127,6 +127,7 @@ public sealed class StepDialog : Dialog
             Hint("The DNS server of your network is asked every time, not the memory of Windows."),
             Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AddressFromDns(Now(s).Copy(), stop) is { } ip ? $"DNS gave {ip}." : "DNS gave no IP address."))],
         StepKind.Wifi or StepKind.Bluetooth or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.ConnectWifi or StepKind.ConnectBluetooth => WirelessParts(s),
+        StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal => SignalParts(s),
         StepKind.WakeComputer => WakeParts(s),
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
@@ -431,8 +432,10 @@ public sealed class StepDialog : Dialog
     }
 
     /// <summary>How long to try, and what happens after that.</summary>
-    Control Limit(MacroStep s) =>
-        Ui.Column(Ui.Row(new TextBlock { Text = "Time limit" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)")), Otherwise(s, "When the time runs out"));
+    Control Limit(MacroStep s) => Ui.Column(TimeLimit(s), Otherwise(s, "When the time runs out"));
+
+    Control TimeLimit(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "Time limit" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)"));
 
     /// <summary>What the macro does when the step did not work out: it stops, goes on or goes to a label.</summary>
     Control Otherwise(MacroStep s, string when)
@@ -966,12 +969,14 @@ public sealed class StepDialog : Dialog
     Control[] DictateParts(MacroStep s) =>
     [
         SpokenLanguage(s), MicrophoneChoice(s),
-        .. s.SaveTo == SaveTo.File ? [.. FileSettings(s), Field("Save the text to a variable too (optional)", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220))] : DictatedVariable(s),
+        .. s.SaveTo == SaveTo.Typed ? [Hint("What you say is typed where the cursor is, in the program in front."), Check("Add a space after the text, so that the next one does not join it", s.SpaceAfter, v => s.SpaceAfter = v)]
+            : s.SaveTo == SaveTo.File ? FileSettings(s) : DictatedVariable(s),
+        .. s.SaveTo is SaveTo.Typed or SaveTo.File && _inMacro ? [Field("Save the text to a variable too (optional)", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220))] : Array.Empty<Control>(),
         Ui.Row(new TextBlock { Text = "End when you have been silent for" }, Num(s, StepNumbers.Ms, s.Ms ?? VoiceCommands.UsualSilence, VoiceCommands.LeastSilence, VoiceCommands.MostSilence, 500, v => s.Ms = v), Ui.Hint("ms")),
         Check("Small letters without punctuation", s.PlainWords, v => s.PlainWords = v),
-        Limit(s), Hint("The time limit is for beginning to speak. It does not cut off what you say."),
-        Hint("The bar at the top of the screen says Speak now when the microphone is open."),
-        SpeechHint(), .. s.SaveTo == SaveTo.File ? [Hint("Test shows what it heard and does not write to the file.")] : Array.Empty<Control>(), Test("Test", DictateNow)
+        _inMacro ? Limit(s) : TimeLimit(s), Hint("The time limit is for beginning to speak. It does not cut off what you say."),
+        Hint($"The bar at the top of the screen says Speak now when the microphone is open. {(_inMacro ? "If a button or a shortcut started the macro, pressing it again ends the speech at once." : "Press the button again to end at once, without waiting for the silence.")}"),
+        SpeechHint(), .. s.SaveTo is SaveTo.File or SaveTo.Typed ? [Hint($"Test shows here what it heard, and does not {(s.SaveTo == SaveTo.File ? "write to the file" : "type it")}.")] : Array.Empty<Control>(), Test("Test", DictateNow)
     ];
 
     void DictateNow() => Listen(async (voice, progress, stop) =>
@@ -1392,6 +1397,31 @@ public sealed class StepDialog : Dialog
             choose.IsEnabled = true;
         };
         return Field(label, Fillable(box, choose));
+    }
+
+    enum SignalIs { AtLeast, AtMost, Between }
+
+    Control[] SignalParts(MacroStep s)
+    {
+        var variable = Field("Save the percent to the variable", Box(s.Variable, s.Kind == StepKind.ReadSignal ? "Such as wifi_signal" : "Not saved", v => s.Variable = MacroVariables.Clean(v), 220));
+        var about = Hint("100% is the strongest signal. It is 0% when Wi-Fi is off or not connected.");
+        var test = Test("Test", () => AskNow("Asking…", async (d, stop) => $"The signal is {await Task.Run(d.Network.WifiSignal, stop)}% now."));
+        if (s.Kind == StepKind.ReadSignal) return [variable, about, Hint("In the steps after it, write the name in braces, such as {wifi_signal}, or choose it with Insert a variable."), test];
+
+        var now = s.Most == null ? SignalIs.AtLeast : s.Least == null ? SignalIs.AtMost : SignalIs.Between;
+        var which = Ui.Choice<SignalIs>([("at least", SignalIs.AtLeast), ("at most", SignalIs.AtMost), ("between", SignalIs.Between)], now, v => Redraw(() =>
+        {
+            int one = s.Least ?? s.Most ?? 50;
+            (s.Least, s.Most) = v switch { SignalIs.AtLeast => ((int?)one, (int?)null), SignalIs.AtMost => (null, one), _ => (one, 100) };
+            if (s.Least == null) StepNumbers.Set(s, StepNumbers.Least, null);
+            if (s.Most == null) StepNumbers.Set(s, StepNumbers.Most, null);
+        }));
+        List<Control> row = [new TextBlock { Text = "The signal is" }, which];
+        if (s.Least is { } least) row.Add(Num(s, StepNumbers.Least, least, 0, 100, 5, v => s.Least = v));
+        if (now == SignalIs.Between) row.Add(new TextBlock { Text = "and" });
+        if (s.Most is { } most) row.Add(Num(s, StepNumbers.Most, most, 0, 100, 5, v => s.Most = v));
+        row.Add(Ui.Hint("%"));
+        return s.Kind == StepKind.WaitSignal ? [Appears(s, "This is so", "This is not so"), Ui.Row([.. row]), about, variable, Limit(s), test] : [Ui.Row([.. row]), about, variable, test];
     }
 
     Control[] WakeParts(MacroStep s)

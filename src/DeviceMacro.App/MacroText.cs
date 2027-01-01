@@ -145,9 +145,17 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         List<string> names = MacroVariables.Spot(s) is var (x, y) ? [x, y] : [];
-        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
         return names.Count > 0 ? $" → {string.Join(", ", names)}" : "";
     }
+
+    static string Limits(MacroStep s) => (s.Least, s.Most) switch
+    {
+        (null, null) => "0 to 100%",
+        (_, null) => $"at least {Number(s, StepNumbers.Least, s.Least)}%",
+        (null, _) => $"at most {Number(s, StepNumbers.Most, s.Most)}%",
+        _ => $"{Number(s, StepNumbers.Least, s.Least)} to {Number(s, StepNumbers.Most, s.Most)}%"
+    };
 
     /// <summary>What a step does, without the variables that come with it.</summary>
     public static string What(MacroStep s) => s.Kind switch
@@ -168,7 +176,7 @@ public static class MacroText
         StepKind.WaitProcess => $"Wait until the program {FileName(s.Target)} {(s.Not == true ? "has closed" : "is running")}",
         StepKind.WaitInput => s.Key != null ? $"Wait until you press {KeyLabels.InMacro(s.Key)}" : s.Button != null ? $"Wait until you press the {Name(s.Button)} mouse button" : "Wait until you press any key or mouse button",
         StepKind.WaitVoice => $"Wait until you say {(s.Texts is { Count: > 0 } words ? string.Join(" or ", words.Take(4).Select(w => $"\"{w}\"")) + (words.Count > 4 ? $" or {words.Count - 4} others" : "") : "a word (none given)")}",
-        StepKind.Dictate => s.SaveTo == SaveTo.File ? $"Write what you say to {SavedTo(s)}" : "Write down what you say",
+        StepKind.Dictate => s.SaveTo == SaveTo.File ? $"Write what you say to {SavedTo(s)}" : s.SaveTo == SaveTo.Typed ? "Type what you say" : "Write down what you say",
         StepKind.WaitSound => s.Hear is { Clips: { Count: > 0 } clips } ? $"Wait until the sound {string.Join(" or ", clips.Take(4).Select(c => $"\"{c.Name}\""))}{(clips.Count > 4 ? $" or {clips.Count - 4} others" : "")} is heard" : "Wait for a sound (none given)",
         StepKind.WaitScreen => $"Wait until something changes in {ReadFrom(s)}",
         StepKind.WaitClipboard => "Wait until something is copied to the clipboard",
@@ -232,6 +240,9 @@ public static class MacroText
         StepKind.ScreenKeyboard => $"Turn the On-Screen Keyboard {s.Turn switch { Turn.On => "on", Turn.Off => "off", _ => "on or off" }}",
         StepKind.ConnectWifi => $"Connect to the Wi-Fi network {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
         StepKind.ConnectBluetooth => $"Connect the Bluetooth device {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
+        StepKind.ReadSignal => "Read the signal strength of Wi-Fi",
+        StepKind.WaitSignal => $"Wait until the signal of Wi-Fi {(s.Not == true ? "is not" : "is")} {Limits(s)}",
+        StepKind.IfSignal => $"IF the signal of Wi-Fi {(s.Not == true ? "is not" : "is")} {Limits(s)}",
         StepKind.WakeComputer => $"Wake the computer {(!string.IsNullOrWhiteSpace(s.Title) ? s.Title.Trim() : string.IsNullOrWhiteSpace(s.Target) ? "(none given)" : s.Target.Trim())}",
         StepKind.IfAsk => $"IF the answer to {Question(s)} is {(s.Not == true ? "No" : "Yes")}",
         StepKind.IfVoice => $"IF the spoken answer to {Question(s)} is {(s.Not == true ? "No" : "Yes")}",
@@ -351,12 +362,13 @@ public static class MacroText
         ("Push to talk", DiscordAction.PushToTalk, "Push to talk", "Voice activity"), ("Leave the call", DiscordAction.Leave, null, null)
     ];
 
-    /// <summary>What an OBS, Discord, recording, app volume or Steam Controller step does, short enough for a key of the Stream Deck.</summary>
+    /// <summary>What an OBS, Discord, recording, speech to text, app volume or Steam Controller step does, short enough for a key of the Stream Deck.</summary>
     public static string LinkText(MacroStep s)
     {
         string name = string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target;
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
         if (s.Kind == StepKind.AppVolume) return s.Volume is { } volume ? $"{AppName(s)} volume {volume}%" : By($"Unmute {AppName(s)}", $"Mute {AppName(s)}", $"Mute or unmute {AppName(s)}");
+        if (s.Kind == StepKind.Dictate) return "Speech to text";
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
         if (s is { Kind: StepKind.Record, Pauses: true }) return s.Turn == Turn.On ? "Pause recording" : "Start / pause recording";
         if (s.Kind == StepKind.Record) return By("Start recording", "Stop recording", "Start / stop recording");

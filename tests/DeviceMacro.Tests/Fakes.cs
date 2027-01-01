@@ -209,6 +209,9 @@ sealed class FakeNetwork : INetworkControl
     public readonly HashSet<string> Saved = [], Connected = [];
     /// <summary>How many tries fail before a saved one connects.</summary>
     public int Fails;
+    /// <summary>The strengths of Wi-Fi, one for each time it is asked. The last one stays.</summary>
+    public readonly Queue<int> Signals = new([0]);
+    public int WifiSignal() => Signals.Count > 1 ? Signals.Dequeue() : Signals.Peek();
     public readonly Dictionary<string, string> Macs = [];
     public Task Switch(Wireless what, Turn turn, CancellationToken stop) { Done.Add($"{what} {turn}"); return Task.CompletedTask; }
     public Task<IReadOnlyList<string>> Known(Wireless what, CancellationToken stop) => Task.FromResult<IReadOnlyList<string>>([.. Saved.Order()]);
