@@ -98,6 +98,8 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     /// <summary>Takes the vocals out of songs. Null in tests that do not need it.</summary>
     public IVocalSplitter? Vocals { get; }
+    /// <summary>Takes the background out of images in ImageMacro. Null in tests that do not need it.</summary>
+    public IBackgroundRemover? Backgrounds { get; init; }
     public event Action<Update>? UpdateFound;
     public event Action? UpdateStateChanged;
     public bool UpdateBusy { get; private set; }

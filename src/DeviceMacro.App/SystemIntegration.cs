@@ -64,6 +64,8 @@ public static class Paths
     public static readonly string VocalModel = Path.Combine(SpeechModel, "vocals");
     /// <summary>For recognizing objects. In the same folder, so the uninstaller removes it too.</summary>
     public static readonly string ObjectModel = Path.Combine(SpeechModel, "objects");
+    /// <summary>For removing the background of images. In the same folder, so the uninstaller removes it too.</summary>
+    public static readonly string BackgroundModel = Path.Combine(SpeechModel, "backgrounds");
     public static readonly string Recordings = Path.Combine(Folder, Core.Backup.Recordings);
     /// <summary>The pictures on the keys of the Stream Deck.</summary>
     public static readonly string DeckImages = Path.Combine(Folder, Core.Backup.Images);
