@@ -6,7 +6,8 @@ namespace DeviceMacro.Core;
 public static class StepNumbers
 {
     public const string X = nameof(MacroStep.X), Y = nameof(MacroStep.Y), Ms = nameof(MacroStep.Ms), RandomMinMs = nameof(MacroStep.RandomMinMs), RandomMs = nameof(MacroStep.RandomMs),
-        TimeoutMs = nameof(MacroStep.TimeoutMs), Count = nameof(MacroStep.Count), Volume = nameof(MacroStep.Volume), Width = nameof(MacroStep.Width), Height = nameof(MacroStep.Height);
+        TimeoutMs = nameof(MacroStep.TimeoutMs), Count = nameof(MacroStep.Count), Volume = nameof(MacroStep.Volume), Width = nameof(MacroStep.Width), Height = nameof(MacroStep.Height),
+        Least = nameof(MacroStep.Least), Most = nameof(MacroStep.Most);
     /// <summary>Left, top, width and height of the area that is searched.</summary>
     public static readonly string[] Region = ["Left", "Top", "AreaWidth", "AreaHeight"];
 
@@ -46,6 +47,8 @@ public static class StepNumbers
                 case RandomMs when s.RandomMs != null: s.RandomMs = Answer(0, day); break;
                 case TimeoutMs when s.TimeoutMs != null: s.TimeoutMs = Answer(0, day); break;
                 case Volume when s.Volume != null: s.Volume = Answer(0, 100); break;
+                case Least when s.Least != null: s.Least = Answer(0, 100); break;
+                case Most when s.Most != null: s.Most = Answer(0, 100); break;
                 case Width when s.Width != null: s.Width = Answer(50, far); break;
                 case Height when s.Height != null: s.Height = Answer(50, far); break;
                 case Count when s.Count != null:

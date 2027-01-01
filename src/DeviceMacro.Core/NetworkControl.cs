@@ -17,6 +17,8 @@ public interface INetworkControl
     Task<bool> IsConnected(Wireless what, string name, CancellationToken stop);
     /// <summary>Tries once to connect to a saved network or a paired device. Null when it is connected, and otherwise why it is not yet. Fails when trying again would not help.</summary>
     Task<string?> Connect(Wireless what, string name, CancellationToken stop);
+    /// <summary>How strong the signal of the Wi-Fi network in use is, 0 to 100. 0 when no network is connected or Wi-Fi is off.</summary>
+    int WifiSignal();
     /// <summary>The MAC address of another computer of the network, by its name or IP address. Null when it does not answer.</summary>
     Task<PhysicalAddress?> FindMac(string host, CancellationToken stop);
     /// <summary>Sends the message that wakes a computer up.</summary>
@@ -75,6 +77,16 @@ public static class WakeOnLan
 public static class NetworkSteps
 {
     public const int UsualTime = 30_000;
+
+    /// <summary>The strength in percent, counted like in Windows: -100 dBm or less is 0 and -50 dBm or more is 100.</summary>
+    public static int Percent(int dBm) => Math.Clamp(2 * (dBm + 100), 0, 100);
+
+    /// <summary>Whether a strength is between the limits of the step. They can be given in either order.</summary>
+    public static bool IsBetween(MacroStep s, int signal)
+    {
+        int a = s.Least ?? 0, b = s.Most ?? 100;
+        return signal >= Math.Min(a, b) && signal <= Math.Max(a, b);
+    }
 
     public static Wireless Of(MacroStep s) => s.Kind is StepKind.Bluetooth or StepKind.IfBluetooth or StepKind.ConnectBluetooth ? Wireless.Bluetooth : Wireless.Wifi;
 
