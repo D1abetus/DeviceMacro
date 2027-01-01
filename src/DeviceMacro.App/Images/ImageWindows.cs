@@ -75,15 +75,12 @@ public sealed class NewFileWindow : Dialog
         {
             double scale = 30.0 / Math.Max(s.Width, s.Height);
             var shape = new Border { Width = 34, Height = 34, Child = new Border { Width = Math.Max(3, s.Width * scale), Height = Math.Max(3, s.Height * scale), BorderBrush = Ui.Outline, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-            var b = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 5), Tag = (s.Width, s.Height), Content = Ui.Row(shape, new StackPanel { Children = { new TextBlock { Text = s.Name }, Small(name == Favorites ? $"{s.Width} x {s.Height}  ·  {group}" : $"{s.Width} x {s.Height}") } }) };
+            var b = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 5, 44, 5), Tag = (s.Width, s.Height), Content = Ui.Row(shape, new StackPanel { Children = { new TextBlock { Text = s.Name }, Small(name == Favorites ? $"{s.Width} x {s.Height}  ·  {group}" : $"{s.Width} x {s.Height}") } }) };
             AutomationProperties.SetName(b, s.Name);
             b.Click += (_, _) => Set(s.Width, s.Height);
             b.DoubleTapped += (_, _) => { if (Accept()) Close(true); };
-            var row = new DockPanel { Margin = new Thickness(0, 0, 14, 0) };
-            var star = Star(group, s, () => ShowGroup(name));
-            DockPanel.SetDock(star, Dock.Right);
-            row.Children.AddRange([star, b]);
-            _list.Children.Add(row);
+            // The star is on the button of the size.
+            _list.Children.Add(new Panel { Margin = new Thickness(0, 0, 14, 0), Children = { b, Star(group, s, () => ShowGroup(name)) } });
         }
         ShowSize();
     }
@@ -98,7 +95,7 @@ public sealed class NewFileWindow : Dialog
         bool on = _model.Config.ImageSizes.Contains(id);
         var b = new Button
         {
-            Width = 36, Margin = new Thickness(4, 0, 0, 0), Padding = default, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Background = Brushes.Transparent,
+            Width = 40, Padding = default, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Background = Brushes.Transparent,
             Content = new Avalonia.Controls.Shapes.Path { Data = FolderLooks.Star, Width = 18, Height = 18, Stretch = Stretch.Uniform, StrokeThickness = 1.5, Stroke = on ? Gold : Ui.Muted, Fill = on ? Gold : null }
         };
         AutomationProperties.SetName(b, "Star " + id);
@@ -117,7 +114,7 @@ public sealed class NewFileWindow : Dialog
 
     void ShowSize()
     {
-        foreach (var b in _list.Children.OfType<DockPanel>().SelectMany(r => r.Children.OfType<Button>()).Where(b => b.Tag != null))
+        foreach (var b in _list.Children.OfType<Panel>().SelectMany(r => r.Children.OfType<Button>()).Where(b => b.Tag != null))
             if (b.Tag is (int w, int h) && (w, h) == Size) b.Background = Ui.Chosen;
             else b.ClearValue(BackgroundProperty);
         double scale = Math.Min(220.0 / Size.Width, 140.0 / Size.Height);
