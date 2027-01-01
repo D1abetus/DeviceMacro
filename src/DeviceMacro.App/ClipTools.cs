@@ -62,6 +62,40 @@ static class ClipTools
     }
 }
 
+/// <summary>The loudest moment of about the last second before and after the boost, so that the numbers can be read.</summary>
+public sealed class BoostLevels
+{
+    const int Kept = 30;
+    readonly Queue<(float Before, float After)> _last = new();
+
+    public void Clear() => _last.Clear();
+
+    public void Add(float before, float after)
+    {
+        _last.Enqueue((before, after));
+        if (_last.Count > Kept) _last.Dequeue();
+    }
+
+    public float Before => _last.Count == 0 ? 0 : _last.Max(l => l.Before);
+    public float After => _last.Count == 0 ? 0 : _last.Max(l => l.After);
+
+    /// <summary>Anything quieter than this is called silence.</summary>
+    const double Silence = -90;
+    static double Decibels(float level) => 20 * Math.Log10(Math.Max(level, 1e-9));
+    public static string Text(float level) => Decibels(level) < Silence ? "silent" : string.Create(CultureInfo.InvariantCulture, $"{Math.Round(Decibels(level)) + 0.0:0} dB");
+
+    /// <summary>What the levels mean, in words.</summary>
+    /// <param name="boost">The boost that is chosen, in decibels.</param>
+    public string About(int boost)
+    {
+        if (_last.Count == 0) return "Listening";
+        if (Decibels(Before) < Silence) return "No sound comes from this device. Check that something plays, and that Record from is right.";
+        double raised = Decibels(After) - Decibels(Before);
+        string works = boost == 0 ? "Volume boost is off." : raised < boost - 1.5 ? $"Volume boost works. It raises the sound by {Math.Max(0, Math.Round(raised)):0} dB now, because louder would break up." : $"Volume boost works. It raises the sound by {boost} dB.";
+        return Decibels(After) < -30 ? $"{works} The recording would still be quiet{(boost < DeviceMacro.Core.Boost.Most ? ", so raise Volume boost" : "")}." : $"{works} The recording is loud enough.";
+    }
+}
+
 /// <summary>How loud the sound is now, on a scale of decibels. A thin line stays at the loudest moment for a while.</summary>
 public sealed class LevelMeter : Control
 {
@@ -73,6 +107,13 @@ public sealed class LevelMeter : Control
     long _since;
 
     public LevelMeter() => Height = 31;
+
+    /// <summary>Shows nothing at once, without falling.</summary>
+    public void Clear()
+    {
+        (_now, _top) = ([0], [0]);
+        InvalidateVisual();
+    }
 
     /// <param name="levels">The loudest sample of each channel, or nothing when nothing is heard.</param>
     public void Show(params float[] levels)
