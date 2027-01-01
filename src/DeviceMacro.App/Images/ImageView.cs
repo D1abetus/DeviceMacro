@@ -10,7 +10,7 @@ using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 
-public enum ImageTool { Move, Hand, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Step, Bubble, Highlight, Hide, Clone, Heal }
+public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Step, Bubble, Highlight, Hide, Clone, Heal }
 
 /// <summary>How the size of a selection is decided while it is drawn.</summary>
 public enum SelectSize { Any, Fixed, Ratio }
@@ -726,7 +726,7 @@ public sealed class ImageView : Control
         else SetToolCursor();
     }
 
-    void SetToolCursor() => Cursor = new Cursor(_spaceDown || _tool == ImageTool.Hand ? StandardCursorType.Hand : _tool switch
+    void SetToolCursor() => Cursor = new Cursor(_spaceDown || _tool == ImageTool.Pan ? StandardCursorType.Hand : _tool switch
     {
         ImageTool.Move => StandardCursorType.Arrow,
         ImageTool.MoveSelection => StandardCursorType.SizeAll,
@@ -779,7 +779,7 @@ public sealed class ImageView : Control
         _mouse = e.GetPosition(this);
         if (_doc is not { } d || _down != null) return;
         var how = e.GetCurrentPoint(this).Properties;
-        if (how.IsMiddleButtonPressed || how.IsLeftButtonPressed && (_spaceDown || _tool == ImageTool.Hand))
+        if (how.IsMiddleButtonPressed || how.IsLeftButtonPressed && (_spaceDown || _tool == ImageTool.Pan))
         {
             (_panning, _panFrom) = (true, _mouse.Value);
             e.Handled = true;
@@ -1132,7 +1132,7 @@ public sealed class ImageView : Control
     {
         if (_shaped is not { } made || made.To == SelectionBoxOf(d)) return;
         if (made.Now == null) throw new InvalidOperationException("The selection would be outside the image.");
-        Edited?.Invoke(d with { Selected = made.Now }, "Move the selection");
+        Edited?.Invoke(d with { Selected = made.Now }, "Move selection");
         // Kept also when all of it is not in the image now.
         _shape = made;
     }

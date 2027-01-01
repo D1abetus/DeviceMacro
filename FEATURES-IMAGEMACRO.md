@@ -12,11 +12,11 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 | Tool | What it does |
 | --- | --- |
-| Move (V) | Moves a layer, a mark or the selected part, and changes its size from the small squares. |
-| Hand (H) | Drags the view. The space bar and the middle mouse button do the same with any tool. |
+| Move selected pixels (V) | Moves the picture: the selected part, the whole layer or a mark, and changes its size from the small squares. |
+| Pan (H) | Moves the view, and nothing in the image. The space bar and the middle mouse button do the same with any tool. |
 | Select a box (M), Select an ellipse, Lasso (L) | Select a part. What you then do changes only that part. Buttons above the image choose whether the new part takes the place of the old selection, is added to it, is taken away from it, or leaves only what is in both or in one of them. A box and an ellipse can have any size, a fixed size or a fixed shape. |
 | Magic wand (W) | Selects what has nearly the same color. Drag the small square to start from another place. |
-| Move the selection (D) | Moves the selection or changes its size, and leaves the image as it is. |
+| Move selection (D) | Moves only the selected area or changes its size, and leaves the picture as it is. |
 | Crop (C) | Keeps only what is inside the box, in any shape or in a fixed one such as 16 : 9. |
 | Pick a color (I) | Takes a color from the image. |
 | Brush (B), Eraser (E) | Paint and erase, with size, hardness and opacity. The eraser is round or a box. |

@@ -113,6 +113,16 @@ public class ImageWishTests
         w.Close();
     }
 
+    [Fact]
+    public void Tools_with_new_names_keep_their_shortcuts()
+    {
+        var c = new Config { ImageKeys = { ["Tools: Hand"] = "Ctrl+H", ["Tools: Move the selection"] = "" } };
+        string file = Path.Combine(Temp(), "config.json");
+        c.Save(file);
+        Assert.Equal([("Tools: Move selection", ""), ("Tools: Pan", "Ctrl+H")], Config.Load(file, out _).ImageKeys.OrderBy(k => k.Key).Select(k => (k.Key, k.Value)));
+        Assert.All(new[] { "Pan", "Move selected pixels", "Move selection" }, n => Assert.Contains(ImageTools.All, t => t.Name == n));
+    }
+
     [AvaloniaFact]
     public void The_point_of_the_wand_moves()
     {

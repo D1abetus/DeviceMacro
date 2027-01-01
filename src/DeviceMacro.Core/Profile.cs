@@ -670,6 +670,9 @@ public sealed partial class Config
         c.ClipKeys ??= new();
         c.ClipKeys.Repair();
         c.ImageKeys = (c.ImageKeys ?? []).Where(k => k.Value != null).ToDictionary();
+        // Tools that had other names in 0.47.0.
+        foreach (var (old, now) in new[] { ("Tools: Hand", "Tools: Pan"), ("Tools: Move", "Tools: Move selected pixels"), ("Tools: Move the selection", "Tools: Move selection") })
+            if (c.ImageKeys.Remove(old, out string? keys)) c.ImageKeys.TryAdd(now, keys);
         (c.VoiceKeys, c.SoundKeys) = (RecorderSettings.Known(c.VoiceKeys), RecorderSettings.Known(c.SoundKeys));
         c.RepairFolders();
         c.RepairRecent();
