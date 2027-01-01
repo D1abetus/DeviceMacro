@@ -121,6 +121,8 @@ All but the first and the last can have a time limit, and you choose what happen
 | Choose a file or folder | Lets you choose a file or a folder, and saves its path to a variable. |
 | Choose a date or time | Shows a calendar, a clock time or both, and saves your choice to a variable. |
 | Choose a color | Shows a color picker, and saves the color to a variable. |
+| Dictate a text | Writes down what you say, and saves the text to a variable. |
+| Speak to file | Writes down what you say to a text file, a Word file or an Excel file. |
 | Ask Yes or No | An IF that shows a question with the buttons Yes and No, and plays the steps by your answer. |
 | Voice command Yes or No | An IF that asks in a window or aloud, listens to your answer and plays the steps by it. |
 
@@ -133,10 +135,12 @@ All of them can have a time limit, and you choose what happens when it runs out.
   - **Choose a file or folder:** you can allow only some file types, such as png and jpg, and say which folder is open at first. You can also write or paste the path.
   - **Choose a date or time:** the format, such as `2027-01-31` or `31.1.2027 14:30`, tells what is asked and how it is saved.
   - **Choose a color:** the color is saved as `#RRGGBB`, such as `#FF0000` for red.
+- **User input > Dictate a text** listens to the microphone that you choose and turns your speech into text, in English or Finnish. It ends when you have been silent for 2 seconds, or as long as you choose. The text goes to the variable `dictation`, or another one that you choose, and the next steps can use it as `{dictation}`, for example to type it or to search the web with it. The text has capital letters and punctuation, and **Small letters without punctuation** leaves them out, which suits searches and **IF variable**. The bar at the top of the screen says **Speak now** when the microphone is open. The time limit is for beginning to speak: if you say nothing in time, the macro stops, goes on or goes to a label, and the variable stays as it was.
+- **User input > Speak to file** is like **Dictate a text**, but it writes what you say to a file. The end of the file's name tells what it is: `.docx` is a Word file, `.xlsx` an Excel file, and others, such as `.txt`, are text files. Each time the step is played, the text goes to the end of the file: on a new line, as a new paragraph in Word, or as a new row in the first column of the first sheet in Excel. What else is in the file stays as it was. You can also replace what is in the file, and save the text to a variable too. Word and Excel don't have to be installed, but the file must not be open in them meanwhile. If the file can't be written to, the macro stops before it listens.
 - **User input > Ask Yes or No** adds an IF block: with **IF True** the steps inside are played when you answer Yes, with **IF False** when you answer No, and with **ELSE** between them you have steps for both. It is also in the IF menu, and in **REPEAT IF** and **REPEAT UNTIL**, for example to ask after every round whether to go on. Closing the question is a No. When a time limit runs out, the answer is No, the macro stops or it goes to a label, as you choose.
 - **User input > Voice command Yes or No** is the same kind of IF block, but you say the answer. The question comes in a window, which also has the buttons Yes and No, or is read aloud with a voice of Windows. In English yes, yeah, yep, sure and okay are a Yes, and no, nope, nah and no thanks a No. In Finnish they are kyllä, joo, juu and jep, and ei, en and ei kiitos. An answer that has both is a No. When the time limit runs out, the answer is No, the macro stops or it goes to a label.
 - **Threshold Level**, in both voice steps, sets how exact the match must be, in the same way as in VoiceMacro. Make it higher if the step reacts to other words, and lower if it does not hear yours. When none of your words is heard, **Test** in **Wait for user voice command** tells which one was nearest and how well it matched. **Also react when a word is part of a longer sentence** is on at first. Then a word counts in a sentence whatever the level is. Turn it off if the word must be said on its own.
-- The two voice steps recognize speech on your computer and send it nowhere, in the same way as [VoiceMacro](README.md#voicemacro). The first use downloads the speech model (490 MB) from GitHub, unless VoiceMacro has it already, so press **Test** in the step once before you need it. The microphone is open only while the step listens, and the time limit begins when it starts to listen. What you say while the macro is paused does not count.
+- **Dictate a text**, **Speak to file** and the two voice steps recognize speech on your computer and send it nowhere, in the same way as [VoiceMacro](README.md#voicemacro). The first use downloads the speech model (490 MB) from GitHub, unless VoiceMacro has it already, so press **Test** in the step once before you need it. The microphone is open only while the step listens, and the time limit begins when it starts to listen. What you say while the macro is paused does not count.
 - After the answer, the keyboard goes back to the program that had it before the question. The keyboard and mouse are not blocked while a question waits.
 
 ### Files
@@ -380,7 +384,7 @@ See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting it
 | Set a variable | Gives it a new text, or what is on the clipboard. |
 | IF variable | Plays the steps inside if a variable is what you choose, compared with a text or a number. |
 | Calculate | Puts the answer of a calculation in it. |
-| Save a variable to a file or the clipboard | Writes its value there. |
+| Save a variable to a file or the clipboard | Writes its value there. The file can be a text, Word (`.docx`) or Excel (`.xlsx`) file. |
 | Data list | Gives it the next line of a list or a text file every time. |
 
 - **Variables** keeps texts and numbers under a name while macros play. **Create a variable** makes one, **Set a variable** gives it a text or what is on the clipboard, and **Calculate** puts the answer of a calculation in it, such as `{count} + 1`. **Save a variable** puts it on the clipboard or in a file, which can be made if it does not exist. **Data list** gives a variable the next line of a list or a text file every time, for example inside a REPEAT.

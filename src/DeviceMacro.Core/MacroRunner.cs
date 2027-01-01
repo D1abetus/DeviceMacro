@@ -885,6 +885,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 catch (Exception e) { _background.Add(Task.FromException(e)); }
                 break;
             case StepKind.WaitVoice: await WaitVoice(s); break;
+            case StepKind.Dictate: await Dictate(s); break;
             case StepKind.WaitSound:
                 var hearing = player.Hearing ?? throw new InvalidOperationException("Sounds can't be heard here.");
                 int which = await hearing.Wait(s, stop, () => gate.On);
@@ -1101,6 +1102,22 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         int heard = await Voice.Listen(s, words, stop, paused: () => gate.On);
         if (heard < 0) TimeRanOut(s, "No voice command was heard in time.");
         else if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, words[heard].Split(',').First(w => w.Trim().Length > 0).Trim());
+    }
+
+    /// <summary>Saves what the person says. When they say nothing in time, the variable and the file stay as they were.</summary>
+    async Task Dictate(MacroStep s)
+    {
+        // Known before the person speaks, or their words would be lost.
+        if (s.SaveTo == SaveTo.File) MacroVariables.Check(FilePath(s.To), s.Append == true, s.CreateMissing == true);
+        string? text;
+        try { text = await Voice.Dictate(s, stop, () => gate.On, (doing, part) => gate.Doing = part > 0 ? $"{doing} {part * 100:0} %" : doing); }
+        finally { gate.Doing = null; }
+        if (text == null) TimeRanOut(s, "Nothing was said in time.");
+        else
+        {
+            if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, text);
+            if (s.SaveTo == SaveTo.File) SaveToFile(s, text);
+        }
     }
 
     async Task WaitInput(MacroStep s)

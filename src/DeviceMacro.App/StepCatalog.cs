@@ -75,6 +75,9 @@ public static class StepCatalog
             Choose("Choose a file or folder", ChoiceOf.File),
             Choose("Choose a date or time", ChoiceOf.Date, Choices.UsualDate),
             Choose("Choose a color", ChoiceOf.Color),
+            new("Dictate a text", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0 }),
+            // The empty name is so that no variable comes with it.
+            new("Speak to file", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0, SaveTo = SaveTo.File, To = "", Append = true, CreateMissing = true, Variable = "" }),
             new("Ask Yes or No", () => new() { Kind = StepKind.IfAsk, Text = "", TimeoutMs = 0 }),
             new("Voice command Yes or No", () => new() { Kind = StepKind.IfVoice, Text = "", TimeoutMs = 0 })),
         Files = new("Files", "#E0A030", "M3,6 h6 l2,2.5 h10 v10.5 h-18 Z",
@@ -211,7 +214,7 @@ public static class StepCatalog
         [StepKind.Click] = Mouse, [StepKind.MouseDown] = Mouse, [StepKind.MouseUp] = Mouse, [StepKind.MouseMove] = Mouse, [StepKind.MousePath] = Mouse, [StepKind.MouseDpi] = Mouse, [StepKind.Scroll] = Mouse,
         [StepKind.KeyPress] = Keyboard, [StepKind.KeyDown] = Keyboard, [StepKind.KeyUp] = Keyboard, [StepKind.Shortcut] = Keyboard,
         [StepKind.GamepadPress] = Controller, [StepKind.GamepadDown] = Controller, [StepKind.GamepadUp] = Controller, [StepKind.GamepadStick] = Controller, [StepKind.SteamMouse] = Controller,
-        [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Input, [StepKind.WaitVoice] = Input, [StepKind.Ask] = Input, [StepKind.Choose] = Input, [StepKind.WaitProcess] = Wait,
+        [StepKind.Wait] = Wait, [StepKind.WaitWindow] = Wait, [StepKind.WaitInput] = Input, [StepKind.WaitVoice] = Input, [StepKind.Ask] = Input, [StepKind.Choose] = Input, [StepKind.Dictate] = Input, [StepKind.WaitProcess] = Wait,
         [StepKind.WaitScreen] = Wait, [StepKind.WaitClipboard] = Wait, [StepKind.WaitFile] = Wait, [StepKind.WaitTime] = Wait,
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ChangeWindow] = Window, [StepKind.Power] = Computer, [StepKind.Print] = Computer, [StepKind.PrintWindow] = Computer, [StepKind.PowerShell] = Computer, [StepKind.VirtualDesktop] = Computer, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,

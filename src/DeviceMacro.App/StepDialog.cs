@@ -231,6 +231,7 @@ public sealed class StepDialog : Dialog
             Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AskYesNo(Now(s).Text ?? "", stop) ? "The answer was Yes." : "The answer was No."))
         ],
         StepKind.WaitVoice => WaitVoiceParts(s),
+        StepKind.Dictate => DictateParts(s),
         StepKind.IfVoice => IfVoiceParts(s),
         StepKind.WaitSound => [new SoundStepPanel(_model, s), SoundVariable(s), Limit(s)],
         StepKind.Speak =>
@@ -922,6 +923,26 @@ public sealed class StepDialog : Dialog
         Limit(s), SpeechHint(), Test("Test for 10 s", HearNow)
     ];
 
+    static Control[] DictatedVariable(MacroStep s) =>
+    [
+        Field("Save the text to the variable", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
+        Hint($"The variable comes by itself with this step. In the steps after it, write its name in braces, such as {{{(MacroVariables.Clean(s.Variable) is { Length: > 0 } name ? name : "dictation")}}}, or choose it with Insert a variable. For example, Type text can write what you said.")
+    ];
+
+    Control[] DictateParts(MacroStep s) =>
+    [
+        SpokenLanguage(s), MicrophoneChoice(s),
+        .. s.SaveTo == SaveTo.File ? [.. FileSettings(s), Field("Save the text to a variable too (optional)", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220))] : DictatedVariable(s),
+        Ui.Row(new TextBlock { Text = "End when you have been silent for" }, Num(s, StepNumbers.Ms, s.Ms ?? VoiceCommands.UsualSilence, VoiceCommands.LeastSilence, VoiceCommands.MostSilence, 500, v => s.Ms = v), Ui.Hint("ms")),
+        Check("Small letters without punctuation", s.PlainWords, v => s.PlainWords = v),
+        Limit(s), Hint("The time limit is for beginning to speak. It does not cut off what you say."),
+        Hint("The bar at the top of the screen says Speak now when the microphone is open."),
+        SpeechHint(), .. s.SaveTo == SaveTo.File ? [Hint("Test shows what it heard and does not write to the file.")] : Array.Empty<Control>(), Test("Test", DictateNow)
+    ];
+
+    void DictateNow() => Listen(async (voice, progress, stop) =>
+        await voice.Dictate(Now(Step).Copy(), stop, progress: progress) is { } text ? $"You said: {text}" : "Nothing was said in time.");
+
     Control[] IfVoiceParts(MacroStep s)
     {
         var counts = Hint("");
@@ -1129,17 +1150,20 @@ public sealed class StepDialog : Dialog
     }
 
     /// <summary>The file that a text is saved to, and how.</summary>
+    static readonly FilePickerFileType[] FileTypes =
+        [new("Text file") { Patterns = ["*.txt"] }, new("Word file") { Patterns = ["*.docx"] }, new("Excel file") { Patterns = ["*.xlsx"] }, new("All files") { Patterns = ["*.*"] }];
+
     Control[] FileSettings(MacroStep s)
     {
         var file = Box(s.To, "Such as C:\\Lists\\codes.txt", v => s.To = v, 380);
         var browse = Ui.Button("Browse", async () =>
         {
             // Asking about replacing would be misleading: the macro does what is chosen below.
-            if (await StorageProvider.SaveFilePickerAsync(new() { Title = "Choose a file", DefaultExtension = "txt", ShowOverwritePrompt = false }) is { } f && f.TryGetLocalPath() is { } path) file.Text = path;
+            if (await StorageProvider.SaveFilePickerAsync(new() { Title = "Choose a file", DefaultExtension = "txt", ShowOverwritePrompt = false, FileTypeChoices = FileTypes }) is { } f && f.TryGetLocalPath() is { } path) file.Text = path;
         });
         return
         [
-            Field("File", Fillable(file, browse)),
+            Field("File", Fillable(file, browse)), Hint("The end of the name tells what it is: .docx is a Word file, .xlsx an Excel file, and others, such as .txt, are text files. In Word each line is a paragraph, and in Excel a new row in the first column of the first sheet."),
             Field("If the file has something in it", Pick<bool>([("Add to the end, on a new line", true), ("Replace it", false)], s.Append == true, v => s.Append = v ? true : null)),
             Check("Create the file if it does not exist", s.CreateMissing, v => s.CreateMissing = v)
         ];

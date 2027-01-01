@@ -70,7 +70,7 @@ public static class Talking
     }
 }
 
-/// <summary>Listens to a microphone until one of some words is said. It uses the same speech model as VoiceMacro, and the microphone is open only meanwhile.</summary>
+/// <summary>Listens to a microphone until one of some words is said, or writes down what is said. It uses the same speech model as VoiceMacro, and the microphone is open only meanwhile.</summary>
 public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : IDisposable
 {
     /// <summary>How well a word must match, as for a new word of VoiceMacro.</summary>
@@ -87,16 +87,21 @@ public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : ID
     /// <param name="paused">While it is so, nothing is heard and the time limit stands still.</param>
     /// <param name="progress">Gets how the download and the loading of the model go, as a text and a part from 0 to 1.</param>
     /// <param name="other">Gets what was said when it was none of the words, the number of the line that was nearest and how well it matched, 0 to 1.</param>
-    public Task<int> Listen(MacroStep s, IReadOnlyList<string> words, CancellationToken stop, Func<Task>? ready = null, Func<bool>? paused = null, Action<string, double>? progress = null, Action<string, int, double>? other = null) => Task.Run(async () =>
+    public Task<int> Listen(MacroStep s, IReadOnlyList<string> words, CancellationToken stop, Func<Task>? ready = null, Func<bool>? paused = null, Action<string, double>? progress = null, Action<string, int, double>? other = null)
     {
         if (words.Count == 0) throw new InvalidOperationException("There are no words to listen for.");
-        var engine = loader.Load(progress ?? ((_, _) => { }), stop);
-        try
+        return WithModel(progress, stop, async engine =>
         {
             if (words.FirstOrDefault(w => !engine.Supports(w)) is { } odd) throw new InvalidOperationException($"The speech model can't spell \"{odd}\", so it can't be heard. Use only letters.");
             if (ready != null) await ready();
             return Hear(engine, s, words, paused, other, stop);
-        }
+        });
+    }
+
+    Task<T> WithModel<T>(Action<string, double>? progress, CancellationToken stop, Func<ISpeechEngine, Task<T>> use) => Task.Run(async () =>
+    {
+        var engine = loader.Load(progress ?? ((_, _) => { }), stop);
+        try { return await use(engine); }
         finally { _ = Task.Delay(KeepModel, _end.Token).ContinueWith(_ => engine.Dispose(), TaskScheduler.Default); }
     }, stop);
 
@@ -136,6 +141,89 @@ public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : ID
                 }
                 // A word that has begun is heard to its end.
                 if (left <= 0 && !cutter.Speaking) return -1;
+            }
+        }
+        finally { cutter.Dispose(); }
+    }
+
+    /// <summary>How long a silence ends a dictation, in milliseconds.</summary>
+    public const int UsualSilence = 2000, LeastSilence = 500, MostSilence = 60_000;
+    /// <summary>After this many seconds the next short pause is a place to cut, so that a long dictation is written in parts. Without a pause it is cut at the longest.</summary>
+    const int LongPart = 20, LongestPart = 35;
+
+    /// <summary>Writes down what the person says until they are silent. Null when they did not begin in the time limit of the step.</summary>
+    /// <param name="s">Has the microphone, the language, the silence that ends it and the time limit.</param>
+    /// <param name="paused">While it is so, nothing is heard and the time stands still.</param>
+    /// <param name="progress">Tells how the loading of the model goes, as a text and a part from 0 to 1, and then when to speak.</param>
+    public Task<string?> Dictate(MacroStep s, CancellationToken stop, Func<bool>? paused = null, Action<string, double>? progress = null) =>
+        WithModel(progress, stop, engine => Task.FromResult(Write(engine, s, paused, progress, stop)));
+
+    string? Write(ISpeechEngine engine, MacroStep s, Func<bool>? paused, Action<string, double>? progress, CancellationToken stop)
+    {
+        const double blockMs = 1000.0 * SpeechCutter.Block / ParakeetEngine.Rate;
+        int timeout = MacroRunner.Clamp(s.TimeoutMs);
+        double left = timeout > 0 ? timeout : double.PositiveInfinity;
+        int silence = (int)Math.Ceiling(Math.Clamp(s.Ms ?? UsualSilence, LeastSilence, MostSilence) / blockMs);
+        List<string> texts = [];
+        // The sound that has not been written yet. Short pauses stay in it, because whole sentences are recognized better than pieces of them.
+        List<float[]> sound = [];
+        // Where the last speech in it ended, or 0 when there is none, and how many blocks of silence have come after it.
+        int end = 0, quiet = 0;
+
+        void WriteDown(int count)
+        {
+            string text = engine.Recognize([.. sound.Take(count).SelectMany(b => b)], [], s.Language ?? VoiceLanguage.English).Text.Trim();
+            stop.ThrowIfCancellationRequested();
+            // A cough has no words in it.
+            if (Words.Normalize(text).Length > 0) texts.Add(text);
+            sound.RemoveRange(0, count);
+            end = 0;
+        }
+
+        using var input = audio.Open(new(s.Device ?? ""), ParakeetEngine.Rate);
+        var cutter = new SpeechCutter();
+        try
+        {
+            progress?.Invoke("Speak now", 0);
+            for (bool rested = false; ;)
+            {
+                var block = new float[SpeechCutter.Block];
+                input.Read(block, stop);
+                if (paused?.Invoke() == true)
+                {
+                    rested = true;
+                    continue;
+                }
+                if (rested)
+                {
+                    // What was said before the pause is kept, but not joined to what is said after it.
+                    if (end > 0 || cutter.Speaking) WriteDown(cutter.Speaking ? sound.Count : end);
+                    sound.Clear();
+                    cutter.Dispose();
+                    cutter = new();
+                    (rested, quiet) = (false, 0);
+                }
+                left -= blockMs;
+                sound.Add(block);
+                if (cutter.Push(block) != null)
+                {
+                    (end, quiet) = (sound.Count, SpeechCutter.EndBlocks);
+                    if (sound.Count * blockMs > LongestPart * 1000) WriteDown(end);
+                }
+                else if (!cutter.Speaking) quiet++;
+                if (cutter.Speaking) continue;
+                if (end > 0 && quiet > SpeechCutter.EndBlocks + 1 && sound.Count * blockMs > LongPart * 1000) WriteDown(end);
+                if (quiet >= silence && (end > 0 || texts.Count > 0))
+                {
+                    progress?.Invoke("Writing", 0);
+                    if (end > 0) WriteDown(end);
+                    if (texts.Count > 0) return s.PlainWords == true ? Words.Plain(string.Join(' ', texts)) : string.Join(' ', texts);
+                    progress?.Invoke("Speak now", 0);
+                }
+                if (end > 0 || texts.Count > 0) continue;
+                if (left <= 0) return null;
+                // The beginning of a word is a little before it is noticed.
+                if (sound.Count > 10) sound.RemoveRange(0, sound.Count - 10);
             }
         }
         finally { cutter.Dispose(); }

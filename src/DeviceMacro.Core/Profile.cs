@@ -10,7 +10,7 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
     CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow,
     WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject, WaitObject,
-    WaitVoice, IfVoice, Speak, WaitSound,
+    WaitVoice, IfVoice, Speak, WaitSound, Dictate,
     Wifi, IfWifi, ConnectWifi, Bluetooth, IfBluetooth, ConnectBluetooth, WakeComputer,
     Choose, Notify,
     ChangeProfile, IfProfile, IfDevice,
@@ -167,11 +167,11 @@ public sealed class MacroStep
     public ShotName? Naming { get; set; }
     /// <summary>Extra spaces, stray marks and broken lines are taken out of the text that was read, see <see cref="ScreenText.Of"/>.</summary>
     public bool? CleanText { get; set; }
-    /// <summary>Where the content of a scanned code or the text that was read goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>.</summary>
+    /// <summary>Where the content of a scanned code or the text that was read goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>. For dictation, a file is written beside the variable, and null writes none.</summary>
     public SaveTo? SaveTo { get; set; }
 
     // For recording sound. To is the folder that the recording is saved to.
-    /// <summary>For a voice command, the microphone, which is the one Windows uses when this is null or empty. For recording, the device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping and pausing, every recording.</summary>
+    /// <summary>For a voice command and dictation, the microphone, which is the one Windows uses when this is null or empty. For recording, the device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping and pausing, every recording.</summary>
     public string? Device { get; set; }
     /// <summary>The device is an output, and what it plays is recorded.</summary>
     public bool? Playing { get; set; }
@@ -190,6 +190,8 @@ public sealed class MacroStep
     // Speech, see Talking. Texts are the words to wait for, and Text is what is said aloud or asked.
     /// <summary>The language that the person speaks. Null is English.</summary>
     public VoiceLanguage? Language { get; set; }
+    /// <summary>What was dictated is saved in small letters without punctuation, see <see cref="Words.Plain"/>. For dictation, Ms is how long a silence ends it, and TimeoutMs is the time for beginning to speak.</summary>
+    public bool? PlainWords { get; set; }
     /// <summary>The question is read aloud instead of shown in a window.</summary>
     public bool? Aloud { get; set; }
     /// <summary>The name of the voice that reads a text aloud. Null is the one Windows uses.</summary>
