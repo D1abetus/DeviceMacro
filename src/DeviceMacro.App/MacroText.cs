@@ -402,6 +402,7 @@ public static class MacroText
         Add(s.Finish == true && s.Kind != StepKind.Text, s.Kind == StepKind.Launch ? "waits until open" : "waits until done");
         Add(s.Kind == StepKind.Text && s.Finish == false && s.Ms > 0, "does not wait");
         Add(s.Tolerance > 0, $"accuracy {s.Tolerance}");
+        Add(s.FindsSizes, $"in any size, {s.Alike ?? SizeSearch.UsualAlike} % alike");
         Add(s.Area == SearchArea.Window, "in the window in front");
         Add(s.Area == SearchArea.Region && s.Region is { Count: 4 }, s.Region is [var x, var y, var w, var h] ? $"area {Number(s, StepNumbers.Region[0], x)}, {Number(s, StepNumbers.Region[1], y)}, {Number(s, StepNumbers.Region[2], w)} x {Number(s, StepNumbers.Region[3], h)}" : "");
         Add(s.Area == SearchArea.Place, $"at {Spot(s)}");

@@ -144,7 +144,7 @@ public sealed class Picture
         return part.IsEmpty ? all : part;
     }
 
-    bool IsHole(int at) => HasHoles && Pixels[at + 3] == 0;
+    internal bool IsHole(int at) => HasHoles && Pixels[at + 3] == 0;
 
     /// <summary>Pixels that differ most from the rest. Trying them first rules out nearly every wrong place at once.</summary>
     int[] TellingPixels()

@@ -140,9 +140,9 @@ public sealed class StepDialog : Dialog
         StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s),
             Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
         StepKind.WaitImage => WaitImageParts(s),
-        StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
+        StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
         StepKind.Screenshot => ScreenshotParts(s),
-        StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
+        StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.ScanCode => ScanParts(s),
         StepKind.ReadText => ReadParts(s),
@@ -1123,6 +1123,21 @@ public sealed class StepDialog : Dialog
     static Control Accuracy(MacroStep s) =>
         Ui.Row(new TextBlock { Text = "Accuracy" }, Ui.Number(s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
 
+    /// <summary>Whether the image may be smaller or bigger on the screen than in the step.</summary>
+    Control[] Sizes(MacroStep s)
+    {
+        if (s.Area == SearchArea.Place) return [Hint("The image must be the same size as on the screen. To find other sizes too, search in more than the coordinate.")];
+        var any = new CheckBox { Content = "Find it in other sizes too", IsChecked = s.AnySize == true };
+        any.IsCheckedChanged += (_, _) => Redraw(() => s.AnySize = any.IsChecked == true ? true : null);
+        if (s.AnySize != true) return [any, Hint("Without this the image must be the same size as on the screen. Turn it on if the image changes its size, or if Windows or the program is used with another scaling or zoom.")];
+        return
+        [
+            any,
+            Ui.Row(new TextBlock { Text = "At least" }, Ui.Number(s.Alike ?? SizeSearch.UsualAlike, SizeSearch.LeastAlike, 99, 1, v => s.Alike = v == SizeSearch.UsualAlike ? null : v), Ui.Hint("% alike. Smaller finds more, but also more that is wrong.")),
+            Hint($"Finds sizes from {SizeSearch.Smallest * 100:0} % to {SizeSearch.Largest * 100:0} %. Looking takes longer than for one size, so choose a small area if you can. Test tells how alike the image is.")
+        ];
+    }
+
     Control[] AreaChoice(MacroStep s, bool withPlace, string label = "Search in", bool drawn = false)
     {
         var now = s.Area ?? SearchArea.Screen;
@@ -1202,7 +1217,7 @@ public sealed class StepDialog : Dialog
             var files = await StorageProvider.OpenFilePickerAsync(new() { Title = "Choose an image", FileTypeFilter = [new("Images") { Patterns = DeckPainter.Types }] });
             if (files is [var f, ..]) UseImage(f.TryGetLocalPath() ?? f.Name);
         }, "PNG, JPG, BMP, GIF, WebP or ICO");
-        var hint = Hint("Press Capture, then hold the left mouse button and drag over the area on the screen, or choose an image file. The image must be the same size as on the screen. Small images are found fastest. Only the part inside the red frame is looked for: drag its edges, or drag it to move it.");
+        var hint = Hint("Press Capture, then hold the left mouse button and drag over the area on the screen, or choose an image file. Small images are found fastest. Only the part inside the red frame is looked for: drag its edges, or drag it to move it.");
         hint.MaxWidth = 240;
         return Ui.Row(preview, Ui.Column(Ui.Row(capture, file), hint));
     }
@@ -1435,7 +1450,7 @@ public sealed class StepDialog : Dialog
             (s.Not, s.MoveThere, s.SpotVariable) = (v ? true : null, null, null);
             if (!v) MacroVariables.GiveNames(s, _steps);
         })));
-        return [until, ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. s.Not == true ? [] : ToImage(s), Limit(s), Test("Test", FindNow)];
+        return [until, ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, true), .. s.Not == true ? [] : ToImage(s), Limit(s), Test("Test", FindNow)];
     }
 
     /// <summary>The variables that get the place of what was found.</summary>
@@ -1636,8 +1651,16 @@ public sealed class StepDialog : Dialog
         try
         {
             var s = Now(Step.If ?? Step).Copy();
-            var found = await ScreenPick.Behind(this, () => Task.Run(() => s.Color != null ? d.FindPixel(s) is var (x, y) ? new Area(x, y, 1, 1) : null : d.FindImage(s)));
-            _result.Text = found is { } a ? $"Found at {a.X}, {a.Y}." : "Not found.";
+            if (s.Color != null)
+            {
+                _result.Text = await ScreenPick.Behind(this, () => Task.Run(() => d.FindPixel(s))) is var (x, y) ? $"Found at {x}, {y}." : "Not found.";
+                return;
+            }
+            var (found, nearest) = await ScreenPick.Behind(this, () => Task.Run(() => d.LookForImage(s)));
+            static string How(Likeness l) => $"{Math.Floor(l.Alike * 100):0} % alike and {l.Size * 100:0} % of its size";
+            _result.Text = found is { } f ? $"Found at {f.Area.X}, {f.Area.Y}{(s.FindsSizes ? $", {How(f)}" : "")}."
+                : nearest is { } n ? $"Not found. The nearest is at {n.Area.X}, {n.Area.Y}, {How(n)}."
+                : s.FindsSizes && Picture.Parse(s.Image) is { } p && !SizeSearch.HasShape(p.Cut(p.FrameOf(s.Frame))) ? "Not found. The image is all one color, so it can only be found in its own size." : "Not found.";
         }
         catch (Exception e) { _result.Text = e.Message; }
     }
