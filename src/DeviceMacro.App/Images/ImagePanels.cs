@@ -346,7 +346,7 @@ public sealed partial class ImagePart
             _cancelPanel = null;
             (_side.Content, _side.Width, _cover.IsVisible, _cover.Child) = (_layerPanel, 272, false, null);
             _closed?.Invoke();
-            _closed = null;
+            (_closed, _copyPanel) = (null, null);
             _view.Locked = false;
             _view.Preview(null);
             ShowButtons();

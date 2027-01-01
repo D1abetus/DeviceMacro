@@ -54,6 +54,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Logo | A ready picture, an image file or the image that is open, in the middle of the code. |
 | Size | The side in pixels, the empty edge, and how much of the code can be hidden before it can't be read. |
 | Open in the editor, Add as a layer | Takes the code to the editor, alone or on top of the open image. |
+| Copy (Ctrl+C) | Copies the code as an image, to paste in another program. |
 | PNG, SVG, PDF | Save the code straight to a file. SVG and PDF stay sharp in every size. |
 
 ## How they work

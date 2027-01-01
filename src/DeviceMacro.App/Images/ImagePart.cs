@@ -170,6 +170,7 @@ public sealed partial class ImagePart : AppPart
         _view.ViewChanged += ShowPlace;
         _view.CropChanged += () => { if (_view.Tool == ImageTool.Crop) ShowCrop(); };
 
+        AddHandler(KeyDownEvent, CopyInPanel, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
         {
@@ -658,6 +659,7 @@ public sealed partial class ImagePart : AppPart
             (Key.C, KeyModifiers.Control | KeyModifiers.Shift) => () => _ = Capture(false),
             (Key.Q, KeyModifiers.Control | KeyModifiers.Shift) => AskQr,
             (Key.V, KeyModifiers.Control) => () => _ = Paste(),
+            (Key.C, KeyModifiers.Control) when _copyPanel != null => _copyPanel,
             _ when Image == null => null,
             (Key.W, KeyModifiers.Control) => Close,
             (Key.E, KeyModifiers.Control) => AskExport,

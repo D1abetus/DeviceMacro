@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeviceMacro.App;
@@ -331,6 +332,33 @@ public class ImageMacroTests
         await Task.Delay(400);
         await Until(() => Says("The code can be read.") != null, "the logo");
         UiTests.Shot(w, "qr-4-logo");
+        // The button, and Ctrl+C with the cursor in a text or elsewhere.
+        async Task Copied(Action copy, bool image)
+        {
+            var board = TopLevel.GetTopLevel(w)!.Clipboard!;
+            await board.ClearAsync();
+            copy();
+            for (int i = 0; i < 20; i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(10); }
+            Assert.Equal(image, await board.TryGetBitmapAsync() != null);
+            if (image) Assert.Equal("Copied 1000 x 1000 pixels.", part.Told);
+        }
+        void CtrlC()
+        {
+            w.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+            w.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+            Dispatcher.UIThread.RunJobs();
+        }
+        // The editor's own Copy is above it, and waits.
+        await Copied(() => part.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Copy").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)), true);
+        Press(part, "Content");
+        Box("Address").Focus();
+        Box("Address").ClearSelection();
+        await Copied(CtrlC, true);
+        Box("Address").SelectAll();
+        await Copied(CtrlC, false);
+        Named(part, "Logo").Focus();
+        await Copied(CtrlC, true);
+        UiTests.Shot(w, "qr-8-copy");
         string folder = Temp();
         part.AskPlace = o => Task.FromResult<string?>(Path.Combine(folder, "code"));
         foreach (string kind in new[] { "PNG", "SVG", "PDF" })
