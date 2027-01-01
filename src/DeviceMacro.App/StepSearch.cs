@@ -124,7 +124,8 @@ sealed class StepSearchBox : DockPanel
     public StepSearchBox(Action<StepChoice> picked)
     {
         _picked = picked;
-        (Width, Height) = (460, 420);
+        // The popup is never wider than 456 with its edges.
+        (Width, Height) = (428, 420);
         AutomationProperties.SetName(_text, "Search all steps");
         _list = new()
         {
