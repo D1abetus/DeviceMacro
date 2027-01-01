@@ -199,6 +199,7 @@ public static class StepCatalog
                 Way("Print page", new("Print page", () => new() { Kind = StepKind.PrintWindow }))),
             new("Change virtual desktop", () => new() { Kind = StepKind.VirtualDesktop, Desktop = DesktopAction.Next }),
             new("Set wallpaper", () => new() { Kind = StepKind.Wallpaper, Target = "", Fit = WallpaperFit.Fill }),
+            new("On-Screen Keyboard on or off", () => new() { Kind = StepKind.ScreenKeyboard }),
             new("Run PowerShell command", () => new() { Kind = StepKind.PowerShell, Text = "" }),
             IfBattery, IfIdle),
             new StepMenu("Date and time", IfTime, new("Save the time zone", () => new() { Kind = StepKind.ReadZone, Format = ClockTime.ZoneValues[0].Value }))),

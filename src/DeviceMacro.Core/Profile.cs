@@ -15,7 +15,7 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     Choose, Notify,
     ChangeProfile, IfProfile, IfDevice,
     IfProgram, IfBattery, IfCharging, IfNetwork, IfIdle,
-    Wallpaper,
+    Wallpaper, ScreenKeyboard,
     ReadSignal, WaitSignal, IfSignal,
     IfTime, ReadZone,
     ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth }

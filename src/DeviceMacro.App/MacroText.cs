@@ -239,6 +239,7 @@ public static class MacroText
         StepKind.IfWifi => $"IF Wi-Fi {(s.Not == true ? "is not" : "is")} connected{(string.IsNullOrWhiteSpace(s.Target) ? "" : $" to {s.Target.Trim()}")}",
         StepKind.IfBluetooth => string.IsNullOrWhiteSpace(s.Target) ? $"IF {(s.Not == true ? "no" : "a")} Bluetooth device is connected" : $"IF the Bluetooth device {s.Target.Trim()} {(s.Not == true ? "is not" : "is")} connected",
         StepKind.Wifi or StepKind.Bluetooth => $"Turn {(s.Kind == StepKind.Wifi ? "Wi-Fi" : "Bluetooth")} {s.Turn switch { Turn.On => "on", Turn.Off => "off", _ => "on or off" }}",
+        StepKind.ScreenKeyboard => $"Turn the On-Screen Keyboard {s.Turn switch { Turn.On => "on", Turn.Off => "off", _ => "on or off" }}",
         StepKind.ConnectWifi => $"Connect to the Wi-Fi network {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
         StepKind.ConnectBluetooth => $"Connect the Bluetooth device {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
         StepKind.ScanWifi => $"Scan for {(s.KnownOnly == true ? "saved " : "")}Wi-Fi networks{(s.Security is { } safe ? $" with {NetworkSteps.Securities.First(x => x.Value == safe).Name} security" : "")}",

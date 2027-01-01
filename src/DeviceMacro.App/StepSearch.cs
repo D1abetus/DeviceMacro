@@ -62,6 +62,7 @@ public static class StepSearch
         ["Scan for Bluetooth devices"] = "find nearby range discover search",
         ["IF Bluetooth device is found"] = "scan nearby range discover",
         ["Set wallpaper"] = "background desktop picture theme image screen",
+        ["On-Screen Keyboard on or off"] = "osk virtual touch accessibility show hide type",
         ["Print a file"] = "printer paper",
         ["Print page"] = "printer paper",
         ["Run PowerShell command"] = "script cmd terminal",
