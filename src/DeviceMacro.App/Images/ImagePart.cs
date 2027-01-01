@@ -97,7 +97,7 @@ public sealed partial class ImagePart : AppPart
                 Item("Convert files…", () => _ = AskConvert(), null, "Makes copies of many images in another format or size, without opening them here")),
             Sub("Edit", Needs(_menuUndo), Needs(_menuRedo), new Separator(), Needs(Item("Cut", () => _ = Copy(true), "Ctrl+X")), Needs(Item("Copy", CopyNow, "Ctrl+C", "Copies the selected part of the layer, or all of it")), Needs(Item("Copy everything", () => _ = CopyAll(), "Ctrl+Shift+X", "Copies all layers together")), Item("Paste", () => _ = Paste(), "Ctrl+V", "Asks whether the copied image opens in a tab or goes on this image"), Needs(Item("Delete", Delete, "Delete")), new Separator(),
                 Needs(Item("Fill with the color", FillAll, null, "Fills the selection, or the whole layer")), new Separator(), Item("Settings and shortcuts…", Stay(ShowSettings), null, "Choose the keys for everything in ImageMacro, and what happens when you paste")),
-            Sub("Select", Needs(Item("All", () => Select(Selection.All), "Ctrl+A")), Needs(Item("None", () => Select((_, _) => null), "Ctrl+D"), _needSelection), Needs(Item("The other parts", () => Select((w, h) => Selection.Invert(Image!.Selected, w, h)), "Ctrl+I", "Selects what is not selected now")), Needs(Item("Soft edge…", AskFeather), _needSelection)),
+            Sub("Select", Needs(Item("All", () => Select(Selection.All, "Select all"), "Ctrl+A")), Needs(Item("None", () => Select((_, _) => null), "Ctrl+D"), _needSelection), Needs(Item("The other parts", () => Select((w, h) => Selection.Invert(Image!.Selected, w, h), "Select the other parts"), "Ctrl+I", "Selects what is not selected now")), Needs(Item("Soft edge…", AskFeather), _needSelection)),
             Sub("View", Needs(Item("Zoom in", Stay(() => _view.ZoomTo(_view.Zoomed * 1.25)), "Ctrl+OemPlus"), _needView), Needs(Item("Zoom out", Stay(() => _view.ZoomTo(_view.Zoomed / 1.25)), "Ctrl+OemMinus"), _needView), Needs(Item("Show all", Stay(_view.Fit), "Ctrl+D0"), _needView), Needs(Item("Real size", Stay(() => _view.ZoomTo(1)), "Ctrl+D1"), _needView)),
             Sub("Image", Needs(Item("Crop to the selection", CropToSelection), _needSelection), Needs(Item("Trim the edges", () => Whole("Trim", ImageEdit.Trim), null, "Takes away the see-through or one-colored edges")), new Separator(),
                 Needs(Item("Change the size…", AskResize, "Ctrl+R")), Needs(Item("Room around the image…", AskCanvas, null, "Makes the canvas bigger or smaller without changing what is on it")), new Separator(),
@@ -149,7 +149,11 @@ public sealed partial class ImagePart : AppPart
             Near(Top("Zoom out", ClipTools.ZoomOut, "Ctrl and the mouse wheel do the same", Stay(() => _view.ZoomTo(_view.Zoomed / 1.25)), _needView, "Zoom out"), _zoom, Top("Zoom in", ClipTools.ZoomIn, "Ctrl and the mouse wheel do the same", Stay(() => _view.ZoomTo(_view.Zoomed * 1.25)), _needView, "Zoom in"), Top("Show all", ClipTools.ZoomAll, "Fits the image to the window", _view.Fit, _needView, "Show all")));
         quick.Spacing = 16;
 
-        _layerPanel = LayerPanel();
+        // The bar between them can be dragged.
+        var between = new GridSplitter { Height = 10, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Rows };
+        var beside = new Grid { RowDefinitions = [new(2, GridUnitType.Star) { MinHeight = 120 }, new(GridLength.Auto), new(3, GridUnitType.Star) { MinHeight = 230 }], Children = { HistoryPanel(), between, LayerPanel() } };
+        foreach (var (i, c) in beside.Children.Index()) Grid.SetRow(c, i);
+        _layerPanel = beside;
         _side.Content = _layerPanel;
         _middle.Child = new Panel { Children = { _view, _writes, _cover, _alert } };
         var middle = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10, Children = { new ScrollViewer { Content = tools, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, _middle, _side } };
@@ -268,6 +272,7 @@ public sealed partial class ImagePart : AppPart
     {
         _view.Show(Image);
         ShowHead();
+        ShowHistory();
         ShowLayers();
         ShowButtons();
         ShowTabs();
@@ -305,8 +310,10 @@ public sealed partial class ImagePart : AppPart
         {
             b.IsEnabled = m.IsEnabled = ready && what != null;
             m.Header = what == null ? name : $"{name}: {what}";
+            (b == _undo ? _undoBelow : _redoBelow).IsEnabled = b.IsEnabled;
         }
         _menuDeck.IsEnabled = ready && _model.Devices.OfType<DeckSession>().Any();
+        _steps.IsHitTestVisible = ready;
         _view.Locked = _busy || _inPanel;
     }
 
@@ -337,9 +344,10 @@ public sealed partial class ImagePart : AppPart
     void Push(ImageDoc doc, string what, bool merge = false)
     {
         if (_history is not { } h || doc == h.Now) return;
+        if (what == "Select" && doc.Selected == null) what = "Deselect";
         // A slider that moves is one edit.
         if (merge && h.Undoes == what && h.Now.Active == doc.Active && h.Redoes == null && !ReferenceEquals(_saved?.Layers, h.Now.Layers)) h.Replace(doc);
-        else h.Add(doc, what);
+        else h.Add(doc, what, doc.Layer.Mark is { } m && m != h.Now.Layer.Mark ? m.Kind : null);
         Tell("");
         ShowAll();
     }
@@ -422,7 +430,7 @@ public sealed partial class ImagePart : AppPart
         return Changed(d, b => Pixel.Each(b, Adjust.Levels(black, white, 1)));
     });
 
-    void Select(Func<int, int, Selection?> how) => Do("Select", d => d with { Selected = how(d.Width, d.Height) });
+    void Select(Func<int, int, Selection?> how, string what = "Select") => Do(what, d => d with { Selected = how(d.Width, d.Height) });
     void CropToSelection() => Do("Crop", d => d.Selected is { } s ? ImageEdit.Crop(d, s.Bounds) : d);
 
     void Crop()

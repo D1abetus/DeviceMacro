@@ -69,7 +69,7 @@ public sealed partial class ImagePart
         return made;
     }
 
-    static ImageTab NewTab(ImageDoc doc, string name, string? file) => new(new(doc), name) { SavedDoc = file != null ? doc : null, File = file };
+    static ImageTab NewTab(ImageDoc doc, string name, string? file) => new(new(doc, file != null ? "Open the image" : "New image"), name) { SavedDoc = file != null ? doc : null, File = file };
 
     /// <summary>Opens an image in the place of the one that is chosen.</summary>
     /// <param name="file">What is from a file is saved. A screenshot or something pasted is not.</param>

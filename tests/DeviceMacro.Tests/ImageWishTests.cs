@@ -802,6 +802,76 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
+    public void The_history_shows_what_was_done()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.SetImage(ImageDoc.Empty(1100, 620, SKColors.White), "History");
+        Jobs();
+        List<Border> Rows() => [.. part.GetVisualDescendants().OfType<Border>().Where(b => AutomationProperties.GetName(b)?.StartsWith("Step ") == true)];
+        void Lists(params string[] names) => Assert.Equal(names, Rows().Select(r => AutomationProperties.GetName(r)![5..]));
+        void Click(int i)
+        {
+            var r = Rows()[i];
+            var at = r.TranslatePoint(new(20, 8), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Jobs();
+        }
+        Button Below(string name) => part.GetVisualDescendants().OfType<Button>().Where(b => AutomationProperties.GetName(b) == name).MaxBy(b => b.TranslatePoint(default, w)!.Value.Y)!;
+        void Draw(ImageTool tool, int x)
+        {
+            part.Use(tool);
+            Pull(w, Spot(w, x, 100), Spot(w, x + 100, 200));
+        }
+        Lists("New image");
+        Assert.False(Below("Undo").IsEffectivelyEnabled);
+        Draw(ImageTool.Rectangle, 50);
+        Draw(ImageTool.Figure, 200);
+        Draw(ImageTool.SelectBox, 400);
+        part.View.Focus();
+        w.KeyPress(Key.D, RawInputModifiers.Control, PhysicalKey.D, "d");
+        w.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, "a");
+        Jobs();
+        Draw(ImageTool.Arrow, 600);
+        string[] all = ["New image", "Rectangle", "Triangle", "Select", "Deselect", "Select all", "Arrow"];
+        Lists(all);
+        UiTests.Shot(w, "wish-history");
+        // A click goes to a step, back and forth, and what was taken back stays in the list.
+        var last = part.Image;
+        Click(1);
+        Assert.Equal(2, part.Image!.Layers.Count);
+        Lists(all);
+        Assert.True(Rows()[1].Opacity == 1 && Rows()[2].Opacity < 1);
+        UiTests.Shot(w, "wish-history-back");
+        Below("Redo").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Jobs();
+        Assert.Equal(3, part.Image!.Layers.Count);
+        Click(6);
+        Assert.Same(last, part.Image);
+        Assert.False(Below("Redo").IsEffectivelyEnabled);
+        Below("Undo").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Click(2);
+        // Something new takes the place of what was taken back.
+        Draw(ImageTool.Line, 400);
+        Lists("New image", "Rectangle", "Triangle", "Line");
+        // Each image has a history of its own, and the newest step is in sight.
+        part.AddTab(ImageDoc.Empty(300, 200, SKColors.White), "Other");
+        Jobs();
+        Lists("New image");
+        for (int i = 0; i < 30; i++) Draw(i % 2 == 0 ? ImageTool.Ellipse : ImageTool.Line, 20 + i * 5);
+        Assert.Equal(31, Rows().Count);
+        var list = Rows()[0].FindAncestorOfType<ScrollViewer>()!;
+        Assert.InRange(list.Offset.Y + list.Viewport.Height, list.Extent.Height - 1, list.Extent.Height + 1);
+        UiTests.Shot(w, "wish-history-long");
+        w.Width = 1090;
+        w.Height = 640;
+        Jobs();
+        UiTests.Shot(w, "wish-history-small");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Pan_moves_an_image_that_fits_in_the_view()
     {
         var (model, w, part) = OpenScene();

@@ -136,24 +136,38 @@ public sealed record ImageDoc(int Width, int Height, ImmutableList<ImageLayer> L
     public IEnumerable<SKBitmap> Bitmaps => Layers.SelectMany(l => new[] { l.Pixels, l.Mask }).Append(Selected?.Mask).OfType<SKBitmap>();
 }
 
+/// <summary>One thing that was done, and the image after it.</summary>
+/// <param name="ofMark">What was drawn or changed, when it was a mark.</param>
+public sealed class HistoryStep(ImageDoc doc, string what, MarkKind? ofMark = null)
+{
+    public ImageDoc Doc { get; internal set; } = doc;
+    public string What { get; } = what;
+    public MarkKind? OfMark { get; } = ofMark;
+}
+
 /// <summary>What was done, for Undo and Redo.</summary>
 public sealed class ImageHistory
 {
     /// <summary>How much memory the older versions can take together.</summary>
     public long Most { get; init; } = 1_000_000_000;
-    readonly List<(ImageDoc Doc, string What)> _all = [];
+    readonly List<HistoryStep> _all = [];
     int _at;
 
     public ImageDoc Now => _all[_at].Doc;
     public string? Undoes => _at > 0 ? _all[_at].What : null;
     public string? Redoes => _at < _all.Count - 1 ? _all[_at + 1].What : null;
 
-    public ImageHistory(ImageDoc first) => _all.Add((first, ""));
+    public IReadOnlyList<HistoryStep> Steps => _all;
+    /// <summary>The step that shows now. Those after it were taken back.</summary>
+    public int At => _at;
 
-    public void Add(ImageDoc doc, string what)
+    /// <param name="what">Where the image came from.</param>
+    public ImageHistory(ImageDoc first, string what = "New image") => _all.Add(new(first, what));
+
+    public void Add(ImageDoc doc, string what, MarkKind? ofMark = null)
     {
         _all.RemoveRange(_at + 1, _all.Count - _at - 1);
-        _all.Add((doc, what));
+        _all.Add(new(doc, what, ofMark));
         _at++;
         // The one before the last always stays, so that a mistake can be taken back.
         while (_at > 1 && Size > Most)
@@ -164,7 +178,7 @@ public sealed class ImageHistory
     }
 
     /// <summary>Changes the newest version without a step of its own, for choosing a layer.</summary>
-    public void Replace(ImageDoc doc) => _all[_at] = (doc, _all[_at].What);
+    public void Replace(ImageDoc doc) => _all[_at].Doc = doc;
 
     public bool Undo() => _at > 0 && --_at >= 0;
     public bool Redo() => _at < _all.Count - 1 && ++_at > 0;
