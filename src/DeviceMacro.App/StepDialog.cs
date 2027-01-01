@@ -9,6 +9,11 @@ using MouseButton = DeviceMacro.Core.MouseButton;
 
 namespace DeviceMacro.App;
 
+/// <param name="Names">All branches of the macro that a step is in, the first list too.</param>
+/// <param name="Here">The one that the step is in.</param>
+/// <param name="Free">A name for a new one.</param>
+public sealed record MacroBranches(IReadOnlyList<string> Names, string Here, string Free);
+
 /// <summary>The settings window of one step. It works on a copy, which counts only after OK.</summary>
 public sealed class StepDialog : Dialog
 {
@@ -25,6 +30,7 @@ public sealed class StepDialog : Dialog
 
     /// <summary>The labels of the macro that the step is in.</summary>
     readonly IReadOnlyList<string> _labels;
+    readonly MacroBranches _branches;
     /// <summary>The variables of all macros, those of this macro first.</summary>
     readonly IReadOnlyList<VariableSource> _variables;
     /// <summary>The steps of all macros, those of this macro first.</summary>
@@ -34,10 +40,11 @@ public sealed class StepDialog : Dialog
     /// <summary>The step is not in the macro yet, so it can still become an IF, which brings its END IF along.</summary>
     readonly bool _isNew;
 
-    public StepDialog(AppModel model, MacroStep step, string title, IReadOnlyList<string>? labels = null, IEnumerable<MacroStep>? steps = null, bool isNew = false) : base(title)
+    public StepDialog(AppModel model, MacroStep step, string title, IReadOnlyList<string>? labels = null, IEnumerable<MacroStep>? steps = null, bool isNew = false, MacroBranches? branches = null) : base(title)
     {
         (_model, _labels, _inMacro, _isNew) = (model, labels ?? [], labels != null, isNew);
-        _steps = [.. steps ?? [], .. model.Config.Macros.SelectMany(m => m.Steps)];
+        _branches = branches ?? new([], Macro.MainBranch, "Branch 1");
+        _steps = [.. steps ?? [], .. model.Config.Macros.SelectMany(m => m.AllSteps)];
         _variables = VariableSource.All(steps ?? [], model.Config.Macros);
         Step = step.Copy();
         var aside = model.Recorder.StepAside();
@@ -189,7 +196,15 @@ public sealed class StepDialog : Dialog
         StepKind.Repeat => [Ui.Row(new TextBlock { Text = "Repeat" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 1_000_000, 1, v => s.Count = v), Ui.Hint("times (0 = until stopped)")), Hint("Everything between REPEAT and END REPEAT is repeated.")],
         StepKind.Label => [Field("Name of the label", Box(s.Label, "", v => s.Label = v)), Hint("A place in the macro that \"Go to label\" jumps to. It does nothing by itself.")],
         StepKind.GoToLabel => [Field("Go to", LabelChoice(s)), Hint("The macro goes on from the label, which can be above or below this step.")],
-        StepKind.RunMacro => [Field("Macro", Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v)), Hint("The next step waits until that macro has ended.")],
+        StepKind.RunMacro => [MacroChoice(s), Hint("The next step waits until that macro has ended.")],
+        StepKind.StartMacro => [MacroChoice(s), Hint("This macro goes on at once, and the other one plays once at the same time. It goes on also when this macro ends or is stopped. If it still plays from the last time, it is not started again.")],
+        StepKind.StopOtherMacro => [MacroChoice(s), Hint("It is stopped whatever started it. Nothing happens when it does not play.")],
+        StepKind.Fork => ForkParts(s),
+        StepKind.WaitBranch => [BranchChoice(s, "Wait for the end of"), Limit(s), Hint("A branch that has not been started counts as ended.")],
+        StepKind.StopBranch => [BranchChoice(s, "Stop"), Hint("Its keys are let go, and the other branches go on. The step Stop this macro ends all of them.")],
+        StepKind.CatchFailure => [Field("When a later step fails, go to", LabelChoice(s)), Field("Save why it failed to the variable (optional)", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
+            Hint("Without this, a step that fails stops the macro. This is for the steps after it in the same branch, and for one failure. To catch the next one too, let the macro come to this step again.")],
+        StepKind.WriteLog => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), Hint("The line gets the time in front. The log is in the settings of the home page, on the Log tab.")],
         StepKind.CreateVariable => [Field("Name of the variable", Box(s.Variable, "Such as count", v => s.Variable = MacroVariables.Clean(v), 220)), Field("Value at the start (optional)", Fillable(Lines(s.Text, v => s.Text = v))),
             Check("Keep the value if the variable already exists", s.Keep, v => s.Keep = v),
             Hint("In the texts of other steps, write the name in braces, such as {count}, and the macro puts the value there. All macros share the variables, and the values are gone when DeviceMacro closes.")],
@@ -477,6 +492,38 @@ public sealed class StepDialog : Dialog
         var choice = Ui.Choice(all, now, v => s.Label = v);
         Avalonia.Automation.AutomationProperties.SetName(choice, "Label");
         return choice;
+    }
+
+    Control MacroChoice(MacroStep s) => Field("Macro", Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v));
+
+    // --- branches ----------------------------------------------------------------------
+
+    /// <summary>The editor makes the branch when its name is a new one.</summary>
+    Control[] ForkParts(MacroStep s)
+    {
+        List<string> others = [.. _branches.Names.Where(n => !MacroBlocks.SameLabel(n, _branches.Here) && !MacroBlocks.SameLabel(n, Macro.MainBranch))];
+        if (string.IsNullOrWhiteSpace(s.Branch)) s.Branch = others.FirstOrDefault() ?? _branches.Free;
+        string? old = others.FirstOrDefault(n => MacroBlocks.SameLabel(n, s.Branch));
+        var choice = Ui.Choice<string?>([.. others.Select(n => (n, (string?)n)), ("New branch", null)], old, v => Redraw(() => s.Branch = v ?? _branches.Free));
+        Avalonia.Automation.AutomationProperties.SetName(choice, "Branch");
+        return
+        [
+            Field("Start the branch", choice), .. old == null ? [Field("Name of the new branch", Box(s.Branch, _branches.Free, v => s.Branch = v.Trim().Length > 0 ? v.Trim() : _branches.Free, 220))] : Array.Empty<Control>(),
+            Hint("The steps of the branch play at the same time as the steps after this one. The branch is a list of its own beside this one. If it still goes on from the last time, it is not started again.")
+        ];
+    }
+
+    Control BranchChoice(MacroStep s, string what)
+    {
+        List<(string, string?)> all = [.. _branches.Names.Where(n => !MacroBlocks.SameLabel(n, _branches.Here)).Select(n => (n, (string?)n))];
+        if (s.Kind == StepKind.StopBranch) all.Insert(0, ("This branch", null));
+        else if (all.Count == 0) return Hint("This macro has no other branches yet. Add one with Add branch above the steps or with the step Fork, and choose it here after that.");
+        else if (string.IsNullOrWhiteSpace(s.Branch)) s.Branch = all[0].Item2;
+        string? now = all.FirstOrDefault(b => b.Item2 != null && MacroBlocks.SameLabel(b.Item2, s.Branch)).Item2 ?? s.Branch;
+        if (now != null && all.All(b => b.Item2 != now)) all.Add(($"{now} (not in this macro)", now));
+        var choice = Ui.Choice<string?>(all, now, v => s.Branch = v);
+        Avalonia.Automation.AutomationProperties.SetName(choice, "Branch");
+        return Field(what, choice);
     }
 
     // --- keys and mouse ----------------------------------------------------------------

@@ -110,6 +110,22 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     /// <summary>The macros that "Run macro" steps can start. Replaced as a whole, never changed.</summary>
     public IReadOnlyDictionary<string, Macro> Library { get; set; } = new Dictionary<string, Macro>();
 
+    /// <summary>Writes a line that a macro asks for in the log.</summary>
+    public Action<string>? Log { get; set; }
+
+    /// <summary>The name that macros started by a step of another macro run under.</summary>
+    public const string BesideSlot = "beside";
+
+    /// <summary>Starts a macro that goes on by itself. One that was started like this and still goes on is left alone.</summary>
+    internal void StartBeside(Macro macro)
+    {
+        string slot = Slot(BesideSlot, macro.Id);
+        if (IsRunning(slot)) return;
+        var once = macro.Copy();
+        once.Repeat = RepeatMode.Once;
+        Press(slot, once);
+    }
+
     /// <summary>Raised when a macro fails, for example because a program was not found.</summary>
     public event Action<string, string>? Failed;
     /// <summary>For a button that does its work without a macro.</summary>
@@ -146,9 +162,9 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 if (old.Mode == RepeatMode.Toggle || pad) old.Stop.Cancel();
                 return;
             }
-            if (macro.Steps.Count == 0) return;
+            if (!macro.AllSteps.Any()) return;
             // Holding plays the steps only once, so opening a program is fine there.
-            var run = new Run { Spots = Spots(macro, Library), Slot = slot, Steps = macro.Steps, Macro = macro.Id, Name = macro.Name, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
+            var run = new Run { Spots = Spots(macro, Library), Slot = slot, Steps = macro.Branches == null ? macro.Steps : [.. macro.AllSteps], Macro = macro.Id, Name = macro.Name, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
             _runs[slot] = run;
             run.Task = Task.Run(() => Play(slot, macro, run));
             if (MindsLock(run)) _ = Task.Run(() => WatchLock(run));
@@ -320,7 +336,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         void Add(Macro m)
         {
             if (!seen.Add(m)) return;
-            foreach (var s in m.Steps.Select(s => s.If ?? s))
+            foreach (var s in m.AllSteps.Select(s => s.If ?? s))
                 if (s.Kind == StepKind.RunMacro) { if (library.GetValueOrDefault(s.MacroId ?? "") is { } other) Add(other); }
                 else if (s is { X: { } x, Y: { } y } && s.InWindow != true && !StepNumbers.Any(s, StepNumbers.X, StepNumbers.Y)) spots.Add((x, y));
         }
@@ -401,7 +417,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             if (run.HoldsKeys)
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
-                bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
+                bool quick = m.Branches == null && m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
                     or StepKind.WaitPixel or StepKind.WaitSignal or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.WaitTime or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.SaveLoad or StepKind.IfLoad or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfNearBluetooth or StepKind.ConnectWifi or StepKind.ConnectBluetooth or StepKind.Ask or StepKind.IfAsk or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.IfVoice or StepKind.Speak or StepKind.IfCode or StepKind.IfObject or StepKind.Repeat or StepKind.RunMacro or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.Choose) && s.Area != SearchArea.Drawn && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
                 if (quick && options?.Debug == null) await new MacroRunner(this, send, slot, down, options, new(), CancellationToken.None).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
@@ -487,6 +503,9 @@ public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeybo
 /// <param name="later">What can't be let go of now is let go of later, and the macro does not fail for it.</param>
 sealed class HeldInput(IInputSender sender, Gamepad? gamepad, StuckInput stuck, bool later = false)
 {
+    /// <summary>For a branch, which holds its own keys.</summary>
+    public HeldInput Another() => new(sender, gamepad, stuck, later);
+
     readonly Lock _lock = new();
     readonly List<object> _down = [];
     readonly Dictionary<GamepadStick, StickSpot> _tilts = [];

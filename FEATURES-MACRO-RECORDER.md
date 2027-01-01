@@ -50,6 +50,12 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
   - **Click a dot** that a line leaves from to choose a new step there. **Drag from a dot to another box** to play that box next: a box further on moves there with everything inside it, and to an earlier box the macro goes back with a **Label** and **Go to label**.
   - Double-click a box for its settings, and drag over the background to select many. Copying and deleting an IF or REPEAT takes all that is inside it, which has a dashed edge. The wheel zooms. **Hold the right button of the mouse and drag** to move the view, also with the middle button.
   - **Right-click the empty area** for a menu of all steps. The box of the new step comes there, and it plays after the selected box, or last when none is selected. **Right-click a box** to add a step after it, edit, copy or delete it.
+- **Add branch**, beside **Block mode**, puts a second list of steps beside the first one, and both play at the same time. One can hold a key while the other clicks. Click a list to use it: it gets a blue edge, and new steps, recordings and the buttons are for it. Drag the line between two lists to make one wider. A macro can have many branches.
+  - A branch **starts with the macro**. When a **Fork** step names it, it starts only when the macro comes to that step. The top of each list tells which one it is, and there you also give the branch a name or remove it. Undo brings a removed branch back.
+  - **Pause** and **Stop** are for all the branches, and the macro ends when all of them have ended. **Stop this macro** in any branch ends all of them, and so does a step that fails. With repeats, the next round begins when all have ended.
+  - There is only one mouse and one keyboard, so the branches take turns: a click, a movement, a shortcut or a typed text is finished before another branch presses anything. Only keys and buttons that are held for a time go on meanwhile. Give a click its own place on the screen, because another branch can have moved the mouse.
+  - The branches share the variables. Labels are only for the steps of the same branch. A key that a branch holds comes up when that branch ends.
+  - In **Block mode** the branches are side by side too, each with its own Start box. **Debug** goes through the steps of the first list, and the others play on while it does a step.
 - **Run time**, at the bottom, is how long one round of the macro takes at its own speed, and **Random** in brackets the longest that it can take with its random times. Steps that wait for something, such as a window, are not counted, and then it says **at least**.
 - **Settings**, when a macro is open, has the playback (repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse, pausing or stopping when the computer is locked, keeping the window in sight, the Mouse Path Overlay), what is recorded, and the shortcuts. Before the keyboard or mouse is blocked, a window warns about it, lets you change the shortcut that stops the macro, and asks you to test it. The playback settings are for **Play** here; how a device's button plays the macro is chosen for that button, above its macro folders: once, repeat while held, start and stop, or keep the keys down.
 - **Keep the window in sight while playing**, in **Settings > Playback**, is off until you turn it on. The window then stays also when you play a macro that uses the mouse or looks at the screen, with Play or its shortcut. The clicks go through the window to the program behind it, and the steps that look at the screen see what is behind it. That goes for your own clicks too, so stop the macro with Stop on the bar at the top of the screen or with the shortcut. Screenshots, screen recordings and shared screens leave the window out while such a macro plays. Leaving it out needs Windows 10 version 2004 or newer.
@@ -304,6 +310,7 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 | Wait for a window or program | Waits until a window appears or is gone, or until a program is running or has closed. |
 | Wait for a file or folder | Waits until a file or folder changes, exists or is gone. |
 | Wait for a change on the clipboard | Waits until something is copied. |
+| Wait for a branch to end | Also in [Macro](#macro), which tells more. |
 | Wait for Wi-Fi signal strength | Also in [Web and network](#web-and-network), which tells more. |
 | Screen > Wait for pixel color, Wait for an image, Wait for an object | The same steps as in [Screen](#screen), with **Wait** chosen. |
 | Screen > Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. |
@@ -358,11 +365,20 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 | --- | --- |
 | Label | Marks a place in the macro. |
 | Go to label | Goes on from that place. |
-| Run another macro | Plays another macro, and goes on when it has ended. |
-| Stop this macro | Ends the macro. |
+| Catch failures | Goes to a label when a later step fails, instead of stopping the macro. |
+| Run another macro | **Wait for its end** plays another macro, and goes on when it has ended. **Beside this one** starts it and goes on at once, so both play at the same time. |
+| Stop another macro | Stops a macro, whatever started it. |
+| Stop this macro | Ends the macro with all its branches. |
+| Write to the log | Writes a line of your own in the log of DeviceMacro. |
 | Comment | A note for yourself. It does nothing. |
+| Branches > Fork (start a branch) | Starts a branch, whose steps play at the same time as the steps after this one. |
+| Branches > Wait for a branch to end | Goes on when the branch has ended. |
+| Branches > Stop a branch | Ends this branch or another one, and the others go on. |
 
 - **Macro > Label** marks a place in the macro, and **Go to label** jumps there, up or down. Steps that have a time limit can also go to a label when the time runs out: choose **go to label** and then the label. When a label gets a new name, the steps that go to it follow.
+- **Macro > Branches > Fork** can make a new branch, which comes as an empty list beside the others. If the branch still goes on from the last time, it is not started again, and when it has ended, a fork can start it again. See **Add branch** in [How it works](#how-it-works).
+- **Macro > Catch failures** is for the steps after it in the same branch, also for those of a macro that they run, and for one failure. The next one stops the macro, unless the macro has come to **Catch failures** again. Why the step failed can be saved to a variable. Work that goes on beside the next steps, such as typing without waiting, is not caught.
+- A macro started **beside this one** goes on also when this macro ends or is stopped. It plays once, and it is not started again while it still plays.
 
 ## A macro as a program
 

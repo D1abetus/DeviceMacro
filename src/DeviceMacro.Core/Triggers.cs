@@ -110,7 +110,7 @@ public sealed partial class Config
 {
     /// <summary>The files of the sounds that SoundMacro and the steps of macros listen for.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> Recordings => Profiles.SelectMany(p => p.Sound.Clips).Select(c => c.File).Concat(StepRecordings);
-    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> StepRecordings => Macros.SelectMany(m => m.Steps).SelectMany(s => s.Hear?.Clips ?? []).Select(c => c.File);
+    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> StepRecordings => Macros.SelectMany(m => m.AllSteps).SelectMany(s => s.Hear?.Clips ?? []).Select(c => c.File);
 
     /// <summary>The microphone for words. Empty is the one Windows uses.</summary>
     public string VoiceInput { get; set; } = "";
@@ -288,7 +288,7 @@ public abstract class Listener(MacroPlayer player, string device, HeardLately? h
     {
         Hit?.Invoke(t.Id);
         if (test) return (NoteKind.Good, "test mode, macro not run");
-        if (t.Macro is not { } m || m.Steps.Count == 0 && !m.HoldsUntilRelease) return (NoteKind.Warning, "no macro is set");
+        if (t.Macro is not { } m || !m.AllSteps.Any() && !m.HoldsUntilRelease) return (NoteKind.Warning, "no macro is set");
         lock (_heard.Lock)
         {
             if (_heard.Runs.TryGetValue(t.Id, out var last) && last.By != this && System.Diagnostics.Stopwatch.GetElapsedTime(last.At).TotalSeconds < t.Cooldown)

@@ -19,7 +19,13 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     ReadSignal, WaitSignal, IfSignal,
     IfTime, ReadZone,
     SaveLoad, IfLoad,
-    ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth }
+    ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth,
+    Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog }
+public static class StepKinds
+{
+    /// <summary>The step starts another macro, which must be at hand.</summary>
+    public static bool PlaysMacro(this StepKind k) => k is StepKind.RunMacro or StepKind.StartMacro;
+}
 /// <summary>What the person chooses while a macro plays.</summary>
 public enum ChoiceOf { List, File, Folder, Date, Color, Duration }
 /// <summary>The days that a clock time is for. Without this, every day.</summary>
@@ -229,6 +235,9 @@ public sealed class MacroStep
     /// <summary>Shows what was recognized in a window too, and goes on when it is closed.</summary>
     public bool? Tell { get; set; }
 
+    /// <summary>The name of the branch that a fork starts, or that is waited for or stopped. Null stops the one that the step is in.</summary>
+    public string? Branch { get; set; }
+
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
     /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, and for an IF with a barcode or QR code, the one that gets its content, or null or empty for none. For a question, the one that gets the answer.</summary>
     public string? Variable { get; set; }
@@ -323,6 +332,19 @@ public sealed class MacroHotKey
     }
 }
 
+/// <summary>A list of steps that plays at the same time as the first one of its macro.</summary>
+public sealed class MacroBranch
+{
+    /// <summary>Stays the same when the branch is renamed. Steps point to it by its name, as they do with labels.</summary>
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public List<MacroStep> Steps { get; set; } = [];
+    /// <summary>Left and top of its Start box in Block mode, when the person has moved it.</summary>
+    public List<int>? StartBlockAt { get; set; }
+
+    public MacroBranch Copy() => new() { Id = Id, Name = Name, Steps = [.. Steps.Select(s => s.Copy())], StartBlockAt = StartBlockAt == null ? null : [.. StartBlockAt] };
+}
+
 public sealed class Macro
 {
     /// <summary>Buttons point to a macro by this, so it can be renamed.</summary>
@@ -331,6 +353,8 @@ public sealed class Macro
     /// <summary>Id of the folder it is in. Null until one is chosen for it.</summary>
     public string? Folder { get; set; }
     public List<MacroStep> Steps { get; set; } = [];
+    /// <summary>More lists of steps, which play at the same time as Steps. Null when there are none.</summary>
+    public List<MacroBranch>? Branches { get; set; }
     /// <summary>Used by buttons that have no choice of their own.</summary>
     public RepeatMode Repeat { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
@@ -350,7 +374,7 @@ public sealed class Macro
     [JsonInclude] internal MediaAction? Media { get; set; }
 
     /// <summary>Opening a program, printing a file, making or closing desktops, or Windows asking for administrator rights, over and over is never what someone wants.</summary>
-    [JsonIgnore] public bool CanRepeat => Steps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url or StepKind.Print or StepKind.PrintWindow) && s is not ({ Kind: StepKind.PowerShell, AsAdmin: true } or { Kind: StepKind.VirtualDesktop, Desktop: DesktopAction.New or DesktopAction.Close }));
+    [JsonIgnore] public bool CanRepeat => AllSteps.All(s => s.Kind is not (StepKind.Launch or StepKind.Url or StepKind.Print or StepKind.PrintWindow) && s is not ({ Kind: StepKind.PowerShell, AsAdmin: true } or { Kind: StepKind.VirtualDesktop, Desktop: DesktopAction.New or DesktopAction.Close }));
 
     /// <summary>The button stands in for a key or mouse button: down together, up together.</summary>
     [JsonIgnore] public bool HoldsUntilRelease { get; private set; }
@@ -368,6 +392,24 @@ public sealed class Macro
         return m;
     }
 
+    /// <summary>The name that steps know the first list by.</summary>
+    public const string MainBranch = "Main";
+
+    /// <summary>The steps of all branches.</summary>
+    [JsonIgnore] public IEnumerable<MacroStep> AllSteps => Branches == null ? Steps : Steps.Concat(Branches.SelectMany(b => b.Steps));
+
+    /// <summary>The lists of steps with their names, the first one first.</summary>
+    [JsonIgnore] public IEnumerable<(string Name, List<MacroStep> Steps)> Lists => [(MainBranch, Steps), .. (Branches ?? []).Select(b => (b.Name, b.Steps))];
+
+    /// <summary>The name of a branch that no other one has.</summary>
+    public string FreeBranchName()
+    {
+        for (int i = 1; ; i++) if ($"Branch {i}" is var name && !Lists.Any(l => MacroBlocks.SameLabel(l.Name, name))) return name;
+    }
+
+    /// <summary>Whether a branch waits for a Fork step. Without one it starts together with the macro.</summary>
+    public bool StartsByFork(MacroBranch b) => Lists.Any(l => l.Steps != b.Steps && l.Steps.Any(s => s.Kind == StepKind.Fork && MacroBlocks.SameLabel(s.Branch, b.Name)));
+
     public static string NewId() => Guid.NewGuid().ToString("N");
 
     /// <summary>Every change of any setting copies all macros in use, so this does not go through text.</summary>
@@ -375,6 +417,7 @@ public sealed class Macro
     {
         var m = (Macro)MemberwiseClone();
         m.Steps = [.. Steps.Select(s => s.Copy())];
+        m.Branches = Branches?.Select(b => b.Copy()).ToList();
         m.HotKey = HotKey?.Copy();
         m.Events = Events?.Select(e => e.Copy()).ToList();
         if (StartBlockAt != null) m.StartBlockAt = [.. StartBlockAt];
@@ -399,7 +442,15 @@ public sealed class Macro
         foreach (var e in Events ?? []) e.Target ??= "";
         if (Events is { Count: 0 }) Events = null;
         Steps = Steps?.Where(s => s != null).ToList() ?? [];
-        foreach (var s in Steps) s.Hear?.Repair();
+        Branches?.RemoveAll(b => b == null);
+        foreach (var b in Branches ?? [])
+        {
+            if (string.IsNullOrEmpty(b.Id)) b.Id = NewId();
+            b.Name ??= "";
+            b.Steps = b.Steps?.Where(s => s != null).ToList() ?? [];
+        }
+        if (Branches is { Count: 0 }) Branches = null;
+        foreach (var s in AllSteps) s.Hear?.Repair();
         MacroStep? old = Kind switch
         {
             "Text" => new() { Kind = StepKind.Text, Text = Text },

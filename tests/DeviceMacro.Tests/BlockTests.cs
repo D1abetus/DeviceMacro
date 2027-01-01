@@ -347,7 +347,7 @@ public class BlockTests
         {
             MacroStep[] inside = s.IsCondition ? [s, Say("y"), Else, Say("n"), EndIf, Say("z")] : s.Kind == StepKind.Repeat ? [s, Say("y"), EndLoop, Say("z")] : [s, Say("z")];
             string expected = s.IsCondition ? "-1Next>0 0No>3 0Yes>1 1Next>5 3Next>5" : s.Kind == StepKind.Repeat ? "-1Next>0 0Done>3 0Round>1 1Next^0"
-                : s.Kind is StepKind.StopMacro or StepKind.GoToLabel ? "-1Next>0" : "-1Next>0 0Next>1";
+                : s.Kind is StepKind.StopMacro or StepKind.StopBranch or StepKind.GoToLabel ? "-1Next>0" : "-1Next>0 0Next>1";
             string lines = Lines(inside);
             // Leaving a REPEAT outside of one goes on as usual.
             Assert.True(expected == lines, $"{s.Kind}: {lines}");

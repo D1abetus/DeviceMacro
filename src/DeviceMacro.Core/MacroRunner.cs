@@ -92,6 +92,22 @@ public static class MacroBlocks
         return next;
     }
 
+    /// <summary>What is wrong with any list of a macro, or null.</summary>
+    public static string? Problem(Macro macro)
+    {
+        foreach (var (name, steps) in macro.Lists)
+        {
+            string? wrong = Problem(steps);
+            for (int i = 0; wrong == null && i < steps.Count; i++)
+                if (steps[i].Kind is StepKind.Fork or StepKind.WaitBranch or StepKind.StopBranch && !(steps[i].Kind == StepKind.StopBranch && steps[i].Branch == null))
+                    wrong = string.IsNullOrWhiteSpace(steps[i].Branch) ? $"No branch is chosen on line {i + 1}."
+                        : !macro.Lists.Any(l => SameLabel(l.Name, steps[i].Branch)) ? $"Line {i + 1} needs the branch \"{steps[i].Branch!.Trim()}\", which is not in this macro."
+                        : steps[i].Kind == StepKind.WaitBranch && SameLabel(name, steps[i].Branch) ? $"Line {i + 1} waits for the end of its own branch, which never comes." : null;
+            if (wrong != null) return macro.Branches == null ? wrong : $"{name}: {wrong}";
+        }
+        return null;
+    }
+
     /// <summary>What is wrong with the blocks and labels, or null.</summary>
     public static string? Problem(IReadOnlyList<MacroStep> steps)
     {
@@ -144,8 +160,20 @@ public static class MacroFiles
 }
 
 /// <summary>Plays the steps of one macro.</summary>
-sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, PauseGate gate, CancellationToken stop, Func<Task<bool>>? locked = null)
+sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, PauseGate gate, CancellationToken stop, Func<Task<bool>>? locked = null, MacroRunner.Common? common = null)
 {
+    /// <summary>What all branches of a macro share.</summary>
+    internal sealed class Common
+    {
+        public long MouseMoved = long.MinValue;
+        /// <summary>How many steps let the person draw an area or answer a question now. Nothing of theirs is blocked then, and their mouse does not pause the macro.</summary>
+        public int Answering;
+        /// <summary>The next line of every data list that this run has used.</summary>
+        public readonly Dictionary<string, int> Lines = [];
+        /// <summary>There is one mouse and one keyboard, so the branches use them one step at a time.</summary>
+        public readonly SemaphoreSlim Input = new(1);
+    }
+
     /// <summary>A "Stop macro" step was reached.</summary>
     public sealed class EndException : Exception;
     /// <summary>The question of an IF was not answered in time, and then the macro goes to a label.</summary>
@@ -161,9 +189,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     readonly List<Task> _background = [];
     readonly double _factor = options?.PauseFactor ?? 1;
-    long _mouseMoved = long.MinValue;
-    /// <summary>The person draws an area or answers a question now, so nothing of theirs is blocked and their mouse does not pause the macro.</summary>
-    volatile bool _answering;
+    readonly Common _common = common ?? new();
 
     IDesktop Desk => player.Desktop ?? throw new InvalidOperationException("This step needs Windows.");
 
@@ -180,17 +206,17 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         (int X, int Y)? at = null;
         return watcher.Watch(keys, mouse || o.PauseOnMouse, e =>
         {
-            if (e.Made || e.Ours || _answering) return false;
+            if (e.Made || e.Ours || Volatile.Read(ref _common.Answering) > 0) return false;
             // A paused macro leaves the computer to the person. Only what went down before that and was kept must not come up now.
             if (gate.On && (e.Down || e.Kind is not (SeenKind.Key or SeenKind.Button))) return false;
             if (e.Kind == SeenKind.Move && o.PauseOnMouse)
             {
                 // A desk that shakes is not a hand.
                 if (at is not var (x, y)) at = (e.X, e.Y);
-                else if (Math.Abs(e.X - x) + Math.Abs(e.Y - y) > 4 || Volatile.Read(ref _mouseMoved) != long.MinValue)
+                else if (Math.Abs(e.X - x) + Math.Abs(e.Y - y) > 4 || Volatile.Read(ref _common.MouseMoved) != long.MinValue)
                 {
                     at = (e.X, e.Y);
-                    Volatile.Write(ref _mouseMoved, Environment.TickCount64);
+                    Volatile.Write(ref _common.MouseMoved, Environment.TickCount64);
                 }
             }
             if (e.Kind == SeenKind.Key)
@@ -239,11 +265,11 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     async Task<long> Halt()
     {
         long paused = await WhilePaused(stop);
-        while (Volatile.Read(ref _mouseMoved) is var last && last != long.MinValue)
+        while (Volatile.Read(ref _common.MouseMoved) is var last && last != long.MinValue)
         {
             if (Environment.TickCount64 - last >= StillTime.TotalMilliseconds)
             {
-                Interlocked.CompareExchange(ref _mouseMoved, long.MinValue, last);
+                Interlocked.CompareExchange(ref _common.MouseMoved, long.MinValue, last);
                 continue;
             }
             await Task.Delay(50, stop);
@@ -358,7 +384,39 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     // --- the mouse ---------------------------------------------------------------------
 
-    async Task Go((int X, int Y) to, int? wander, int? randomPixels = null)
+    /// <summary>This runner has the mouse and keyboard for the step that it does.</summary>
+    bool _hasInput;
+
+    /// <summary>Does something with the mouse or keyboard that another branch must not come in the middle of.</summary>
+    async Task Alone(Func<Task> work)
+    {
+        if (_hasInput)
+        {
+            await work();
+            return;
+        }
+        await _common.Input.WaitAsync(stop);
+        _hasInput = true;
+        try
+        {
+            // It can have been paused while another branch had them.
+            await Halt();
+            await work();
+        }
+        finally
+        {
+            _hasInput = false;
+            _common.Input.Release();
+        }
+    }
+
+    /// <summary>A key or button that is held for a time is not among these, so that one branch can walk while another one clicks.</summary>
+    static bool NeedsInput(MacroStep s) => s.Kind is StepKind.KeyPress or StepKind.Click or StepKind.Shortcut or StepKind.Office or StepKind.TypeDate or StepKind.PasteClipboard or StepKind.Scroll
+        or StepKind.MousePath or StepKind.VirtualDesktop || s.Kind == StepKind.Text && !(s.Finish == false && s.Ms > 0);
+
+    Task Go((int X, int Y) to, int? wander, int? randomPixels = null) => Alone(() => GoThere(to, wander, randomPixels));
+
+    async Task GoThere((int X, int Y) to, int? wander, int? randomPixels)
     {
         int r = Math.Clamp(randomPixels ?? 0, 0, 1000);
         if (r > 0) to = (to.X + Random.Shared.Next(-r, r + 1), to.Y + Random.Shared.Next(-r, r + 1));
@@ -485,9 +543,121 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     /// <summary>How many times a REPEAT goes round, and -1 is without an end. A count of 0 that comes from a variable means not even once, because a list or a counter can be empty.</summary>
     int Rounds(MacroStep s) => Filled(s).Count is > 0 and var n ? n : StepNumbers.Any(s, StepNumbers.Count) ? 0 : -1;
 
+    /// <summary>One playing of a macro that has branches: which of them go on, and how each is started and stopped.</summary>
+    sealed class Together(MacroRunner from, Macro macro, bool keep, int depth, CancellationToken stop)
+    {
+        readonly CancellationTokenSource _all = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        readonly Dictionary<string, (Task Task, CancellationTokenSource Stop)> _running = new(StringComparer.OrdinalIgnoreCase);
+        readonly TaskCompletionSource _over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Exception? _problem;
+
+        static string Key(string? name) => (name ?? "").Trim();
+
+        List<MacroStep> Find(string? name) => macro.Lists.FirstOrDefault(l => MacroBlocks.SameLabel(l.Name, name)).Steps
+            ?? throw new InvalidOperationException(string.IsNullOrWhiteSpace(name) ? "No branch is chosen." : $"The branch \"{name.Trim()}\" is not in this macro.");
+
+        public bool Runs(string? name)
+        {
+            Find(name);
+            lock (_running) return _running.ContainsKey(Key(name));
+        }
+
+        public void Stop(string? name)
+        {
+            Find(name);
+            lock (_running) if (_running.TryGetValue(Key(name), out var b)) b.Stop.Cancel();
+        }
+
+        /// <summary>One that goes on already is left alone, so a fork in a loop does not fill the computer with them.</summary>
+        public void Start(string? name)
+        {
+            var steps = Find(name);
+            string key = Key(name);
+            lock (_running)
+            {
+                if (_running.ContainsKey(key) || _all.IsCancellationRequested) return;
+                var own = CancellationTokenSource.CreateLinkedTokenSource(_all.Token);
+                _running[key] = (Task.Run(() => Play(key, steps, own)), own);
+            }
+        }
+
+        async Task Play(string name, List<MacroStep> steps, CancellationTokenSource own)
+        {
+            try { await from.PlayBranch(macro, steps, this, keep, depth, own.Token); }
+            catch (OperationCanceledException) when (own.IsCancellationRequested) { }
+            catch (Exception e)
+            {
+                // The first one tells why all of them end.
+                lock (_running) _problem ??= e;
+                _all.Cancel();
+            }
+            lock (_running)
+            {
+                _running.Remove(name);
+                own.Dispose();
+                if (_running.Count == 0) _over.TrySetResult();
+            }
+        }
+
+        /// <summary>Plays the first list and those that no fork starts, until all have ended.</summary>
+        public async Task All()
+        {
+            lock (_running)
+            {
+                Start(Macro.MainBranch);
+                foreach (var b in macro.Branches!) if (!macro.StartsByFork(b)) Start(b.Name);
+            }
+            // The keys that the first list holds come up for a pause also after its last step.
+            while (!_over.Task.IsCompleted)
+            {
+                try { await from.WhilePaused(_all.Token); }
+                catch (OperationCanceledException) { break; }
+                await Task.WhenAny(_over.Task, from.Pausing);
+            }
+            await _over.Task;
+            _all.Dispose();
+            stop.ThrowIfCancellationRequested();
+            if (_problem != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(_problem);
+        }
+    }
+
+    Task Pausing => gate.Pausing;
+
+    /// <summary>Each branch has keys of its own, so that the end of one does not let go of what another one holds.</summary>
+    async Task PlayBranch(Macro m, List<MacroStep> steps, Together together, bool keep, int depth, CancellationToken until)
+    {
+        bool main = steps == m.Steps;
+        var hold = main || keep ? held : held.Another();
+        var runner = new MacroRunner(player, sender, slot, hold, options, gate, until, locked, _common);
+        try
+        {
+            await runner.PlaySteps(m, steps, together, keep, depth);
+            await runner.Background();
+        }
+        finally
+        {
+            // The first list keeps its keys to the end of the macro, unless another branch stopped it.
+            if ((hold != held || main && !keep && until.IsCancellationRequested) && hold.ReleaseAll() is { } problem && !until.IsCancellationRequested && !(locked != null && await locked())) throw problem;
+        }
+    }
+
     public async Task PlayOnce(Macro m, bool keep = false, int depth = 0)
     {
-        var steps = m.Steps;
+        if (m.Branches == null)
+        {
+            await PlaySteps(m, m.Steps, null, keep, depth);
+            return;
+        }
+        // While a macro is debugged, nothing begins before its first step is let go.
+        if (options?.Debug is { Stepping: true }) player.Hold(gate);
+        await new Together(this, m, keep, depth, stop).All();
+    }
+
+    async Task PlaySteps(Macro m, List<MacroStep> steps, Together? together, bool keep, int depth)
+    {
+        Together Branches() => together ?? throw new InvalidOperationException("This macro has no branches.");
+        // What to do with the next failure, or null to end the macro.
+        MacroStep? caught = null;
         var partner = MacroBlocks.Partners(steps);
         // For a REPEAT with a round for each line, Lines are its lines and Left tells which one is next.
         var loops = new Stack<(int Start, int Left, List<string>? Lines)>();
@@ -527,7 +697,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         {
             stop.ThrowIfCancellationRequested();
             var s = steps[i];
-            var debug = options?.Debug is { } its && MacroDebugger.StopsAt(s) ? its : null;
+            var debug = options?.Debug is { } its && steps == m.Steps && MacroDebugger.StopsAt(s) ? its : null;
             if (debug != null)
             {
                 debug.Arrive(new(m.Id, m.Name, i, s));
@@ -542,6 +712,13 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             {
                 _before = null;
                 i = await GoTo(e.Label);
+            }
+            catch (Exception e) when (caught != null && e is not (OperationCanceledException or EndException))
+            {
+                // Only once, or a failure after the label would go round for ever.
+                (var what, caught, _before) = (caught, null, null);
+                if (MacroVariables.Clean(what.Variable).Length > 0) SetVariable(what.Variable, e.Message);
+                i = await GoTo(what.Label);
             }
         }
         // Answers the line after which the macro goes on.
@@ -574,6 +751,16 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 case StepKind.Label: break;
                 case StepKind.GoToLabel: i = await GoTo(s.Label); break;
                 case StepKind.StopMacro: throw new EndException();
+                case StepKind.CatchFailure: caught = s; break;
+                case StepKind.Fork: Branches().Start(s.Branch); break;
+                // The end of its own list ends the branch.
+                case StepKind.StopBranch when s.Branch == null: i = steps.Count; break;
+                case StepKind.StopBranch: Branches().Stop(s.Branch); break;
+                case StepKind.WaitBranch:
+                    _goTo = null;
+                    await Expect(Filled(s), () => !Branches().Runs(s.Branch), $"The branch \"{s.Branch?.Trim()}\" did not end in time.");
+                    if (_goTo is { } late) i = await GoTo(late);
+                    break;
                 case StepKind.RunMacro:
                     if (depth >= MostDepth) throw new InvalidOperationException("Macros run each other without an end.");
                     if (s.MacroId == null || !player.Library.TryGetValue(s.MacroId, out var other)) throw new InvalidOperationException("The macro to run does not exist any more.");
@@ -604,8 +791,6 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     /// <summary>Id of the macro that the step is in, which can be one that another macro runs.</summary>
     string _macro = "";
-    /// <summary>The next line of every data list that this run has used.</summary>
-    readonly Dictionary<string, int> _lines = [];
 
     /// <summary>Every step that gives a variable a value does it through this.</summary>
     void SetVariable(string? name, string value) => player.Variables.Set(name, value);
@@ -635,6 +820,12 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     void NextLine(MacroStep s)
     {
+        // Two branches can take lines from the same list.
+        lock (_common.Lines) TakeNextLine(s);
+    }
+
+    void TakeNextLine(MacroStep s)
+    {
         string name = MacroVariables.Clean(s.Variable);
         if (name.Length == 0) throw new InvalidOperationException("No variable is chosen.");
         string? file = s.Target == null ? null : FilePath(s.Target);
@@ -642,12 +833,12 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (lines.Count == 0) throw new InvalidOperationException("The data list is empty.");
         // Steps are copied when settings change, so a list is known by what is in it.
         string list = string.Join('\n', _macro, name.ToUpperInvariant(), file ?? s.Text);
-        if (!_lines.TryGetValue(list, out int next)) next = s.Keep == true ? player.Variables[list] : 0;
+        if (!_common.Lines.TryGetValue(list, out int next)) next = s.Keep == true ? player.Variables[list] : 0;
         if (next >= lines.Count && s.StartOver == true) next = 0;
         if (next < lines.Count) SetVariable(name, lines[next++]);
         else if (s.Label != null) _goTo = s.Label;
         else if (s.GoOn != true) throw new EndException();
-        _lines[list] = next;
+        _common.Lines[list] = next;
         // The next time begins from the top when this one got to the end.
         if (s.Keep == true) player.Variables[list] = next >= lines.Count ? 0 : next;
     }
@@ -687,9 +878,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 return true;
             case StepKind.IfAsk: return await Answered(s, over => Desk.AskYesNo(s.Text ?? "", over)) is (true, var answer) ? answer : NotAnswered(s);
             case StepKind.IfVoice:
-                _answering = s.Aloud != true;
+                if (s.Aloud != true) Interlocked.Increment(ref _common.Answering);
                 try { return await Talking.Ask(s, Voice, Desk, until => Talking.Say(player.Speaker, player.Sounds, s, gate, until), () => gate.On, null, stop) ?? NotAnswered(s); }
-                finally { _answering = false; }
+                finally { if (s.Aloud != true) Interlocked.Decrement(ref _common.Answering); }
             case StepKind.IfPixel:
                 if (!Desk.PixelMatches(s)) return false;
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
@@ -737,7 +928,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         else File.Copy(from, to, true);
     }
 
-    async Task Play(MacroStep s, bool keep)
+    Task Play(MacroStep s, bool keep) => NeedsInput(s) ? Alone(() => DoStep(s, keep)) : DoStep(s, keep);
+
+    async Task DoStep(MacroStep s, bool keep)
     {
         int ms = Clamp(s.Ms);
         string window = string.IsNullOrWhiteSpace(s.Target) ? s.Title ?? "" : s.Target;
@@ -956,6 +1149,15 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.ScreenKeyboard: await Desk.ScreenKeyboard(s.Turn ?? Turn.Toggle, stop); break;
             case StepKind.Wallpaper: await Desk.Wallpaper(MacroFiles.ToShow(s.Target), s.Fit ?? WallpaperFit.Fill, s.Count, stop); break;
+            case StepKind.StartMacro:
+                if (s.MacroId == null || !player.Library.TryGetValue(s.MacroId, out var beside)) throw new InvalidOperationException("The macro to run does not exist any more.");
+                player.StartBeside(beside);
+                break;
+            case StepKind.StopOtherMacro:
+                if (string.IsNullOrEmpty(s.MacroId)) throw new InvalidOperationException("No macro to stop is chosen.");
+                player.StopMacro(s.MacroId);
+                break;
+            case StepKind.WriteLog: player.Log?.Invoke(s.Text ?? ""); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
     }
@@ -992,15 +1194,15 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     /// <summary>Uses the shortcuts of Windows, because programs have no lasting way to change the desktop.</summary>
     async Task ChangeDesktop(MacroStep s)
     {
-        Task Next() => Together("MetaLeft", "ControlLeft", "ArrowRight");
-        Task Previous() => Together("MetaLeft", "ControlLeft", "ArrowLeft");
+        Task Next() => PressTogether("MetaLeft", "ControlLeft", "ArrowRight");
+        Task Previous() => PressTogether("MetaLeft", "ControlLeft", "ArrowLeft");
         switch (s.Desktop ?? DesktopAction.Next)
         {
             case DesktopAction.Next: await Next(); break;
             case DesktopAction.Previous: await Previous(); break;
-            case DesktopAction.New: await Together("MetaLeft", "ControlLeft", "KeyD"); break;
-            case DesktopAction.Close: await Together("MetaLeft", "ControlLeft", "F4"); break;
-            case DesktopAction.TaskView: await Together("MetaLeft", "Tab"); break;
+            case DesktopAction.New: await PressTogether("MetaLeft", "ControlLeft", "KeyD"); break;
+            case DesktopAction.Close: await PressTogether("MetaLeft", "ControlLeft", "F4"); break;
+            case DesktopAction.TaskView: await PressTogether("MetaLeft", "Tab"); break;
             case DesktopAction.GoTo:
                 int to = Math.Max(1, s.Count ?? 1);
                 while (true)
@@ -1015,7 +1217,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         }
     }
 
-    async Task Together(params string[] ids)
+    async Task PressTogether(params string[] ids)
     {
         var keys = ids.Select(id => InputKeys.Find(id)!).ToList();
         foreach (var k in keys) held.Down(k);
@@ -1054,7 +1256,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
             long since = Environment.TickCount64;
             Area? drawn = null;
-            _answering = true;
+            Interlocked.Increment(ref _common.Answering);
             try
             {
                 var drawing = Desk.DrawArea((int)left, over.Token);
@@ -1062,7 +1264,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 drawn = await drawing;
             }
             catch (OperationCanceledException) when (over.IsCancellationRequested) { }
-            finally { _answering = false; }
+            finally { Interlocked.Decrement(ref _common.Answering); }
             stop.ThrowIfCancellationRequested();
             if (drawn != null || !over.IsCancellationRequested) return drawn;
             if (timeout > 0) left = Math.Max(1000, left - (Environment.TickCount64 - since));
@@ -1137,7 +1339,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     {
         int timeout = Clamp(s.TimeoutMs);
         using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        _answering = true;
+        Interlocked.Increment(ref _common.Answering);
         try
         {
             var asking = question(over.Token);
@@ -1147,7 +1349,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             try { return (true, await asking); }
             catch (OperationCanceledException) { }
         }
-        finally { _answering = false; }
+        finally { Interlocked.Decrement(ref _common.Answering); }
         stop.ThrowIfCancellationRequested();
         return (false, default);
     }

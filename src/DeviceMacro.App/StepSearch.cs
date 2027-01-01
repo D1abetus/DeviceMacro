@@ -31,6 +31,14 @@ public static class StepSearch
         ["Press a controller button"] = "gamepad xbox playstation joystick trigger",
         ["Move a controller stick"] = "gamepad xbox playstation joystick",
         ["Wait"] = "delay pause sleep random time",
+        ["Fork (start a branch)"] = "multi parallel same time at once thread fiber split simultaneous",
+        ["Wait for a branch to end"] = "fork join fiber stopped parallel",
+        ["Stop a branch"] = "fork end fiber parallel",
+        ["Catch failures"] = "error exception problem try",
+        ["Run another macro"] = "subroutine call flow start parallel beside",
+        ["Start another macro beside this one"] = "flow start parallel multi at once",
+        ["Stop another macro"] = "flow stop end",
+        ["Write to the log"] = "append line file",
         ["Wait for a program"] = "process application app exe",
         ["Wait for a clock time"] = "schedule timer hour await date day weekday time zone",
         ["Wait for a key or mouse button"] = "user input click press",
@@ -173,7 +181,7 @@ sealed class StepSearchBox : DockPanel
         _list = new()
         {
             Background = Brushes.Transparent, Padding = new Thickness(0), Focusable = false,
-            ItemTemplate = new FuncDataTemplate<FoundStep>((f, _) => f == null ? null : Row(f)), ItemContainerTheme = MacroEditor.RowTheme()
+            ItemTemplate = new FuncDataTemplate<FoundStep>((f, _) => f == null ? null : Row(f)), ItemContainerTheme = StepsPane.RowTheme()
         };
         _none.Margin = new Thickness(6);
         SetDock(_text, Dock.Top);

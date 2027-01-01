@@ -117,7 +117,7 @@ public sealed class DebugWindow : Window
     void ShowValues()
     {
         var (values, old) = (_model.Recorder.Variables, _debug.Now.Values);
-        var its = MacroVariables.Of(_macro.Steps);
+        var its = MacroVariables.Of(_macro.AllSteps);
         List<(string Name, string? Value, bool Changed)> all = [.. its.Concat(values.Keys.Except(its, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
             .Select(n => (n, values.GetValueOrDefault(n), old != null && values.GetValueOrDefault(n) != old.GetValueOrDefault(n)))];
         if (all.SequenceEqual(_shown) && all.Count > 0) return;
