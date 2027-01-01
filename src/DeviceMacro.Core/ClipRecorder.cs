@@ -387,7 +387,7 @@ public sealed class ClipKeys
 }
 
 /// <summary>What Record in ClipMacro does when a sound is open already.</summary>
-public enum ClipOver { Ask, Cancel, Save, DontSave, NewWindow, Start, Cursor, End }
+public enum ClipOver { Ask, Cancel, Save, DontSave, NewWindow, Start, Cursor, End, NewTab }
 
 public sealed partial class Config
 {

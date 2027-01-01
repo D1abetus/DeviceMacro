@@ -232,7 +232,7 @@ public partial class UiTests
             Dispatcher.UIThread.RunJobs();
             var settings = three.OwnedWindows.OfType<ClipSettingsWindow>().Single();
             var list = settings.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record default");
-            Assert.Equal(["Ask", "Cancel", "Save", "Don't save", "Record to beginning", "Record to selection", "Record to end", "Record in a new window"], list.Items.OfType<string>());
+            Assert.Equal(["Ask", "Cancel", "Save", "Don't save", "Record to beginning", "Record to selection", "Record to end", "Record in a new tab", "Record in a new window"], list.Items.OfType<string>());
             list.SelectedItem = what;
             Dispatcher.UIThread.RunJobs();
             settings.Close();
