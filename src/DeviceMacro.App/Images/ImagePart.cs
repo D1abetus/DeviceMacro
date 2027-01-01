@@ -676,7 +676,7 @@ public sealed partial class ImagePart : AppPart
         string keys = ImageKeys.Text(e.Key, e.KeyModifiers);
         var focus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         // What is written on the image keeps the keys of a text.
-        if (focus == _box ? !e.KeyModifiers.HasFlag(KeyModifiers.Control) || keys is "Ctrl+C" or "Ctrl+X" or "Ctrl+V" or "Ctrl+A" or "Ctrl+Z" or "Ctrl+Y" || e.KeyModifiers.HasFlag(KeyModifiers.Alt) : focus is TextBox or ComboBox or ComboBoxItem or Slider) return;
+        if (focus == _box ? !e.KeyModifiers.HasFlag(KeyModifiers.Control) || keys is "Ctrl+C" or "Ctrl+X" or "Ctrl+V" or "Ctrl+A" or "Ctrl+Z" or "Ctrl+Y" or "Ctrl+B" or "Ctrl+I" or "Ctrl+U" || e.KeyModifiers.HasFlag(KeyModifiers.Alt) : focus is TextBox or ComboBox or ComboBoxItem or Slider) return;
         int step = e.KeyModifiers == KeyModifiers.Shift ? 10 : 1;
         bool moves = _view.Tool is ImageTool.Move or ImageTool.MoveSelection && !_inPanel;
         Action? act = (e.Key, e.KeyModifiers) switch

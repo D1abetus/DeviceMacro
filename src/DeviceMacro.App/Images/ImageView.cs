@@ -42,7 +42,7 @@ public sealed class ImageSettings
     public bool Blurs { get; set; }
     public int FontSize { get; set; } = 32;
     public string Font { get; set; } = "";
-    public bool Bold { get; set; }
+    public Letters Letters { get; set; }
     public bool Filled { get; set; }
     public int Strength { get; set; } = 12;
     /// <summary>Width divided by height for cropping. 0 is free.</summary>
@@ -1147,7 +1147,7 @@ public sealed class ImageView : Control
 
     Mark NewMark(MarkKind kind, SKPoint a, SKPoint b) => new()
     {
-        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Bold = Settings.Bold
+        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Letters = Settings.Letters
     };
 
     public static ImageDoc With(ImageDoc d, Mark m) => d.Add(new() { Name = m.Name, Mark = m, Blend = m.Kind == MarkKind.Highlight ? SKBlendMode.Multiply : SKBlendMode.SrcOver });

@@ -266,6 +266,54 @@ public class ImageWishTests
         w.Close();
     }
 
+    [AvaloniaFact]
+    public void Letters_are_bold_italic_underlined_and_crossed_out()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.Use(ImageTool.Text);
+        part.View.Settings.FontSize = 70;
+        Drag(w, 60, 150, 60, 150);
+        Jobs();
+        w.KeyTextInput("Hello");
+        Press(part, "Underline");
+        Press(part, "Strikethrough");
+        Push(w, Key.I, RawInputModifiers.Control);
+        // The field still has the keys.
+        w.KeyTextInput(" you");
+        Jobs();
+        Assert.Equal(Ui.Chosen, One<Button>(part, "Italic").Background);
+        UiTests.Shot(w, "wish-letters-1");
+        Push(w, Key.Escape);
+        var all = Letters.Italic | Letters.Underline | Letters.Strikethrough;
+        Assert.Equal(("Hello you", all), (part.Image!.Layer.Mark!.Text, part.Image.Layer.Mark.Letters));
+        // A ready text is changed with the same buttons, and a file keeps how it looks.
+        part.Use(ImageTool.Move);
+        Press(part, "Bold");
+        Press(part, "Italic");
+        Assert.Equal(all ^ Letters.Italic | Letters.Bold, part.Image.Layer.Mark!.Letters);
+        UiTests.Shot(w, "wish-letters-2");
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ImageFiles.Own);
+        ImageFiles.Save(part.Image, file);
+        Assert.Equal(part.Image.Layer.Mark, ImageFiles.Open(file).Layer.Mark);
+        File.Delete(file);
+        w.Close();
+    }
+
+    [Theory]
+    [InlineData(Letters.Plain, false, false)]
+    [InlineData(Letters.Underline, true, false)]
+    [InlineData(Letters.Strikethrough, false, true)]
+    public void A_line_goes_under_or_through_the_letters(Letters look, bool under, bool through)
+    {
+        using var b = new SKBitmap(300, 130);
+        using (var canvas = new SKCanvas(b)) new Mark { Kind = MarkKind.Text, Text = "i i", FontSize = 100, Letters = look }.Draw(canvas);
+        var m = new Mark { Kind = MarkKind.Text, Text = "i i", FontSize = 100 };
+        // Between the letters there is only the line.
+        int x = (int)(m.TextRoom.Width / 2);
+        Assert.Equal((under, through), (b.GetPixel(x, 111).Alpha > 200, b.GetPixel(x, 71).Alpha > 200));
+    }
+
     [Fact]
     public void Blurring_keeps_the_edges()
     {

@@ -92,6 +92,8 @@ public sealed partial class ImagePart
 
     void ShowOptions()
     {
+        // A slider of the row that moves now would go away with it.
+        if (_keepOptions) return;
         var s = _view.Settings;
         _options.Children.Clear();
         void Add(params Control[] all) => _options.Children.AddRange(all.Select(c => { c.VerticalAlignment = VerticalAlignment.Center; return c; }));
@@ -145,7 +147,7 @@ public sealed partial class ImagePart
                 ClipTools.Tool("Turn", ImageTools.Swap, "Changes the width and the height with each other", () => { Set(h, w); ShowOptions(); })]);
         }
         Control[] Near() => [Number("Tolerance", "%", s.Tolerance, 0, 100, v => { s.Tolerance = v; if (tool == ImageTool.Wand) _view.Rewand(); }, tool == ImageTool.Fill ? 205 : 240), Check("Only what touches", s.Touching, v => { s.Touching = v; if (tool == ImageTool.Wand) _view.Rewand(); }, "Off takes the color from the whole image")];
-        Control[] Writing() => [Color(), Number("Text size", "", s.FontSize, 6, 400, v => s.FontSize = v, 180, true), FontChoice(s.Font, v => s.Font = v), Check("Bold", s.Bold, v => s.Bold = v)];
+        Control[] Writing() => [Color(), Number("Text size", "", s.FontSize, 6, 400, v => s.FontSize = v, 180, true), FontChoice(s.Font, v => s.Font = v), LetterButtons(s.Letters, v => s.Letters = v)];
         switch (tool)
         {
             case ImageTool.SelectBox or ImageTool.SelectEllipse: Add(How(), Size(), Ui.Hint(s.Size == SelectSize.Fixed ? "Click the place of the selection, or drag it there." : "Shift adds and Alt takes away.")); break;
@@ -186,6 +188,37 @@ public sealed partial class ImagePart
                 else EndHidePreview();
                 break;
         }
+    }
+
+    /// <summary>Bold, italic, underline and strikethrough.</summary>
+    StackPanel LetterButtons(Letters now, Action<Letters> changed)
+    {
+        var row = Ui.Row();
+        row.Spacing = 3;
+        void Add(Letters look, string text, string tip, Action<TextBlock> style)
+        {
+            // Without the room a leaning letter is cut.
+            var letter = new TextBlock { Text = text, FontSize = 15, Padding = new Thickness(4, 0) };
+            style(letter);
+            var b = new Button { Content = letter, Width = text.Length > 1 ? 40 : 32, Height = 31, Padding = default, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(b, look.ToString());
+            ToolTip.SetTip(b, tip);
+            void Show() { if (now.HasFlag(look)) b.Background = Ui.Chosen; else b.ClearValue(BackgroundProperty); }
+            b.Click += (_, _) =>
+            {
+                changed(now ^= look);
+                Show();
+                // The writing goes on.
+                _box?.Focus();
+            };
+            Show();
+            row.Children.Add(b);
+        }
+        Add(Letters.Bold, "B", "Bold. Ctrl+B while you write.", t => t.FontWeight = FontWeight.Bold);
+        Add(Letters.Italic, "I", "Italic. Ctrl+I while you write.", t => t.FontStyle = FontStyle.Italic);
+        Add(Letters.Underline, "U", "Underline. Ctrl+U while you write.", t => t.TextDecorations = TextDecorations.Underline);
+        Add(Letters.Strikethrough, "abc", "Strikethrough", t => t.TextDecorations = TextDecorations.Strikethrough);
+        return row;
     }
 
     static Control FontChoice(string now, Action<string> changed)
@@ -251,7 +284,7 @@ public sealed partial class ImagePart
             if (_written is { } text)
             {
                 var (next, s) = (change(text), _view.Settings);
-                (s.Color, s.Font, s.FontSize, s.Bold) = (next.Color, next.Font, (int)next.FontSize, next.Bold);
+                (s.Color, s.Font, s.FontSize, s.Letters) = (next.Color, next.Font, (int)next.FontSize, next.Letters);
                 SetWriting(next);
                 return;
             }
@@ -261,14 +294,13 @@ public sealed partial class ImagePart
             try { Push(d.With(d.Layer with { Mark = mark, Name = d.Layer.Name == now.Name ? mark.Name : d.Layer.Name }), "Change the mark", true); }
             finally { _keepOptions = false; }
         }
-        if (_keepOptions) return;
         List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }))];
         if (m.HasText)
         {
             all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 180, true));
             all.Add(FontChoice(m.Font, v => Set(x => x with { Font = v })));
-            all.Add(Check("Bold", m.Bold, v => Set(x => x with { Bold = v })));
-            if (_written != null) all.Add(Ui.Hint("Esc or a click outside is ready"));
+            all.Add(LetterButtons(m.Letters, v => Set(x => x with { Letters = v })));
+            if (_written != null) all.Add(Ui.Hint("Esc when ready"));
             else all.Add(Ui.Button("Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, "Two clicks on the text do the same"));
         }
         else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v }), fine: true));

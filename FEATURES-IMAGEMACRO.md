@@ -21,7 +21,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Pick a color (I) | Takes a color from the image. |
 | Brush (B), Eraser (E) | Paint and erase, with size, hardness and opacity. The eraser is round or a box. |
 | Fill (G) | Fills what has nearly the same color. |
-| Text (T) | Click the image and write straight on it. The frame moves the text, its squares change the width and the size, and the round handle turns it. |
+| Text (T) | Click the image and write straight on it. The frame moves the text, its squares change the width and the size, and the round handle turns it. Buttons for bold, italic, underline and strikethrough, and Ctrl+B, Ctrl+I and Ctrl+U while you write. |
 | Arrow (A), Line (K), Box (R), Ellipse (O), Numbered step (N), Speech bubble, Highlighter (Q) | Mark things on the image. Each mark is a layer, so it can be moved and changed later. |
 | Blur and pixelate (P) | Hides a part of the image for good. **Pen** draws over it, **Box** hides a box, and **Layer** changes the whole layer or the selected part, with a slider for the strength and a button to apply it. |
 | Clone stamp (S) | Copies one place over another. |
