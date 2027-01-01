@@ -55,6 +55,11 @@ public sealed partial class ImagePart
     internal void AskQr()
     {
         if (_busy || _inPanel || _view.Busy) return;
+        if (Barcodes.Kinds.FirstOrDefault(k => k.Name == _barKind) is { } bars)
+        {
+            AskBarcode(bars);
+            return;
+        }
         if (_qrTime.Start == default) _qrTime = (DateTime.Today.AddDays(1).AddHours(12), DateTime.Today.AddDays(1).AddHours(13));
 
         var picture = new Avalonia.Controls.Image { Stretch = Stretch.Uniform, MaxWidth = 460, MaxHeight = 460 };
@@ -271,18 +276,8 @@ public sealed partial class ImagePart
                 Tell(e.Message, true);
                 return;
             }
-            if (TopLevel.GetTopLevel(this) is not { } top) return;
-            var options = new FilePickerSaveOptions { Title = "Save the QR code", SuggestedFileName = Name(), DefaultExtension = ending[1..], FileTypeChoices = [new(ending[1..].ToUpperInvariant()) { Patterns = ["*" + ending] }] };
-            string? path = AskPlace != null ? await AskPlace(options) : (await top.StorageProvider.SaveFilePickerAsync(options))?.TryGetLocalPath();
-            if (path == null) return;
-            if (!Path.GetExtension(path).Equals(ending, StringComparison.OrdinalIgnoreCase)) path += ending;
-            try
-            {
-                int side = _qrSize;
-                await Task.Run(() => System.IO.File.WriteAllBytes(path, ending == ".svg" ? QrPainter.Svg(now.Code, now.Look, side) : ending == ".pdf" ? QrPainter.Pdf(now.Code, now.Look, side) : ImageFiles.Encode(QrPainter.Draw(now.Code, now.Look, side), ending)));
-                Tell($"Saved: {path}");
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Tell(e.Message, true); }
+            int side = _qrSize;
+            await SaveCode(Name(), ending, () => ending == ".svg" ? QrPainter.Svg(now.Code, now.Look, side) : ending == ".pdf" ? QrPainter.Pdf(now.Code, now.Look, side) : ImageFiles.Encode(QrPainter.Draw(now.Code, now.Look, side), ending));
         }
 
         tabs.Children.AddRange(new[] { "Content", "Colors", "Shapes", "Logo", "Size" }.Select(t => (Control)Ui.Button(t, () => Tab(t))));
@@ -319,9 +314,9 @@ public sealed partial class ImagePart
             var (code, look) = Ready();
             var b = QrPainter.Draw(code, look, _qrSize);
             ClosePanel();
-            Take(ImageDoc.Of(b), Name(), null);
+            AddTab(ImageDoc.Of(b), Name());
             return true;
-        }, tabs, body, Ui.Row(copy, layer), files);
+        }, CodeKind(), tabs, body, Ui.Row(copy, layer), files);
         _copyPanel = () => _ = Copy();
         _closed = () => open = false;
         _side.Width = 368;

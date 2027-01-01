@@ -24,6 +24,10 @@ public sealed record Mark
     /// <summary>Empty is the font of the app.</summary>
     public string Font { get; init; } = "";
     public bool Bold { get; init; }
+    /// <summary>A text is turned around A, in degrees to the right.</summary>
+    public float Angle { get; init; }
+    /// <summary>How wide a text can be before it goes on to the next line. 0 has no limit.</summary>
+    public float Wide { get; init; }
 
     public bool HasText => Kind is MarkKind.Text or MarkKind.Bubble or MarkKind.Step;
 
@@ -40,19 +44,25 @@ public sealed record Mark
     public Mark Moved(float x, float y) => this with { A = new(A.X + x, A.Y + y), B = new(B.X + x, B.Y + y) };
 
     /// <summary>The same mark after the image was turned or made bigger. Texts stay upright.</summary>
-    public Mark Through(SKMatrix m, float scale) => this with { A = m.MapPoint(A), B = m.MapPoint(B), Size = Size * scale, FontSize = FontSize * scale };
+    public Mark Through(SKMatrix m, float scale) => this with { A = m.MapPoint(A), B = m.MapPoint(B), Size = Size * scale, FontSize = FontSize * scale, Wide = Wide * scale };
 
     SKRect Box => new(Math.Min(A.X, B.X), Math.Min(A.Y, B.Y), Math.Max(A.X, B.X), Math.Max(A.Y, B.Y));
     float StepRadius => FontSize * 0.85f;
 
+    SKMatrix Turn => SKMatrix.CreateRotationDegrees(Angle, A.X, A.Y);
+
     /// <summary>Where the mark is, for choosing and moving it.</summary>
-    public SKRect Bounds
+    public SKRect Bounds => Angle == 0 ? Frame : Turn.MapRect(Frame);
+
+    /// <summary>The same before a text is turned.</summary>
+    public SKRect Frame
     {
         get
         {
             var r = Kind switch
             {
-                MarkKind.Text => new SKRect(A.X, A.Y, A.X + TextSize().Width, A.Y + TextSize().Height),
+                // An empty one still shows where it is.
+                MarkKind.Text => TextSize() is var t ? new SKRect(A.X, A.Y, A.X + Math.Max(t.Width, FontSize * 0.3f), A.Y + t.Height) : default,
                 MarkKind.Step => new SKRect(A.X - StepRadius, A.Y - StepRadius, A.X + StepRadius, A.Y + StepRadius),
                 MarkKind.Bubble => SKRect.Union(BubbleBox, new(B.X, B.Y, B.X + 1, B.Y + 1)),
                 _ => Box
@@ -73,14 +83,54 @@ public sealed record Mark
         }
     }
 
+    /// <summary>A text whose corner or side is dragged to a place. The opposite one stays. The left and right sides change how wide the lines are, and the others the size of the letters.</summary>
+    public Mark Stretched((int X, int Y) side, SKPoint p)
+    {
+        var f = Frame;
+        // From 0 to 1 over the frame: what stays where it is.
+        float ax = (1 - side.X) / 2f, ay = (1 - side.Y) / 2f;
+        var stays = Turn.MapPoint(new(f.Left + ax * f.Width, f.Top + ay * f.Height));
+        var to = SKMatrix.CreateRotationDegrees(-Angle).MapPoint(p - stays);
+        float wide = Math.Max(1, to.X * side.X), high = Math.Max(1, to.Y * side.Y);
+        Mark m;
+        if (side.Y == 0) m = this with { Wide = Math.Max(FontSize * 0.6f, wide) };
+        else
+        {
+            float size = Math.Clamp(FontSize * (side.X == 0 ? high / f.Height : Math.Max(wide / f.Width, high / f.Height)), 4, 2000);
+            m = this with { FontSize = size, Wide = Wide * size / FontSize };
+        }
+        var now = m.Frame;
+        return m with { A = stays - SKMatrix.CreateRotationDegrees(Angle).MapPoint(new SKPoint(ax * now.Width, ay * now.Height)) };
+    }
+
+    /// <summary>A text whose handle above it is dragged to a place. It turns around its middle.</summary>
+    /// <param name="steps">Only every 15 degrees.</param>
+    public Mark TurnedTo(SKPoint p, bool steps)
+    {
+        var f = Frame;
+        var middle = Turn.MapPoint(new(f.MidX, f.MidY));
+        float angle = MathF.Atan2(p.Y - middle.Y, p.X - middle.X) * 180 / MathF.PI + 90;
+        if (steps) angle = MathF.Round(angle / 15) * 15;
+        // Straight is easy to find again.
+        else if (MathF.Abs(angle - MathF.Round(angle / 90) * 90) < 2) angle = MathF.Round(angle / 90) * 90;
+        angle = (angle + 360) % 360;
+        return this with { Angle = angle, A = middle - SKMatrix.CreateRotationDegrees(angle).MapPoint(new SKPoint(f.Width / 2, f.Height / 2)) };
+    }
+
+    /// <summary>Where the first line of the text begins.</summary>
+    public SKPoint TextAt => Kind switch { MarkKind.Bubble => new(A.X + FontSize * 0.5f, A.Y + FontSize * 0.5f), MarkKind.Step => new(A.X - WidthOf(Text) / 2, A.Y - LineHeight / 2), _ => A };
+    /// <summary>How much room the text takes.</summary>
+    public SKSize TextRoom => TextSize();
+
     public bool IsAt(SKPoint p, float near)
     {
+        if (Angle != 0 && Turn.TryInvert(out var back)) p = back.MapPoint(p);
         if (Kind is MarkKind.Line or MarkKind.Arrow)
         {
             float dx = B.X - A.X, dy = B.Y - A.Y, all = dx * dx + dy * dy, t = all == 0 ? 0 : Math.Clamp(((p.X - A.X) * dx + (p.Y - A.Y) * dy) / all, 0, 1);
             return SKPoint.Distance(p, new(A.X + t * dx, A.Y + t * dy)) <= near + Size;
         }
-        var r = Bounds;
+        var r = Frame;
         r.Inflate(near, near);
         return r.Contains(p);
     }
@@ -96,6 +146,9 @@ public sealed record Mark
         }
         catch (Exception e) when (e is IOException or InvalidOperationException) { return SKTypeface.Default; }
     }
+
+    /// <summary>The font of the app.</summary>
+    public static SKTypeface UsualFace => Regular.Value;
 
     SKTypeface Face => Font.Length == 0 ? (Bold ? Strong : Regular).Value
         : SKTypeface.FromFamilyName(Font, Bold ? SKFontStyle.Bold : SKFontStyle.Normal) ?? Regular.Value;
@@ -115,14 +168,41 @@ public sealed record Mark
         return all;
     }
 
-    string[] TextLines => Text.ReplaceLineEndings("\n").Split('\n');
-    float LineHeight => FontSize * 1.25f;
+    string[] TextLines => Text.ReplaceLineEndings("\n").Split('\n') is var all && Wide > 0 && Kind == MarkKind.Text ? [.. all.SelectMany(Fitted)] : all;
+
+    /// <summary>Breaks a line between words, and inside a word that is too long by itself.</summary>
+    IEnumerable<string> Fitted(string line)
+    {
+        string now = "";
+        foreach (string word in System.Text.RegularExpressions.Regex.Matches(line, @"\S*\s*").Select(m => m.Value).Where(v => v.Length > 0))
+        {
+            if (now.Length > 0 && WidthOf((now + word).TrimEnd()) > Wide)
+            {
+                yield return now;
+                now = "";
+            }
+            now += word;
+            while (now.TrimEnd().Length > 1 && WidthOf(now.TrimEnd()) > Wide)
+            {
+                int fits = 1;
+                while (fits < now.Length && WidthOf(now[..(fits + 1)]) <= Wide) fits++;
+                if (char.IsHighSurrogate(now[fits - 1])) fits = fits > 1 ? fits - 1 : 2;
+                if (fits >= now.Length) break;
+                yield return now[..fits];
+                now = now[fits..];
+            }
+        }
+        yield return now;
+    }
+
+    public const float LinePart = 1.25f;
+    float LineHeight => FontSize * LinePart;
 
     SKSize TextSize()
     {
         float wide = 0;
         foreach (string line in TextLines) wide = Math.Max(wide, WidthOf(line));
-        return new(wide, TextLines.Length * LineHeight);
+        return new(Kind == MarkKind.Text && Wide > 0 ? Wide : wide, TextLines.Length * LineHeight);
     }
 
     float WidthOf(string line)
@@ -163,7 +243,10 @@ public sealed record Mark
             case MarkKind.Highlight: canvas.DrawRect(Box, full); break;
             case MarkKind.Arrow: DrawArrow(canvas, full, line); break;
             case MarkKind.Text:
+                canvas.Save();
+                canvas.RotateDegrees(Angle, A.X, A.Y);
                 foreach (var (i, text) in TextLines.Index()) Write(canvas, text, A.X, A.Y + (i + 0.5f) * LineHeight, full);
+                canvas.Restore();
                 break;
             case MarkKind.Step:
                 canvas.DrawCircle(A, StepRadius, full);

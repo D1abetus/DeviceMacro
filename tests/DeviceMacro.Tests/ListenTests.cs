@@ -491,7 +491,18 @@ public partial class UiTests
         own.Close();
         // The Macro Recorder's shortcuts are there too, and the same key in two places is told on both.
         bool Clash(string with) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == $"This shortcut is already used for: {with}." && t.IsEffectivelyVisible);
-        Assert.Equal(18, w.GetVisualDescendants().OfType<ShortcutRow>().Count());
+        // Each part has a page of its own.
+        var pages = w.GetVisualDescendants().OfType<TabControl>().Single(c => c.Items.OfType<TabItem>().Any(i => i.Header as string == "ImageMacro"));
+        Assert.Equal(["General", "Macro Recorder", "ClipMacro", "ImageMacro"], pages.Items.OfType<TabItem>().Select(i => i.Header));
+        int Rows(string page)
+        {
+            pages.SelectedItem = pages.Items.OfType<TabItem>().Single(i => i.Header as string == page);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            Shot(w, "39-shortcuts-" + page.Replace(" ", "").ToLowerInvariant());
+            return w.GetVisualDescendants().OfType<ShortcutRow>().Count();
+        }
+        Assert.Equal((1, 8, 0, 9), (Rows("General"), Rows("ClipMacro"), Rows("ImageMacro"), Rows("Macro Recorder")));
         Assert.False(Clash("VoiceMacro"));
         model.Config.Recorder.BlockKeyboard = true;
         Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Change the shortcut: Play / Stop"));
@@ -515,11 +526,15 @@ public partial class UiTests
         model.Config.VoiceKeys = ["F6"];
         model.Touch();
         Dispatcher.UIThread.RunJobs();
-        Assert.True(Clash("VoiceMacro") && Clash("Play / Stop in the Macro Recorder"));
+        Assert.True(Clash("VoiceMacro"));
+        Rows("General");
+        Assert.True(Clash("Play / Stop in the Macro Recorder"));
         model.Config.VoiceKey = false;
         model.Touch();
         Dispatcher.UIThread.RunJobs();
-        Assert.False(Clash("VoiceMacro") || Clash("Play / Stop in the Macro Recorder"));
+        Assert.False(Clash("Play / Stop in the Macro Recorder"));
+        Rows("Macro Recorder");
+        Assert.False(Clash("VoiceMacro"));
         model.Config.VoiceKey = true;
         model.Touch();
         // The Listen button shows the shortcut, and nothing when it is not in use.
