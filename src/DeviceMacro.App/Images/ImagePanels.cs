@@ -371,6 +371,7 @@ public sealed partial class ImagePart
         var all = Ui.Column([Ui.Heading(title), .. body]);
         // Room for the bar that scrolls it.
         all.Margin = new Thickness(0, 0, 14, 0);
+        _side.Width = 320;
         _side.Content = new DockPanel { Children = { Docked(okText == "Close" ? Ui.Row(yes) : Ui.Row(yes, Ui.Button("Cancel", Leave)), Dock.Bottom), new ScrollViewer { Content = all, Margin = new Thickness(0, 0, 0, 10) } } };
         ShowButtons();
     }
@@ -680,19 +681,79 @@ public sealed partial class ImagePart
 
     // --- out of here -------------------------------------------------------------------
 
+    /// <summary>What comes behind see-through parts in a file that can't have them. Null chooses it from the image.</summary>
+    SKColor? _back;
+    SKColor _ownBack = SKColors.White;
+    /// <summary>It was chosen for the image that is open.</summary>
+    bool _backChosen;
+
+    /// <summary>Automatic or a color of one's own.</summary>
+    Control BackChoice(Action changed, out Action<string> tell)
+    {
+        var about = Ui.Hint("");
+        var own = (StackPanel)ColorChoice(_ownBack, c =>
+        {
+            _back = _ownBack = c;
+            changed();
+        });
+        AutomationProperties.SetName(own.Children[0], "Background color");
+        own.IsVisible = _back != null;
+        var how = Ui.Choice([("Automatic", false), ("Choose a color", true)], _back != null, v =>
+        {
+            _back = v ? _ownBack : null;
+            own.IsVisible = v;
+            changed();
+        });
+        AutomationProperties.SetName(how, "Background");
+        ToolTip.SetTip(how, "Automatic continues the background that is left around the image. When there is none, it is white, or black behind a light image.");
+        tell = text => about.Text = text;
+        return Ui.Column(Ui.Field("Background instead of see-through", how), own, about);
+    }
+
+    /// <summary>Asks for the background before a file is saved that can't be see-through.</summary>
+    /// <returns>False when the person cancels.</returns>
+    Task<bool> AskBack(SKBitmap image, string kind)
+    {
+        var done = new TaskCompletionSource<bool>();
+        var auto = new Lazy<SKColor>(() => BackColor.For(image));
+        Action<string> tell = _ => { };
+        void Show()
+        {
+            var color = _back ?? auto.Value;
+            tell(_back == null ? $"Chosen from the image: {Hex(color)}" : "");
+            _view.Preview(ImageDoc.Of(BackColor.Flat(image, color)));
+        }
+        var choice = BackChoice(Show, out tell);
+        Panel("Background", "Save", () =>
+        {
+            _backChosen = true;
+            done.TrySetResult(true);
+            return true;
+        }, Ui.Hint($"The image has see-through parts, and {kind} can't have them. Save as PNG or WebP to keep them see-through."), choice);
+        if (!_inPanel) return Task.FromResult(false);
+        _closed = () => done.TrySetResult(false);
+        Show();
+        return done.Task;
+    }
+
     void AskExport()
     {
         if (Image is not { } d) return;
         string ending = ".png";
         int quality = ImageFiles.UsualQuality, longest = Math.Max(d.Width, d.Height), asked = 0;
+        SKBitmap? whole = null;
+        bool holes = false;
+        SKColor auto = SKColors.White;
+        Action<string> tell = _ => { };
+        Control back = null!;
         var about = Ui.Hint("");
-        byte[] Make(string kind, int q, int side)
+        byte[] Make(string kind, int q, int side, SKColor? behind)
         {
             using var all = d.Render();
             var (w, h) = Fitted(all.Width, all.Height, side);
-            if ((w, h) == (all.Width, all.Height)) return ImageFiles.Encode(all, kind, q);
+            if ((w, h) == (all.Width, all.Height)) return ImageFiles.Encode(all, kind, q, behind);
             using var small = ImageEdit.Scaled(all, w, h);
-            return ImageFiles.Encode(small, kind, q);
+            return ImageFiles.Encode(small, kind, q, behind);
         }
         Control level = null!;
         level = Under("Quality", "%", quality, 1, 100, v => { quality = v; Show(); });
@@ -705,20 +766,34 @@ public sealed partial class ImagePart
             if (mine != asked) return;
             try
             {
-                long size = (await Task.Run(() => Make(ending, quality, longest))).Length;
+                if (whole == null)
+                {
+                    var (image, open, color) = await Task.Run(() => { var b = d.Render(); return (b, BackColor.IsNeeded(b), BackColor.For(b)); });
+                    (whole, holes, auto) = (image, open, color);
+                    if (mine != asked) return;
+                }
+                bool flat = holes && !ImageFiles.CanSeeThrough(ending);
+                var behind = _back ?? auto;
+                back.IsVisible = flat;
+                tell(_back == null ? $"Chosen from the image: {Hex(auto)}" : "");
+                _view.Preview(flat ? ImageDoc.Of(BackColor.Flat(whole, behind)) : null);
+                long size = (await Task.Run(() => Make(ending, quality, longest, behind))).Length;
                 if (mine != asked) return;
                 var (w, h) = Fitted(d.Width, d.Height, longest);
                 about.Text = $"{w} x {h} pixels, {(size < 1_000_000 ? $"{Math.Max(1, size / 1000)} kB" : string.Create(CultureInfo.InvariantCulture, $"{size / 1e6:0.0} MB"))}";
             }
             catch (InvalidOperationException e) { about.Text = e.Message; }
         }
+        back = BackChoice(Show, out tell);
+        back.IsVisible = false;
         Panel("Export", "Save…", () =>
         {
             asked++;
             ClosePanel();
             _ = Export();
             return true;
-        }, Ui.Field("Format", Ui.Choice(ImageFiles.Writes.Where(w => w.Ending != ImageFiles.Own), ending, v => { ending = v; Show(); })), level, Ui.Field("Longest side in pixels", Size("Longest side", longest, v => { longest = Math.Min(v, Math.Max(d.Width, d.Height)); Show(); })), about);
+        }, Ui.Field("Format", Ui.Choice(ImageFiles.Writes.Where(w => w.Ending != ImageFiles.Own), ending, v => { ending = v; Show(); })), level, back, Ui.Field("Longest side in pixels", Size("Longest side", longest, v => { longest = Math.Min(v, Math.Max(d.Width, d.Height)); Show(); })), about);
+        _closed = () => asked++;
         Show();
 
         async Task Export()
@@ -726,7 +801,7 @@ public sealed partial class ImagePart
             if (await PickPlace(ending) is not { } path) return;
             await Work("Saving", async () =>
             {
-                await Task.Run(() => File.WriteAllBytes(path, Make(Path.GetExtension(path), quality, longest)));
+                await Task.Run(() => File.WriteAllBytes(path, Make(Path.GetExtension(path), quality, longest, _back ?? auto)));
                 Tell($"Saved: {path}");
             });
         }
@@ -749,17 +824,19 @@ public sealed partial class ImagePart
         bool smaller = false;
         var side = Size("Longest side", 1920, v => longest = v);
         side.IsEnabled = false;
+        var back = BackChoice(() => { }, out var tell);
+        tell("Only for images with see-through parts. Automatic chooses for each image on its own.");
         Panel("Convert files", "Convert", () =>
         {
             int most = smaller ? longest == ImageDoc.MostSide ? 1920 : longest : ImageDoc.MostSide;
             ClosePanel();
-            _ = Convert(files, ending, quality, most);
+            _ = Convert(files, ending, quality, most, _back);
             return true;
-        }, Ui.Hint(files.Length == 1 ? "1 image" : $"{files.Length} images"), Ui.Field("Format", Ui.Choice(ImageFiles.Writes.Where(w => w.Ending != ImageFiles.Own), ending, v => ending = v)), Under("Quality of JPG and WebP", "%", quality, 1, 100, v => quality = v),
+        }, Ui.Hint(files.Length == 1 ? "1 image" : $"{files.Length} images"), Ui.Field("Format", Ui.Choice(ImageFiles.Writes.Where(w => w.Ending != ImageFiles.Own), ending, v => { ending = v; back.IsVisible = !ImageFiles.CanSeeThrough(v); })), back, Under("Quality of JPG and WebP", "%", quality, 1, 100, v => quality = v),
             Check("Make big ones smaller", smaller, v => side.IsEnabled = smaller = v), Ui.Field("Longest side in pixels", side), Ui.Hint("The copies go beside the originals, which stay as they are."));
     }
 
-    public Task Convert(IReadOnlyList<string> files, string ending, int quality, int longest) => Work("Converting", async () =>
+    public Task Convert(IReadOnlyList<string> files, string ending, int quality, int longest, SKColor? back = null) => Work("Converting", async () =>
     {
         int done = 0;
         List<string> bad = [];
@@ -773,11 +850,12 @@ public sealed partial class ImagePart
                     using var all = ImageFiles.Open(file).Render();
                     var (w, h) = Fitted(all.Width, all.Height, longest);
                     byte[] data;
-                    if ((w, h) == (all.Width, all.Height)) data = ImageFiles.Encode(all, ending, quality);
+                    var behind = ImageFiles.CanSeeThrough(ending) ? (SKColor?)null : back ?? BackColor.For(all);
+                    if ((w, h) == (all.Width, all.Height)) data = ImageFiles.Encode(all, ending, quality, behind);
                     else
                     {
                         using var small = ImageEdit.Scaled(all, w, h);
-                        data = ImageFiles.Encode(small, ending, quality);
+                        data = ImageFiles.Encode(small, ending, quality, behind);
                     }
                     string start = Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file)), to = start + ending;
                     for (int n = 2; File.Exists(to); n++) to = $"{start} {n}{ending}";

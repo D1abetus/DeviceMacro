@@ -60,6 +60,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 ## How they work
 
 - **Layers** are on the right, the highest first. The eye hides one, two clicks rename it, and below the list are its opacity and how it mixes with the ones under it.
+- **See-through parts** show as small gray squares. JPG and BMP can't have them, so ImageMacro asks for a background when you save. **Automatic** continues the background that is left around the image. When there is none, it is white, or black behind a light image. **Choose a color** takes your own. PNG and WebP stay see-through.
 - **Masks:** click the mask's picture beside the layer. The brush then shows and the eraser hides parts of the layer. Click the layer's own picture to paint on the image again.
 - **Removing the background** downloads a network of 168 MB from GitHub the first time. After that it works without the internet, and the image never leaves the computer.
 - **QR codes** are made on this computer and never stop working, because the content is in the code itself and no service stands between. For the same reason the content can't be changed after the code is made. ImageMacro reads each code itself and warns if it can't, or if phones may have trouble with its colors. Try a code with your own phone before you print many of them.
