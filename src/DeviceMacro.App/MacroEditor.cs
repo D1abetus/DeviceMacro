@@ -119,7 +119,7 @@ public sealed class MacroEditor : UserControl
             model.SaveSoon();
             ShowMode();
         };
-        _blocks.Menu = ContextMenuOf(true);
+        _blocks.MenuAsked += ShowBlockMenu;
         _blocks.SelectionChanged += ShowTools;
         _blocks.Opened += _ => EditSelected();
         _blocks.PortPressed += PortPressed;
@@ -161,7 +161,7 @@ public sealed class MacroEditor : UserControl
         {
             SelectionMode = SelectionMode.Multiple, Background = Brushes.Transparent, Padding = new Thickness(0),
             ItemTemplate = new FuncDataTemplate<Line>((l, _) => l == null ? null : LineView(l)),
-            ItemContainerTheme = RowTheme(), ContextFlyout = ContextMenuOf(false)
+            ItemContainerTheme = RowTheme(), ContextFlyout = ContextMenuOf()
         };
         _paint = new PaintSelect(_list, () => _list.Scroll as ScrollViewer, () => _list.GetRealizedContainers().Select(r => (_list.IndexFromContainer(r), r)), () => _lines.Count, SelectRows);
         // The points of a movement are only there to be seen.
@@ -329,7 +329,7 @@ public sealed class MacroEditor : UserControl
         return menu;
     }
 
-    MenuFlyout ContextMenuOf(bool blocks)
+    MenuFlyout ContextMenuOf()
     {
         var menu = new MenuFlyout();
         foreach (var i in new object[]
@@ -338,11 +338,6 @@ public sealed class MacroEditor : UserControl
             Item("Paste", Paste, new KeyGesture(Key.V, KeyModifiers.Control)), Item("Delete", DeleteSelected, new KeyGesture(Key.Delete)), new Separator(),
             Item("Select all", SelectAll, new KeyGesture(Key.A, KeyModifiers.Control)), Item("Edit all selected waits", EditDelays)
         }) menu.Items.Add(i);
-        if (blocks)
-        {
-            menu.Items.Add(new Separator());
-            menu.Items.Add(Item("Arrange all boxes", ArrangeBlocks));
-        }
         return menu;
     }
 
@@ -511,13 +506,43 @@ public sealed class MacroEditor : UserControl
         // The macro can change while the settings of the new step are open.
         var source = from >= 0 ? Macro.Steps[from] : null;
         var menu = new MenuFlyout();
-        foreach (var g in StepCatalog.Groups)
-        {
-            var item = new MenuItem { Header = g.Name, Icon = new Icon(g.Shape, g.Brush, 16) };
-            foreach (var i in StepItems(g, c => _ = Add(c, (source, port)))) item.Items.Add(i);
-            menu.Items.Add(item);
-        }
+        foreach (var i in AllSteps(c => _ = Add(c, (source, port)))) menu.Items.Add(i);
         menu.ShowAt(_blocks, true);
+    }
+
+    /// <summary>The steps of all menus, each menu as one line.</summary>
+    static IEnumerable<MenuItem> AllSteps(Action<StepChoice> picked) => StepCatalog.Groups.Select(g =>
+    {
+        var item = new MenuItem { Header = g.Name, Icon = new Icon(g.Shape, g.Brush, 16) };
+        foreach (var i in StepItems(g, picked)) item.Items.Add(i);
+        return item;
+    });
+
+    /// <summary>A right click in Block mode: what can be done to the box, or on the empty area the steps, whose box comes there.</summary>
+    void ShowBlockMenu(int box, (int X, int Y)? place)
+    {
+        var menu = box >= 0 ? ContextMenuOf() : new MenuFlyout();
+        if (box > -2)
+        {
+            var source = box >= 0 ? Macro.Steps[box] : null;
+            int at = 0;
+            foreach (var port in _blocks.Map.Ports(box).Where(p => p is not (BlockPort.Jump or BlockPort.Fail)))
+            {
+                string name = port switch { BlockPort.Yes => "Add a step to YES", BlockPort.No => "Add a step to NO", BlockPort.Round => "Add a step to LOOP", BlockPort.Done => "Add a step to DONE", _ => "Add a step after this" };
+                menu.Items.Insert(at++, new MenuItem { Header = name, ItemsSource = AllSteps(c => _ = Add(c, (source, port))).ToList() });
+            }
+            if (at > 0 && box >= 0) menu.Items.Insert(at, new Separator());
+        }
+        else
+        {
+            foreach (var i in AllSteps(c => _ = Add(c, place: place))) menu.Items.Add(i);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item("Paste", Paste, new KeyGesture(Key.V, KeyModifiers.Control)));
+            menu.Items.Add(Item("Select all", SelectAll, new KeyGesture(Key.A, KeyModifiers.Control)));
+        }
+        if (box >= 0) menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Arrange all boxes", ArrangeBlocks));
+        menu.ShowAt(_blocks, place != null);
     }
 
     void Join(int from, BlockPort port, int to)
@@ -716,11 +741,13 @@ public sealed class MacroEditor : UserControl
     }
 
     /// <summary>New steps go below the selected ones, so a macro can be filled in from the middle.</summary>
-    void Insert(IReadOnlyList<MacroStep> steps, int select = -1)
+    /// <param name="place">In Block mode, where the box of the first one goes.</param>
+    void Insert(IReadOnlyList<MacroStep> steps, int select = -1, (int X, int Y)? place = null)
     {
         if (steps.Count == 0) return;
         int at = Selected is [.., var last] ? last + 1 : Macro.Steps.Count;
         if (InBlocks && Macro.Steps.Count > 0) _blocks.Map.PutNear(at - 1, Macro.Steps[at - 1].IsCondition ? BlockPort.Yes : BlockPort.Next, steps);
+        if (place is var (x, y)) steps[0].BlockAt = [x, y];
         Change([.. Macro.Steps.Take(at), .. steps, .. Macro.Steps.Skip(at)], select >= 0 ? [at + select] : [.. Enumerable.Range(at, steps.Count)]);
         FocusList();
     }
@@ -733,7 +760,7 @@ public sealed class MacroEditor : UserControl
     }
 
     /// <param name="at">In Block mode, the dot that the step is joined to. The step is null for the Start box.</param>
-    async Task Add(StepChoice c, (MacroStep? From, BlockPort Port)? at = null)
+    async Task Add(StepChoice c, (MacroStep? From, BlockPort Port)? at = null, (int X, int Y)? place = null)
     {
         var step = c.Make();
         MacroVariables.GiveNames(step, Macro.Steps.Concat(_model.Config.Macros.SelectMany(m => m.Steps)));
@@ -751,7 +778,7 @@ public sealed class MacroEditor : UserControl
         // It may be gone meanwhile.
         if (at is not var (source, port) || source != null && !Macro.Steps.Contains(source))
         {
-            Insert(added, 0);
+            Insert(added, 0, place);
             return;
         }
         int from = source == null ? MacroMap.Start : Macro.Steps.IndexOf(source);

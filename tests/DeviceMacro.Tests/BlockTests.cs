@@ -146,7 +146,7 @@ public class BlockTests
             var button = w.GetVisualDescendants().OfType<ToggleButton>().Single(b => AutomationProperties.GetName(b) == "Block mode");
             var view = w.GetVisualDescendants().OfType<BlockView>().Single();
             Control board = view;
-            Point Place(double x, double y) => board.TranslatePoint(new Point(x * view.Zoom, y * view.Zoom), w)!.Value;
+            Point Place(double x, double y) => board.TranslatePoint(view.PlaceOf(x, y), w)!.Value;
             Point Middle(int step) => view.Map.Find(step) is { } b ? Place(b.X + 60, b.Y + 50) : throw new InvalidOperationException($"no box {step}");
             Point Port(int step, BlockPort port) => MacroMap.PortAt(view.Map.Find(step)!.Value, port) is var (x, y) ? Place(x, y) : default;
             void Drag(Point from, Point to)
@@ -247,6 +247,53 @@ public class BlockTests
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return macro.Steps.Count > 6; }, "the new step");
             Assert.Equal("a b IfFile y Else StopMacro EndIf z", Names(macro.Steps));
             Assert.Equal([5], view.Selected);
+            Press(new Point(900, 500));
+
+            // The right button moves the view, and without moving it opens a menu. The wheel zooms around the mouse.
+            void Right(Point from, Point to)
+            {
+                w.MouseDown(from, MouseButton.Right);
+                w.MouseMove(from + (to - from) / 2);
+                w.MouseMove(to);
+                w.MouseUp(to, MouseButton.Right);
+                Dispatcher.UIThread.RunJobs();
+            }
+            List<MenuItem> Menu() => [.. w.GetVisualDescendants().OfType<MenuItem>().Where(i => i.FindAncestorOfType<MenuFlyoutPresenter>() != null)];
+            view.ScrollTo(0);
+            Dispatcher.UIThread.RunJobs();
+            var before = Middle(0);
+            foreach (var by in new Vector[] { new(150, 90), new(-100, -50) })
+            {
+                Right(before, before + by);
+                Assert.Equal(before + by, Middle(0));
+                Assert.Empty(Menu());
+                Right(before + by, before);
+            }
+            Assert.Equal(before, Middle(0));
+            w.MouseWheel(before, new Vector(0, 2));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(view.Zoom > 1.2 && Point.Distance(before, Middle(0)) < 2, $"{view.Zoom} {Middle(0)}");
+            w.MouseWheel(before, new Vector(0, -2));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, view.Zoom);
+            Right(Middle(0), Middle(0));
+            Assert.Equal([0], view.Selected);
+            Assert.Equal("Add a step after this", Menu()[0].Header);
+            Assert.Contains(Menu(), i => i.Header as string == "Delete");
+            UiTests.Shot(w, "308-blocks-box-menu");
+            Key(Avalonia.Input.Key.Escape);
+            w.KeyPress(Avalonia.Input.Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(Menu());
+            view.Select([]);
+            Right(new(1000, 500), new(1000, 500));
+            UiTests.Shot(w, "309-blocks-empty-menu");
+            Menu().First(i => i.Header as string == "Macro").Items.OfType<MenuItem>().First(i => i.Header as string == "Stop this macro").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return macro.Steps.Count > 8; }, "the new step");
+            Assert.Equal("a b IfFile y Else StopMacro EndIf z StopMacro", Names(macro.Steps));
+            Assert.True(Point.Distance(Middle(8), new(960, 490)) < 15, $"{Middle(8)}");
+            w.KeyPress(Avalonia.Input.Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Key(Avalonia.Input.Key.Z, KeyModifiers.Control);
             Press(new Point(900, 500));
 
             // An IF is copied and deleted with both of its sides.
