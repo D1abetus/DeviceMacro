@@ -300,7 +300,7 @@ public sealed class MacroEditor : UserControl
     void LoadTop()
     {
         var m = Macro;
-        var name = Ui.Input(m.Name, "Name", v => { m.Name = v; _model.Touch(); });
+        var name = Ui.Input(m.Name, "Name", v => { m.Name = v; Changed(); });
         name.Width = 155;
         // An empty name would leave a blank line in the macro list.
         name.LostFocus += (_, _) => NeedName();
@@ -466,7 +466,7 @@ public sealed class MacroEditor : UserControl
         change();
         if (Macro.Branches is { Count: 0 }) Macro.Branches = null;
         ShowAll();
-        _model.Touch();
+        Changed();
     }
 
     /// <summary>Shows what was changed outside the list that is in use.</summary>
@@ -683,7 +683,7 @@ public sealed class MacroEditor : UserControl
         _pane.Show(select, scroll);
         ShowMark();
         ShowTools();
-        _model.Touch();
+        Changed();
     }
 
     /// <summary>The same macro can be changed or deleted in another window.</summary>
@@ -813,6 +813,12 @@ public sealed class MacroEditor : UserControl
         (Macro.Steps, Macro.StartBlockAt) = ([.. before.Steps], before.Start);
         Macro.Branches = before.Branches.Length == 0 ? null : [.. before.Branches.Select(Same)];
         ShowAll();
+        Changed();
+    }
+
+    void Changed()
+    {
+        _model.Remember(RecentKind.Macro, Macro.Id);
         _model.Touch();
     }
 

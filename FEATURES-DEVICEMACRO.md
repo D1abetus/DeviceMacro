@@ -6,19 +6,33 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 
 **On this page**
 
-- **General:** [The parts of the app](#the-parts-of-the-app) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Backup](#backup)
+- **General:** [The parts of the app](#the-parts-of-the-app) · [Home page](#home-page) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Backup](#backup)
 - **Devices:** [Devices](#devices) · [Many devices at once](#many-devices-at-once) · [Lights of the K95 Platinum](#lights-of-the-k95-platinum) · [Lights in the keyboard's memory](#lights-in-the-keyboards-memory) · [Older K95 RGB](#older-k95-rgb) · [K100, K55 RGB PRO and Vanguard Air 99](#k100-k55-rgb-pro-and-vanguard-air-99) · [G915, G913 and G815](#g915-g913-and-g815) · [G915 X](#g915-x) · [BlackWidow V4 Pro](#blackwidow-v4-pro) · [Keychron, Lemokey and GMMK Numpad](#keychron-lemokey-and-gmmk-numpad) · [SideWinder X4](#sidewinder-x4) · [G502 X PLUS](#g502-x-plus) · [Other G502 mice, G203, G305, G402, G403, G900 and G PRO Wireless](#other-g502-mice-g203-g305-g402-g403-g900-and-g-pro-wireless) · [MX Master](#mx-master) · [M705](#m705) · [Scimitar](#scimitar) · [Razer Naga Epic Chroma](#razer-naga-epic-chroma) · [Razer, SteelSeries and ASUS mice](#razer-steelseries-and-asus-mice) · [Powerplay](#powerplay) · [Launchpad](#launchpad) · [Stream Deck](#stream-deck) · [Game controllers](#game-controllers) · [G27](#g27) · [Other wheels and flight sticks](#other-wheels-and-flight-sticks) · [Arctis Nova Pro Wireless](#arctis-nova-pro-wireless)
 
 ## The parts of the app
 
 | Part | What it does |
 | --- | --- |
-| Home | Shows which macros are running and which devices are connected, with their batteries and profiles. Has the settings of the whole app. |
+| [Home](#home-page) | Cards for your devices and the parts of the app, what you opened last, and the macros that run now. Has the settings of the whole app. |
 | DeviceMacro | Sets what the buttons of your devices do, and their lights, speeds and other settings. Each device has its own tab. |
 | [Macro Recorder](FEATURES-MACRO-RECORDER.md) | Records what you do with the keyboard and mouse, or builds a macro step by step, and plays it. |
 | [SoundMacro](README.md#soundmacro) | Runs a macro when it hears a sound that you have recorded. |
 | [VoiceMacro](README.md#voicemacro) | Runs a macro when you say a word. |
 | [ClipMacro](FEATURES-CLIPMACRO.md) | Records, edits and converts sound clips. |
+
+## Home page
+
+| Place | What it does |
+| --- | --- |
+| Profile | Gives one profile to every device, SoundMacro and VoiceMacro at once. |
+| Devices | A card for each connected device, with its picture, battery and profile. A click opens the device. |
+| Apps | A card for each part of the app. Those of SoundMacro and VoiceMacro show their profile. |
+| Recent | The six macros, sounds and images that you opened or changed last. A click opens one for editing, and does not play it. When something else is open and would be lost or stopped, it opens in a window of its own. |
+| Stop all macros | The big red button stops every macro and sound at once. |
+| Running now | The macros that run now and for how long, with **Stop** for each. |
+| What's new | After an update, tells what it brought. Close it when you have read it. The **What's new** button brings it back. |
+
+Colors of the theme move slowly behind the page. They rest while another program or window is in use. Turn them off in **Settings > Theme**.
 
 ## Many windows
 

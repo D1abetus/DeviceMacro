@@ -276,6 +276,14 @@ public sealed class DevicesPart : AppPart
     DevicesPart? HolderOf(DevicePage page) => _all.FirstOrDefault(p => p != this && p._page == page);
     bool CanTake(DevicePage page) => HolderOf(page) is not { } other || InSight && !other.InSight;
 
+    /// <summary>Opens a device from the home page. True when it came into this window, and not to the front in another one.</summary>
+    public bool Show(DevicePage page)
+    {
+        bool here = HolderOf(page) is not { InSight: true };
+        Choose(page);
+        return here;
+    }
+
     /// <summary>Opens the device here, or brings the window that has it open to the front.</summary>
     void Choose(DevicePage page)
     {

@@ -663,6 +663,7 @@ public sealed partial class Config
         c.ClipKeys.Repair();
         (c.VoiceKeys, c.SoundKeys) = (RecorderSettings.Known(c.VoiceKeys), RecorderSettings.Known(c.SoundKeys));
         c.RepairFolders();
+        c.RepairRecent();
         c.RepairTallies();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);
         c.RepairActive();

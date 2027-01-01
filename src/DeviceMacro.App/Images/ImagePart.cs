@@ -50,6 +50,8 @@ public sealed partial class ImagePart : AppPart
     public ImageView View => _view;
     public ImageDoc? Image => _history?.Now;
     public string? OpenFile => _file;
+    /// <summary>A file can be opened without taking the place of anything.</summary>
+    public bool Empty => Image == null && !_busy && !_inPanel;
     public bool Busy => _busy;
     public string Told => _tell.Text ?? "";
     /// <summary>Choosing a layer or a part is not an edit.</summary>
@@ -401,6 +403,7 @@ public sealed partial class ImagePart : AppPart
         _history = new(doc);
         // What is from a file is saved. A screenshot or something pasted is not.
         (_saved, _file, _title) = (file != null ? doc : null, file, name);
+        if (file != null) _model.Remember(RecentKind.Image, file);
         _view.OnMask = false;
         Tell("");
         ShowAll();
@@ -556,6 +559,7 @@ public sealed partial class ImagePart : AppPart
         {
             await Task.Run(() => ImageFiles.Save(d, file));
             (_saved, _file, _title, done) = (d, file, Path.GetFileName(file), true);
+            _model.Remember(RecentKind.Image, file);
             ShowHead();
             Tell(d.Layers.Count > 1 && !ImageFiles.KeepsLayers(file) ? $"Saved: {file}. The layers are joined in the file. Save as ImageMacro too if you want to change them later." : $"Saved: {file}");
         });

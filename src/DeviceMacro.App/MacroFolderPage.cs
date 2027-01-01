@@ -422,6 +422,7 @@ public sealed class RecorderPart : AppPart
             PartWindow.BringForward(its);
             return;
         }
+        _model.Remember(RecentKind.Macro, m.Id);
         string name = m.Name;
         Editor = new MacroEditor(_model, m);
         Editor.Closed += () =>

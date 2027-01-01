@@ -8,42 +8,45 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>The first page: the logo, the profile, the version with its update check, what is going on now, and the settings of all parts.</summary>
+/// <summary>The first page: the devices, the parts of the app, what was open last and what runs now, each on cards, and the settings of all parts.</summary>
 public sealed class HomePage : Page
 {
     readonly AppModel _model;
     readonly Panel _front = new();
-    readonly StatusRow _status;
+    readonly DeviceCards _devices;
+    readonly AppCards _apps;
     readonly ProfileChooser _profiles;
-    /// <summary>The connected devices, SoundMacro and VoiceMacro, each with its profile.</summary>
-    readonly TextBlock _inUse = Ui.Hint("");
-    readonly List<DevicePage> _pages;
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
     (List<string>? Inputs, List<string>? Outputs) _found;
 
+    /// <summary>A card was clicked.</summary>
+    public event Action<string>? PartChosen;
+    public event Action<DevicePage>? DeviceChosen;
+    public event Action<RecentItem>? RecentChosen;
+
     public void Add(DevicePage page, DevicePage after)
     {
-        _status.Add(page, after);
-        _pages.Insert(_pages.IndexOf(after) + 1, page);
+        _devices.Add(page, after);
         Follow(page);
-        ShowProfiles();
     }
 
     void Follow(DevicePage page) => page.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowProfiles);
 
+    string _parts = "";
+
     /// <summary>Devices come and go, and their status often changes, so an open list of profiles is left alone when nothing here did.</summary>
     void ShowProfiles()
     {
-        var lines = _model.Config.InOrder(_pages, p => p.Session.Device).Where(p => p.Status.Present).Select(p => (p.Title, p.Session.Device)).Append(("SoundMacro", DeviceIds.Sound)).Append(("VoiceMacro", DeviceIds.Voice));
-        string now = string.Join("\n", lines.Select(l => $"{l.Item1}: {_model.ProfileOf(l.Item2).Name}"));
-        if (now == _inUse.Text) return;
-        _inUse.Text = now;
+        string now = string.Join("\n", _model.Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.Sound).Append(DeviceIds.Voice).Select(d => $"{d}: {_model.ProfileOf(d).Name}"));
+        if (now == _parts) return;
+        _parts = now;
         _profiles.Reload();
     }
 
     public HomePage(AppModel model, params DevicePage[] pages)
     {
-        (_model, _pages) = (model, [.. pages]);
+        _model = model;
+        var news = new NewsCard(model);
         var check = Ui.Button("Check for updates", () => _ = model.CheckForUpdate());
         var text = Ui.Hint("");
         void Show()
@@ -53,39 +56,44 @@ public sealed class HomePage : Page
         }
         Show();
         model.UpdateStateChanged += Show;
-        var corner = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Audio, shortcuts, the connections to OBS and Discord, the game controller, the battery warning, the theme, backups and the log"));
-        corner.Spacing = 16;
-        _profiles = new ProfileChooser(model, () => null, small: true);
         text.VerticalAlignment = VerticalAlignment.Center;
-        (_inUse.Margin, _inUse.MaxWidth, _inUse.HorizontalAlignment, _inUse.VerticalAlignment) = (new(0, 44, 0, 0), 420, HorizontalAlignment.Left, VerticalAlignment.Top);
-        var top = new EndsPanel { VerticalAlignment = VerticalAlignment.Top, Children = { _profiles, corner, text } };
-        var middle = new StackPanel
+
+        var name = Ui.Row(new AppLogo(56), new StackPanel
         {
-            Spacing = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Children =
+            Children = { new TextBlock { Text = "DeviceMacro", FontSize = 26, FontWeight = FontWeight.SemiBold }, Ui.Hint($"Version {Updater.CurrentVersion}") }
+        });
+        name.Spacing = 14;
+        var corner = Ui.Row(Ui.Button("What's new", news.Toggle, "What the last updates brought"), check,
+            Ui.Button("Settings", OpenSettings, "Audio, shortcuts, the connections to OBS and Discord, the game controller, the battery warning, the theme, backups and the log"));
+        _profiles = new ProfileChooser(model, () => null, small: true);
+        var top = new StackPanel { Spacing = 12, Margin = new(0, 0, 0, 14), Children = { new EndsPanel { Children = { name, corner, text } }, _profiles } };
+
+        static StackPanel Part(string title, Control body) => new() { Spacing = 10, Children = { Ui.Heading(title), body } };
+        var middle = new ScrollViewer
+        {
+            Content = new StackPanel
             {
-                new AppLogo(300) { HorizontalAlignment = HorizontalAlignment.Center },
-                new TextBlock { Text = "DeviceMacro", FontSize = 34, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }
+                Spacing = 20, Margin = new(0, 0, 18, 4),
+                Children =
+                {
+                    news, Part("Devices", _devices = new DeviceCards(model, pages, p => DeviceChosen?.Invoke(p))), Part("Apps", _apps = new AppCards(model, n => PartChosen?.Invoke(n))),
+                    Part("Recent", new RecentList(model, r => RecentChosen?.Invoke(r)))
+                }
             }
         };
-        Avalonia.Automation.AutomationProperties.SetAutomationId(middle, "HomeLogo");
-        // Beside the logo, where it is found at once.
-        var stop = new EmergencyButton(model.StopMacros) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 80, 0) };
-        _front.Children.AddRange([middle, top, _inUse, _status = new StatusRow(model, pages), stop]);
+        // The button that stops everything is always in the same place, whatever runs.
+        var stop = new EmergencyButton(model.StopMacros) { HorizontalAlignment = HorizontalAlignment.Center };
+        var running = new RunningCard(model);
+        Grid.SetRow(running, 1);
+        var side = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 16, Width = 270, Children = { stop, running } };
+        DockPanel.SetDock(top, Dock.Top);
+        DockPanel.SetDock(side, Dock.Right);
+        // The colors go to the edges of the window, past the empty space around every page.
+        ClipToBounds = false;
+        _front.Children.AddRange([new LiveBackground(model) { Margin = new(-16, -10, -16, -16) }, new DockPanel { Children = { top, side, middle } }]);
         Content = new Panel { Children = { _front, _settings } };
         model.SoundsChanged += from => { if (from != this) Reload(); };
         foreach (var p in pages) Follow(p);
-        // The middle of the whole window, not of the space that the left edge and a notice leave.
-        var move = new TranslateTransform();
-        middle.RenderTransform = move;
-        var level = new TranslateTransform();
-        stop.RenderTransform = level;
-        LayoutUpdated += (_, _) =>
-        {
-            if (TopLevel.GetTopLevel(this) is not { } window || this.TranslatePoint(new Point(Bounds.Width / 2, Bounds.Height / 2), window) is not { } now) return;
-            (move.X, move.Y) = (window.Bounds.Width / 2 - now.X, window.Bounds.Height / 2 - now.Y);
-            level.Y = move.Y;
-        };
     }
 
     // --- settings ----------------------------------------------------------------------
@@ -243,6 +251,8 @@ public sealed class HomePage : Page
     {
         _profiles.Reload();
         ShowProfiles();
+        _devices.Load();
+        _apps.Load();
         if (_settings.IsVisible) ShowSettings();
     }
 

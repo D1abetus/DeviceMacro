@@ -200,34 +200,6 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
-    public void Home_logo_stays_in_the_middle_of_the_window()
-    {
-        File.Delete(Paths.Config);
-        using var model = new AppModel(new FakeKeyboard(), new FakeInput());
-        var w = new MainWindow(model);
-        w.Show();
-        var logo = w.GetVisualDescendants().OfType<StackPanel>().Single(p => Avalonia.Automation.AutomationProperties.GetAutomationId(p) == "HomeLogo");
-        void Middle(string shot)
-        {
-            Shot(w, shot);
-            var at = logo.TranslatePoint(new Point(logo.Bounds.Width / 2, logo.Bounds.Height / 2), w)!.Value;
-            Assert.Equal(w.Bounds.Width / 2, at.X, 1.0);
-            Assert.Equal(w.Bounds.Height / 2, at.Y, 1.0);
-        }
-        Middle("70-home");
-        Press(w.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "«"));
-        Middle("71-home-small-edge");
-        model.Say("A notice");
-        Middle("72-home-notice");
-        (w.Width, w.Height) = (1090, 640);
-        Middle("73-home-small");
-        (w.Width, w.Height) = (1900, 1000);
-        Middle("74-home-wide");
-        w.Close();
-        File.Delete(Paths.Config);
-    }
-
-    [AvaloniaFact]
     public async Task Person_can_color_keys_and_record_macros()
     {
         File.Delete(Paths.Config); // the test before may have left its settings
