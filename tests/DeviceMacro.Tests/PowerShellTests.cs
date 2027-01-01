@@ -115,7 +115,13 @@ public partial class UiTests
         using var stop = new CancellationTokenSource();
         var long_ = desk.PowerShell($"[IO.File]::WriteAllText('{file}', \"$PID\"); Start-Sleep 100", false, stop.Token);
         int id = 0;
-        await Wait.Until(() => { try { return int.TryParse(File.ReadAllText(file), out id); } catch (IOException) { return false; } }, "the command", 60);
+        // File.ReadAllText keeps others from writing meanwhile, so the command could fail when it writes just then.
+        string Written()
+        {
+            using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            return reader.ReadToEnd();
+        }
+        await Wait.Until(() => { try { return int.TryParse(Written(), out id); } catch (IOException) { return false; } }, "the command", 60);
         using var process = Process.GetProcessById(id);
         stop.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => long_.WaitAsync(TimeSpan.FromSeconds(10)));
