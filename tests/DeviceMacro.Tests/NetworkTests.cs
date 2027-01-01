@@ -170,7 +170,8 @@ public partial class UiTests
         void Try(StepDialog d, string button, string says)
         {
             Click(d, button);
-            Dispatcher.UIThread.RunJobs();
+            // The signal is asked on another thread, so the answer can come a moment later.
+            SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == says); }, 5000);
             Assert.Contains(says, d.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         }
         void Write(StepDialog d, string text) { d.GetVisualDescendants().OfType<TextBox>().First().Text = text; Dispatcher.UIThread.RunJobs(); }
