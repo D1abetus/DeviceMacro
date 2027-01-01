@@ -19,7 +19,7 @@ sealed class ImageTab(ImageHistory history, string title)
     public SKColor? Back { get; set; }
     public bool BackChosen { get; set; }
     /// <summary>What was seen of it when another one was chosen.</summary>
-    public (double Zoom, Avalonia.Point At, bool Fit)? Look { get; set; }
+    public (double Zoom, Avalonia.Point At, bool Fit, bool Free)? Look { get; set; }
     public (object Of, Bitmap Picture)? Small { get; set; }
     /// <summary>Choosing a layer or a part is not an edit.</summary>
     public bool Saved => SavedDoc is { } s && ReferenceEquals(s.Layers, History.Now.Layers);

@@ -148,6 +148,42 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
+    public async Task The_image_stays_in_its_place_when_its_edge_is_dragged()
+    {
+        var (model, w, part) = Open();
+        using var _ = model;
+        part.SetImage(Two(400, 200), "Two.png");
+        Jobs();
+        // The middle of the picture, where the colors meet.
+        var (place, zoom) = (Spot(w, 200, 100), part.View.Zoomed);
+        void Same(double x, double y)
+        {
+            Assert.Equal(zoom, part.View.Zoomed);
+            Assert.InRange(Point.Distance(place, Spot(w, x, y)), 0, 0.01);
+        }
+        Pull(w, Spot(w, 400, 100) + new Point(12, 0), Spot(w, 460, 100) + new Point(12, 0));
+        Same(200, 100);
+        Pull(w, Spot(w, 0, 0) + new Point(-12, -12), Spot(w, -50, -20) + new Point(-12, -12));
+        Assert.Equal((510, 220), (part.Image!.Width, part.Image.Height));
+        Same(250, 120);
+        UiTests.Shot(w, "wish-canvas-stays");
+        // The same on another tab and back, and when it is undone and done again.
+        part.AddTab(Two(), "Other.png");
+        Press(part, "Tab Two.png");
+        Same(250, 120);
+        part.View.Focus();
+        Push(w, Key.Z, RawInputModifiers.Control);
+        Same(200, 100);
+        Push(w, Key.Y, RawInputModifiers.Control);
+        Same(250, 120);
+        // A new size in the menu shows all of it again.
+        Menu(part, "Turn right");
+        await Until(() => !part.Busy, "the turn");
+        Assert.NotEqual(place, Spot(w, 250, 120));
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Text_is_written_on_the_image()
     {
         var (model, w, part) = OpenScene();
