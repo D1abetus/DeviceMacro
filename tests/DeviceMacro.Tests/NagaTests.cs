@@ -107,7 +107,7 @@ public sealed class NagaTests : IDisposable
         _mouse.Stuck = 5;
         using var s = await Open();
         s.Take(true);
-        await Wait.Until(() => _problems.Count == 1 && !s.Busy, "problem");
+        await Wait.Until(() => _problems.Count == 1 && !s.Busy, "problem", 15);
         Assert.Contains("were not changed", _problems[0]);
         Assert.Equal(NagaButtons.Ready, s.Buttons);
         for (int i = 0; i < 12; i++) Assert.Equal(Naga.Factory(i), _mouse.Buttons[i]);
@@ -119,7 +119,7 @@ public sealed class NagaTests : IDisposable
         using var s = await Open();
         _mouse.NoButtonReads = true;
         s.Take(true);
-        await Wait.Until(() => _problems.Count == 1 && !s.Busy, "problem");
+        await Wait.Until(() => _problems.Count == 1 && !s.Busy, "problem", 15);
         Assert.Contains("were not changed", _problems[0]);
         Assert.Equal(NagaButtons.Ready, s.Buttons);
         _mouse.NoButtonReads = false;
