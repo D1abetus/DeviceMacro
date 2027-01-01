@@ -31,7 +31,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 | Function | What it does |
 | --- | --- |
-| File > New | Asks the size, with ready sizes for computers, TVs, phones, tablets, social media, streaming, app stores and printing. A star puts a size on the **Favorites** page. |
+| File > New | Asks the size, which is that of the copied image when there is one on the clipboard. It has ready sizes for computers, TVs, phones, tablets, social media, streaming, app stores and printing. A star puts a size on the **Favorites** page. |
 | File > Open, Save, Save as | Opens PNG, JPG, WebP, BMP, GIF and ICO, and saves PNG, JPG, WebP and BMP. An ImageMacro file (.imagemacro) keeps the layers. |
 | File > Make a QR code or barcode | Makes a [QR code](#qr-codes) or a [barcode](#barcodes). |
 | File > Read a QR code or barcode | Reads the codes in the open image, on the screen or in a file. Choosing any tool closes it, and the code maker too, which first asks about a code that is not saved. |

@@ -235,10 +235,15 @@ public sealed partial class ImagePart
     /// <summary>Opens the window for a new image in its place. Used by tests.</summary>
     internal Func<NewFileWindow, Task<bool>>? AskSize { get; set; }
 
+    bool _asksNew;
     async void AskNew()
     {
+        if (_asksNew || _busy || _inPanel || _view.Busy) return;
+        _asksNew = true;
+        var copied = await CopiedSize();
+        _asksNew = false;
         if (_busy || _inPanel || _view.Busy) return;
-        var ask = new NewFileWindow(_model);
+        var ask = new NewFileWindow(_model, copied);
         if (!await (AskSize?.Invoke(ask) ?? ask.Open(this))) return;
         try
         {

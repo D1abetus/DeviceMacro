@@ -20,7 +20,8 @@ public sealed class NewFileWindow : Dialog
     static (int Width, int Height) _last = (1920, 1080);
 
     readonly NumericUpDown _wide, _high;
-    readonly TextBlock _wrong = Ui.Hint("");
+    readonly TextBlock _wrong = Ui.Hint(""), _from = Ui.Hint("The size of the copied image");
+    readonly (int Width, int Height)? _copied;
     readonly StackPanel _list = new() { Spacing = 4 };
     readonly Border _shape = new() { Background = Ui.Well, BorderBrush = Ui.Edge, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
@@ -29,9 +30,11 @@ public sealed class NewFileWindow : Dialog
     public string Back { get; private set; } = _lastBack;
     public bool OwnWindow { get; private set; }
 
-    public NewFileWindow(AppModel model) : base("New image", ok: "Make")
+    /// <param name="copied">The size of the image on the clipboard. It is ready in the fields.</param>
+    public NewFileWindow(AppModel model, (int Width, int Height)? copied = null) : base("New image", ok: "Make")
     {
         _model = model;
+        if ((_copied = copied) is { } size) Size = size;
         NumericUpDown Side(string name, int now, Action<int> set)
         {
             var n = Ui.Number(now, 1, ImageDoc.MostSide, 1, v => { set(v); ShowSize(); });
@@ -50,7 +53,7 @@ public sealed class NewFileWindow : Dialog
         // Without any favorites the first ready sizes show.
         groups.SelectedItem = _lastGroup ?? (Stars().Any() ? Favorites : ImageSizes.All[0].Name);
 
-        var side = Ui.Column(new Border { Width = 230, Height = 150, Child = _shape }, Ui.Row(Ui.Field("Width in pixels", _wide), new Border { Padding = new Thickness(0, 18, 0, 0), Child = turn }), Ui.Field("Height in pixels", _high),
+        var side = Ui.Column(new Border { Width = 230, Height = 150, Child = _shape }, Ui.Row(Ui.Field("Width in pixels", _wide), new Border { Padding = new Thickness(0, 18, 0, 0), Child = turn }), Ui.Field("Height in pixels", _high), _from,
             Ui.Field("Background", Ui.Choice([("White", "white"), ("See-through", "none"), ("Black", "black"), ("The chosen color", "color")], Back, v => { Back = v; ShowSize(); })),
             Ui.Field("Open in", Ui.Choice([("A new tab", false), ("A new window", true)], false, v => OwnWindow = v)), _wrong);
         side.Width = 230;
@@ -121,6 +124,7 @@ public sealed class NewFileWindow : Dialog
         (_shape.Width, _shape.Height) = (Math.Max(2, Size.Width * scale), Math.Max(2, Size.Height * scale));
         _shape.Background = Back switch { "white" => Brushes.White, "black" => Brushes.Black, "color" => Ui.Accent, _ => Brushes.Transparent };
         _wrong.Text = "";
+        _from.IsVisible = Size == _copied;
     }
 
     protected override bool Accept()
@@ -131,7 +135,9 @@ public sealed class NewFileWindow : Dialog
             _wrong.Text = e.Message;
             return false;
         }
-        (_last, _lastBack) = (Size, Back);
+        // The next one without a copied image begins with the size that was chosen by hand.
+        if (Size != _copied) _last = Size;
+        _lastBack = Back;
         return true;
     }
 }

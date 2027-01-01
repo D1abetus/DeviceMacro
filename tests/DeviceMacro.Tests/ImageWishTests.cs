@@ -479,7 +479,7 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
-    public void A_new_image_has_ready_sizes()
+    public async Task A_new_image_has_ready_sizes()
     {
         var (model, w, part) = OpenScene();
         using var _ = model;
@@ -516,7 +516,51 @@ public class ImageWishTests
             return Task.FromResult(true);
         };
         Menu(part, "New…");
+        await Until(() => part.Tabs == 2, "the new image");
         Assert.Equal((2, 1080, 333), (part.Tabs, part.Image!.Width, part.Image.Height));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_new_image_has_the_size_of_the_copied_one()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        var sizes = new List<(int, int)>();
+        bool told = false;
+        part.AskSize = ask =>
+        {
+            ask.Show();
+            Jobs();
+            sizes.Add(ask.Size);
+            told = Says(ask, "The size of the copied image");
+            if (told) UiTests.Shot(ask, "wish-new-copied");
+            if (sizes.Count == 1) One<NumericUpDown>(ask, "Height").Value = 444;
+            Jobs();
+            Press(ask, "Make");
+            return Task.FromResult(true);
+        };
+        async Task New(int nth)
+        {
+            Menu(part, "New…");
+            await Until(() => sizes.Count == nth && part.Tabs == nth + 1, "the new image");
+        }
+        var board = TopLevel.GetTopLevel(w)!.Clipboard!;
+        await board.ClearAsync();
+        await New(1);
+        Assert.False(told);
+        var small = new SKBitmap(321, 123);
+        small.Erase(SKColors.Teal);
+        part.SetImage(ImageDoc.Of(small), "Small");
+        Menu(part, "Copy everything");
+        await Until(() => part.Told.StartsWith("Copied"), "the copy");
+        await New(2);
+        Assert.Equal(((321, 123), true), (sizes[1], told));
+        Assert.Equal((321, 123), (part.Image!.Width, part.Image.Height));
+        // A text in its place: the size that was chosen by hand is there again.
+        await board.SetTextAsync("a text");
+        await New(3);
+        Assert.Equal((444, false), (sizes[2].Item2, told));
         w.Close();
     }
 

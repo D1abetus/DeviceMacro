@@ -640,11 +640,36 @@ public sealed partial class ImagePart : AppPart
         if (Image is { } d && !_busy && !_inPanel && PartOf(d.Render(), d.Selected) is { } part) await Put(part);
     }
 
+    /// <summary>Whether the clipboard still has the image that was copied here, and not a text that was copied in this program later.</summary>
+    static async Task<bool> HasOwn(IClipboard board) => (await board.TryGetInProcessDataAsync())?.Formats.Contains(DataFormat.Bitmap) == true;
+
+    /// <summary>How big the image on the clipboard is, or the first one of copied files. Null when there is none that could be used.</summary>
+    async Task<(int Width, int Height)?> CopiedSize()
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return null;
+        try
+        {
+            (int Width, int Height)? size = null;
+            if (_copied is { } own && await HasOwn(board)) size = (own.Width, own.Height);
+            else if (await board.TryGetBitmapAsync() is { } b) using (b) size = (b.PixelSize.Width, b.PixelSize.Height);
+            else if ((await board.TryGetFilesAsync() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().FirstOrDefault(ImageFiles.CanRead) is { } file)
+                size = await Task.Run(() => ImageFiles.Open(file) is var d ? (d.Width, d.Height) : default);
+            if (size is var (w, h)) ImageDoc.Check(w, h);
+            return size;
+        }
+        // Another program can hold the clipboard, and a new image can be made without it.
+        catch (Exception e)
+        {
+            Log.Write($"ImageMacro, the size of the copied image: {e.Message}");
+            return null;
+        }
+    }
+
     async Task Paste()
     {
         if (_busy || _inPanel || _view.Busy || TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return;
         SKBitmap? image = null;
-        if (_copied != null && await board.TryGetInProcessDataAsync() != null) image = _copied;
+        if (_copied != null && await HasOwn(board)) image = _copied;
         else if (await board.TryGetBitmapAsync() is { } b)
         {
             var file = new MemoryStream();
