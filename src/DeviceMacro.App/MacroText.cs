@@ -88,6 +88,12 @@ public static class MacroText
     static string ProfileOf(MacroStep s) => ProfileName(s.Profile) is { } name ? $"\"{name}\"" : s.Profile == null ? "(none chosen)" : "(deleted)";
     static string PartOf(MacroStep s) => s.Part is { Length: > 0 } part ? PartName(part) : "(none chosen)";
 
+    /// <summary>The name in the settings window, and the one in the line of the step.</summary>
+    public static readonly (NetworkKind Value, string Choice, string Name)[] Networks =
+        [(NetworkKind.Internet, "The internet", "the internet"), (NetworkKind.Any, "Any network", "any network"), (NetworkKind.WiFi, "Wi-Fi", "Wi-Fi"), (NetworkKind.Cable, "Network cable", "a network cable")];
+
+    static string BatteryOf(MacroStep s) => s.Part switch { null => "the battery of any device", DeviceIds.Computer => "the battery of the computer", _ => $"the battery of {PartOf(s)}" };
+
     static string FileName(string? path) => string.IsNullOrWhiteSpace(path) ? "(none chosen)" : path[(path.TrimEnd('\\', '/').LastIndexOfAny(['\\', '/']) + 1)..];
     static string Window(MacroStep s) => string.IsNullOrEmpty(s.Target) ? string.IsNullOrEmpty(s.Title) ? "(none chosen)" : s.Title : s.Target;
     static string Short(string? text) => (text ?? "").ReplaceLineEndings(" ") is var t && t.Length > 80 ? t[..80] + "…" : t;
@@ -210,6 +216,11 @@ public static class MacroText
         StepKind.ChangeProfile => s.Part == null ? $"Change all to the profile {ProfileOf(s)}" : $"Change the profile of {PartOf(s)} to {ProfileOf(s)}",
         StepKind.IfProfile => $"IF the profile {ProfileOf(s)} {(s.Not == true ? "is not" : "is")} active {(s.Part == null ? "on everything" : $"on {PartOf(s)}")}",
         StepKind.IfDevice => $"IF {PartOf(s)} {(s.Not == true ? "is not" : "is")} connected",
+        StepKind.IfProgram => $"IF the program {FileName(s.Target)} {(s.Not == true ? "is not" : "is")} running",
+        StepKind.IfBattery => $"IF {BatteryOf(s)} {(Tests[(int)(s.Test ?? TextTest.Less)] is var (so, not) && s.Not == true ? not : so)} {Number(s, StepNumbers.Count, s.Count ?? Conditions.UsualLow)}%",
+        StepKind.IfCharging => $"IF {BatteryOf(s)} {(s.Not == true ? "is not" : "is")} charging",
+        StepKind.IfNetwork => $"IF {Networks.First(n => n.Value == (s.Network ?? NetworkKind.Internet)).Name} {(s.Not == true ? "is not" : "is")} connected",
+        StepKind.IfIdle => $"IF the computer {(s.Not == true ? "has not" : "has")} been idle for {Time(s, StepNumbers.Ms, s.Ms)}",
         StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
         StepKind.IfPing => $"IF the server {(string.IsNullOrWhiteSpace(s.Target) ? "(none given)" : s.Target.Trim())} {(s.Not == true ? "does not answer" : "answers")}",

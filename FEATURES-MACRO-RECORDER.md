@@ -163,9 +163,18 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Print a file | Prints a PDF, a picture, a text file or another document. |
 | Print page | Prints what shows in the active window on one page. |
 | Run PowerShell command | Runs one or many lines in Windows PowerShell without a window. |
+| IF program is running | Plays the steps inside when a program is running, also in the background without a window. |
+| IF battery level | Plays them when the battery of a device or of the computer is below or above a charge that you choose. |
+| IF battery is charging | Plays them when the battery of a device or of the computer is on the charger. |
+| IF network is connected | Plays them when the internet, any network, Wi-Fi or a network cable is connected. |
+| IF computer is idle | Plays them when the keyboard and mouse have not been used for a time. |
 
 - **Computer** has **Shut down**, **Restart**, **Sleep**, **Lock**, **Log out**, **Virtual desktop**, **Print a file**, **Print page** and **Run PowerShell command**. Shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work. **Virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View. **Print a file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. **Print page** prints what shows in the active window on one page of the chosen printer. What must be scrolled to is left out, so print a whole web page or document with the program's own printing, such as with a **Shortcut** step of Ctrl + P. A button does not repeat a macro that prints.
 - **Computer > Run PowerShell command** runs a command, or many lines of them, in Windows PowerShell without a window. **Run as administrator** is off until you turn it on, and then Windows asks for permission every time. With **Wait until it is done** the next step waits for the command, and you choose whether the macro stops, goes on or goes to a label if it fails. Stopping the macro also ends the command and the programs it has started, but not a command that runs as administrator. A button does not repeat a macro that has one of those.
+- **IF battery level** and **IF battery is charging**, also in the Device menu, are for the wireless mice, keyboards and headsets that DeviceMacro shows a charge for, and for the computer's own battery. **Any device** means that one of the connected devices is enough, such as any of them below 20%. When the charge is not known, such as when the device is off, the condition is not so, and then **IF False** plays its steps. **Test** shows the charge now. Some devices tell it only in big steps, and the old M705 only while a button set in the app is used.
+- **IF network is connected**, also in the Web menu, looks at what Windows knows and sends nothing. To test the connection itself, use **Web > Ping server**.
+- **IF computer is idle** counts from the last time you pressed or moved something. What the macros of DeviceMacro press does not count, so a macro can keep looking. Game controllers, and device buttons that only start macros, do not count as use. **Test for 5 s** tells if a device moves by itself, because then the computer is never idle.
+- All of them work in **REPEAT IF** and **REPEAT UNTIL** too. Put a **Wait** inside the REPEAT when it waits for something, such as a battery to be charged.
 
 ### Office
 
@@ -244,6 +253,7 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Open a web address | Opens a page in your browser. |
 | Ping server | An IF that asks a server whether it answers. |
 | DNS check | An IF that tests whether DNS gives an IP address for a name, and saves the address. |
+| IF network is connected | See [Computer](#computer). |
 
 - **Web > Ping server** asks a server, by its name or IP address, whether it answers. It adds an IF block: with **IF True** the steps inside are played when the server answers, with **IF False** when it does not, and with **ELSE** between them you have steps for both. **REPEAT IF** has it too, for example to wait until a server is back. You choose how long the answer is waited for, 4 seconds at first. The same server is pinged at most once a second. Some servers never answer a ping, although they work, so try yours with **Test**.
 - **Web > DNS check** tests whether DNS gives an IP address for a name, such as `google.com`. It is an IF block like **Ping server**: **IF True** when an address comes, **IF False** when it does not. It asks the DNS server of your network every time, so an old answer in the memory of Windows or a line in the hosts file does not count. **Test** shows the address. The step brings the variable `dns_ip` with it, and the address goes there, so the next steps can use it as `{dns_ip}`. You can change the name or leave it empty. When no address comes, the variable keeps what it had.
@@ -281,6 +291,7 @@ More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips).
 | --- | --- |
 | Device profile | Changes the profile of a device or of all, or checks which one is active. |
 | IF device is connected | Plays the steps inside when the device that you choose is connected, or with IF False when it is not. A device that is disabled in DeviceMacro is not connected. |
+| IF battery level, IF battery is charging | See [Computer](#computer). |
 
 **Device profile** has three choices at the top of its window:
 

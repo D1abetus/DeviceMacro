@@ -638,6 +638,11 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfVariable: return player.Variables.Matches(s);
             case StepKind.IfProfile: return await Devices.IsActive(s.Part, s.Profile, stop);
             case StepKind.IfDevice: return await Devices.IsConnected(s.Part, stop);
+            case StepKind.IfProgram: return Desk.ProgramRuns(s);
+            case StepKind.IfBattery or StepKind.IfCharging:
+                return Conditions.BatteryIs(s, s.Part == DeviceIds.Computer ? Desk.ComputerBattery() is { } own ? [own] : [] : await Devices.Batteries(s.Part, stop));
+            case StepKind.IfNetwork: return Desk.IsOnline(s.Network ?? NetworkKind.Internet);
+            case StepKind.IfIdle: return Desk.IdleTime() >= Clamp(s.Ms);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
             case StepKind.IfDns:

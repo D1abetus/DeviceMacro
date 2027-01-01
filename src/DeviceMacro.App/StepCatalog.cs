@@ -35,6 +35,11 @@ public static class StepCatalog
     /// <summary>In the Device menu this is one of the choices in the window of the step.</summary>
     static readonly StepChoice IfProfile = new("IF device profile is active", () => new() { Kind = StepKind.IfProfile, Part = "" });
 
+    // About the computer, and also in the menu of what they ask about.
+    static readonly StepChoice IfBattery = new("IF battery level", () => new() { Kind = StepKind.IfBattery, Part = "", Test = TextTest.Less, Count = Core.Conditions.UsualLow });
+    static readonly StepChoice IfCharging = new("IF battery is charging", () => new() { Kind = StepKind.IfCharging, Part = "" });
+    static readonly StepChoice IfNetwork = new("IF network is connected", () => new() { Kind = StepKind.IfNetwork, Network = NetworkKind.Internet });
+
     static readonly StepGroup
         Mouse = new("Mouse", "#4CAF6A", "M12,3 a6,6 0 0 1 6,6 v6 a6,6 0 0 1 -12,0 v-6 a6,6 0 0 1 6,-6 Z M12,3 v7 M6,10 h12",
             new("Mouse click", () => new() { Kind = StepKind.Click, Button = MouseButton.Left }),
@@ -87,7 +92,12 @@ public static class StepCatalog
             new("Virtual desktop", () => new() { Kind = StepKind.VirtualDesktop, Desktop = DesktopAction.Next }),
             new("Print a file", () => new() { Kind = StepKind.Print, Target = "" }),
             new("Print page", () => new() { Kind = StepKind.PrintWindow }),
-            new("Run PowerShell command", () => new() { Kind = StepKind.PowerShell, Text = "" })),
+            new("Run PowerShell command", () => new() { Kind = StepKind.PowerShell, Text = "" }),
+            new("IF program is running", () => new() { Kind = StepKind.IfProgram, Target = "" }),
+            IfBattery,
+            IfCharging,
+            IfNetwork,
+            new("IF computer is idle", () => new() { Kind = StepKind.IfIdle, Ms = 300_000 })),
         Clipboard = new("Clipboard", "#C08457", "M6,5 h12 v16 h-12 Z M9,3 h6 v4 h-6 Z M9,12 h6 M9,16 h6",
             new("Set the clipboard text", () => new() { Kind = StepKind.SetClipboard, Text = "" }),
             Plain("Paste", StepKind.PasteClipboard),
@@ -119,7 +129,8 @@ public static class StepCatalog
         Web = new("Web", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18",
             new("Open a web address", () => new() { Kind = StepKind.Url, Target = "" }),
             new("Ping server", () => new() { Kind = StepKind.IfPing, Target = "", TimeoutMs = ServerPing.UsualTime }),
-            new("DNS check", () => new() { Kind = StepKind.IfDns, Target = "", TimeoutMs = ServerPing.UsualTime })),
+            new("DNS check", () => new() { Kind = StepKind.IfDns, Target = "", TimeoutMs = ServerPing.UsualTime }),
+            IfNetwork),
         Sound = new("Audio", "#8B7CF6", "M4,9.5 h3.5 l5,-4.5 v14 l-5,-4.5 h-3.5 Z M16,9 q2.5,3 0,6 M18.5,6.5 q5,5.5 0,11",
             new("Play a sound", () => new() { Kind = StepKind.Sound, Target = "", Volume = 100 }),
             Plain("Stop sounds", StepKind.StopSounds),
@@ -132,7 +143,9 @@ public static class StepCatalog
             new("Play the latest clip", () => new() { Kind = StepKind.PlayClip, Volume = 100 })),
         Device = new("Device", "#D98CF5", "M2,8 h11 v9 h-11 Z M4.5,11 h.5 M7.5,11 h.5 M10.5,11 h.5 M5,14 h5 M19,7 a3,3 0 0 1 3,3 v4 a3,3 0 0 1 -6,0 v-4 a3,3 0 0 1 3,-3 Z M19,7 v3",
             new("Device profile", () => new() { Kind = StepKind.ChangeProfile, Part = "" }),
-            new("IF device is connected", () => new() { Kind = StepKind.IfDevice, Part = "" })),
+            new("IF device is connected", () => new() { Kind = StepKind.IfDevice, Part = "" }),
+            IfBattery,
+            IfCharging),
         Pads = new("Launchpad", "#EC4899", "M4,4 h6 v6 h-6 Z M14,4 h6 v6 h-6 Z M4,14 h6 v6 h-6 Z M14,14 h6 v6 h-6 Z",
             new("Change pad color", () => new() { Kind = StepKind.PadColor, Color = "#EF4444", Effect = PadEffect.Steady }),
             new("Next page", () => new() { Kind = StepKind.PadPage, Page = PadPage.Next }),
@@ -197,7 +210,7 @@ public static class StepCatalog
     };
 
     /// <summary>Every IF, in the order of the IF menu.</summary>
-    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Files, Clipboard, Color, Image, Web, Variables, Input, Device }.SelectMany(g => g.Choices).Where(c => c.Make().IsCondition), IfProfile];
+    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Computer, Files, Clipboard, Color, Image, Web, Variables, Input, Device }.SelectMany(g => g.Choices).Where(c => c.Make().IsCondition).Distinct(), IfProfile];
 
     public static StepGroup GroupOf(MacroStep s) => ByKind.GetValueOrDefault(s.Kind) ?? (s.IsCondition || s.Kind is StepKind.Else or StepKind.EndIf ? If : Other);
 

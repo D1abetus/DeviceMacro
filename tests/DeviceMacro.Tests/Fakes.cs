@@ -138,6 +138,12 @@ sealed class FakeDesktop : IDesktop
         return Leaves;
     }
     public bool IsRunning(string program) => Running.Contains(program);
+    public BatteryLevel? Battery;
+    public BatteryLevel? ComputerBattery() => Battery;
+    public readonly HashSet<NetworkKind> Networks = [];
+    public bool IsOnline(NetworkKind network) => Networks.Contains(network);
+    public long Idle;
+    public long IdleTime() => Idle;
     public IReadOnlyList<string> SoundPrograms() => ["chrome", "spotify"];
     public bool ChangeSound(string program, int? volume, Turn turn)
     {

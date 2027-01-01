@@ -11,7 +11,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow,
     WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject, WaitObject,
     WaitVoice, IfVoice, Speak, WaitSound,
-    ChangeProfile, IfProfile, IfDevice }
+    ChangeProfile, IfProfile, IfDevice,
+    IfProgram, IfBattery, IfCharging, IfNetwork, IfIdle }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -226,8 +227,10 @@ public sealed class MacroStep
 
     /// <summary>The <see cref="Core.Profile.Id"/> of the profile to change to or to look for.</summary>
     public string? Profile { get; set; }
-    /// <summary>Whose profile it is: a device, "voice" or "sound" of <see cref="DeviceIds"/>. Null is everything, and empty is not chosen yet. For <see cref="StepKind.IfDevice"/>, the device.</summary>
+    /// <summary>Whose profile it is: a device, "voice" or "sound" of <see cref="DeviceIds"/>. Null is everything, and empty is not chosen yet. For <see cref="StepKind.IfDevice"/>, the device. For a battery, the device or <see cref="DeviceIds.Computer"/>, and null is any device.</summary>
     public string? Part { get; set; }
+    /// <summary>The connection that is looked for. Null is the internet.</summary>
+    public NetworkKind? Network { get; set; }
 
     /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
     public bool? Folded { get; set; }
@@ -235,7 +238,8 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfProfile or StepKind.IfDevice;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfProfile or StepKind.IfDevice
+        or StepKind.IfProgram or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfNetwork or StepKind.IfIdle;
 
     public MacroStep Copy()
     {

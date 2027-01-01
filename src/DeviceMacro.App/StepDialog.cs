@@ -137,6 +137,15 @@ public sealed class StepDialog : Dialog
         StepKind.IfWindowActive => [WindowIs(s), .. Window(s)],
         StepKind.ChangeProfile or StepKind.IfProfile => ProfileParts(s),
         StepKind.IfDevice => DeviceParts(s),
+        StepKind.IfProgram => [Program(s), Hint("A program counts also when it has no window, such as one that runs in the background."),
+            Test("Test", () => AskNow("Looking…", (d, stop) => Task.Run(() => d.ProgramRuns(Now(s)) ? "The program is running." : "The program is not running.", stop)))],
+        StepKind.IfBattery or StepKind.IfCharging => BatteryParts(s),
+        StepKind.IfNetwork => [Field("Connection", Ui.Choice(MacroText.Networks.Select(n => (n.Choice, n.Value)), s.Network ?? NetworkKind.Internet, v => Redraw(() => s.Network = v))),
+            Hint(s.Network is null or NetworkKind.Internet ? "This is what Windows tells on the taskbar, and it can be a moment late. Ping server in the Web menu tests the connection itself."
+                : "A network counts also when the internet does not work in it."),
+            Test("Test", () => AskNow("Looking…", (d, stop) => Task.Run(() => d.IsOnline(s.Network ?? NetworkKind.Internet) ? "It is connected." : "It is not connected.", stop)))],
+        StepKind.IfIdle => [Field("The keyboard and mouse have not been used for at least", Time(s, s.Ms ?? 0, v => s.Ms = v)),
+            Hint("What macros press and move does not count. Game controllers, and device buttons that only start macros, don't count as use."), Test("Test for 5 s", IdleNow)],
         StepKind.SetClipboard => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v)))],
         StepKind.IfClipboard =>
         [
@@ -565,6 +574,38 @@ public sealed class StepDialog : Dialog
             Hint("The list has the devices that have been connected to DeviceMacro. A wireless device that is off or asleep, or one that is disabled in DeviceMacro, may count as not connected."),
             Test("Test", () => Say(_model.IsConnected(s.Part), "The device is connected.", "The device is not connected."))];
     }
+
+    Control[] BatteryParts(MacroStep s)
+    {
+        var parts = _model.BatteryParts.ToList();
+        // First one that has told its charge, because that is surely wireless.
+        if (s.Part == "") s.Part = (parts.Find(p => _model.Batteries.LevelOf(p.Part) != null) is { Part: { } known } ? known : null) ?? (parts.Count > 0 ? parts[0].Part : DeviceIds.Computer);
+        if (s.Part is { } own and not DeviceIds.Computer && !parts.Exists(p => p.Part == own)) parts.Add((own, _model.PartName(own)));
+        var battery = Field("Battery of", Ui.Choice([.. parts.Select(p => (p.Name, (string?)p.Part)), ("Any device", null), ("The computer", DeviceIds.Computer)], s.Part, v => s.Part = v));
+        Control[] level = s.Kind == StepKind.IfCharging ? [] : [Field("The charge", Ui.Row(
+            Ui.Choice<TextTest>([("is less than", TextTest.Less), ("is at most", TextTest.AtMost), ("is more than", TextTest.More), ("is at least", TextTest.AtLeast)], s.Test ?? TextTest.Less, v => s.Test = v),
+            Num(s, StepNumbers.Count, s.Count ?? Conditions.UsualLow, 0, 100, 5, v => s.Count = v), Ui.Hint("%")))];
+        return [battery, .. level,
+            Hint(s.Kind == StepKind.IfCharging ? "A full battery counts as charging while it is on the charger." : "Some devices tell their charge only in big steps, such as the Arctis Nova Pro Wireless in steps of 12.5%."),
+            Hint("Any device means that one of the connected devices is enough. When the charge is not known, such as when the device is off, this counts as not so."),
+            Test("Test", () => AskNow("Looking…", (d, _) =>
+            {
+                var now = Now(s);
+                IReadOnlyList<(string Name, BatteryLevel Level)> all = now.Part == DeviceIds.Computer ? d.ComputerBattery() is { } mine ? [("The computer", mine)] : [] : _model.BatteriesOf(now.Part);
+                if (all.Count == 0) return Task.FromResult(now.Part == DeviceIds.Computer ? "This computer has no battery." : "The charge is not known now.");
+                string told = string.Join(", ", all.Select(b => $"{b.Name}: {b.Level.Percent}%{(b.Level.Charging ? ", on the charger" : "")}"));
+                return Task.FromResult($"{told}. {(Conditions.BatteryIs(now, all.Select(b => b.Level)) ? "Yes, that is so now." : "No, that is not so now.")}");
+            }))];
+    }
+
+    /// <summary>Some mice and controllers move by themselves, and then the computer is never idle.</summary>
+    void IdleNow() => AskNow("Don't touch the keyboard or mouse for 5 seconds…", async (d, stop) =>
+    {
+        await Task.Delay(IdleTestTime, stop);
+        return d.IdleTime() >= IdleTestTime * 8 / 10 ? "It works. Nothing was pressed or moved." : "Something was pressed or moved. If it was not you, a device does it by itself.";
+    });
+
+    internal static int IdleTestTime { get; set; } = 5000;
 
     Control[] ProfileParts(MacroStep s)
     {

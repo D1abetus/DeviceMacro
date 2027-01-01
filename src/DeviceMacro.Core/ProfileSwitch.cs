@@ -122,6 +122,8 @@ public interface IDeviceControl
     /// <summary>The profile is in use when the task ends.</summary>
     Task Change(string? part, string? profile, CancellationToken stop);
     Task<bool> IsConnected(string? device, CancellationToken stop);
+    /// <summary>The charge of a device, or of all devices for null. Empty when it is not known.</summary>
+    Task<IReadOnlyList<BatteryLevel>> Batteries(string? device, CancellationToken stop);
 }
 
 /// <summary>Which profiles come into use.</summary>
