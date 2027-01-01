@@ -24,10 +24,6 @@ public sealed class PartTabs : UserControl
 
     readonly WrapPanel _tabs = new() { ItemSpacing = 6, LineSpacing = 6 };
 
-    static readonly IBrush GreenBack = Themes.Brush(t => t.Light ? "#CFF1DC" : "#1B3A2A"), GreenEdge = Themes.Brush(t => t.Light ? "#1E9E58" : "#37C978");
-    /// <summary>The open tab is green instead of the color of the theme.</summary>
-    public bool Green { get; init; }
-
     readonly ScrollViewer _scroll;
     bool _oneRow;
     object? _chosen;
@@ -107,7 +103,7 @@ public sealed class PartTabs : UserControl
         };
         var row = Ui.Row(open, ends);
         row.Spacing = 0;
-        var all = new Border { Tag = t.Key, Child = row, Padding = new Thickness(0, 0, 2, 0), CornerRadius = new CornerRadius(Green ? 10 : 6), Background = !chosen ? Ui.Well : Green ? GreenBack : Ui.Chosen, BorderBrush = !chosen ? Ui.Edge : Green ? GreenEdge : Ui.Accent, BorderThickness = new Thickness(1) };
+        var all = new Border { Tag = t.Key, Child = row, Padding = new Thickness(0, 0, 2, 0), CornerRadius = new CornerRadius(6), Background = chosen ? Ui.Chosen : Ui.Well, BorderBrush = chosen ? Ui.Accent : Ui.Edge, BorderThickness = new Thickness(1) };
         all.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Middle) CloseAsked?.Invoke(t.Key); };
         return all;
     }

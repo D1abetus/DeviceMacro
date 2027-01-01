@@ -68,7 +68,7 @@ public sealed class ClipPart : AppPart
     readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuPause, _menuStop, _menuRecord, _menuSettings, _clearEnvelope, _menuClose, _menuNewTab;
     readonly Control[] _needSound, _needSelection, _needRest;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
-    readonly PartTabs _tabRow = new() { OneRow = true, Green = true };
+    readonly PartTabs _tabRow = new() { OneRow = true };
     readonly List<Tab> _tabs = [new()];
     /// <summary>The tab that shows. Everything on the page is for it.</summary>
     Tab _tab;
