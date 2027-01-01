@@ -27,7 +27,7 @@ The lists of features tell every function and what it does:
    The row at the bottom of **Home** shows which macros are running and which devices are connected, with the battery of the wireless ones. The big red emergency button beside the logo stops every running macro and sound at once, and lets go of their keys and mouse buttons. The macros can be started again right after.
    The small button on each opens that part in a window of its own, and each press opens one more. The part stays in the main window too. See [Many windows](FEATURES-DEVICEMACRO.md#many-windows).
 4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Drag the tabs with the mouse to put them in the order you like. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [list of supported devices](SUPPORTED-DEVICES.md).
-5. **Disable**, at the top right, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
+5. **Disable**, in the **⋯** menu at the top right, lets go of the open device so that another program can use it. It stays disabled, also after a restart, until you press **Enable**. The other devices go on working.
 
 To remove it, open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`; delete that folder to remove them too.
 `DeviceMacro.exe` in the [releases](https://github.com/D1abetus/DeviceMacro/releases/latest) is the same program without an installer. Both use the same settings.
@@ -37,7 +37,7 @@ The keyboard then goes back to the lights stored in its own memory.
 
 ## Good to know
 
-- When the battery of a wireless mouse, keyboard or headset goes down to 20%, a small window tells it in the corner of the screen, and once more at half of that. It shows also while DeviceMacro is hidden, but not on top of a game that uses exclusive full screen. **Disable battery warning**, beside the battery on each device's page, stops it for that device.
+- When the battery of a wireless mouse, keyboard or headset goes down to 20%, a small window tells it in the corner of the screen, and once more at half of that. It shows also while DeviceMacro is hidden, but not on top of a game that uses exclusive full screen. **Disable battery warning**, in the **⋯** menu at the top right of each device's page, stops it for that device.
 - A game or program running as administrator only accepts macros if DeviceMacro also runs as administrator.
 - Some online games ban macros. Check the rules of the game.
 - Settings and the log are in `%APPDATA%\DeviceMacro`. **Settings > Log** on the home page opens that folder. Macro text is stored there as plain text.
@@ -71,7 +71,7 @@ Good to know about both:
 
 ## If the lights or G-keys stop
 
-Press **Reconnect** at the top. **Stop all macros**, on the profile row of the devices, SoundMacro and VoiceMacro, ends every running macro and lets go of its keys. Its shortcut is the same in every part of the app. Choose it on the home page, with a right-click on the red button or in **Settings > Shortcuts**, or in the settings of each part.
+Press **⋯** at the top right and choose **Reconnect**. **Stop all macros**, in the same row, and on the profile row of SoundMacro and VoiceMacro, ends every running macro and lets go of its keys. Its shortcut is the same in every part of the app. Choose it on the home page, with a right-click on the red button or in **Settings > Shortcuts**, or in the settings of each part.
 
 ## Updates
 

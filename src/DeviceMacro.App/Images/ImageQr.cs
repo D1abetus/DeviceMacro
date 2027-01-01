@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -62,6 +63,7 @@ public sealed partial class ImagePart
         (told.TextAlignment, told.MaxWidth) = (TextAlignment.Center, 460);
         var body = new ContentControl();
         var tabs = Ui.Row();
+        var copy = Ui.Button("Copy", () => _copyPanel?.Invoke(), "Copies the code as an image, to paste in another program (Ctrl+C)");
         bool again = false, runs = false, open = true;
         (bool[,] Code, QrLook Look)? made = null;
 
@@ -285,6 +287,15 @@ public sealed partial class ImagePart
 
         tabs.Children.AddRange(new[] { "Content", "Colors", "Shapes", "Logo", "Size" }.Select(t => (Control)Ui.Button(t, () => Tab(t))));
         tabs.Spacing = 4;
+        async Task Copy()
+        {
+            try
+            {
+                var (code, look) = Ready();
+                await Put(QrPainter.Draw(code, look, _qrSize));
+            }
+            catch (InvalidOperationException e) { Tell(e.Message, true); }
+        }
         var files = Ui.Field("Save straight to a file", Ui.Row(Ui.Button("PNG…", () => _ = File(".png")), Ui.Button("SVG…", () => _ = File(".svg"), "Stays sharp in every size"), Ui.Button("PDF…", () => _ = File(".pdf"), "Stays sharp in every size")));
         var layer = Ui.Button("Add as a layer", () =>
         {
@@ -302,7 +313,6 @@ public sealed partial class ImagePart
             catch (InvalidOperationException e) { Tell(e.Message, true); }
         }, "Puts the code on top of the open image, where you can move it and change its size");
         layer.IsVisible = Image != null;
-        layer.HorizontalAlignment = HorizontalAlignment.Left;
 
         Panel("QR code", "Open in the editor", () =>
         {
@@ -311,7 +321,8 @@ public sealed partial class ImagePart
             ClosePanel();
             Take(ImageDoc.Of(b), Name(), null);
             return true;
-        }, tabs, body, layer, files);
+        }, tabs, body, Ui.Row(copy, layer), files);
+        _copyPanel = () => _ = Copy();
         _closed = () => open = false;
         _side.Width = 368;
         _cover.Child = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(20), Children = { picture, told } };
@@ -322,5 +333,14 @@ public sealed partial class ImagePart
 
     /// <summary>Over the image while something else is made.</summary>
     readonly Border _cover = new() { Background = Ui.Well, IsVisible = false };
-    Action? _closed;
+    Action? _closed, _copyPanel;
+
+    /// <summary>Ctrl+C copies the code also while a text is being written, unless a part of that text is selected.</summary>
+    void CopyInPanel(object? sender, KeyEventArgs e)
+    {
+        if (_copyPanel == null || e.Key != Key.C || e.KeyModifiers != KeyModifiers.Control) return;
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox { SelectedText.Length: > 0 }) return;
+        e.Handled = true;
+        _copyPanel();
+    }
 }

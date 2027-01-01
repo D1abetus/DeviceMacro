@@ -172,6 +172,7 @@ public sealed partial class ImagePart : AppPart
         _view.ViewChanged += ShowPlace;
         _view.CropChanged += () => { if (_view.Tool == ImageTool.Crop) ShowCrop(); };
 
+        AddHandler(KeyDownEvent, CopyInPanel, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
         {
@@ -404,7 +405,7 @@ public sealed partial class ImagePart : AppPart
         // What is from a file is saved. A screenshot or something pasted is not.
         (_saved, _file, _title) = (file != null ? doc : null, file, name);
         if (file != null) _model.Remember(RecentKind.Image, file);
-        _view.OnMask = false;
+        (_view.OnMask, _backChosen, _back) = (false, false, null);
         Tell("");
         ShowAll();
         _view.Fit();
@@ -529,7 +530,13 @@ public sealed partial class ImagePart : AppPart
 
     Task<bool> Save() => _file != null && ImageFiles.CanWrite(_file) ? SaveTo(_file) : SaveAs();
 
-    async Task<bool> SaveAs() => await PickPlace(null) is { } path && await SaveTo(path);
+    async Task<bool> SaveAs()
+    {
+        if (await PickPlace(null) is not { } path) return false;
+        // Another file can have another background.
+        _backChosen = false;
+        return await SaveTo(path);
+    }
 
     /// <param name="ending">Null lets the person choose.</param>
     async Task<string?> PickPlace(string? ending)
@@ -554,10 +561,17 @@ public sealed partial class ImagePart : AppPart
     public async Task<bool> SaveTo(string file)
     {
         if (Image is not { } d) return false;
+        if (!ImageFiles.CanSeeThrough(file) && !_backChosen)
+        {
+            SKBitmap? open = null;
+            await Work("Saving", async () => open = await Task.Run(() => { var b = d.Render(); return BackColor.IsNeeded(b) ? b : null; }));
+            if (open != null && !await AskBack(open, Path.GetExtension(file)[1..].ToUpperInvariant().Replace("JPEG", "JPG"))) return false;
+        }
         bool done = false;
+        var back = _back;
         await Work("Saving", async () =>
         {
-            await Task.Run(() => ImageFiles.Save(d, file));
+            await Task.Run(() => ImageFiles.Save(d, file, back: back));
             (_saved, _file, _title, done) = (d, file, Path.GetFileName(file), true);
             _model.Remember(RecentKind.Image, file);
             ShowHead();
@@ -662,6 +676,7 @@ public sealed partial class ImagePart : AppPart
             (Key.C, KeyModifiers.Control | KeyModifiers.Shift) => () => _ = Capture(false),
             (Key.Q, KeyModifiers.Control | KeyModifiers.Shift) => AskQr,
             (Key.V, KeyModifiers.Control) => () => _ = Paste(),
+            (Key.C, KeyModifiers.Control) when _copyPanel != null => _copyPanel,
             _ when Image == null => null,
             (Key.W, KeyModifiers.Control) => Close,
             (Key.E, KeyModifiers.Control) => AskExport,

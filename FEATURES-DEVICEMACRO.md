@@ -88,9 +88,19 @@ These work in the picture of every device that has buttons. The right mouse butt
 - The left mouse button and ordinary keys ask before a paste changes them, as they do in the menu.
 - The [Launchpad](#launchpad) and the [Stream Deck](#stream-deck) also copy colors, texts and pictures, so they have their own copies.
 
+### The page of a device
+
+- **Tabs:** each connected device has one with its picture. The dot is green when the device works, and the battery is in the corner. Hold the mouse on a tab to see the name.
+- **The bar:** the profile, then the sections of the device, such as Macro, Sensitivity and Lights. **⋯** beside the profile has New, Copy, Rename, Delete and Automatic. **⋯** at the right has Reconnect, Disable, the battery warning and Devices.
+- **Colors:** a button with something set has a color and a small picture: purple for a macro, orange for a sound, blue for a key or a shortcut, turquoise for other actions and grey for a disabled one.
+- **Card under the mouse:** hold the mouse on a button that has something set to see what it does and the first steps of its macro. **Play** on the card plays the macro.
+- **List:** every button that has something set is under the picture, and on the Launchpad beside it. A click shows the button in the picture.
+- **Live:** a button that you press on the device flashes in the picture, and it glows green while its macro runs.
+- **Glow:** the color of the device's lights shines behind the page. Turn it off in **Settings** on the page.
+
 ## Ordinary keys
 
-Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB, SideWinder X4, G915 and the other keyboards with macro keys, any key can have a macro or be disabled: letters, Enter, Ctrl, the numpad and the media keys. Keys with something set are bright.
+Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB, SideWinder X4, G915 and the other keyboards with macro keys, any key can have a macro or be disabled: letters, Enter, Ctrl, the numpad and the media keys. Keys with something set have a color.
 
 - DeviceMacro warns before a key loses its own work. After you accept the warning, it stays away for 10 minutes. **Default** in the key's menu brings the key back, and needs only the mouse.
 - On a K95, only that keyboard's key changes. On the others the key changes on every keyboard you type with, because Windows does not tell which one a key came from.
@@ -116,7 +126,7 @@ waits for a key, pauses or blocks input is playing. Only a recording keeps the k
 
 ## Automatic profiles
 
-Press **Automatic** on the profile row, add a program and choose its profile. When its window comes to the front, the profile changes in about half a second.
+Press **⋯** beside the profile and choose **Automatic**, add a program and choose its profile. When its window comes to the front, the profile changes in about half a second.
 
 - **Choose an open window** lists what is running. **Choose a file** takes a program that is closed, and **Write the name** works for both.
 - With **Title contains**, only windows with that text in their title count. If two lines fit, the one with the longer text is used.
@@ -235,7 +245,7 @@ Under **Lights**, press **Save to keyboard** and choose a keyboard profile. The 
 - The six G-keys or S-keys can be set, on the Vanguard also the Stream Deck key, and on the K100 and the Vanguard the dial: turning left, turning right and pressing.
 - All lights have one color: Static, Breathing, Color cycle or Off, with a brightness. Single keys have no colors of their own.
 - While DeviceMacro runs, the keyboard does not use the lights and macros that are stored in it. The dial of the Vanguard changes the volume until you set something else, and the dial of the K100 does nothing. Quitting the app gives the keyboard back to its own settings, and nothing is stored in it.
-- If an ordinary key stops typing, press **Disable** at the top right and tell which key it was. The extra keys of European Vanguards are the least certain.
+- If an ordinary key stops typing, press **⋯** at the top right, choose **Disable** and tell which key it was. The extra keys of European Vanguards are the least certain.
 - Quit iCUE, because it uses the same commands.
 
 The **Galleon 100 SD** has no G-keys. Its twelve display keys, two dials and big display work as a [Stream Deck](#stream-deck), and the rest is an ordinary keyboard. Quit iCUE and the Stream Deck app.
@@ -278,7 +288,7 @@ These have no macro keys of their own, so you pick up to twelve keys that start 
 Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G502 X LIGHTSPEED use the same commands and are accepted too.
 
 - **Sensitivity** has the speeds, DPI shift and the report rate, on the cable and wireless. **Lights** has the effect, color and brightness.
-- The battery's charge shows on the right, beside **Macro**, **Sensitivity** and **Lights**.
+- The battery's charge shows in the corner of its tab.
 - Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
 - G9 on its default switches that mouse to the next profile while any button is set.
