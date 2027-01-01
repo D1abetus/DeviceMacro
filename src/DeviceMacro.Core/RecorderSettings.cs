@@ -18,6 +18,8 @@ public sealed class RecorderSettings
     public bool KeepWindow { get; set; }
     /// <summary>The Mouse Path Overlay: the movements are drawn on the screen.</summary>
     public bool ShowMousePath { get; set; }
+    /// <summary>Macros open in Block mode, as boxes joined with lines, and not as a list.</summary>
+    public bool Blocks { get; set; }
 
     public bool RecordKeyboard { get; set; } = true;
     public bool RecordMouse { get; set; } = true;

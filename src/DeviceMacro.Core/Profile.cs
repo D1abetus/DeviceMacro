@@ -228,6 +228,9 @@ public sealed class MacroStep
     /// <summary>A recorded movement can have thousands of points, so it is closed until the person opens it.</summary>
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
+    /// <summary>Left and top of the step's box in Block mode, when the person has moved it. Null is where it goes by itself, see <see cref="MacroMap"/>.</summary>
+    public List<int>? BlockAt { get; set; }
+
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject;
 
@@ -243,6 +246,7 @@ public sealed class MacroStep
         s.If = If?.Copy();
         s.Hear = Hear?.Copy();
         if (Frame != null) s.Frame = [.. Frame];
+        if (BlockAt != null) s.BlockAt = [.. BlockAt];
         return s;
     }
 }
@@ -277,6 +281,8 @@ public sealed class Macro
     public int RepeatDelayMs { get; set; } = 50;
     /// <summary>Plays the macro from the keyboard. Null until the person gives it one.</summary>
     public MacroHotKey? HotKey { get; set; }
+    /// <summary>Left and top of the Start box in Block mode, when the person has moved it.</summary>
+    public List<int>? StartBlockAt { get; set; }
 
     // Up to version 0.2 a macro was one action with a kind. These are read once and turned into steps.
     [JsonInclude] internal string? Kind { get; set; }
@@ -313,6 +319,7 @@ public sealed class Macro
         var m = (Macro)MemberwiseClone();
         m.Steps = [.. Steps.Select(s => s.Copy())];
         m.HotKey = HotKey?.Copy();
+        if (StartBlockAt != null) m.StartBlockAt = [.. StartBlockAt];
         if (Shortcut != null) m.Shortcut = [.. Shortcut];
         // A copy plays its steps like any other macro.
         m.HoldsUntilRelease = false;
