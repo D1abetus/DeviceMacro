@@ -43,7 +43,7 @@ sealed class ClipParts(Action changed)
     }
 }
 
-/// <summary>The settings of ClipMacro: recording and playing on one tab, and the shortcuts on the other. Changes are kept as they are made.</summary>
+/// <summary>The settings of ClipMacro: general ones, recording and playing, and the shortcuts, each on a tab. Changes are kept as they are made.</summary>
 public sealed class ClipSettingsWindow : Dialog
 {
     internal const string WhenKeysWork = "Works while ClipMacro is open or records, also inside another program. The other program does not get the key then.";
@@ -52,12 +52,14 @@ public sealed class ClipSettingsWindow : Dialog
 
     public ClipSettingsWindow(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs) : base("ClipMacro settings", false, "Close")
     {
-        var audio = new ContentControl();
-        // Not from ClipMacro's page, so that its own list of devices follows a choice that is made here.
-        void Load() => audio.Content = Ui.Column(AudioSettings.Clips(model, inputs, outputs, audio, Load));
+        var general = new ContentControl();
+        void Load() => general.Content = Ui.Column(AudioSettings.ClipGeneral(model, general, Load));
         Load();
+        // Not from ClipMacro's page, so that its own list of devices follows a choice that is made here.
+        var audio = new ContentControl();
+        audio.Content = Ui.Column(AudioSettings.ClipSound(model, inputs, outputs, audio));
         static TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 16, Content = new ScrollViewer { Content = body, FontSize = 14 } };
-        var tabs = new TabControl { Width = 560, Height = 570, Padding = new Avalonia.Thickness(0, 14, 0, 0), Items = { Tab("Audio", audio), Tab("Shortcuts", Keys(model)) } };
+        var tabs = new TabControl { Width = 560, Height = 570, Padding = new Avalonia.Thickness(0, 14, 0, 0), Items = { Tab("General", general), Tab("Audio", audio), Tab("Shortcuts", Keys(model)) } };
         void StopPickers()
         {
             foreach (var p in _pickers.Values) p.Stop();

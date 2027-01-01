@@ -73,6 +73,10 @@ public sealed class ClipPart : AppPart
     (string File, string? Note, bool Mine)? _recorded;
     /// <summary>The recording that shows here now. Null for a moment when this page has just asked for one.</summary>
     ClipTake? _take;
+    /// <summary>The next recording goes into this sound, at this place. Null when it is opened as a sound of its own.</summary>
+    (SoundData To, int At)? _addTo;
+    /// <summary>The question about what is done with the open sound when Record is pressed.</summary>
+    Flyout? _asking;
     ClipOrder? _order;
     /// <summary>What was open before the order. It comes back afterwards.</summary>
     Doc? _before;
@@ -100,6 +104,8 @@ public sealed class ClipPart : AppPart
     public event Action? NewWindow;
     /// <summary>A recording, and a note about it, that needs another window, because the sound here is not saved.</summary>
     public event Action<string, string?>? OpenBeside;
+    /// <summary>A new recording was asked for in another window, so that the sound here stays open.</summary>
+    public event Action? RecordBeside;
     /// <summary>What is open, for the title of the window.</summary>
     public event Action<string>? NameChanged;
 
@@ -546,10 +552,67 @@ public sealed class ClipPart : AppPart
         if (_take is { } take) _ = _model.Clips?.Pause(take, on);
     }
 
-    void StartRecording()
+    internal void StartRecording()
     {
         if (_recording) PauseRecording(false);
+        // Another try for SoundMacro takes the place of the one before, which Undo brings back.
+        else if (_doc is { Sound.Length: > 0 } && _order == null) RecordOver(_model.Config.ClipOver);
         else _ = Record();
+    }
+
+    /// <summary>Records when a sound is open already.</summary>
+    void RecordOver(ClipOver how)
+    {
+        if (_doc is not { } d || _busy || _recording || _model.Clips == null) return;
+        // What asks something must be seen, and the shortcut may have been pressed in another program.
+        if ((how == ClipOver.Ask || how == ClipOver.Save && !Saved) && TopLevel.GetTopLevel(this) is Window w) PartWindow.BringForward(w);
+        void Close() { if (Clear()) _ = Record(); }
+        switch (how)
+        {
+            case ClipOver.Cancel: Tell("Nothing was recorded, because a sound is open. Settings > General > Record default changes what Record does then."); break;
+            case ClipOver.Save: IfSavedNow(Close); break;
+            case ClipOver.DontSave: Close(); break;
+            case ClipOver.NewWindow:
+                _playing?.Cancel();
+                RecordBeside?.Invoke();
+                break;
+            case ClipOver.Start: _ = Record((d.Sound, 0)); break;
+            case ClipOver.Cursor: _ = Record((d.Sound, _view.From)); break;
+            case ClipOver.End: _ = Record((d.Sound, d.Sound.Length)); break;
+            default: AskRecord(d); break;
+        }
+    }
+
+    void AskRecord(Doc d)
+    {
+        if (_asking != null) return;
+        var fly = _asking = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        fly.Closed += (_, _) => _asking = null;
+        Button Choice(string text, ClipOver? how, string? tip = null)
+        {
+            var b = Ui.Button(text, () => { fly.Hide(); if (how is { } h) RecordOver(h); }, tip);
+            b.HorizontalAlignment = HorizontalAlignment.Stretch;
+            return b;
+        }
+        var close = Choice(d.Saved ? "Close it" : "Save and close", ClipOver.Save, "The new recording takes its place here");
+        close.Classes.Add("accent");
+        var text = Ui.Hint($"\"{d.Name}\" is open. What do you want to do?");
+        text.MaxWidth = 320;
+        var drop = Choice("Don't save", ClipOver.DontSave, "This sound is closed without saving. Undo brings it back.");
+        drop.IsVisible = !d.Saved;
+        fly.Content = Ui.Column(text, close, drop,
+            Choice("Record in a new window", ClipOver.NewWindow, "This sound stays open here"),
+            Choice("Record to beginning", ClipOver.Start, "The new recording goes before this sound"),
+            Choice($"Record to selection, {WaveView.Time((double)_view.From / d.Sound.Rate, 3)}", ClipOver.Cursor, "The new recording goes to the cursor, or where the selection starts. What is after that place moves later."),
+            Choice("Record to end", ClipOver.End, "The new recording goes after this sound"),
+            Choice("Cancel", null));
+        fly.ShowAt(_record);
+    }
+
+    /// <summary>Saves first when something is not saved. A save that failed or was cancelled stops here.</summary>
+    async void IfSavedNow(Action then)
+    {
+        if (Saved || await Save()) then();
     }
 
     /// <summary>The Play button. After a pause it goes on.</summary>
@@ -1209,9 +1272,11 @@ public sealed class ClipPart : AppPart
     // --- recording and playing ---------------------------------------------------------
 
     /// <summary>The file is written while the recording goes on, so nothing is lost if something goes wrong.</summary>
-    async Task Record()
+    /// <param name="addTo">The open sound and the place in it where the recording goes.</param>
+    async Task Record((SoundData To, int At)? addTo = null)
     {
         if (_model.Clips is not { } clips || _busy || _recording) return;
+        _addTo = addTo;
         try
         {
             ShowRecording(null);
@@ -1254,7 +1319,7 @@ public sealed class ClipPart : AppPart
 
     /// <summary>
     /// Opens the newest recording. While the page is not in sight it waits, so that recording clips all day does not fill the memory.
-    /// What is not saved is not pushed aside: a new recording of this page then opens in a window of its own, and one that a button made is left in its folder.
+    /// One of this page goes into the open sound when that was chosen. What is not saved is not pushed aside: a recording then opens in a window of its own, and one that a button made is left in its folder.
     /// </summary>
     void OpenRecorded()
     {
@@ -1262,11 +1327,26 @@ public sealed class ClipPart : AppPart
         _recorded = null;
         bool unsaved = _doc is { Saved: false, Sound.Length: > 0 };
         if (!File.Exists(file)) return;
-        // Another try for SoundMacro takes the place of the one before, which Undo brings back.
-        if (mine && unsaved && _order == null && OpenBeside is { } beside) beside(file, note);
+        if (mine && _addTo is var (to, at) && _doc?.Sound == to) _ = AddRecording(file, note, at);
+        else if (mine && unsaved && _order == null && OpenBeside is { } beside) beside(file, note);
         else if (mine) _ = OpenRecording(file, note);
         else if (!unsaved) _ = OpenSound(file, note);
         else Tell($"A new clip was recorded: {file}. It was not opened, because this sound has edits that are not saved. File > Open opens it.");
+    }
+
+    /// <summary>The cursor goes after the new part, so that the next one can go on from there.</summary>
+    async Task AddRecording(string file, string? note, int at)
+    {
+        _addTo = null;
+        if (!await Add([file], at))
+        {
+            // Too long together, for example. The recording is not lost.
+            OpenBeside?.Invoke(file, $"The recording was not added to the other sound. {_tell.Text}");
+            return;
+        }
+        GoTo(_view.To);
+        if (note != null) Tell(note);
+        Remove(file);
     }
 
     void EndRecording()
@@ -1422,15 +1502,16 @@ public sealed class ClipPart : AppPart
     int PlaceOf(DragEventArgs e) => e.GetPosition(_view) is var p && new Rect(_view.Bounds.Size).Contains(p) ? _view.SampleAt(p.X) : _doc?.Sound.Length ?? 0;
 
     /// <summary>Opens the first file when nothing is open. The others go into the open sound one after another, and what was after the place moves later.</summary>
-    public async Task Add(IReadOnlyList<string> files, int at)
+    public async Task<bool> Add(IReadOnlyList<string> files, int at)
     {
         if (_doc is not { Sound.Length: > 0 })
         {
-            if (!await OpenSound(files[0]) || _doc is not { } first) return;
+            if (!await OpenSound(files[0]) || _doc is not { } first) return false;
             (files, at) = ([.. files.Skip(1)], first.Sound.Length);
         }
-        if (files.Count == 0 || _doc is not { } d) return;
-        await Work(files.Count == 1 ? $"Adding {Path.GetFileName(files[0])}" : $"Adding {files.Count} files", async () =>
+        if (files.Count == 0) return true;
+        if (_doc is not { } d) return false;
+        return await Work(files.Count == 1 ? $"Adding {Path.GetFileName(files[0])}" : $"Adding {files.Count} files", async () =>
         {
             int to = at;
             var sound = await Task.Run(() =>
@@ -1475,7 +1556,12 @@ public sealed class ClipPart : AppPart
     /// <summary>Opens a recording that only the person saves. Its file was there so that nothing is lost while it is recorded, and it stays if it can't be opened.</summary>
     public async Task OpenRecording(string file, string? note = null, IReadOnlyList<SoundFix>? fixes = null)
     {
-        if (!await OpenSound(file, note, fixes, true)) return;
+        if (await OpenSound(file, note, fixes, true)) Remove(file);
+    }
+
+    /// <summary>The sound of the recording is open now, so its file is not needed.</summary>
+    static void Remove(string file)
+    {
         try { File.Delete(file); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"The recording {file} was not removed: {e.Message}"); }
     }
@@ -1509,15 +1595,18 @@ public sealed class ClipPart : AppPart
     void Close()
     {
         if (_busy || _recording || _doc is not { Sound.Length: > 0 }) return;
-        IfSaved(_close, () =>
-        {
-            if (_busy || _recording) return;
-            _playing?.Cancel();
-            EndPause();
-            Set(null);
-            Tell("");
-            ShowDoc(true);
-        });
+        IfSaved(_close, () => Clear());
+    }
+
+    bool Clear()
+    {
+        if (_busy || _recording) return false;
+        _playing?.Cancel();
+        EndPause();
+        Set(null);
+        Tell("");
+        ShowDoc(true);
+        return true;
     }
 
     /// <summary>Goes on at once when everything is saved. Otherwise it asks, and goes on after a save or without one.</summary>

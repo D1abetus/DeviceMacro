@@ -598,8 +598,9 @@ public partial class UiTests
         async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
         var step = new MacroStep { Kind = StepKind.Record, After = ClipAfter.Open, Fixes = [SoundFix.Normalize, SoundFix.Silence] };
         Assert.Equal("opens ClipMacro, normalize, remove silence", MacroText.Details(step));
-        await model.Clips!.Do(step);
+        // Ready before the recording starts. Otherwise a busy computer reads faster than this is added, and gets silence in the middle of the sound.
         audio.Play([.. ClipMacroTests.Sine(440, 1).Select(v => v * 0.2f), .. new float[2 * 48000], .. ClipMacroTests.Sine(440, 1).Select(v => v * 0.2f)]);
+        await model.Clips!.Do(step);
         await Until(() => audio.Left == 0, "the sound");
         await model.Clips.Do(step);
         await Until(() => made?.Part is ClipPart { Busy: false, Sound: not null }, "the window");

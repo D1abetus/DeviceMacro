@@ -615,8 +615,12 @@ public partial class UiTests
         Click(w, "Settings");
         Dispatcher.UIThread.RunJobs();
         var settings = w.OwnedWindows.OfType<ClipSettingsWindow>().Single();
+        IEnumerable<string?> Lists() => settings.GetVisualDescendants().OfType<ComboBox>().Select(b => Avalonia.Automation.AutomationProperties.GetName(b));
+        Assert.Equal(["Record default", "Length", "File format"], Lists());
+        Shot(settings, "234-clipmacro-general");
+        settings.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 1;
         Shot(settings, "128-clipmacro-settings");
-        foreach (var name in new[] { "Record from", "Channels", "Quality", "Length", "File format", "ClipMacro plays on" }) Assert.Contains(settings.GetVisualDescendants().OfType<ComboBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+        Assert.Equal(["Record from", "Channels", "Quality", "ClipMacro plays on"], Lists());
         // The level test shows what the boost does, and listens only until the window closes.
         var boost = settings.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Volume boost");
         boost.Value = 25;
