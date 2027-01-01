@@ -172,7 +172,7 @@ public class DebugTests
             Dispatcher.UIThread.RunJobs();
             async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
             void Press(Button b) { b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs(); }
-            var debug = w.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Debug");
+            var debug = w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Debug");
             Press(debug);
             await Until(() => editor.Debugging != null && model.Recorder.IsPaused("m"), "the window");
             var window = editor.Debugging!;

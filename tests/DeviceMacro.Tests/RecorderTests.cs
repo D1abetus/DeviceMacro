@@ -949,7 +949,7 @@ public partial class UiTests
         w.Show();
         OpenPart(w, "Macro Recorder");
         Shot(w, "40-folders");
-        Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string is "Settings" or "Stop all macros");
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && (b.Content as string ?? AutomationProperties.GetName(b)) is "Settings" or "Stop all macros");
 
         bool On(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check " + name).IsChecked == true;
         Point At(string name) => WithText(w, name).TranslatePoint(new Point(250, 20), w)!.Value;
@@ -1253,7 +1253,7 @@ public partial class UiTests
         model.OnHotKey(HotKeys.Use.Play);
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return input.Log.Contains("-KeyZ") && model.Recorder.State == RecorderState.Idle; }, "playing");
 
-        Click(w, "Settings");
+        Press(Named(w, "Settings"));
         var settings = Asked<RecorderSettingsWindow>(w)!;
         Shot(settings, "50-playback");
         var block = settings.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content as string == "Block the keyboard while playing");
