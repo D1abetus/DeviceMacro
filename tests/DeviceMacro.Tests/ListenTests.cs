@@ -317,13 +317,13 @@ public partial class UiTests
         Click(w, "Bring them in");
         Assert.Equal(3, model.Profile.Voice.Words.Count);
         Assert.True(Shows("Macro: kartta"));
-        Click(w, "▶ Listen");
+        PressListen(w, "Listen");
         await Wait.Until(() => model.Voice!.State == ListenState.On, "listening");
         audio.Play(FakeSpeech.Speech());
         await Wait.Until(() => input.Log.Contains("-KeyM"), "macro");
         Dispatcher.UIThread.RunJobs();
         Shot(w, "32-voice");
-        Click(w, "■ Stop");
+        PressListen(w, "Stop");
         await Wait.Until(() => model.Voice!.State == ListenState.Off, "stop");
         Dispatcher.UIThread.RunJobs();
 
@@ -363,13 +363,13 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         await Task.Delay(500);
         Shot(w, "34-sound");
-        Click(w, "▶ Listen");
+        PressListen(w, "Listen");
         await Wait.Until(() => model.Sound!.State == ListenState.On, "listening");
         audio.Play([.. new float[9600], .. clips[0].Item2, .. new float[48000], .. clips[1].Item2, .. new float[24000]]);
         await Wait.Until(() => input.Log.Contains("-Left"), "sound macro");
         await Wait.Until(() => model.Sound!.GetCurves().Hits.Length == 2, "both");
         Shot(w, "35-sound-listening");
-        Click(w, "■ Stop");
+        PressListen(w, "Stop");
         await Wait.Until(() => model.Sound!.State == ListenState.Off, "stop");
 
         // A copied profile shares the recordings, so they stay until both are gone.
@@ -521,6 +521,19 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.False(Clash("VoiceMacro") || Clash("Play / Stop in the Macro Recorder"));
         model.Config.VoiceKey = true;
+        model.Touch();
+        // The Listen button shows the shortcut, and nothing when it is not in use.
+        var listenPage = voiceWindow.GetVisualDescendants().OfType<VoicePage>().Single();
+        Assert.Equal("F6", listenPage.ListenKeys);
+        model.Config.VoiceKey = false;
+        model.Touch();
+        Assert.Equal("", listenPage.ListenKeys);
+        model.Config.VoiceKey = true;
+        model.Config.VoiceKeys = ["ControlLeft", "ShiftLeft", "F6"];
+        model.Touch();
+        Assert.Equal(MacroText.Keys(model.Config.VoiceKeys), listenPage.ListenKeys);
+        Shot(voiceWindow, "39-listen-long-shortcut");
+        model.Config.VoiceKeys = ["F6"];
         model.Touch();
         Shot(voiceWindow, "39-shortcuts-voice");
         voiceWindow.Close();
