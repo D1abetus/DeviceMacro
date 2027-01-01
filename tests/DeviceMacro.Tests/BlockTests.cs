@@ -242,8 +242,8 @@ public class BlockTests
             Press(Port(2, BlockPort.No));
             var popup = w.GetVisualDescendants().OfType<MenuItem>().Concat(TopLevel.GetTopLevel(w)!.GetVisualDescendants().OfType<MenuItem>()).ToList();
             UiTests.Shot(w, "303-blocks-menu");
-            var other = popup.First(i => i.Header as string == "Other");
-            other.Items.OfType<MenuItem>().First(i => i.Header as string == "Stop this macro").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            var flow = popup.First(i => i.Header as string == "Macro");
+            flow.Items.OfType<MenuItem>().First(i => i.Header as string == "Stop this macro").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return macro.Steps.Count > 6; }, "the new step");
             Assert.Equal("a b IfFile y Else StopMacro EndIf z", Names(macro.Steps));
             Assert.Equal([5], view.Selected);
@@ -289,5 +289,32 @@ public class BlockTests
             w.Close();
         }
         finally { File.Delete(Paths.Config); }
+    }
+
+    /// <summary>A new kind of step that ends the macro or jumps needs its lines in <see cref="MacroMap"/>, and one with steps inside it needs both of its sides.</summary>
+    [AvaloniaFact]
+    public void Every_step_of_the_menus_has_a_box()
+    {
+        var steps = StepCatalog.Groups.SelectMany(g => g.Choices).SelectMany(c => c.Ways.Select(x => x.Choice).Prepend(c)).Select(c => c.Make()).DistinctBy(s => s.Kind).ToList();
+        foreach (var s in steps.Where(s => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat)))
+        {
+            MacroStep[] inside = s.IsCondition ? [s, Say("y"), Else, Say("n"), EndIf, Say("z")] : s.Kind == StepKind.Repeat ? [s, Say("y"), EndLoop, Say("z")] : [s, Say("z")];
+            string expected = s.IsCondition ? "-1Next>0 0No>3 0Yes>1 1Next>5 3Next>5" : s.Kind == StepKind.Repeat ? "-1Next>0 0Done>3 0Round>1 1Next^0"
+                : s.Kind is StepKind.StopMacro or StepKind.GoToLabel ? "-1Next>0" : "-1Next>0 0Next>1";
+            string lines = Lines(inside);
+            // Leaving a REPEAT outside of one goes on as usual.
+            Assert.True(expected == lines, $"{s.Kind}: {lines}");
+        }
+        // All of them are drawn, in the list's order.
+        var view = new BlockView();
+        var w = new Window { Width = 1000, Height = 800, Content = view };
+        w.Show();
+        foreach (var s in steps)
+        {
+            view.Show([s], null);
+            Dispatcher.UIThread.RunJobs();
+            using var frame = w.CaptureRenderedFrame();
+        }
+        w.Close();
     }
 }

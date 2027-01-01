@@ -47,7 +47,7 @@ public sealed partial class AppModel
     {
         if (Config.FindMacro(id) is not { } macro) return;
         string what = MacroText.Event(e);
-        Log.Write($"Playing \"{macro.Name}\", because {what}");
+        Log.Macro($"Playing \"{macro.Name}\", because {what}");
         _eventTexts[id] = what;
         var copy = macro.Copy();
         copy.Repeat = RepeatMode.Once;
