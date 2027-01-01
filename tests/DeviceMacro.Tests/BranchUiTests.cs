@@ -67,6 +67,105 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public void Steps_are_dragged_from_one_list_to_another()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        static MacroStep Say(string text) => new() { Kind = StepKind.Text, Text = text };
+        var macro = new Macro
+        {
+            Id = "m", Name = "Drag", Steps = [new() { Kind = StepKind.Fork, Branch = "Side" }, Say("a"), new() { Kind = StepKind.Repeat, Count = 2 }, Say("b"), new() { Kind = StepKind.EndRepeat }, Say("c")],
+            Branches = [new() { Id = "s", Name = "Side", FromStep = true, Steps = [Say("x"), Say("y")] }, new() { Id = "e", Name = "Empty", FromStep = true }]
+        };
+        model.Config.Macros.Add(macro);
+        var editor = new MacroEditor(model, macro);
+        var w = new Window { Width = 1500, Height = 800, Content = editor };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            StepsPane[] Panes() => [.. w.GetVisualDescendants().OfType<StepsPane>()];
+            string Steps(int list) => string.Join(' ', macro.Lists.ElementAt(list).Steps.Select(s => s.Text ?? s.Kind.ToString()));
+            Point Row(int list, int row, double part = 0.5)
+            {
+                var c = Panes()[list].List.ContainerFromIndex(row)!;
+                return c.TranslatePoint(new Point(150, c.Bounds.Height * part), w)!.Value;
+            }
+            void Drag(Point from, Point to, string? shot = null)
+            {
+                w.MouseDown(from, Avalonia.Input.MouseButton.Left);
+                w.MouseMove(from + (to - from) / 2);
+                w.MouseMove(to);
+                Dispatcher.UIThread.RunJobs();
+                if (shot != null) Shot(w, shot);
+                w.MouseUp(to, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+            void Undo()
+            {
+                editor.OnKey(new KeyEventArgs { Key = Key.Z, KeyModifiers = KeyModifiers.Control }, true);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.Contains(Panes()[2].GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "no step starts this");
+
+            // Between two steps of a branch, and one undo brings it back.
+            Panes()[0].Select([1]);
+            Drag(Row(0, 1), Row(1, 1, 0.2), "408-drag-to-a-branch");
+            Assert.Equal(("Fork Repeat b EndRepeat c", "x a y"), (Steps(0), Steps(1)));
+            Assert.Equal([1], Panes()[1].Selected);
+            Undo();
+            Assert.Equal(("Fork a Repeat b EndRepeat c", "x y"), (Steps(0), Steps(1)));
+
+            // A REPEAT goes with its steps, also to an empty list. Its end does not go alone.
+            Panes()[0].Select([2]);
+            Drag(Row(0, 2), Panes()[2].List.TranslatePoint(new Point(100, 300), w)!.Value);
+            Assert.Equal(("Fork a c", "Repeat b EndRepeat"), (Steps(0), Steps(2)));
+            Panes()[2].Select([2]);
+            Drag(Row(2, 2), Row(0, 1));
+            Assert.Equal(("Fork a c", "Repeat b EndRepeat"), (Steps(0), Steps(2)));
+            // From a branch to the first list.
+            Panes()[1].Select([0, 1]);
+            Drag(Row(1, 0), Row(0, 2, 0.9));
+            Assert.Equal(("Fork a c x y", ""), (Steps(0), Steps(1)));
+            // Over another list and back again is a move inside its own list.
+            Panes()[0].Select([1]);
+            w.MouseDown(Row(0, 1), Avalonia.Input.MouseButton.Left);
+            w.MouseMove(Panes()[1].List.TranslatePoint(new Point(100, 100), w)!.Value);
+            w.MouseMove(Row(0, 4, 0.9));
+            w.MouseUp(Row(0, 4, 0.9), Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(("Fork c x y a", ""), (Steps(0), Steps(1)));
+
+            // Boxes in Block mode: on a box they come after it, and on the empty area last, where they were let go.
+            w.GetVisualDescendants().OfType<ToggleButton>().Single(b => AutomationProperties.GetName(b) == "Block mode").IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Point Box(int list, int step)
+            {
+                var (view, b) = (Panes()[list].Blocks, Panes()[list].Blocks.Map.Find(step)!.Value);
+                return view.TranslatePoint(view.PlaceOf(b.X + 40, b.Y + 50), w)!.Value;
+            }
+            Panes()[0].Blocks.ScrollTo(1);
+            Panes()[2].Blocks.ScrollTo(0);
+            Drag(Box(0, 1), Box(2, 0));
+            Assert.Equal(("Fork x y a", "Repeat c b EndRepeat"), (Steps(0), Steps(2)));
+            Panes()[0].Blocks.ScrollTo(0);
+            Panes()[2].Blocks.ScrollTo(0);
+            var free = Panes()[1].Blocks.TranslatePoint(new Point(200, 480), w)!.Value;
+            Drag(Box(2, 0), free, "409-drag-boxes");
+            Assert.Equal(("Repeat c b EndRepeat", ""), (Steps(1), Steps(2)));
+            Assert.InRange(Point.Distance(Box(1, 0), free), 0, 15);
+            Undo();
+            Assert.Equal(("", "Repeat c b EndRepeat"), (Steps(1), Steps(2)));
+            Assert.All(macro.AllSteps, s => Assert.Null(s.BlockAt));
+        }
+        finally
+        {
+            w.Close();
+            File.Delete(Paths.Config);
+        }
+    }
+
+    [AvaloniaFact]
     public void Branches_are_lists_side_by_side()
     {
         File.Delete(Paths.Config);
@@ -100,15 +199,18 @@ public partial class UiTests
             Assert.Equal(["Main", "Branch 1"], Panes().Select(p => p.BranchName));
             AddStep(w, "Mouse", "Mouse click");
             AddStep(w, "Wait", "Wait");
-            Assert.Equal((3, "Click Wait"), (macro.Steps.Count, string.Join(' ', macro.Branches![0].Steps.Select(s => s.Kind))));
-            Assert.False(macro.StartsByFork(macro.Branches[0]));
+            // Main got the line that starts it, and the top of the list tells where.
+            Assert.Equal((StepKind.Fork, "Branch 1"), (macro.Steps[3].Kind, macro.Steps[3].Branch));
+            Assert.Contains(Panes()[1].GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "starts on line 4 of Main");
+            Assert.Equal((4, "Click Wait"), (macro.Steps.Count, string.Join(' ', macro.Branches![0].Steps.Select(s => s.Kind))));
+            Assert.True(macro.StartsByFork(macro.Branches[0]));
             Shot(w, "400-branches");
 
             // A click in the first list takes the steps there again, and only one list has something selected.
             Press(Panes()[0].List, new Point(200, 20));
             Assert.Equal([0], Panes()[0].Selected);
             Assert.Empty(Panes()[1].Selected);
-            AddStep(w, "Macro", "Fork (start a branch)", d =>
+            AddStep(w, "Macro", "Start branch", d =>
             {
                 Assert.Equal("Branch 1", d.Step.Branch);
                 Shot(d, "401-fork");
@@ -121,9 +223,9 @@ public partial class UiTests
 
             // One undo takes the step and its branch.
             Key(Avalonia.Input.Key.Z, KeyModifiers.Control);
-            Assert.Equal((3, 1, 2), (macro.Steps.Count, macro.Branches!.Count, Panes().Length));
+            Assert.Equal((4, 1, 2), (macro.Steps.Count, macro.Branches!.Count, Panes().Length));
             Key(Avalonia.Input.Key.Y, KeyModifiers.Control);
-            Assert.Equal((4, 2, 3), (macro.Steps.Count, macro.Branches!.Count, Panes().Length));
+            Assert.Equal((5, 2, 3), (macro.Steps.Count, macro.Branches!.Count, Panes().Length));
 
             // The Fork step follows the branch to its new name. A name that is taken is not.
             var box = Panes()[2].GetVisualDescendants().OfType<TextBox>().Single();
@@ -162,10 +264,11 @@ public partial class UiTests
             Shot(w, "403-fork-blocks");
             Named<ToggleButton>("Block mode").IsChecked = false;
 
-            // Without its branch the Fork step is told to be wrong, and undo brings the branch back.
+            // The line that starts a branch goes with it, and undo brings both back.
             Press(w.GetVisualDescendants().OfType<Button>().Last(b => AutomationProperties.GetName(b) == "Remove this branch"));
             Assert.Equal(2, Panes().Length);
-            Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith("Main: Line 2 needs the branch \"Presses\"") == true);
+            Assert.DoesNotContain(macro.Steps, s => s.Branch == "Presses");
+            Assert.Null(MacroBlocks.Problem(macro));
             Key(Avalonia.Input.Key.Z, KeyModifiers.Control);
             Assert.Equal((3, StepKind.Click), (Panes().Length, macro.Branches![1].Steps[0].Kind));
 

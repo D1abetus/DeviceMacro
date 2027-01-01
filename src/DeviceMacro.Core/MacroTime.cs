@@ -55,7 +55,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
             {
                 var sum = new Part();
                 // Those that start with the macro go on beside the first list.
-                foreach (var b in m.Branches ?? []) if (!m.StartsByFork(b)) sum += Branch(b);
+                foreach (var b in m.Branches ?? []) if (m.StartsAlone(b)) sum += Branch(b);
                 sum += All(m.Steps);
                 // Nobody knows which branch stops the others, or when.
                 return m.Branches != null && m.AllSteps.Any(s => s.Kind is StepKind.StopMacro or StepKind.StopBranch) ? sum with { Open = true } : sum;

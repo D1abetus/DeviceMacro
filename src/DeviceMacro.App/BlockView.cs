@@ -73,6 +73,28 @@ sealed class BlockView : Panel
     /// <summary>A right click on a box, or on the empty area with the place there (-2). The place is null when a key asked for the menu.</summary>
     public event Action<int, (int X, int Y)?>? MenuAsked;
 
+    /// <summary>Tells whether the mouse has dragged boxes over another list, which then shows them. Null ends that.</summary>
+    public Func<PointerEventArgs?, bool>? Away;
+    /// <summary>What to do when the boxes are let go there.</summary>
+    public Func<Action?>? LeftTo;
+    bool _away;
+    /// <summary>Boxes of another list that are over this one: the mouse, and how far from it each box is.</summary>
+    (Point At, IReadOnlyList<(int Step, Vector By)> Boxes)? _guests;
+
+    /// <summary>The dragged boxes, with those inside a dragged IF or REPEAT, from where the mouse took hold of them.</summary>
+    public IReadOnlyList<(int Step, Vector By)> Carried => [.. _places.Where(p => p.Key >= 0 && _with.Contains(p.Key)).Select(p => (p.Key, new Vector(p.Value.X - _from.X, p.Value.Y - _from.Y)))];
+
+    public void Visit(PointerEventArgs? e, IReadOnlyList<(int Step, Vector By)> boxes)
+    {
+        if (e == null && _guests == null) return;
+        _guests = e == null ? null : (OnMap(e), boxes);
+        _board.InvalidateVisual();
+    }
+
+    /// <summary>Where the boxes of another list land: on a box after it, and on the empty area last, in the places where they are seen.</summary>
+    public (int Before, IReadOnlyDictionary<int, (int X, int Y)>? Places)? Landing => _guests is not var (at, boxes) || boxes.Count == 0 ? null
+        : TargetAt(at) is > -2 and var box ? (box + 1, null) : (_steps.Count, boxes.ToDictionary(b => b.Step, b => MacroMap.Snap(at.X + b.By.X, at.Y + b.By.Y)));
+
     public BlockView()
     {
         _board = new(this) { Focusable = true, ClipToBounds = true, FocusAdorner = null };
@@ -363,6 +385,10 @@ sealed class BlockView : Panel
             return;
         }
         Follow(OnMap(e));
+        if (_doing != Doing.Moving) return;
+        _away = Away?.Invoke(e) == true;
+        // They are seen in the other list now.
+        if (_away) Map = new(_steps, _start);
     }
 
     void Follow(Point to)
@@ -405,9 +431,12 @@ sealed class BlockView : Panel
         e.Handled = true;
         var places = doing == Doing.Moving ? Dragged(false).Where(p => p.Value != _places[p.Key]).ToDictionary() : [];
         int target = doing == Doing.Joining ? TargetAt(_now) : -2;
+        bool away = _away;
+        var leave = away ? LeftTo?.Invoke() : null;
         Cancel();
         e.Pointer.Capture(null);
-        if (doing == Doing.Pressing && port is { } pressed) PortPressed?.Invoke(at, pressed);
+        if (away) leave?.Invoke();
+        else if (doing == Doing.Pressing && port is { } pressed) PortPressed?.Invoke(at, pressed);
         else if (doing == Doing.Pressing && only) Select([at]);
         else if (doing == Doing.Joining && target > -2 && target != at) Joined?.Invoke(at, port!.Value, target);
         else if (places.Count > 0) Moved?.Invoke(places);
@@ -439,12 +468,15 @@ sealed class BlockView : Panel
         _along.Stop();
         _board.Cursor = Cursor.Default;
         if (moving) Map = new(_steps, _start);
+        if (_away) Away?.Invoke(null);
+        _away = false;
         _board.InvalidateVisual();
     }
 
     /// <summary>Near an edge of the view it moves along.</summary>
     void ScrollAlong()
     {
+        if (_away) return;
         static double By(double at, double size) => Math.Clamp((at < Edge ? at - Edge : Math.Max(0, at - (size - Edge))) / 2, -16, 16);
         var by = new Vector(By(_inView.X, _board.Bounds.Width), By(_inView.Y, _board.Bounds.Height));
         if (by == default) return;
@@ -501,6 +533,12 @@ sealed class BlockView : Panel
             dc.DrawLine(Inks[color].Line, PortOf(source, from), _now);
             dc.DrawEllipse(Inks[color].Fill, null, _now, 5, 5);
             if (TargetAt(_now) is > -2 and var t && t != _at && Map.Find(t) is { } target) dc.DrawRectangle(null, new Pen(Inks[color].Fill, 3), new RoundedRect(RectOf(target), 10));
+        }
+        if (_guests is var (mouse, guests))
+        {
+            var edge = new Pen(Ui.Accent, 3);
+            if (TargetAt(mouse) is > -2 and var under && Map.Find(under) is { } on) dc.DrawRectangle(null, edge, new RoundedRect(RectOf(on), 10));
+            else foreach (var (_, by) in guests) dc.DrawRectangle(new SolidColorBrush(Blue, 0.2), edge, new RoundedRect(new Rect(mouse + by, new Size(MacroMap.Width, MacroMap.Height)), 10));
         }
         if (_doing == Doing.Painting) dc.DrawRectangle(new SolidColorBrush(Blue, 0.2), new Pen(Inks[Blue].Fill, 1), new Rect(_from, _now).Normalize());
     }

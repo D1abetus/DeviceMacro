@@ -125,7 +125,7 @@ public sealed class MacroEditor : UserControl
             model.SaveSoon();
             ShowMode();
         };
-        ToolTip.SetTip(_branch, "Adds a second list of steps that plays at the same time as the first one");
+        ToolTip.SetTip(_branch, "Adds a list of steps that plays beside the first one, and the line Start branch that starts it");
         _branch.Click += (_, _) => AddBranch();
 
         _save = Ui.Button("Save", Save, "Saves the macro now (Ctrl+S). Changes are also saved by themselves.");
@@ -490,6 +490,8 @@ public sealed class MacroEditor : UserControl
             menu.ShowAt(plus);
         };
         p.Dropped += (steps, selected) => Change(steps, selected);
+        p.Beside = PaneUnder;
+        p.Given += (steps, to, at, places) => Give(p, steps, to, at, places);
         p.Folded += () =>
         {
             ShowMark();
@@ -591,15 +593,25 @@ public sealed class MacroEditor : UserControl
 
     MacroBranch NewBranch(string name)
     {
-        var made = new MacroBranch { Id = Macro.NewId(), Name = name };
+        var made = new MacroBranch { Id = Macro.NewId(), Name = name, FromStep = true };
         (Macro.Branches ??= []).Add(made);
         return made;
     }
 
+    /// <summary>The first list gets the line that starts the new branch, where any other new step would come.</summary>
     void AddBranch()
     {
         MacroBranch? made = null;
-        ChangeBranches(() => made = NewBranch(Macro.FreeBranchName()));
+        var main = _panes[0];
+        int at = main.Selected is [.., var last] ? last + 1 : Macro.Steps.Count;
+        ChangeBranches(() =>
+        {
+            made = NewBranch(Macro.FreeBranchName());
+            var start = new MacroStep { Kind = StepKind.Fork, Branch = made.Name };
+            if (InBlocks && at > 0) main.Blocks.Map.PutNear(at - 1, Macro.Steps[at - 1].IsCondition ? BlockPort.Yes : BlockPort.Next, [start]);
+            Macro.Steps = [.. Macro.Steps.Take(at), start, .. Macro.Steps.Skip(at)];
+        });
+        main.Show([at], true);
         if (_panes.Find(p => p.Id == made!.Id) is not { } pane) return;
         Use(pane);
         pane.UpdateLayout();
@@ -607,10 +619,65 @@ public sealed class MacroEditor : UserControl
         pane.TakeFocus();
     }
 
+    /// <summary>The lines that start, wait for or stop the branch go with it.</summary>
     void RemoveBranch(StepsPane pane)
     {
         if (pane.Branch is not { } gone) return;
-        ChangeBranches(() => Macro.Branches = [.. Macro.Branches!.Where(b => b != gone)]);
+        ChangeBranches(() =>
+        {
+            Macro.Branches = [.. Macro.Branches!.Where(b => b != gone)];
+            if (Macro.Lists.Any(l => MacroBlocks.SameLabel(l.Name, gone.Name))) return;
+            List<MacroStep> Without(List<MacroStep> steps) => steps.Exists(Names) ? [.. steps.Where(s => !Names(s))] : steps;
+            bool Names(MacroStep s) => s.Kind is StepKind.Fork or StepKind.WaitBranch or StepKind.StopBranch && s.Branch != null && MacroBlocks.SameLabel(s.Branch, gone.Name);
+            Macro.Steps = Without(Macro.Steps);
+            foreach (var b in Macro.Branches) b.Steps = Without(b.Steps);
+        });
+    }
+
+    /// <summary>The other list that the mouse is over while it drags steps. Near the side of the window the lists move along.</summary>
+    StepsPane? PaneUnder(StepsPane from, PointerEventArgs e)
+    {
+        if (_panes.Count < 2) return null;
+        var at = e.GetPosition(_across);
+        if (!new Rect(_across.Bounds.Size).Contains(at)) return null;
+        const double edge = 30;
+        double by = at.X < edge ? -12 : at.X > _across.Bounds.Width - edge ? 12 : 0, most = _across.Extent.Width - _across.Viewport.Width;
+        if (by != 0 && most > 0) _across.Offset = _across.Offset.WithX(Math.Clamp(_across.Offset.X + by, 0, most));
+        return _panes.Find(p => p != from && new Rect(p.Bounds.Size).Contains(e.GetPosition(p)));
+    }
+
+    /// <summary>Moves steps to another list. An IF and a REPEAT go with all that is inside them, and their ends do not go alone.</summary>
+    void Give(StepsPane from, IReadOnlyList<int> moved, StepsPane to, int at, IReadOnlyDictionary<int, (int X, int Y)>? places)
+    {
+        if (!_panes.Contains(from) || !_panes.Contains(to)) return;
+        var (steps, partners) = (from.Steps, MacroBlocks.Partners(from.Steps));
+        var taken = new SortedSet<int>();
+        foreach (int i in moved)
+            if (i < steps.Count && steps[i].Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat)) taken.UnionWith(Enumerable.Range(i, Math.Max(0, MacroBlocks.EndOf(steps, partners, i) - i) + 1));
+        if (taken.Count == 0)
+        {
+            if (moved.Count > 0) _model.Say("ELSE, END IF and END REPEAT go to another list only with their IF or REPEAT.");
+            return;
+        }
+        List<MacroStep> given = [.. taken.Select(i =>
+        {
+            (int X, int Y)? place = places != null && places.TryGetValue(i, out var p) ? p : null;
+            if (place == null && steps[i].BlockAt == null) return steps[i];
+            // A copy, so that undo still has the old place.
+            var s = steps[i].Copy();
+            s.BlockAt = place is var (x, y) ? [x, y] : null;
+            return s;
+        })];
+        at = Math.Clamp(at, 0, to.Steps.Count);
+        if (places == null && InBlocks && at > 0) to.Blocks.Map.PutNear(at - 1, to.Steps[at - 1].IsCondition ? BlockPort.Yes : BlockPort.Next, given);
+        ChangeBranches(() =>
+        {
+            from.Steps = [.. steps.Where((_, i) => !taken.Contains(i))];
+            to.Steps = [.. to.Steps.Take(at), .. given, .. to.Steps.Skip(at)];
+        });
+        Use(to);
+        to.Show([.. Enumerable.Range(at, given.Count)], true);
+        to.TakeFocus();
     }
 
     /// <summary>The steps that name the branch follow it to its new name.</summary>
@@ -769,7 +836,7 @@ public sealed class MacroEditor : UserControl
     // --- changing the steps ------------------------------------------------------------
 
     /// <summary>The same steps in a list of their own.</summary>
-    static MacroBranch Same(MacroBranch b) => new() { Id = b.Id, Name = b.Name, Steps = [.. b.Steps], StartBlockAt = b.StartBlockAt };
+    static MacroBranch Same(MacroBranch b) => new() { Id = b.Id, Name = b.Name, Steps = [.. b.Steps], StartBlockAt = b.StartBlockAt, FromStep = b.FromStep };
 
     /// <summary>Puts the steps of now on top, and forgets the oldest ones when there are too many.</summary>
     void Keep(Stack<Before> on)

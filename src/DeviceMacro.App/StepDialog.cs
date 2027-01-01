@@ -644,7 +644,7 @@ public sealed class StepDialog : Dialog
     {
         List<(string, string?)> all = [.. _branches.Names.Where(n => !MacroBlocks.SameLabel(n, _branches.Here)).Select(n => (n, (string?)n))];
         if (s.Kind == StepKind.StopBranch) all.Insert(0, ("This branch", null));
-        else if (all.Count == 0) return Hint("This macro has no other branches yet. Add one with Add branch above the steps or with the step Fork, and choose it here after that.");
+        else if (all.Count == 0) return Hint("This macro has no other branches yet. Add one with Add branch above the steps or with the step Start branch, and choose it here after that.");
         else if (string.IsNullOrWhiteSpace(s.Branch)) s.Branch = all[0].Item2;
         string? now = all.FirstOrDefault(b => b.Item2 != null && MacroBlocks.SameLabel(b.Item2, s.Branch)).Item2 ?? s.Branch;
         if (now != null && all.All(b => b.Item2 != now)) all.Add(($"{now} (not in this macro)", now));
