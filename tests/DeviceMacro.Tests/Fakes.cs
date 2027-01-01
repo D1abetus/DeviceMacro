@@ -177,6 +177,10 @@ sealed class FakeDesktop : IDesktop
     /// <summary>What DNS knows.</summary>
     public readonly Dictionary<string, string> Names = [];
     public Task<System.Net.IPAddress?> Lookup(string name, int timeout, CancellationToken stop) { Done.Add($"dns {name} {timeout}"); return Task.FromResult(Names.TryGetValue(name, out var ip) ? System.Net.IPAddress.Parse(ip) : null); }
+    /// <summary>What the person answers to a question, and null when they give up. The second text is the answer that is there at first.</summary>
+    public Func<string, string, CancellationToken, Task<string?>> Answers = (_, _, _) => Task.FromResult<string?>(null);
+    public Task<string?> AskText(string question, string first, CancellationToken stop) { lock (Done) Done.Add("ask " + question); return Answers(question, first, stop); }
+    public async Task<bool> AskYesNo(string question, CancellationToken stop) { lock (Done) Done.Add("yes or no " + question); return await Answers(question, "", stop) == "yes"; }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 

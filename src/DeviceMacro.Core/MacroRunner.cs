@@ -111,7 +111,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -152,8 +152,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     readonly List<Task> _background = [];
     readonly double _factor = options?.PauseFactor ?? 1;
     long _mouseMoved = long.MinValue;
-    /// <summary>The person draws an area now, so nothing of theirs is blocked and their mouse does not pause the macro.</summary>
-    volatile bool _drawing;
+    /// <summary>The person draws an area or answers a question now, so nothing of theirs is blocked and their mouse does not pause the macro.</summary>
+    volatile bool _answering;
 
     IDesktop Desk => player.Desktop ?? throw new InvalidOperationException("This step needs Windows.");
 
@@ -170,7 +170,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         (int X, int Y)? at = null;
         return watcher.Watch(keys, mouse || o.PauseOnMouse, e =>
         {
-            if (e.Made || e.Ours || _drawing) return false;
+            if (e.Made || e.Ours || _answering) return false;
             // A paused macro leaves the computer to the person. Only what went down before that and was kept must not come up now.
             if (gate.On && (e.Down || e.Kind is not (SeenKind.Key or SeenKind.Button))) return false;
             if (e.Kind == SeenKind.Move && o.PauseOnMouse)
@@ -619,6 +619,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (await Desk.AddressFromDns(s, stop) is not { } ip) return false;
                 if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, ip.ToString());
                 return true;
+            // No answer in time is a No, like closing the window.
+            case StepKind.IfAsk: return (await Answered(s, over => Desk.AskYesNo(s.Text ?? "", over))).Answer;
             case StepKind.IfPixel:
                 if (!Desk.PixelMatches(s)) return false;
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
@@ -821,6 +823,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.SaveVariable when s.To == null: Desk.SetClipboard(ValueOf(s.Variable)); break;
             case StepKind.SaveVariable: SaveToFile(s, ValueOf(s.Variable)); break;
             case StepKind.DataList: NextLine(s); break;
+            case StepKind.Ask: await Ask(s); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
             case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
             case StepKind.PrintWindow: await Desk.Print(Desk.LookAtFront(), "DeviceMacro page", s.Printer, stop); break;
@@ -894,7 +897,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
             long since = Environment.TickCount64;
             Area? drawn = null;
-            _drawing = true;
+            _answering = true;
             try
             {
                 var drawing = Desk.DrawArea((int)left, over.Token);
@@ -902,7 +905,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 drawn = await drawing;
             }
             catch (OperationCanceledException) when (over.IsCancellationRequested) { }
-            finally { _drawing = false; }
+            finally { _answering = false; }
             stop.ThrowIfCancellationRequested();
             if (drawn != null || !over.IsCancellationRequested) return drawn;
             if (timeout > 0) left = Math.Max(1000, left - (Environment.TickCount64 - since));
@@ -940,6 +943,37 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (found.Count > 0 || what == ObjectList.Number) SaveFound(s, ScreenObjects.Of(found, what));
         if (found.Count == 0) TimeRanOut(s, "No objects were recognized on the screen.");
         else if (s.Tell == true) await Desk.Message(ScreenObjects.Of(found, ObjectList.NamesAndNumbers), stop);
+    }
+
+    /// <summary>Puts the answer in the variable of the step. Without an answer the variable stays as it was.</summary>
+    async Task Ask(MacroStep s)
+    {
+        var (inTime, answer) = await Answered(s, over => Desk.AskText(s.Text ?? "", s.Arguments ?? "", over));
+        if (answer != null) SetVariable(s.Variable, answer);
+        else if (!inTime) TimeRanOut(s, "The question was not answered in time.");
+        // Giving up is what the person wanted, so it is not told as a problem.
+        else if (s.Label != null) _goTo = s.Label;
+        else if (s.GoOn != true) throw new EndException();
+    }
+
+    /// <summary>Waits for the person's answer in the time limit of the step. The question stays in sight when the macro is paused, and the time limit stands still.</summary>
+    async Task<(bool InTime, T? Answer)> Answered<T>(MacroStep s, Func<CancellationToken, Task<T>> question)
+    {
+        int timeout = Clamp(s.TimeoutMs);
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        _answering = true;
+        try
+        {
+            var asking = question(over.Token);
+            await Task.WhenAny(asking, Rest(timeout > 0 ? timeout : Timeout.Infinite, over.Token));
+            over.Cancel();
+            // Also when it is too late, the window must be gone before the next step.
+            try { return (true, await asking); }
+            catch (OperationCanceledException) { }
+        }
+        finally { _answering = false; }
+        stop.ThrowIfCancellationRequested();
+        return (false, default);
     }
 
     async Task WaitInput(MacroStep s)

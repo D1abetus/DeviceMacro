@@ -292,4 +292,6 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public Task Print(Picture picture, string name, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(picture, name, printer, stop), stop).WaitAsync(stop);
 
     public Task Message(string text, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => MessageWindow.Show(text, stop));
+    public Task<string?> AskText(string question, string first, CancellationToken stop) => AskWindow.ForMacro(() => AskWindow.Text(question, first, stop));
+    public Task<bool> AskYesNo(string question, CancellationToken stop) => AskWindow.ForMacro(() => AskWindow.YesNo(question, stop));
 }
