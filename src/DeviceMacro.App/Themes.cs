@@ -77,6 +77,21 @@ public static class Themes
     /// <summary>The styles of Avalonia's own controls in the colors of the theme.</summary>
     internal static FluentTheme Styles(Theme theme) => new() { Palettes = { [VariantOf(theme)] = Palette(theme) } };
 
+    /// <summary>
+    /// Keeps the looks of Avalonia's controls from the styles that the app started with. Only the colors come from the newest ones.
+    /// With new looks, a part that was opened before and is not on the screen now would crash the app when it is opened again.
+    /// </summary>
+    sealed class SameLooks(FluentTheme first) : ResourceProvider
+    {
+        public override bool HasResources => true;
+        public override bool TryGetResource(object key, ThemeVariant? theme, out object? value)
+        {
+            value = null;
+            // The looks are kept by the type of the control, and the colors by a name.
+            return key is Type && first.TryGetResource(key, theme, out value);
+        }
+    }
+
     /// <summary>Changes every open window at once.</summary>
     public static void Use(Theme theme)
     {
@@ -84,7 +99,9 @@ public static class Themes
         Now = theme;
         foreach (var (brush, of) in Brushes) brush.Color = of(theme);
         // New ones, because a changed palette is not noticed by what is on the screen already.
-        app.Styles[app.Styles.IndexOf(app.Styles.OfType<FluentTheme>().First())] = Styles(theme);
+        var old = app.Styles.OfType<FluentTheme>().First();
+        if (!app.Resources.MergedDictionaries.OfType<SameLooks>().Any()) app.Resources.MergedDictionaries.Add(new SameLooks(old));
+        app.Styles[app.Styles.IndexOf(old)] = Styles(theme);
         app.RequestedThemeVariant = VariantOf(theme);
     }
 }
