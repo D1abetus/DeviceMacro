@@ -207,6 +207,7 @@ public sealed class StepDialog : Dialog
             Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AskYesNo(Now(s).Text ?? "", stop) ? "The answer was Yes." : "The answer was No."))
         ],
         StepKind.WaitVoice => WaitVoiceParts(s),
+        StepKind.Dictate => DictateParts(s),
         StepKind.IfVoice => IfVoiceParts(s),
         StepKind.WaitSound => [new SoundStepPanel(_model, s), SoundVariable(s), Limit(s)],
         StepKind.Speak =>
@@ -785,6 +786,21 @@ public sealed class StepDialog : Dialog
         Hint("The variable comes by itself with this step. IF variable can compare it, to do different things for different words. Leave the name empty if you don't need it."),
         Limit(s), SpeechHint(), Test("Test for 10 s", HearNow)
     ];
+
+    Control[] DictateParts(MacroStep s) =>
+    [
+        SpokenLanguage(s), MicrophoneChoice(s),
+        Field("Save the text to the variable", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
+        Hint($"The variable comes by itself with this step. In the steps after it, write its name in braces, such as {{{(MacroVariables.Clean(s.Variable) is { Length: > 0 } name ? name : "dictation")}}}, or choose it with Insert a variable. For example, Type text can write what you said."),
+        Ui.Row(new TextBlock { Text = "End when you have been silent for" }, Num(s, StepNumbers.Ms, s.Ms ?? VoiceCommands.UsualSilence, VoiceCommands.LeastSilence, VoiceCommands.MostSilence, 500, v => s.Ms = v), Ui.Hint("ms")),
+        Check("Small letters without punctuation", s.PlainWords, v => s.PlainWords = v),
+        Limit(s), Hint("The time limit is for beginning to speak. It does not cut off what you say."),
+        Hint("The bar at the top of the screen says Speak now when the microphone is open."),
+        SpeechHint(), Test("Test", DictateNow)
+    ];
+
+    void DictateNow() => Listen(async (voice, progress, stop) =>
+        await voice.Dictate(Now(Step).Copy(), stop, progress: progress) is { } text ? $"You said: {text}" : "Nothing was said in time.");
 
     Control[] IfVoiceParts(MacroStep s)
     {

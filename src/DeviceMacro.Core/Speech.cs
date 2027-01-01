@@ -27,9 +27,15 @@ public interface ISpeechLoader
 public static partial class Words
 {
     [GeneratedRegex(@"[^\w\s]")] private static partial Regex Signs();
+    // Not those inside a word or a number, such as 8.30.
+    [GeneratedRegex(@"(?<!\w)[.,?!:;""…“”„«»]+|[.,?!:;""…“”„«»]+(?!\w)")] private static partial Regex Punctuation();
 
     public static string Normalize(string text) =>
         string.Join(' ', Signs().Replace(text.ToLowerInvariant(), " ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>Small letters without punctuation. Words such as don't stay whole.</summary>
+    public static string Plain(string text) =>
+        string.Join(' ', Punctuation().Replace(text.ToLowerInvariant(), " ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>"kala, kalaa" is one word with two accepted spellings.</summary>
     public static List<string> Spellings(string word) => [.. word.Split(',').Select(Normalize).Where(s => s.Length > 0)];
@@ -460,7 +466,8 @@ static class Assets
 public sealed class SpeechCutter : IDisposable
 {
     public const int Block = 512;
-    const int EndBlocks = 11, LongestBlocks = 375, FewestVoiced = 5; // 0.35 s of silence, 12 s
+    internal const int EndBlocks = 11;
+    const int LongestBlocks = 375, FewestVoiced = 5; // 0.35 s of silence, 12 s
 
     readonly InferenceSession _net;
     readonly RunOptions _run = new();

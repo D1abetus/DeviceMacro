@@ -132,7 +132,7 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         List<string> names = MacroVariables.Spot(s) is var (x, y) ? [x, y] : [];
-        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.WaitVoice or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
         return names.Count > 0 ? $" → {string.Join(", ", names)}" : "";
     }
 
@@ -155,6 +155,7 @@ public static class MacroText
         StepKind.WaitProcess => $"Wait until the program {FileName(s.Target)} {(s.Not == true ? "has closed" : "is running")}",
         StepKind.WaitInput => s.Key != null ? $"Wait until you press {KeyLabels.InMacro(s.Key)}" : s.Button != null ? $"Wait until you press the {Name(s.Button)} mouse button" : "Wait until you press any key or mouse button",
         StepKind.WaitVoice => $"Wait until you say {(s.Texts is { Count: > 0 } words ? string.Join(" or ", words.Take(4).Select(w => $"\"{w}\"")) + (words.Count > 4 ? $" or {words.Count - 4} others" : "") : "a word (none given)")}",
+        StepKind.Dictate => "Write down what you say",
         StepKind.WaitSound => s.Hear is { Clips: { Count: > 0 } clips } ? $"Wait until the sound {string.Join(" or ", clips.Take(4).Select(c => $"\"{c.Name}\""))}{(clips.Count > 4 ? $" or {clips.Count - 4} others" : "")} is heard" : "Wait for a sound (none given)",
         StepKind.WaitScreen => $"Wait until something changes in {ReadFrom(s)}",
         StepKind.WaitClipboard => "Wait until something is copied to the clipboard",
@@ -447,14 +448,16 @@ public static class MacroText
         Add(s.AnySpot == true, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
         Add(s is { Kind: StepKind.IfVoice, Aloud: true }, "asked aloud");
-        Add(s.Kind is StepKind.WaitVoice or StepKind.IfVoice && !string.IsNullOrEmpty(s.Device), $"microphone: {s.Device}");
+        Add(s.Kind == StepKind.Dictate, $"ends after {Time(s, StepNumbers.Ms, s.Ms ?? VoiceCommands.UsualSilence)} of silence");
+        Add(s is { Kind: StepKind.Dictate, PlainWords: true }, "small letters without punctuation");
+        Add(s.Kind is StepKind.WaitVoice or StepKind.Dictate or StepKind.IfVoice && !string.IsNullOrEmpty(s.Device), $"microphone: {s.Device}");
         if (s.Hear is { } hear) Add(true, hear.OneWindow ? $"from {(string.IsNullOrEmpty(hear.Program) ? "a window (none chosen)" : hear.Program)}"
             : $"{(hear.Microphone ? "microphone" : "computer sound")}{(hear.Device.Length > 0 ? $": {hear.Device}" : "")}");
         bool speaks = s.Kind == StepKind.Speak || s is { Kind: StepKind.IfVoice, Aloud: true };
         Add(speaks && s.Voice != null, s.Voice ?? "");
         Add(speaks && s.Output != null, $"on {(s.Output is { Length: > 0 } output ? output : "the output of Windows")}");
         Add(s.Kind is StepKind.IfAsk or StepKind.IfVoice && (s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs)), $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {(s.Label != null || s.GoOn == false ? Otherwise(s) : "No")}");
-        bool waits = s.Kind is StepKind.Ask or StepKind.WaitVoice or StepKind.WaitSound or StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, Area: SearchArea.Drawn };
+        bool waits = s.Kind is StepKind.Ask or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, Area: SearchArea.Drawn };
         Add(waits, s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs) ? $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind is StepKind.ReadText or StepKind.ReadCode && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there is no {(s.Kind == StepKind.ReadCode ? "code" : "text")}");
         Add(s.Kind == StepKind.ScanObjects && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there are no objects");

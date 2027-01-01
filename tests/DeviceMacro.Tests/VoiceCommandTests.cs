@@ -163,6 +163,87 @@ public partial class UiTests
         Assert.Empty(room.Problems);
     }
 
+    static MacroStep Dictation(Action<MacroStep>? change = null)
+    {
+        var s = new MacroStep { Kind = StepKind.Dictate, Ms = 1000, Variable = "dictation" };
+        change?.Invoke(s);
+        return s;
+    }
+
+    static float[] Silence(double seconds) => new float[(int)(seconds * ParakeetEngine.Rate)];
+
+    [Theory]
+    [InlineData(null, "text:[Call Ada, it's 8.30!]")]
+    [InlineData(true, "text:[call ada it's 8.30]")]
+    public async Task What_is_dictated_goes_to_a_variable(bool? plain, string typed)
+    {
+        using var room = new Room();
+        room.Say("Call Ada, it's 8.30!");
+        room.Audio.Play(Silence(1));
+        Assert.Equal(typed, await room.Play(Dictation(s => (s.Device, s.PlainWords) = ("Headset", plain)), Typed("[{dictation}]")));
+        Assert.Empty(room.Problems);
+        Assert.Equal(new AudioSource("Headset"), room.Audio.Opened.Single());
+    }
+
+    [Fact]
+    public async Task A_dictation_goes_on_over_short_pauses_and_a_long_one_is_written_in_parts()
+    {
+        using var room = new Room();
+        room.Say("one");
+        room.Say("one");
+        room.Audio.Play(Silence(3));
+        // The pause between them is shorter than what ends it, so they are written as one.
+        Assert.Equal("text:one", await room.Play(Dictation(s => s.Ms = 2500), Typed("{dictation}")));
+        room.Audio.Clear();
+        double one = FakeSpeech.Speech().Length / (double)ParakeetEngine.Rate;
+        int times = (int)Math.Ceiling(45 / one);
+        for (int i = 0; i < times; i++) room.Say("part");
+        room.Audio.Play(Silence(3));
+        string log = await room.Play(Dictation(s => s.Ms = 2500), Typed("{dictation}"));
+        Assert.Matches("^text:part( part)+$", log);
+    }
+
+    [Fact]
+    public async Task Saying_nothing_in_time_stops_goes_on_or_goes_to_a_label_and_keeps_the_variable()
+    {
+        using var room = new Room();
+        room.Player.Variables.Set("dictation", "old");
+        MacroStep[] rest = [Typed("{dictation}"), new() { Kind = StepKind.StopMacro }, new() { Kind = StepKind.Label, Label = "Late" }, Typed("late")];
+        Assert.Equal("", await room.Play([Dictation(s => s.TimeoutMs = 300), .. rest]));
+        Assert.Equal(["Nothing was said in time."], room.Problems);
+        Assert.Equal("text:old", await room.Play([Dictation(s => (s.TimeoutMs, s.GoOn) = (300, true)), .. rest]));
+        Assert.Equal("text:late", await room.Play([Dictation(s => (s.TimeoutMs, s.Label) = (300, "Late")), .. rest]));
+        // A cough has no words.
+        room.Say(" . ");
+        Assert.Equal("text:late", await room.Play([Dictation(s => (s.TimeoutMs, s.Label) = (1200, "Late")), .. rest]));
+        // The time limit does not cut off what was begun in time.
+        room.Audio.Clear();
+        room.Say("new");
+        Assert.Equal("text:new", await room.Play([Dictation(s => s.TimeoutMs = 1200), .. rest]));
+    }
+
+    [Fact]
+    public async Task A_dictation_keeps_what_was_said_before_a_pause_and_tells_when_to_speak()
+    {
+        using var room = new Room();
+        string? Doing() => room.Player.Running.SingleOrDefault()?.Doing;
+        room.Player.Press("x", new Macro { Steps = [Dictation(s => s.Ms = 60_000), Typed("{dictation}")] });
+        await Wait.Until(() => Doing() == "Speak now", "the microphone");
+        room.Say("before");
+        await Wait.Until(() => room.Audio.Left == 0, "the sound");
+        room.Player.Pause("x", true);
+        await Task.Delay(50);
+        room.Say("during");
+        await Wait.Until(() => room.Audio.Left == 0, "the sound in the pause");
+        room.Speech.Says = "before";
+        room.Player.Pause("x", false);
+        await Task.Delay(100);
+        room.Say("after");
+        await Wait.Until(() => room.Player.Running.Count == 0, "the end");
+        Assert.Equal(["text:before after"], room.Input.Log);
+        Assert.Empty(room.Problems);
+    }
+
     [Theory]
     [InlineData(VoiceLanguage.English, "Yeah", "text:yes text:after")]
     [InlineData(VoiceLanguage.English, "no", "text:no text:after")]
@@ -270,7 +351,7 @@ public partial class UiTests
     public void The_menus_and_lines_of_the_new_steps()
     {
         StepGroup Group(string name) => StepCatalog.Groups.Single(g => g.Name == name);
-        Assert.Equal(["Wait for user input", "Wait for user voice command", "Ask for a text", "Ask Yes or No", "Voice command Yes or No"], Group("User input").Choices.Select(c => c.Name));
+        Assert.Equal(["Wait for user input", "Wait for user voice command", "Ask for a text", "Dictate a text", "Ask Yes or No", "Voice command Yes or No"], Group("User input").Choices.Select(c => c.Name));
         Assert.All(Group("User input").Choices.Where(c => !c.Make().IsCondition), c => Assert.Equal("User input", StepCatalog.GroupOf(c.Make()).Name));
         Assert.DoesNotContain(Group("Wait").Choices.Concat(Group("Other").Choices), c => c.Name.StartsWith("Ask") || c.Name == "Wait for user input");
         Assert.Equal("Audio", StepCatalog.GroupOf(new() { Kind = StepKind.Speak }).Name);
@@ -290,11 +371,35 @@ public partial class UiTests
         Assert.Contains("threshold level 0.80", MacroText.Details(new() { Kind = StepKind.WaitVoice, Threshold = 0.8 }));
         Assert.Equal("Wait until you say \"jump\" or \"stop\" → command", MacroText.Describe(wait));
         Assert.Equal("microphone: Headset, at most 5 s, then goes on", MacroText.Details(wait));
+        var dictate = Dictation(d => (d.Device, d.PlainWords) = ("Headset", true));
+        Assert.Equal("Write down what you say → dictation", MacroText.Describe(dictate));
+        Assert.Equal("ends after 1 s of silence, small letters without punctuation, microphone: Headset, without a time limit", MacroText.Details(dictate));
         var ask = new MacroStep { Kind = StepKind.IfVoice, Text = "Go on?", TimeoutMs = 5000, Aloud = true, Voice = "Microsoft Heidi", Output = "" };
         Assert.Equal("IF the spoken answer to \"Go on?\" is Yes", MacroText.Describe(ask));
         Assert.Equal("asked aloud, Microsoft Heidi, on the output of Windows, at most 5 s, then No", MacroText.Details(ask));
         Assert.Equal("at most 5 s, then stops", MacroText.Details(new() { Kind = StepKind.IfAsk, TimeoutMs = 5000, GoOn = false }));
         Assert.Equal("Say \"Hello\"", MacroText.Describe(new MacroStep { Kind = StepKind.Speak, Text = "Hello" }));
+    }
+
+    [AvaloniaFact]
+    public async Task The_bar_at_the_top_tells_at_once_when_to_speak()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: new FakeDesktop(), sounds: new FakeSounds(), audio: new FakeAudio(), speech: new FakeSpeech());
+            PlayingBar.Wait = 600_000;
+            PlayingBar? bar = null;
+            PlayingBar.Watch(model, b => { bar = b; b.Closed += (_, _) => bar = null; });
+            model.Config.Macros.Add(new() { Id = "a", Name = "Search by voice", HotKey = new() { Keys = ["F6"] }, Steps = [Dictation()] });
+            async Task Until(Func<bool> what, string text) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return what(); }, text);
+            model.OnMacroKey("a");
+            await Until(() => bar?.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == "Speak now") == true, "the bar");
+            Shot(bar!, "266-speak-now");
+            model.StopMacros();
+            await Until(() => bar == null, "the bar to go");
+        }
+        finally { PlayingBar.Wait = PlayingBar.UsualWait; File.Delete(Paths.Config); }
     }
 
     [AvaloniaFact]
@@ -322,6 +427,7 @@ public partial class UiTests
     [InlineData("Voice command Yes or No", false, "no", "The answer was No.", "262-voice-question-window")]
     [InlineData("Voice command Yes or No", true, "yes", "The answer was Yes.", "263-voice-question-aloud")]
     [InlineData("Text to speech", false, "", "", "264-text-to-speech")]
+    [InlineData("Dictate a text", false, "Call Ada at noon.", "You said: Call Ada at noon.", "265-dictate")]
     public void The_speech_steps_have_their_settings_and_a_test(string name, bool aloud, string word, string says, string shot)
     {
         var (audio, speech, speaker) = (new FakeAudio(), new FakeSpeech { Says = word }, new FakeSpeaker());
@@ -330,7 +436,7 @@ public partial class UiTests
         var step = StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == name).Make();
         MacroVariables.GiveNames(step, []);
         if (step.Kind == StepKind.WaitVoice) step.Texts = ["jump", "stop, halt"];
-        else step.Text = "Start the next level?";
+        else if (step.Kind != StepKind.Dictate) step.Text = "Start the next level?";
         var d = new StepDialog(model, step, name, ["Late"]);
         d.Show();
         void Settle(Func<bool> done)
@@ -343,10 +449,11 @@ public partial class UiTests
         List<ComboBox> Boxes() => [.. d.GetVisualDescendants().OfType<ComboBox>()];
         if (speaks) Settle(() => Boxes().Any(b => b.Items.Contains("Microsoft Heidi (fi-FI)")));
         audio.Play(FakeSpeech.Speech());
+        if (step.Kind == StepKind.Dictate) audio.Play(Silence(2));
         Click(d, step.Kind == StepKind.WaitVoice ? "Test for 10 s" : "Test");
         Settle(() => speaks && says.Length == 0 ? speaker.Said.Count > 0 : d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == says));
         if (speaks) Assert.Equal(["default: Start the next level?"], speaker.Said);
-        if (step.Kind != StepKind.Speak)
+        if (step.Kind is not (StepKind.Speak or StepKind.Dictate))
         {
             var threshold = d.GetVisualDescendants().OfType<Slider>().Single();
             threshold.Value = 0.8;
