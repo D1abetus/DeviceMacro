@@ -20,7 +20,7 @@ public sealed record PartTab(object Key, string Name, string Tip, IImage? Pictur
 public sealed class PartTabs : UserControl
 {
     const string Window = "M2,6 H13 V18 H2 Z M6,6 V2 H18 V13 H13", Cross = "M4,4 L16,16 M16,4 L4,16";
-    static readonly IBrush Red = new SolidColorBrush(Color.Parse("#E0483E"));
+    static readonly IBrush Red = Themes.Brush(t => t.Light ? "#D0342A" : "#FF5F56");
 
     readonly WrapPanel _tabs = new() { ItemSpacing = 6, LineSpacing = 6 };
 
@@ -103,7 +103,10 @@ public sealed class PartTabs : UserControl
         };
         var row = Ui.Row(open, ends);
         row.Spacing = 0;
-        var all = new Border { Tag = t.Key, Child = row, Padding = new Thickness(0, 0, 2, 0), CornerRadius = new CornerRadius(6), Background = chosen ? Ui.Chosen : Ui.Well, BorderBrush = chosen ? Ui.Accent : Ui.Edge, BorderThickness = new Thickness(1) };
+        // The color of the open tab is deep and lies behind everything, so that the picture, the name and the buttons stand out from it.
+        var color = new Border { Background = Ui.Chosen, Opacity = 0.5, CornerRadius = new CornerRadius(5), IsVisible = chosen };
+        row.Margin = new Thickness(0, 0, 2, 0);
+        var all = new Border { Tag = t.Key, Child = new Panel { Children = { color, row } }, CornerRadius = new CornerRadius(6), Background = Ui.Well, BorderBrush = chosen ? Ui.Accent : Ui.Edge, BorderThickness = new Thickness(1) };
         all.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Middle) CloseAsked?.Invoke(t.Key); };
         return all;
     }

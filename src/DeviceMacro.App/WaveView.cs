@@ -294,7 +294,7 @@ public sealed class WaveView : Control
         Select(from, to);
     }
 
-    static readonly IBrush SmallWave = Themes.Brush(t => t.Light ? "#1E9E58" : "#3CCB7F");
+    static readonly IBrush SmallWave = Themes.Brush(t => t.Light ? "#14834A" : "#52F09C");
 
     /// <summary>A small picture of the whole sound, for its tab.</summary>
     public static IImage Small(SoundData sound, SoundPeaks peaks)
