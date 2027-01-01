@@ -452,6 +452,9 @@ public sealed partial class Config
     /// <summary>The colors of the windows, by the name that the app gives them. Null is the first ones.</summary>
     public string? Theme { get; set; }
 
+    /// <summary>What the log tells, and how big it gets.</summary>
+    public LogSettings Log { get; set; } = new();
+
     /// <summary>Id of the macro that plays when Windows has opened the app, or null for none.</summary>
     public string? StartMacro { get; set; }
 
@@ -532,6 +535,7 @@ public sealed partial class Config
         c.MoveOldMacros();
         if (c.IsoLayout is { } iso) c.Keyboard ??= iso ? Keyboards.Nordic : Keyboards.UnitedStates;
         c.IsoLayout = null;
+        c.Log ??= new();
         c.Recorder ??= new();
         c.Recorder.Repair();
         c.ClipKeys ??= new();

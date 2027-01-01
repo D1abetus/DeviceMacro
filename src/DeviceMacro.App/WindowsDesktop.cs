@@ -245,7 +245,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     public void Power(PowerAction action)
     {
-        Log.Write($"A macro step: {action}");
+        Log.Macro($"A macro step: {action}");
         switch (action)
         {
             case PowerAction.Lock: LockWorkStation(); break;

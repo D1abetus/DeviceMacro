@@ -20,7 +20,7 @@ public sealed class HidBragiFinder : IBoxFinder
         var mine = Devices().Where(d => key == null || Containers.KeyOf(d.DevicePath) == key).ToList();
         if (mine.Count == 0) return null;
         foreach (var d in mine)
-            if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, {Part(d)}, page {CorsairFinder.UsagePage(d):X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}");
+            if (_described.Add(d.DevicePath)) Log.Device($"Found {d.ProductID:X4}, {Part(d)}, page {CorsairFinder.UsagePage(d):X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}");
         var model = Bragi.Find(mine[0].ProductID)!;
         var commands = mine.Where(d => IsPart(d, model.Commands)).MaxBy(d => d.GetMaxOutputReportLength());
         var keys = mine.Where(d => IsPart(d, model.Commands + 1)).MaxBy(d => d.GetMaxInputReportLength());
@@ -72,7 +72,7 @@ public sealed class HidViaFinder : IBoxFinder
         foreach (var d in Devices().OrderBy(d => d.DevicePath))
         {
             string name = NameOf(d);
-            if (_described.Add(d.DevicePath)) Log.Write($"Found {d.VendorID:X4}:{d.ProductID:X4}, {name}, with VIA");
+            if (_described.Add(d.DevicePath)) Log.Device($"Found {d.VendorID:X4}:{d.ProductID:X4}, {name}, with VIA");
             if (d.TryOpen(out HidStream s)) return new HidAskLink(d, name, s, []);
             problem = $"The {name} is there, but another program keeps it. Close VIA and Keychron Launcher.";
         }
@@ -172,7 +172,7 @@ public sealed class HidBlackWidowFinder : IBoxFinder
         {
             try
             {
-                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, {HidBragiFinder.Part(d)}, page {CorsairFinder.UsagePage(d):X4}, in {d.GetMaxInputReportLength()}, feature {d.GetMaxFeatureReportLength()}");
+                if (_described.Add(d.DevicePath)) Log.Device($"Found {d.ProductID:X4}, {HidBragiFinder.Part(d)}, page {CorsairFinder.UsagePage(d):X4}, in {d.GetMaxInputReportLength()}, feature {d.GetMaxFeatureReportLength()}");
                 if (control == null && d.GetMaxFeatureReportLength() == Naga.Length + 1) control = NagaLink.TryOpen(d);
                 // Windows keeps the ordinary keys and the pointer to itself, so those parts don't open here.
                 if (d.GetMaxInputReportLength() > 1 && d.TryOpen(out HidStream s)) keys.Add(s);

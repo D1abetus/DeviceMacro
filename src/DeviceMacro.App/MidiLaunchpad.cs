@@ -126,7 +126,7 @@ public sealed partial class MidiLaunchpadFinder : ILaunchpadFinder
         List<string> inputs = Only(key, WinMidi.Inputs(), false), outputs = Only(key, WinMidi.Outputs(), true);
         if (LaunchpadModel.All.FirstOrDefault(m => inputs.Any(n => LaunchpadModel.Identify(n) == m)) is not { } model) return null;
         string all = $"MIDI in: {string.Join(", ", inputs)}; out: {string.Join(", ", outputs)}";
-        if (_described.Add(all)) Log.Write(all);
+        if (_described.Add(all)) Log.Device(all);
         int input = model.ChoosePort(inputs), output = model.ChoosePort(outputs);
         if (output < 0)
         {

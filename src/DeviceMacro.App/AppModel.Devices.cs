@@ -82,7 +82,7 @@ public sealed partial class AppModel
         _kinds.Add(kind);
         AddDevice(kind, id);
         if (hub == null) return;
-        hub.Detail += Log.Write;
+        hub.Detail += Log.Device;
         hub.Found += (key, model) => Post(() => OnDevice(kind, key, model));
         hub.Ready += device => Post(() => OnDevice(kind, device));
         hub.Moved += (device, key) => Post(() =>
@@ -194,8 +194,8 @@ public sealed partial class AppModel
                 k.BrightnessChanged += b => Post(() => { ProfileOf(id).SettingsOf(id).Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
                 k.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
                 k.StatusChanged += s => Log.Write($"Status of {id}: {s.Text}");
-                k.ReportSeen += text => Log.Write($"Report, {text}");
-                k.MemoryDetail += text => Log.Write($"Memory: {text}");
+                k.ReportSeen += text => Log.Device($"Report, {text}");
+                k.MemoryDetail += text => Log.Device($"Memory: {text}");
                 return k;
             });
         }
@@ -206,7 +206,7 @@ public sealed partial class AppModel
             AddKind(kind, hub, (id, _) =>
             {
                 var s = make(finder.For(hub, id), id);
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.StatusChanged += now => Log.Write($"{id}: {now.Text}");
                 return s;
             });
@@ -220,7 +220,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.LogiKeys, hub, (id, _) =>
             {
                 var s = new LogiKeysSession(hub.For(id), player, Config.SetupFor(id), id, watcher);
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.StatusChanged += now => Log.Write($"G-keys {id}: {now.Text}");
                 Warn(s, OtherSoftware.GHubRunning, "Logitech G HUB is running and will fight over the G-keys. Quit it from the tray.");
                 return s;
@@ -243,7 +243,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.Via, null, (id, _) =>
             {
                 var s = new ViaSession(via, player, watcher, Config.SetupFor(id), Paths.ViaBackups, id) { UsedBy = HiddenKeyUser };
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.Problem += text => Post(() => Say(text));
                 s.StatusChanged += now => Log.Write($"{id}: {now.Text}");
                 return s;
@@ -256,7 +256,7 @@ public sealed partial class AppModel
             {
                 var m = new MouseSession(hub.For(id), player, input, Config.SetupFor(id), id, G502X.Models.FirstOrDefault(m => m.Name == known?.Model));
                 m.ProfileButtonPressed += () => Post(() => NextProfile(id));
-                m.Detail += Log.Write;
+                m.Detail += Log.Device;
                 m.StatusChanged += s => Log.Write($"Mouse {id}: {s.Text}");
                 Warn(m, OtherSoftware.GHubRunning, "Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray.");
                 return m;
@@ -267,7 +267,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.Naga, null, (id, _) =>
             {
                 var s = new NagaSession(naga, player, watcher, Config.SetupFor(id), Paths.NagaBackup);
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.Problem += text => Post(() => Say(text));
                 s.StatusChanged += now => Log.Write($"Naga: {now.Text}");
                 Warn(s, OtherSoftware.SynapseRunning, "Razer Synapse is running and will fight over the side buttons and lights of the Naga. Quit it from its icon by the clock.");
@@ -278,7 +278,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.KeyMouse, null, (id, _) =>
             {
                 var s = new KeyMouseSession(keyMouse, player, watcher, Config.SetupFor(id), Paths.MouseBackups) { UsedBy = KeyboardWith };
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.Problem += text => Post(() => Say(text));
                 s.StatusChanged += now => Log.Write($"Key mouse: {now.Text}");
                 Warn(s, () => s.Model.Way == KeyMouseWay.Razer && OtherSoftware.SynapseRunning(), "Razer Synapse is running and will fight over the buttons of the mouse. Quit it from its icon by the clock.");
@@ -293,7 +293,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.MxMaster4, hub, (id, known) =>
             {
                 var s = new MxSession(hub.For(id), player, input, Config.SetupFor(id), id, MxMaster4.Models.FirstOrDefault(m => m.Name == known?.Model));
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.StatusChanged += now => Log.Write($"MX Master {id}: {now.Text}");
                 Warn(s, OtherSoftware.OptionsRunning, "Logi Options+ is running and will fight over the buttons of the MX Master. Quit it.");
                 return s;
@@ -305,7 +305,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.Marathon, hub, (id, _) =>
             {
                 var s = new MarathonSession(hub.For(id), player, input, Config.SetupFor(id), nameless, id);
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.StatusChanged += now => Log.Write($"M705 {id}: {now.Text}");
                 Warn(s, OtherSoftware.OptionsRunning, "Logi Options is running and will fight over the buttons of the M705. Quit it.");
                 return s;
@@ -315,7 +315,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.Powerplay, null, (id, _) =>
             {
                 var s = new PowerplaySession(powerplay, ProfileOf(id).MatLight);
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.StatusChanged += now => Log.Write($"Powerplay: {now.Text}");
                 // The mouse is there at once instead of at the next look.
                 s.Paired += () => _kinds.FirstOrDefault(k => k.Id == DeviceIds.G502X)?.Hub?.LookNow();
@@ -339,7 +339,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.Launchpad, hub, (id, _) =>
             {
                 var s = new LaunchpadSession(launchpad.For(hub, id), player, Config.LaunchpadSetup(id), id);
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.StatusChanged += now => Log.Write($"Launchpad {id}: {now.Text}");
                 Warn(s, OtherSoftware.LaunchpadMacroRunning, "Launchpad Macro is running too, so pads would do things twice. Quit it from its icon by the clock.", true);
                 return s;
@@ -351,7 +351,7 @@ public sealed partial class AppModel
             AddKind(DeviceIds.StreamDeck, hub, (id, known) =>
             {
                 var s = new DeckSession(deck.For(hub, id), DeckPainter, player, DeckSetup(id), id, DeckModel.All.FirstOrDefault(m => m.Name == known?.Model)) { Meter = _load };
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.Tallied += (tool, tally) => Post(() =>
                 {
                     Config.DeckTallies[tool] = tally;
@@ -372,7 +372,7 @@ public sealed partial class AppModel
             {
                 var s = new HeadsetSession(headset, ProfileOf(id).Headset);
                 player.Headset = s;
-                s.Detail += Log.Write;
+                s.Detail += Log.Device;
                 s.StatusChanged += now => Log.Write($"Headset: {now.Text}");
                 Warn(s, OtherSoftware.SteelSeriesRunning, "SteelSeries GG is running and will change the headset's settings too. Quit it from its icon by the clock, or disable the headset here.");
                 return s;

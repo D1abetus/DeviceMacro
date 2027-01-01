@@ -87,11 +87,11 @@ public sealed class PlayingBar : Window
     {
         foreach (var key in told.Keys.Except(lasting.Select(Key)).ToList())
         {
-            Log.Write($"Ended: {told[key]}");
+            Log.Macro($"Ended: {told[key]}");
             told.Remove(key);
         }
         foreach (var r in lasting)
-            if (!told.ContainsKey(Key(r))) Log.Write($"Running: {told[Key(r)] = model.RunTitle(r)}");
+            if (!told.ContainsKey(Key(r))) Log.Macro($"Running: {told[Key(r)] = model.RunTitle(r)}");
     }
 
     PlayingBar(IRunningMacros model)

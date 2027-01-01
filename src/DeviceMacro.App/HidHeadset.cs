@@ -17,7 +17,7 @@ public sealed class HidHeadsetFinder : IHeadsetFinder
         foreach (var d in mine)
         {
             int page = HidKeyboardFinder.UsagePage(d);
-            if (_described.Add(d.DevicePath)) Log.Write($"Found headset {d.ProductID:X4}, page {page:X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}, {Part(d.DevicePath)}");
+            if (_described.Add(d.DevicePath)) Log.Device($"Found headset {d.ProductID:X4}, page {page:X4}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}, {Part(d.DevicePath)}");
             // The other pages are the media keys and such, which Windows needs.
             if (page >= 0xFF00) own.Add((d, page));
         }

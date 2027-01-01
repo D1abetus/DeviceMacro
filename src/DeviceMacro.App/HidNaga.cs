@@ -23,7 +23,7 @@ public sealed class HidNagaFinder : IRazerFinder
                 Log.Once($"Skipped {d.DevicePath}: {e.Message}");
                 continue;
             }
-            if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, page {HidKeyboardFinder.UsagePage(d):X4}, feature {size}");
+            if (_described.Add(d.DevicePath)) Log.Device($"Found {d.ProductID:X4}, page {HidKeyboardFinder.UsagePage(d):X4}, feature {size}");
             // The report has its number, 0, in front.
             if (size == Naga.Length + 1 && NagaLink.TryOpen(d) is { } link) return link;
         }

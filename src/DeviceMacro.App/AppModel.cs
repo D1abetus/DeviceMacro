@@ -111,6 +111,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         Updater = updater;
         _input = input;
         Config = Config.Load(Paths.Config, out var problem);
+        Log.Use(Config.Log);
         Notice = problem;
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
@@ -338,7 +339,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
             && (!kinds.Overlaps([StepKind.DeckPage, StepKind.DeckStealth]) || Devices.Any(d => d is DeckSession && d.Status.Connected));
         for (var since = System.Diagnostics.Stopwatch.StartNew(); !Ready() && since.Elapsed < StartWait;) await Task.Delay(50);
         if (_disposed) return;
-        Log.Write($"Playing \"{macro.Name}\", because Windows started");
+        Log.Macro($"Playing \"{macro.Name}\", because Windows started");
         var copy = macro.Copy();
         copy.Repeat = RepeatMode.Once;
         _player.Press(MacroPlayer.Slot(StartSlot, macro.Id), copy);
@@ -725,6 +726,17 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         Notice = text;
         Log.Write(text);
         NoticeChanged?.Invoke(text);
+    }
+
+    /// <summary>The settings are in the same folder.</summary>
+    public void OpenLogFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(Paths.Folder);
+            _input.Launch(Paths.Folder, "");
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { Say($"The folder {Paths.Folder} could not be opened: {e.Message}"); }
     }
 
     internal void SaveSoon()
