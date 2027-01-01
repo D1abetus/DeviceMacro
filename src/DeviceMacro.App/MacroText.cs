@@ -132,7 +132,7 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         List<string> names = MacroVariables.Spot(s) is var (x, y) ? [x, y] : [];
-        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.WaitVoice && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.WaitVoice or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
         return names.Count > 0 ? $" → {string.Join(", ", names)}" : "";
     }
 
@@ -215,6 +215,7 @@ public static class MacroText
         StepKind.FindObject => $"Find {Objects(s)} on the screen{Then(s)}",
         StepKind.ScanObjects => $"Recognize the objects in {ReadFrom(s)}, and save {ObjectLists.First(o => o.Value == (s.Objects ?? ObjectList.NamesAndNumbers)).Name} to {SavedTo(s)}",
         StepKind.IfCode => $"IF a barcode or QR code{s.Test switch { null => "", TextTest.Contains => $" that contains \"{Short(s.Text)}\"", _ => $" that says \"{Short(s.Text)}\"" }} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
+        StepKind.WaitObject => $"Wait until {(s is { Not: true, Texts: null or { Count: 0 } } ? "every object" : Objects(s))} {(s.Not == true ? "is gone from" : "is on")} the screen{(s.Not == true ? "" : Then(s))}",
         StepKind.IfObject => $"IF {(s is { Not: true, Texts: null or { Count: 0 } } ? "no object is" : $"{Objects(s)} {(s.Not == true ? "is not" : "is")}")} on the screen{Then(s)}",
         StepKind.IfText => $"IF {Texts(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
         StepKind.IfImage => $"IF {Image(s)} {(s.Not == true ? "is not" : "is")} on the screen{Then(s)}",
@@ -453,13 +454,13 @@ public static class MacroText
         Add(speaks && s.Voice != null, s.Voice ?? "");
         Add(speaks && s.Output != null, $"on {(s.Output is { Length: > 0 } output ? output : "the output of Windows")}");
         Add(s.Kind is StepKind.IfAsk or StepKind.IfVoice && (s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs)), $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {(s.Label != null || s.GoOn == false ? Otherwise(s) : "No")}");
-        bool waits = s.Kind is StepKind.Ask or StepKind.WaitVoice or StepKind.WaitSound or StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, Area: SearchArea.Drawn };
+        bool waits = s.Kind is StepKind.Ask or StepKind.WaitVoice or StepKind.WaitSound or StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, Area: SearchArea.Drawn };
         Add(waits, s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs) ? $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind is StepKind.ReadText or StepKind.ReadCode && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there is no {(s.Kind == StepKind.ReadCode ? "code" : "text")}");
         Add(s.Kind == StepKind.ScanObjects && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there are no objects");
         Add(s is { Kind: StepKind.ReadText, CleanText: true }, "clean text");
         Add(s is { Kind: StepKind.ScanObjects, Tell: true }, "shows it too");
-        Add(s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.ScanObjects && (s.Sure ?? ScreenObjects.UsualSure) != ScreenObjects.UsualSure, $"at least {s.Sure}% sure");
+        Add(s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ScanObjects && (s.Sure ?? ScreenObjects.UsualSure) != ScreenObjects.UsualSure, $"at least {s.Sure}% sure");
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
         Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");

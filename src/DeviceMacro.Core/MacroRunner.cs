@@ -832,6 +832,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 else TimeRanOut(s, "No barcode or QR code was found on the screen.");
                 break;
             case StepKind.FindObject: await FindObject(s); break;
+            case StepKind.WaitObject: await WaitObject(s); break;
             case StepKind.ScanObjects: await ScanObjects(s); break;
             case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
@@ -866,7 +867,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.WaitVoice: await WaitVoice(s); break;
             case StepKind.WaitSound:
                 var hearing = player.Hearing ?? throw new InvalidOperationException("Sounds can't be heard here.");
-                if (await hearing.Wait(s, stop, () => gate.On) < 0) TimeRanOut(s, "The sound was not heard in time.");
+                int which = await hearing.Wait(s, stop, () => gate.On);
+                if (which < 0) TimeRanOut(s, "The sound was not heard in time.");
+                else if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, s.Hear!.Clips[which].Name);
                 break;
             // Like a text that is typed, it would stand still whenever a debugged macro waits for the next step.
             case StepKind.Speak when s.Finish == true || options?.Debug != null: await Talking.Say(player.Speaker, player.Sounds, s, gate, stop); break;
@@ -977,6 +980,20 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         SaveNumber(s, places.Count);
         if (found) await GoToOne(s, places);
         else TimeRanOut(s, $"{(s.Texts is { Count: > 0 } names ? $"No {string.Join(" or ", names)}" : "No object")} was found on the screen.");
+    }
+
+    async Task WaitObject(MacroStep s)
+    {
+        await Desk.PrepareObjects(_ => { }, stop);
+        List<Area> places = [];
+        // An empty area is a window that can't be seen now, which does not tell that the object has gone.
+        bool so = await Until(() => (places = Desk.FindObjects(s, stop)).Count > 0 ? s.Not != true : s.Not == true && !Desk.AreaOf(s).IsEmpty, Clamp(s.TimeoutMs), heavy: true);
+        if (!so) TimeRanOut(s, $"{(s.Texts is { Count: > 0 } names ? $"The {string.Join(" or ", names)}" : "The object")} did not {(s.Not == true ? "go away" : "appear")} in time.");
+        else if (s.Not != true)
+        {
+            SaveNumber(s, places.Count);
+            await GoToOne(s, places);
+        }
     }
 
     /// <summary>Saves how many objects were found. None is a number too, so that a macro can go on and compare it.</summary>

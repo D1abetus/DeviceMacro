@@ -196,6 +196,30 @@ public class ObjectTests
     }
 
     [Fact]
+    public async Task A_macro_waits_for_an_object()
+    {
+        MacroStep Until(string name, bool? not = null, int? limit = 3000) => new() { Kind = StepKind.WaitObject, Texts = [name], Not = not, TimeoutMs = limit };
+        var desk = new FakeDesktop();
+        // The dog comes and the horses go while the macro waits.
+        var play = Play(desk, Say("start"), With(Until("dog"), s => (s.MoveThere, s.SpotVariable, s.Variable) = (true, "object", "count")), Say("{count} at {object_x}, {object_y}"), Until("horse", true), Say("gone"));
+        await Task.Delay(200);
+        Assert.False(play.IsCompleted);
+        desk.Objects = [.. desk.Objects, new("dog", 0.9, new(40, 40, 20, 20))];
+        await Task.Delay(300);
+        Assert.False(play.IsCompleted);
+        desk.Objects = [.. desk.Objects.Where(o => o.Name != "horse")];
+        var (_, log, failed) = await play;
+        Assert.Empty(failed);
+        Assert.Equal(["text:start", "move:50,50", "text:1 at 50, 50", "text:gone"], log);
+
+        (_, log, failed) = await Play(new(), With(Until("dog", limit: 10), s => s.GoOn = true), Say("next"), Until("horse", true, 10), Say("wrong"));
+        Assert.Equal(["text:next"], log);
+        Assert.Equal("The horse did not go away in time.", Assert.Single(failed));
+        (_, _, failed) = await Play(new(), Until("dog", limit: 10));
+        Assert.Equal("The dog did not appear in time.", Assert.Single(failed));
+    }
+
+    [Fact]
     public async Task What_is_in_an_area_is_told_and_saved()
     {
         MacroStep Scan(Action<MacroStep>? change = null) => With(new() { Kind = StepKind.ScanObjects }, change ?? (_ => { }));
@@ -287,6 +311,19 @@ public class ObjectTests
         Assert.Equal("IF dog is on the screen → object_x, object_y", MacroText.Describe(check.Step));
         UiTests.Shot(check, "222-if-object");
         check.Close();
+        var wait = Open("Wait for an object");
+        Assert.Contains(StepCatalog.Groups.Single(g => g.Name == "Wait").Choices, c => c.Name == "Wait for an object");
+        Box(wait, "dog").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Wait until dog is on the screen → object_x, object_y", MacroText.Describe(wait.Step));
+        Assert.Contains("without a time limit", MacroText.Details(wait.Step));
+        UiTests.Shot(wait, "223-wait-object");
+        Choose(wait, "The object is gone");
+        Assert.Equal("Wait until dog is gone from the screen", MacroText.Describe(wait.Step));
+        UiTests.Shot(wait, "224-wait-object-gone");
+        Choose(wait, "The object appears");
+        Assert.Equal("object", wait.Step.SpotVariable);
+        wait.Close();
         // Kept in the settings file.
         Assert.Equal(ObjectList.Number, scan.Step.Copy().Objects);
     }

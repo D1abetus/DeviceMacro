@@ -161,6 +161,7 @@ public sealed class StepDialog : Dialog
         StepKind.ScanObjects => ScanObjectParts(s),
         StepKind.IfCode => IfCodeParts(s),
         StepKind.IfObject => FindObjectParts(s),
+        StepKind.WaitObject => WaitObjectParts(s),
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
         StepKind.Repeat when s.Each == true => EachLineParts(s),
         StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
@@ -207,7 +208,7 @@ public sealed class StepDialog : Dialog
         ],
         StepKind.WaitVoice => WaitVoiceParts(s),
         StepKind.IfVoice => IfVoiceParts(s),
-        StepKind.WaitSound => [new SoundStepPanel(_model, s), Limit(s)],
+        StepKind.WaitSound => [new SoundStepPanel(_model, s), SoundVariable(s), Limit(s)],
         StepKind.Speak =>
         [
             Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), .. VoiceAndOutput(s),
@@ -766,6 +767,13 @@ public sealed class StepDialog : Dialog
     }
 
     static TextBlock SpeechHint() => Hint("Your speech is recognized on this computer and is not sent anywhere. The microphone is open only while this step listens. The first use downloads the speech model from GitHub (490 MB), unless VoiceMacro has it already, and Test does that too.");
+
+    static Control SoundVariable(MacroStep s)
+    {
+        var name = Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220);
+        ToolTip.SetTip(name, "Gets the name that the heard sound has in the list. IF variable can compare it, to do different things for different sounds. Leave it empty if you don't need it.");
+        return Ui.Row(new TextBlock { Text = "Save the name of the heard sound to the variable" }, name);
+    }
 
     Control[] WaitVoiceParts(MacroStep s) =>
     [
@@ -1509,6 +1517,19 @@ public sealed class StepDialog : Dialog
         .. AreaChoice(s, false), Sureness(s), .. ToImage(s, "object"), OneOfMany(s, "If there are many, go to"),
         NumberVariable(s), .. s.IsCondition ? Array.Empty<Control>() : [Limit(s)], .. FirstTime(), Test("Test", FindObjectsNow)
     ];
+
+    Control[] WaitObjectParts(MacroStep s)
+    {
+        var until = Field("Wait until", Ui.Choice<bool>([("The object appears", false), ("The object is gone", true)], s.Not == true, v => Redraw(() =>
+        {
+            // What has gone has no place and no number.
+            (s.Not, s.MoveThere, s.SpotVariable, s.Variable) = (v ? true : null, null, null, null);
+            if (!v) MacroVariables.GiveNames(s, _steps);
+        })));
+        if (s.Not != true) return [until, .. FindObjectParts(s)];
+        return [until, Field("Objects to look for", new ObjectPicker(s.Texts, v => s.Texts = v)), Hint("If you tick many, the macro goes on when none of them is there."),
+            .. AreaChoice(s, false), Sureness(s), Limit(s), .. FirstTime(), Test("Test", FindObjectsNow)];
+    }
 
     Control[] ScanObjectParts(MacroStep s) =>
     [

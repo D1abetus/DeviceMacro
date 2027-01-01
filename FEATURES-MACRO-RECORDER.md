@@ -7,7 +7,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 **On this page**
 
 - [The recorder](#the-recorder) · [Steps of macros](#steps-of-macros) · [A macro as a program](#a-macro-as-a-program)
-- **Steps:** [Mouse](#mouse) · [Keyboard](#keyboard) · [Game controller](#game-controller) · [Wait](#wait) · [User input](#user-input) · [Files](#files) · [Windows](#windows) · [Computer](#computer) · [Office](#office) · [Clipboard](#clipboard) · [Text](#text) · [Variables](#variables) · [Pixel color](#pixel-color) · [Image](#image) · [Web](#web) · [Audio](#audio) · [ClipMacro steps](#clipmacro-steps) · [Launchpad and Stream Deck steps](#launchpad-and-stream-deck-steps) · [Headset](#headset) · [OBS](#obs) · [Discord](#discord) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Labels](#labels) · [Other](#other)
+- **Steps:** [Mouse](#mouse) · [Keyboard](#keyboard) · [Game controller](#game-controller) · [Wait](#wait) · [User input](#user-input) · [Files](#files) · [Windows](#windows) · [Computer](#computer) · [Office](#office) · [Clipboard](#clipboard) · [Text](#text) · [Pixel color](#pixel-color) · [Image](#image) · [Web](#web) · [Audio](#audio) · [ClipMacro steps](#clipmacro-steps) · [Launchpad and Stream Deck steps](#launchpad-and-stream-deck-steps) · [Headset](#headset) · [OBS](#obs) · [Discord](#discord) · [Variables](#variables) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Labels](#labels) · [Other](#other)
 
 ## The recorder
 
@@ -93,6 +93,7 @@ The first two need a driver. See [Game controllers](FEATURES-DEVICEMACRO.md#game
 | Wait for a program | Waits until a program is running or has closed. |
 | Wait for pixel color | Waits until one place on the screen gets a color, or changes to another. It is also in [Pixel color](#pixel-color), which tells more. |
 | Wait for an image | Waits until an image appears on the screen, or until it is gone. It is also in [Image](#image), which tells more. |
+| Wait for an object | Waits until a thing such as a person, an animal or a car appears on the screen, or until it is gone. It is also in [Image](#image), which tells more. |
 | Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. |
 | Wait for a change on the clipboard | Waits until something is copied. |
 | Wait for a file | Waits until a file or folder changes, exists or is gone. |
@@ -188,22 +189,6 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Type text | Types a text at the speed that you choose. It is saved as plain text, so do not put passwords there. |
 | Type date or time | Types the date or time of that moment in the format that you choose. |
 
-### Variables
-
-| Step | What it does |
-| --- | --- |
-| Create a variable | Makes a place with a name for a text or a number. |
-| Set a variable | Gives it a new text, or what is on the clipboard. |
-| IF variable | Plays the steps inside if a variable is what you choose, compared with a text or a number. |
-| Calculate | Puts the answer of a calculation in it. |
-| Save a variable to a file or the clipboard | Writes its value there. |
-| Data list | Gives it the next line of a list or a text file every time. |
-
-- **Variables** keeps texts and numbers under a name while macros play. **Create a variable** makes one, **Set a variable** gives it a text or what is on the clipboard, and **Calculate** puts the answer of a calculation in it, such as `{count} + 1`. **Save a variable** puts it on the clipboard or in a file, which can be made if it does not exist. **Data list** gives a variable the next line of a list or a text file every time, for example inside a REPEAT.
-  In the texts, names, paths and web addresses of other steps, write the name in braces, such as `{count}`, or press **Insert a variable**. A name that is not a variable stays as it is. PowerShell commands are left alone, so that a text from outside never runs as a command. All macros share the variables, and the values are gone when DeviceMacro closes.
-  Steps that find a pixel, an image, a text, a code or an object make their own variables for the place that they find, such as `{pixel_x}` and `{pixel_y}`, and the next step of the same kind gets `{pixel2_x}` and `{pixel2_y}`. The names are at the end of the step's line, and every list of variables tells which step each one comes from. When nothing is found, the old values stay.
-  The **{ }** button beside a number, such as X, Y, a time or the rounds of a REPEAT, puts a variable or a calculation there, such as `{pixel_x} + 10`. If the rounds of a REPEAT come out as 0, its steps are not played. **IF variable** compares a variable with a text or a number.
-
 ### Pixel color
 
 | Step | What it does |
@@ -228,6 +213,7 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | IF barcode / QR code | Plays the steps inside if a code is on the screen, any code or one that says what you choose. |
 | Scan barcode / QR code | Reads a code from an area, which you can draw while the macro plays, and saves what it says. |
 | Find an object | Looks for things such as people, animals or cars on the screen and can move the mouse there. |
+| Wait for an object | Waits until a thing such as a person, an animal or a car appears on the screen, or until it is gone. |
 | IF object recognition | Plays the steps inside if a thing such as a person, an animal or a car is on the screen. |
 | Object recognition | Tells and saves what is in an area, which you can draw while the macro plays. |
 | Take a screenshot | Saves a picture of the screen, a window or an area. |
@@ -242,6 +228,7 @@ All of them can have a time limit, and you choose what happens when it runs out.
 - **Image > IF barcode / QR code** plays the steps inside it when a code is on the whole screen, in the active window or in an area that you choose. Any code is enough, or choose that the code must say exactly your text or contain it. If there are many codes, one that fits is enough. What the code says goes to a variable, such as `{code_text}`, and the mouse can move there. It looks once, so to wait for a code put it in **REPEAT UNTIL**.
 - **Image > Scan barcode / QR code** reads a code from the area that you draw while the macro plays (**User capture**), the whole screen, the active window or an area that you choose beforehand. The time limit, giving up and saving work as in **Scan text (OCR)**, and the codes are the same as in **Find barcode / QR code**. If there are many codes, the topmost one is taken. If there is no code, what was saved before stays as it is.
 - **Image > Find an object** finds things such as people, animals, cars and chairs in what is on the screen. Tick the ones you look for, or none to find any of them. It looks at the whole screen, the active window or an area that you choose, and can move the mouse there, straight or by a random way. If there are many, such as five horses in a picture, choose which one the mouse goes to: the one nearest to the center or to the mouse, the first from the top, bottom, left or right, or a random one. The place goes to variables, such as `{object_x}` and `{object_y}`, and the number of the things to one more if you want, such as `{object_count}`, which is 0 when nothing was found.
+- **Image > Wait for an object**, which is in the **Wait** menu too, waits until one of the things that you ticked appears on the screen, or until none of them is there. When one appears, the macro can move the mouse there and save the place and the number, as in **Find an object**. Without a time limit the macro waits as long as it takes; with one you choose what happens when the time runs out. Looking again and again takes power from the computer, so a small area helps.
 - **Image > IF object recognition** plays the steps inside it when one of the things that you ticked is on the screen, or any thing if you ticked none. The other choices are the same as in **Find an object**, without the time limit: it looks once.
 - **Image > Object recognition** tells what is in one part of the screen, such as "horse: 5, person: 1", and saves it to the clipboard, a variable or a file. With **User capture** you draw the area yourself while the macro plays, as in **Scan text (OCR)**. You can save the names and numbers, only the names, or only how many there are, and a window can show the answer too.
   These steps know 80 common things, and nothing else: the buttons and icons of programs are for **Find an image** and **Find a text (OCR)**. Photos and videos work best, and drawn or small things can be missed or taken for something else. **At least % sure** sets how easily something counts, and **Test** tells what was recognized. The first use downloads the network that does this from GitHub (101 MB). After that it works without the internet, and nothing on the screen is sent anywhere. The whole screen takes longer than a small area. DeviceMacro's own windows are left out.
@@ -271,6 +258,7 @@ All of them can have a time limit, and you choose what happens when it runs out.
 
 - **Audio > Wait for sound** listens to everything that a sound device plays, to a microphone or to one window only. The sounds in its list are only for that step: **Record** one while it plays, or **Add file**. Of each, the loudest sound is kept, at most 3 seconds, and the macro goes on as soon as one of them is heard. When the time limit runs out, the macro stops, goes on or goes to a label.
   - **Threshold Level** tells how well a sound must match, and each sound has its own. Press **Listen** and let the sound play: the monitor draws how well the chosen sound matches, and you can drag the orange line to where only the right sound reaches it.
+  - The name of the sound that was heard goes to the variable `sound`, or another one that you choose, so **IF variable** can do different things for different sounds. When the time runs out, the variable stays as it was.
   - **Play sounds on** is where you hear the sounds of the list when you press **Play**. The macro itself does not play them.
   - A sound counts from when the macro comes to the step, and not while the macro is paused. The sounds are compared on your computer, in the same way as in [SoundMacro](README.md#soundmacro), and nothing is sent anywhere. The device is listened to only while the step waits.
 - **Audio > Text to speech** uses the voices of Windows, and each of them reads its own language. Add more in the settings of Windows, in **Time & language > Speech**. The text can have variables, such as `{answer}`. The macro goes on when all is said, or at once without **Wait until all is said**. Your text is not sent anywhere.
@@ -323,6 +311,22 @@ See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting it
 | Leave the call | Leaves the voice call. |
 
 See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting it.
+
+### Variables
+
+| Step | What it does |
+| --- | --- |
+| Create a variable | Makes a place with a name for a text or a number. |
+| Set a variable | Gives it a new text, or what is on the clipboard. |
+| IF variable | Plays the steps inside if a variable is what you choose, compared with a text or a number. |
+| Calculate | Puts the answer of a calculation in it. |
+| Save a variable to a file or the clipboard | Writes its value there. |
+| Data list | Gives it the next line of a list or a text file every time. |
+
+- **Variables** keeps texts and numbers under a name while macros play. **Create a variable** makes one, **Set a variable** gives it a text or what is on the clipboard, and **Calculate** puts the answer of a calculation in it, such as `{count} + 1`. **Save a variable** puts it on the clipboard or in a file, which can be made if it does not exist. **Data list** gives a variable the next line of a list or a text file every time, for example inside a REPEAT.
+  In the texts, names, paths and web addresses of other steps, write the name in braces, such as `{count}`, or press **Insert a variable**. A name that is not a variable stays as it is. PowerShell commands are left alone, so that a text from outside never runs as a command. All macros share the variables, and the values are gone when DeviceMacro closes.
+  Steps that find a pixel, an image, a text, a code or an object make their own variables for the place that they find, such as `{pixel_x}` and `{pixel_y}`, and the next step of the same kind gets `{pixel2_x}` and `{pixel2_y}`. The names are at the end of the step's line, and every list of variables tells which step each one comes from. When nothing is found, the old values stay.
+  The **{ }** button beside a number, such as X, Y, a time or the rounds of a REPEAT, puts a variable or a calculation there, such as `{pixel_x} + 10`. If the rounds of a REPEAT come out as 0, its steps are not played. **IF variable** compares a variable with a text or a number.
 
 ### IF and ELSE
 

@@ -30,6 +30,7 @@ public static class StepCatalog
     static readonly StepChoice WaitVoice = new("Wait for user voice command", () => new() { Kind = StepKind.WaitVoice, Texts = [], TimeoutMs = 0 });
     /// <summary>It is a wait, and it listens, so it is in both of those menus.</summary>
     static readonly StepChoice WaitSound = new("Wait for sound", () => new() { Kind = StepKind.WaitSound, Hear = new(), TimeoutMs = 0 });
+    static readonly StepChoice WaitObject = new("Wait for an object", () => new() { Kind = StepKind.WaitObject, Texts = [], Area = SearchArea.Screen, TimeoutMs = 0 });
 
     static readonly StepGroup
         Mouse = new("Mouse", "#4CAF6A", "M12,3 a6,6 0 0 1 6,6 v6 a6,6 0 0 1 -12,0 v-6 a6,6 0 0 1 6,-6 Z M12,3 v7 M6,10 h12",
@@ -52,6 +53,7 @@ public static class StepCatalog
             new("Wait for a program", () => new() { Kind = StepKind.WaitProcess, Target = "", TimeoutMs = 0 }),
             WaitPixel,
             WaitImage,
+            WaitObject,
             new("Wait for a change on the screen", () => new() { Kind = StepKind.WaitScreen, Area = SearchArea.Region, Region = [0, 0, 400, 300], Tolerance = 0, TimeoutMs = 0 }),
             WaitClipboard,
             new("Wait for a file", () => new() { Kind = StepKind.WaitFile, Target = "", TimeoutMs = 0 }),
@@ -107,6 +109,7 @@ public static class StepCatalog
             new("IF barcode / QR code", () => new() { Kind = StepKind.IfCode, Area = SearchArea.Screen }),
             new("Scan barcode / QR code", () => new() { Kind = StepKind.ReadCode, Area = SearchArea.Drawn, TimeoutMs = 30_000, SaveTo = SaveTo.Clipboard }),
             new("Find an object", () => new() { Kind = StepKind.FindObject, Texts = [], Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
+            WaitObject,
             new("IF object recognition", () => new() { Kind = StepKind.IfObject, Texts = [], Area = SearchArea.Screen }),
             new("Object recognition", () => new() { Kind = StepKind.ScanObjects, Area = SearchArea.Drawn, TimeoutMs = 30_000, SaveTo = SaveTo.Clipboard, Tell = true }),
             new("Take a screenshot", () => new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, SaveAs = ShotFormat.Png, Naming = ShotName.DateTime, Text = Screenshots.FirstName, To = "" })),
@@ -168,7 +171,7 @@ public static class StepCatalog
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Input, Files, Window, Computer, Office, Clipboard, Text, Variables, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Input, Files, Window, Computer, Office, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, Variables, If, Repeat, Labels, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -179,7 +182,7 @@ public static class StepCatalog
         [StepKind.WaitScreen] = Wait, [StepKind.WaitClipboard] = Wait, [StepKind.WaitFile] = Wait, [StepKind.WaitTime] = Wait,
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ChangeWindow] = Window, [StepKind.Power] = Computer, [StepKind.Print] = Computer, [StepKind.PrintWindow] = Computer, [StepKind.PowerShell] = Computer, [StepKind.VirtualDesktop] = Computer, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
-        [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.WaitImage] = Image, [StepKind.FindText] = Image, [StepKind.ScanCode] = Image, [StepKind.ReadText] = Image, [StepKind.ReadCode] = Image, [StepKind.FindObject] = Image, [StepKind.ScanObjects] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
+        [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.WaitImage] = Image, [StepKind.FindText] = Image, [StepKind.ScanCode] = Image, [StepKind.ReadText] = Image, [StepKind.ReadCode] = Image, [StepKind.FindObject] = Image, [StepKind.WaitObject] = Image, [StepKind.ScanObjects] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
         [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Speak] = Sound, [StepKind.WaitSound] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
         [StepKind.Office] = Office,

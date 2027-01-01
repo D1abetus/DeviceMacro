@@ -276,6 +276,8 @@ public partial class UiTests
         Assert.Equal("Audio", StepCatalog.GroupOf(new() { Kind = StepKind.Speak }).Name);
         Assert.Contains(Group("Audio").Choices, c => c.Name == "Text to speech");
         Assert.Contains(StepCatalog.Conditions, c => c.Name == "Voice command Yes or No");
+        var order = StepCatalog.Groups.Select(g => g.Name).ToList();
+        Assert.Equal(order.IndexOf("Discord") + 1, order.IndexOf("Variables"));
         // It is a wait too.
         Assert.Contains(Group("Wait").Choices, c => c.Name == "Wait for user voice command");
         foreach (var menu in new[] { "Wait", "Pixel color" }) Assert.Contains(Group(menu).Choices, c => c.Name == "Wait for pixel color" && c.Make().Kind == StepKind.WaitPixel);

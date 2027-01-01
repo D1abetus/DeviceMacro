@@ -33,7 +33,7 @@ public partial class UiTests
 
         public MacroStep Step(Action<MacroStep>? change = null)
         {
-            var s = new MacroStep { Kind = StepKind.WaitSound, Hear = new() { Clips = [new() { Id = "a", Name = "rise", File = _rise }, new() { Id = "b", Name = "low", File = _low }] } };
+            var s = new MacroStep { Kind = StepKind.WaitSound, Variable = "sound", Hear = new() { Clips = [new() { Id = "a", Name = "rise", File = _rise }, new() { Id = "b", Name = "low", File = _low }] } };
             change?.Invoke(s);
             return s;
         }
@@ -72,6 +72,14 @@ public partial class UiTests
         ears.Start(ears.Step(s => (s.Hear!.OneWindow, s.Hear.Program) = (true, "game.exe")));
         Assert.Equal("text:next", await ears.End());
         Assert.Equal("game.exe", ears.Audio.Opened.Last().Program);
+        // The variable tells which one it was.
+        foreach (var (sound, name) in new[] { (Rise, "rise"), (Low, "low") })
+        {
+            ears.Audio.Clear();
+            ears.Audio.Play([.. sound, .. Quiet]);
+            ears.Start(ears.Step(), Typed("[{sound}]"));
+            Assert.Equal($"text:[{name}] text:next", await ears.End());
+        }
         Assert.Empty(ears.Problems);
     }
 
@@ -147,9 +155,11 @@ public partial class UiTests
         Assert.Equal("Audio", StepCatalog.GroupOf(s).Name);
         Assert.Equal("Wait for a sound (none given)", MacroText.Describe(s));
         Assert.Equal("computer sound, without a time limit", MacroText.Details(s));
+        MacroVariables.GiveNames(s, [new() { Kind = StepKind.WaitSound, Variable = "sound" }]);
+        Assert.Equal("sound2", s.Variable);
         s.Hear!.Clips = [new() { Name = "Bell" }, new() { Name = "Horn" }];
         (s.Hear.Microphone, s.Hear.Device, s.TimeoutMs, s.GoOn) = (true, "Headset", 5000, true);
-        Assert.Equal("Wait until the sound \"Bell\" or \"Horn\" is heard", MacroText.Describe(s));
+        Assert.Equal("Wait until the sound \"Bell\" or \"Horn\" is heard → sound2", MacroText.Describe(s));
         Assert.Equal("microphone: Headset, at most 5 s, then goes on", MacroText.Details(s));
         (s.Hear.OneWindow, s.Hear.Program) = (true, "game.exe");
         Assert.StartsWith("from game.exe", MacroText.Details(s));
