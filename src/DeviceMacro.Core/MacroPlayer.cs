@@ -328,6 +328,12 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         }
     }
 
+    /// <summary>Which round goes on, of how many (0 is until stopped), and the step of each list. Null when it does not run.</summary>
+    public (int Round, int Rounds, IReadOnlyDictionary<int, PlayPlace> Places)? Progress(string slot)
+    {
+        lock (_lock) return _runs.TryGetValue(slot, out var r) && !r.Task.IsCompleted ? (r.Round, r.Rounds, new Dictionary<int, PlayPlace>(r.Gate.Places)) : null;
+    }
+
     /// <summary>The spots of the macro and of the macros that it starts.</summary>
     static List<(int X, int Y)> Spots(Macro macro, IReadOnlyDictionary<string, Macro> library)
     {

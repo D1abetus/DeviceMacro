@@ -178,7 +178,7 @@ public class DebugTests
             var window = editor.Debugging!;
             string[] Texts() => [.. window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")];
             BigButton Big(string text) => window.GetVisualDescendants().OfType<BigButton>().Single(b => b.Text == text);
-            int Marked() => w.GetVisualDescendants().OfType<ListBoxItem>().Where(i => i.BorderThickness.Left == 4).Select(i => ((ListBox)i.Parent!).IndexFromContainer(i)).DefaultIfEmpty(-1).Single();
+            int Marked() => w.GetVisualDescendants().OfType<StepRow>().Where(r => r.Mark == RowMark.Next).Select(r => r.FindAncestorOfType<ListBoxItem>()!).Select(i => ((ListBox)i.Parent!).IndexFromContainer(i)).DefaultIfEmpty(-1).Single();
             await Until(() => Texts().Any(t => t.StartsWith("Next: 1.")), "the first step");
             Assert.Equal((false, "F11"), (debug.IsEnabled, Big("STEP").Shortcut));
             Assert.Equal(3, Texts().Count(t => t == "no value yet"));

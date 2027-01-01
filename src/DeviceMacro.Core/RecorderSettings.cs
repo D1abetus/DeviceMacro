@@ -6,6 +6,9 @@ public enum MouseRecording { Clicks, Paths, Movement }
 /// <summary>What a playing macro does when the computer is locked.</summary>
 public enum LockAction { KeepPlaying, Pause, Stop }
 
+/// <summary>Auto makes the lines lower when the macro does not fit in the window otherwise.</summary>
+public enum RowSize { Auto, Large, Medium, Small }
+
 /// <summary>The settings window of the Macro Recorder. Playback settings are for Play in the recorder; a device's button follows its macro.</summary>
 public sealed class RecorderSettings
 {
@@ -25,6 +28,10 @@ public sealed class RecorderSettings
     public bool ShowMousePath { get; set; }
     /// <summary>Macros open in Block mode, as boxes joined with lines, and not as a list.</summary>
     public bool Blocks { get; set; }
+    /// <summary>The step menus on the left edge are only pictures, without their names.</summary>
+    public bool SmallMenus { get; set; }
+    /// <summary>How high the lines of the steps are.</summary>
+    public RowSize Rows { get; set; }
 
     public bool RecordKeyboard { get; set; } = true;
     public bool RecordMouse { get; set; } = true;
@@ -76,6 +83,7 @@ public sealed class RecorderSettings
         Repeat = Math.Clamp(Repeat, 0, 1_000_000);
         Speed = Math.Clamp(Speed, -10, 10);
         if (!Enum.IsDefined(OnLock)) OnLock = LockAction.KeepPlaying;
+        if (!Enum.IsDefined(Rows)) Rows = RowSize.Auto;
         Wander = Math.Clamp(Wander, 0, 100);
         (RecordKeys, PlayKeys, StopAllKeys) = (Known(RecordKeys), Known(PlayKeys), Known(StopAllKeys));
         (RecordPauseKeys, PlayPauseKeys) = (Known(RecordPauseKeys), Known(PlayPauseKeys));

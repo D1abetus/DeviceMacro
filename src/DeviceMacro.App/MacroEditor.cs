@@ -35,24 +35,35 @@ public sealed class MacroEditor : UserControl
     List<MacroStep> Steps => _pane.Steps;
     BlockView Blocks => _pane.Blocks;
     /// <summary>Adds a list of steps that plays at the same time.</summary>
-    readonly Button _branch = WithSign("Add branch", Forked, Ui.Outline);
+    readonly Button _branch = WithSign("Add branch", Forked, Ui.Outline, 36);
     readonly Stack<Before> _undo = new(), _redo = new();
     readonly Border _top = new();
     readonly BigButton _record, _play, _stop;
     /// <summary>Plays the macro one step at a time.</summary>
-    readonly Button _debug = WithSign("Debug", Bug, BigButton.Orange);
+    readonly Button _debug = WithSign("Debug", Bug, BigButton.Orange, 40);
     readonly Button _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all;
-    readonly Grid _tools;
+    readonly Control _tools;
     /// <summary>Finds a step from all the menus.</summary>
-    readonly Button _search = Tool("Search steps", Glass, Ui.Ink, "Search the steps of all the menus (Ctrl+F)");
+    readonly Button _search = new();
+    /// <summary>Takes the names of the menus away and brings them back.</summary>
+    readonly Button _shrink = new() { Width = 32, Height = 34, Padding = new(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
+    readonly Border _side = new() { Background = Ui.Line, CornerRadius = new CornerRadius(8), Padding = new Thickness(6) };
+    /// <summary>The names beside the pictures on the left edge.</summary>
+    readonly List<TextBlock> _names = [];
+    readonly DockPanel _find = new() { Margin = new(0, 0, 0, 6) };
     /// <summary>Shows all the mouse movements of the macro on the screen without playing it.</summary>
-    readonly ToggleButton _paths = new() { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = new TextBlock { Text = "Mouse Path\nOverlay All", FontSize = 13 }, Focusable = false };
-    /// <summary>Changes between the list and the boxes.</summary>
-    readonly ToggleButton _mode = new() { Height = 46, Padding = new Thickness(12, 0), VerticalContentAlignment = VerticalAlignment.Center, Focusable = false };
+    readonly ToggleButton _paths = new() { Height = 36, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = "Mouse path", Focusable = false };
+    /// <summary>Changes between the list and the boxes. One of the two is always on.</summary>
+    readonly ToggleButton _mode = Half("Block mode"), _listMode = Half("List");
     readonly MousePathOverlay.Preview _preview;
     /// <summary>For the tests.</summary>
     internal static Action<MousePathOverlay>? PreviewShown { get; set; }
     readonly TextBlock _note = Ui.Hint("");
+    /// <summary>What is played now, and how far it is.</summary>
+    readonly TextBlock _playing = new() { Foreground = FolderLooks.Tone(StepRow.Green), FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+    readonly ProgressBar _far = new() { Width = 220, MinWidth = 0, Height = 6, MinHeight = 0, Maximum = 1, CornerRadius = new(3), Foreground = FolderLooks.Tone(StepRow.Green), Background = Ui.Line, VerticalAlignment = VerticalAlignment.Center };
+    readonly StackPanel _progress = new() { Orientation = Orientation.Horizontal, Spacing = 10, IsVisible = false };
+    readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(60) };
     /// <summary>The copied steps. They can also be pasted into another macro.</summary>
     static List<MacroStep> _copied = [];
     /// <summary>Another window has to know that there is something to paste.</summary>
@@ -71,11 +82,11 @@ public sealed class MacroEditor : UserControl
         _panes.Add(_pane);
         var r = model.Recorder;
         // As wide as their longest text, so that Stop does not move under the mouse.
-        _record = new() { TextWidth = 72 };
+        _record = new() { TextWidth = 72, Steady = true };
         _record.Click += (_, _) => { if (r.RecordsFor(this)) r.PauseRecording(!r.RecordingPaused); else Record(); };
-        _stop = new();
+        _stop = new() { Steady = true };
         _stop.Click += (_, _) => { if (r.RecordsFor(this)) r.StopRecording(); else r.StopPlaying(Macro.Id); };
-        _play = new() { TextWidth = 72 };
+        _play = new() { TextWidth = 72, Steady = true };
         _play.Click += (_, _) =>
         {
             if (!r.Runs(Macro.Id))
@@ -99,8 +110,15 @@ public sealed class MacroEditor : UserControl
         _paths.IsCheckedChanged += (_, _) => { if (ShowPaths() is { Length: > 0 } problem) model.Say(problem); };
 
         Avalonia.Automation.AutomationProperties.SetName(_mode, "Block mode");
-        ToolTip.SetTip(_mode, "Shows the steps as boxes that are joined with lines. Press again for the list.");
+        ToolTip.SetTip(_mode, "Shows the steps as boxes that are joined with lines");
+        ToolTip.SetTip(_listMode, "Shows the steps as a list");
         _mode.IsChecked = r.Settings.Blocks;
+        _listMode.Click += (_, _) =>
+        {
+            _mode.IsChecked = false;
+            // A press turns it off when it is on already.
+            _listMode.IsChecked = true;
+        };
         _mode.IsCheckedChanged += (_, _) =>
         {
             r.Settings.Blocks = InBlocks;
@@ -111,7 +129,8 @@ public sealed class MacroEditor : UserControl
         _branch.Click += (_, _) => AddBranch();
 
         _save = Ui.Button("Save", Save, "Saves the macro now (Ctrl+S). Changes are also saved by themselves.");
-        (_save.Height, _save.MinWidth, _save.HorizontalContentAlignment, _save.VerticalContentAlignment) = (46, 84, HorizontalAlignment.Center, VerticalAlignment.Center);
+        _save.Classes.Add("accent");
+        (_save.Height, _save.MinWidth, _save.HorizontalContentAlignment, _save.VerticalContentAlignment) = (40, 84, HorizontalAlignment.Center, VerticalAlignment.Center);
         _savedShown.Tick += (_, _) => ShowUnsaved();
 
         _copy = ClipTools.Tool("Copy", ClipTools.Copy, "Keeps the selected steps for Paste, also into another macro (Ctrl+C)", Copy);
@@ -122,7 +141,12 @@ public sealed class MacroEditor : UserControl
         _undoButton = ClipTools.Tool("Undo", ClipTools.Undo, "Ctrl+Z", Undo);
         _redoButton = ClipTools.Tool("Redo", ClipTools.Redo, "Ctrl+Y", Redo);
         _all = ClipTools.Tool("Select all", ClipTools.SelectAll, "Ctrl+A", () => _pane.SelectAll());
-        _tools = ClipTools.TwoRows(_copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all);
+        foreach (var b in new[] { _undoButton, _redoButton, _copy, _cut, _paste, _delete, _edit, _all })
+        {
+            MacroCard.Fill(b, Brushes.Transparent, Ui.Chosen);
+            b.Resources["ButtonBackgroundDisabled"] = Brushes.Transparent;
+        }
+        _tools = Group(1, _undoButton, _redoButton, _copy, _cut, _paste, _delete, _edit, _all);
         var found = new Flyout { Placement = PlacementMode.RightEdgeAlignedTop };
         var search = new StepSearchBox(c =>
         {
@@ -132,28 +156,42 @@ public sealed class MacroEditor : UserControl
         found.Content = search;
         found.Opened += (_, _) => search.Start();
         _search.Flyout = found;
-        var tools = new StackPanel { Spacing = 3 };
+        Avalonia.Automation.AutomationProperties.SetName(_search, "Search steps");
+        ToolTip.SetTip(_search, "Search the steps of all the menus (Ctrl+F)");
+        (_search.Height, _search.Padding, _search.HorizontalAlignment, _search.VerticalContentAlignment) = (34, new(6, 0), HorizontalAlignment.Stretch, VerticalAlignment.Center);
+        MacroCard.Fill(_search, Ui.Well, Ui.Chosen);
+        _search.Content = Named("Search steps", new Icon(Glass, Ui.Muted, 20), Ui.Muted);
+        _shrink.Click += (_, _) =>
+        {
+            r.Settings.SmallMenus = !r.Settings.SmallMenus;
+            model.SaveSoon();
+            ShowSide();
+        };
+        _find.Children.AddRange([_shrink, _search]);
+        var tools = new StackPanel { Spacing = 2 };
         foreach (var g in StepCatalog.Groups)
         {
-            var b = Tool(g.Name, g.Shape, g.Brush, g.Name);
+            var b = new Button { Padding = new Thickness(6, 3), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Content = Named(g.Name, new Icon(g.Shape, g.Brush), Ui.Ink) };
+            MacroCard.Fill(b, Brushes.Transparent, Ui.Chosen);
+            Avalonia.Automation.AutomationProperties.SetName(b, g.Name);
             b.Flyout = MenuOf(g);
             tools.Children.Add(b);
         }
 
         _across.Content = _lists;
         _across.SizeChanged += (_, _) => FitLists();
-        var side = new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new DockPanel
-        {
-            // Above the menus, and always in sight.
-            Children = { Dock_(_search, Dock.Top), Dock_(new Border { Height = 1, Background = Ui.Muted, Opacity = 0.5, Margin = new Thickness(4) }, Dock.Top), new ScrollViewer { Content = tools } }
-        } };
-        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), ColumnDefinitions = new("Auto,*"), RowSpacing = 12, ColumnSpacing = 10, Children = { _top, side, _across, _note } };
+        // Above the menus, and always in sight.
+        _side.Child = new DockPanel { Children = { Dock_(_find, Dock.Top), new ScrollViewer { Content = tools } } };
+        _progress.Children.AddRange([_playing, _far]);
+        _watch.Tick += (_, _) => ShowProgress();
+        var bottom = new DockPanel { Children = { Dock_(_progress, Dock.Right), _note } };
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), ColumnDefinitions = new("Auto,*"), RowSpacing = 12, ColumnSpacing = 10, Children = { _top, _side, _across, bottom } };
         Grid.SetColumnSpan(_top, 2);
-        Grid.SetRow(side, 1);
+        Grid.SetRow(_side, 1);
         Grid.SetRow(_across, 1);
         Grid.SetColumn(_across, 1);
-        Grid.SetRow(_note, 2);
-        Grid.SetColumnSpan(_note, 2);
+        Grid.SetRow(bottom, 2);
+        Grid.SetColumnSpan(bottom, 2);
         Content = Ui.Card(grid);
 
         // In the tray the shortcuts are left to other programs.
@@ -187,6 +225,7 @@ public sealed class MacroEditor : UserControl
             _bar?.Close();
             _bar = null;
             _debugging?.Close();
+            _watch.Stop();
             ShowUnsaved();
         };
         // Two macros can be open in two windows. The shortcuts belong to the one that was used last.
@@ -217,26 +256,56 @@ public sealed class MacroEditor : UserControl
         return c;
     }
 
-    static Button Tool(string name, string shape, IBrush brush, string tip) => Tool(name, Geometry.Parse(shape), brush, tip);
-
-    static Button Tool(string name, Geometry shape, IBrush brush, string tip)
+    /// <summary>A picture with its name, which the left edge shows only when it is wide.</summary>
+    Control Named(string name, Icon sign, IBrush brush)
     {
-        var b = new Button { Padding = new Thickness(6, 3), Background = Brushes.Transparent, Content = new Icon(shape, brush) };
-        Avalonia.Automation.AutomationProperties.SetName(b, name);
-        ToolTip.SetTip(b, tip);
+        var text = new TextBlock { Text = name, FontSize = 13, Foreground = brush, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        _names.Add(text);
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { sign, text } };
+    }
+
+    void ShowSide()
+    {
+        bool small = _model.Recorder.Settings.SmallMenus;
+        _side.Width = small ? 48 : 218;
+        foreach (var n in _names) n.IsVisible = !small;
+        // Below each other when there is no room beside.
+        DockPanel.SetDock(_shrink, small ? Dock.Top : Dock.Right);
+        _shrink.Content = small ? "»" : "«";
+        _shrink.Margin = small ? new(0, 0, 0, 4) : new(4, 0, 0, 0);
+        string tip = small ? "Show the names of the menus" : "Show only the pictures";
+        ToolTip.SetTip(_shrink, tip);
+        Avalonia.Automation.AutomationProperties.SetName(_shrink, tip);
+    }
+
+    /// <summary>One half of the choice between the list and the boxes.</summary>
+    static ToggleButton Half(string text)
+    {
+        var b = new ToggleButton { Height = 32, Padding = new Thickness(12, 0), VerticalContentAlignment = VerticalAlignment.Center, Focusable = false, CornerRadius = new(6) };
+        b.Resources["ToggleButtonBackground"] = Brushes.Transparent;
+        Avalonia.Automation.AutomationProperties.SetName(b, text);
         return b;
+    }
+
+    /// <summary>A thin frame around buttons that belong together.</summary>
+    static Border Group(double gap, params Control[] parts)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = gap };
+        row.Children.AddRange(parts);
+        return new() { BorderBrush = Ui.Line, BorderThickness = new(1), CornerRadius = new(9), Padding = new(3), Background = Ui.Well, Child = row, HorizontalAlignment = HorizontalAlignment.Left };
     }
 
     static readonly Geometry Glass = Geometry.Parse("M17,10.5 A6.5,6.5 0 1 1 4,10.5 A6.5,6.5 0 1 1 17,10.5 Z M15.3,15.3 L21,21"),
         Bug = Geometry.Parse("M7,12 A5,5 0 0 1 17,12 L17,15.5 A5,5 0 0 1 7,15.5 Z M7.3,10.5 L16.7,10.5 M12,10.5 L12,20.5 M9,7.5 A3,3 0 0 1 15,7.5 M9.8,4.8 L8,2.5 M14.2,4.8 L16,2.5 M7,11 L3.5,8.5 M17,11 L20.5,8.5 M7,14 L2.8,14 M17,14 L21.2,14 M7.6,17.5 L4,20.5 M16.4,17.5 L20,20.5"),
         Forked = Geometry.Parse("M6,2.5 v5 M6,7.5 v14 M3,18.5 l3,3 l3,-3 M6,7.5 h9 q3,0 3,3 v11 M15,18.5 l3,3 l3,-3"),
+        Rows = Geometry.Parse("M8,6 H21 M8,12 H21 M8,18 H21 M3.5,6 h.5 M3.5,12 h.5 M3.5,18 h.5"), Pencil = Geometry.Parse("M3,21 L4.5,15.5 L16,4 A2,2 0 0 1 19,4 L20,5 A2,2 0 0 1 20,8 L8.5,19.5 Z M14,6 L18,10"),
         Boxes = Geometry.Parse("M3,3 h9 v6 h-9 Z M12,15 h9 v6 h-9 Z M7.5,9 v9 h4.5"),
         Gear = Geometry.Parse("M10.2,4.8 L10.4,1.9 L13.6,1.9 L13.8,4.8 L15.8,5.7 L18.0,3.7 L20.3,6.0 L18.3,8.2 L19.2,10.2 L22.1,10.4 L22.1,13.6 L19.2,13.8 L18.3,15.8 L20.3,18.0 L18.0,20.3 L15.8,18.3 L13.8,19.2 L13.6,22.1 L10.4,22.1 L10.2,19.2 L8.2,18.3 L6.0,20.3 L3.7,18.0 L5.7,15.8 L4.8,13.8 L1.9,13.6 L1.9,10.4 L4.8,10.2 L5.7,8.2 L3.7,6.0 L6.0,3.7 L8.2,5.7 Z M15.2,12 A3.2,3.2 0 1 1 8.8,12 A3.2,3.2 0 1 1 15.2,12 Z");
 
-    /// <summary>A button as high as the big ones, with a sign before its text.</summary>
-    static Button WithSign(string text, Geometry shape, IBrush brush)
+    /// <summary>A button with a sign before its text.</summary>
+    static Button WithSign(string text, Geometry shape, IBrush brush, double height)
     {
-        var b = new Button { Height = 46, Padding = new Thickness(10, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        var b = new Button { Height = height, Padding = new Thickness(10, 0), VerticalContentAlignment = VerticalAlignment.Center };
         b.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new Icon(shape, brush, 20), new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center } } };
         Avalonia.Automation.AutomationProperties.SetName(b, text);
         return b;
@@ -301,23 +370,51 @@ public sealed class MacroEditor : UserControl
     {
         var m = Macro;
         var name = Ui.Input(m.Name, "Name", v => { m.Name = v; Changed(); });
-        name.Width = 155;
+        // It looks like a title until it is used.
+        (name.MinWidth, name.MaxWidth, name.FontSize, name.FontWeight, name.BorderThickness, name.VerticalAlignment) = (60, 300, 19, FontWeight.Bold, new(0), VerticalAlignment.Center);
+        name.Padding = new(8, 5);
+        name.Resources["TextControlBackground"] = Brushes.Transparent;
+        ToolTip.SetTip(name, "The name of the macro. Click to change it.");
         // An empty name would leave a blank line in the macro list.
         name.LostFocus += (_, _) => NeedName();
         _name = name;
-        var settings = WithSign("Settings", Gear, Ui.Muted);
+        var settings = WithSign("Settings", Gear, Ui.Muted, 40);
         ToolTip.SetTip(settings, "Playback, recording and shortcuts");
         settings.Click += async (_, _) =>
         {
             await new RecorderSettingsWindow(_model).Open(settings);
             OnRecorder();
         };
-        var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
-        (_record.Parent as Panel)?.Children.Clear();
-        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _mode, _branch, _record, _play, _stop, _debug, settings, right, _save, _tools, _paths);
-        wrap.ItemSpacing = 10;
-        foreach (var c in wrap.Children) c.VerticalAlignment = VerticalAlignment.Center;
-        _top.Child = wrap;
+        var pencil = new Button { Width = 28, Height = 28, Padding = new(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Content = new Icon(Pencil, Ui.Muted, 15, 2.2) };
+        MacroCard.Fill(pencil, Brushes.Transparent, Ui.Chosen);
+        Avalonia.Automation.AutomationProperties.SetName(pencil, "Change the name");
+        pencil.Click += (_, _) => { name.Focus(); name.SelectAll(); };
+        var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { name, pencil } };
+        if (_model.Config.Folders.Find(f => f.Id == m.Folder) is { } folder)
+            title.Children.Add(new TextBlock { Text = folder.Name, Foreground = Ui.Muted, FontSize = 13, MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new(6, 0, 0, 0) });
+        // The same buttons go into new rows when the top is made again.
+        foreach (Control c in new Control[] { _record, _play, _stop, _debug, _save, _mode, _listMode, _branch, _paths, _tools }) (c.Parent as Panel)?.Children.Remove(c);
+        foreach (var b in new[] { _record, _play, _stop })
+        {
+            b.Height = 36;
+            MacroCard.Fill(b, Brushes.Transparent, Ui.Chosen);
+            b.Resources["ButtonBackgroundDisabled"] = Brushes.Transparent;
+        }
+        var back = Ui.Button("← Back", CloseEditor);
+        (back.Height, back.VerticalContentAlignment) = (40, VerticalAlignment.Center);
+        _top.Child = new StackPanel { Spacing = 10, Children =
+        {
+            new TwoEnds(Line(back, title), Line(Group(2, _record, _play, _stop), _debug, settings, _save)),
+            new TwoEnds(Line(Group(2, _listMode, _mode), _branch), Line(_paths, _tools))
+        } };
+
+        static WrapPanel Line(params Control[] parts)
+        {
+            foreach (var p in parts) p.VerticalAlignment = VerticalAlignment.Center;
+            var line = Ui.Wrap(parts);
+            line.ItemSpacing = 8;
+            return line;
+        }
     }
 
     TextBox? _name;
@@ -354,6 +451,7 @@ public sealed class MacroEditor : UserControl
     public void Load()
     {
         LoadTop();
+        ShowSide();
         ShowMode();
     }
 
@@ -363,8 +461,9 @@ public sealed class MacroEditor : UserControl
 
     void ShowMode()
     {
-        // The button has the accent color when it is on.
-        _mode.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new Icon(Boxes, InBlocks ? Brushes.White : Ui.Outline, 20), new TextBlock { Text = "Block mode", VerticalAlignment = VerticalAlignment.Center } } };
+        _listMode.IsChecked = !InBlocks;
+        foreach (var (b, shape) in new[] { (_listMode, Rows), (_mode, Boxes) })
+            b.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new Icon(shape, b.IsChecked == true ? Brushes.White : Ui.Outline, 18), new TextBlock { Text = Avalonia.Automation.AutomationProperties.GetName(b), VerticalAlignment = VerticalAlignment.Center } } };
         SyncPanes();
         foreach (var p in _panes) p.ShowMode();
         ShowMark();
@@ -374,10 +473,22 @@ public sealed class MacroEditor : UserControl
 
     StepsPane MakePane(string? id)
     {
-        var p = new StepsPane(Macro, id, () => InBlocks);
+        var p = new StepsPane(Macro, id, () => InBlocks, () => _model.Recorder.Settings.Rows);
         p.List.ContextFlyout = ContextMenuOf();
         p.SelectionChanged += () => { if (p == _pane) ShowTools(); };
         p.EditAsked += EditSelected;
+        p.PlayAsked += PlaySelected;
+        p.CopyAsked += Copy;
+        p.DeleteAsked += DeleteSelected;
+        p.AddAsked += (plus, before) =>
+        {
+            Use(p);
+            var menu = new MenuFlyout();
+            foreach (var i in AllSteps(c => _ = Add(c, above: (true, before)))) menu.Items.Add(i);
+            menu.Opened += (_, _) => p.PlusOpen = true;
+            menu.Closed += (_, _) => p.PlusOpen = false;
+            menu.ShowAt(plus);
+        };
         p.Dropped += (steps, selected) => Change(steps, selected);
         p.Folded += () =>
         {
@@ -701,6 +812,9 @@ public sealed class MacroEditor : UserControl
             ShowTools();
             ShowPlaces();
         }
+        // The settings can be changed in another window too.
+        ShowSide();
+        foreach (var p in _panes) p.ShowSize();
         ShowPaths();
         // Their shortcuts may be others now.
         ShowButtons();
@@ -708,10 +822,10 @@ public sealed class MacroEditor : UserControl
 
     /// <summary>New steps go below the selected ones, so a macro can be filled in from the middle.</summary>
     /// <param name="place">In Block mode, where the box of the first one goes.</param>
-    void Insert(IReadOnlyList<MacroStep> steps, int select = -1, (int X, int Y)? place = null, string? make = null)
+    void Insert(IReadOnlyList<MacroStep> steps, int select = -1, (int X, int Y)? place = null, string? make = null, int? where = null)
     {
         if (steps.Count == 0) return;
-        int at = _pane.Selected is [.., var last] ? last + 1 : Steps.Count;
+        int at = where ?? (_pane.Selected is [.., var last] ? last + 1 : Steps.Count);
         if (InBlocks && Steps.Count > 0) Blocks.Map.PutNear(at - 1, Steps[at - 1].IsCondition ? BlockPort.Yes : BlockPort.Next, steps);
         if (place is var (x, y)) steps[0].BlockAt = [x, y];
         Change([.. Steps.Take(at), .. steps, .. Steps.Skip(at)], select >= 0 ? [at + select] : [.. Enumerable.Range(at, steps.Count)], make: make);
@@ -719,7 +833,8 @@ public sealed class MacroEditor : UserControl
     }
 
     /// <param name="at">In Block mode, the dot that the step is joined to. The step is null for the Start box.</param>
-    async Task Add(StepChoice c, (MacroStep? From, BlockPort Port)? at = null, (int X, int Y)? place = null)
+    /// <param name="above">In the list, the step that the new one comes before, or null for the end.</param>
+    async Task Add(StepChoice c, (MacroStep? From, BlockPort Port)? at = null, (int X, int Y)? place = null, (bool Given, MacroStep? Step) above = default)
     {
         var pane = _pane;
         var step = c.Make();
@@ -740,7 +855,7 @@ public sealed class MacroEditor : UserControl
         // It may be gone meanwhile.
         if (at is not var (source, port) || source != null && !Steps.Contains(source))
         {
-            Insert(added, 0, place, make);
+            Insert(added, 0, place, make, !above.Given ? null : above.Step != null && Steps.IndexOf(above.Step) is >= 0 and var line ? line : Steps.Count);
             return;
         }
         int from = source == null ? MacroMap.Start : Steps.IndexOf(source);
@@ -866,6 +981,55 @@ public sealed class MacroEditor : UserControl
         _stop.IsEnabled = runs || records;
         // A paused macro does not need to see or click through the window.
         if (paused && Through && _away is { } away) LetThrough(away.Window, false);
+        _watch.IsEnabled = runs && this.IsAttachedToVisualTree();
+        ShowProgress();
+    }
+
+    /// <summary>The steps of each list as they were when Play was pressed. They are replaced when they are edited, so an edited one does not glow.</summary>
+    (string? Branch, MacroStep[] Steps)[] _played = [];
+
+    /// <summary>The steps that are played now glow, and below the lists is which one it is and on which round.</summary>
+    void ShowProgress()
+    {
+        var r = _model.Recorder;
+        var now = r.Runs(Macro.Id) && !r.Debugs(Macro.Id) ? r.Progress(Macro.Id) : null;
+        var places = now?.Places;
+        var steps = _played.Select((l, i) => places != null && places.TryGetValue(i, out var at) && at.Step < l.Steps.Length ? (l.Branch, Step: l.Steps[at.Step], At: at, l.Steps.Length) : default).Where(l => l.Step != null).ToList();
+        foreach (var p in _panes) p.Play(steps.Find(l => l.Branch == p.Id) is { Step: { } step } ? p.Steps.IndexOf(step) : -1);
+        _progress.IsVisible = steps.Count > 0;
+        if (now is not { } its || steps.Count == 0) return;
+        // With branches the first list is told. When it has ended, the next one.
+        var (branch, first, place, count) = steps[0];
+        int line = _panes.Find(p => p.Id == branch)?.Steps.IndexOf(first) ?? -1;
+        var parts = new List<string> { $"{(r.IsPaused(Macro.Id) ? "Paused at" : "Playing")} step {(line >= 0 ? line : place.Step) + 1}" };
+        if (place.Round > 0) parts.Add($"REPEAT round {place.Round}{(place.Rounds > 0 ? $" of {place.Rounds}" : "")}");
+        if (its.Rounds != 1 && its.Round > 0) parts.Add($"{(place.Round > 0 ? "whole macro " : "")}round {its.Round}{(its.Rounds > 0 ? $" of {its.Rounds}" : "")}");
+        _playing.Text = string.Join(" · ", parts);
+        // How far the rounds are that were told first.
+        static double Part(int done, int all) => all <= 0 ? 0 : Math.Clamp((double)done / all, 0, 1);
+        double one = place.Round > 0 ? Part(place.Step - place.First, place.Last - place.First) : Part(place.Step, count);
+        var (round, rounds) = place.Round > 0 ? (place.Round, place.Rounds) : (its.Round, its.Rounds);
+        _far.Value = rounds > 0 ? Math.Clamp((round - 1 + one) / rounds, 0, 1) : one;
+    }
+
+    /// <summary>Plays the selected step alone, once. An IF and a REPEAT come with the steps inside them, and a step that starts branches with those.</summary>
+    void PlaySelected()
+    {
+        if (_pane.One is not (>= 0 and var i) || i >= Steps.Count) return;
+        int end = Math.Max(i, MacroBlocks.EndOf(Steps, MacroBlocks.Partners(Steps), i));
+        var part = Macro.Copy();
+        (part.Steps, part.Branches, part.Repeat) = ([.. Steps.Skip(i).Take(end - i + 1)], null, RepeatMode.Once);
+        // The branches that it starts, and those that they start.
+        var found = new List<MacroBranch>();
+        for (bool more = true; more;)
+        {
+            var wanted = part.Steps.Concat(found.SelectMany(b => b.Steps)).Select(s => s.Starts).Where(n => n != null).ToList();
+            var next = (Macro.Branches ?? []).Where(b => !found.Contains(b) && wanted.Any(n => MacroBlocks.SameLabel(n, b.Name))).ToList();
+            found.AddRange(next);
+            more = next.Count > 0;
+        }
+        if (found.Count > 0) part.Branches = found;
+        Play(true, part);
     }
 
     /// <summary>Before a paused macro goes on: the window goes back to where it was while the macro played, and the keyboard to the program behind it.</summary>
@@ -907,10 +1071,10 @@ public sealed class MacroEditor : UserControl
     /// Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.
     /// When the settings keep the window for a macro that uses the mouse or looks at the screen, that goes through the window.
     /// </summary>
-    async Task<bool> PlayHere(bool pressed, MacroDebugger? debug)
+    async Task<bool> PlayHere(bool pressed, MacroDebugger? debug, Macro played)
     {
         var r = _model.Recorder;
-        bool through = !CanStay(Macro);
+        bool through = !CanStay(played);
         if (_model.Desktop is not { } desk || through && !r.Settings.KeepWindow || TopLevel.GetTopLevel(this) is not Window w) return false;
         _away = (w, w.WindowState, w.IsActive, w.Topmost);
         (_stays, _started, _through) = (true, 0, through);
@@ -922,7 +1086,7 @@ public sealed class MacroEditor : UserControl
         if (!_stays) return true;
         // Its own buttons can't be pressed then. Those of PlayingBar can.
         if (left && through) LetThrough(w, true);
-        if (left) r.StartPlaying(Macro, debug);
+        if (left) r.StartPlaying(played, debug, played != Macro);
         if (r.Plays(Macro.Id))
         {
             _started = Environment.TickCount64;
@@ -985,14 +1149,15 @@ public sealed class MacroEditor : UserControl
     }
 
     /// <param name="pressed">The button was pressed, so this window is in front.</param>
-    public async void Play(bool pressed = false)
+    /// <param name="part">Some of its steps, which are played only once. Null is the whole macro.</param>
+    public async void Play(bool pressed = false, Macro? part = null)
     {
         var r = _model.Recorder;
         if (r.State == RecorderState.Recording || r.Plays(Macro.Id) || !Macro.AllSteps.Any() || _starting) return;
         // Brought back by hand while another window was still playing.
         if (_away != null) ComeBack();
         _starting = true;
-        try { await Start(pressed); }
+        try { await Start(pressed, part: part); }
         finally { _starting = false; }
         OnRecorder();
     }
@@ -1047,14 +1212,17 @@ public sealed class MacroEditor : UserControl
         if (_debugging is { } now) ShowMark(now.Debugger);
     }
 
-    async Task Start(bool pressed, MacroDebugger? debug = null)
+    async Task Start(bool pressed, MacroDebugger? debug = null, Macro? part = null)
     {
         var r = _model.Recorder;
+        var played = part ?? Macro;
+        // A step played alone can be from a branch.
+        _played = [(part != null ? _pane.Id : null, [.. played.Steps]), .. (played.Branches ?? []).Select(b => ((string?)b.Id, b.Steps.ToArray()))];
         var keys = Shortcuts.ForStop(_model.Config, false);
-        if ((pressed || r.Settings.KeepWindow) && await PlayHere(pressed, debug)) return;
+        if ((pressed || r.Settings.KeepWindow) && await PlayHere(pressed, debug, played)) return;
         // Without a shortcut the window stays with its own buttons. Otherwise Pause and Stop are on the bar at the top of the screen, PlayingBar.
         await GoAway(keys);
-        r.StartPlaying(Macro, debug);
+        r.StartPlaying(played, debug, part != null);
         if (r.Plays(Macro.Id))
         {
             _plays = true;
@@ -1144,6 +1312,17 @@ sealed class BigButton : Button
         (Height, Padding, VerticalContentAlignment) = (46, new Thickness(14, 0), VerticalAlignment.Center);
         _cap = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1), VerticalAlignment = VerticalAlignment.Center, Child = _keys };
         Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _sign, _text, _cap } };
+    }
+
+    /// <summary>It never gets narrower, so that the buttons beside it stay where they are when its text changes.</summary>
+    public bool Steady { get; init; }
+    double _widest;
+
+    protected override Size MeasureOverride(Size space)
+    {
+        var size = base.MeasureOverride(space);
+        if (!Steady) return size;
+        return size.WithWidth(_widest = Math.Max(_widest, size.Width));
     }
 
     public string Text => _text.Text ?? "";
@@ -1251,5 +1430,39 @@ sealed class RecorderBar : Window
             recorder.OnOwnBar = (_, _) => false;
         };
         PointerPressed += (_, e) => { dragged = true; BeginMoveDrag(e); };
+    }
+}
+
+/// <summary>Two rows of buttons, one at each end. The second one goes below the first when they don't fit side by side.</summary>
+sealed class TwoEnds : Panel
+{
+    const double Gap = 12;
+    readonly Control _left, _right;
+    public TwoEnds(Control left, Control right) => Children.AddRange([_left = left, _right = right]);
+
+    bool _below;
+
+    protected override Size MeasureOverride(Size space)
+    {
+        foreach (var c in Children) c.Measure(Size.Infinity);
+        double width = _left.DesiredSize.Width + Gap + _right.DesiredSize.Width;
+        _below = width > space.Width;
+        if (!_below) return new(width, Math.Max(_left.DesiredSize.Height, _right.DesiredSize.Height));
+        foreach (var c in Children) c.Measure(space.WithHeight(double.PositiveInfinity));
+        return new(Math.Max(_left.DesiredSize.Width, _right.DesiredSize.Width), _left.DesiredSize.Height + 8 + _right.DesiredSize.Height);
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        double left = _left.DesiredSize.Height, right = _right.DesiredSize.Height;
+        if (_below)
+        {
+            _left.Arrange(new(0, 0, size.Width, left));
+            _right.Arrange(new(0, left + 8, size.Width, right));
+            return size;
+        }
+        _left.Arrange(new(0, (size.Height - left) / 2, _left.DesiredSize.Width, left));
+        _right.Arrange(new(size.Width - _right.DesiredSize.Width, (size.Height - right) / 2, _right.DesiredSize.Width, right));
+        return size;
     }
 }

@@ -36,7 +36,7 @@ sealed class BlockView : Panel
     IReadOnlyList<int>? _start;
     /// <summary>All that goes when a selected IF or REPEAT is deleted or copied.</summary>
     HashSet<int> _with = [];
-    int _marked = -2;
+    int _marked = -2, _playing = -2;
     double _zoom = 1;
 
     enum Doing { Nothing, Pressing, Moving, Joining, Painting, Panning }
@@ -148,6 +148,16 @@ sealed class BlockView : Panel
         if (now == _marked) return;
         _marked = now;
         if (now >= 0) ScrollTo(now);
+        _board.InvalidateVisual();
+    }
+
+    /// <summary>The step that is played now, or null.</summary>
+    public void Play(int? step, bool follow)
+    {
+        int now = step is { } s ? BoxOf(s) : -2;
+        if (now == _playing) return;
+        _playing = now;
+        if (now >= 0 && follow) ScrollTo(now);
         _board.InvalidateVisual();
     }
 
@@ -503,7 +513,7 @@ sealed class BlockView : Panel
         dc.DrawRectangle(Ui.Line, null, box);
         if (group != null) dc.DrawRectangle(group.Tint, null, box);
         bool picked = _picked.Contains(b.Step);
-        var edge = b.Step == _marked ? new Pen(BigButton.Orange, 3.5) : picked ? new Pen(Ui.Accent, 3) : _with.Contains(b.Step) ? new Pen(Ui.Accent, 1.5, new DashStyle([3, 2], 0)) : null;
+        var edge = b.Step == _marked ? new Pen(BigButton.Orange, 3.5) : b.Step == _playing ? new Pen(FolderLooks.Tone(StepRow.Green), 3.5) : picked ? new Pen(Ui.Accent, 3) : _with.Contains(b.Step) ? new Pen(Ui.Accent, 1.5, new DashStyle([3, 2], 0)) : null;
         if (edge != null) dc.DrawRectangle(null, edge, box);
         if (s != null) dc.DrawText(Write($"{b.Step + 1}", 12, Ui.Muted), new Point(b.X + 9, b.Y + 6));
         using (dc.PushTransform(Matrix.CreateScale(28 / 24.0, 28 / 24.0) * Matrix.CreateTranslation(b.X + MacroMap.Width / 2.0 - 14, b.Y + 22)))

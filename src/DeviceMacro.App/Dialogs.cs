@@ -244,7 +244,7 @@ public sealed class RecorderSettingsWindow : Dialog
         var tabs = new TabControl
         {
             Width = 560, Height = 610, Padding = new Thickness(0, 14, 0, 0),
-            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()) }
+            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()), Tab("Look", Look()) }
         };
         tabs.SelectionChanged += (_, _) => { foreach (var p in _pickers) p.Stop(); };
         SetBody(tabs);
@@ -297,6 +297,16 @@ public sealed class RecorderSettingsWindow : Dialog
             Ui.Hint("When off, the window is minimized while a macro that uses the mouse or looks at the screen plays. When on, such a macro clicks and sees through the window."),
             Check("Mouse Path Overlay: show the macro's mouse movements on the screen", S.ShowMousePath, v => S.ShowMousePath = v),
             Ui.Hint("These are for Play in the Macro Recorder. A device's button follows the choice made for it where its macro is chosen."));
+    }
+
+    Control Look()
+    {
+        var rows = Ui.Choice<RowSize>([("By the size of the macro", RowSize.Auto), ("Large", RowSize.Large), ("Medium", RowSize.Medium), ("Small", RowSize.Small)], S.Rows, v => Change(() => S.Rows = v));
+        AutomationProperties.SetName(rows, "Size of the steps");
+        return Ui.Column(
+            Ui.Row(new TextBlock { Text = "Size of the steps in the list" }, rows),
+            Ui.Hint("By the size of the macro: the lines get smaller by themselves when the steps do not fit in the window."),
+            Check("Show only the pictures of the step menus", S.SmallMenus, v => S.SmallMenus = v));
     }
 
     /// <summary>Blocking is only allowed after the shortcut that stops it has been seen to work.</summary>

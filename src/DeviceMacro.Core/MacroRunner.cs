@@ -653,6 +653,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         }
         finally
         {
+            if (depth == 0) gate.Places.TryRemove(main ? 0 : 1 + m.Branches!.FindIndex(b => b.Steps == steps), out _);
             // The first list keeps its keys to the end of the macro, unless another branch stopped it.
             if ((hold != held || main && !keep && until.IsCancellationRequested) && hold.ReleaseAll() is { } problem && !until.IsCancellationRequested && !(locked != null && await locked())) throw problem;
         }
@@ -677,14 +678,25 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         var partner = MacroBlocks.Partners(steps);
         // For a REPEAT with a round for each line, Lines are its lines and Left tells which one is next.
         var loops = new Stack<(int Start, int Left, List<string>? Lines)>();
+        // Which round each REPEAT is on and how many there are, only to be told.
+        var rounds = new Dictionary<int, (int Now, int All)>();
+        // What another macro does inside this one is told as the step that runs it.
+        int list = depth > 0 ? -1 : steps == m.Steps ? 0 : 1 + m.Branches!.FindIndex(b => b.Steps == steps);
+        void Tell(int i)
+        {
+            if (list < 0) return;
+            var (from, round) = loops.TryPeek(out var loop) && rounds.TryGetValue(loop.Start, out var its) ? (loop.Start, its) : (0, (0, -1));
+            gate.Places[list] = new(i, round.Item1, round.Item2, from, from < partner.Length ? partner[from] : 0);
+        }
         // Goes to the first round, or answers that there is none.
         bool Enter(int start)
         {
             var s = steps[start];
             var lines = s.Each == true ? LinesOf(Filled(s)) : null;
-            int rounds = lines?.Count ?? Rounds(s);
-            if (rounds == 0) return false;
-            loops.Push((start, rounds, lines));
+            int all = lines?.Count ?? Rounds(s);
+            if (all == 0) return false;
+            loops.Push((start, all, lines));
+            rounds[start] = (1, all);
             TakeLine();
             return true;
         }
@@ -713,6 +725,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         {
             stop.ThrowIfCancellationRequested();
             var s = steps[i];
+            Tell(i);
             var debug = options?.Debug is { } its && steps == m.Steps && MacroDebugger.StopsAt(s) ? its : null;
             if (debug != null)
             {
@@ -763,6 +776,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     loops.Pop();
                     if (over) break;
                     loops.Push(loop with { Left = loop.Left < 0 ? -1 : loop.Left - 1 });
+                    if (rounds.TryGetValue(loop.Start, out var told)) rounds[loop.Start] = told with { Now = told.Now + 1 };
                     TakeLine();
                     i = loop.Start;
                     break;

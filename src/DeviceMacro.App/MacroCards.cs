@@ -222,7 +222,7 @@ sealed class MacroCard : Button
     }
 
     /// <summary>The colors of a button, which the buttons inside it would take after otherwise.</summary>
-    static void Fill(Button b, IBrush usual, IBrush under) => (b.Resources["ButtonBackground"], b.Resources["ButtonBackgroundPointerOver"], b.Resources["ButtonBackgroundPressed"]) = (usual, under, under);
+    internal static void Fill(Button b, IBrush usual, IBrush under) => (b.Resources["ButtonBackground"], b.Resources["ButtonBackgroundPointerOver"], b.Resources["ButtonBackgroundPressed"]) = (usual, under, under);
 
     static Button Round(Control sign, double size) => new()
     {
