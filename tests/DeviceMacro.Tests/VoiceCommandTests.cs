@@ -354,7 +354,7 @@ public partial class UiTests
     {
         StepGroup Group(string name) => StepCatalog.Groups.Single(g => g.Name == name);
         Assert.Equal(["Ask the user", "Dictate a text", "Wait for a key or mouse button", "Wait for a voice command", "Show a message"], Group("User input and messages").Choices.Select(c => c.Name));
-        Assert.Equal(["Ask for a text", "Ask Yes or No", "Ask Yes or No by voice", "Choose from a list", "Choose a file or folder", "Choose a date or time", "Choose a color"], Choice("Ask the user").Ways.Select(w => w.Choice.Name));
+        Assert.Equal(["Ask for a text", "Ask Yes or No", "Ask Yes or No by voice", "Choose from a list", "Choose a file or folder", "Choose a date or time", "Choose a duration", "Choose a color"], Choice("Ask the user").Ways.Select(w => w.Choice.Name));
         Assert.Equal("Audio", StepCatalog.GroupOf(new() { Kind = StepKind.Speak }).Name);
         Assert.Contains(StepCatalog.Conditions, c => c.Name == "Ask Yes or No by voice");
         // They are waits too.

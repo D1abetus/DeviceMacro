@@ -146,6 +146,8 @@ public sealed class StepDialog : Dialog
             Hint(s.Network is null or NetworkKind.Internet ? "This is what Windows tells on the taskbar, and it can be a moment late. The choice Ping server tests the connection itself."
                 : "A network counts also when the internet does not work in it."),
             Test("Test", () => AskNow("Looking…", (d, stop) => Task.Run(() => d.IsOnline(s.Network ?? NetworkKind.Internet) ? "It is connected." : "It is not connected.", stop)))],
+        StepKind.IfTime => IfTimeParts(s),
+        StepKind.ReadZone => ReadZoneParts(s),
         StepKind.IfIdle => [Field("The keyboard and mouse have not been used for at least", Time(s, s.Ms ?? 0, v => s.Ms = v)),
             Hint("What macros press and move does not count. Game controllers, and device buttons that only start macros, don't count as use."), Test("Test for 5 s", IdleNow)],
         StepKind.SetClipboard => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v)))],
@@ -912,6 +914,12 @@ public sealed class StepDialog : Dialog
                 Field("Folder that is open at first (optional)", Path(s.Arguments, v => s.Arguments = v, "Choose a folder", true))
             ],
             ChoiceOf.Date => [Field("What is chosen, and how it is saved", DateFormat(s, "Today it would be"))],
+            ChoiceOf.Duration =>
+            [
+                Field("Duration that is there at first", Time(s, s.Ms ?? Choices.UsualDurationMs, v => s.Ms = v)),
+                Field("Save it as", Ui.Choice(Choices.Durations.Select(d => ($"{d.Name}, such as {Choices.Duration(new(0, 1, 30), d.Format)}", d.Format)), s.Format ?? Choices.Durations[0].Format, v => s.Format = v)),
+                Hint("Wait takes milliseconds: press { } beside its number and choose the variable.")
+            ],
             ChoiceOf.Color => [Field("Color that is there at first", ColorChoice(s, false)), Hint("The color is saved as #RRGGBB, such as #FF0000 for red.")],
             _ =>
             [
@@ -2044,19 +2052,72 @@ public sealed class StepDialog : Dialog
             {
                 var (now, step) = (DateTime.Now, Now(s));
                 var end = ClockTime.Next(step, now);
-                when.Text = end == now ? "That time has passed today, so now the macro would go on at once."
-                    : $"Now it would wait until {end.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)} {(end.Date == now.Date ? "today" : "tomorrow")}, which is {MacroTime.Text(Math.Ceiling((end - now).TotalSeconds) * 1000)} from now.";
+                string day = end.Date == now.Date ? "today" : end.Date == now.Date.AddDays(1) ? "tomorrow" : end.ToString("'on' dddd, yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                when.Text = end == now ? $"That time has passed{(step.On == DaysOf.Date ? "" : " today")}, so now the macro would go on at once."
+                    : $"Now it would wait until {end.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)} {day}{(string.IsNullOrEmpty(step.Target) ? "" : " by the clock of this computer")}, which is {MacroTime.Text(Math.Ceiling((end - now).TotalSeconds) * 1000)} from now.";
             }
             catch (InvalidOperationException e) { when.Text = e.Message; }
         }
         var time = Box(s.Text, "Such as 08:30 or 08:30:15", v => { s.Text = v; Show(); }, 220);
         Show();
+        bool date = s.On == DaysOf.Date;
         return
         [
-            Field("Clock time", Fillable(time)), when,
-            Field("If the time has passed today", Ui.Choice<bool>([("wait until tomorrow", false), ("go on at once", true)], s.GoOn == true, v => { s.GoOn = v ? true : null; Show(); }))
+            Field("Clock time", Fillable(time)), .. DayChoice(s, Show), ZoneChoice(s, Show), when,
+            Field(date ? "If the time has passed" : "If the time has passed today", Ui.Choice<bool>([(date ? "stop the macro, or wait for the next year if the date has no year" : s.On == null ? "wait until tomorrow" : "wait until the next such day", false), ("go on at once", true)], s.GoOn == true, v => { s.GoOn = v ? true : null; Show(); }))
         ];
     }
+
+    Control[] IfTimeParts(MacroStep s) =>
+    [
+        Ui.Row(Field("From", Box(s.Text, "00:00", v => s.Text = v, 150)), Field("To", Box(s.To, "24:00", v => s.To = v, 150))),
+        Hint("Write the times like 08:30, or a variable in braces, such as {time}. Without times the whole day counts. From 22:00 to 06:00 goes over midnight, and the night belongs to the day when it began. At the end time the IF is not true any more."),
+        .. DayChoice(s, () => { }), ZoneChoice(s, () => { }),
+        Test("Test", () =>
+        {
+            try { Say(ClockTime.IsNow(Now(s), DateTime.Now), "Yes, that is so now.", "No, that is not so now."); }
+            catch (InvalidOperationException e) { _result.Text = e.Message; }
+        })
+    ];
+
+    /// <summary>The days that a clock time is for.</summary>
+    Control[] DayChoice(MacroStep s, Action changed)
+    {
+        var kind = Field("Days", Ui.Choice<DaysOf?>([("Every day", null), ("Weekdays that you choose", DaysOf.Weekdays), ("A day of the month", DaysOf.MonthDay), ("A date", DaysOf.Date)], s.On, v => Redraw(() =>
+        {
+            s.On = v;
+            s.Weekdays = v == DaysOf.Weekdays ? [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday] : null;
+            s.Title = v switch { DaysOf.MonthDay => "1", DaysOf.Date => DateTime.Now.ToString(Choices.UsualDate, System.Globalization.CultureInfo.InvariantCulture), _ => null };
+        })));
+        TextBox Day(string watermark) => Box(s.Title, watermark, v => { s.Title = v; changed(); }, 220);
+        return s.On switch
+        {
+            DaysOf.Weekdays => [kind, Ui.Row([.. MacroText.WeekdayNames.Select(w => (Control)Check(w.Name, s.Weekdays?.Contains(w.Value), v =>
+            {
+                s.Weekdays = [.. MacroText.WeekdayNames.Select(d => d.Value).Where(d => d == w.Value ? v == true : s.Weekdays?.Contains(d) == true)];
+                changed();
+            }))])],
+            DaysOf.MonthDay => [kind, Field("Day of the month", Fillable(Day("Such as 15"))), Hint("31 is the last day of every month.")],
+            DaysOf.Date => [kind, Field("Date", Fillable(Day("Such as 2027-01-31"))), Hint("Write it like 2027-01-31 or 31.1.2027. Without a year, such as 24.12., it is every year.")],
+            _ => [kind]
+        };
+    }
+
+    static Control ZoneChoice(MacroStep s, Action changed)
+    {
+        List<(string, string?)> zones = [("The time zone of this computer", null), .. TimeZoneInfo.GetSystemTimeZones().Select(z => (z.DisplayName, (string?)z.Id))];
+        if (!string.IsNullOrEmpty(s.Target) && zones.All(z => z.Item2 != s.Target)) zones.Add((s.Target, s.Target));
+        var list = Ui.Choice(zones, string.IsNullOrEmpty(s.Target) ? null : s.Target, v => { s.Target = v; changed(); });
+        list.MaxWidth = 460;
+        return Field("Time zone", list);
+    }
+
+    Control[] ReadZoneParts(MacroStep s) =>
+    [
+        Field("What is saved", Ui.Choice(ClockTime.ZoneValues.Select(z => ($"{char.ToUpperInvariant(z.Name[0])}{z.Name[1..]}, now {ClockTime.Zone(z.Value)}", z.Value)), s.Format ?? ClockTime.ZoneValues[0].Value, v => s.Format = v)),
+        VariableChoice(s, "Save it to the variable"),
+        Hint("This is the time zone that is set in Windows. The difference from UTC has summer time in it.")
+    ];
 
     /// <summary>The variables that get the place of what was found.</summary>
     Control SpotVariables(MacroStep s)

@@ -12,7 +12,7 @@ using Calendar = Avalonia.Controls.Calendar;
 
 namespace DeviceMacro.App;
 
-/// <summary>What the "Choose" steps show: a list, a file or folder, a date or time, or a color.</summary>
+/// <summary>What the "Choose" steps show: a list, a file or folder, a date or time, a duration, or a color.</summary>
 public sealed class ChooseWindow : QuestionWindow
 {
     readonly MacroStep _step;
@@ -30,6 +30,7 @@ public sealed class ChooseWindow : QuestionWindow
             ChoiceOf.File or ChoiceOf.Folder => Files(),
             ChoiceOf.Date => Date(),
             ChoiceOf.Color => Colors(),
+            ChoiceOf.Duration => Duration(),
             _ => Lines()
         };
         Show(s.Text ?? "", 200, body, _problem);
@@ -91,6 +92,27 @@ public sealed class ChooseWindow : QuestionWindow
         _now = () => day is { SelectedDate: null } ? null : ((day?.SelectedDate ?? now.Date).Date + (time?.SelectedTime ?? default)).ToString(format, CultureInfo.InvariantCulture);
         Opened += (_, _) => OkButton.Focus();
         return parts;
+    }
+
+    Control Duration()
+    {
+        var first = TimeSpan.FromMilliseconds(Math.Max(0, _step.Ms ?? Choices.UsualDurationMs));
+        NumericUpDown Part(string name, int now, int most)
+        {
+            var n = Ui.Number(now, 0, most, 1, _ => { });
+            AutomationProperties.SetName(n, name);
+            return n;
+        }
+        // A day is the longest wait of a macro.
+        NumericUpDown hours = Part("Hours", (int)first.TotalHours, 24), minutes = Part("Minutes", first.Minutes, 59), seconds = Part("Seconds", first.Seconds, 59);
+        _now = () =>
+        {
+            var chosen = new TimeSpan((int)(hours.Value ?? 0), (int)(minutes.Value ?? 0), (int)(seconds.Value ?? 0));
+            (_problem.Text, _problem.IsVisible) = ("The longest duration is 24 hours.", chosen > TimeSpan.FromDays(1));
+            return _problem.IsVisible ? null : Choices.Duration(chosen, _step.Format);
+        };
+        Opened += (_, _) => OkButton.Focus();
+        return Ui.Row(Ui.Field("Hours", hours), Ui.Field("Minutes", minutes), Ui.Field("Seconds", seconds));
     }
 
     Control Colors()

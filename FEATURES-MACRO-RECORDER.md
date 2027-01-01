@@ -139,6 +139,8 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 | Run PowerShell command | Runs one or many lines in Windows PowerShell without a window. |
 | IF battery | **Battery level** plays the steps inside when the battery of a device or of the computer is below or above a charge that you choose. **Battery is charging** plays them when it is on the charger. |
 | IF computer is idle | Plays them when the keyboard and mouse have not been used for a time. |
+| Date and time > IF time or day | Plays them when the clock is between two times, on the days that you choose. |
+| Date and time > Save the time zone | Saves the time zone of the computer, or its difference from UTC, to a variable. |
 
 - **Shut down, sleep or lock:** shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work.
 - **Change virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View.
@@ -147,6 +149,8 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 - **Computer > Run PowerShell command** runs a command, or many lines of them, in Windows PowerShell without a window. **Run as administrator** is off until you turn it on, and then Windows asks for permission every time. With **Wait until it is done** the next step waits for the command, and you choose whether the macro stops, goes on or goes to a label if it fails. Stopping the macro also ends the command and the programs it has started, but not a command that runs as administrator. A button does not repeat a macro that has one of those.
 - **IF battery**, also in the Devices menu, is for the wireless mice, keyboards and headsets that DeviceMacro shows a charge for, and for the computer's own battery. **Any device** means that one of the connected devices is enough, such as any of them below 20%. When the charge is not known, such as when the device is off, the condition is not so, and then **IF False** plays its steps. **Test** shows the charge now. Some devices tell it only in big steps, and the old M705 only while a button set in the app is used.
 - **IF computer is idle** counts from the last time you pressed or moved something. What the macros of DeviceMacro press does not count, so a macro can keep looking. Game controllers, and device buttons that only start macros, do not count as use. **Test for 5 s** tells if a device moves by itself, because then the computer is never idle.
+- **Date and time > IF time or day** is true from the first time up to the second one, such as from 08:00 to 16:00. From 22:00 to 06:00 goes over midnight, and the night belongs to the day when it began. Without times the whole day counts. The days are every day, the weekdays that you choose, a day of the month or a date, and a date without a year, such as 24.12., is every year. The times and the date can come from variables, and the clock can be in another time zone. **Test** tells if it is so now.
+- **Date and time > Save the time zone** saves the name that Windows has for the time zone, such as `FLE Standard Time`, or its difference from UTC now, as `+02:00` or as `120` minutes. It goes to the variable `time_zone`, or another one that you choose.
 - The IF steps work in **REPEAT IF** and **REPEAT UNTIL** too. Put a **Wait** inside the REPEAT when it waits for something, such as a battery to be charged.
 
 ### Web and network
@@ -190,7 +194,7 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 
 | Step | What it does |
 | --- | --- |
-| Ask the user | **Text** shows a question with a text field. **Yes or No** is an IF that plays the steps inside by your answer, and **Yes or No by voice** listens to it. **List** lets you choose one of your lines, **File or folder** a file or a folder, **Date or time** a day, a clock time or both, and **Color** a color. Your answer goes to a variable. |
+| Ask the user | **Text** shows a question with a text field. **Yes or No** is an IF that plays the steps inside by your answer, and **Yes or No by voice** listens to it. **List** lets you choose one of your lines, **File or folder** a file or a folder, **Date or time** a day, a clock time or both, **Duration** hours, minutes and seconds, and **Color** a color. Your answer goes to a variable. |
 | Dictate a text | Writes down what you say. **To a variable** saves the text to a variable, and **To a file** writes it to a text file, a Word file or an Excel file. |
 | Wait for a key or mouse button | Waits until you press any key or mouse button, or the one that you choose. |
 | Wait for a voice command | Waits until you say one of the words on your list. |
@@ -200,10 +204,11 @@ All but the message can have a time limit, and you choose what happens when it r
 
 - **User input and messages > Wait for a voice command** listens to the microphone that you choose until you say one of your words. A word can also be a short phrase, and forms that mean the same go together with a comma, such as `stop, halt`. What you said goes to the variable `command`, or another one that you choose, as the first form of that word, so **IF variable** can do different things for different words. When the time limit runs out, the macro stops, goes on or goes to a label.
 - **Ask the user > Ask for a text** stops the macro at a question until you write an answer and press OK. The answer goes to the variable `answer`, or another one that you choose, and the next steps can use it as `{answer}`, for example to type it, to open a web address with it or to compare it with **IF variable**. You can give an answer that is in the field at first. If you press Cancel or the time limit runs out, the macro stops, goes on or goes to a label, as you choose.
-- **Ask the user > List, File or folder, Date or time** and **Color** wait, like **Text**, until you choose and press OK. The choice goes to the variable `choice`, `file`, `date` or `color`, or another one that you choose. If you press Cancel or the time limit runs out, the macro stops, goes on or goes to a label, as you choose.
+- **Ask the user > List, File or folder, Date or time, Duration** and **Color** wait, like **Text**, until you choose and press OK. The choice goes to the variable `choice`, `file`, `date`, `duration` or `color`, or another one that you choose. If you press Cancel or the time limit runs out, the macro stops, goes on or goes to a label, as you choose.
   - **List:** a line can have a variable in it, and a variable with many lines brings all of them to the list. The arrow keys and Enter, or a double click, choose a line.
   - **File or folder:** you can allow only some file types, such as png and jpg, and say which folder is open at first. You can also write or paste the path.
   - **Date or time:** the format, such as `2027-01-31` or `31.1.2027 14:30`, tells what is asked and how it is saved.
+  - **Duration:** it is at most 24 hours, and you choose what is there at first and how it is saved: in milliseconds, seconds or minutes, or like `0:01:30`. **Wait** takes milliseconds, so press **{ }** beside its number and choose the variable, and the macro waits as long as you chose.
   - **Color:** the color is saved as `#RRGGBB`, such as `#FF0000` for red.
 - **User input and messages > Dictate a text** listens to the microphone that you choose and turns your speech into text, in English or Finnish. It ends when you have been silent for 2 seconds, or as long as you choose. The text goes to the variable `dictation`, or another one that you choose, and the next steps can use it as `{dictation}`, for example to type it or to search the web with it. The text has capital letters and punctuation, and **Small letters without punctuation** leaves them out, which suits searches and **IF variable**. The bar at the top of the screen says **Speak now** when the microphone is open. The time limit is for beginning to speak: if you say nothing in time, the macro stops, goes on or goes to a label, and the variable stays as it was.
 - **User input and messages > Dictate a text, To a file** is like **Dictate a text**, but it writes what you say to a file. The end of the file's name tells what it is: `.docx` is a Word file, `.xlsx` an Excel file, and others, such as `.txt`, are text files. Each time the step is played, the text goes to the end of the file: on a new line, as a new paragraph in Word, or as a new row in the first column of the first sheet in Excel. What else is in the file stays as it was. You can also replace what is in the file, and save the text to a variable too. Word and Excel don't have to be installed, but the file must not be open in them meanwhile. If the file can't be written to, the macro stops before it listens.
@@ -265,7 +270,7 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 
 | Step | What it does |
 | --- | --- |
-| Wait for a time | **Duration** waits for a time, and a random time can be added. **Clock time** waits until the clock shows a time, such as 08:30. |
+| Wait for a time | **Duration** waits for a time, and a random time can be added. **Clock time** waits until the clock shows a time, such as 08:30, on any day or on the days that you choose. |
 | Wait for a key or mouse button, Wait for a voice command | Also in [User input and messages](#user-input-and-messages), which tells more. |
 | Wait for sound | Also in [Audio](#audio), which tells more. |
 | Wait for a window or program | Waits until a window appears or is gone, or until a program is running or has closed. |
@@ -280,7 +285,7 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 - **Wait > Wait for a change on the screen** has a **Threshold Level** for how much a color may differ, and a smallest part of the area, in percent, that must change. Choose a small area, because clocks and animations are changes too. The windows of DeviceMacro and what happens while the macro is paused do not count.
 - **Wait > Wait for a change on the clipboard** goes on for anything that is copied: texts, pictures, files, and also the same text again. What you copy while the macro is paused does not count.
 - **Wait > Wait for a file or folder** can also wait until no program writes to the file any more, such as for a big file that is still being copied. A folder changes when a file right in it does.
-- **Wait for a time > Clock time** takes times like 08:30, 08:30:15 and 8:30 PM, and the time can come from a variable. If the time has passed today, the macro waits until tomorrow or goes on at once, as you choose. The speed of the macro does not change it. The computer must be awake.
+- **Wait for a time > Clock time** takes times like 08:30, 08:30:15 and 8:30 PM, and the time can come from a variable. If the time has passed today, the macro waits until tomorrow or goes on at once, as you choose. It can also be only for some weekdays, a day of the month or a date, and by the clock of another time zone, in the same way as in **IF time or day** in [Computer](#computer). When a date with a year has passed, the macro stops or goes on at once. The speed of the macro does not change it. The computer must be awake.
 
 ### Variables
 

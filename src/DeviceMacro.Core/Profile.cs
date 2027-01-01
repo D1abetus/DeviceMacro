@@ -15,9 +15,12 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     Choose, Notify,
     ChangeProfile, IfProfile, IfDevice,
     IfProgram, IfBattery, IfCharging, IfNetwork, IfIdle,
-    Wallpaper }
+    Wallpaper,
+    IfTime, ReadZone }
 /// <summary>What the person chooses while a macro plays.</summary>
-public enum ChoiceOf { List, File, Folder, Date, Color }
+public enum ChoiceOf { List, File, Folder, Date, Color, Duration }
+/// <summary>The days that a clock time is for. Without this, every day.</summary>
+public enum DaysOf { Weekdays, MonthDay, Date }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -145,7 +148,7 @@ public sealed class MacroStep
     /// <summary>A REPEAT with one round for each line of a list or a text file, see <see cref="MacroVariables.Lines"/>. The line goes to the <see cref="Variable"/>.</summary>
     public bool? Each { get; set; }
     public string? MacroId { get; set; }
-    /// <summary>A date format of .NET. Null or empty is the usual one of the step.</summary>
+    /// <summary>A date format of .NET. Null or empty is the usual one of the step. For a duration one of <see cref="Choices.Durations"/>, and for the time zone one of <see cref="ClockTime.ZoneValues"/>.</summary>
     public string? Format { get; set; }
     public PowerAction? Power { get; set; }
     public DesktopAction? Desktop { get; set; }
@@ -245,6 +248,11 @@ public sealed class MacroStep
     public string? Profile { get; set; }
     /// <summary>Whose profile it is: a device, "voice" or "sound" of <see cref="DeviceIds"/>. Null is everything, and empty is not chosen yet. For <see cref="StepKind.IfDevice"/>, the device. For a battery, the device or <see cref="DeviceIds.Computer"/>, and null is any device.</summary>
     public string? Part { get; set; }
+    // Clock times, see ClockTime. Text is the time, or for an IF the start, and To is the end. Title is the day of the month or the date,
+    // and Target the id of the time zone, or null for the one of the computer.
+    /// <summary>The days that the clock time is for. Null is every day.</summary>
+    public DaysOf? On { get; set; }
+    public List<DayOfWeek>? Weekdays { get; set; }
     /// <summary>The connection that is looked for. Null is the internet.</summary>
     public NetworkKind? Network { get; set; }
 
@@ -255,7 +263,7 @@ public sealed class MacroStep
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfProfile or StepKind.IfDevice
-        or StepKind.IfProgram or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfNetwork or StepKind.IfIdle or StepKind.IfWifi or StepKind.IfBluetooth;
+        or StepKind.IfProgram or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfNetwork or StepKind.IfIdle or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.IfTime;
 
     public MacroStep Copy()
     {
@@ -264,6 +272,7 @@ public sealed class MacroStep
         if (Modifiers != null) s.Modifiers = [.. Modifiers];
         if (Region != null) s.Region = [.. Region];
         if (Texts != null) s.Texts = [.. Texts];
+        if (Weekdays != null) s.Weekdays = [.. Weekdays];
         if (Fixes != null) s.Fixes = [.. Fixes];
         if (Numbers != null) s.Numbers = new(Numbers);
         s.If = If?.Copy();
