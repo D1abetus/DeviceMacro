@@ -78,6 +78,8 @@ public static class StepSearch
         ["IF program is running"] = "process application app exe open",
         ["IF battery level"] = "charge percent low empty mouse headset keyboard laptop",
         ["IF battery is charging"] = "charger plugged power mouse headset keyboard laptop",
+        ["Save CPU, GPU or RAM to a variable"] = "processor graphics card memory load usage percent temperature temp heat task manager",
+        ["IF CPU, GPU or RAM"] = "processor graphics card memory load usage percent temperature temp heat task manager",
         ["IF network is connected"] = "internet wi-fi wifi cable ethernet online offline connection",
         ["IF computer is idle"] = "away unused inactive afk time",
         ["IF time or day"] = "window clock hour date weekday month schedule between",

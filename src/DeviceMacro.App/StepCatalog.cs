@@ -122,6 +122,7 @@ public static class StepCatalog
         IfBattery = Join("IF battery", Battery,
             Way("Battery level", new("IF battery level", () => new() { Kind = StepKind.IfBattery, Part = "", Test = TextTest.Less, Count = Core.Conditions.UsualLow })),
             Way("Battery is charging", new("IF battery is charging", () => new() { Kind = StepKind.IfCharging, Part = "" }))),
+        IfLoad = new("IF CPU, GPU or RAM", () => new() { Kind = StepKind.IfLoad, Load = Load.Cpu, Test = TextTest.More, Count = Core.Conditions.UsualHigh }),
         IfNetwork = Join("IF network or server works", null,
             Way("Internet or network", new("IF network is connected", () => new() { Kind = StepKind.IfNetwork, Network = NetworkKind.Internet })),
             Way("Wi-Fi", new("IF Wi-Fi is connected", () => new() { Kind = StepKind.IfWifi, Target = "" })),
@@ -201,6 +202,9 @@ public static class StepCatalog
             new("Set wallpaper", () => new() { Kind = StepKind.Wallpaper, Target = "", Fit = WallpaperFit.Fill }),
             new("On-Screen Keyboard on or off", () => new() { Kind = StepKind.ScreenKeyboard }),
             new("Run PowerShell command", () => new() { Kind = StepKind.PowerShell, Text = "" }),
+            Join("CPU, GPU and RAM", (from, to) => to.Load = from.Load,
+                Way("Save to a variable", new("Save CPU, GPU or RAM to a variable", () => new() { Kind = StepKind.SaveLoad, Load = Load.Cpu })),
+                Way("IF", IfLoad)),
             IfBattery, IfIdle),
             new StepMenu("Date and time", IfTime, new("Save the time zone", () => new() { Kind = StepKind.ReadZone, Format = ClockTime.ZoneValues[0].Value }))),
         Web = new("Web and network", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18", Here(
@@ -296,7 +300,7 @@ public static class StepCatalog
             Plain("ELSE", StepKind.Else), Plain("END IF", StepKind.EndIf), IfVariable, new("IF user answers", IfAsk.Make)),
             new StepMenu("Screen", IfPixel, IfImage, IfText, IfCode, IfObject),
             new StepMenu("Programs and files", IfWindow, IfFile, IfClipboard),
-            new StepMenu("Computer and devices", IfTime, IfBattery, IfIdle, IfDevice, IfProfile),
+            new StepMenu("Computer and devices", IfTime, IfLoad, IfBattery, IfIdle, IfDevice, IfProfile),
             new StepMenu("Network and Bluetooth", IfNetwork, IfNearWifi, IfSignal, IfBluetooth, IfNearBluetooth)),
         Repeat = new("Repeat", "#F05D5E", "M5,12 a7,7 0 0 1 12,-5 l2,2 M19,4.5 v4.5 h-4.5 M19,12 a7,7 0 0 1 -12,5 l-2,-2 M5,19.5 v-4.5 h4.5", Here(
             Join("REPEAT", null,
@@ -331,7 +335,7 @@ public static class StepCatalog
 
     /// <summary>Every IF on its own, in the order of the IF menu. A REPEAT shows them in a list.</summary>
     public static IReadOnlyList<StepChoice> Conditions => field ??= [IfWindow.Ways[0].Choice, IfWindow.Ways[1].Choice, IfFile, IfClipboard, IfPixel, IfImage, IfText, IfCode, IfObject, IfVariable, IfAsk, IfVoice,
-        .. IfBattery.Ways.Select(w => w.Choice), IfTime, IfIdle, IfDevice, IfProfile, .. IfNetwork.Ways.Select(w => w.Choice), IfNearWifi, IfSignal, IfBluetooth, IfNearBluetooth];
+        .. IfBattery.Ways.Select(w => w.Choice), IfLoad, IfTime, IfIdle, IfDevice, IfProfile, .. IfNetwork.Ways.Select(w => w.Choice), IfNearWifi, IfSignal, IfBluetooth, IfNearBluetooth];
 
     /// <summary>The joined steps of all menus.</summary>
     static IReadOnlyList<StepChoice> Joined => field ??= [.. Groups.SelectMany(g => g.Choices).Where(c => c.Ways.Count > 0).Distinct()];

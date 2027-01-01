@@ -144,6 +144,7 @@ public sealed class StepDialog : Dialog
         StepKind.IfProgram => [Program(s), Hint("A program counts also when it has no window, such as one that runs in the background."),
             Test("Test", () => AskNow("Looking…", (d, stop) => Task.Run(() => d.ProgramRuns(Now(s)) ? "The program is running." : "The program is not running.", stop)))],
         StepKind.IfBattery or StepKind.IfCharging => BatteryParts(s),
+        StepKind.SaveLoad or StepKind.IfLoad => LoadParts(s),
         StepKind.IfNetwork => [Field("Connection", Ui.Choice(MacroText.Networks.Where(n => !_inMacro || n.Value != NetworkKind.WiFi || s.Network == NetworkKind.WiFi).Select(n => (n.Choice, n.Value)), s.Network ?? NetworkKind.Internet, v => Redraw(() => s.Network = v))),
             Hint(s.Network is null or NetworkKind.Internet ? "This is what Windows tells on the taskbar, and it can be a moment late. The choice Ping server tests the connection itself."
                 : "A network counts also when the internet does not work in it."),
@@ -638,6 +639,36 @@ public sealed class StepDialog : Dialog
                 if (all.Count == 0) return Task.FromResult(now.Part == DeviceIds.Computer ? "This computer has no battery." : "The charge is not known now.");
                 string told = string.Join(", ", all.Select(b => $"{b.Name}: {b.Level.Percent}%{(b.Level.Charging ? ", on the charger" : "")}"));
                 return Task.FromResult($"{told}. {(Conditions.BatteryIs(now, all.Select(b => b.Level)) ? "Yes, that is so now." : "No, that is not so now.")}");
+            }))];
+    }
+
+    Control[] LoadParts(MacroStep s)
+    {
+        var what = s.Load ?? Load.Cpu;
+        bool warm = what == Load.GpuTemperature;
+        var choice = Field("What is measured", Ui.Choice(Enum.GetValues<Load>().Select(l => (l.Title(), l)), what, v => Redraw(() =>
+        {
+            s.Load = v;
+            // A name that came by itself follows what it is for, and one that the person gave stays.
+            if (s.Kind != StepKind.SaveLoad || MacroVariables.Clean(s.Variable).TrimEnd([.. "0123456789"]) != what.Variable()) return;
+            s.Variable = null;
+            MacroVariables.GiveNames(s, _steps);
+        })));
+        Control[] rest = s.Kind == StepKind.SaveLoad
+            ? [VariableChoice(s, "Save it to the variable"), Hint($"Only the number is saved, such as 45. In the steps after this one, write the name of the variable in braces, such as {{{what.Variable()}}}, or choose it with Insert a variable.")]
+            : [Field(warm ? "The temperature" : "The usage", Ui.Row(
+                Ui.Choice<TextTest>([("is more than", TextTest.More), ("is at least", TextTest.AtLeast), ("is less than", TextTest.Less), ("is at most", TextTest.AtMost)], s.Test ?? TextTest.More, v => s.Test = v),
+                Num(s, StepNumbers.Count, s.Count ?? Conditions.UsualHigh, 0, warm ? 150 : 100, 5, v => s.Count = v), Ui.Hint(warm ? "°C" : "%")))];
+        string unknown = s.Kind == StepKind.SaveLoad ? "the macro stops at this step" : "this counts as not so";
+        return [choice, .. rest,
+            Hint(warm ? $"The temperature comes from Windows, as in the Task Manager. With many graphics cards it is that of the warmest one. Some cards don't tell it, and then {unknown}."
+                : "The numbers are those of the Task Manager, from the last second. The first time takes about a second, because that is how long the measuring lasts."),
+            Test("Test", () => AskNow("Measuring…", async (d, stop) =>
+            {
+                var now = Now(s).Copy();
+                if (await d.Load(what, stop) is not { } value) return $"Windows does not tell the {what.What()} of this computer.";
+                string told = $"The {what.What()} is {value}{(warm ? " °C" : "%")} now.";
+                return now.Kind == StepKind.SaveLoad ? told : $"{told} {(Conditions.LoadIs(now, value) ? "Yes, that is so now." : "No, that is not so now.")}";
             }))];
     }
 

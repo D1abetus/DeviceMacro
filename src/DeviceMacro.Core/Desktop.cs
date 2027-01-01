@@ -48,6 +48,8 @@ public interface IDesktop
     /// <summary>The charge of the computer's own battery. Null when it has none.</summary>
     BatteryLevel? ComputerBattery();
     bool IsOnline(NetworkKind network);
+    /// <summary>How busy or how warm the computer is now, in percent or degrees Celsius. The first time waits about a second for the measuring. Null when Windows does not tell it.</summary>
+    Task<int?> Load(Load what, CancellationToken stop);
     /// <summary>For how many milliseconds the person has not touched the keyboard or mouse. What macros of this app do is not counted.</summary>
     long IdleTime();
     /// <summary>The programs that have a volume in Windows now, by name.</summary>

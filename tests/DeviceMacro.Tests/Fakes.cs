@@ -142,6 +142,8 @@ sealed class FakeDesktop : IDesktop
     public BatteryLevel? ComputerBattery() => Battery;
     public readonly HashSet<NetworkKind> Networks = [];
     public bool IsOnline(NetworkKind network) => Networks.Contains(network);
+    public readonly Dictionary<Load, int> Loads = [];
+    public Task<int?> Load(Load what, CancellationToken stop) => Task.FromResult(Loads.TryGetValue(what, out int now) ? now : (int?)null);
     public long Idle;
     public long IdleTime() => Idle;
     public IReadOnlyList<string> SoundPrograms() => ["chrome", "spotify"];
