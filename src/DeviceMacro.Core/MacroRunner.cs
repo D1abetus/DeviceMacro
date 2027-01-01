@@ -256,7 +256,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     /// <summary>Asks again and again until the answer is yes. False when the time runs out.</summary>
     /// <param name="heavy">Asking takes much of the processor, so it rests for as long as the last answer took.</param>
-    async Task<bool> Until(Func<bool> done, int timeout, bool heavy = false)
+    /// <param name="paused">Called after every pause.</param>
+    async Task<bool> Until(Func<bool> done, int timeout, bool heavy = false, Action? paused = null)
     {
         long start = Environment.TickCount64;
         while (true)
@@ -268,13 +269,37 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             if (timeout > 0 && Environment.TickCount64 - start >= timeout) return false;
             await Task.Delay(heavy ? (int)Math.Clamp(took, Look, 5000) : Look, stop);
             // The time limit stands still too.
-            start += await Halt();
+            long pause = await Halt();
+            start += pause;
+            if (pause > 0) paused?.Invoke();
         }
     }
 
-    async Task Expect(MacroStep s, Func<bool> done, string failure)
+    async Task Expect(MacroStep s, Func<bool> done, string failure, Action? paused = null)
     {
-        if (!await Until(done, Clamp(s.TimeoutMs), s.FindsSizes)) TimeRanOut(s, failure);
+        if (!await Until(done, Clamp(s.TimeoutMs), s.FindsSizes, paused)) TimeRanOut(s, failure);
+    }
+
+    /// <summary>How things were before the step that was just played, when the next one waits for a change. See <see cref="ChangeWatch.CanCause"/>.</summary>
+    ChangeWatch? _before;
+
+    async Task WaitChange(MacroStep s, string failure)
+    {
+        var watch = _before ?? new ChangeWatch(Desk, s);
+        await Expect(s, watch.Happened, failure, watch.AfterPause);
+    }
+
+    /// <summary>The speed of the macro does not change the clock. It is looked at often, because it can be set and the computer can sleep.</summary>
+    async Task WaitTime(MacroStep s)
+    {
+        var end = ClockTime.Next(s, DateTime.Now);
+        while (true)
+        {
+            await Halt();
+            double left = (end - DateTime.Now).TotalMilliseconds;
+            if (left <= 0) return;
+            await Rest(Math.Min(Math.Ceiling(left), 1000), stop);
+        }
     }
 
     /// <summary>The label that the macro goes to after this step, because its time ran out, its app is not open or its command failed.</summary>
@@ -476,7 +501,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 debug.Arrive(new(m.Id, m.Name, i, s));
                 if (debug.Stepping) player.Hold(gate);
             }
-            await Halt();
+            // While a macro is debugged, it is paused before every step.
+            if (await Halt() > 0 && options?.Debug == null) _before = null;
             debug?.Begin(player.Variables.All());
             switch (s.Kind)
             {
@@ -509,8 +535,15 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     if (!s.IsCondition)
                     {
                         (_goTo, _macro) = (null, m.Id);
-                        await Play(Filled(s), keep);
-                        if (_goTo is { } label) i = await GoTo(label);
+                        var filled = Filled(s);
+                        var next = i + 1 < steps.Count && ChangeWatch.Is(steps[i + 1]) && ChangeWatch.CanCause(s) ? new ChangeWatch(Desk, Filled(steps[i + 1])) : null;
+                        await Play(filled, keep);
+                        _before = next;
+                        if (_goTo is { } label)
+                        {
+                            _before = null;
+                            i = await GoTo(label);
+                        }
                     }
                     else if (!await IsSo(s)) i = partner[i];
                     break;
@@ -690,6 +723,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.WaitWindow: await Expect(s, () => Desk.IsWindowOpen(s.Target ?? "", s.Title ?? "") != (s.Not == true), $"The window {window} did not {(s.Not == true ? "close" : "appear")} in time."); break;
             case StepKind.WaitProcess: await Expect(s, () => Desk.IsRunning(s.Target ?? "") != (s.Not == true), $"The program {s.Target} did not {(s.Not == true ? "close" : "start")} in time."); break;
             case StepKind.WaitInput: await WaitInput(s); break;
+            case StepKind.WaitScreen: await WaitChange(s, "Nothing changed on the screen in time."); break;
+            case StepKind.WaitClipboard: await WaitChange(s, "Nothing was copied to the clipboard in time."); break;
+            case StepKind.WaitFile: await WaitChange(s, $"The file {s.Target} did not {s.Event switch { FileEvent.Appears => "appear", FileEvent.Gone => "go away", _ => "change" }} in time."); break;
+            case StepKind.WaitTime: await WaitTime(s); break;
             case StepKind.Launch:
                 var opened = sender.Launch(s.Target ?? "", s.Arguments ?? "", s.AsAdmin == true);
                 if (s.Finish == true && !await Until(opened, OpenTime)) throw new InvalidOperationException($"{s.Target} did not open in 30 seconds.");

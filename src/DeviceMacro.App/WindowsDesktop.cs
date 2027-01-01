@@ -46,6 +46,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool EmptyClipboard();
     [LibraryImport("user32.dll")]
+    private static partial uint GetClipboardSequenceNumber();
+    [LibraryImport("user32.dll")]
     private static partial nint GetClipboardData(uint format);
     [LibraryImport("user32.dll")]
     private static partial nint SetClipboardData(uint format, nint data);
@@ -117,6 +119,14 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
             DeleteDC(dc);
             ReleaseDC(0, screen);
         }
+    }
+
+    public Picture LookWithoutOurs(Area a)
+    {
+        byte[] pixels = Look(a).Pixels;
+        for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+        Windows.HideOurs(a, pixels);
+        return new(a.Width, a.Height, pixels, true);
     }
 
     readonly Lock _readLock = new();
@@ -203,6 +213,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         try { use(); }
         finally { CloseClipboard(); }
     }
+
+    public uint ClipboardChanges() => GetClipboardSequenceNumber();
 
     public string ClipboardText()
     {

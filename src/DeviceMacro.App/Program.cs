@@ -97,7 +97,9 @@ static class Program
             var text = desk.ReadText(desk.Screens());
             Log.Write($"Check: read {text.Sum(l => l.Count)} words from {desk.Screens().Width} x {desk.Screens().Height} pixels in {reading.ElapsedMilliseconds} ms");
             string kept = desk.ClipboardText();
+            uint copies = desk.ClipboardChanges();
             desk.SetClipboard("Åäö check");
+            if (desk.ClipboardChanges() == copies) throw new InvalidOperationException("Windows did not tell that the clipboard changed");
             if (desk.ClipboardText() != "Åäö check") throw new InvalidOperationException("The clipboard did not keep its text");
             desk.SetClipboard(kept.Length > 0 ? kept : null);
             string gone = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.txt");

@@ -90,8 +90,18 @@ The first two need a driver. See [Game controllers](FEATURES-DEVICEMACRO.md#game
 | Wait for a window | Waits until a window appears or is gone. |
 | Wait for user input | Waits until you press any key or mouse button, or the one that you choose. |
 | Wait for a program | Waits until a program is running or has closed. |
+| Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. |
+| Wait for a change on the clipboard | Waits until something is copied. |
+| Wait for a file | Waits until a file or folder changes, exists or is gone. |
+| Wait for a clock time | Waits until the clock shows a time, such as 08:30. |
 
-The last three can have a time limit, and you choose what happens when it runs out: the macro stops, goes on or goes to a label.
+All but the first and the last can have a time limit, and you choose what happens when it runs out: the macro stops, goes on or goes to a label.
+
+- **Changes** are counted from when the macro comes to the step. If the step before it presses keys, clicks or opens something, they are counted from before that one, so Ctrl + C followed by **Wait for a change on the clipboard** works however fast the program copies.
+- **Wait > Wait for a change on the screen** has an accuracy for how much a color may differ, and a smallest part of the area, in percent, that must change. Choose a small area, because clocks and animations are changes too. The windows of DeviceMacro and what happens while the macro is paused do not count.
+- **Wait > Wait for a change on the clipboard** goes on for anything that is copied: texts, pictures, files, and also the same text again. What you copy while the macro is paused does not count.
+- **Wait > Wait for a file** can also wait until no program writes to the file any more, such as for a big file that is still being copied. A folder changes when a file right in it does.
+- **Wait > Wait for a clock time** takes times like 08:30, 08:30:15 and 8:30 PM, and the time can come from a variable. If the time has passed today, the macro waits until tomorrow or goes on at once, as you choose. The speed of the macro does not change it. The computer must be awake.
 
 ### Files
 

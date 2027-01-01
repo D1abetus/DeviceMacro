@@ -102,6 +102,14 @@ public sealed class StepDialog : Dialog
         StepKind.WaitWindow => [Appears(s, "The window appears", "The window is gone"), .. Window(s), Limit(s)],
         StepKind.WaitProcess => [Appears(s, "The program is running", "The program has closed"), Program(s), Limit(s)],
         StepKind.WaitInput => [InputChoice(s), Limit(s)],
+        StepKind.WaitScreen => [.. AreaChoice(s, false, "Wait for a change in"), Accuracy(s),
+            Ui.Row(new TextBlock { Text = "At least" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 100, 1, v => s.Count = v > 0 ? v : null), Ui.Hint("% of it must change (0 = any change is enough)")),
+            Hint("The screen is compared with how it is when the macro comes to this step. If the step before this one clicks or presses keys, what that changes counts too. Choose a small area, because clocks and animations are changes as well. The windows of DeviceMacro don't count."),
+            Limit(s), Test("Test for 10 s", WatchNow)],
+        StepKind.WaitClipboard => [Hint("The macro goes on when something is copied after it comes to this step. It can be anything, also the same text again. If the step before this one presses keys or clicks, such as Ctrl + C, what that copies counts too."),
+            Limit(s), Test("Test for 10 s", WatchNow)],
+        StepKind.WaitFile => WaitFileParts(s),
+        StepKind.WaitTime => WaitTimeParts(s),
         StepKind.Launch => [Field("Program or file", Path(s.Target, v => s.Target = v, "Choose what to open")), Field("Parameters (optional)", Box(s.Arguments, "", v => s.Arguments = v)),
             Check("Run as administrator", s.AsAdmin, v => s.AsAdmin = v), Check("Wait until it is open", s.Finish, v => s.Finish = v), Test("Test", OpenNow)],
         StepKind.PowerShell => PowerShell(s),
@@ -1482,6 +1490,46 @@ public sealed class StepDialog : Dialog
         return [until, ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, true), .. s.Not == true ? [] : ToImage(s), Limit(s), Test("Test", FindNow)];
     }
 
+    Control[] WaitFileParts(MacroStep s)
+    {
+        var what = s.Event ?? FileEvent.Changes;
+        var until = Field("Wait until", Ui.Choice<FileEvent>([("The file changes", FileEvent.Changes), ("The file exists", FileEvent.Appears), ("The file is gone", FileEvent.Gone)], what, v => Redraw(() =>
+        {
+            s.Event = v == FileEvent.Changes ? null : v;
+            if (v == FileEvent.Gone) s.Finish = null;
+        })));
+        return
+        [
+            until, Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")),
+            .. what == FileEvent.Gone ? Array.Empty<Control>() : [Check("Wait also until no program writes to it", s.Finish, v => s.Finish = v)],
+            .. what == FileEvent.Changes ? [Hint("It changes when it is saved, made or deleted after the macro comes to this step. A folder changes when a file right in it does. If the step before this one clicks, presses keys or starts a program, what that changes counts too.")] : Array.Empty<Control>(),
+            Limit(s), Test("Test for 10 s", WatchNow)
+        ];
+    }
+
+    Control[] WaitTimeParts(MacroStep s)
+    {
+        var when = Hint("");
+        void Show()
+        {
+            try
+            {
+                var (now, step) = (DateTime.Now, Now(s));
+                var end = ClockTime.Next(step, now);
+                when.Text = end == now ? "That time has passed today, so now the macro would go on at once."
+                    : $"Now it would wait until {end.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)} {(end.Date == now.Date ? "today" : "tomorrow")}, which is {MacroTime.Text(Math.Ceiling((end - now).TotalSeconds) * 1000)} from now.";
+            }
+            catch (InvalidOperationException e) { when.Text = e.Message; }
+        }
+        var time = Box(s.Text, "Such as 08:30 or 08:30:15", v => { s.Text = v; Show(); }, 220);
+        Show();
+        return
+        [
+            Field("Clock time", Fillable(time)), when,
+            Field("If the time has passed today", Ui.Choice<bool>([("wait until tomorrow", false), ("go on at once", true)], s.GoOn == true, v => { s.GoOn = v ? true : null; Show(); }))
+        ];
+    }
+
     /// <summary>The variables that get the place of what was found.</summary>
     Control SpotVariables(MacroStep s)
     {
@@ -1549,6 +1597,26 @@ public sealed class StepDialog : Dialog
         try { Say(await ScreenPick.Behind(this, () => Task.Run(() => question(d))), yes, no); }
         catch (Exception e) { _result.Text = e.Message; }
     }
+
+    /// <summary>Waits for the change for a moment, as the macro would.</summary>
+    void WatchNow() => AskNow("Waiting for 10 seconds…", async (d, stop) =>
+    {
+        var s = Now(Step).Copy();
+        async Task<string> Look()
+        {
+            var watch = new ChangeWatch(d, s);
+            long start = Environment.TickCount64;
+            while (Environment.TickCount64 - start < WatchTime)
+            {
+                if (watch.Happened()) return $"It happened after {((Environment.TickCount64 - start) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} seconds.";
+                await Task.Delay(100, stop);
+            }
+            return "It did not happen in 10 seconds.";
+        }
+        return s.Kind == StepKind.WaitScreen ? await ScreenPick.Behind(this, () => Task.Run(Look, stop)) : await Task.Run(Look, stop);
+    });
+
+    const int WatchTime = 10_000;
 
     async void FindTextNow()
     {
