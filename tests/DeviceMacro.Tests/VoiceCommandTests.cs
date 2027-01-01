@@ -239,6 +239,8 @@ public partial class UiTests
         room.Player.Pause("x", false);
         await Task.Delay(100);
         room.Say("after");
+        // An empty sound queue sleeps at every read, which is slow on Windows, so the silence that ends it is played.
+        room.Audio.Play(Silence(61));
         await Wait.Until(() => room.Player.Running.Count == 0, "the end");
         Assert.Equal(["text:before after"], room.Input.Log);
         Assert.Empty(room.Problems);
