@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -40,21 +41,43 @@ public sealed partial class ImagePart
         return row;
     }
 
-    /// <summary>A name, a number and a slider in one row.</summary>
-    static Control Number(string name, string unit, int now, int least, int most, Action<int> changed, double wide = 110)
+    /// <summary>A name, a number and a slider in one row. The wheel and the arrow keys change it by one.</summary>
+    /// <param name="fine">Small numbers have more room on the slider than big ones.</param>
+    static Control Number(string name, string unit, int now, int least, int most, Action<int> changed, double wide = 240, bool fine = false)
     {
-        var bar = new Slider { Minimum = least, Maximum = most, Value = now, Width = wide, VerticalAlignment = VerticalAlignment.Center };
-        var box = new NumericUpDown { Value = now, Minimum = least, Maximum = most, Increment = 1, FormatString = "0", Width = 74, ShowButtonSpinner = false };
+        // The slider has its own scale, and the number beside it tells the value.
+        const double Whole = 10000;
+        double Place(int v) => Whole * (fine ? Math.Sqrt((v - least) / (double)(most - least)) : (v - least) / (double)(most - least));
+        int Value(double at) => least + (int)Math.Round((most - least) * (fine ? at / Whole * (at / Whole) : at / Whole));
+        var bar = new Slider { Minimum = 0, Maximum = Whole, Value = Place(now), Width = wide, VerticalAlignment = VerticalAlignment.Center };
+        bar.Resources["SliderTrackThemeHeight"] = 6.0;
+        var box = new NumericUpDown { Value = now, Minimum = least, Maximum = most, Increment = 1, FormatString = "0", Width = 60, ShowButtonSpinner = false };
         AutomationProperties.SetName(box, name);
         AutomationProperties.SetName(bar, name + " slider");
         box.ValueChanged += (_, e) =>
         {
             if (e.NewValue is not { } v || (int)v == now) return;
-            bar.Value = now = (int)v;
+            now = (int)v;
+            if (Value(bar.Value) != now) bar.Value = Place(now);
             changed(now);
         };
-        bar.ValueChanged += (_, e) => { if ((int)Math.Round(e.NewValue) != now) box.Value = (int)Math.Round(e.NewValue); };
-        return Ui.Row(Ui.Hint(name), box, Ui.Hint(unit), bar);
+        bar.ValueChanged += (_, e) => { if (Value(e.NewValue) is var v && v != now) box.Value = v; };
+        void By(int step) => box.Value = Math.Clamp(now + step, least, most);
+        bar.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            int step = e.Key switch { Key.Left or Key.Down => -1, Key.Right or Key.Up => 1, _ => 0 };
+            if (step == 0) return;
+            e.Handled = true;
+            By(step);
+        }, RoutingStrategies.Tunnel);
+        var row = Ui.Row(Ui.Hint(name), box, Ui.Hint(unit), bar);
+        row.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            e.Handled = true;
+            if (e.Delta.Y != 0) By(e.Delta.Y > 0 ? 1 : -1);
+        }, RoutingStrategies.Tunnel);
+        ToolTip.SetTip(bar, "The wheel and the arrow keys change it by one");
+        return row;
     }
 
     static CheckBox Check(string text, bool now, Action<bool> changed, string? tip = null)
@@ -86,7 +109,7 @@ public sealed partial class ImagePart
             return;
         }
         Control Color() => ColorChoice(tool == ImageTool.Highlight ? s.MarkerColor : s.Color, c => { if (tool == ImageTool.Highlight) s.MarkerColor = c; else s.Color = c; });
-        Control Brush() => Number("Size", "", s.BrushSize, 1, 500, v => { s.BrushSize = v; _view.InvalidateVisual(); });
+        Control Brush() => Number("Size", "", s.BrushSize, 1, 500, v => { s.BrushSize = v; _view.InvalidateVisual(); }, tool == ImageTool.Brush ? 185 : 240, true);
         Control Opacity() => Number("Opacity", "%", s.Opacity, 1, 100, v => s.Opacity = v, 80);
         Control Hard() => Number("Hardness", "%", s.Hardness, 0, 100, v => s.Hardness = v, 80);
         Control How() => Group(Enum.GetValues<SelectHow>().Select(h => ImageTools.HowButton(h, h == s.How, () => { s.How = h; ShowOptions(); })));
@@ -121,8 +144,8 @@ public sealed partial class ImagePart
             return Group([how, Side("Selection width", w, v => Set(w = v, h)), Ui.Hint(ratio ? ":" : "x"), Side("Selection height", h, v => Set(w, h = v)),
                 ClipTools.Tool("Turn", ImageTools.Swap, "Changes the width and the height with each other", () => { Set(h, w); ShowOptions(); })]);
         }
-        Control[] Near() => [Number("Tolerance", "%", s.Tolerance, 0, 100, v => { s.Tolerance = v; if (tool == ImageTool.Wand) _view.Rewand(); }), Check("Only what touches", s.Touching, v => { s.Touching = v; if (tool == ImageTool.Wand) _view.Rewand(); }, "Off takes the color from the whole image")];
-        Control[] Writing() => [Color(), Number("Text size", "", s.FontSize, 6, 400, v => s.FontSize = v, 80), FontChoice(s.Font, v => s.Font = v), Check("Bold", s.Bold, v => s.Bold = v)];
+        Control[] Near() => [Number("Tolerance", "%", s.Tolerance, 0, 100, v => { s.Tolerance = v; if (tool == ImageTool.Wand) _view.Rewand(); }, tool == ImageTool.Fill ? 205 : 240), Check("Only what touches", s.Touching, v => { s.Touching = v; if (tool == ImageTool.Wand) _view.Rewand(); }, "Off takes the color from the whole image")];
+        Control[] Writing() => [Color(), Number("Text size", "", s.FontSize, 6, 400, v => s.FontSize = v, 180, true), FontChoice(s.Font, v => s.Font = v), Check("Bold", s.Bold, v => s.Bold = v)];
         switch (tool)
         {
             case ImageTool.SelectBox or ImageTool.SelectEllipse: Add(How(), Size(), Ui.Hint(s.Size == SelectSize.Fixed ? "Click the place of the selection, or drag it there." : "Shift adds and Alt takes away.")); break;
@@ -145,8 +168,8 @@ public sealed partial class ImagePart
             case ImageTool.Clone: Add(Brush(), Hard(), Opacity()); break;
             case ImageTool.Heal: Add(Brush()); break;
             case ImageTool.Text or ImageTool.Step or ImageTool.Bubble: Add(Writing()); break;
-            case ImageTool.Arrow or ImageTool.Line: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v)); break;
-            case ImageTool.Rectangle or ImageTool.Ellipse: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v), Check("Filled", s.Filled, v => s.Filled = v)); break;
+            case ImageTool.Arrow or ImageTool.Line: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v, fine: true)); break;
+            case ImageTool.Rectangle or ImageTool.Ellipse: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v, fine: true), Check("Filled", s.Filled, v => s.Filled = v)); break;
             case ImageTool.Highlight: Add(Color()); break;
             case ImageTool.Hide:
                 Add(Group([Pick("Pixelate", "Big squares hide secrets better than blur", !s.Blurs, () => s.Blurs = false), Pick("Blur", "Makes it unclear", s.Blurs, () => s.Blurs = true)]),
@@ -242,13 +265,13 @@ public sealed partial class ImagePart
         List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }))];
         if (m.HasText)
         {
-            all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 80));
+            all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 180, true));
             all.Add(FontChoice(m.Font, v => Set(x => x with { Font = v })));
             all.Add(Check("Bold", m.Bold, v => Set(x => x with { Bold = v })));
             if (_written != null) all.Add(Ui.Hint("Esc or a click outside is ready"));
             else all.Add(Ui.Button("Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, "Two clicks on the text do the same"));
         }
-        else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v })));
+        else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v }), fine: true));
         if (m.Kind is MarkKind.Rectangle or MarkKind.Ellipse) all.Add(Check("Filled", m.Filled, v => Set(x => x with { Filled = v })));
         add([.. all]);
     }

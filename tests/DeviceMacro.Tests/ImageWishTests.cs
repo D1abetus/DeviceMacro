@@ -113,6 +113,41 @@ public class ImageWishTests
         w.Close();
     }
 
+    [AvaloniaFact]
+    public void Sliders_are_long_and_exact()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        foreach (var t in new[] { ImageTool.Wand, ImageTool.Fill, ImageTool.Brush, ImageTool.Eraser, ImageTool.Text, ImageTool.Rectangle, ImageTool.Hide })
+        {
+            part.Use(t);
+            Jobs();
+            UiTests.Shot(w, $"wish-slider-{t}");
+        }
+        part.Use(ImageTool.Brush);
+        Jobs();
+        var s = part.View.Settings;
+        var bar = One<Slider>(part, "Size slider");
+        // Every size can be written, and the slider stays with it.
+        foreach (int size in new[] { 1, 2, 3, 50, 499, 500 })
+        {
+            One<NumericUpDown>(part, "Size").Value = size;
+            Assert.Equal(size, s.BrushSize);
+        }
+        bar.Value = bar.Maximum / 2;
+        Assert.InRange(s.BrushSize, 120, 130);
+        int was = s.BrushSize;
+        var at = bar.TranslatePoint(new(bar.Bounds.Width / 2, bar.Bounds.Height / 2), w)!.Value;
+        w.MouseWheel(at, new(0, 1));
+        Jobs();
+        Assert.Equal(was + 1, s.BrushSize);
+        bar.Focus();
+        Push(w, Key.Left);
+        Push(w, Key.Left);
+        Assert.Equal(was - 1, s.BrushSize);
+        w.Close();
+    }
+
     [Fact]
     public void Tools_with_new_names_keep_their_shortcuts()
     {
