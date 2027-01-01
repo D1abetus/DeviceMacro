@@ -69,6 +69,20 @@ public static class MacroText
 
     public static IReadOnlyList<string> Numbers() => [.. "1234567890".Select(c => $"Digit{c}")];
 
+    /// <summary>What starts a macro, such as "chrome opens".</summary>
+    public static string Event(MacroEvent e) => e.Kind switch
+    {
+        MacroEventKind.ProgramOpens => $"{ProgramRule.NameOf(e.Target)} opens",
+        MacroEventKind.ProgramCloses => $"{ProgramRule.NameOf(e.Target)} closes",
+        MacroEventKind.DeviceConnects => $"{e.Name ?? e.Target} connects",
+        MacroEventKind.DeviceLeaves => $"{e.Name ?? e.Target} disconnects",
+        MacroEventKind.FileChanges => $"{e.FileName} changes",
+        MacroEventKind.FileAppears => $"{e.FileName} appears",
+        MacroEventKind.FileGone => $"{e.FileName} is gone",
+        MacroEventKind.Unlock => "the computer is unlocked",
+        _ => "the computer is locked"
+    };
+
     public static string Keys(IReadOnlyCollection<string>? ids) => ids is { Count: > 0 } ? string.Join(" + ", ids.Select(KeyLabels.InMacro)) : "No keys yet";
 
     public static string Describe(Macro m) => m.Steps.Count == 0 ? "No steps yet"

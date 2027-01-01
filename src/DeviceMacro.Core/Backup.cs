@@ -172,7 +172,7 @@ public static class Backup
         static string Content(Macro m)
         {
             var copy = m.Copy();
-            (copy.Id, copy.Folder, copy.HotKey) = ("", null, null); // the shortcut may have been left out
+            (copy.Id, copy.Folder, copy.HotKey, copy.Events) = ("", null, null, null); // the shortcut may have been left out, and the events turned off
             return JsonSerializer.Serialize(copy, ConfigJson.Default.Macro);
         }
         var added = new List<Macro>();
@@ -188,6 +188,8 @@ public static class Backup
             m.Name = config.FreeMacroName(m.Name);
             m.Folder = from.Folders.FirstOrDefault(f => f.Id == m.Folder) is { } folder ? config.SameFolder(folder) : Config.General;
             if (m.HotKey != null && isTaken?.Invoke(m.HotKey.Keys) == true) m.HotKey = null;
+            // A macro from somebody else must not begin to start by itself.
+            foreach (var e in m.Events ?? []) e.On = false;
             config.Macros.Add(m);
             added.Add(m);
         }

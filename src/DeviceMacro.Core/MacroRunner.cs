@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 
 namespace DeviceMacro.Core;
@@ -143,7 +144,7 @@ public static class MacroFiles
 }
 
 /// <summary>Plays the steps of one macro.</summary>
-sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, PauseGate gate, CancellationToken stop)
+sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, HeldInput held, PlayOptions? options, PauseGate gate, CancellationToken stop, Func<Task<bool>>? locked = null)
 {
     /// <summary>A "Stop macro" step was reached.</summary>
     public sealed class EndException : Exception;
@@ -250,6 +251,27 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         return paused;
     }
 
+    /// <summary>Does something that Windows does not allow while it is locked. When the lock has paused the macro, it is done again after the pause.</summary>
+    async Task<T> Sure<T>(Func<Task<T>> work)
+    {
+        while (true)
+        {
+            try { return await work(); }
+            catch (Win32Exception) when (locked != null)
+            {
+                if (!await locked()) throw;
+            }
+            stop.ThrowIfCancellationRequested();
+            await Halt();
+        }
+    }
+
+    Task Sure(Action work) => Sure(() =>
+    {
+        work();
+        return Task.FromResult(true);
+    });
+
     // --- time --------------------------------------------------------------------------
 
     /// <summary>A pause of the macro, which the speed changes.</summary>
@@ -343,10 +365,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (wander is { } w && player.Desktop?.MousePosition() is { } from)
             foreach (var p in MouseTrail.Between(from, to, w, Random.Shared))
             {
-                sender.MoveMouse(p.X, p.Y);
+                await Sure(() => sender.MoveMouse(p.X, p.Y));
                 await Pause(p.Ms);
             }
-        else sender.MoveMouse(to.X, to.Y);
+        else await Sure(() => sender.MoveMouse(to.X, to.Y));
     }
 
     /// <summary>Clicks can bring the mouse to their spot first.</summary>
@@ -443,7 +465,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             {
                 int end = Math.Min(text.Length, at + TextPiece);
                 if (end < text.Length && char.IsHighSurrogate(text[end - 1])) end--;
-                sender.Text(text[at..end]);
+                int from = at;
+                await Sure(() => sender.Text(text[from..end]));
                 if ((at = end) >= text.Length) return;
                 stop.ThrowIfCancellationRequested();
                 await Halt();
@@ -452,7 +475,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         foreach (var letter in text.ReplaceLineEndings("\n").EnumerateRunes())
         {
             stop.ThrowIfCancellationRequested();
-            sender.Text(letter.ToString());
+            await Sure(() => sender.Text(letter.ToString()));
             await Pause(ms);
         }
     }
@@ -513,7 +536,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             // While a macro is debugged, it is paused before every step.
             if (await Halt() > 0 && options?.Debug == null) _before = null;
             debug?.Begin(player.Variables.All());
-            try { i = await Do(i, s); }
+            // The steps of another macro take care of themselves.
+            try { i = s.Kind == StepKind.RunMacro ? await Do(i, s) : await Sure(() => Do(i, s)); }
             catch (GoToException e)
             {
                 _before = null;
@@ -741,7 +765,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 foreach (var p in MouseTrail.Parse(s.Trail))
                 {
                     await Pause(p.Ms);
-                    sender.MoveMouse(p.X, p.Y);
+                    await Sure(() => sender.MoveMouse(p.X, p.Y));
                 }
                 break;
             case StepKind.MouseDpi: (player.ChangeDpi ?? throw new InvalidOperationException("No supported mouse is connected."))(slot.Split(':')[0], s.Count ?? 800); break;

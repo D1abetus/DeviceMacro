@@ -9,7 +9,7 @@ namespace DeviceMacro.App;
 public sealed class ProgramsWindow : Dialog
 {
     /// <summary>Store apps all run inside this one, so only the title tells them apart.</summary>
-    const string StoreApps = "ApplicationFrameHost";
+    internal const string StoreApps = "ApplicationFrameHost";
 
     readonly AppModel _model;
     readonly StackPanel _rows = new() { Spacing = 8 };

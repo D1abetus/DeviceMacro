@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -233,7 +234,7 @@ public sealed class RecorderSettingsWindow : Dialog
         _model = model;
         var tabs = new TabControl
         {
-            Width = 560, Height = 570, Padding = new Thickness(0, 14, 0, 0),
+            Width = 560, Height = 610, Padding = new Thickness(0, 14, 0, 0),
             Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()) }
         };
         tabs.SelectionChanged += (_, _) => { foreach (var p in _pickers) p.Stop(); };
@@ -273,12 +274,16 @@ public sealed class RecorderSettingsWindow : Dialog
 
         _keyboard = Block("Block the keyboard while playing", false, S.BlockKeyboard, v => S.BlockKeyboard = v);
         _mouse = Block("Block the mouse while playing", true, S.BlockMouse, v => S.BlockMouse = v);
+        var onLock = Ui.Choice<LockAction>([("Keep playing", LockAction.KeepPlaying), ("Pause the macro", LockAction.Pause), ("Stop the macro", LockAction.Stop)], S.OnLock, v => Change(() => S.OnLock = v));
+        AutomationProperties.SetName(onLock, "When the computer is locked");
+        ToolTip.SetTip(onLock, "A paused macro waits after unlocking until you press Resume.");
         return Ui.Column(
             Ui.Row(new TextBlock { Text = "Repeat" }, Ui.Number(S.Repeat, 0, 1_000_000, 1, v => Change(() => S.Repeat = v)), Ui.Hint("times (0 = until stopped)")),
             Ui.Field("Speed", Ui.Row(new TextBlock { Text = "−" }, speed, new TextBlock { Text = "+" }, reset, speedText)),
             _keyboard, _mouse, _note,
             Check("Pause while you move the mouse", S.PauseOnMouse, v => S.PauseOnMouse = v),
             Check("Put the mouse back where it was afterwards", S.RestoreMouse, v => S.RestoreMouse = v),
+            Ui.Row(new TextBlock { Text = "When the computer is locked (Win + L)" }, onLock),
             Check("Keep the window in sight while playing", S.KeepWindow, v => S.KeepWindow = v),
             Ui.Hint("When off, the window is minimized while a macro that uses the mouse or looks at the screen plays. When on, such a macro clicks and sees through the window."),
             Check("Mouse Path Overlay: show the macro's mouse movements on the screen", S.ShowMousePath, v => S.ShowMousePath = v),

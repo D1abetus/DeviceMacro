@@ -24,7 +24,7 @@ public static class MacroExe
     public static Action Prepare(string file, string program, Config config, Macro macro, string home, Version version)
     {
         var macros = Backup.WithRun(config, [macro]).Select(m => m.Copy()).ToList();
-        foreach (var m in macros) (m.Folder, m.HotKey) = (null, null);
+        foreach (var m in macros) (m.Folder, m.HotKey, m.Events) = (null, null, null);
         string settings = new Config { Macros = macros, StartMacro = macro.Id, Recorder = config.Recorder, GamepadLook = config.GamepadLook }.ToJson();
         return () =>
         {
