@@ -169,9 +169,9 @@ public class BlockTests
                 Dispatcher.UIThread.RunJobs();
             }
 
-            // The button is the first one on the top row, and the list is what opens at first.
+            // The button is the second one on the top row, after Back, and the list is what opens at first.
             Assert.False(view.IsVisible);
-            Assert.Same(button, ((Panel)button.Parent!).Children[0]);
+            Assert.Same(button, ((Panel)button.Parent!).Children[1]);
             button.IsChecked = true;
             Dispatcher.UIThread.RunJobs();
             Assert.True(view.IsVisible && model.Config.Recorder.Blocks);

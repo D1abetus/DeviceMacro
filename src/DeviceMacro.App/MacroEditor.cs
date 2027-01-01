@@ -441,7 +441,7 @@ public sealed class MacroEditor : UserControl
         };
         var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
         (_record.Parent as Panel)?.Children.Clear();
-        var wrap = Ui.Wrap(_mode, Ui.Button("← Back", CloseEditor), _record, _play, _stop, _debug, settings, right, _save, _tools, _paths);
+        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _mode, _record, _play, _stop, _debug, settings, right, _save, _tools, _paths);
         wrap.ItemSpacing = 10;
         foreach (var c in wrap.Children) c.VerticalAlignment = VerticalAlignment.Center;
         _top.Child = wrap;
