@@ -78,9 +78,11 @@ public static unsafe class Pixel
     {
         var to = New(from.Width, from.Height);
         using var canvas = new SKCanvas(to);
-        using var filter = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp);
-        using var paint = new SKPaint { ImageFilter = filter, BlendMode = SKBlendMode.Src };
-        canvas.DrawBitmap(from, 0, 0, paint);
+        using var filter = SKImageFilter.CreateBlur(sigma, sigma);
+        // The pixels at the edges go on outside the image, or its edges would become see-through.
+        using var all = from.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp);
+        using var paint = new SKPaint { ImageFilter = filter, BlendMode = SKBlendMode.Src, Shader = all };
+        canvas.DrawRect(SKRect.Inflate(from.Info.Rect, 3 * sigma + 1, 3 * sigma + 1), paint);
         return to;
     }
 

@@ -19,7 +19,7 @@ public class ImageMacroTests
     static readonly SKColor Red = new(220, 30, 30), Blue = new(20, 60, 200);
 
     /// <summary>Red on the left and blue on the right.</summary>
-    static ImageDoc Two(int w = 40, int h = 20)
+    internal static ImageDoc Two(int w = 40, int h = 20)
     {
         var b = Pixel.New(w, h);
         using var c = new SKCanvas(b);
@@ -29,8 +29,8 @@ public class ImageMacroTests
         return ImageDoc.Of(b);
     }
 
-    static SKColor At(ImageDoc d, int x, int y) => d.Render().GetPixel(x, y);
-    static string Temp() => Directory.CreateTempSubdirectory().FullName;
+    internal static SKColor At(ImageDoc d, int x, int y) => d.Render().GetPixel(x, y);
+    internal static string Temp() => Directory.CreateTempSubdirectory().FullName;
 
     [Fact]
     public void Cropping_turning_and_resizing_keep_the_right_pixels()
@@ -119,24 +119,24 @@ public class ImageMacroTests
         Assert.Throws<InvalidOperationException>(() => ImageFiles.Open(file));
     }
 
-    sealed class Halver : IBackgroundRemover
+    internal sealed class Halver : IBackgroundRemover
     {
         public bool Ready => true;
         public Task Prepare(Action<double>? progress, CancellationToken stop) => Task.CompletedTask;
         public byte[] Look(Picture p, CancellationToken stop) => [.. Enumerable.Range(0, p.Width * p.Height).Select(i => (byte)(i % p.Width < p.Width / 2 ? 255 : 0))];
     }
 
-    static Button Named(Visual w, string name) => w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && (b.Content as string == name || AutomationProperties.GetName(b) == name));
-    static void Press(Visual w, string name)
+    internal static Button Named(Visual w, string name) => w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && (b.Content as string == name || AutomationProperties.GetName(b) == name));
+    internal static void Press(Visual w, string name)
     {
         var b = Named(w, name);
         Assert.True(b.IsEffectivelyEnabled, name);
         b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
     }
-    static async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+    internal static async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
     static IEnumerable<MenuItem> Lines(ItemsControl of) => of.Items.OfType<MenuItem>().SelectMany(i => Lines(i).Prepend(i));
-    static void Menu(ImagePart part, string name)
+    internal static void Menu(ImagePart part, string name)
     {
         var item = Lines(part.GetVisualDescendants().OfType<Menu>().First()).First(i => i.Header as string == name);
         Assert.True(item.IsEnabled, name);
@@ -144,7 +144,7 @@ public class ImageMacroTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    static (AppModel, MainWindow, ImagePart) Open()
+    internal static (AppModel, MainWindow, ImagePart) Open()
     {
         File.Delete(Paths.Config);
         var model = new AppModel(new FakeKeyboard(), new FakeInput(), deck: new FakeDeck()) { Backgrounds = new Halver() };
@@ -156,7 +156,7 @@ public class ImageMacroTests
     }
 
     /// <summary>A landscape with a house, made here so that it is nobody's.</summary>
-    static SKBitmap Scene(int w = 900, int h = 600)
+    internal static SKBitmap Scene(int w = 900, int h = 600)
     {
         var b = Pixel.New(w, h);
         using var c = new SKCanvas(b);
@@ -179,6 +179,20 @@ public class ImageMacroTests
         return b;
     }
 
+    /// <summary>The place of a pixel of the image in the window.</summary>
+    internal static Point Spot(MainWindow w, double x, double y) => w.ImageMacro.View.TranslatePoint(w.ImageMacro.View.ToView(new((float)x, (float)y)), w)!.Value;
+    internal static void Drag(MainWindow w, double x1, double y1, double x2, double y2, RawInputModifiers with = RawInputModifiers.None) => Pull(w, Spot(w, x1, y1), Spot(w, x2, y2), with);
+    internal static void Pull(MainWindow w, Point from, Point to, RawInputModifiers with = RawInputModifiers.None, string? shot = null)
+    {
+        w.MouseMove(from, with);
+        w.MouseDown(from, Avalonia.Input.MouseButton.Left, with);
+        w.MouseMove((from + to) / 2, with | RawInputModifiers.LeftMouseButton);
+        w.MouseMove(to, with | RawInputModifiers.LeftMouseButton);
+        if (shot != null) UiTests.Shot(w, shot);
+        w.MouseUp(to, Avalonia.Input.MouseButton.Left, with);
+        Dispatcher.UIThread.RunJobs();
+    }
+
     [AvaloniaFact]
     public async Task The_editor_edits_an_image()
     {
@@ -189,16 +203,7 @@ public class ImageMacroTests
         part.SetImage(ImageDoc.Of(Scene()), "House.png");
         Dispatcher.UIThread.RunJobs();
         Assert.False(part.Saved);
-        void Drag(double x1, double y1, double x2, double y2)
-        {
-            Point Of(double x, double y) => part.View.TranslatePoint(new(part.View.Bounds.Width / 2 + (x - part.Image!.Width / 2.0) * part.View.Zoomed, part.View.Bounds.Height / 2 + (y - part.Image.Height / 2.0) * part.View.Zoomed), w)!.Value;
-            w.MouseMove(Of(x1, y1));
-            w.MouseDown(Of(x1, y1), Avalonia.Input.MouseButton.Left);
-            w.MouseMove(Of((x1 + x2) / 2, (y1 + y2) / 2));
-            w.MouseMove(Of(x2, y2));
-            w.MouseUp(Of(x2, y2), Avalonia.Input.MouseButton.Left);
-            Dispatcher.UIThread.RunJobs();
-        }
+        void Drag(double x1, double y1, double x2, double y2) => ImageMacroTests.Drag(w, x1, y1, x2, y2);
         part.Use(ImageTool.Arrow);
         Drag(180, 180, 330, 330);
         Assert.Equal(MarkKind.Arrow, part.Image!.Layer.Mark!.Kind);
@@ -207,7 +212,8 @@ public class ImageMacroTests
         part.Use(ImageTool.Brush);
         Drag(620, 520, 800, 540);
         Assert.NotNull(part.Image.Layer.Pixels);
-        part.Use(ImageTool.Pixelate);
+        part.View.Settings.HideWith = HideWith.Box;
+        part.Use(ImageTool.Hide);
         Drag(630, 80, 770, 220);
         part.Use(ImageTool.SelectEllipse);
         Drag(60, 60, 260, 200);
@@ -252,7 +258,7 @@ public class ImageMacroTests
         await Until(() => !part.Busy && part.Image!.Layer.Pixels!.GetPixel(400, 550) != before, "the curves");
         Assert.True(At(part.Image!, 400, 550).Green > before.Green);
 
-        foreach (var (name, shot) in new[] { ("Levels…", "levels"), ("Colors…", "colors"), ("Change the size…", "size"), ("New…", "new"), ("Room around the image…", "room"), ("Turn by an angle…", "turn"), ("Export…", "export"), ("Remove the background…", "background") })
+        foreach (var (name, shot) in new[] { ("Levels…", "levels"), ("Colors…", "colors"), ("Change the size…", "size"), ("Room around the image…", "room"), ("Turn by an angle…", "turn"), ("Export…", "export"), ("Remove the background…", "background") })
         {
             Menu(part, name);
             await Task.Delay(shot == "export" ? 900 : 50);

@@ -1,12 +1,12 @@
 # ImageMacro features
 
-Every function of **ImageMacro** in [DeviceMacro](README.md), and what each does. It edits images and screenshots and makes QR codes, and everything happens on this computer.
+Every function of **ImageMacro** in [DeviceMacro](README.md), and what each does. It edits images and screenshots, and makes and reads QR codes and barcodes, and everything happens on this computer.
 
 Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
 
 **On this page**
 
-- [Tools](#tools) · [Menus](#menus) · [QR codes](#qr-codes) · [How they work](#how-they-work)
+- [Tools](#tools) · [Menus](#menus) · [QR codes](#qr-codes) · [Barcodes](#barcodes) · [How they work](#how-they-work)
 
 ## Tools
 
@@ -14,14 +14,16 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | --- | --- |
 | Move (V) | Moves a layer, a mark or the selected part, and changes its size from the small squares. |
 | Hand (H) | Drags the view. The space bar and the middle mouse button do the same with any tool. |
-| Select a box (M), Select an ellipse, Lasso (L) | Select a part. What you then do changes only that part. |
-| Magic wand (W) | Selects what has nearly the same color. |
+| Select a box (M), Select an ellipse, Lasso (L) | Select a part. What you then do changes only that part. Buttons above the image choose whether the new part takes the place of the old selection, is added to it, is taken away from it, or leaves only what is in both or in one of them. A box and an ellipse can have any size, a fixed size or a fixed shape. |
+| Magic wand (W) | Selects what has nearly the same color. Drag the small square to start from another place. |
+| Move the selection (D) | Moves the selection or changes its size, and leaves the image as it is. |
 | Crop (C) | Keeps only what is inside the box, in any shape or in a fixed one such as 16 : 9. |
 | Pick a color (I) | Takes a color from the image. |
-| Brush (B), Eraser (E) | Paint and erase, with size, hardness and opacity. |
+| Brush (B), Eraser (E) | Paint and erase, with size, hardness and opacity. The eraser is round or a box. |
 | Fill (G) | Fills what has nearly the same color. |
-| Text (T), Arrow (A), Line (K), Box (R), Ellipse (O), Numbered step (N), Speech bubble, Highlighter (Q) | Mark things on the image. Each mark is a layer, so it can be moved and changed later. |
-| Blur, Pixelate (P) | Hide a part of the image for good. |
+| Text (T) | Click the image and write straight on it. The frame moves the text, its squares change the width and the size, and the round handle turns it. |
+| Arrow (A), Line (K), Box (R), Ellipse (O), Numbered step (N), Speech bubble, Highlighter (Q) | Mark things on the image. Each mark is a layer, so it can be moved and changed later. |
+| Blur and pixelate (P) | Hides a part of the image for good. **Pen** draws over it, **Box** hides a box, and **Layer** changes the whole layer or the selected part, with a slider for the strength and a button to apply it. |
 | Clone stamp (S) | Copies one place over another. |
 | Repair brush (J) | Takes away spots, scratches and small things. |
 
@@ -29,14 +31,17 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 | Function | What it does |
 | --- | --- |
-| File > New, Open, Save, Save as | Opens PNG, JPG, WebP, BMP, GIF and ICO, and saves PNG, JPG, WebP and BMP. An ImageMacro file (.imagemacro) keeps the layers. |
-| File > QR code | Makes a [QR code](#qr-codes). |
+| File > New | Asks the size, with ready sizes for computers, TVs, phones, tablets, social media, streaming, app stores and printing. |
+| File > Open, Save, Save as | Opens PNG, JPG, WebP, BMP, GIF and ICO, and saves PNG, JPG, WebP and BMP. An ImageMacro file (.imagemacro) keeps the layers. |
+| File > Make a QR code or barcode | Makes a [QR code](#qr-codes) or a [barcode](#barcodes). |
+| File > Read a QR code or barcode | Reads the codes in the open image, on the screen or in a file. |
 | File > Export | Chooses the format, size and quality, and shows how big the file will be. |
 | File > Capture a part of the screen, Capture the whole screen | Takes a screenshot straight into the editor. |
 | File > To a Stream Deck key | Puts the image, or the selected part, on a key. |
 | File > Make a macro that finds this | Makes a macro that looks for the image, or the selected part, on the screen and moves the mouse there. |
 | File > Convert files | Makes copies of many images in another format or size. |
-| Edit | Undo, redo, cut, copy, paste, delete and fill. What is pasted or dropped goes on a layer of its own. |
+| Edit | Undo, redo, cut, copy, paste, delete and fill. |
+| Edit > Settings and shortcuts | Changes the shortcut of every tool and menu line, and what happens when an image is pasted or dropped. |
 | Select | Everything, nothing, the other parts, or a soft edge for the selection. |
 | Image | Crop, trim, size, room around the image, turning, mirroring and joining all layers. |
 | Adjust | Brightness, contrast, colors, automatic light, black and white, sepia, inverting, sharpening, blurring, pixelating and round corners. |
@@ -57,11 +62,23 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Copy (Ctrl+C) | Copies the code as an image, to paste in another program. |
 | PNG, SVG, PDF | Save the code straight to a file. SVG and PDF stay sharp in every size. |
 
+## Barcodes
+
+| Function | What it does |
+| --- | --- |
+| Kind of code | Code 128, EAN-13, EAN-8, UPC-A, Code 39, Code 93, ITF, Codabar, Data Matrix, PDF417 and Aztec. |
+| Text of the code | What is in it. The last number of EAN and UPC codes is counted for you. |
+| Looks | The text under the bars, the height of the bars, the width and the colors. |
+| Copy, Add as a layer, Open in the editor, PNG, SVG, PDF | The same as for QR codes. |
+
 ## How they work
 
-- **Layers** are on the right, the highest first. The eye hides one, two clicks rename it, and below the list are its opacity and how it mixes with the ones under it.
+- **Tabs:** each image is on a tab with an undo of its own. The X closes it, the button below the X takes it to a window of its own, and tabs can be dragged into another order.
+- **Pasting and dropping** opens the image when nothing is open. Otherwise ImageMacro asks: a new tab, this image with a bigger canvas, this image with its canvas as it is, or a new window.
+- **The canvas** gets bigger or smaller from the white squares around the image. New room is see-through.
+- **Layers** are on the right, the highest first. The eye hides one, two clicks rename it, dragging moves it up or down, and below the list are its opacity and how it mixes with the ones under it.
 - **See-through parts** show as small gray squares. JPG and BMP can't have them, so ImageMacro asks for a background when you save. **Automatic** continues the background that is left around the image. When there is none, it is white, or black behind a light image. **Choose a color** takes your own. PNG and WebP stay see-through.
 - **Masks:** click the mask's picture beside the layer. The brush then shows and the eraser hides parts of the layer. Click the layer's own picture to paint on the image again.
-- **Removing the background** downloads a network of 168 MB from GitHub the first time. After that it works without the internet, and the image never leaves the computer.
+- **Removing the background** downloads a network of 168 MB from GitHub the first time. After that it works without the internet, and the image never leaves the computer. When a text or another mark is chosen, the background of the image below it is removed.
 - **QR codes** are made on this computer and never stop working, because the content is in the code itself and no service stands between. For the same reason the content can't be changed after the code is made. ImageMacro reads each code itself and warns if it can't, or if phones may have trouble with its colors. Try a code with your own phone before you print many of them.
 - **Ctrl+N, O, S, W, Z, Y, X, C, V, A, D** work as in other programs. **Ctrl+Shift+C** captures a part of the screen and **Ctrl+Shift+Q** makes a QR code. **[** and **]** change the size of the brush.

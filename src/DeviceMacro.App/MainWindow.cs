@@ -133,6 +133,7 @@ public sealed class MainWindow : Window
         ClipMacro.RecordBeside += () => ((ClipPart)NewClipWindow().Part).StartRecording();
         Add(list, ImageMacro);
         ImageMacro.NewWindow += with => NewImageWindow(with);
+        ImageMacro.MovedOut += tab => ((ImagePart)NewImageWindow().Part).TakeTab(tab);
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
@@ -326,9 +327,12 @@ public sealed class MainWindow : Window
                 await ClipMacro.OpenSound(item.Id);
             }
         }
-        else if (_imageWindows.FirstOrDefault(w => Same(((ImagePart)w.Part).OpenFile)) is { } its) its.BringForward();
-        else if (Same(ImageMacro.OpenFile)) Open("ImageMacro");
-        else if (!ImageMacro.Empty) await ((ImagePart)NewImageWindow().Part).OpenImage(item.Id);
+        else if (_imageWindows.FirstOrDefault(w => ((ImagePart)w.Part).HasFile(item.Id)) is { } its)
+        {
+            its.BringForward();
+            ((ImagePart)its.Part).ShowFile(item.Id);
+        }
+        else if (!ImageMacro.Free) await ((ImagePart)NewImageWindow().Part).OpenImage(item.Id);
         else
         {
             Open("ImageMacro");
@@ -432,12 +436,13 @@ public sealed class MainWindow : Window
         var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon, WindowStartupLocation = WindowStartupLocation.Manual, Position = Below(_imageWindows.LastOrDefault() ?? (Window)this) };
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         part.NewWindow += more => NewImageWindow(more);
+        part.MovedOut += tab => ((ImagePart)NewImageWindow().Part).TakeTab(tab);
         bool sure = false;
         w.Closing += (_, e) =>
         {
-            if (sure || part.Saved || e.CloseReason != WindowCloseReason.WindowClosing) return;
+            if (sure || part.AllSaved || e.CloseReason != WindowCloseReason.WindowClosing) return;
             e.Cancel = true;
-            part.IfSaved(part.View, () =>
+            part.IfAllSaved(part.View, () =>
             {
                 sure = true;
                 w.Close();

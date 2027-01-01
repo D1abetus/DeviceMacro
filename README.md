@@ -15,7 +15,7 @@ The lists of features tell every function and what it does:
 - **[DeviceMacro](FEATURES-DEVICEMACRO.md):** what the buttons of your devices can do, lights and speeds, profiles that change by the program in front, OBS and Discord, settings, backup, and the pages of the devices.
 - **[Macro Recorder](FEATURES-MACRO-RECORDER.md):** recording and playing macros, and every step that a macro can have, from keys and clicks to finding images and texts on the screen.
 - **[ClipMacro](FEATURES-CLIPMACRO.md):** recording, editing and converting sound clips.
-- **[ImageMacro](FEATURES-IMAGEMACRO.md):** editing images and screenshots, and making QR codes.
+- **[ImageMacro](FEATURES-IMAGEMACRO.md):** editing images and screenshots, and making and reading QR codes and barcodes.
 - **[VoiceMacro](#voicemacro)** and **[SoundMacro](#soundmacro)** run a macro when you say a word or when a sound plays. They are below.
 
 ## Install it

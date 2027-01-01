@@ -1,0 +1,455 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeviceMacro.App;
+using DeviceMacro.App.Images;
+using DeviceMacro.Core;
+using SkiaSharp;
+using static DeviceMacro.Tests.ImageMacroTests;
+
+namespace DeviceMacro.Tests;
+
+/// <summary>Tabs, selections, writing and the other things that were asked for after the first version of ImageMacro.</summary>
+public class ImageWishTests
+{
+    static void Jobs() => Dispatcher.UIThread.RunJobs();
+    static void Push(MainWindow w, Key key, RawInputModifiers with = RawInputModifiers.None)
+    {
+        w.KeyPress(key, with, PhysicalKey.None, null);
+        w.KeyRelease(key, with, PhysicalKey.None, null);
+        Jobs();
+    }
+    static T One<T>(Visual w, string name) where T : Control => w.GetVisualDescendants().OfType<T>().First(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == name);
+    static bool Says(Visual w, string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text) == true);
+    static (AppModel, MainWindow, ImagePart) OpenScene()
+    {
+        var (model, w, part) = Open();
+        part.SetImage(ImageDoc.Of(Scene()), "House.png");
+        Jobs();
+        return (model, w, part);
+    }
+    static int Count(Selection? s, int w, int h)
+    {
+        int n = 0;
+        if (s != null)
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) if (s.Mask.GetPixel(x, y).Alpha > 127) n++;
+        return n;
+    }
+    static Selection Rect(int l, int t, int r, int b)
+    {
+        using var p = new SKPath();
+        p.AddRect(new(l, t, r, b));
+        return Selection.Of(p, 100, 100)!;
+    }
+
+    [Theory]
+    [InlineData(SelectHow.New, 400)]
+    [InlineData(SelectHow.Add, 700)]
+    [InlineData(SelectHow.Subtract, 300)]
+    [InlineData(SelectHow.Both, 100)]
+    [InlineData(SelectHow.One, 600)]
+    public void Selections_are_joined_in_five_ways(SelectHow how, int pixels) => Assert.Equal(pixels, Count(Selection.Join(Rect(0, 0, 20, 20), Rect(10, 10, 30, 30), how), 100, 100));
+
+    [Fact]
+    public void The_outline_of_a_selection_is_whole_lines()
+    {
+        Assert.Equal(4, Assert.Single(Rect(10, 10, 30, 30).Contours).Length);
+        var ring = Selection.Join(Rect(0, 0, 30, 30), Rect(10, 10, 20, 20), SelectHow.Subtract)!;
+        Assert.Equal(2, ring.Contours.Count());
+        Assert.Equal(new SKRectI(40, 40, 60, 60), Rect(0, 0, 10, 10).Moved(new(40, 40, 60, 60))!.Bounds);
+    }
+
+    [AvaloniaFact]
+    public void Selecting_has_ways_and_sizes()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.Use(ImageTool.SelectEllipse);
+        Drag(w, 100, 100, 400, 300);
+        UiTests.Shot(w, "wish-select-ellipse");
+        part.Use(ImageTool.Lasso);
+        var from = Spot(w, 500, 100);
+        w.MouseMove(from);
+        w.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        for (int i = 0; i <= 40; i++) w.MouseMove(Spot(w, 600 + 100 * Math.Cos(Math.PI + i * 0.14), 100 + 90 * Math.Sin(i * 0.2) + i * 4));
+        UiTests.Shot(w, "wish-select-lasso-1");
+        w.MouseUp(Spot(w, 600, 260), Avalonia.Input.MouseButton.Left);
+        Jobs();
+        Assert.True(part.Image!.Selected!.Bounds.Left > 450);
+        part.Use(ImageTool.SelectBox);
+        Press(part, "Add");
+        Drag(w, 100, 100, 200, 200);
+        Assert.Equal(100, part.Image.Selected!.Bounds.Left);
+        UiTests.Shot(w, "wish-select-added");
+        Press(part, "New selection");
+        var size = One<ComboBox>(part, "Size of the selection");
+        size.SelectedIndex = 1;
+        Jobs();
+        One<NumericUpDown>(part, "Selection width").Value = 120;
+        One<NumericUpDown>(part, "Selection height").Value = 90;
+        Drag(w, 300, 300, 301, 300);
+        Assert.Equal((120, 90), (part.Image.Selected!.Bounds.Width, part.Image.Selected.Bounds.Height));
+        One<ComboBox>(part, "Size of the selection").SelectedIndex = 2;
+        Jobs();
+        Drag(w, 100, 100, 420, 200);
+        Assert.Equal((320, 180), (part.Image.Selected!.Bounds.Width, part.Image.Selected.Bounds.Height));
+        UiTests.Shot(w, "wish-select-ratio");
+
+        // The selection moves, and the image does not.
+        var before = part.Image.Layers;
+        part.Use(ImageTool.MoveSelection);
+        Drag(w, 200, 200, 300, 250);
+        Assert.Equal(new SKRectI(200, 150, 520, 330), part.Image.Selected!.Bounds);
+        Assert.Same(before, part.Image.Layers);
+        Pull(w, Spot(w, 520, 330), Spot(w, 560, 400));
+        Assert.Equal(new SKRectI(200, 150, 560, 400), part.Image.Selected!.Bounds);
+        UiTests.Shot(w, "wish-select-move");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_point_of_the_wand_moves()
+    {
+        var (model, w, part) = Open();
+        using var _ = model;
+        part.SetImage(Two(400, 200), "Two.png");
+        Jobs();
+        part.Use(ImageTool.Wand);
+        Drag(w, 50, 50, 50, 50);
+        Assert.Equal(new SKRectI(0, 0, 200, 200), part.Image!.Selected!.Bounds);
+        UiTests.Shot(w, "wish-wand");
+        Drag(w, 50, 50, 300, 100);
+        Assert.Equal(new SKRectI(200, 0, 400, 200), part.Image.Selected!.Bounds);
+        // By the sign beside it.
+        Pull(w, Spot(w, 300, 100) + new Point(20, 20), Spot(w, 100, 100) + new Point(20, 20));
+        Assert.Equal(new SKRectI(0, 0, 200, 200), part.Image.Selected!.Bounds);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_canvas_grows_from_its_edges()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        Pull(w, Spot(w, 900, 300) + new Point(12, 0), Spot(w, 1000, 300) + new Point(12, 0), shot: "wish-canvas");
+        Assert.Equal((1000, 600, 0), (part.Image!.Width, part.Image.Height, (int)At(part.Image, 950, 300).Alpha));
+        var was = At(part.Image, 100, 100);
+        Pull(w, Spot(w, 0, 0) + new Point(-12, -12), Spot(w, -50, -20) + new Point(-12, -12));
+        Assert.Equal((1050, 620, was), (part.Image.Width, part.Image.Height, At(part.Image, 150, 120)));
+        Pull(w, Spot(w, 500, 620) + new Point(25 * part.View.Zoomed, 12), Spot(w, 500, 520) + new Point(25 * part.View.Zoomed, 12));
+        Assert.Equal(520, part.Image.Height);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Text_is_written_on_the_image()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.Use(ImageTool.Text);
+        part.View.Settings.FontSize = 60;
+        Drag(w, 100, 150, 100, 150);
+        Jobs();
+        Assert.Single(part.Image!.Layers);
+        w.KeyTextInput("Hello");
+        Jobs();
+        UiTests.Shot(w, "wish-text-1");
+        Push(w, Key.Escape);
+        Assert.Equal((2, "Hello"), (part.Image.Layers.Count, part.Image.Layer.Mark!.Text));
+        // Stretched, the lines are as wide as the frame. Turned, it stays where it is.
+        part.Use(ImageTool.Move);
+        var m = part.Image.Layer.Mark!;
+        var b = m.Bounds;
+        Pull(w, Spot(w, b.Right, b.MidY) + new Point(9, 0), Spot(w, b.Right + 300, b.MidY) + new Point(9, 0));
+        Assert.InRange(part.Image.Layer.Mark!.Wide, b.Width + 250, b.Width + 350);
+        b = part.Image.Layer.Mark!.Bounds;
+        Pull(w, Spot(w, b.MidX, b.Top) + new Point(0, -35), Spot(w, b.MidX + 200, b.MidY - 100));
+        Assert.InRange(part.Image.Layer.Mark!.Angle, 30, 80);
+        UiTests.Shot(w, "wish-text-2");
+        part.Use(ImageTool.Text);
+        Drag(w, b.MidX, b.MidY, b.MidX, b.MidY);
+        Jobs();
+        w.KeyTextInput("Another text that is long and goes on many lines");
+        Jobs();
+        UiTests.Shot(w, "wish-text-3");
+        Pull(w, Spot(w, 20, 580), Spot(w, 20, 580));
+        Assert.Equal((2, "Another text that is long and goes on many lines"), (part.Image.Layers.Count, part.Image.Layer.Mark!.Text));
+        Push(w, Key.Z, RawInputModifiers.Control);
+        Assert.Equal("Hello", part.Image.Layer.Mark!.Text);
+        w.Close();
+    }
+
+    [Fact]
+    public void Blurring_keeps_the_edges()
+    {
+        var b = Pixel.Blur(Two(400, 200).Layer.Pixels!, 30);
+        foreach (var (x, y) in new[] { (0, 0), (399, 0), (0, 199), (399, 199), (200, 0) }) Assert.Equal(255, b.GetPixel(x, y).Alpha);
+        Assert.Equal(220, b.GetPixel(0, 0).Red, 3.0);
+        Assert.InRange(b.GetPixel(200, 100).Red, 100, 140);
+    }
+
+    [AvaloniaFact]
+    public async Task Blur_and_pixelate_are_one_tool()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        var first = part.Image!.Render();
+        bool Same(int x, int y) => part.Image!.Render().GetPixel(x, y) == first.GetPixel(x, y);
+        part.Use(ImageTool.Hide);
+        part.View.Settings.Strength = 30;
+        part.View.Settings.BrushSize = 80;
+        Drag(w, 360, 420, 500, 420);
+        Assert.False(Same(357, 420));
+        Assert.True(Same(357, 520));
+        UiTests.Shot(w, "wish-hide-pen");
+        Push(w, Key.Z, RawInputModifiers.Control);
+        Assert.True(Same(357, 420));
+        Press(part, "Blur");
+        Press(part, "Layer");
+        await Task.Delay(400);
+        UiTests.Shot(w, "wish-hide-layer");
+        Assert.True(Same(357, 420));
+        Press(part, "Apply");
+        await Until(() => !part.Busy, "the blur");
+        Assert.False(Same(357, 420));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Layers_are_dragged_and_joined()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        Press(part, "New layer");
+        Press(part, "New layer");
+        string[] Names() => [.. part.Image!.Layers.Select(l => l.Name)];
+        Assert.Equal(["Background", "Layer 2", "Layer 3"], Names());
+        Point On(string name)
+        {
+            var c = One<Control>(part, "Layer " + name);
+            return c.TranslatePoint(new(c.Bounds.Width / 2, c.Bounds.Height / 2), w)!.Value;
+        }
+        Pull(w, On("Layer 3"), On("Background") + new Point(0, 15), shot: "wish-layers");
+        Assert.Equal(["Layer 3", "Background", "Layer 2"], Names());
+        Push(w, Key.Z, RawInputModifiers.Control);
+        Assert.Equal(["Background", "Layer 2", "Layer 3"], Names());
+        Press(part, "Join all layers");
+        await Until(() => !part.Busy, "the join");
+        Assert.Single(part.Image!.Layers);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_eraser_can_be_a_box()
+    {
+        var (model, w, part) = Open();
+        using var _ = model;
+        part.SetImage(Two(400, 200), "Two.png");
+        Jobs();
+        part.Use(ImageTool.Eraser);
+        Press(part, "Box");
+        (part.View.Settings.BrushSize, part.View.Settings.Hardness) = (40, 100);
+        Drag(w, 100, 100, 100, 100);
+        Assert.Equal((0, 255), ((int)At(part.Image!, 117, 117).Alpha, (int)At(part.Image!, 125, 100).Alpha));
+        UiTests.Shot(w, "wish-eraser");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Images_are_on_tabs()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.AddTab(Two(400, 200), "Two.png");
+        part.AddTab(Two(200, 400), "Third.png");
+        Jobs();
+        Assert.Equal((3, 200), (part.Tabs, part.Image!.Width));
+        UiTests.Shot(w, "wish-tabs");
+        part.Use(ImageTool.Move);
+        Press(part, "New layer");
+        // Each has an undo of its own.
+        var tab = One<Control>(part, "Tab Two.png");
+        var at = tab.TranslatePoint(new(8, tab.Bounds.Height / 2), w)!.Value;
+        Pull(w, at, at);
+        Assert.Equal((400, 1), (part.Image!.Width, part.Image.Layers.Count));
+        // To a window of its own.
+        Press(part, "Own window Two.png");
+        Assert.Equal(2, part.Tabs);
+        // What is not saved is asked about.
+        Press(part, "Close House.png");
+        Assert.Equal((2, 900), (part.Tabs, part.Image!.Width));
+        UiTests.Shot(w, "wish-tabs-close");
+        string folder = Temp(), file = Path.Combine(folder, "a.png");
+        part.AskPlace = o => Task.FromResult<string?>(file);
+        Push(w, Key.Escape);
+        Press(part, "Save");
+        await Until(() => part.Saved && !part.Busy, "the save");
+        Press(part, "Close a.png");
+        Assert.Equal((1, 2), (part.Tabs, part.Image!.Layers.Count));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task What_is_dropped_asks_where_it_goes()
+    {
+        var (model, w, part) = Open();
+        using var _ = model;
+        string folder = Temp(), small = Path.Combine(folder, "small.png"), big = Path.Combine(folder, "big.png");
+        ImageFiles.Save(Two(), small);
+        ImageFiles.Save(Two(2000, 500), big);
+        ImageAdd next = ImageAdd.Ask;
+        int asked = 0;
+        part.AskWhere = ask =>
+        {
+            asked++;
+            ask.Show();
+            Jobs();
+            UiTests.Shot(ask, "wish-add-" + asked);
+            if (next != ImageAdd.Ask) Press(ask, next switch { ImageAdd.Expand => "Expand canvas", ImageAdd.Keep => "Keep canvas size", _ => "New tab" });
+            else ask.Close(false);
+            return Task.FromResult(next != ImageAdd.Ask);
+        };
+        // Nothing is open yet, so there is nothing to ask.
+        await part.Add([small]);
+        Assert.Equal((0, 40, 1), (asked, part.Image!.Width, part.Tabs));
+        await part.Add([big]);
+        Assert.Equal((1, 40, 1), (asked, part.Image.Width, part.Tabs));
+        next = ImageAdd.Keep;
+        await part.Add([big]);
+        Assert.Equal((40, 20, 2), (part.Image.Width, part.Image.Height, part.Image.Layers.Count));
+        next = ImageAdd.Expand;
+        await part.Add([big]);
+        Assert.Equal((2000, 500, 3, 1), (part.Image.Width, part.Image.Height, part.Image.Layers.Count, part.Tabs));
+        next = ImageAdd.Tab;
+        await part.Add([big]);
+        Assert.Equal((2000, 1, 2), (part.Image.Width, part.Image.Layers.Count, part.Tabs));
+        // The answer can be kept.
+        model.Config.ImageAdd = ImageAdd.Keep;
+        await part.Add([small]);
+        Assert.Equal((4, 2, 2), (asked, part.Image.Layers.Count, part.Tabs));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void A_new_image_has_ready_sizes()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.AskSize = ask =>
+        {
+            ask.Show();
+            Jobs();
+            var groups = One<ListBox>(ask, "Groups of sizes");
+            foreach (var (name, i) in groups.ItemsSource!.Cast<string>().Select((n, i) => (n, i)))
+            {
+                groups.SelectedItem = name;
+                Jobs();
+                UiTests.Shot(ask, $"wish-new-{i}");
+            }
+            ask.GetVisualDescendants().OfType<Button>().First(b => b.Tag is (int, int)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            One<NumericUpDown>(ask, "Height").Value = 333;
+            Jobs();
+            Press(ask, "Make");
+            return Task.FromResult(true);
+        };
+        Menu(part, "New…");
+        Assert.Equal((2, 333), (part.Tabs, part.Image!.Height));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Shortcuts_can_be_changed()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        var all = part.Commands;
+        Assert.Equal(all.Count, all.Select(c => c.Id).Distinct().Count());
+        var twice = all.Where(c => c.Usual.Length > 0).GroupBy(c => c.Usual).Where(g => g.Count() > 1).Select(g => g.Key);
+        Assert.Empty(twice);
+        var window = new ImageSettingsWindow(model, all);
+        window.Show();
+        Jobs();
+        UiTests.Shot(window, "wish-keys");
+        Press(window, "Brush keys");
+        window.KeyPress(Key.K, RawInputModifiers.Control, PhysicalKey.None, null);
+        Jobs();
+        Assert.Contains("Ctrl+K", model.Config.ImageKeys.Values);
+        // Keys that were another one's move here.
+        Press(window, "Crop keys");
+        window.KeyPress(Key.K, RawInputModifiers.Control, PhysicalKey.None, null);
+        Jobs();
+        Assert.True(Says(window, "was the shortcut of Brush"));
+        Press(window, "Brush keys");
+        window.KeyPress(Key.Q, RawInputModifiers.None, PhysicalKey.None, null);
+        Jobs();
+        UiTests.Shot(window, "wish-keys-2");
+        window.Close(true);
+        part.View.Focus();
+        Push(w, Key.Q);
+        Assert.Equal(ImageTool.Brush, part.View.Tool);
+        Push(w, Key.K, RawInputModifiers.Control);
+        Assert.Equal(ImageTool.Crop, part.View.Tool);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_barcode_is_made_and_read()
+    {
+        var (model, w, part) = Open();
+        using var _ = model;
+        Press(part, "QR code");
+        One<ComboBox>(part, "Kind of code").SelectedIndex = 2;
+        Jobs();
+        Assert.True(Says(part, "On products in shops in Europe"));
+        One<TextBox>(part, "Text of the code").Text = "641234";
+        Jobs();
+        Assert.True(Says(part, "needs 12 numbers"));
+        One<TextBox>(part, "Text of the code").Text = "641234567890";
+        Jobs();
+        Assert.True(Says(part, "The code can be read."));
+        UiTests.Shot(w, "wish-barcode");
+        string folder = Temp();
+        part.AskPlace = o => Task.FromResult<string?>(Path.Combine(folder, "code"));
+        foreach (string kind in new[] { "PNG", "SVG", "PDF" })
+        {
+            Press(part, kind + "…");
+            await Until(() => part.Told.EndsWith("code." + kind.ToLowerInvariant()), kind);
+        }
+        Press(part, "Open in the editor");
+        Assert.Equal(1, part.Tabs);
+        Menu(part, "Read a QR code or barcode…");
+        await Until(() => Says(part, "1 code in the open image"), "the code");
+        var text = One<SelectableTextBlock>(part, "What the code says").Text;
+        Assert.StartsWith("641234567890", text);
+        UiTests.Shot(w, "wish-scan");
+        part.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && b.Content as string == "Close").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Jobs();
+        // The kind stays for the next time, and a QR code can be chosen again.
+        Press(part, "QR code");
+        One<ComboBox>(part, "Kind of code").SelectedIndex = 0;
+        Jobs();
+        Assert.NotNull(One<TextBox>(part, "Address"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_background_goes_also_when_a_mark_is_chosen()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.Use(ImageTool.Ellipse);
+        Drag(w, 100, 100, 200, 200);
+        Assert.NotNull(part.Image!.Layer.Mark);
+        await part.RemoveBackground(new Halver());
+        Jobs();
+        Assert.Equal(0, At(part.Image!, 800, 100).Alpha);
+        UiTests.Shot(w, "wish-background");
+        w.Close();
+    }
+}

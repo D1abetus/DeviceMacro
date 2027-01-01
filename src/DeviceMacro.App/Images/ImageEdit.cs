@@ -39,6 +39,9 @@ public static class ImageEdit
     public static ImageDoc Canvas(ImageDoc doc, int width, int height, double x = 0.5, double y = 0.5) =>
         Through(doc, width, height, SKMatrix.CreateTranslation((int)Math.Round((width - doc.Width) * x), (int)Math.Round((height - doc.Height) * y)), 1, false);
 
+    /// <summary>The canvas takes another box of the image, which can go over its edges.</summary>
+    public static ImageDoc Canvas(ImageDoc doc, SKRectI to) => Through(doc, to.Width, to.Height, SKMatrix.CreateTranslation(-to.Left, -to.Top), 1, false);
+
     public static ImageDoc Resize(ImageDoc doc, int width, int height, bool smooth = true)
     {
         float x = (float)width / doc.Width, y = (float)height / doc.Height;
@@ -129,17 +132,19 @@ public static class ImageEdit
     public static SKBitmap Only(SKBitmap from, Selection? where) => where == null ? from : Pixel.Within(Pixel.New(from.Width, from.Height), from, where);
 }
 
-/// <summary>Paints with a round brush. It counts how much of each pixel the whole stroke covers, so that a stroke does not get darker where it goes over itself.</summary>
+/// <summary>Paints with a round or a square brush. It counts how much of each pixel the whole stroke covers, so that a stroke does not get darker where it goes over itself.</summary>
 public sealed unsafe class Stroke
 {
     readonly byte[] _cover;
     readonly int _width, _height;
     readonly float _radius, _hard;
+    readonly bool _square;
     SKPoint? _last;
     public SKRectI All { get; private set; }
 
     /// <param name="hard">0 to 1. 1 has a sharp edge.</param>
-    public Stroke(int width, int height, float size, float hard) => (_width, _height, _radius, _hard, _cover) = (width, height, Math.Max(0.5f, size / 2), Math.Clamp(hard, 0, 1), new byte[width * height]);
+    public Stroke(int width, int height, float size, float hard, bool square = false) =>
+        (_width, _height, _radius, _hard, _square, _cover) = (width, height, Math.Max(0.5f, size / 2), Math.Clamp(hard, 0, 1), square, new byte[width * height]);
 
     public byte At(int x, int y) => _cover[y * _width + x];
 
@@ -164,7 +169,7 @@ public sealed unsafe class Stroke
         for (int y = Math.Max(0, (int)p.Y - reach); y <= Math.Min(_height - 1, (int)p.Y + reach); y++)
             for (int x = left; x <= right; x++)
             {
-                float dx = x + 0.5f - p.X, dy = y + 0.5f - p.Y, d = MathF.Sqrt(dx * dx + dy * dy);
+                float dx = x + 0.5f - p.X, dy = y + 0.5f - p.Y, d = _square ? Math.Max(Math.Abs(dx), Math.Abs(dy)) : MathF.Sqrt(dx * dx + dy * dy);
                 if (d >= inner + soft) continue;
                 float v = d <= inner ? 1 : 1 - (d - inner) / soft;
                 if (_hard < 1) v = v * v * (3 - 2 * v);
@@ -196,6 +201,28 @@ public sealed unsafe class Stroke
                     (t[0], t[1], t[2], t[3]) = (Mix(o[0], c.Blue, a), Mix(o[1], c.Green, a), Mix(o[2], c.Red, a), Mix(o[3], 255, a));
                 }
                 else (t[0], t[1], t[2], t[3]) = (Mix(o[0], 0, a), Mix(o[1], 0, a), Mix(o[2], 0, a), Mix(o[3], 0, a));
+            }
+        }
+    }
+
+    /// <summary>What the whole stroke covers, as a selection.</summary>
+    public Selection? Covered()
+    {
+        var mask = Pixel.NewMask(_width, _height);
+        for (int y = 0; y < _height; y++) _cover.AsSpan(y * _width, _width).CopyTo(new Span<byte>(Pixel.Row(mask, y), _width));
+        return Selection.Of(mask);
+    }
+
+    /// <summary>Brings out another version of the image under the brush.</summary>
+    public void Show(SKBitmap old, SKBitmap other, SKBitmap to, SKRectI area, Selection? where)
+    {
+        for (int y = area.Top; y < area.Bottom; y++)
+        {
+            byte* o = Pixel.Row(old, y) + area.Left * 4, n = Pixel.Row(other, y) + area.Left * 4, t = Pixel.Row(to, y) + area.Left * 4, m = where == null ? null : Pixel.Row(where.Mask, y);
+            for (int x = area.Left; x < area.Right; x++, o += 4, n += 4, t += 4)
+            {
+                int a = Strength(x, y, m, 255);
+                for (int c = 0; c < 4; c++) t[c] = Mix(o[c], n[c], a);
             }
         }
     }

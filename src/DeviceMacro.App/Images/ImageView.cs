@@ -9,7 +9,13 @@ using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 
-public enum ImageTool { Move, Hand, SelectBox, SelectEllipse, Lasso, Wand, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Step, Bubble, Highlight, Blur, Pixelate, Clone, Heal }
+public enum ImageTool { Move, Hand, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Step, Bubble, Highlight, Hide, Clone, Heal }
+
+/// <summary>How the size of a selection is decided while it is drawn.</summary>
+public enum SelectSize { Any, Fixed, Ratio }
+
+/// <summary>Where Blur and pixelate is used: under a brush, in a box, or on the whole layer.</summary>
+public enum HideWith { Pen, Box, Layer }
 
 /// <summary>What the tools use. They keep it until the app closes.</summary>
 public sealed class ImageSettings
@@ -24,6 +30,15 @@ public sealed class ImageSettings
     public int Tolerance { get; set; } = 15;
     public bool Touching { get; set; } = true;
     public SelectHow How { get; set; }
+    public SelectSize Size { get; set; }
+    /// <summary>In pixels for a fixed size, and as parts of each other for a fixed shape.</summary>
+    public (int Width, int Height) FixedSize { get; set; } = (400, 300);
+    public (int Width, int Height) FixedRatio { get; set; } = (16, 9);
+    /// <summary>The eraser is a box instead of a circle.</summary>
+    public bool SquareEraser { get; set; }
+    public HideWith HideWith { get; set; }
+    /// <summary>Blurs instead of making squares.</summary>
+    public bool Blurs { get; set; }
     public int FontSize { get; set; } = 32;
     public string Font { get; set; } = "";
     public bool Bold { get; set; }
@@ -37,6 +52,8 @@ public sealed class ImageSettings
 public sealed class ImageView : Control
 {
     static readonly IBrush Dark = new SolidColorBrush(Color.Parse("#111316")), Shade = new SolidColorBrush(Color.Parse("#99000000"));
+    /// <summary>Around the image, for the squares that change the size of the canvas.</summary>
+    const double Room = 56, CanvasGap = 12;
     static readonly IPen Accent = new Pen(new SolidColorBrush(Color.Parse("#2EC4D6")), 1.5);
     static readonly Lazy<IBrush> Checks = new(MakeChecks);
     const double HandleSize = 9, Least = 0.02, Most = 32;
@@ -60,6 +77,12 @@ public sealed class ImageView : Control
     public event Action<SKColor>? Picked;
     /// <summary>A text is to be written. The mark is not in the image yet when the flag is set.</summary>
     public event Action<Mark, bool>? TextAsked;
+    /// <summary>The text that is being written was moved, turned or stretched.</summary>
+    public event Action<Mark>? WritingChanged;
+    /// <summary>A click outside ends the writing.</summary>
+    public event Action? WritingDone;
+    /// <summary>The selection changes again because of the same click of the magic wand.</summary>
+    public event Action<ImageDoc>? Reselected;
     public event Action<string, bool>? Said;
     public event Action? ViewChanged;
     public event Action? CropChanged;
@@ -98,6 +121,7 @@ public sealed class ImageView : Control
     {
         bool other = doc?.Width != _doc?.Width || doc?.Height != _doc?.Height;
         Cancel();
+        if (!ReferenceEquals(doc?.Layers, _doc?.Layers)) _whole = null;
         _doc = doc;
         Paint(doc);
         if (other) Fit();
@@ -145,9 +169,21 @@ public sealed class ImageView : Control
     public void Fit()
     {
         if (_doc is not { } d || Bounds.Width < 1) return;
-        _zoom = Math.Clamp(Math.Min(Math.Min((Bounds.Width - 24) / d.Width, (Bounds.Height - 24) / d.Height), 1), Least, Most);
+        _zoom = Math.Clamp(Math.Min(Math.Min((Bounds.Width - Room) / d.Width, (Bounds.Height - Room) / d.Height), 1), Least, Most);
         Middle();
         _fit = true;
+    }
+
+    /// <summary>What is seen of the image, to come back to it later.</summary>
+    public (double Zoom, Point At, bool Fit) Look
+    {
+        get => (_zoom, _at, _fit);
+        set
+        {
+            (_zoom, _at, _fit) = value;
+            if (_fit) Fit();
+            else Keep();
+        }
     }
 
     public void ZoomTo(double zoom, Point? around = null)
@@ -215,19 +251,15 @@ public sealed class ImageView : Control
         var all = ToView(new SKRect(0, 0, d.Width, d.Height));
         dc.FillRectangle(Checks.Value, all);
         dc.DrawImage(_frame, new Rect(0, 0, d.Width, d.Height), all);
+        foreach (var f in Frames) dc.DrawRectangle(null, Found, ToView(f).Inflate(4), 3, 3);
         if (Locked || _doc == null) return;
 
-        if (_doc.Selected is { } s && !(_moving is { Selection: true })) Ants(dc, s);
-        if (_path is { Count: > 1 })
-        {
-            for (int i = 1; i < _path.Count; i++) Dashed(dc, ToView(_path[i - 1]), ToView(_path[i]));
-        }
-        if (_box is { } box && _tool is ImageTool.SelectBox or ImageTool.Blur or ImageTool.Pixelate) DashedBox(dc, ToView(_box!.Value));
-        if (_box is { } round && _tool == ImageTool.SelectEllipse)
-        {
-            dc.DrawEllipse(null, White, ToView(round).Center, ToView(round).Width / 2, ToView(round).Height / 2);
-            dc.DrawEllipse(null, Black, ToView(round).Center, ToView(round).Width / 2, ToView(round).Height / 2);
-        }
+        if ((_tool == ImageTool.MoveSelection ? _pending ?? _doc : _doc).Selected is { } s && !(_moving is { Selection: true })) Ants(dc, s);
+        if (_path is { Count: > 1 }) Dashed(dc, Line(_path.Select(ToView), false));
+        if (_box is { Width: > 0, Height: > 0 } box && _tool is ImageTool.SelectBox or ImageTool.Hide) Dashed(dc, new RectangleGeometry(Sharp(ToView(_box!.Value))));
+        if (_box is { } round && _tool == ImageTool.SelectEllipse) Dashed(dc, new EllipseGeometry(ToView(round)));
+        if (_tool == ImageTool.MoveSelection && SelectionBox() is { } sel)
+            foreach (var (p, _) in Squares(ToView(sel))) Square(dc, p);
         if (_tool == ImageTool.Crop && (_box ?? (CropBox is { } c ? (SKRect)c : null)) is { } keep)
         {
             var r = ToView(keep);
@@ -235,16 +267,36 @@ public sealed class ImageView : Control
                 dc.FillRectangle(Shade, dark);
             dc.DrawRectangle(null, Accent, r);
         }
-        if (_tool == ImageTool.Move && HandleBox() is { } h)
+        if (Shown is { Kind: MarkKind.Text } words && (_writing != null || _tool == ImageTool.Move)) TextFrame(dc, words);
+        else if (_tool == ImageTool.Move && HandleBox() is { } h)
         {
             dc.DrawRectangle(null, Accent, ToView(h));
-            foreach (var (p, _) in Handles()) dc.DrawRectangle(Brushes.White, Accent, new Rect(p.X - HandleSize / 2, p.Y - HandleSize / 2, HandleSize, HandleSize), 2, 2);
+            foreach (var (p, _) in Handles()) Square(dc, p);
         }
+        if (_tool == ImageTool.Wand && Wand is { } w)
+        {
+            var p = ToView(w.At);
+            dc.DrawRectangle(Brushes.White, BlackLine, Sharp(new Rect(p.X - 4, p.Y - 4, 8, 8)));
+            var sign = WandSign(p);
+            dc.DrawRectangle(Brushes.White, BlackLine, Sharp(sign), 3, 3);
+            using var _ = dc.PushTransform(Matrix.CreateTranslation(sign.X + 3, sign.Y + 3));
+            dc.DrawGeometry(null, BlackLine, MoveSign);
+        }
+        CanvasSquares(dc, all);
         if (_mouse is { } m && IsBrush && !_panning)
         {
             double radius = Math.Max(1, Settings.BrushSize * _zoom / 2);
-            dc.DrawEllipse(null, WhiteLine, m, radius, radius);
-            dc.DrawEllipse(null, BlackLine, m, radius + 1, radius + 1);
+            if (_tool == ImageTool.Eraser && Settings.SquareEraser)
+            {
+                var tip = new Rect(m.X - radius, m.Y - radius, 2 * radius, 2 * radius);
+                dc.DrawRectangle(null, WhiteLine, tip);
+                dc.DrawRectangle(null, BlackLine, tip.Inflate(1));
+            }
+            else
+            {
+                dc.DrawEllipse(null, WhiteLine, m, radius, radius);
+                dc.DrawEllipse(null, BlackLine, m, radius + 1, radius + 1);
+            }
         }
         if (_tool == ImageTool.Clone && CloneFrom() is { } from)
         {
@@ -254,40 +306,210 @@ public sealed class ImageView : Control
         }
     }
 
-    static readonly IPen White = new Pen(Brushes.White, 1.2), Black = new Pen(Brushes.Black, 1.2, new DashStyle([4, 4], 0)), WhiteLine = new Pen(Brushes.White, 1), BlackLine = new Pen(Brushes.Black, 1);
+    static readonly IPen WhiteLine = new Pen(Brushes.White, 1), BlackLine = new Pen(Brushes.Black, 1), Found = new Pen(new SolidColorBrush(Color.Parse("#3CCB7F")), 3);
+    static readonly Geometry MoveSign = Geometry.Parse("M6,0.5 V11.5 M0.5,6 H11.5 M4.5,2 L6,0.5 L7.5,2 M4.5,10 L6,11.5 L7.5,10 M2,4.5 L0.5,6 L2,7.5 M10,4.5 L11.5,6 L10,7.5");
 
-    static void Dashed(DrawingContext dc, Point a, Point b)
+    /// <summary>Boxes of the image that are shown with a frame, such as the codes that were found.</summary>
+    public IReadOnlyList<SKRect> Frames { get; set; } = [];
+
+    /// <summary>How many pixels of the screen there are in one of the window.</summary>
+    double Dense => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+    /// <summary>To the middle of a pixel of the screen, so that a thin line is not spread over two.</summary>
+    double Sharp(double v) => (Math.Floor(v * Dense) + 0.5) / Dense;
+    Rect Sharp(Rect r) => new(new Point(Sharp(r.X), Sharp(r.Y)), new Point(Sharp(r.Right), Sharp(r.Bottom)));
+
+    /// <summary>A thin line of black and white, which is seen on every color. The whole line is one shape, or each short part of it would begin with the same color.</summary>
+    void Dashed(DrawingContext dc, Geometry line)
     {
-        dc.DrawLine(White, a, b);
-        dc.DrawLine(Black, a, b);
+        double thin = Math.Max(1, Math.Round(Dense)) / Dense;
+        dc.DrawGeometry(null, new Pen(Brushes.White, thin), line);
+        dc.DrawGeometry(null, new Pen(Brushes.Black, thin, new DashStyle([4, 4], 0)), line);
     }
 
-    static void DashedBox(DrawingContext dc, Rect r)
+    static StreamGeometry Line(IEnumerable<Point> points, bool closed)
     {
-        dc.DrawRectangle(null, White, r);
-        dc.DrawRectangle(null, Black, r);
+        var g = new StreamGeometry();
+        using var to = g.Open();
+        Draw(to, points, closed);
+        return g;
     }
 
-    (Selection Of, StreamGeometry Shape)? _ants;
+    static void Draw(StreamGeometryContext to, IEnumerable<Point> points, bool closed)
+    {
+        bool first = true;
+        foreach (var p in points)
+        {
+            if (first) to.BeginFigure(p, false);
+            else to.LineTo(p);
+            first = false;
+        }
+        if (!first) to.EndFigure(closed);
+    }
+
+    (Selection Of, double Zoom, StreamGeometry Shape)? _ants;
 
     void Ants(DrawingContext dc, Selection s)
     {
-        if (_ants is not { } a || a.Of != s)
+        if (_ants is not { } a || a.Of != s || a.Zoom != _zoom)
         {
             var g = new StreamGeometry();
             using (var to = g.Open())
-                foreach (var (x1, y1, x2, y2) in s.Outline)
+                foreach (var line in s.Contours)
                 {
-                    to.BeginFigure(new(x1, y1), false);
-                    to.LineTo(new(x2, y2));
-                    to.EndFigure(false);
+                    // Close up the pixels themselves are seen, and the line goes around each of them.
+                    var corners = _zoom < 4 ? Selection.Smooth(line, 0.75f) : line;
+                    Draw(to, corners.Select((p, i) =>
+                    {
+                        var (before, after) = (corners[(i + corners.Length - 1) % corners.Length], corners[(i + 1) % corners.Length]);
+                        bool straight = before.X == p.X || before.Y == p.Y || after.X == p.X || after.Y == p.Y;
+                        return straight ? new Point(Sharp(p.X * _zoom), Sharp(p.Y * _zoom)) : new Point(p.X * _zoom, p.Y * _zoom);
+                    }), true);
                 }
-            _ants = a = (s, g);
+            _ants = a = (s, _zoom, g);
         }
-        using var _ = dc.PushTransform(Matrix.CreateScale(_zoom, _zoom) * Matrix.CreateTranslation(_at.X, _at.Y));
-        dc.DrawGeometry(null, new Pen(Brushes.White, 1.2 / _zoom), a.Shape);
-        dc.DrawGeometry(null, new Pen(Brushes.Black, 1.2 / _zoom, new DashStyle([4, 4], 0)), a.Shape);
+        using var _ = dc.PushTransform(Matrix.CreateTranslation(Math.Round(_at.X * Dense) / Dense, Math.Round(_at.Y * Dense) / Dense));
+        Dashed(dc, a.Shape);
     }
+
+    static void Square(DrawingContext dc, Point p) => dc.DrawRectangle(Brushes.White, Accent, new Rect(p.X - HandleSize / 2, p.Y - HandleSize / 2, HandleSize, HandleSize), 2, 2);
+
+    /// <summary>The corners and the middles of the sides, and which sides each of them moves: -1 is left or top, 1 right or bottom.</summary>
+    static IEnumerable<(Point At, (int X, int Y) Side)> Squares(Rect r)
+    {
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++)
+                if ((x, y) != (0, 0)) yield return (new(r.Center.X + x * r.Width / 2, r.Center.Y + y * r.Height / 2), (x, y));
+    }
+
+    static (int X, int Y)? Hit(IEnumerable<(Point At, (int X, int Y) Side)> squares, Point p, double near = HandleSize) =>
+        squares.Where(h => Math.Abs(h.At.X - p.X) <= near && Math.Abs(h.At.Y - p.Y) <= near).Select(h => ((int, int)?)h.Side).FirstOrDefault();
+
+    // --- the size of the canvas --------------------------------------------------------
+
+    /// <summary>The side of the canvas that is dragged, and the box of the image that it will be.</summary>
+    ((int X, int Y) Side, SKRectI To)? _canvas;
+
+    IEnumerable<(Point At, (int X, int Y) Side)> CanvasHandles() => _doc is { } d ? Squares(ToView(new SKRect(0, 0, d.Width, d.Height)).Inflate(CanvasGap)) : [];
+
+    void CanvasSquares(DrawingContext dc, Rect all)
+    {
+        if (_writing != null) return;
+        foreach (var (p, _) in CanvasHandles()) dc.DrawRectangle(Brushes.White, CanvasEdge, Sharp(new Rect(p.X - 3.5, p.Y - 3.5, 7, 7)));
+        if (_canvas is not var (_, to)) return;
+        var r = ToView((SKRect)to);
+        Dashed(dc, new RectangleGeometry(Sharp(r)));
+        var size = new FormattedText($"{to.Width} x {to.Height}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Inter"), 13, Brushes.White);
+        var at = _mouse ?? r.BottomRight;
+        var box = new Rect(Math.Clamp(at.X + 16, 0, Math.Max(0, Bounds.Width - size.Width - 12)), Math.Clamp(at.Y + 16, 0, Math.Max(0, Bounds.Height - size.Height - 8)), size.Width + 12, size.Height + 8);
+        dc.DrawRectangle(new SolidColorBrush(Color.Parse("#E0202429")), null, box, 4, 4);
+        dc.DrawText(size, new(box.X + 6, box.Y + 4));
+    }
+    static readonly IPen CanvasEdge = new Pen(new SolidColorBrush(Color.Parse("#5A6470")), 1);
+
+    void DragCanvas(ImageDoc d, SKPoint p)
+    {
+        var (side, _) = _canvas!.Value;
+        int dx = (int)MathF.Round(p.X - _down!.Value.X), dy = (int)MathF.Round(p.Y - _down.Value.Y);
+        int left = side.X < 0 ? Math.Min(dx, d.Width - 1) : 0, right = side.X > 0 ? Math.Max(d.Width + dx, 1) : d.Width, top = side.Y < 0 ? Math.Min(dy, d.Height - 1) : 0, bottom = side.Y > 0 ? Math.Max(d.Height + dy, 1) : d.Height;
+        _canvas = (side, new(left, top, right, bottom));
+    }
+
+    // --- writing -----------------------------------------------------------------------
+
+    const double TextEdge = 9, TurnAway = 26;
+    /// <summary>Stands for the handle that turns a text.</summary>
+    static readonly (int, int) Turns = (0, -2);
+    Mark? _writing;
+
+    /// <summary>The text that is written on the image now. Its frame can be dragged meanwhile.</summary>
+    public Mark? Writing
+    {
+        get => _writing;
+        set
+        {
+            _writing = value;
+            InvalidateVisual();
+        }
+    }
+
+    Mark? Shown => _writing ?? ((_pending ?? _doc)?.Layer is { Visible: true } l ? l.Mark : null);
+
+    /// <summary>A place of a text's frame in the window. The frame has some room around the letters.</summary>
+    Point TextPoint(Mark m, double x, double y, double up = 0)
+    {
+        var f = m.Frame;
+        double w = f.Width * _zoom, h = f.Height * _zoom, a = m.Angle * Math.PI / 180;
+        double px = w / 2 + x * (w / 2 + TextEdge), py = h / 2 + y * (h / 2 + TextEdge) - up;
+        var at = ToView(m.A);
+        return new(at.X + px * Math.Cos(a) - py * Math.Sin(a), at.Y + px * Math.Sin(a) + py * Math.Cos(a));
+    }
+
+    IEnumerable<(Point At, (int X, int Y) Side)> TextHandles(Mark m)
+    {
+        yield return (TextPoint(m, 0, -1, TurnAway), Turns);
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++)
+                if ((x, y) != (0, 0)) yield return (TextPoint(m, x, y), (x, y));
+    }
+
+    void TextFrame(DrawingContext dc, Mark m)
+    {
+        Dashed(dc, Line([TextPoint(m, -1, -1), TextPoint(m, 1, -1), TextPoint(m, 1, 1), TextPoint(m, -1, 1)], true));
+        dc.DrawLine(WhiteLine, TextPoint(m, 0, -1), TextPoint(m, 0, -1, TurnAway));
+        foreach (var (p, side) in TextHandles(m))
+            if (side == Turns) dc.DrawEllipse(Brushes.White, Accent, p, 5.5, 5.5);
+            else Square(dc, p);
+    }
+
+    /// <summary>On the frame or the room inside it, where the text is moved.</summary>
+    bool OnFrame(Mark m, Point p)
+    {
+        var at = ToView(m.A);
+        double a = -m.Angle * Math.PI / 180, x = p.X - at.X, y = p.Y - at.Y;
+        return new Rect(0, 0, m.Frame.Width * _zoom, m.Frame.Height * _zoom).Inflate(TextEdge + 4).Contains(new Point(x * Math.Cos(a) - y * Math.Sin(a), x * Math.Sin(a) + y * Math.Cos(a)));
+    }
+
+    // --- the magic wand ----------------------------------------------------------------
+
+    sealed record WandPoint(SKPoint At, Selection? Before, SelectHow How, Selection? Now);
+    WandPoint? _wand;
+    /// <summary>All layers together, kept while the point moves.</summary>
+    SKBitmap? _whole;
+
+    /// <summary>The last click of the wand, as long as its selection is there.</summary>
+    WandPoint? Wand => _wand is { Now: { } now } w && ((_pending ?? _doc)?.Selected == now) ? w : null;
+
+    static Rect WandSign(Point p) => new(p.X + 11, p.Y + 11, 18, 18);
+
+    Selection? Wanded(ImageDoc d, WandPoint w)
+    {
+        _whole ??= d.Render();
+        return Selection.Join(w.Before, Selection.Wand(_whole, Math.Clamp((int)w.At.X, 0, d.Width - 1), Math.Clamp((int)w.At.Y, 0, d.Height - 1), Settings.Tolerance, Settings.Touching), w.How);
+    }
+
+    /// <summary>The settings of the wand changed, and so does what it selected last.</summary>
+    public void Rewand()
+    {
+        if (_doc is not { } d || Wand is not { } w || _down != null) return;
+        var now = Wanded(d, w);
+        _wand = w with { Now = now };
+        Reselected?.Invoke(d with { Selected = now });
+    }
+
+    // --- moving the selection ----------------------------------------------------------
+
+    /// <summary>The selection as it was before it was moved, so that stretching it again does not wear it.</summary>
+    (Selection From, SKRect To, Selection? Now)? _shape;
+
+    SKRect? SelectionBox() => (_pending ?? _doc) is { } d ? SelectionBoxOf(d) : null;
+    SKRect? SelectionBoxOf(ImageDoc d) => d.Selected is not { } s ? null : _shape is { } m && m.Now == s ? m.To : s.Bounds;
+
+    void Reshape(ImageDoc d, SKRect to)
+    {
+        var from = _shape is { } old && old.Now == d.Selected ? old.From : d.Selected!;
+        _shaped = (from, to, from.Moved(to));
+    }
+    (Selection From, SKRect To, Selection? Now)? _shaped;
 
     // --- moving and making bigger ------------------------------------------------------
 
@@ -375,15 +597,18 @@ public sealed class ImageView : Control
         var d = _pending ?? _doc;
         if (d?.Layer.Mark is { } m)
         {
-            if (m.Kind is MarkKind.Text or MarkKind.Step) yield break;
+            if (m.Kind == MarkKind.Step) yield break;
+            if (m.Kind == MarkKind.Text)
+            {
+                foreach (var h in TextHandles(m)) yield return h;
+                yield break;
+            }
             if (m.Kind != MarkKind.Bubble) yield return (ToView(m.A), (-1, 0));
             yield return (ToView(m.B), (1, 0));
             yield break;
         }
         if (HandleBox() is not { } b) yield break;
-        for (int y = -1; y <= 1; y++)
-            for (int x = -1; x <= 1; x++)
-                if ((x, y) != (0, 0)) yield return (ToView(new SKPoint(b.MidX + x * b.Width / 2, b.MidY + y * b.Height / 2)), (x, y));
+        foreach (var h in Squares(ToView(b))) yield return h;
     }
 
     static SKRect Dragged(SKRect r, (int X, int Y) side, float dx, float dy, bool free)
@@ -404,8 +629,14 @@ public sealed class ImageView : Control
     /// <summary>The arrow keys move the layer or the selected part.</summary>
     public void Nudge(int x, int y)
     {
-        if (_doc is not { } d || Locked || _down != null) return;
-        if (d.Layer.Mark is { } m) Edited?.Invoke(d.With(d.Layer with { Mark = m.Moved(x, y) }), "Move");
+        if (_doc is not { } d || Locked || _down != null || _writing != null) return;
+        if (_tool == ImageTool.MoveSelection)
+        {
+            if (SelectionBox() is not { } box) return;
+            Reshape(d, Dragged(box, (0, 0), x, y, true));
+            EndShape(d);
+        }
+        else if (d.Layer.Mark is { } m) Edited?.Invoke(d.With(d.Layer with { Mark = m.Moved(x, y) }), "Move");
         else if (Float() is { } f)
         {
             f.To = Dragged(f.To, (0, 0), x, y, true);
@@ -439,7 +670,7 @@ public sealed class ImageView : Control
     /// <summary>Where the clone stamp copies from, and how far that is from the brush once the first stroke has begun.</summary>
     (SKPoint Spot, SKPointI? Away)? _clone;
 
-    bool IsBrush => _tool is ImageTool.Brush or ImageTool.Eraser or ImageTool.Clone or ImageTool.Heal;
+    bool IsBrush => _tool is ImageTool.Brush or ImageTool.Eraser or ImageTool.Clone or ImageTool.Heal || _tool == ImageTool.Hide && Settings.HideWith == HideWith.Pen;
     public bool Busy => _down != null;
 
     SKPoint? CloneFrom() => _clone is not { } c ? null : c.Away is { } a && _mouse is { } m && ToImage(m) is var p ? new(p.X + a.X, p.Y + a.Y) : c.Spot;
@@ -451,9 +682,37 @@ public sealed class ImageView : Control
         SetCursor();
     }
 
-    void SetCursor() => Cursor = new Cursor(_spaceDown || _tool == ImageTool.Hand ? StandardCursorType.Hand : _tool switch
+    (int X, int Y)? _over;
+
+    /// <summary>The mouse shows what the square under it does.</summary>
+    void Hover(Point p)
+    {
+        (int X, int Y)? now = Locked || _panning || _spaceDown || _down != null ? _over : HandleAt(p)?.Side;
+        if (now == _over) return;
+        _over = now;
+        SetCursor();
+    }
+
+    /// <summary>The square at a place, and whether it changes the canvas.</summary>
+    ((int X, int Y) Side, bool Canvas)? HandleAt(Point p)
+    {
+        if (_writing is { } w) return Hit(w.Kind == MarkKind.Text ? TextHandles(w) : [], p) is { } t ? (t, false) : null;
+        if (_tool == ImageTool.Move && Hit(Handles(), p) is { } a) return (a, false);
+        if (_tool == ImageTool.MoveSelection && SelectionBox() is { } b && Hit(Squares(ToView(b)), p) is { } s) return (s, false);
+        return Hit(CanvasHandles(), p, 7) is { } c ? (c, true) : null;
+    }
+
+    void SetCursor()
+    {
+        if (_over is { } side && !_spaceDown)
+            Cursor = new Cursor(side == Turns ? StandardCursorType.Hand : side.X == 0 ? StandardCursorType.SizeNorthSouth : side.Y == 0 ? StandardCursorType.SizeWestEast : side.X == side.Y ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner);
+        else SetToolCursor();
+    }
+
+    void SetToolCursor() => Cursor = new Cursor(_spaceDown || _tool == ImageTool.Hand ? StandardCursorType.Hand : _tool switch
     {
         ImageTool.Move => StandardCursorType.Arrow,
+        ImageTool.MoveSelection => StandardCursorType.SizeAll,
         ImageTool.Text => StandardCursorType.Ibeam,
         _ => StandardCursorType.Cross
     });
@@ -462,6 +721,7 @@ public sealed class ImageView : Control
     public void Cancel()
     {
         bool begun = _pending != null || _stroke != null;
+        (_canvas, _shaped, _wandFrom, _wrote, _hidden) = (null, null, null, null, null);
         (_down, _box, _path, _old, _pending, _stroke, _work, _moving, _panning) = (null, null, null, null, null, null, null, null, false);
         if (CropBox != null)
         {
@@ -523,12 +783,24 @@ public sealed class ImageView : Control
     {
         var s = Settings;
         bool shift = keys.HasFlag(KeyModifiers.Shift), alt = keys.HasFlag(KeyModifiers.Alt);
-        _how = shift ? SelectHow.Add : alt ? SelectHow.Subtract : s.How;
+        _how = shift && alt ? SelectHow.Both : shift ? SelectHow.Add : alt ? SelectHow.Subtract : s.How;
+        if (_writing is { } writing)
+        {
+            var at = writing.Kind == MarkKind.Text ? HandleAt(_mouse!.Value)?.Side : null;
+            if (at == null && !OnFrame(writing, _mouse!.Value)) WritingDone?.Invoke();
+            else (_side, _wrote, _down, _last) = (at ?? (0, 0), writing, p, p);
+            return;
+        }
+        if (HandleAt(_mouse!.Value) is (var edge, true))
+        {
+            (_canvas, _down, _last) = ((edge, new(0, 0, d.Width, d.Height)), p, p);
+            return;
+        }
         bool inside = p.X >= 0 && p.Y >= 0 && p.X < d.Width && p.Y < d.Height;
         switch (_tool)
         {
             case ImageTool.Move:
-                var handle = Handles().Where(h => Math.Abs(h.At.X - _mouse!.Value.X) <= HandleSize && Math.Abs(h.At.Y - _mouse!.Value.Y) <= HandleSize).Select(h => ((int, int)?)h.Side).FirstOrDefault();
+                var handle = Hit(Handles(), _mouse!.Value);
                 if (handle == null)
                 {
                     // The topmost mark under the mouse is taken, and otherwise the layer that is chosen.
@@ -555,8 +827,20 @@ public sealed class ImageView : Control
                 (_down, _last) = (p, p);
                 break;
             case ImageTool.Wand:
+                if (Wand is { } wand && ToView(wand.At) is var spot && _mouse!.Value is var m && (Point.Distance(m, spot) <= 9 || WandSign(spot).Contains(m)))
+                {
+                    // The sign is beside the point, which stays as far from the mouse as it was.
+                    (_wandFrom, _down, _last) = (new(wand.At.X - p.X, wand.At.Y - p.Y), p, p);
+                    return;
+                }
                 if (!inside) return;
-                using (var all = d.Render()) Choose(d, Selection.Wand(all, (int)p.X, (int)p.Y, s.Tolerance, s.Touching));
+                var click = new WandPoint(p, _how == SelectHow.New ? null : d.Selected, _how, null);
+                _wand = click with { Now = Wanded(d, click) };
+                if (_wand.Now != d.Selected) Edited?.Invoke(d with { Selected = _wand.Now }, "Select");
+                break;
+            case ImageTool.MoveSelection:
+                if (SelectionBox() is not { } whole) throw new InvalidOperationException("Select a part of the image first. This tool then moves the selection, and not what is in it.");
+                (_side, _start, _down, _last) = (Hit(Squares(ToView(whole)), _mouse!.Value) ?? (0, 0), whole, p, p);
                 break;
             case ImageTool.Picker:
                 if (inside) Picked?.Invoke(ColorAt((int)p.X, (int)p.Y));
@@ -593,17 +877,31 @@ public sealed class ImageView : Control
             case ImageTool.Clone when keys.HasFlag(KeyModifiers.Control):
                 if (inside) _clone = (p, null);
                 break;
+            case ImageTool.Hide when s.HideWith == HideWith.Layer:
+                throw new InvalidOperationException("It is used on the whole layer now. Press Apply above the image, or choose Pen to draw with it.");
+            case ImageTool.Hide when s.HideWith == HideWith.Pen:
+                BeginHiding(d, p);
+                break;
             case ImageTool.Brush or ImageTool.Eraser or ImageTool.Clone or ImageTool.Heal:
                 BeginStroke(d, p);
                 break;
             case ImageTool.Lasso:
                 (_down, _path) = (p, [p]);
                 break;
+            case ImageTool.SelectBox or ImageTool.SelectEllipse when s.Size == SelectSize.Fixed:
+                (_down, _last, _box) = (p, p, Sized(p));
+                break;
             default:
                 (_down, _last) = (p, p);
                 break;
         }
     }
+
+    /// <summary>A box of the fixed size with its corner at the mouse.</summary>
+    SKRect Sized(SKPoint p) => SKRect.Create(MathF.Round(p.X), MathF.Round(p.Y), Settings.FixedSize.Width, Settings.FixedSize.Height);
+
+    SKPoint? _wandFrom;
+    Mark? _wrote;
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -617,6 +915,7 @@ public sealed class ImageView : Control
             return;
         }
         _mouse = now;
+        Hover(now);
         if (_doc is { } d && _down != null) Drag(d, ToImage(now), e.KeyModifiers);
         InvalidateVisual();
         ViewChanged?.Invoke();
@@ -632,10 +931,35 @@ public sealed class ImageView : Control
             StrokeTo(p);
             return;
         }
+        if (_canvas != null)
+        {
+            DragCanvas(d, p);
+            return;
+        }
+        float dx = p.X - from.X, dy = p.Y - from.Y;
+        if (_wrote is { } text)
+        {
+            WritingChanged?.Invoke(_side == Turns ? text.TurnedTo(p, shift) : _side == (0, 0) ? text.Moved(dx, dy) : text.Stretched(_side, p));
+            return;
+        }
         switch (_tool)
         {
+            case ImageTool.Move when _old is { Kind: MarkKind.Text } words && _side != (0, 0):
+                Pending(d.With(d.Layer with { Mark = _side == Turns ? words.TurnedTo(p, shift) : words.Stretched(_side, p) }));
+                break;
+            case ImageTool.Wand when _wandFrom is { } away && _wand is { } wand:
+                wand = wand with { At = new(Math.Clamp(p.X + away.X, 0, d.Width - 1), Math.Clamp(p.Y + away.Y, 0, d.Height - 1)) };
+                // A big image is selected again when the point is let go.
+                if ((long)d.Width * d.Height <= 3_000_000) wand = wand with { Now = Wanded(d, wand) };
+                _wand = wand;
+                _pending = d with { Selected = wand.Now };
+                break;
+            case ImageTool.MoveSelection:
+                Reshape(d, Dragged(_start, _side, MathF.Round(dx), MathF.Round(dy), !shift));
+                // It keeps its old shape in sight when all of it is over the edge.
+                _pending = d with { Selected = _shaped!.Value.Now };
+                break;
             case ImageTool.Move when _old is { } mark:
-                float dx = p.X - from.X, dy = p.Y - from.Y;
                 mark = _side switch { (-1, _) => mark with { A = Straight(mark.B, new(mark.A.X + dx, mark.A.Y + dy), mark.Kind, shift) }, (1, _) => mark with { B = Straight(mark.A, new(mark.B.X + dx, mark.B.Y + dy), mark.Kind, shift) }, _ => mark.Moved(dx, dy) };
                 Pending(d.With(d.Layer with { Mark = mark }));
                 break;
@@ -647,8 +971,9 @@ public sealed class ImageView : Control
             case ImageTool.Lasso:
                 if (SKPoint.Distance(_path![^1], p) * _zoom >= 2) _path.Add(p);
                 break;
-            case ImageTool.SelectBox or ImageTool.SelectEllipse or ImageTool.Blur or ImageTool.Pixelate:
-                _box = Box(from, p, 0);
+            case ImageTool.SelectBox or ImageTool.SelectEllipse or ImageTool.Hide:
+                _box = _tool == ImageTool.Hide ? Box(from, p, 0) : Settings.Size == SelectSize.Fixed ? Sized(p)
+                    : Box(from, p, Settings.Size == SelectSize.Ratio ? (double)Settings.FixedRatio.Width / Settings.FixedRatio.Height : 0);
                 break;
             case ImageTool.Crop:
                 _box = SKRect.Intersect(Box(from, p, Settings.Ratio), new(0, 0, d.Width, d.Height));
@@ -725,15 +1050,30 @@ public sealed class ImageView : Control
         float far = SKPoint.Distance(from, _last) * (float)_zoom;
         if (_stroke != null)
         {
-            EndStroke(d);
+            if (_tool == ImageTool.Hide) EndHiding(d);
+            else EndStroke(d);
             return;
         }
+        if (_canvas is var (_, to) && _canvas != null)
+        {
+            if (to != new SKRectI(0, 0, d.Width, d.Height)) Edited?.Invoke(ImageEdit.Canvas(d, to), "Change the canvas");
+            return;
+        }
+        if (_wrote != null) return;
         switch (_tool)
         {
             case ImageTool.Move:
                 if (_pending is not { } moved || far < 2) { if (_moving != null) _moving.To = _start; }
                 else if (_moving is { } f) Finish(moved, f, _side == (0, 0) ? "Move" : "Change size");
                 else Edited?.Invoke(moved, "Move");
+                break;
+            case ImageTool.Wand:
+                if (_wandFrom == null || _wand is not { } w) break;
+                _wand = w with { Now = Wanded(d, w) };
+                if (_wand.Now != d.Selected) Edited?.Invoke(d with { Selected = _wand.Now }, "Select");
+                break;
+            case ImageTool.MoveSelection:
+                EndShape(d);
                 break;
             case ImageTool.SelectBox or ImageTool.SelectEllipse or ImageTool.Lasso:
                 using (var path = new SKPath())
@@ -750,8 +1090,13 @@ public sealed class ImageView : Control
             case ImageTool.Crop:
                 CropBox = _box is { Width: >= 1, Height: >= 1 } keep ? SKRectI.Round(keep) : null;
                 break;
-            case ImageTool.Blur or ImageTool.Pixelate:
-                if (_box is { Width: > 1, Height: > 1 } hide) Hide(d, SKRectI.Round(hide), _tool == ImageTool.Pixelate);
+            case ImageTool.Hide:
+                if (_box is not { Width: > 1, Height: > 1 } hide || SKRectI.Intersect(SKRectI.Round(hide), new(0, 0, d.Width, d.Height)) is not { IsEmpty: false } area) break;
+                using (var path = new SKPath())
+                {
+                    path.AddRect(area);
+                    Hide(d, Selection.Of(path, d.Width, d.Height)!, area);
+                }
                 break;
             default:
                 if (_pending == null || far < 3) break;
@@ -759,6 +1104,15 @@ public sealed class ImageView : Control
                 else Edited?.Invoke(_pending, _pending.Layer.Name);
                 break;
         }
+    }
+
+    void EndShape(ImageDoc d)
+    {
+        if (_shaped is not { } made || made.To == SelectionBoxOf(d)) return;
+        if (made.Now == null) throw new InvalidOperationException("The selection would be outside the image.");
+        Edited?.Invoke(d with { Selected = made.Now }, "Move the selection");
+        // Kept also when all of it is not in the image now.
+        _shape = made;
     }
 
     void Choose(ImageDoc d, Selection? more)
@@ -774,7 +1128,7 @@ public sealed class ImageView : Control
         Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Bold = Settings.Bold
     };
 
-    static ImageDoc With(ImageDoc d, Mark m) => d.Add(new() { Name = m.Name, Mark = m, Blend = m.Kind == MarkKind.Highlight ? SKBlendMode.Multiply : SKBlendMode.SrcOver });
+    public static ImageDoc With(ImageDoc d, Mark m) => d.Add(new() { Name = m.Name, Mark = m, Blend = m.Kind == MarkKind.Highlight ? SKBlendMode.Multiply : SKBlendMode.SrcOver });
 
     public void AddMark(ImageDoc d, Mark m) => Edited?.Invoke(With(d, m), m.Name);
 
@@ -785,21 +1139,44 @@ public sealed class ImageView : Control
         return d.Layer.Pixels != null ? d : d.Add(new() { Name = "Paint", Pixels = Pixel.New(d.Width, d.Height) });
     }
 
+    /// <summary>The pixels as they are when they are hidden.</summary>
+    public static SKBitmap Hidden(SKBitmap from, bool blurs, int strength, SKRectI? area = null) => blurs ? Pixel.Blur(from, strength) : Pixel.Pixelate(from, Math.Max(2, strength), area ?? from.Info.Rect);
+
     /// <summary>Hides private things. It goes into the pixels for good, on every layer that shows, so nothing of them stays in the file below.</summary>
-    void Hide(ImageDoc d, SKRectI area, bool squares)
+    /// <param name="area">Where the squares begin.</param>
+    void Hide(ImageDoc d, Selection where, SKRectI area)
     {
-        area = SKRectI.Intersect(area, new(0, 0, d.Width, d.Height));
-        if (area.IsEmpty) return;
-        using var path = new SKPath();
-        path.AddRect(area);
-        var where = Selection.Of(path, d.Width, d.Height);
-        ImageLayer Hidden(ImageLayer l)
+        var (blurs, strength) = (Settings.Blurs, Settings.Strength);
+        ImageLayer Change(ImageLayer l)
         {
-            if (!l.Visible || l.Mark is { } m && !m.Bounds.IntersectsWith(area)) return l;
+            if (!l.Visible || l.Mark is { } m && !m.Bounds.IntersectsWith(where.Bounds)) return l;
             var old = l.ToPixels(d.Width, d.Height);
-            return l with { Mark = null, Pixels = squares ? Pixel.Pixelate(old, Math.Max(2, Settings.Strength), area) : Pixel.Within(old, Pixel.Blur(old, Settings.Strength), where) };
+            return l with { Mark = null, Pixels = Pixel.Within(old, Hidden(old, blurs, strength, area), where) };
         }
-        Edited?.Invoke(d with { Layers = [.. d.Layers.Select(Hidden)] }, squares ? "Pixelate" : "Blur");
+        Edited?.Invoke(d with { Layers = [.. d.Layers.Select(Change)] }, blurs ? "Blur" : "Pixelate");
+    }
+
+    /// <summary>The whole image hidden, and the pen brings it out.</summary>
+    SKBitmap? _hidden;
+
+    void BeginHiding(ImageDoc d, SKPoint p)
+    {
+        // Shown on all layers together, and done to each of them when the pen goes up.
+        var all = d.Render();
+        _hidden = Hidden(all, Settings.Blurs, Settings.Strength);
+        _base = ImageDoc.Of(all);
+        _work = Pixel.Copy(all);
+        _pending = ImageDoc.Of(_work) with { Selected = d.Selected };
+        _stroke = new(d.Width, d.Height, Settings.BrushSize, 1);
+        (_down, _last) = (p, p);
+        StrokeTo(p);
+    }
+
+    void EndHiding(ImageDoc d)
+    {
+        var where = _stroke!.Covered();
+        if (where != null && d.Selected is { } only) where = Selection.Join(only, where, SelectHow.Both);
+        if (where != null) Hide(d, where, new(0, 0, d.Width, d.Height));
     }
 
     // --- brushes -----------------------------------------------------------------------
@@ -823,7 +1200,7 @@ public sealed class ImageView : Control
             _pending = d.With(d.Layer with { Pixels = _work });
             if (_clone is { } c && c.Away == null) _clone = (c.Spot, new((int)MathF.Round(c.Spot.X - p.X), (int)MathF.Round(c.Spot.Y - p.Y)));
         }
-        _stroke = new(d.Width, d.Height, Settings.BrushSize, _tool == ImageTool.Heal ? 0.9f : Settings.Hardness / 100f);
+        _stroke = new(d.Width, d.Height, Settings.BrushSize, _tool == ImageTool.Heal ? 0.9f : Settings.Hardness / 100f, _tool == ImageTool.Eraser && Settings.SquareEraser);
         (_down, _last) = (p, p);
         StrokeTo(p);
     }
@@ -836,7 +1213,8 @@ public sealed class ImageView : Control
         var area = _stroke!.To(p);
         if (area.IsEmpty || _pending is not { } d || _work == null) return;
         int opacity = Settings.Opacity * 255 / 100;
-        if (d.Layer.Mask == _work) _stroke.PaintMask(_doc!.Layer.Mask!, _work, area, (byte)(_tool == ImageTool.Brush ? 255 : 0), opacity, d.Selected);
+        if (_hidden != null) _stroke.Show(_base!.Layer.Pixels!, _hidden, _work, area, d.Selected);
+        else if (d.Layer.Mask == _work) _stroke.PaintMask(_doc!.Layer.Mask!, _work, area, (byte)(_tool == ImageTool.Brush ? 255 : 0), opacity, d.Selected);
         else
         {
             var old = _base!.Layer.Pixels!;

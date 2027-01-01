@@ -669,6 +669,7 @@ public sealed partial class Config
         c.Recorder.Repair();
         c.ClipKeys ??= new();
         c.ClipKeys.Repair();
+        c.ImageKeys = (c.ImageKeys ?? []).Where(k => k.Value != null).ToDictionary();
         (c.VoiceKeys, c.SoundKeys) = (RecorderSettings.Known(c.VoiceKeys), RecorderSettings.Known(c.SoundKeys));
         c.RepairFolders();
         c.RepairRecent();
