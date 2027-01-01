@@ -19,11 +19,10 @@ public static class QrCode
         {
             string options = $"EcLevel={(level == QrLevel.Auto ? QrLevel.M : level)}";
             // Plain letters go in as they are. With others the code says that it is UTF-8, so that no phone has to guess.
-            int more = Encoding.UTF8.GetByteCount(text) - text.Length;
-            if (more > 0) options += ",ECI=UTF-8";
-            using var how = new CreatorOptions(BarcodeFormat.QRCode, options);
-            // ZXing-C++ 0.5.7 counts letters where it should count bytes, and cuts the end off. Spaces there are what it cuts.
-            using var code = new Barcode(text + new string(' ', more), how);
+            bool plain = text.All(char.IsAscii);
+            using var how = new CreatorOptions(BarcodeFormat.QRCode, options + (plain ? "" : ",ECI=UTF-8"));
+            // ZXing-C++ 0.5.7 gets other letters wrong as text: it cuts the end off, and in Windows it stops. As bytes they go in right.
+            using var code = plain ? new Barcode(text, how) : new Barcode(Encoding.UTF8.GetBytes(text), how);
             if (code.Text != text) throw new InvalidOperationException("The code did not get all of the text.");
             using var look = new WriterOptions { Scale = 1, AddQuietZones = false };
             using var image = code.ToImage(look);
