@@ -398,8 +398,10 @@ public sealed class StepDialog : Dialog
     }
 
     /// <summary>How long to try, and what happens after that.</summary>
-    Control Limit(MacroStep s) =>
-        Ui.Column(Ui.Row(new TextBlock { Text = "Time limit" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)")), Otherwise(s, "When the time runs out"));
+    Control Limit(MacroStep s) => Ui.Column(TimeLimit(s), Otherwise(s, "When the time runs out"));
+
+    Control TimeLimit(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "Time limit" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)"));
 
     /// <summary>What the macro does when the step did not work out: it stops, goes on or goes to a label.</summary>
     Control Otherwise(MacroStep s, string when)
@@ -796,12 +798,14 @@ public sealed class StepDialog : Dialog
     Control[] DictateParts(MacroStep s) =>
     [
         SpokenLanguage(s), MicrophoneChoice(s),
-        .. s.SaveTo == SaveTo.File ? [.. FileSettings(s), Field("Save the text to a variable too (optional)", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220))] : DictatedVariable(s),
+        .. s.SaveTo == SaveTo.Typed ? [Hint("What you say is typed where the cursor is, in the program in front."), Check("Add a space after the text, so that the next one does not join it", s.SpaceAfter, v => s.SpaceAfter = v)]
+            : s.SaveTo == SaveTo.File ? FileSettings(s) : DictatedVariable(s),
+        .. s.SaveTo is SaveTo.Typed or SaveTo.File && _inMacro ? [Field("Save the text to a variable too (optional)", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220))] : Array.Empty<Control>(),
         Ui.Row(new TextBlock { Text = "End when you have been silent for" }, Num(s, StepNumbers.Ms, s.Ms ?? VoiceCommands.UsualSilence, VoiceCommands.LeastSilence, VoiceCommands.MostSilence, 500, v => s.Ms = v), Ui.Hint("ms")),
         Check("Small letters without punctuation", s.PlainWords, v => s.PlainWords = v),
-        Limit(s), Hint("The time limit is for beginning to speak. It does not cut off what you say."),
-        Hint("The bar at the top of the screen says Speak now when the microphone is open."),
-        SpeechHint(), .. s.SaveTo == SaveTo.File ? [Hint("Test shows what it heard and does not write to the file.")] : Array.Empty<Control>(), Test("Test", DictateNow)
+        _inMacro ? Limit(s) : TimeLimit(s), Hint("The time limit is for beginning to speak. It does not cut off what you say."),
+        Hint($"The bar at the top of the screen says Speak now when the microphone is open. {(_inMacro ? "If a button or a shortcut started the macro, pressing it again ends the speech at once." : "Press the button again to end at once, without waiting for the silence.")}"),
+        SpeechHint(), .. s.SaveTo is SaveTo.File or SaveTo.Typed ? [Hint($"Test shows here what it heard, and does not {(s.SaveTo == SaveTo.File ? "write to the file" : "type it")}.")] : Array.Empty<Control>(), Test("Test", DictateNow)
     ];
 
     void DictateNow() => Listen(async (voice, progress, stop) =>

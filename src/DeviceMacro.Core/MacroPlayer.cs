@@ -127,6 +127,12 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             if (_disposed) return;
             if (_runs.TryGetValue(slot, out var old) && !old.Task.IsCompleted)
             {
+                // A second press tells that the person has said all, so they need not wait for the silence that ends a dictation.
+                if (old is { Mode: not RepeatMode.Toggle, Gate.FinishSpeaking: { } finish })
+                {
+                    finish();
+                    return;
+                }
                 // A second press stops a toggled macro. Other macros finish before they can start again.
                 if (old.Mode == RepeatMode.Toggle || pad) old.Stop.Cancel();
                 return;

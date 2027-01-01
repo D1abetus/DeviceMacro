@@ -1063,13 +1063,26 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         // Known before the person speaks, or their words would be lost.
         if (s.SaveTo == SaveTo.File) MacroVariables.Check(FilePath(s.To), s.Append == true, s.CreateMissing == true);
         string? text;
-        try { text = await Voice.Dictate(s, stop, () => gate.On, (doing, part) => gate.Doing = part > 0 ? $"{doing} {part * 100:0} %" : doing); }
-        finally { gate.Doing = null; }
+        bool finished = false;
+        try
+        {
+            text = await Voice.Dictate(s, stop, () => gate.On, (doing, part) =>
+            {
+                gate.Doing = part > 0 ? $"{doing} {part * 100:0} %" : doing;
+                if (doing == VoiceCommands.SpeakNow) gate.FinishSpeaking = () => Volatile.Write(ref finished, true);
+            }, () => Volatile.Read(ref finished));
+        }
+        finally { (gate.Doing, gate.FinishSpeaking) = (null, null); }
         if (text == null) TimeRanOut(s, "Nothing was said in time.");
         else
         {
             if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, text);
             if (s.SaveTo == SaveTo.File) SaveToFile(s, text);
+            if (s.SaveTo == SaveTo.Typed)
+            {
+                await Halt();
+                await Type(s.SpaceAfter == true ? text + " " : text, 0);
+            }
         }
     }
 

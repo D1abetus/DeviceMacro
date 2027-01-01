@@ -185,6 +185,84 @@ public partial class UiTests
         Assert.Equal(new AudioSource("Headset"), room.Audio.Opened.Single());
     }
 
+    [Theory]
+    [InlineData(true, "text:Call Ada. ")]
+    [InlineData(null, "text:Call Ada.")]
+    public async Task Speech_to_text_types_what_was_said(bool? space, string typed)
+    {
+        using var room = new Room();
+        room.Say("Call Ada.");
+        room.Audio.Play(Silence(2));
+        var step = StepCatalog.SpeechToText();
+        step.SpaceAfter = space;
+        Assert.Equal(typed, await room.Play(step));
+        Assert.Empty(room.Problems);
+        // Nothing is typed when nothing is said, and it is not a fault.
+        room.Audio.Clear();
+        step.TimeoutMs = 300;
+        Assert.Equal("text:next", await room.Play(step, Typed("next")));
+        Assert.Empty(room.Problems);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_second_press_ends_the_speech_at_once(bool pad)
+    {
+        using var room = new Room();
+        var step = StepCatalog.SpeechToText();
+        (step.Ms, step.TimeoutMs) = (60_000, 0);
+        var macro = new Macro { Steps = [step] };
+        async Task Begin()
+        {
+            room.Player.Press("x", macro, pad);
+            await Wait.Until(() => room.Player.Running.SingleOrDefault()?.Doing == "Speak now", "the microphone");
+        }
+        await Begin();
+        room.Say("Call Ada.");
+        await Wait.Until(() => room.Audio.Left == 0, "the sound");
+        room.Player.Press("x", macro, pad);
+        await Wait.Until(() => room.Player.Running.Count == 0, "the end");
+        Assert.Equal(["text:Call Ada. "], room.Input.Log);
+        // Before anything is said it only closes the microphone.
+        await Begin();
+        room.Player.Press("x", macro, pad);
+        await Wait.Until(() => room.Player.Running.Count == 0, "the end without words");
+        Assert.Single(room.Input.Log);
+        Assert.Empty(room.Problems);
+    }
+
+    [AvaloniaFact]
+    public async Task A_button_of_a_device_types_what_is_said()
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: new FakeAudio(), speech: new FakeSpeech());
+            var w = new MainWindow(model) { Width = 1280, Height = 860 };
+            w.Show();
+            model.Start();
+            OpenPart(w, "DeviceMacro");
+            await Wait.Until(() => Showing(w), "the keyboard");
+            var menu = w.Keyboard.Buttons.BuildMenu();
+            menu.ShowAt(w.Keyboard.Buttons);
+            Dispatcher.UIThread.RunJobs();
+            Shot(w, "267-speech-button-menu");
+            menu.Hide();
+            Choose(w.Keyboard.Buttons, "Speech to text…");
+            var d = w.OwnedWindows.OfType<StepDialog>().Single();
+            // There is no macro that could stop or use a variable.
+            Assert.DoesNotContain(d.GetVisualDescendants().OfType<TextBlock>(), t => t.Text is "When the time runs out" or "Save the text to a variable too (optional)");
+            Shot(d, "268-speech-button");
+            Click(d, "OK");
+            await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !d.IsVisible; }, "the button");
+            Assert.Equal((StepKind.Dictate, SaveTo.Typed), (model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!.Kind, model.Profile.ButtonsOf(DeviceIds.K95)["G1"].Step!.SaveTo));
+            Assert.Equal("Speech to text", MacroText.Describe(model.Config, DeviceIds.K95, "G1", ""));
+            w.Close();
+        }
+        finally { File.Delete(Paths.Config); }
+    }
+
     [Fact]
     public async Task A_dictation_goes_on_over_short_pauses_and_a_long_one_is_written_in_parts()
     {
@@ -353,7 +431,7 @@ public partial class UiTests
     public void The_menus_and_lines_of_the_new_steps()
     {
         StepGroup Group(string name) => StepCatalog.Groups.Single(g => g.Name == name);
-        Assert.Equal(["Wait for user input", "Wait for user voice command", "Ask for a text", "Dictate a text", "Speak to file", "Ask Yes or No", "Voice command Yes or No"], Group("User input").Choices.Select(c => c.Name));
+        Assert.Equal(["Wait for user input", "Wait for user voice command", "Ask for a text", "Speech to text", "Dictate a text", "Speak to file", "Ask Yes or No", "Voice command Yes or No"], Group("User input").Choices.Select(c => c.Name));
         Assert.All(Group("User input").Choices.Where(c => !c.Make().IsCondition), c => Assert.Equal("User input", StepCatalog.GroupOf(c.Make()).Name));
         Assert.DoesNotContain(Group("Wait").Choices.Concat(Group("Other").Choices), c => c.Name.StartsWith("Ask") || c.Name == "Wait for user input");
         Assert.Equal("Audio", StepCatalog.GroupOf(new() { Kind = StepKind.Speak }).Name);
@@ -375,6 +453,7 @@ public partial class UiTests
         Assert.Equal("microphone: Headset, at most 5 s, then goes on", MacroText.Details(wait));
         var dictate = Dictation(d => (d.Device, d.PlainWords) = ("Headset", true));
         Assert.Equal("Write down what you say → dictation", MacroText.Describe(dictate));
+        Assert.Equal("Type what you say", MacroText.Describe(StepCatalog.SpeechToText()));
         Assert.Equal("ends after 1 s of silence, small letters without punctuation, microphone: Headset, without a time limit", MacroText.Details(dictate));
         var ask = new MacroStep { Kind = StepKind.IfVoice, Text = "Go on?", TimeoutMs = 5000, Aloud = true, Voice = "Microsoft Heidi", Output = "" };
         Assert.Equal("IF the spoken answer to \"Go on?\" is Yes", MacroText.Describe(ask));
@@ -429,6 +508,7 @@ public partial class UiTests
     [InlineData("Voice command Yes or No", false, "no", "The answer was No.", "262-voice-question-window")]
     [InlineData("Voice command Yes or No", true, "yes", "The answer was Yes.", "263-voice-question-aloud")]
     [InlineData("Text to speech", false, "", "", "264-text-to-speech")]
+    [InlineData("Speech to text", false, "Call Ada at noon.", "You said: Call Ada at noon.", "269-speech-to-text")]
     [InlineData("Dictate a text", false, "Call Ada at noon.", "You said: Call Ada at noon.", "265-dictate")]
     [InlineData("Speak to file", false, "Call Ada at noon.", "You said: Call Ada at noon.", "267-speak-to-file")]
     public void The_speech_steps_have_their_settings_and_a_test(string name, bool aloud, string word, string says, string shot)

@@ -43,6 +43,7 @@ Click a button or key on the picture of a device, and a menu opens next to it. T
 | Shortcuts | A ready-made shortcut, such as Copy, Paste, Undo, Switch window or Task Manager, or one of your own. |
 | Key | Presses one key: a letter, a number or a special key. |
 | Mouse click | Clicks a mouse button. |
+| Speech to text | Press the button and speak: what you say is typed where the cursor is, in English or Finnish. It ends when you have been silent for 2 seconds or press the button again. Speech is recognized on your computer, and the first use downloads the speech model (490 MB). |
 | OBS, Discord | Controls OBS or Discord. See [OBS and Discord](#obs-and-discord). |
 | ClipMacro | Starts and stops recording a sound clip, or plays the latest one. See [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
 | Pages | Launchpad and Stream Deck: opens another page of buttons. The Stream Deck can also show the number of the page. |

@@ -23,6 +23,9 @@ public static class StepCatalog
     static StepChoice Plain(string name, StepKind kind) => new(name, () => new() { Kind = kind }, false);
     static StepChoice Power(string name, PowerAction action) => new(name, () => new() { Kind = StepKind.Power, Power = action }, false);
 
+    /// <summary>Types what the person says. Also on the buttons of devices.</summary>
+    public static MacroStep SpeechToText() => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 10_000, GoOn = true, SaveTo = SaveTo.Typed, SpaceAfter = true, Variable = "" };
+
     // These are in the Wait menu and in the menu of what they wait for.
     static readonly StepChoice WaitPixel = new("Wait for pixel color", () => new() { Kind = StepKind.WaitPixel, Color = "#FF0000", X = 0, Y = 0, TimeoutMs = 0 });
     static readonly StepChoice WaitImage = new("Wait for an image", () => new() { Kind = StepKind.WaitImage, Tolerance = 0, Area = SearchArea.Screen, TimeoutMs = 0 });
@@ -62,6 +65,7 @@ public static class StepCatalog
             new("Wait for user input", () => new() { Kind = StepKind.WaitInput, TimeoutMs = 0 }),
             WaitVoice,
             new("Ask for a text", () => new() { Kind = StepKind.Ask, Text = "", TimeoutMs = 0 }),
+            new("Speech to text", SpeechToText),
             new("Dictate a text", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0 }),
             // The empty name is so that no variable comes with it.
             new("Speak to file", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0, SaveTo = SaveTo.File, To = "", Append = true, CreateMissing = true, Variable = "" }),
