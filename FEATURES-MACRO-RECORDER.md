@@ -98,11 +98,8 @@ The last three can have a time limit, and you choose what happens when it runs o
 | Step | What it does |
 | --- | --- |
 | Open a file or program | Opens it, also with parameters or as administrator. |
-| Run PowerShell command | Runs one or many lines in Windows PowerShell without a window. |
 | Copy, move or delete a file | Copies or moves a file to a folder, or puts it in the Recycle Bin. A file with the same name in the folder is replaced. |
 | IF file exists | Plays the steps inside if a file or folder exists. |
-
-- **Files > Run PowerShell command** runs a command, or many lines of them, in Windows PowerShell without a window. **Run as administrator** is off until you turn it on, and then Windows asks for permission every time. With **Wait until it is done** the next step waits for the command, and you choose whether the macro stops, goes on or goes to a label if it fails. Stopping the macro also ends the command and the programs it has started, but not a command that runs as administrator. A button does not repeat a macro that has one of those.
 
 ### Windows
 
@@ -123,8 +120,10 @@ The last three can have a time limit, and you choose what happens when it runs o
 | Virtual desktop | Changes, makes or closes a virtual desktop of Windows, or opens Task View. |
 | Print a file | Prints a PDF, a picture, a text file or another document. |
 | Print page | Prints what shows in the active window on one page. |
+| Run PowerShell command | Runs one or many lines in Windows PowerShell without a window. |
 
-- **Computer** has **Shut down**, **Restart**, **Sleep**, **Lock**, **Log out**, **Virtual desktop**, **Print a file** and **Print page**. Shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work. **Virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View. **Print a file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. **Print page** prints what shows in the active window on one page of the chosen printer. What must be scrolled to is left out, so print a whole web page or document with the program's own printing, such as with a **Shortcut** step of Ctrl + P. A button does not repeat a macro that prints.
+- **Computer** has **Shut down**, **Restart**, **Sleep**, **Lock**, **Log out**, **Virtual desktop**, **Print a file**, **Print page** and **Run PowerShell command**. Shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work. **Virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View. **Print a file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. **Print page** prints what shows in the active window on one page of the chosen printer. What must be scrolled to is left out, so print a whole web page or document with the program's own printing, such as with a **Shortcut** step of Ctrl + P. A button does not repeat a macro that prints.
+- **Computer > Run PowerShell command** runs a command, or many lines of them, in Windows PowerShell without a window. **Run as administrator** is off until you turn it on, and then Windows asks for permission every time. With **Wait until it is done** the next step waits for the command, and you choose whether the macro stops, goes on or goes to a label if it fails. Stopping the macro also ends the command and the programs it has started, but not a command that runs as administrator. A button does not repeat a macro that has one of those.
 
 ### Office
 
