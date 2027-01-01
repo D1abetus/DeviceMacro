@@ -119,6 +119,13 @@ public static class StepCatalog
             new("Calculate", () => new() { Kind = StepKind.Calculate, Variable = "", Text = "", CreateMissing = true }),
             new("Save a variable to a file or the clipboard", () => new() { Kind = StepKind.SaveVariable, Variable = "", To = "", Append = true, CreateMissing = true }),
             new("Data list", () => new() { Kind = StepKind.DataList, Variable = "", Text = "" })),
+        Other = new("Other", "#D0B354", "M12,3 a9,9 0 1 0 .01,0 Z M12,8 v.5 M12,11.5 v5.5",
+            new("Run another macro", () => new() { Kind = StepKind.RunMacro }),
+            Plain("Stop this macro", StepKind.StopMacro),
+            new("Show a message", () => new() { Kind = StepKind.Message, Text = "" }),
+            new("Ask for a text", () => new() { Kind = StepKind.Ask, Text = "", TimeoutMs = 0 }),
+            new("Ask Yes or No", () => new() { Kind = StepKind.IfAsk, Text = "", TimeoutMs = 0 }),
+            new("Comment", () => new() { Kind = StepKind.Comment, Text = "" })),
         If = new("IF and ELSE", "#F08A4B", "M12,3 v5 M12,8 l-6,5 v7 M12,8 l6,5 v7 M3.5,17.5 l2.5,2.5 l2.5,-2.5 M15.5,17.5 l2.5,2.5 l2.5,-2.5",
             (StepChoice[])[.. Conditions, Plain("ELSE", StepKind.Else), Plain("END IF", StepKind.EndIf)]),
         Repeat = new("Repeat", "#F05D5E", "M5,12 a7,7 0 0 1 12,-5 l2,2 M19,4.5 v4.5 h-4.5 M19,12 a7,7 0 0 1 -12,5 l-2,-2 M5,19.5 v-4.5 h4.5",
@@ -132,12 +139,7 @@ public static class StepCatalog
             [.. OfficeCatalog.Apps.Select(a => new StepChoice(a.Name, () => new() { Kind = StepKind.Office, Target = a.Program, Text = "", Shortcut = [], ToFront = true }))]),
         Labels = new("Labels", "#A3C644", "M6,21 v-17 M6,4.5 h12 l-3.5,4 l3.5,4 h-12",
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
-            new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" })),
-        Other = new("Other", "#D0B354", "M12,3 a9,9 0 1 0 .01,0 Z M12,8 v.5 M12,11.5 v5.5",
-            new("Run another macro", () => new() { Kind = StepKind.RunMacro }),
-            Plain("Stop this macro", StepKind.StopMacro),
-            new("Show a message", () => new() { Kind = StepKind.Message, Text = "" }),
-            new("Comment", () => new() { Kind = StepKind.Comment, Text = "" }));
+            new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" }));
 
     public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Files, Window, Computer, Office, Clipboard, Text, Variables, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, If, Repeat, Labels, Other];
 
@@ -158,7 +160,7 @@ public static class StepCatalog
     };
 
     /// <summary>Every IF, in the order of the IF menu.</summary>
-    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Files, Clipboard, Color, Image, Web, Variables }.SelectMany(g => g.Choices).Where(c => c.Make().IsCondition)];
+    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Files, Clipboard, Color, Image, Web, Variables, Other }.SelectMany(g => g.Choices).Where(c => c.Make().IsCondition)];
 
     public static StepGroup GroupOf(MacroStep s) => ByKind.GetValueOrDefault(s.Kind) ?? (s.IsCondition || s.Kind is StepKind.Else or StepKind.EndIf ? If : Other);
 

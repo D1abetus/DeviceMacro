@@ -119,6 +119,82 @@ public sealed class MessageWindow : Dialog
     }
 }
 
+/// <summary>What the steps "Ask for a text" and "Ask Yes or No" show.</summary>
+public sealed class AskWindow : Dialog
+{
+    readonly TextBox? _answer;
+    bool _accepted;
+
+    /// <param name="first">The answer that is in the field at first. Null asks for a Yes or a No.</param>
+    AskWindow(string question, string? first) : base("DeviceMacro", ok: first == null ? "Yes" : "OK")
+    {
+        (Topmost, ShowInTaskbar, WindowStartupLocation) = (true, true, WindowStartupLocation.CenterScreen);
+        if (first == null) CancelButton!.Content = "No";
+        var text = new SelectableTextBlock { Text = question, TextWrapping = TextWrapping.Wrap, MinWidth = 260, MaxWidth = 560, FontSize = 15 };
+        // A long question must leave the buttons on the screen.
+        var body = Ui.Column(new ScrollViewer { Content = text, MaxHeight = 480 });
+        if (first != null)
+        {
+            _answer = Ui.Input(first, "", _ => { });
+            (_answer.Width, _answer.HorizontalAlignment) = (420, HorizontalAlignment.Left);
+            Avalonia.Automation.AutomationProperties.SetName(_answer, "Answer");
+            body.Children.Add(_answer);
+        }
+        SetBody(body);
+        Opened += (_, _) =>
+        {
+            if (_answer == null) OkButton.Focus();
+            _answer?.Focus();
+            _answer?.SelectAll();
+        };
+    }
+
+    protected override bool Accept() => _accepted = true;
+
+    /// <summary>The text that the person wrote, or null when they gave up.</summary>
+    public static async Task<string?> Text(string question, string first, CancellationToken stop)
+    {
+        var w = new AskWindow(question, first);
+        await w.Wait(stop);
+        return w._accepted ? w._answer!.Text ?? "" : null;
+    }
+
+    public static async Task<bool> YesNo(string question, CancellationToken stop)
+    {
+        var w = new AskWindow(question, null);
+        await w.Wait(stop);
+        return w._accepted;
+    }
+
+    /// <summary>What the macro types next goes to the same program as before.</summary>
+    public static async Task<T> ForMacro<T>(Func<Task<T>> question)
+    {
+        nint before = Windows.Front();
+        try { return await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(question); }
+        finally
+        {
+            await Task.Run(() => Windows.GiveFront(before), CancellationToken.None);
+            // The question must be gone from the screen before the next step reads it.
+            await Task.Delay(ScreenPick.Settle, CancellationToken.None);
+        }
+    }
+
+    async Task Wait(CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        var closed = new TaskCompletionSource();
+        Closed += (_, _) => closed.TrySetResult();
+        using var stops = stop.Register(() => Avalonia.Threading.Dispatcher.UIThread.Post(Close));
+        Show();
+        Activate();
+        // Another program is in front, and Windows would leave the keyboard to it.
+        if (TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var own }) _ = Task.Run(() => Windows.GiveFront(own), CancellationToken.None);
+        await closed.Task;
+        // What was answered just before the time ran out counts.
+        if (!_accepted) stop.ThrowIfCancellationRequested();
+    }
+}
+
 /// <summary>The settings of the Macro Recorder. Changes are kept as they are made.</summary>
 public sealed class RecorderSettingsWindow : Dialog
 {

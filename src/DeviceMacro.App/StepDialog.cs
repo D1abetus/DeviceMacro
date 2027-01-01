@@ -62,6 +62,7 @@ public sealed class StepDialog : Dialog
         {
             StepKind.IfPing => "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both.",
             StepKind.IfDns => "IF True plays the steps inside when DNS gives an IP address for the name, IF False when it does not. Put ELSE between them to have steps for both.",
+            StepKind.IfAsk => "IF True plays the steps inside when the answer is Yes, IF False when it is No. Put ELSE between them to have steps for both.",
             _ => null
         }), .. Parts(Step)] : Parts(Step));
         body.Spacing = 14;
@@ -179,6 +180,20 @@ public sealed class StepDialog : Dialog
             .. s.To == null ? Array.Empty<Control>() : FileSettings(s)],
         StepKind.DataList => DataListParts(s),
         StepKind.Message => [Field("Message", Fillable(Lines(s.Text, v => s.Text = v))), Hint("The macro goes on when the message is closed.")],
+        StepKind.Ask =>
+        [
+            Field("Question", Fillable(Lines(s.Text, v => s.Text = v))), Field("Answer that is in the field at first (optional)", Fillable(Box(s.Arguments, "", v => s.Arguments = v))),
+            VariableChoice(s, "Save the answer to the variable"),
+            Hint("The macro waits until you write an answer and press OK. In the steps after it, write the name of the variable in braces, such as {answer}, or choose it with Insert a variable. IF variable compares it."),
+            Limit(s), Hint("The same happens if you press Cancel. Then the variable stays as it was."),
+            Test("Test", () => AskNow("Asking…", async (d, stop) => Now(s) is var now && await d.AskText(now.Text ?? "", now.Arguments ?? "", stop) is { } answer ? $"The answer was \"{answer}\"." : "No answer was given."))
+        ],
+        StepKind.IfAsk =>
+        [
+            Field("Question", Fillable(Lines(s.Text, v => s.Text = v))), Hint("The question has the buttons Yes and No. Closing it is the same as No."),
+            Ui.Row(new TextBlock { Text = "Time limit" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit). Then the answer is No.")),
+            Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AskYesNo(Now(s).Text ?? "", stop) ? "The answer was Yes." : "The answer was No."))
+        ],
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
         StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v),
             Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],

@@ -68,6 +68,11 @@ public interface IDesktop
     Task<IPAddress?> Lookup(string name, int timeout, CancellationToken stop);
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
+    /// <summary>Asks the person for a text, and returns when the program that was in front has the keyboard again. Null when they gave up.</summary>
+    /// <param name="first">The answer that is in the field at first.</param>
+    Task<string?> AskText(string question, string first, CancellationToken stop);
+    /// <summary>Asks the person for a Yes or a No, and returns like <see cref="AskText"/>. Closing the window is a No.</summary>
+    Task<bool> AskYesNo(string question, CancellationToken stop);
 }
 
 public enum SeenKind { Key, Button, Move, Wheel }
