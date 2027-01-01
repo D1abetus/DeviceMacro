@@ -911,6 +911,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await ServerPing.Pace("wake " + mac, stop);
                 await Desk.Network.Wake(mac, stop);
                 break;
+            case StepKind.ScreenKeyboard: await Desk.ScreenKeyboard(s.Turn ?? Turn.Toggle, stop); break;
             case StepKind.Wallpaper: await Desk.Wallpaper(MacroFiles.ToShow(s.Target), s.Fit ?? WallpaperFit.Fill, s.Count, stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }

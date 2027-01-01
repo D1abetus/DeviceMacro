@@ -69,6 +69,8 @@ public interface IDesktop
     /// <param name="fit">Windows has one way for all screens.</param>
     /// <param name="screen">Counted from the left, from 1. Null is all screens.</param>
     Task Wallpaper(string file, WallpaperFit fit, int? screen, CancellationToken stop);
+    /// <summary>Opens or closes the On-Screen Keyboard of Windows, and returns when it is so.</summary>
+    Task ScreenKeyboard(Turn turn, CancellationToken stop);
     /// <summary>The names of the printers in Windows.</summary>
     IReadOnlyList<string> Printers();
     /// <summary>Prints a file and returns when Windows has it all, or when another program has been asked to print it. Without a printer it goes to the default one.</summary>

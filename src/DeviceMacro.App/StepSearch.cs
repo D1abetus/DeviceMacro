@@ -52,6 +52,7 @@ public static class StepSearch
         ["Log out"] = "sign off",
         ["Change virtual desktop"] = "switch",
         ["Set wallpaper"] = "background desktop picture theme image screen",
+        ["On-Screen Keyboard on or off"] = "osk virtual touch accessibility show hide type",
         ["Print a file"] = "printer paper",
         ["Print page"] = "printer paper",
         ["Run PowerShell command"] = "script cmd terminal",

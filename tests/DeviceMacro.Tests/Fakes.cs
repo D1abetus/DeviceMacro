@@ -164,6 +164,7 @@ sealed class FakeDesktop : IDesktop
         Done.Add($"wallpaper {Path.GetFileName(file)} {fit} on {(screen == null ? "all" : $"screen {screen}")}");
         return Task.CompletedTask;
     }
+    public Task ScreenKeyboard(Turn turn, CancellationToken stop) { Done.Add($"on-screen keyboard {turn}"); return Task.CompletedTask; }
     public IReadOnlyList<string> Printers() => ["HP LaserJet", "Microsoft Print to PDF"];
     public Task Print(string file, string? printer, CancellationToken stop)
     {

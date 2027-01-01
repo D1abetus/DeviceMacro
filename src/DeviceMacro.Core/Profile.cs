@@ -15,7 +15,7 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     Choose, Notify,
     ChangeProfile, IfProfile, IfDevice,
     IfProgram, IfBattery, IfCharging, IfNetwork, IfIdle,
-    Wallpaper }
+    Wallpaper, ScreenKeyboard }
 /// <summary>What the person chooses while a macro plays.</summary>
 public enum ChoiceOf { List, File, Folder, Date, Color }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
