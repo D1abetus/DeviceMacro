@@ -255,15 +255,18 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     internal static int Clamp(int? ms) => Math.Clamp(ms ?? 0, 0, 86_400_000);
 
     /// <summary>Asks again and again until the answer is yes. False when the time runs out.</summary>
-    async Task<bool> Until(Func<bool> done, int timeout)
+    /// <param name="heavy">Asking takes much of the processor, so it rests for as long as the last answer took.</param>
+    async Task<bool> Until(Func<bool> done, int timeout, bool heavy = false)
     {
         long start = Environment.TickCount64;
         while (true)
         {
             stop.ThrowIfCancellationRequested();
+            long asked = Environment.TickCount64;
             if (done()) return true;
+            long took = Environment.TickCount64 - asked;
             if (timeout > 0 && Environment.TickCount64 - start >= timeout) return false;
-            await Task.Delay(Look, stop);
+            await Task.Delay(heavy ? (int)Math.Clamp(took, Look, 5000) : Look, stop);
             // The time limit stands still too.
             start += await Halt();
         }
@@ -271,7 +274,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     async Task Expect(MacroStep s, Func<bool> done, string failure)
     {
-        if (!await Until(done, Clamp(s.TimeoutMs))) TimeRanOut(s, failure);
+        if (!await Until(done, Clamp(s.TimeoutMs), s.FindsSizes)) TimeRanOut(s, failure);
     }
 
     /// <summary>The label that the macro goes to after this step, because its time ran out, its app is not open or its command failed.</summary>

@@ -148,7 +148,10 @@ public static class DesktopQuestions
     }
 
     /// <summary>The place of the image, or of the part of it inside the frame, on the screen.</summary>
-    public static Area? FindImage(this IDesktop desk, MacroStep s, CancellationToken stop = default)
+    public static Area? FindImage(this IDesktop desk, MacroStep s, CancellationToken stop = default) => desk.LookForImage(s, stop).Found?.Area;
+
+    /// <summary>The place of the image, and when it is not found in any size, the one that looks most like it.</summary>
+    public static (Likeness? Found, Likeness? Nearest) LookForImage(this IDesktop desk, MacroStep s, CancellationToken stop = default)
     {
         var image = Picture.Parse(s.Image) ?? throw new InvalidOperationException("No image is chosen.");
         var frame = image.FrameOf(s.Frame);
@@ -160,8 +163,14 @@ public static class DesktopQuestions
             (s.X, s.Y) = ((s.X ?? 0) + frame.X, (s.Y ?? 0) + frame.Y);
         }
         var area = desk.AreaOf(s, image.Width, image.Height);
-        if (area.Width < image.Width || area.Height < image.Height) return null;
-        return desk.Look(area).Find(image, s.Tolerance ?? 0, stop) is var (x, y) ? new(area.X + x, area.Y + y, image.Width, image.Height) : null;
+        if (area.IsEmpty || !s.FindsSizes && (area.Width < image.Width || area.Height < image.Height)) return default;
+        var screen = desk.Look(area);
+        // The same pixels are found faster and more surely than something that only looks like them.
+        if (screen.Find(image, s.Tolerance ?? 0, stop) is var (x, y)) return (new(new(area.X + x, area.Y + y, image.Width, image.Height), 1, 1), null);
+        if (!s.FindsSizes) return default;
+        var all = SizeSearch.Find(screen, image, s.Tolerance ?? 0, stop);
+        Likeness? OnScreen(Likeness? l) => l is { } f ? f with { Area = f.Area with { X = f.Area.X + area.X, Y = f.Area.Y + area.Y } } : null;
+        return (OnScreen(SizeSearch.Choose(all, s.Alike ?? SizeSearch.UsualAlike)), OnScreen(all.Count > 0 ? all[0] : null));
     }
 
     /// <summary>Whether an image that must go away can't be seen any more. Where nothing can be looked at now, such as when no window is in front, it has not gone.</summary>

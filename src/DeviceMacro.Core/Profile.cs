@@ -89,6 +89,12 @@ public sealed class MacroStep
     public string? Image { get; set; }
     /// <summary>Left, top, width and height of the part of <see cref="Image"/> to look for. All of it without this.</summary>
     public List<int>? Frame { get; set; }
+    /// <summary>The image is found also when it is smaller or bigger on the screen, see <see cref="SizeSearch"/>. Not for <see cref="SearchArea.Place"/>.</summary>
+    public bool? AnySize { get; set; }
+    /// <summary>How much, in percent, an image of another size must look like the wanted one. Null is <see cref="SizeSearch.UsualAlike"/>.</summary>
+    public int? Alike { get; set; }
+    /// <summary>A place is for an image of one size only, because everything moves when the sizes change.</summary>
+    [JsonIgnore] public bool FindsSizes => AnySize == true && Area != SearchArea.Place;
     public SearchArea? Area { get; set; }
     /// <summary>Left, top, width and height in pixels, for <see cref="SearchArea.Region"/>.</summary>
     public List<int>? Region { get; set; }
