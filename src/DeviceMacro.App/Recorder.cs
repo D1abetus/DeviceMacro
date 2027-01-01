@@ -249,7 +249,7 @@ public sealed class Recorder
     /// <param name="debug">Plays it one step at a time, once.</param>
     public void StartPlaying(Macro macro, MacroDebugger? debug = null)
     {
-        if (State == RecorderState.Recording || Plays(macro.Id) || macro.Steps.Count == 0) return;
+        if (State == RecorderState.Recording || Plays(macro.Id) || !macro.AllSteps.Any()) return;
         var s = Settings;
         _model.LendMacros(macro);
         var path = s.ShowMousePath ? new MousePath() : null;

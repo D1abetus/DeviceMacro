@@ -25,7 +25,7 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
 
     public IReadOnlyList<RunningMacro> Running => _player.Running;
     public event Action? MacrosRunningChanged;
-    public string RunTitle(RunningMacro r) => _macro.Name;
+    public string RunTitle(RunningMacro r) => r.Name.Length > 0 ? r.Name : _macro.Name;
     public void StopMacro(RunningMacro macro) => _player.Stop(macro);
     public IReadOnlyCollection<string>? StopKeys(RunningMacro r) => _stopKeys;
     public IReadOnlyCollection<string>? PauseKeys(RunningMacro r) => Shortcuts.First(_config, [.. PauseUses.Where(_free.Contains)]);
@@ -42,7 +42,7 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
         _player = new(input)
         {
             Sounds = sounds, Desktop = desktop, Watcher = watcher, Locked = locked, Voice = voice, Speaker = speaker, Hearing = hearing, Gamepad = gamepad, Screenshots = new(Paths.Screenshots, PictureFile.Encode),
-            Library = config.Macros.ToDictionary(m => m.Id)
+            Library = config.Macros.ToDictionary(m => m.Id), Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}")
         };
         _parts.AddRange([_player, gamepad, _keys, .. new object?[] { sounds, watcher, voice }.OfType<IDisposable>()]);
         void Changed()
@@ -59,7 +59,8 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
         _keys.Pressed += use =>
         {
             if (PauseUses.Contains(use)) _player.Pause(Slot, !_player.IsPaused(Slot));
-            else _player.StopMacro(_macro.Id);
+            // Also those that it has started beside itself, or the program would not end.
+            else foreach (var r in _player.Running) _player.Stop(r);
         };
         _keys.Taken += use =>
         {

@@ -18,7 +18,7 @@ sealed record VariableSource(string Name, string From)
                 if (seen.Add(name)) all.Add(new(name, $"{where}: {Cut(MacroText.What(s), 60)}"));
         }
         foreach (var (i, s) in mine.Index()) Add(s, $"line {i + 1}");
-        foreach (var m in macros) foreach (var s in m.Steps) Add(s, $"in {Cut(m.Name, 30)}");
+        foreach (var m in macros) foreach (var s in m.AllSteps) Add(s, $"in {Cut(m.Name, 30)}");
         return all;
     }
 

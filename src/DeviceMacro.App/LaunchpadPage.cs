@@ -331,12 +331,12 @@ public sealed class LaunchpadPage : DevicePage
         var macro = _model.Config.FindMacro(action is { Kind: ActionKind.Macro } a ? a.MacroId : null);
         var does = new StackPanel { Spacing = 3 };
         if (macro != null)
-            foreach (var (i, s) in macro.Steps.Take(MostShown).Index())
+            foreach (var (i, s) in macro.AllSteps.Take(MostShown).Index())
                 does.Children.Add(new TextBlock { Text = $"{i + 1}   {MacroText.Describe(s)}", FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
         if (action != null && PadMode.Problem(pad, action) == null && _session.Model is not { MemorySlots.Count: 0 }) does.Children.Add(Ui.Hint("Can be saved in the Launchpad's memory."));
         else if (macro == null) does.Children.Add(Ui.Hint("No macro on this pad."));
-        else if (macro.Steps.Count == 0) does.Children.Add(Ui.Hint("The macro has no steps yet."));
-        else if (macro.Steps.Count > MostShown) does.Children.Add(Ui.Hint($"and {macro.Steps.Count - MostShown} more"));
+        else if (!macro.AllSteps.Any()) does.Children.Add(Ui.Hint("The macro has no steps yet."));
+        else if (macro.AllSteps.Count() > MostShown) does.Children.Add(Ui.Hint($"and {macro.AllSteps.Count() - MostShown} more"));
 
         _pad.Content = Ui.Column([
             Ui.Heading(pad.Name),

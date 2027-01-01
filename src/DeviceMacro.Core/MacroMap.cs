@@ -184,7 +184,7 @@ public sealed class MacroMap
                     if (@out?.Loop != null) Join(p.Step, BlockPort.Jump, @out, p.R);
                     else if (@out != null) Jump(p.Step, BlockPort.Jump, @out.Step);
                 }
-                else if (s.Kind != StepKind.StopMacro && next != null) Join(p.Step, BlockPort.Next, next, p.R);
+                else if (!Ends(s) && next != null) Join(p.Step, BlockPort.Next, next, p.R);
             }
             else if (p.Loop)
             {
@@ -204,6 +204,9 @@ public sealed class MacroMap
         }
     }
 
+    /// <summary>Nothing comes after the step.</summary>
+    static bool Ends(MacroStep s) => s.Kind == StepKind.StopMacro || s is { Kind: StepKind.StopBranch, Branch: null };
+
     static bool CanFail(MacroStep s) => s.Kind is not (StepKind.Label or StepKind.GoToLabel) && (s.If ?? s).Label != null;
 
     /// <summary>The places that lines leave a box from.</summary>
@@ -211,7 +214,7 @@ public sealed class MacroMap
     {
         if (step == Start) return [BlockPort.Next];
         var s = _steps[step];
-        BlockPort[] own = s.Kind == StepKind.StopMacro ? [] : s.Kind is StepKind.GoToLabel or StepKind.LeaveRepeat ? [BlockPort.Jump]
+        BlockPort[] own = Ends(s) ? [] : s.Kind is StepKind.GoToLabel or StepKind.LeaveRepeat ? [BlockPort.Jump]
             : MacroBlocks.EndOf(_steps, _partners, step) < 0 ? [BlockPort.Next] : s.Kind == StepKind.Repeat ? [BlockPort.Round, BlockPort.Done] : [BlockPort.Yes, BlockPort.No];
         return CanFail(s) ? [.. own, BlockPort.Fail] : own;
     }

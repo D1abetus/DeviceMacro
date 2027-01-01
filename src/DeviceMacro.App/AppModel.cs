@@ -119,6 +119,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
         _player.Devices = this;
+        // The person asked for these lines, so they come also when the log leaves out what macros do.
+        _player.Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}");
         _player.Obs = Obs = new ObsLink(Connections);
         _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
         _player.Gamepad = Gamepad = new(gamepad ?? VigemGamepad.Open) { Look = Config.GamepadLook };
@@ -342,7 +344,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     {
         if (Config.FindMacro(Config.StartMacro) is not { } macro) return;
         // Right after the start the devices are still being connected, and a step that needs one would stop the macro.
-        var steps = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.Steps : []).ToList();
+        var steps = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.AllSteps : []).ToList();
         var kinds = steps.Select(s => s.Kind).ToHashSet();
         // A device that is asked about may be on its way too.
         var asked = steps.Select(s => s.If ?? s).Where(s => s.Kind == StepKind.IfDevice && !string.IsNullOrEmpty(s.Part)).Select(s => s.Part).ToHashSet();
@@ -364,7 +366,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     bool Runs(Macro macro, string id)
     {
         var seen = new HashSet<string>();
-        bool Look(Macro m) => m.Steps.Any(s => s.Kind == StepKind.RunMacro && s.MacroId is { } next && seen.Add(next) && (next == id || Config.FindMacro(next) is { } other && Look(other)));
+        bool Look(Macro m) => m.AllSteps.Any(s => s.Kind.PlaysMacro() && s.MacroId is { } next && seen.Add(next) && (next == id || Config.FindMacro(next) is { } other && Look(other)));
         return Look(macro);
     }
 
@@ -399,8 +401,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         var lent = new Dictionary<string, Macro>();
         var look = new Queue<Macro>(Config.Macros.Append(also).OfType<Macro>());
         while (look.TryDequeue(out var m))
-            foreach (var s in m.Steps)
-                if (s.Kind == StepKind.RunMacro && s.MacroId is { } id && !lent.ContainsKey(id) && Config.FindMacro(id) is { } other) lent[id] = other.Copy();
+            foreach (var s in m.AllSteps)
+                if (s.Kind.PlaysMacro() && s.MacroId is { } id && !lent.ContainsKey(id) && Config.FindMacro(id) is { } other) lent[id] = other.Copy();
         _player.Library = lent;
     }
 
@@ -408,7 +410,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     {
         if (Recorder.IsSlot(slot)) return "Macro stopped";
         var parts = slot.Split(':', 2);
-        if (parts is [ShortcutSlot or StartSlot or EventSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
+        if (parts is [ShortcutSlot or StartSlot or EventSlot or MacroPlayer.BesideSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
         return parts.Length == 2 ? ButtonTitle(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
     }
 
@@ -423,6 +425,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         return from switch
         {
             StartSlot => "Windows start",
+            MacroPlayer.BesideSlot => "Another macro",
             EventSlot => _eventTexts.TryGetValue(id, out string? what) ? $"Event {what}" : "Event",
             ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
             DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
@@ -1038,7 +1041,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public string? CompileProblem(Macro macro)
     {
         if (Program == null) return "Only the finished DeviceMacro.exe can make macros into programs.";
-        if (macro.Steps.Count == 0) return $"\"{macro.Name}\" has no steps yet.";
+        if (!macro.AllSteps.Any()) return $"\"{macro.Name}\" has no steps yet.";
         var unfit = MacroExe.Unfit(Config, macro).Select(MacroText.Short).Distinct().ToList();
         return unfit.Count == 0 ? null : $"\"{macro.Name}\" can't be made into an exe, because these steps work only inside DeviceMacro: {string.Join(", ", unfit)}.";
     }

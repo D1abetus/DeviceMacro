@@ -124,7 +124,7 @@ public sealed partial class Config
             {
                 if (p.GKeys![i] is not { } m) continue;
                 m.Repair();
-                if (m.Steps.Count == 0) continue;
+                if (!m.AllSteps.Any()) continue;
                 if (m.Name.Length == 0) m.Name = $"G{i + 1} macro";
                 m.Id = "";
                 // Copied profiles hold the same macro again, and one in the list is enough.

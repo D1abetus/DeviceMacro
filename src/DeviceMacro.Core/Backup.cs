@@ -31,7 +31,7 @@ public static class Backup
     const string NoteName = "backup.json", SettingsName = "settings.json";
     const int Format = 1;
 
-    static IEnumerable<MacroStep> SoundSteps(Config c) => c.Macros.SelectMany(m => m.Steps).Where(s => s.Kind == StepKind.Sound && !string.IsNullOrWhiteSpace(s.Target));
+    static IEnumerable<MacroStep> SoundSteps(Config c) => c.Macros.SelectMany(m => m.AllSteps).Where(s => s.Kind == StepKind.Sound && !string.IsNullOrWhiteSpace(s.Target));
     static string PathOf(string target) => Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
 
     /// <summary>The files in the app's own folders that the settings use, as folder and name.</summary>
@@ -63,8 +63,8 @@ public static class Backup
     {
         var all = macros.ToList();
         for (int i = 0; i < all.Count; i++)
-            foreach (var s in all[i].Steps)
-                if (s.Kind == StepKind.RunMacro && config.FindMacro(s.MacroId) is { } other && !all.Contains(other)) all.Add(other);
+            foreach (var s in all[i].AllSteps)
+                if (s.Kind.PlaysMacro() && config.FindMacro(s.MacroId) is { } other && !all.Contains(other)) all.Add(other);
         return all;
     }
 
@@ -193,7 +193,7 @@ public static class Backup
             config.Macros.Add(m);
             added.Add(m);
         }
-        foreach (var s in added.SelectMany(m => m.Steps))
+        foreach (var s in added.SelectMany(m => m.AllSteps))
             if (s.MacroId != null && ids.TryGetValue(s.MacroId, out var id)) s.MacroId = id;
         return added.Count;
     }
