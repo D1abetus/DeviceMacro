@@ -213,6 +213,9 @@ public partial class UiTests
         string Time(params MacroStep[] steps) => MacroTime.Of(new() { Steps = [.. steps] }, _ => null).ToString();
         Assert.Equal("at least 2sec", Time(each, wait, end, wait));
         MacroStep Written(string text) => new() { Kind = StepKind.Repeat, Each = true, Variable = "v", Text = text };
+        // Only one variable alone is taken for its value.
+        Assert.Equal("at least 1sec", Time(Written("{x}"), wait, end, new() { Kind = StepKind.Comment }));
+        Assert.Equal([true, true, false, false, false], new[] { "{x}", " {x} ", "{x} {y}", "{x}\nb", null }.Select(MacroVariables.IsOneVariable));
         Assert.Equal(("4sec", "1sec"), (Time(Written("a\nb\nc"), wait, end, wait), Time(Written(""), wait, end, wait)));
         MacroStep Until(int count) => new() { Kind = StepKind.Repeat, Until = true, Count = count, If = new() { Kind = StepKind.IfWindow } };
         Assert.Equal(("at least 2sec", "4sec"), (Time(Until(0), wait, end, wait), Time(Until(3), wait, end, wait)));

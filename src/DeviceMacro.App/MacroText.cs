@@ -145,7 +145,7 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         List<string> names = MacroVariables.Spot(s) is var (x, y) ? [x, y] : [];
-        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
         return names.Count > 0 ? $" → {string.Join(", ", names)}" : "";
     }
 
@@ -241,6 +241,10 @@ public static class MacroText
         StepKind.Wifi or StepKind.Bluetooth => $"Turn {(s.Kind == StepKind.Wifi ? "Wi-Fi" : "Bluetooth")} {s.Turn switch { Turn.On => "on", Turn.Off => "off", _ => "on or off" }}",
         StepKind.ConnectWifi => $"Connect to the Wi-Fi network {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
         StepKind.ConnectBluetooth => $"Connect the Bluetooth device {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
+        StepKind.ScanWifi => $"Scan for {(s.KnownOnly == true ? "saved " : "")}Wi-Fi networks{(s.Security is { } safe ? $" with {NetworkSteps.Securities.First(x => x.Value == safe).Name} security" : "")}",
+        StepKind.ScanBluetooth => $"Scan for {(s.KnownOnly == true ? "paired " : "")}Bluetooth devices",
+        StepKind.IfNearWifi => $"IF {(string.IsNullOrWhiteSpace(s.Target) ? "a saved Wi-Fi network" : $"the Wi-Fi network {s.Target.Trim()}")} {(s.Not == true ? "is not" : "is")} found",
+        StepKind.IfNearBluetooth => $"IF {(string.IsNullOrWhiteSpace(s.Target) ? "a paired Bluetooth device" : $"the Bluetooth device {s.Target.Trim()}")} {(s.Not == true ? "is not" : "is")} found",
         StepKind.ReadSignal => "Read the signal strength of Wi-Fi",
         StepKind.WaitSignal => $"Wait until the signal of Wi-Fi {(s.Not == true ? "is not" : "is")} {Limits(s)}",
         StepKind.IfSignal => $"IF the signal of Wi-Fi {(s.Not == true ? "is not" : "is")} {Limits(s)}",

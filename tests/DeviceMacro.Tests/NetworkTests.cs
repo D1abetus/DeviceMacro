@@ -86,6 +86,46 @@ public partial class UiTests
         Assert.Contains("No variable is chosen", MacroBlocks.Problem([new() { Kind = StepKind.ReadSignal }]));
     }
 
+    static readonly Nearby[] Around = [new("Cafe", false, "00-00-00-00-00-01", 90, WifiSecurity.Open), new("Home", true, "00-00-00-00-00-02", 60, WifiSecurity.Wpa2)];
+
+    [Fact]
+    public async Task The_networks_and_devices_near_are_saved_as_a_list()
+    {
+        var desk = new FakeDesktop();
+        desk.Net.Near.AddRange(Around);
+        var got = await PlayCommand(desk, new() { Kind = StepKind.ScanWifi, Variable = "w", LastScan = true }, new() { Kind = StepKind.Repeat, Each = true, Variable = "line", Text = "{w}" }, Say("<{line}>"), new() { Kind = StepKind.EndRepeat },
+            new() { Kind = StepKind.ScanBluetooth, Variable = "b", KnownOnly = true }, Say("{b}"));
+        Assert.Equal(("text:<Cafe> text:<Home> text:Home", 0), (got.Typed, got.Problems.Count));
+        Assert.Equal(["scan Wifi last", "scan Bluetooth"], desk.Net.Done);
+        Assert.Equal("Home\t60%\tWPA2\tsaved\t00-00-00-00-00-02", NetworkSteps.List(new() { Kind = StepKind.ScanWifi, Details = true, Security = WifiSecurity.Wpa2 }, Around));
+        Assert.Equal("Home\tpaired\t00-00-00-00-00-02", NetworkSteps.List(new() { Kind = StepKind.ScanBluetooth, Details = true, KnownOnly = true }, Around));
+        Assert.Contains("No variable is chosen", MacroBlocks.Problem([new() { Kind = StepKind.ScanBluetooth }]));
+    }
+
+    [Theory]
+    [InlineData(StepKind.IfNearWifi, "Cafe", null, "text:yes90")]
+    [InlineData(StepKind.IfNearWifi, "", null, "text:yes60")]
+    [InlineData(StepKind.IfNearWifi, "Other", null, "text:no0")]
+    [InlineData(StepKind.IfNearWifi, "Other", true, "text:yes0")]
+    [InlineData(StepKind.IfNearBluetooth, "Home", null, "text:yes")]
+    [InlineData(StepKind.IfNearBluetooth, "Other", null, "text:no")]
+    public async Task An_IF_tests_whether_a_network_or_device_is_near(StepKind kind, string name, bool? not, string typed)
+    {
+        var desk = new FakeDesktop();
+        desk.Net.Near.AddRange(Around);
+        string signal = kind == StepKind.IfNearWifi ? "{s}" : "";
+        var got = await PlayCommand(desk, new() { Kind = kind, Target = name, Not = not, Variable = "s" }, Say("yes" + signal), new() { Kind = StepKind.Else }, Say("no" + signal), new() { Kind = StepKind.EndIf });
+        Assert.Equal((typed, 0), (got.Typed, got.Problems.Count));
+    }
+
+    [Fact]
+    public void Each_network_is_once_in_the_list_and_the_strongest_is_first()
+    {
+        Nearby[] found = [new("Home", false, "", 70, WifiSecurity.Wpa2), new("", false, "x", 99), new("Cafe", false, "y", 80), new("Home", true, "z", 60, WifiSecurity.Wpa2)];
+        Assert.Equal([new("Cafe", false, "y", 80), new("Home", true, "z", 70, WifiSecurity.Wpa2)], WindowsNetwork.OneOfEach(found));
+        Assert.Equal([WifiSecurity.Open, WifiSecurity.Wep, WifiSecurity.Wpa2, WifiSecurity.Wpa3], new[] { WindowsNetwork.SecurityOf(1, false), WindowsNetwork.SecurityOf(1, true), WindowsNetwork.SecurityOf(7, true), WindowsNetwork.SecurityOf(9, true) }.Select(x => x!.Value));
+    }
+
     [Fact]
     public async Task A_macro_wakes_a_computer_by_its_MAC_address()
     {
@@ -168,6 +208,30 @@ public partial class UiTests
         Shot(between, "275-if-signal");
         between.Close();
 
+        desk.Net.Near.AddRange(Around);
+        d = Open(menu, "Scan for Wi-Fi networks");
+        Assert.Equal("Scan for Wi-Fi networks", MacroText.Describe(d.Step));
+        d.Step.Details = true;
+        Try(d, "Test", "Cafe\t90%\tOpen\tnot saved\t00-00-00-00-00-01\nHome\t60%\tWPA2\tsaved\t00-00-00-00-00-02");
+        Shot(d, "276-scan-wifi");
+        d.Close();
+
+        d = Open(menu, "IF Wi-Fi network is found");
+        Assert.Equal("IF a saved Wi-Fi network is found", MacroText.Describe(d.Step));
+        Write(d, "Cafe");
+        Assert.Equal("IF the Wi-Fi network Cafe is found", MacroText.Describe(d.Step));
+        Shot(d, "277-if-wifi-found");
+        d.Close();
+
+        d = Open(menu, "Scan for Bluetooth devices");
+        Shot(d, "278-scan-bluetooth");
+        d.Close();
+
+        d = Open(menu, "IF Bluetooth device is found");
+        Write(d, "Home");
+        Shot(d, "279-if-bluetooth-found");
+        d.Close();
+
         d = Open(menu, "Connect a Bluetooth device");
         Shot(d, "272-connect-bluetooth");
         d.Close();
@@ -194,6 +258,11 @@ public partial class UiTests
             await Refuses(() => net.Connect(what, "no such thing", default), "This computer has no Wi-Fi.", "Windows has not saved", "No Bluetooth device called");
         }
         Assert.Equal(0, net.WifiSignal());
+        await Refuses(() => net.Scan(Wireless.Wifi, true, default), "This computer has no Wi-Fi.");
+        // No device answers, because there is no Bluetooth to ask with.
+        Assert.False(WindowsNetwork.Answers("001122334455", default));
+        Assert.Empty(await net.Scan(Wireless.Bluetooth, true, default));
+        Assert.Null(await net.Find(Wireless.Bluetooth, "no such thing", true, default));
         Assert.Empty(await net.Known(Wireless.Bluetooth, default));
         await net.Wake(WakeOnLan.Read("02-00-00-00-00-01")!, default);
         // The router of the network answers.

@@ -43,12 +43,16 @@ public sealed partial class MacroVariables
     /// <summary>The text with values in the place of {names}. What is not a variable stays as it is.</summary>
     public string Fill(string text) => !text.Contains('{') ? text : Marks().Replace(text, m => Get(m.Groups[1].Value) ?? m.Value);
 
+    /// <summary>Whether there is nothing but one {name} in the text.</summary>
+    public static bool IsOneVariable(string? text) => text?.Trim() is { } t && Marks().Match(t) is { Success: true, Index: 0 } m && m.Length == t.Length;
+
     /// <summary>The step as it is played now: with values in the place of the {names} in its texts, and with its calculated numbers.</summary>
     public MacroStep Fill(MacroStep s)
     {
         // A calculation reads its variables itself, and the lines of a data list are taken as they are.
+        // Only a REPEAT whose whole list is one variable goes through the lines of its value.
         // A value that came from outside, such as from the clipboard, must never become a part of a command.
-        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell) && s.Each != true;
+        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell) && (s.Each != true || IsOneVariable(s.Text));
         static bool Has(string? t) => t?.Contains('{') == true;
         if (s.Numbers == null && !(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
         string? Put(string? t) => t == null ? null : Fill(t);
@@ -122,6 +126,9 @@ public sealed partial class MacroVariables
         if (place != null) s.SpotVariable ??= Free(place, "_x", "_y");
         if (s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
         if (s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal) s.Variable ??= Free("wifi_signal", "");
+        if (s.Kind == StepKind.ScanWifi) s.Variable ??= Free("wifi_networks", "");
+        if (s.Kind == StepKind.IfNearWifi) s.Variable ??= Free("network_signal", "");
+        if (s.Kind == StepKind.ScanBluetooth) s.Variable ??= Free("bluetooth_devices", "");
         if (s.Kind == StepKind.IfCode) s.Variable ??= Free("code_text", "");
         if (s.Kind == StepKind.Ask) s.Variable ??= Free("answer", "");
         if (s.Kind == StepKind.Choose) s.Variable ??= Free(s.Choice switch { ChoiceOf.File => "file", ChoiceOf.Folder => "folder", ChoiceOf.Date => "date", ChoiceOf.Color => "color", ChoiceOf.Duration => "duration", _ => "choice" }, "");
@@ -143,7 +150,7 @@ public sealed partial class MacroVariables
         var taken = Of(all).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var s in pasted.Select(p => p.If ?? p))
         {
-            if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
+            if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
             {
                 s.Variable = null;
                 GiveNames(s, all.Concat(pasted));

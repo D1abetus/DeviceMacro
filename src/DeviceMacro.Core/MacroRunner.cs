@@ -111,7 +111,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.ReadSignal or StepKind.ReadZone || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.ReadSignal or StepKind.ReadZone or StepKind.ScanWifi or StepKind.ScanBluetooth || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if ((steps[i].If ?? steps[i]).Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -651,6 +651,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
             case StepKind.IfWifi or StepKind.IfBluetooth: return await Desk.Network.IsConnected(NetworkSteps.Of(s), s.Target ?? "", stop);
+            case StepKind.IfNearWifi or StepKind.IfNearBluetooth:
+                var near = await Desk.Network.Find(s, stop);
+                if (s.Kind == StepKind.IfNearWifi && MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, Percent(near?.Signal ?? 0));
+                return near != null;
             case StepKind.IfSignal: return NetworkSteps.IsBetween(s, Signal(s));
             case StepKind.IfDns:
                 if (await Desk.AddressFromDns(s, stop) is not { } ip) return false;
@@ -909,6 +913,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.Wifi or StepKind.Bluetooth: await Desk.Network.Switch(NetworkSteps.Of(s), s.Turn ?? Turn.Toggle, stop); break;
             case StepKind.ConnectWifi or StepKind.ConnectBluetooth: await Connect(s); break;
             case StepKind.ReadSignal: SetVariable(s.Variable, Percent(Desk.Network.WifiSignal())); break;
+            case StepKind.ScanWifi or StepKind.ScanBluetooth: SetVariable(s.Variable, await Desk.Network.Scan(s, stop)); break;
             case StepKind.WaitSignal: await Expect(s, () => NetworkSteps.IsBetween(s, Signal(s)) != (s.Not == true), "The strength of Wi-Fi did not change enough in time."); break;
             case StepKind.WakeComputer:
                 var mac = NetworkSteps.MacToWake(s);

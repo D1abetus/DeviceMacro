@@ -128,6 +128,7 @@ public sealed class StepDialog : Dialog
             Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AddressFromDns(Now(s).Copy(), stop) is { } ip ? $"DNS gave {ip}." : "DNS gave no IP address."))],
         StepKind.Wifi or StepKind.Bluetooth or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.ConnectWifi or StepKind.ConnectBluetooth => WirelessParts(s),
         StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal => SignalParts(s),
+        StepKind.ScanWifi or StepKind.ScanBluetooth or StepKind.IfNearWifi or StepKind.IfNearBluetooth => NearbyParts(s),
         StepKind.WakeComputer => WakeParts(s),
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
@@ -1246,6 +1247,7 @@ public sealed class StepDialog : Dialog
     [
         .. ListLines(s), VariableChoice(s, "Put the line in"),
         Hint("Everything between REPEAT and END REPEAT is played once for each line, from the first to the last. In the steps inside, write the name of the variable in braces, or choose it with Insert a variable."),
+        Hint("To go through a list that is in a variable, write only its name in braces here, such as {wifi_networks}."),
         Hint("The file is read when the repeating begins. Empty lines at its end do not count, and without any lines the steps inside are not played.")
     ];
 
@@ -1402,6 +1404,31 @@ public sealed class StepDialog : Dialog
             choose.IsEnabled = true;
         };
         return Field(label, Fillable(box, choose));
+    }
+
+    Control[] NearbyParts(MacroStep s)
+    {
+        bool wifi = NetworkSteps.Of(s) == Wireless.Wifi;
+        var wait = Hint(wifi ? "A scan takes up to 4 seconds. Hidden networks are left out." : "A scan takes about half a minute. Devices are found when they are connected, or on and set to be found. Paired phones, headphones and other ordinary Bluetooth devices answer also without that. Paired mice and other low energy devices are found only when they are connected.");
+        Control[] last = wifi ? [Check("Use the last scan of Windows and do not wait for a new one", s.LastScan, v => s.LastScan = v)] : [];
+        Control[] location = wifi ? [Hint("Windows counts looking for networks as using your location, so it can ask for permission. DeviceMacro does not save or send your location."),
+            Ui.Button("Open the location settings of Windows", async () =>
+            {
+                try { if (!await Launcher.LaunchUriAsync(new("ms-settings:privacy-location"))) _result.Text = "The settings did not open."; }
+                catch (Exception e) { _result.Text = e.Message; }
+            })] : [];
+        Control Named(string label, string empty) => Field(label, Box(s.Variable, empty, v => s.Variable = MacroVariables.Clean(v), 220));
+        if (s.IsCondition)
+            return [NetworkName(s, wifi, wifi ? "Any saved network" : "Any paired device"),
+                Hint(wifi ? "The network does not need to be connected. Leave the name empty if any network that Windows has saved will do." : "The device does not need to be connected. Leave the name empty if any paired device will do."),
+                .. wifi ? [Named("Save the signal strength to the variable", "Not saved")] : Array.Empty<Control>(), .. last, wait, .. location,
+                Test("Test", () => AskNow("Scanning…", async (d, stop) => await d.Network.Find(Now(s), stop) is { } found ? $"{found.Name} was found{(wifi ? $", signal {found.Signal}%" : "")}." : "It was not found."))];
+        return [Named("Save the list to the variable", wifi ? "Such as wifi_networks" : "Such as bluetooth_devices"),
+            Field("Each line has", Ui.Choice<bool>([("The name", false), (wifi ? "Name, signal, security, saved and address" : "Name, paired and address", true)], s.Details == true, v => s.Details = v ? true : null)),
+            .. wifi ? [Field("Security", Ui.Choice<WifiSecurity?>([("Any", null), .. NetworkSteps.Securities.Select(x => (x.Name, (WifiSecurity?)x.Value))], s.Security, v => s.Security = v))] : Array.Empty<Control>(),
+            Check(wifi ? "Only networks that Windows has saved" : "Only paired devices", s.KnownOnly, v => s.KnownOnly = v), .. last,
+            Hint($"{(wifi ? "The strongest network is first. " : "")}The list has one line for each. To go through it, write only the variable in braces as the lines of REPEAT for each line. There are tabs between the parts of a line."), wait, .. location,
+            Test("Test", () => AskNow("Scanning…", async (d, stop) => await d.Network.Scan(Now(s), stop) is { Length: > 0 } list ? list : wifi ? "No networks were found. Check that Wi-Fi is on." : "No devices were found. Check that Bluetooth is on."))];
     }
 
     enum SignalIs { AtLeast, AtMost, Between }

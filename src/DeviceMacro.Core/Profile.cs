@@ -17,7 +17,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     IfProgram, IfBattery, IfCharging, IfNetwork, IfIdle,
     Wallpaper,
     ReadSignal, WaitSignal, IfSignal,
-    IfTime, ReadZone }
+    IfTime, ReadZone,
+    ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth }
 /// <summary>What the person chooses while a macro plays.</summary>
 public enum ChoiceOf { List, File, Folder, Date, Color, Duration }
 /// <summary>The days that a clock time is for. Without this, every day.</summary>
@@ -237,6 +238,15 @@ public sealed class MacroStep
     /// <summary>The strength of Wi-Fi that is waited for or compared, in percent. Null is without a limit.</summary>
     public int? Least { get; set; }
     public int? Most { get; set; }
+    // For scanning Wi-Fi and Bluetooth, see NetworkSteps.
+    /// <summary>Each line of the list has everything that is known, with tabs between, instead of only the name.</summary>
+    public bool? Details { get; set; }
+    /// <summary>Only the networks that Windows has saved or the devices that are paired.</summary>
+    public bool? KnownOnly { get; set; }
+    /// <summary>Takes what Windows found the last time, instead of waiting for a new scan. Only for Wi-Fi.</summary>
+    public bool? LastScan { get; set; }
+    /// <summary>Only the networks with this security. Null is any.</summary>
+    public WifiSecurity? Security { get; set; }
     /// <summary>The value comes from the clipboard instead of from Text.</summary>
     public bool? FromClipboard { get; set; }
     /// <summary>For a new variable: one that exists keeps its value. For a data list: it goes on from the next line when the macro is played again.</summary>
@@ -269,7 +279,7 @@ public sealed class MacroStep
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfProfile or StepKind.IfDevice
-        or StepKind.IfProgram or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfNetwork or StepKind.IfIdle or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.IfSignal or StepKind.IfTime;
+        or StepKind.IfProgram or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfNetwork or StepKind.IfIdle or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.IfSignal or StepKind.IfTime or StepKind.IfNearWifi or StepKind.IfNearBluetooth;
 
     public MacroStep Copy()
     {
