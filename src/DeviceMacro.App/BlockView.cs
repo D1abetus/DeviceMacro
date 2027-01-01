@@ -1,0 +1,478 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.App;
+
+/// <summary>
+/// Block mode of the macro editor: the steps as boxes that are joined with lines. The places come from <see cref="MacroMap"/>.
+/// It is drawn as one picture and only where it is in sight, because a recording can have thousands of steps.
+/// </summary>
+sealed class BlockView : Panel
+{
+    const double Dot = 18, Shake = 6, Edge = 30, Smallest = 0.25, Biggest = 2;
+
+    static readonly Color Blue = Color.Parse("#1E88E5"), Green = Color.Parse("#43A047"), Red = Color.Parse("#E53935");
+
+    sealed class Board(BlockView view) : Control
+    {
+        public override void Render(DrawingContext dc) => view.Draw(dc);
+    }
+
+    readonly Board _board;
+    readonly ScrollViewer _scroll;
+    readonly TextBlock _percent = new() { MinWidth = 44, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    readonly DispatcherTimer _along = new() { Interval = TimeSpan.FromMilliseconds(20) };
+    readonly HashSet<int> _picked = [];
+    IReadOnlyList<MacroStep> _steps = [];
+    IReadOnlyList<int>? _start;
+    /// <summary>All that goes when a selected IF or REPEAT is deleted or copied.</summary>
+    HashSet<int> _with = [];
+    int _marked = -2;
+    double _zoom = 1;
+
+    enum Doing { Nothing, Pressing, Moving, Joining, Painting, Panning }
+    Doing _doing;
+    int _at = -2;
+    BlockPort? _port;
+    bool _only;
+    Point _from, _now, _inView;
+    Vector _offset;
+    HashSet<int> _kept = [];
+    Dictionary<int, (int X, int Y)> _places = [];
+
+    public MacroMap Map { get; private set; } = new([]);
+    public double Zoom => _zoom;
+
+    /// <summary>The selected steps in order, without the Start box.</summary>
+    public List<int> Selected => [.. _picked.Where(i => i >= 0).Order()];
+
+    public event Action? SelectionChanged;
+    /// <summary>A double click on a box.</summary>
+    public event Action<int>? Opened;
+    /// <summary>A click on the dot that a line leaves from.</summary>
+    public event Action<int, BlockPort>? PortPressed;
+    /// <summary>A line was drawn from a dot to another box.</summary>
+    public event Action<int, BlockPort, int>? Joined;
+    /// <summary>Boxes were dragged to new places.</summary>
+    public event Action<IReadOnlyDictionary<int, (int X, int Y)>>? Moved;
+    public event Action? ArrangePressed;
+
+    public BlockView()
+    {
+        _board = new(this) { Focusable = true, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, FocusAdorner = null };
+        Avalonia.Automation.AutomationProperties.SetName(_board, "Blocks");
+        _scroll = new() { Content = _board, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Button Small(string text, string tip, Action act)
+        {
+            var b = Ui.Button(text, act, tip);
+            (b.MinWidth, b.HorizontalContentAlignment, b.Focusable) = (34, HorizontalAlignment.Center, false);
+            Avalonia.Automation.AutomationProperties.SetName(b, tip);
+            return b;
+        }
+        var tools = Ui.Row(Small("Arrange", "Puts all boxes back in order", () => ArrangePressed?.Invoke()), Small("−", "Smaller (Ctrl and the wheel)", () => ZoomBy(1 / 1.25)), _percent, Small("+", "Bigger (Ctrl and the wheel)", () => ZoomBy(1.25)));
+        Children.Add(_scroll);
+        Children.Add(new Border
+        {
+            Child = tools, Background = Ui.Panel, BorderBrush = Ui.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Margin = new Thickness(0, 10, 24, 0),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+        });
+        _scroll.ScrollChanged += (_, _) => _board.InvalidateVisual();
+        _scroll.SizeChanged += (_, _) => Resize();
+        _scroll.AddHandler(PointerWheelChangedEvent, Wheel, RoutingStrategies.Tunnel);
+        ActualThemeVariantChanged += (_, _) => _board.InvalidateVisual();
+        _board.PointerPressed += Pressed;
+        _board.PointerMoved += (_, e) => Move(e);
+        _board.PointerReleased += Released;
+        _board.PointerCaptureLost += (_, _) => Cancel();
+        _along.Tick += (_, _) => ScrollAlong();
+        DetachedFromVisualTree += (_, _) => Cancel();
+        ShowZoom();
+    }
+
+    public FlyoutBase? Menu { set => _board.ContextFlyout = value; }
+    public bool HasFocus => _board.IsKeyboardFocusWithin;
+    public void TakeFocus() => _board.Focus();
+    /// <summary>The mouse holds something.</summary>
+    public bool Busy => _doing != Doing.Nothing;
+
+    public void Show(IReadOnlyList<MacroStep> steps, IReadOnlyList<int>? start)
+    {
+        Cancel();
+        (_steps, _start) = (steps, start);
+        Map = new(steps, start);
+        _picked.RemoveWhere(i => Map.Find(i) == null);
+        Resize();
+        CountWith();
+    }
+
+    public void Select(IEnumerable<int> steps)
+    {
+        HashSet<int> now = [.. steps.Where(i => Map.Find(i) != null)];
+        if (now.SetEquals(_picked)) return;
+        _picked.Clear();
+        _picked.UnionWith(now);
+        CountWith();
+        SelectionChanged?.Invoke();
+    }
+
+    void CountWith()
+    {
+        _with = [.. _picked.SelectMany(Map.Whole)];
+        _board.InvalidateVisual();
+    }
+
+    /// <summary>Every step of the selected boxes, with what is inside a selected IF or REPEAT.</summary>
+    public List<int> Whole => [.. _with.Order()];
+
+    /// <summary>The step that a debugged macro does next, or null.</summary>
+    public void Mark(int? step)
+    {
+        int now = step is { } s ? BoxOf(s) : -2;
+        if (now == _marked) return;
+        _marked = now;
+        if (now >= 0) ScrollTo(now);
+        _board.InvalidateVisual();
+    }
+
+    /// <summary>The box of a step. An END REPEAT is shown by its REPEAT.</summary>
+    int BoxOf(int step)
+    {
+        if (step < 0 || step >= _steps.Count) return -2;
+        if (Map.Find(step) != null) return step;
+        int partner = MacroBlocks.Partners(_steps)[step];
+        return _steps[step].Kind == StepKind.EndRepeat && partner >= 0 ? partner : -2;
+    }
+
+    public void ScrollTo(int step)
+    {
+        if (Map.Find(step) is not { } b) return;
+        _scroll.UpdateLayout();
+        var (view, room) = (_scroll.Viewport, 40 * _zoom);
+        double Near(double now, double size, double from, double to) => to + room > now + size ? Math.Min(from - room, to + room - size) : from - room < now ? from - room : now;
+        _scroll.Offset = new Vector(Math.Max(0, Near(_scroll.Offset.X, view.Width, b.X * _zoom, (b.X + MacroMap.Width) * _zoom)), Math.Max(0, Near(_scroll.Offset.Y, view.Height, b.Y * _zoom, (b.Y + MacroMap.Height) * _zoom)));
+    }
+
+    // --- size --------------------------------------------------------------------------
+
+    void Resize()
+    {
+        // Room around the boxes, so that there is somewhere to drag them to.
+        var (x, y) = Map.Size;
+        _board.Width = Math.Max(_scroll.Viewport.Width, (x + 200) * _zoom);
+        _board.Height = Math.Max(_scroll.Viewport.Height, (y + 160) * _zoom);
+        _board.InvalidateVisual();
+    }
+
+    void ShowZoom() => _percent.Text = $"{Math.Round(_zoom * 100)} %";
+
+    public void ZoomBy(double by) => ZoomBy(by, new Point(_scroll.Viewport.Width / 2, _scroll.Viewport.Height / 2));
+
+    /// <param name="around">This place of the view stays where it is.</param>
+    void ZoomBy(double by, Point around)
+    {
+        double next = Math.Clamp(_zoom * by, Smallest, Biggest);
+        if (Math.Abs(next - 1) < 0.02) next = 1;
+        if (next == _zoom || Busy) return;
+        var place = (_scroll.Offset + around) / _zoom;
+        _zoom = next;
+        ShowZoom();
+        Resize();
+        _scroll.UpdateLayout();
+        _scroll.Offset = new Vector(Math.Max(0, place.X * _zoom - around.X), Math.Max(0, place.Y * _zoom - around.Y));
+    }
+
+    void Wheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+        e.Handled = true;
+        if (e.Delta.Y != 0) ZoomBy(Math.Pow(1.12, e.Delta.Y), e.GetPosition(_scroll));
+    }
+
+    // --- the mouse ---------------------------------------------------------------------
+
+    static Rect RectOf(BlockBox b) => new(b.X, b.Y, MacroMap.Width, MacroMap.Height);
+    static Point PortOf(BlockBox b, BlockPort port) => MacroMap.PortAt(b, port) is var (x, y) ? new(x, y) : default;
+
+    int BoxAt(Point p) => Map.Boxes.Where(b => RectOf(b).Contains(p)).Select(b => (int?)b.Step).LastOrDefault() ?? -2;
+
+    /// <summary>A line can be dropped on the IN dot too, which reaches over the top of the box.</summary>
+    int TargetAt(Point p) => BoxAt(p) is > -2 and var at ? at : Map.Boxes.Where(b => Near(new(b.X + MacroMap.Width / 2.0, b.Y), p)).Select(b => (int?)b.Step).LastOrDefault() ?? -2;
+
+    (int Step, BlockPort Port)? PortUnder(Point p)
+    {
+        foreach (var b in Map.Boxes)
+            if (RectOf(b).Inflate(Dot).Contains(p))
+                foreach (var port in Map.Ports(b.Step))
+                    if (Near(PortOf(b, port), p)) return (b.Step, port);
+        return null;
+    }
+
+    static bool Near(Point a, Point b) => Point.Distance(a, b) <= Dot + 1;
+
+    void Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (Busy) return;
+        _board.Focus();
+        var about = e.GetCurrentPoint(_board).Properties;
+        _from = _now = e.GetPosition(_board) / _zoom;
+        _inView = e.GetPosition(_scroll);
+        if (about.IsMiddleButtonPressed)
+        {
+            (_doing, _offset) = (Doing.Panning, _scroll.Offset);
+            _board.Cursor = new Cursor(StandardCursorType.SizeAll);
+            e.Pointer.Capture(_board);
+            e.Handled = true;
+            return;
+        }
+        var port = PortUnder(_from);
+        int at = port?.Step ?? BoxAt(_from);
+        if (about.IsRightButtonPressed)
+        {
+            // The menu is for the box under the mouse.
+            if (at > -2 && !_picked.Contains(at)) Select([at]);
+            return;
+        }
+        if (!about.IsLeftButtonPressed) return;
+        e.Handled = true;
+        bool add = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        if (port == null && at >= 0 && e.ClickCount == 2 && !add)
+        {
+            Select([at]);
+            // After this click is over, so that the window does not open in the middle of it.
+            Dispatcher.UIThread.Post(() => Opened?.Invoke(at));
+            return;
+        }
+        (_at, _port, _doing, _only) = (at, port?.Port, Doing.Pressing, false);
+        _kept = add ? [.. _picked] : [];
+        if (port == null && at > -2)
+        {
+            if (add) Select(_picked.Contains(at) ? _picked.Where(i => i != at) : _picked.Append(at));
+            // Pressing one of many may start dragging them all, so the others are let go only on release.
+            else if (_picked.Contains(at)) _only = true;
+            else Select([at]);
+        }
+        else if (at == -2 && !add) Select([]);
+        e.Pointer.Capture(_board);
+    }
+
+    void Move(PointerEventArgs e)
+    {
+        _inView = e.GetPosition(_scroll);
+        if (_doing == Doing.Nothing)
+        {
+            var p = e.GetPosition(_board) / _zoom;
+            _board.Cursor = PortUnder(p) != null ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+            return;
+        }
+        e.Handled = true;
+        if (_doing == Doing.Panning)
+        {
+            var by = e.GetPosition(_scroll) - _from * _zoom + _offset;
+            _scroll.Offset = new Vector(Math.Max(0, _offset.X - by.X), Math.Max(0, _offset.Y - by.Y));
+            return;
+        }
+        Follow(e.GetPosition(_board) / _zoom);
+    }
+
+    void Follow(Point to)
+    {
+        _now = to;
+        if (_doing == Doing.Pressing)
+        {
+            // A hand that shakes a little during a click is not dragging.
+            if (Math.Abs(_now.X - _from.X) * _zoom < Shake && Math.Abs(_now.Y - _from.Y) * _zoom < Shake) return;
+            _doing = _port != null ? Doing.Joining : _at > -2 && _picked.Contains(_at) ? Doing.Moving : _at > -2 ? Doing.Nothing : Doing.Painting;
+            if (_doing == Doing.Nothing) return;
+            _places = Map.Boxes.ToDictionary(b => b.Step, b => (b.X, b.Y));
+            _along.Start();
+        }
+        if (_doing == Doing.Moving)
+        {
+            // The others stand still until the boxes are let go.
+            Map = new(_steps, _start, Dragged(true));
+            Resize();
+        }
+        else if (_doing == Doing.Painting)
+        {
+            var box = new Rect(_from, _now).Normalize();
+            Select(Map.Boxes.Where(b => box.Intersects(RectOf(b))).Select(b => b.Step).Union(_kept));
+        }
+        _board.InvalidateVisual();
+    }
+
+    Dictionary<int, (int X, int Y)> Dragged(bool all)
+    {
+        var by = _now - _from;
+        // All of them stop when the first one meets the edge, so that they keep their places to each other.
+        var moved = _places.Where(p => _picked.Contains(p.Key)).ToList();
+        double x = Math.Max(by.X, -moved.Min(p => p.Value.X)), y = Math.Max(by.Y, -moved.Min(p => p.Value.Y));
+        var now = moved.ToDictionary(p => p.Key, p => MacroMap.Snap(p.Value.X + x, p.Value.Y + y));
+        if (all) foreach (var (step, place) in _places) now.TryAdd(step, place);
+        return now;
+    }
+
+    void Released(object? sender, PointerReleasedEventArgs e)
+    {
+        var (doing, at, port, only) = (_doing, _at, _port, _only);
+        if (doing == Doing.Nothing) return;
+        e.Handled = true;
+        var places = doing == Doing.Moving ? Dragged(false).Where(p => p.Value != _places[p.Key]).ToDictionary() : [];
+        int target = doing == Doing.Joining ? TargetAt(_now) : -2;
+        Cancel();
+        e.Pointer.Capture(null);
+        if (doing == Doing.Pressing && port is { } pressed) PortPressed?.Invoke(at, pressed);
+        else if (doing == Doing.Pressing && only) Select([at]);
+        else if (doing == Doing.Joining && target > -2 && target != at) Joined?.Invoke(at, port!.Value, target);
+        else if (places.Count > 0) Moved?.Invoke(places);
+    }
+
+    /// <summary>Lets go of what the mouse holds, and everything is as before.</summary>
+    public void Cancel()
+    {
+        if (_doing == Doing.Nothing) return;
+        bool moving = _doing == Doing.Moving;
+        _doing = Doing.Nothing;
+        _along.Stop();
+        _board.Cursor = Cursor.Default;
+        if (moving) Map = new(_steps, _start);
+        Resize();
+    }
+
+    /// <summary>Near an edge of the view it moves along.</summary>
+    void ScrollAlong()
+    {
+        static double By(double at, double size) => Math.Clamp((at < Edge ? at - Edge : Math.Max(0, at - (size - Edge))) / 2, -16, 16);
+        var by = new Vector(By(_inView.X, _scroll.Viewport.Width), By(_inView.Y, _scroll.Viewport.Height));
+        if (by == default) return;
+        var old = _scroll.Offset;
+        _scroll.Offset = new Vector(Math.Clamp(old.X + by.X, 0, Math.Max(0, _scroll.Extent.Width - _scroll.Viewport.Width)), Math.Clamp(old.Y + by.Y, 0, Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height)));
+        if (_scroll.Offset != old) Follow(_now + (_scroll.Offset - old) / _zoom);
+    }
+
+    // --- the picture -------------------------------------------------------------------
+
+    static (string Text, Color Color) Look(BlockPort port) => port switch
+    {
+        BlockPort.Yes => ("YES", Green), BlockPort.No => ("NO", Red), BlockPort.Round => ("LOOP", Green), BlockPort.Done => ("DONE", Blue), BlockPort.Jump => ("GO", Blue), BlockPort.Fail => ("FAIL", Red), _ => ("OK", Blue)
+    };
+
+    static readonly Dictionary<Color, (IBrush Fill, IPen Line, IPen Dashed)> Inks = new[] { Blue, Green, Red }.ToDictionary(c => c, c =>
+    {
+        var line = new SolidColorBrush(c, 0.8).ToImmutable();
+        return ((IBrush)new SolidColorBrush(c).ToImmutable(), (IPen)new Pen(line, 2.5).ToImmutable(), (IPen)new Pen(line, 2.5, new DashStyle([3, 2], 0)).ToImmutable());
+    });
+
+    FormattedText Write(string text, double size, IBrush brush, double width = 0, int lines = 1, FontWeight weight = FontWeight.Normal)
+    {
+        var t = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(TextElement.GetFontFamily(this), FontStyle.Normal, weight), size, brush);
+        if (width > 0) (t.MaxTextWidth, t.MaxLineCount, t.Trimming, t.TextAlignment) = (width, lines, TextTrimming.CharacterEllipsis, TextAlignment.Center);
+        return t;
+    }
+
+    void Draw(DrawingContext dc)
+    {
+        // Also the empty parts take the mouse.
+        dc.FillRectangle(Brushes.Transparent, new Rect(_board.Bounds.Size));
+        var seen = new Rect(_scroll.Offset.X / _zoom, _scroll.Offset.Y / _zoom, _scroll.Viewport.Width / _zoom, _scroll.Viewport.Height / _zoom);
+        using var _ = dc.PushTransform(Matrix.CreateScale(_zoom, _zoom));
+        if (_zoom >= 0.5)
+            for (double x = Math.Floor(seen.X / 40) * 40; x < seen.Right; x += 40)
+                for (double y = Math.Floor(seen.Y / 40) * 40; y < seen.Bottom; y += 40) dc.FillRectangle(Ui.Edge, new Rect(x - 1, y - 1, 2, 2));
+
+        foreach (var l in Map.Lines) DrawLine(dc, l, seen);
+        foreach (var b in Map.Boxes) if (seen.Intersects(RectOf(b).Inflate(Dot))) DrawBox(dc, b);
+        // On top, because a dot can reach over the next box.
+        HashSet<int> entered = [.. Map.Lines.Where(l => !l.Back).Select(l => l.To)];
+        foreach (var b in Map.Boxes)
+        {
+            if (!seen.Intersects(RectOf(b).Inflate(Dot))) continue;
+            if (b.Step >= 0) DrawDot(dc, new(b.X + MacroMap.Width / 2.0, b.Y), "IN", Blue, entered.Contains(b.Step) ? 1 : 0.4);
+            foreach (var port in Map.Ports(b.Step)) DrawDot(dc, PortOf(b, port), Look(port).Text, Look(port).Color);
+        }
+        if (_steps.Count == 0 && Map.Find(MacroMap.Start) is { } start)
+            dc.DrawText(Write("No steps yet. Press RECORD, click OK to choose a step, or add steps from the pictures on the left.", 14, Ui.Muted), new Point(start.X, start.Y + MacroMap.Height + 40));
+        if (_doing == Doing.Joining && _port is { } from && Map.Find(_at) is { } source)
+        {
+            var (_, color) = Look(from);
+            dc.DrawLine(Inks[color].Line, PortOf(source, from), _now);
+            dc.DrawEllipse(Inks[color].Fill, null, _now, 5, 5);
+            if (TargetAt(_now) is > -2 and var t && t != _at && Map.Find(t) is { } target) dc.DrawRectangle(null, new Pen(Inks[color].Fill, 3), new RoundedRect(RectOf(target), 10));
+        }
+        if (_doing == Doing.Painting) dc.DrawRectangle(new SolidColorBrush(Blue, 0.2), new Pen(Inks[Blue].Fill, 1), new Rect(_from, _now).Normalize());
+    }
+
+    void DrawLine(DrawingContext dc, BlockLine l, Rect seen)
+    {
+        var all = l.Points;
+        double left = all.Min(p => p.X), top = all.Min(p => p.Y);
+        if (!seen.Inflate(10).Intersects(new Rect(left, top, all.Max(p => p.X) - left + 1, all.Max(p => p.Y) - top + 1))) return;
+        var ink = Inks[Look(l.Port).Color];
+        var shape = new StreamGeometry();
+        using (var g = shape.Open())
+        {
+            g.BeginFigure(new(all[0].X, all[0].Y), false);
+            for (int i = 1; i < all.Count - 1; i++)
+            {
+                // Round corners, smaller where the line is short.
+                Point a = new(all[i - 1].X, all[i - 1].Y), b = new(all[i].X, all[i].Y), c = new(all[i + 1].X, all[i + 1].Y);
+                double before = Point.Distance(a, b), after = Point.Distance(b, c), r = Math.Min(12, Math.Min(before, after) / 2);
+                if (r <= 0) continue;
+                g.LineTo(b + (a - b) * (r / before));
+                g.QuadraticBezierTo(b, b + (c - b) * (r / after));
+            }
+            g.LineTo(new(all[^1].X, all[^1].Y));
+            g.EndFigure(false);
+        }
+        dc.DrawGeometry(null, l.Port is BlockPort.Jump or BlockPort.Fail ? ink.Dashed : ink.Line, shape);
+        if (!l.Back) return;
+        var arrow = new StreamGeometry();
+        using (var g = arrow.Open())
+        {
+            var (x, y) = all[^1];
+            g.BeginFigure(new(x, y), true);
+            g.LineTo(new(x - 11, y - 7));
+            g.LineTo(new(x - 11, y + 7));
+            g.EndFigure(true);
+        }
+        dc.DrawGeometry(ink.Fill, null, arrow);
+    }
+
+    void DrawDot(DrawingContext dc, Point at, string text, Color color, double opacity = 1)
+    {
+        using var _ = dc.PushOpacity(opacity);
+        dc.DrawEllipse(Inks[color].Fill, null, at, Dot, Dot);
+        var t = Write(text, text.Length > 3 ? 11 : 12, Brushes.White, weight: FontWeight.SemiBold);
+        dc.DrawText(t, new Point(at.X - t.Width / 2, at.Y - t.Height / 2));
+    }
+
+    static readonly Geometry StartShape = Geometry.Parse("M7,4 L20,12 L7,20 Z");
+
+    void DrawBox(DrawingContext dc, BlockBox b)
+    {
+        var box = new RoundedRect(RectOf(b), 10);
+        var s = b.Step >= 0 ? _steps[b.Step] : null;
+        var group = s != null ? StepCatalog.GroupOf(s) : null;
+        dc.DrawRectangle(Ui.Line, null, box);
+        if (group != null) dc.DrawRectangle(group.Tint, null, box);
+        bool picked = _picked.Contains(b.Step);
+        var edge = b.Step == _marked ? new Pen(BigButton.Orange, 3.5) : picked ? new Pen(Ui.Accent, 3) : _with.Contains(b.Step) ? new Pen(Ui.Accent, 1.5, new DashStyle([3, 2], 0)) : null;
+        if (edge != null) dc.DrawRectangle(null, edge, box);
+        if (s != null) dc.DrawText(Write($"{b.Step + 1}", 12, Ui.Muted), new Point(b.X + 9, b.Y + 6));
+        using (dc.PushTransform(Matrix.CreateScale(28 / 24.0, 28 / 24.0) * Matrix.CreateTranslation(b.X + MacroMap.Width / 2.0 - 14, b.Y + 22)))
+            dc.DrawGeometry(null, new Pen(group?.Brush ?? BigButton.Orange, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), group?.Shape ?? StartShape);
+        const int margin = 12;
+        var what = Write(s != null ? MacroText.Describe(s).ReplaceLineEndings(" ") : "Start", 13, Ui.Ink, MacroMap.Width - 2 * margin, 2, s?.IsCondition == true || s?.Kind is StepKind.Repeat or StepKind.Label ? FontWeight.SemiBold : FontWeight.Normal);
+        dc.DrawText(what, new Point(b.X + margin, b.Y + 56));
+        // The settings fit only under a short text.
+        if (s != null && what.Height < 24 && MacroText.Details(s) is { Length: > 0 } details) dc.DrawText(Write(details.ReplaceLineEndings(" "), 11.5, Ui.Muted, MacroMap.Width - 2 * margin), new Point(b.X + margin, b.Y + 56 + what.Height + 1));
+    }
+}

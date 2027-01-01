@@ -281,6 +281,9 @@ public sealed class MacroStep
     /// <summary>A recorded movement can have thousands of points, so it is closed until the person opens it.</summary>
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
+    /// <summary>Left and top of the step's box in Block mode, when the person has moved it. Null is where it goes by itself, see <see cref="MacroMap"/>.</summary>
+    public List<int>? BlockAt { get; set; }
+
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfProfile or StepKind.IfDevice
         or StepKind.IfProgram or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfNetwork or StepKind.IfIdle or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.IfSignal or StepKind.IfLoad or StepKind.IfTime or StepKind.IfNearWifi or StepKind.IfNearBluetooth;
@@ -298,6 +301,7 @@ public sealed class MacroStep
         s.If = If?.Copy();
         s.Hear = Hear?.Copy();
         if (Frame != null) s.Frame = [.. Frame];
+        if (BlockAt != null) s.BlockAt = [.. BlockAt];
         return s;
     }
 }
@@ -334,6 +338,8 @@ public sealed class Macro
     public MacroHotKey? HotKey { get; set; }
     /// <summary>What starts the macro by itself. Null until the person adds something.</summary>
     public List<MacroEvent>? Events { get; set; }
+    /// <summary>Left and top of the Start box in Block mode, when the person has moved it.</summary>
+    public List<int>? StartBlockAt { get; set; }
 
     // Up to version 0.2 a macro was one action with a kind. These are read once and turned into steps.
     [JsonInclude] internal string? Kind { get; set; }
@@ -371,6 +377,7 @@ public sealed class Macro
         m.Steps = [.. Steps.Select(s => s.Copy())];
         m.HotKey = HotKey?.Copy();
         m.Events = Events?.Select(e => e.Copy()).ToList();
+        if (StartBlockAt != null) m.StartBlockAt = [.. StartBlockAt];
         if (Shortcut != null) m.Shortcut = [.. Shortcut];
         // A copy plays its steps like any other macro.
         m.HoldsUntilRelease = false;
