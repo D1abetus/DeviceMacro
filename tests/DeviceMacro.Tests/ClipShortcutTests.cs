@@ -126,6 +126,10 @@ public class ClipShortcutTests
         var waiting = w.NewClipWindow(true);
         Dispatcher.UIThread.RunJobs();
         Hit(HotKeys.Use.ClipRecordStop);
+        // A sound is open there, so it asks first. Another press does not ask twice.
+        Hit(HotKeys.Use.ClipRecordStop);
+        Assert.False(clips.Recording);
+        Press(two.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Continue at the end"));
         await Until(() => clips.Takes is [{ By: var by }] && by == two.Part && Find((ClipPart)two.Part, "Pause").IsEnabled, "recording again");
         // A window that closes lets go of the keys, also when it was recording.
         two.Close();

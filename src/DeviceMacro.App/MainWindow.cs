@@ -121,6 +121,7 @@ public sealed class MainWindow : Window
         Add(list, ClipMacro);
         ClipMacro.NewWindow += () => NewClipWindow();
         ClipMacro.OpenBeside += (file, note) => _ = ShowClip(file, note, new(ClipAfter.Open));
+        ClipMacro.RecordBeside += () => ((ClipPart)NewClipWindow().Part).StartRecording();
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
@@ -336,6 +337,7 @@ public sealed class MainWindow : Window
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         part.NewWindow += () => NewClipWindow();
         part.OpenBeside += (file, note) => _ = ShowClip(file, note, new(ClipAfter.Open));
+        part.RecordBeside += () => ((ClipPart)NewClipWindow().Part).StartRecording();
         bool sure = false;
         w.Closing += (_, e) =>
         {

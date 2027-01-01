@@ -147,18 +147,71 @@ public partial class UiTests
         Press(Find(three, "Stop"));
         await Until(() => third.Sound != null && !third.Busy, "the clip");
         Assert.False(third.Saved);
-        // Another recording does not take the place of one that is not saved.
-        var kept = third.Sound;
+        // Another recording does not take the place of one that is not saved: Record asks what to do with it.
+        var kept = third.Sound!;
         PartWindow? beside = null;
         void Opened(PartWindow x) => beside = x;
         w.ClipWindowOpened += Opened;
-        Press(Find(three, "Record"));
-        await Until(() => model.Clips!.Recording && Find(three, "Stop").IsEnabled, "recording again");
-        await Task.Delay(100);
-        Press(Find(three, "Stop"));
-        await Until(() => beside?.Part is ClipPart { Sound: not null, Busy: false, Saved: false }, "the window for the second recording");
+        async Task Take(PartWindow on)
+        {
+            await Until(() => model.Clips!.Recording && Find(on, "Stop").IsEnabled, "recording again");
+            await Task.Delay(100);
+            Press(Find(on, "Stop"));
+            await Until(() => !model.Clips!.Recording && on.Part is ClipPart { Sound: not null, Busy: false, Saved: false } && Find(on, "Record").IsEnabled, "the end of it");
+        }
+        void Ask()
+        {
+            Press(Find(three, "Record"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(model.Clips!.Recording);
+        }
+        Ask();
+        Shot(three, "145-clipmacro-record-question");
+        Click(three, "Cancel");
+        Assert.False(model.Clips!.Recording);
+        Ask();
+        Click(three, "Record in a new window");
+        await Take(beside!);
         w.ClipWindowOpened -= Opened;
         Assert.Same(kept, third.Sound);
+        // It can go on at the end, or in between at the cursor, which is then after the new part.
+        Ask();
+        Click(three, "Continue at the end");
+        await Take(three);
+        await Until(() => third.Sound!.Length > kept.Length, "the longer sound");
+        var longer = third.Sound!;
+        Assert.Equal(kept.Channels[0], longer.Channels[0][..kept.Length]);
+        Assert.Equal((longer.Length, longer.Length), (third.View.From, third.View.To));
+        third.View.Select(100, 100);
+        Ask();
+        Click(three, $"Add at the cursor, {WaveView.Time(100.0 / longer.Rate, 3)}");
+        await Take(three);
+        await Until(() => third.Sound!.Length > longer.Length, "the sound with a new part");
+        int added = third.Sound!.Length - longer.Length;
+        Assert.Equal(100 + added, third.View.From);
+        Assert.Equal(longer.Channels[0], SoundEdit.Delete(third.Sound, 100, 100 + added).Channels[0]);
+        // Save and close: without a place nothing is closed or recorded.
+        string? place = null;
+        int asked = 0;
+        third.AskPlace = _ => { asked++; return Task.FromResult(place); };
+        Ask();
+        Click(three, "Save and close");
+        await Until(() => asked == 1 && !third.Busy, "the question of the place");
+        Assert.False(model.Clips.Recording);
+        Assert.False(third.Saved);
+        place = Path.Combine(folder, "Kept.wav");
+        int all = third.Sound.Length;
+        Ask();
+        Click(three, "Save and close");
+        await Take(three);
+        Assert.Equal(all, SoundFiles.Load(place).Length);
+        Assert.Null(third.OpenFile);
+        // One that is saved is only closed.
+        Assert.True(await third.SaveTo(place));
+        Ask();
+        Click(three, "Close it");
+        await Take(three);
+        Assert.Null(third.OpenFile);
         beside!.Close();
         Dispatcher.UIThread.RunJobs();
         Click(beside, "Don't save");
