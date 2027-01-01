@@ -103,7 +103,7 @@ public sealed class StepDialog : Dialog
         StepKind.WaitWindow => [Appears(s, "The window appears", "The window is gone"), .. Window(s), Limit(s)],
         StepKind.WaitProcess => [Appears(s, "The program is running", "The program has closed"), Program(s), Limit(s)],
         StepKind.WaitInput => [InputChoice(s), Limit(s)],
-        StepKind.WaitScreen => [.. AreaChoice(s, false, "Wait for a change in"), Accuracy(s),
+        StepKind.WaitScreen => [.. AreaChoice(s, false, "Wait for a change in"), ColorThreshold(s),
             Ui.Row(new TextBlock { Text = "At least" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 100, 1, v => s.Count = v > 0 ? v : null), Ui.Hint("% of it must change (0 = any change is enough)")),
             Hint("The screen is compared with how it is when the macro comes to this step. If the step before this one clicks or presses keys, what that changes counts too. Choose a small area, because clocks and animations are changes as well. The windows of DeviceMacro don't count."),
             Limit(s), Test("Test for 10 s", WatchNow)],
@@ -143,16 +143,16 @@ public sealed class StepDialog : Dialog
             // Up to version 0.11 there was no choice, and typing was always finished first.
             Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here.")],
         StepKind.TypeDate => [DateFormat(s)],
-        StepKind.FindPixel => [ColorChoice(s, false), .. AreaChoice(s, false), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), SpotVariables(s), Limit(s), Test("Test", FindNow)],
-        StepKind.WaitPixel => [Appears(s, "The pixel has the color", "The pixel has another color"), ColorChoice(s, true), Coordinates(s), Accuracy(s),
+        StepKind.FindPixel => [ColorChoice(s, false), .. AreaChoice(s, false), ColorThreshold(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), SpotVariables(s), Limit(s), Test("Test", FindNow)],
+        StepKind.WaitPixel => [Appears(s, "The pixel has the color", "The pixel has another color"), ColorChoice(s, true), Coordinates(s), ColorThreshold(s),
             Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s), Limit(s),
             Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
-        StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s),
+        StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), ColorThreshold(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s),
             Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
         StepKind.WaitImage => WaitImageParts(s),
-        StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
+        StepKind.FindImage => [ImageChoice(s), ColorThreshold(s), .. Sizes(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
         StepKind.Screenshot => ScreenshotParts(s),
-        StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
+        StepKind.IfImage => [ImageChoice(s), ColorThreshold(s), .. Sizes(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.ScanCode => ScanParts(s),
         StepKind.ReadText => ReadParts(s),
@@ -747,20 +747,21 @@ public sealed class StepDialog : Dialog
     Control SpokenLanguage(MacroStep s, Action? after = null) => Field("Language that you speak",
         Ui.Choice<VoiceLanguage>([("English", VoiceLanguage.English), ("Finnish", VoiceLanguage.Finnish)], s.Language ??= _model.Config.CurrentOf(DeviceIds.Voice).Voice.Language, v => { s.Language = v; after?.Invoke(); }));
 
-    /// <summary>How exactly the words must match, on the same scale as in VoiceMacro.</summary>
-    static Control[] VoiceAccuracy(MacroStep s)
+    /// <summary>How exactly the words must match, and whether they count in a sentence, as in VoiceMacro.</summary>
+    static Control[] VoiceThreshold(MacroStep s)
     {
-        double now = s.Accuracy ?? VoiceCommands.UsualAccuracy;
+        double now = s.Threshold ?? VoiceCommands.UsualThreshold;
         var value = new TextBlock { Text = VoiceListener.Score(now), Width = 34 };
-        var slider = new Slider { Minimum = VoiceCommands.LeastAccuracy, Maximum = 1, Value = now, Width = 260, SmallChange = 0.01, LargeChange = 0.05 };
-        Avalonia.Automation.AutomationProperties.SetName(slider, "Accuracy");
+        var slider = new Slider { Minimum = VoiceCommands.LeastThreshold, Maximum = 1, Value = now, Width = 260, SmallChange = 0.01, LargeChange = 0.05 };
+        Avalonia.Automation.AutomationProperties.SetName(slider, "Threshold Level");
         slider.ValueChanged += (_, e) =>
         {
             double v = Math.Round(e.NewValue, 2);
-            s.Accuracy = v == VoiceCommands.UsualAccuracy ? null : v;
+            s.Threshold = v == VoiceCommands.UsualThreshold ? null : v;
             value.Text = VoiceListener.Score(v);
         };
-        return [Ui.Row(new TextBlock { Text = "Accuracy" }, slider, value), Hint("Higher needs a more exact match. Lower reacts more easily, also to other words.")];
+        return [Ui.Row(new TextBlock { Text = "Threshold Level" }, slider, value), Hint("Higher needs a more exact match. Lower reacts more easily, also to other words."),
+            Check("Also react when a word is part of a longer sentence", s.Sentences != false, v => s.Sentences = v == true ? null : false)];
     }
 
     static TextBlock SpeechHint() => Hint("Your speech is recognized on this computer and is not sent anywhere. The microphone is open only while this step listens. The first use downloads the speech model from GitHub (490 MB), unless VoiceMacro has it already, and Test does that too.");
@@ -770,7 +771,7 @@ public sealed class StepDialog : Dialog
         SpokenLanguage(s),
         Field("Words to wait for", new TextList(s.Texts, v => s.Texts = v)),
         Hint("One of them is enough, and each can also be a short phrase. Forms that mean the same go together with a comma, for example: jump, jumping"),
-        MicrophoneChoice(s), .. VoiceAccuracy(s),
+        MicrophoneChoice(s), .. VoiceThreshold(s),
         Field("Save the word that was said to the variable", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
         Hint("The variable comes by itself with this step. IF variable can compare it, to do different things for different words. Leave the name empty if you don't need it."),
         Limit(s), SpeechHint(), Test("Test for 10 s", HearNow)
@@ -791,7 +792,7 @@ public sealed class StepDialog : Dialog
             Field("Ask with", Pick<bool>([("Message box", false), ("Text to speech", true)], s.Aloud == true, v => Redraw(() => s.Aloud = v ? true : null))),
             Field("Question", Fillable(Lines(s.Text, v => s.Text = v))),
             .. s.Aloud == true ? VoiceAndOutput(s) : [Hint("The window has the buttons Yes and No too. Closing it is the same as No.")],
-            MicrophoneChoice(s), language, counts, .. VoiceAccuracy(s), Limit(s), SpeechHint(),
+            MicrophoneChoice(s), language, counts, .. VoiceThreshold(s), Limit(s), SpeechHint(),
             Test("Test", () => AskSpoken(s))
         ];
     }
@@ -1329,8 +1330,8 @@ public sealed class StepDialog : Dialog
         return Field("Color", Ui.Row(code, patch, pick));
     }
 
-    static Control Accuracy(MacroStep s) =>
-        Ui.Row(new TextBlock { Text = "Accuracy" }, Ui.Number(s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
+    static Control ColorThreshold(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "Threshold Level" }, Ui.Number(s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
 
     /// <summary>Whether the image may be smaller or bigger on the screen than in the step.</summary>
     Control[] Sizes(MacroStep s)
@@ -1445,7 +1446,7 @@ public sealed class StepDialog : Dialog
                 // A file does not tell where the image is, as a capture does.
                 if (s is { Area: SearchArea.Place, X: null, Y: null }) s.Area = SearchArea.Screen;
             });
-            _result.Text = System.IO.Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" ? "JPG changes the colors a little. If the image is not found, make Accuracy bigger." : "";
+            _result.Text = System.IO.Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" ? "JPG changes the colors a little. If the image is not found, make Threshold Level bigger." : "";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { _result.Text = e.Message; }
     }
@@ -1671,7 +1672,7 @@ public sealed class StepDialog : Dialog
             (s.Not, s.MoveThere, s.SpotVariable) = (v ? true : null, null, null);
             if (!v) MacroVariables.GiveNames(s, _steps);
         })));
-        return [until, ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, true), .. s.Not == true ? [] : ToImage(s), Limit(s), Test("Test", FindNow)];
+        return [until, ImageChoice(s), ColorThreshold(s), .. Sizes(s), .. AreaChoice(s, true), .. s.Not == true ? [] : ToImage(s), Limit(s), Test("Test", FindNow)];
     }
 
     Control[] WaitFileParts(MacroStep s)

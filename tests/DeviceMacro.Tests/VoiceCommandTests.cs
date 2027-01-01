@@ -74,16 +74,16 @@ public partial class UiTests
     [InlineData(StepKind.WaitVoice, 0.96, "text:late")]
     [InlineData(StepKind.IfVoice, null, "text:yes text:after")]
     [InlineData(StepKind.IfVoice, 0.96, "text:late")]
-    public async Task A_word_must_match_as_exactly_as_the_step_says(StepKind kind, double? accuracy, string typed)
+    public async Task A_word_must_match_as_exactly_as_the_step_says(StepKind kind, double? threshold, string typed)
     {
         using var room = new Room();
         var step = kind == StepKind.WaitVoice ? WaitVoice("yes") : new MacroStep { Kind = kind, Text = "Go on?", Aloud = true };
-        (step.Accuracy, step.TimeoutMs, step.Label) = (accuracy, 20000, "Late");
+        (step.Threshold, step.TimeoutMs, step.Label) = (threshold, 20000, "Late");
         var steps = YesNo(step);
         // The word matches with 0.95. What comes after it is silence, until the time runs out.
         var play = room.Play(kind == StepKind.WaitVoice ? [step, .. steps[5..]] : steps);
         room.Say("yes");
-        for (int i = 0; i < 20 && accuracy != null; i++) room.Audio.Play(new float[16000]);
+        for (int i = 0; i < 20 && threshold != null; i++) room.Audio.Play(new float[16000]);
         Assert.Equal(typed, await play);
         Assert.Empty(room.Problems);
     }
@@ -102,6 +102,13 @@ public partial class UiTests
         room.Audio.Clear();
         room.Say("please stop now");
         Assert.Equal("text:[stop]", await room.Play(step, Typed("[{command}]")));
+        // Unless the step wants it on its own.
+        room.Audio.Clear();
+        (step.Sentences, step.TimeoutMs, step.GoOn) = (false, 20000, true);
+        var play = room.Play(step, Typed("end"));
+        room.Say("please stop now");
+        for (int i = 0; i < 20; i++) room.Audio.Play(new float[16000]);
+        Assert.Equal("text:end", await play);
     }
 
     [Fact]
@@ -274,8 +281,8 @@ public partial class UiTests
 
         var wait = WaitVoice("jump", "stop");
         (wait.Device, wait.TimeoutMs, wait.GoOn) = ("Headset", 5000, true);
-        Assert.DoesNotContain("accuracy", MacroText.Details(wait));
-        Assert.Contains("accuracy 0.80", MacroText.Details(new() { Kind = StepKind.WaitVoice, Accuracy = 0.8 }));
+        Assert.DoesNotContain("threshold level", MacroText.Details(wait));
+        Assert.Contains("threshold level 0.80", MacroText.Details(new() { Kind = StepKind.WaitVoice, Threshold = 0.8 }));
         Assert.Equal("Wait until you say \"jump\" or \"stop\" → command", MacroText.Describe(wait));
         Assert.Equal("microphone: Headset, at most 5 s, then goes on", MacroText.Details(wait));
         var ask = new MacroStep { Kind = StepKind.IfVoice, Text = "Go on?", TimeoutMs = 5000, Aloud = true, Voice = "Microsoft Heidi", Output = "" };
@@ -336,11 +343,17 @@ public partial class UiTests
         if (speaks) Assert.Equal(["default: Start the next level?"], speaker.Said);
         if (step.Kind != StepKind.Speak)
         {
-            var accuracy = d.GetVisualDescendants().OfType<Slider>().Single();
-            accuracy.Value = 0.8;
-            Assert.Equal(0.8, d.Step.Accuracy);
-            accuracy.Value = 0.6;
-            Assert.Null(d.Step.Accuracy);
+            var threshold = d.GetVisualDescendants().OfType<Slider>().Single();
+            threshold.Value = 0.8;
+            Assert.Equal(0.8, d.Step.Threshold);
+            threshold.Value = 0.6;
+            var sentences = d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Also react when a word is part of a longer sentence");
+            Assert.True(sentences.IsChecked);
+            sentences.IsChecked = false;
+            Assert.False(d.Step.Sentences);
+            sentences.IsChecked = true;
+            Assert.Null(d.Step.Sentences);
+            Assert.Null(d.Step.Threshold);
         }
         if (step.Kind == StepKind.IfVoice)
         {

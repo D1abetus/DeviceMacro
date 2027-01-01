@@ -25,7 +25,7 @@ public static class SizeSearch
     const int MostOfSize = 24, MostPlaces = 128, MostExact = 20;
     /// <summary>An image that is smaller than this on the screen looks like too many other things.</summary>
     const double LeastSide = 6;
-    /// <summary>How far the mean of each of red, green and blue may be from that of the image, in addition to the accuracy of the step. Shapes alone would take a grey button for a blue one.</summary>
+    /// <summary>How far the mean of each of red, green and blue may be from that of the image, in addition to the threshold of the step. Shapes alone would take a grey button for a blue one.</summary>
     const int ColorSlack = 24;
     const double LeastSpread = 4;
     /// <summary>How much a part of the image can differ only because it is drawn in another size, see <see cref="CellLook.Missing"/>.</summary>

@@ -422,8 +422,9 @@ public static class MacroText
         Add(s.AsAdmin == true, "as administrator");
         Add(s.Finish == true && s.Kind != StepKind.Text, s.Kind == StepKind.Launch ? "waits until open" : s.Kind == StepKind.WaitFile ? "when nothing writes to it" : "waits until done");
         Add(s.Kind == StepKind.Text && s.Finish == false && s.Ms > 0, "does not wait");
-        Add(s.Tolerance > 0, $"accuracy {s.Tolerance}");
-        Add(s.Accuracy != null, $"accuracy {VoiceListener.Score(s.Accuracy ?? 0)}");
+        Add(s.Tolerance > 0, $"threshold level {s.Tolerance}");
+        Add(s.Threshold != null, $"threshold level {VoiceListener.Score(s.Threshold ?? 0)}");
+        Add(s.Sentences == false, "not in sentences");
         Add(s.FindsSizes, $"in any size, {s.Alike ?? SizeSearch.UsualAlike} % alike");
         Add(s.Kind == StepKind.WaitScreen && (s.Count > 0 || StepNumbers.Any(s, StepNumbers.Count)), $"at least {Number(s, StepNumbers.Count, s.Count)}% of it");
         Add(s is { Kind: StepKind.WaitTime, GoOn: true }, "goes on at once if it has passed today");

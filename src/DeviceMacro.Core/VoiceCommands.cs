@@ -74,14 +74,14 @@ public static class Talking
 public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : IDisposable
 {
     /// <summary>How well a word must match, as for a new word of VoiceMacro.</summary>
-    public const double UsualAccuracy = 0.6, LeastAccuracy = 0.05;
+    public const double UsualThreshold = 0.6, LeastThreshold = 0.05;
     /// <summary>The model takes about 1 GB of memory and a few seconds to load, so it stays for a while after each use.</summary>
     public TimeSpan KeepModel { get; init; } = TimeSpan.FromMinutes(5);
 
     readonly CancellationTokenSource _end = new();
 
     /// <summary>The number of the line that was heard, or -1 when the time limit of the step ran out first. Loading the model does not use up the time.</summary>
-    /// <param name="s">Has the microphone, the language, the accuracy and the time limit.</param>
+    /// <param name="s">Has the microphone, the language, the threshold, whether sentences count and the time limit.</param>
     /// <param name="words">Forms that mean the same have commas between them.</param>
     /// <param name="ready">Called when the model has been loaded, before the microphone is opened.</param>
     /// <param name="paused">While it is so, nothing is heard and the time limit stands still.</param>
@@ -102,7 +102,7 @@ public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : ID
 
     int Hear(ISpeechEngine engine, MacroStep s, IReadOnlyList<string> words, Func<bool>? paused, Action<string, int, double>? other, CancellationToken stop)
     {
-        List<TriggerSetup> all = [.. words.Select((w, i) => new TriggerSetup(i.ToString(), w, true, Math.Clamp(s.Accuracy ?? UsualAccuracy, LeastAccuracy, 1), 0, null))];
+        List<TriggerSetup> all = [.. words.Select((w, i) => new TriggerSetup(i.ToString(), w, true, Math.Clamp(s.Threshold ?? UsualThreshold, LeastThreshold, 1), 0, null))];
         int timeout = MacroRunner.Clamp(s.TimeoutMs);
         // Counted from the sound itself, so that what was said in time counts also when recognizing it takes longer.
         double left = timeout > 0 ? timeout : double.PositiveInfinity;
@@ -131,7 +131,7 @@ public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : ID
                 {
                     var (text, scores) = engine.Recognize(said, words, s.Language ?? VoiceLanguage.English);
                     stop.ThrowIfCancellationRequested();
-                    if (VoiceListener.Decide(text, scores, all, true) is [var (word, _), ..]) return all.IndexOf(word);
+                    if (VoiceListener.Decide(text, scores, all, s.Sentences != false) is [var (word, _), ..]) return all.IndexOf(word);
                     if (Words.Normalize(text).Length > 0) other?.Invoke(text, Array.IndexOf(scores, scores.Max()), scores.Max());
                 }
                 // A word that has begun is heard to its end.

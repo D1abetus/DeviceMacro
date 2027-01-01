@@ -102,8 +102,10 @@ public sealed class MacroStep
     public bool? AnySize { get; set; }
     /// <summary>How much, in percent, an image of another size must look like the wanted one. Null is <see cref="SizeSearch.UsualAlike"/>.</summary>
     public int? Alike { get; set; }
-    /// <summary>How exactly a spoken word must match, 0 to 1. Null is <see cref="VoiceCommands.UsualAccuracy"/>.</summary>
-    public double? Accuracy { get; set; }
+    /// <summary>How exactly a spoken word must match, 0 to 1. Null is <see cref="VoiceCommands.UsualThreshold"/>.</summary>
+    public double? Threshold { get; set; }
+    /// <summary>False when a spoken word counts only on its own. Otherwise it can be a part of a longer sentence, as in VoiceMacro.</summary>
+    public bool? Sentences { get; set; }
     /// <summary>A place is for an image of one size only, because everything moves when the sizes change.</summary>
     [JsonIgnore] public bool FindsSizes => AnySize == true && Area != SearchArea.Place;
     public SearchArea? Area { get; set; }

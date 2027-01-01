@@ -344,7 +344,7 @@ public abstract class ListenPage : Page
         var line = new DockPanel();
         var right = Ui.Row(value, Ui.Hint("Cooldown"), Seconds(t.Cooldown, 0, 3600, 0.5m, v => t.Cooldown = v), Ui.Hint("s"));
         DockPanel.SetDock(right, Dock.Right);
-        var label = new TextBlock { Text = "Accuracy", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        var label = new TextBlock { Text = "Threshold Level", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
         slider.Margin = right.Margin = new Thickness(0, 0, 10, 0);
         line.Children.AddRange([label, right, slider]);
         return MoreTuning(t) is { } more ? Ui.Column(line, more) : line;
