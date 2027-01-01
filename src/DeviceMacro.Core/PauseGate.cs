@@ -16,6 +16,10 @@ public sealed class PauseGate
     }
 
     public bool On => _on;
+    /// <summary>What the macro does just now, when the person has to know it, such as that they can speak. Null otherwise.</summary>
+    public volatile string? Doing;
+    /// <summary>A dictation listens, and this ends it at once with what has been said. Null otherwise.</summary>
+    public volatile Action? FinishSpeaking;
     /// <summary>It was turned on or off. Raised on the thread that did it.</summary>
     public event Action? Changed;
     /// <summary>Ready while it is on.</summary>

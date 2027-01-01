@@ -10,7 +10,19 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
     CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow,
     WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject, WaitObject,
-    WaitVoice, IfVoice, Speak, WaitSound }
+    WaitVoice, IfVoice, Speak, WaitSound, Dictate,
+    Wifi, IfWifi, ConnectWifi, Bluetooth, IfBluetooth, ConnectBluetooth, WakeComputer,
+    Choose, Notify,
+    ChangeProfile, IfProfile, IfDevice,
+    IfProgram, IfBattery, IfCharging, IfNetwork, IfIdle,
+    Wallpaper,
+    ReadSignal, WaitSignal, IfSignal,
+    IfTime, ReadZone,
+    ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth }
+/// <summary>What the person chooses while a macro plays.</summary>
+public enum ChoiceOf { List, File, Folder, Date, Color, Duration }
+/// <summary>The days that a clock time is for. Without this, every day.</summary>
+public enum DaysOf { Weekdays, MonthDay, Date }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -18,6 +30,8 @@ public enum TextTest { Equals, Contains, Empty, More, Less, AtLeast, AtMost }
 public enum PowerAction { ShutDown, Restart, Sleep, Lock, LogOut }
 /// <summary>What happens with the virtual desktops of Windows. For GoTo, Count is the number of the desktop, from 1.</summary>
 public enum DesktopAction { Next, Previous, GoTo, New, Close, TaskView }
+/// <summary>How the background picture of the desktop is placed, with the numbers that Windows has for them.</summary>
+public enum WallpaperFit { Center, Tile, Stretch, Fit, Fill, Span }
 /// <summary>What happens to a window. OnTop keeps it over the other windows.</summary>
 public enum WindowChange { Minimize, Maximize, Restore, OnTop, SeeThrough }
 public enum MouseButton { Left, Right, Middle, Forward, Back }
@@ -44,7 +58,7 @@ public sealed class MacroStep
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
-    /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change, the server to ping, or the name to ask from DNS.</summary>
+    /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change, the server to ping, the name to ask from DNS, the Wi-Fi network or Bluetooth device, or the MAC address of the computer to wake.</summary>
     public string? Target { get; set; }
     /// <summary>What a program is opened with. For a question, the answer that is in the field at first.</summary>
     public string? Arguments { get; set; }
@@ -136,12 +150,14 @@ public sealed class MacroStep
     /// <summary>A REPEAT with one round for each line of a list or a text file, see <see cref="MacroVariables.Lines"/>. The line goes to the <see cref="Variable"/>.</summary>
     public bool? Each { get; set; }
     public string? MacroId { get; set; }
-    /// <summary>A date format of .NET.</summary>
+    /// <summary>A date format of .NET. Null or empty is the usual one of the step. For a duration one of <see cref="Choices.Durations"/>, and for the time zone one of <see cref="ClockTime.ZoneValues"/>.</summary>
     public string? Format { get; set; }
     public PowerAction? Power { get; set; }
     public DesktopAction? Desktop { get; set; }
     /// <summary>For SeeThrough, Count is how see-through the window is made, in percent. OnTop and SeeThrough use Turn too.</summary>
     public WindowChange? Change { get; set; }
+    /// <summary>For a wallpaper. Target is the picture, and Count the number of the screen from the left, or null for all screens.</summary>
+    public WallpaperFit? Fit { get; set; }
     /// <summary>The name of the printer in Windows. Null is the default printer.</summary>
     public string? Printer { get; set; }
     /// <summary>What changes on the headset. Count is the new value, or <see cref="HeadsetSession.Next"/>.</summary>
@@ -161,11 +177,11 @@ public sealed class MacroStep
     public ShotName? Naming { get; set; }
     /// <summary>Extra spaces, stray marks and broken lines are taken out of the text that was read, see <see cref="ScreenText.Of"/>.</summary>
     public bool? CleanText { get; set; }
-    /// <summary>Where the content of a scanned code or the text that was read goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>.</summary>
+    /// <summary>Where the content of a scanned code or the text that was read goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>. For dictation, a file is written beside the variable, and null writes none.</summary>
     public SaveTo? SaveTo { get; set; }
 
     // For recording sound. To is the folder that the recording is saved to.
-    /// <summary>For a voice command, the microphone, which is the one Windows uses when this is null or empty. For recording, the device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping and pausing, every recording.</summary>
+    /// <summary>For a voice command and dictation, the microphone, which is the one Windows uses when this is null or empty. For recording, the device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping and pausing, every recording.</summary>
     public string? Device { get; set; }
     /// <summary>The device is an output, and what it plays is recorded.</summary>
     public bool? Playing { get; set; }
@@ -184,12 +200,21 @@ public sealed class MacroStep
     // Speech, see Talking. Texts are the words to wait for, and Text is what is said aloud or asked.
     /// <summary>The language that the person speaks. Null is English.</summary>
     public VoiceLanguage? Language { get; set; }
+    /// <summary>What was dictated is saved in small letters without punctuation, see <see cref="Words.Plain"/>. For dictation, Ms is how long a silence ends it, and TimeoutMs is the time for beginning to speak.</summary>
+    public bool? PlainWords { get; set; }
+    /// <summary>A space is typed after the dictated text, so that the next one does not join it.</summary>
+    public bool? SpaceAfter { get; set; }
     /// <summary>The question is read aloud instead of shown in a window.</summary>
     public bool? Aloud { get; set; }
     /// <summary>The name of the voice that reads a text aloud. Null is the one Windows uses.</summary>
     public string? Voice { get; set; }
     /// <summary>The output where a text is read aloud, or empty for the one Windows uses. Null is the outputs of all sounds.</summary>
     public string? Output { get; set; }
+
+    /// <summary>What a question lets the person choose. For a list, Texts are its lines. For a file, they are the types that can be chosen, such as png, and Arguments is the folder that it opens in. A date or time is saved in the Format, and Color is the one that is there at first.</summary>
+    public ChoiceOf? Choice { get; set; }
+    /// <summary>A notification comes without a sound.</summary>
+    public bool? Silent { get; set; }
 
     /// <summary>For waiting for a sound: what is listened to, and the sounds. Output is where the person hears them in the settings window.</summary>
     public SoundSettings? Hear { get; set; }
@@ -210,6 +235,18 @@ public sealed class MacroStep
     public string? SpotVariable { get; set; }
     /// <summary>Calculations with variables that take the place of numbers when the step is played, by the name of the property, such as X. See <see cref="StepNumbers"/>.</summary>
     public Dictionary<string, string>? Numbers { get; set; }
+    /// <summary>The strength of Wi-Fi that is waited for or compared, in percent. Null is without a limit.</summary>
+    public int? Least { get; set; }
+    public int? Most { get; set; }
+    // For scanning Wi-Fi and Bluetooth, see NetworkSteps.
+    /// <summary>Each line of the list has everything that is known, with tabs between, instead of only the name.</summary>
+    public bool? Details { get; set; }
+    /// <summary>Only the networks that Windows has saved or the devices that are paired.</summary>
+    public bool? KnownOnly { get; set; }
+    /// <summary>Takes what Windows found the last time, instead of waiting for a new scan. Only for Wi-Fi.</summary>
+    public bool? LastScan { get; set; }
+    /// <summary>Only the networks with this security. Null is any.</summary>
+    public WifiSecurity? Security { get; set; }
     /// <summary>The value comes from the clipboard instead of from Text.</summary>
     public bool? FromClipboard { get; set; }
     /// <summary>For a new variable: one that exists keeps its value. For a data list: it goes on from the next line when the macro is played again.</summary>
@@ -223,13 +260,26 @@ public sealed class MacroStep
     /// <summary>For the shortcuts of Office: Target is the program and Text the name of what the shortcut does. The program's window comes to the front first.</summary>
     public bool? ToFront { get; set; }
 
+    /// <summary>The <see cref="Core.Profile.Id"/> of the profile to change to or to look for.</summary>
+    public string? Profile { get; set; }
+    /// <summary>Whose profile it is: a device, "voice" or "sound" of <see cref="DeviceIds"/>. Null is everything, and empty is not chosen yet. For <see cref="StepKind.IfDevice"/>, the device. For a battery, the device or <see cref="DeviceIds.Computer"/>, and null is any device.</summary>
+    public string? Part { get; set; }
+    // Clock times, see ClockTime. Text is the time, or for an IF the start, and To is the end. Title is the day of the month or the date,
+    // and Target the id of the time zone, or null for the one of the computer.
+    /// <summary>The days that the clock time is for. Null is every day.</summary>
+    public DaysOf? On { get; set; }
+    public List<DayOfWeek>? Weekdays { get; set; }
+    /// <summary>The connection that is looked for. Null is the internet.</summary>
+    public NetworkKind? Network { get; set; }
+
     /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
     public bool? Folded { get; set; }
     /// <summary>A recorded movement can have thousands of points, so it is closed until the person opens it.</summary>
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfProfile or StepKind.IfDevice
+        or StepKind.IfProgram or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfNetwork or StepKind.IfIdle or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.IfSignal or StepKind.IfTime or StepKind.IfNearWifi or StepKind.IfNearBluetooth;
 
     public MacroStep Copy()
     {
@@ -238,6 +288,7 @@ public sealed class MacroStep
         if (Modifiers != null) s.Modifiers = [.. Modifiers];
         if (Region != null) s.Region = [.. Region];
         if (Texts != null) s.Texts = [.. Texts];
+        if (Weekdays != null) s.Weekdays = [.. Weekdays];
         if (Fixes != null) s.Fixes = [.. Fixes];
         if (Numbers != null) s.Numbers = new(Numbers);
         s.If = If?.Copy();
@@ -365,6 +416,8 @@ public sealed class Lighting
 public sealed partial class Profile
 {
     public string Name { get; set; } = "Default";
+    /// <summary>Steps of macros point to a profile by this, so it can be renamed. Null until one does, see <see cref="Config.IdOf"/>.</summary>
+    public string? Id { get; set; }
     /// <summary>What the buttons do, by device and then by button. A button that is missing has its default.</summary>
     public Dictionary<string, Dictionary<string, ButtonAction>> Buttons { get; set; } = [];
     public Lighting Lighting { get; set; } = new();
@@ -382,7 +435,7 @@ public sealed partial class Profile
     public Profile Copy(string name)
     {
         var p = JsonSerializer.Deserialize(JsonSerializer.Serialize(this, ConfigJson.Default.Profile), ConfigJson.Default.Profile)!;
-        p.Name = name;
+        (p.Name, p.Id) = (name, null);
         // A program belongs to one profile, and that is the first one.
         (p.Programs, p.OtherPrograms) = ([], false);
         return p;

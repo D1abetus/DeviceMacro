@@ -36,6 +36,8 @@ public sealed class MacroEditor : UserControl
     readonly Button _debug = WithSign("Debug", Bug, BigButton.Orange);
     readonly Button _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all;
     readonly Grid _tools;
+    /// <summary>Finds a step from all the menus.</summary>
+    readonly Button _search = Tool("Search steps", Glass, Ui.Ink, "Search the steps of all the menus (Ctrl+F)");
     /// <summary>Shows all the mouse movements of the macro on the screen without playing it.</summary>
     readonly ToggleButton _paths = new() { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = new TextBlock { Text = "Mouse Path\nOverlay All", FontSize = 13 }, Focusable = false };
     readonly MousePathOverlay.Preview _preview;
@@ -112,6 +114,15 @@ public sealed class MacroEditor : UserControl
         _redoButton = ClipTools.Tool("Redo", ClipTools.Redo, "Ctrl+Y", Redo);
         _all = ClipTools.Tool("Select all", ClipTools.SelectAll, "Ctrl+A", SelectAll);
         _tools = ClipTools.TwoRows(_copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all);
+        var found = new Flyout { Placement = PlacementMode.RightEdgeAlignedTop };
+        var search = new StepSearchBox(c =>
+        {
+            found.Hide();
+            _ = Add(c);
+        });
+        found.Content = search;
+        found.Opened += (_, _) => search.Start();
+        _search.Flyout = found;
         var tools = new StackPanel { Spacing = 3 };
         foreach (var g in StepCatalog.Groups)
         {
@@ -148,7 +159,11 @@ public sealed class MacroEditor : UserControl
             Background = Ui.Well, CornerRadius = new CornerRadius(6), ClipToBounds = true,
             Child = new DockPanel { Children = { Dock_(new Border { Background = Ui.Line, Child = header }, Dock.Top), new Panel { Children = { _empty, _list, _dropLine, _paint.Box } } } }
         };
-        var side = new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new ScrollViewer { Content = tools } };
+        var side = new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new DockPanel
+        {
+            // Above the menus, and always in sight.
+            Children = { Dock_(_search, Dock.Top), Dock_(new Border { Height = 1, Background = Ui.Muted, Opacity = 0.5, Margin = new Thickness(4) }, Dock.Top), new ScrollViewer { Content = tools } }
+        } };
         var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), ColumnDefinitions = new("Auto,*"), RowSpacing = 12, ColumnSpacing = 10, Children = { _top, side, table, _note } };
         Grid.SetColumnSpan(_top, 2);
         Grid.SetRow(side, 1);
@@ -231,7 +246,8 @@ public sealed class MacroEditor : UserControl
         return b;
     }
 
-    static readonly Geometry Bug = Geometry.Parse("M7,12 A5,5 0 0 1 17,12 L17,15.5 A5,5 0 0 1 7,15.5 Z M7.3,10.5 L16.7,10.5 M12,10.5 L12,20.5 M9,7.5 A3,3 0 0 1 15,7.5 M9.8,4.8 L8,2.5 M14.2,4.8 L16,2.5 M7,11 L3.5,8.5 M17,11 L20.5,8.5 M7,14 L2.8,14 M17,14 L21.2,14 M7.6,17.5 L4,20.5 M16.4,17.5 L20,20.5"),
+    static readonly Geometry Glass = Geometry.Parse("M17,10.5 A6.5,6.5 0 1 1 4,10.5 A6.5,6.5 0 1 1 17,10.5 Z M15.3,15.3 L21,21"),
+        Bug = Geometry.Parse("M7,12 A5,5 0 0 1 17,12 L17,15.5 A5,5 0 0 1 7,15.5 Z M7.3,10.5 L16.7,10.5 M12,10.5 L12,20.5 M9,7.5 A3,3 0 0 1 15,7.5 M9.8,4.8 L8,2.5 M14.2,4.8 L16,2.5 M7,11 L3.5,8.5 M17,11 L20.5,8.5 M7,14 L2.8,14 M17,14 L21.2,14 M7.6,17.5 L4,20.5 M16.4,17.5 L20,20.5"),
         Gear = Geometry.Parse("M10.2,4.8 L10.4,1.9 L13.6,1.9 L13.8,4.8 L15.8,5.7 L18.0,3.7 L20.3,6.0 L18.3,8.2 L19.2,10.2 L22.1,10.4 L22.1,13.6 L19.2,13.8 L18.3,15.8 L20.3,18.0 L18.0,20.3 L15.8,18.3 L13.8,19.2 L13.6,22.1 L10.4,22.1 L10.2,19.2 L8.2,18.3 L6.0,20.3 L3.7,18.0 L5.7,15.8 L4.8,13.8 L1.9,13.6 L1.9,10.4 L4.8,10.2 L5.7,8.2 L3.7,6.0 L6.0,3.7 L8.2,5.7 Z M15.2,12 A3.2,3.2 0 1 1 8.8,12 A3.2,3.2 0 1 1 15.2,12 Z");
 
     /// <summary>A button as high as the big ones, with a sign before its text.</summary>
@@ -243,7 +259,7 @@ public sealed class MacroEditor : UserControl
         return b;
     }
 
-    sealed class Icon : Control
+    internal sealed class Icon : Control
     {
         readonly Geometry _shape;
         readonly IPen _pen;
@@ -267,10 +283,17 @@ public sealed class MacroEditor : UserControl
         return item;
     }
 
+    /// <summary>The steps of a group for any menu, with its submenus.</summary>
+    internal static IEnumerable<MenuItem> StepItems(StepGroup g, Action<StepChoice> picked) => g.Menus.SelectMany(part =>
+    {
+        var steps = part.Choices.Select(c => Item(c.Name, () => picked(c))).ToList();
+        return part.Name.Length == 0 ? steps : [new MenuItem { Header = part.Name, ItemsSource = steps }];
+    });
+
     MenuFlyout MenuOf(StepGroup g)
     {
         var menu = new MenuFlyout { Placement = PlacementMode.RightEdgeAlignedTop };
-        foreach (var c in g.Choices) menu.Items.Add(Item(c.Name, () => _ = Add(c)));
+        foreach (var i in StepItems(g, c => _ = Add(c))) menu.Items.Add(i);
         if (g.Name == "Wait")
         {
             menu.Items.Add(new Separator());
@@ -291,7 +314,7 @@ public sealed class MacroEditor : UserControl
         return menu;
     }
 
-    static Avalonia.Styling.ControlTheme RowTheme()
+    internal static Avalonia.Styling.ControlTheme RowTheme()
     {
         // Thinner than the theme's own rows, which are made for fingers.
         Application.Current!.TryGetResource(typeof(ListBoxItem), null, out var basis);
@@ -575,7 +598,7 @@ public sealed class MacroEditor : UserControl
         if (step.Kind == StepKind.Label) step.Label = Enumerable.Range(1, labels.Count + 1).Select(n => $"Label {n}").First(n => !labels.Contains(n, StringComparer.OrdinalIgnoreCase));
         if (c.HasSettings)
         {
-            var dialog = new StepDialog(_model, step, c.Name, labels, Macro.Steps);
+            var dialog = new StepDialog(_model, step, c.Name, labels, Macro.Steps, isNew: true);
             if (!await dialog.Open(this)) return;
             step = dialog.Step;
         }
@@ -839,7 +862,7 @@ public sealed class MacroEditor : UserControl
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
     static bool CanStay(Macro m) => m.Steps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
-        or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.Message or StepKind.Ask or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject));
+        or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.Message or StepKind.Ask or StepKind.Choose or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject));
 
     /// <summary>
     /// Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.
@@ -1044,6 +1067,13 @@ public sealed class MacroEditor : UserControl
             Save();
             e.Handled = true;
         }
+        if (down && !e.Handled && (e.Key, e.KeyModifiers) == (Key.F, KeyModifiers.Control))
+        {
+            _search.Flyout!.ShowAt(_search);
+            e.Handled = true;
+        }
+        // The keys that the search leaves over are not for the steps behind it.
+        if (_search.Flyout!.IsOpen) return;
         if (!down || e.Handled || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or SelectableTextBlock) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {

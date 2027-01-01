@@ -695,7 +695,7 @@ public partial class UiTests
 
         foreach (string name in new[] { "Find an image", "IF image is found" })
         {
-            var d = new StepDialog(model, StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == name).Make(), name);
+            var d = new StepDialog(model, Choice(name).Make(), name);
             d.Show();
             Dispatcher.UIThread.RunJobs();
             Assert.Contains(d.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Choose a file");
@@ -1009,11 +1009,11 @@ public partial class UiTests
             Assert.Equal([false, true], buttons.Select(b => b.Classes.Contains("accent")));
             d.Close();
         }
-        AddStep(w, "Text", "Type date or time", d => Shot(d, "44-date"));
+        AddStep(w, "Keyboard and text", "Type date or time", d => Shot(d, "44-date"));
         Assert.Equal([StepKind.IfPixel, StepKind.TypeDate, StepKind.EndIf], macro.Steps.TakeLast(3).Select(s => s.Kind)); // inside the IF
-        AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
+        AddStep(w, "Screen", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
         string shots = Directory.CreateTempSubdirectory().FullName;
-        AddStep(w, "Image", "Take a screenshot", d =>
+        AddStep(w, "Screen", "Take a screenshot", d =>
         {
             Assert.Equal("Take a screenshot of the whole screen as PNG", MacroText.Describe(d.Step));
             Shot(d, "150-screenshot");
@@ -1026,7 +1026,7 @@ public partial class UiTests
             Shot(d, "151-screenshot-area");
         });
         AddStep(w, "Repeat", "REPEAT");
-        AddStep(w, "Image", "Find a text (OCR)", d =>
+        AddStep(w, "Screen", "Find a text (OCR)", d =>
         {
             var list = d.GetVisualDescendants().OfType<TextList>().Single();
             void Now(params string[] texts)
@@ -1083,14 +1083,14 @@ public partial class UiTests
             Now("stop", "big fish", "up");
             Shot(d, "45-text");
         });
-        AddStep(w, "Labels", "Go to label", d =>
+        AddStep(w, "Macro", "Go to label", d =>
         {
             Assert.Equal("", d.Step.Label);
             Assert.Contains(d.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith("This macro has no labels yet") == true);
         });
-        AddStep(w, "Labels", "Label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "47-label"); });
-        AddStep(w, "Labels", "Label", d => d.Step.Label = "Not found");
-        AddStep(w, "Labels", "Go to label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "48-go-to-label"); });
+        AddStep(w, "Macro", "Label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "47-label"); });
+        AddStep(w, "Macro", "Label", d => d.Step.Label = "Not found");
+        AddStep(w, "Macro", "Go to label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "48-go-to-label"); });
         AddStep(w, "Wait", "Wait for a window", d =>
         {
             var then = d.GetVisualDescendants().OfType<ComboBox>().Last();
@@ -1126,7 +1126,7 @@ public partial class UiTests
             Choose("IF pixel has a color");
             d.Step.If!.X = 77;
             Shot(d, "52-repeat-if-pixel");
-            Choose("IF file exists");
+            Choose("IF file or folder exists");
             Choose("IF pixel has a color");
             Assert.Equal(77, d.Step.If!.X); // the settings are still there
             Click(d, "IF False");
@@ -1160,7 +1160,7 @@ public partial class UiTests
             Shot(d, "201-each-line");
         });
         Assert.Contains(macro.Steps.Index(), s => s.Item is { Each: true, Variable: "line", Target: @"C:\Lists\names.txt" } && macro.Steps[s.Index + 1].Kind == StepKind.EndRepeat);
-        AddStep(w, "Image", "Wait for an image", d =>
+        AddStep(w, "Screen", "Wait for an image", d =>
         {
             string? name = d.Step.SpotVariable;
             Assert.NotNull(name);
@@ -1189,7 +1189,7 @@ public partial class UiTests
             Click(d, "Release up");
             Assert.Equal((StepKind.MouseUp, null, MouseButton.Right), (d.Step.Kind, d.Step.Ms, d.Step.Button));
         });
-        AddStep(w, "Files", "Copy, move or delete a file", d =>
+        AddStep(w, "Programs and files", "Copy, move or delete a file", d =>
         {
             Click(d, "Delete");
             Assert.Equal((StepKind.DeleteFile, null), (d.Step.Kind, d.Step.To));
@@ -1200,7 +1200,7 @@ public partial class UiTests
         mouseMenu.Flyout!.ShowAt(mouseMenu);
         Shot(w, "54-mouse-menu");
         mouseMenu.Flyout.Hide();
-        AddStep(w, "Windows", "Move or resize a window", d =>
+        AddStep(w, "Programs and files", "Move or resize a window", d =>
         {
             Assert.Equal("Move the window in front to 0, 0 and resize it to 1280 x 720", MacroText.Describe(d.Step));
             d.Step.Target = "notepad";
@@ -1217,15 +1217,15 @@ public partial class UiTests
             Assert.Equal("place notepad 100,50 x", desk.Done[^1]);
             Assert.StartsWith("Move the window", MacroText.Describe(d.Step));
         });
-        AddStep(w, "Pixel color", "Find a pixel color", d => Shot(d, "47-pixel"));
-        AddStep(w, "Pixel color", "Wait for pixel color", d =>
+        AddStep(w, "Screen", "Find a pixel color", d => Shot(d, "47-pixel"));
+        AddStep(w, "Screen", "Wait for pixel color", d =>
         {
             Shot(d, "47-wait-pixel");
             Assert.Equal("Wait until the pixel at 0, 0 is #FF0000", MacroText.Describe(d.Step));
             Assert.Equal("without a time limit", MacroText.Details(d.Step));
         });
-        AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
-        AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
+        AddStep(w, "Keyboard and text", "Press key", d => Shot(d, "48-key"));
+        AddStep(w, "Programs and files", "Open a file or program", d => Shot(d, "49-open"));
         // Without settings to choose, the step goes to the macro at once.
         AddStep(w, "Computer", "Log out");
         Assert.Contains(macro.Steps, s => s is { Kind: StepKind.Power, Power: PowerAction.LogOut });

@@ -111,7 +111,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.ReadSignal or StepKind.ReadZone or StepKind.ScanWifi or StepKind.ScanBluetooth || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if ((steps[i].If ?? steps[i]).Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -125,14 +125,18 @@ public static class MacroBlocks
     }
 }
 
-/// <summary>The question of an "IF file exists" step.</summary>
+/// <summary>The question of an "IF file or folder exists" step.</summary>
 public static class MacroFiles
 {
     public static bool Exists(string? path) => MacroRunner.FileExists(path);
     /// <summary>The file that a step prints, or what is wrong with it.</summary>
-    public static string ToPrint(string? typed)
+    public static string ToPrint(string? typed) => Found(typed, "No file to print is chosen.");
+    /// <summary>The picture that a step sets as the wallpaper, or what is wrong with it.</summary>
+    public static string ToShow(string? typed) => Found(typed, "No picture is chosen for the wallpaper.");
+
+    static string Found(string? typed, string none)
     {
-        if (string.IsNullOrWhiteSpace(typed)) throw new InvalidOperationException("No file to print is chosen.");
+        if (string.IsNullOrWhiteSpace(typed)) throw new InvalidOperationException(none);
         string path = MacroRunner.FilePath(typed);
         return File.Exists(path) ? path : throw new InvalidOperationException($"The file {typed} was not found.");
     }
@@ -624,6 +628,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (s.Keep == true) player.Variables[list] = next >= lines.Count ? 0 : next;
     }
 
+    IDeviceControl Devices => player.Devices ?? throw new InvalidOperationException("Devices can't be used here.");
+
     async Task<bool> IsSo(MacroStep s) => await Holds(Filled(s)) != (s.Not == true);
 
     async Task<bool> Holds(MacroStep s)
@@ -634,8 +640,22 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfWindowActive: return Desk.IsWindowInFront(s.Target ?? "", s.Title ?? "");
             case StepKind.IfFile: return FileExists(s.Target);
             case StepKind.IfVariable: return player.Variables.Matches(s);
+            case StepKind.IfProfile: return await Devices.IsActive(s.Part, s.Profile, stop);
+            case StepKind.IfDevice: return await Devices.IsConnected(s.Part, stop);
+            case StepKind.IfProgram: return Desk.ProgramRuns(s);
+            case StepKind.IfBattery or StepKind.IfCharging:
+                return Conditions.BatteryIs(s, s.Part == DeviceIds.Computer ? Desk.ComputerBattery() is { } own ? [own] : [] : await Devices.Batteries(s.Part, stop));
+            case StepKind.IfNetwork: return Desk.IsOnline(s.Network ?? NetworkKind.Internet);
+            case StepKind.IfTime: return ClockTime.IsNow(s, DateTime.Now);
+            case StepKind.IfIdle: return Desk.IdleTime() >= Clamp(s.Ms);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
+            case StepKind.IfWifi or StepKind.IfBluetooth: return await Desk.Network.IsConnected(NetworkSteps.Of(s), s.Target ?? "", stop);
+            case StepKind.IfNearWifi or StepKind.IfNearBluetooth:
+                var near = await Desk.Network.Find(s, stop);
+                if (s.Kind == StepKind.IfNearWifi && MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, Percent(near?.Signal ?? 0));
+                return near != null;
+            case StepKind.IfSignal: return NetworkSteps.IsBetween(s, Signal(s));
             case StepKind.IfDns:
                 if (await Desk.AddressFromDns(s, stop) is not { } ip) return false;
                 if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, ip.ToString());
@@ -726,6 +746,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.MouseDpi: (player.ChangeDpi ?? throw new InvalidOperationException("No supported mouse is connected."))(slot.Split(':')[0], s.Count ?? 800); break;
             case StepKind.SteamMouse: (player.SteamMouse ?? throw new InvalidOperationException("No Steam Controller is connected."))(s.Turn ?? Turn.Toggle); break;
             case StepKind.Headset: (player.Headset ?? throw new InvalidOperationException("The headset is not connected.")).Change(s.Headset ?? HeadsetChange.Noise, s.Count ?? HeadsetSession.Next); break;
+            case StepKind.ChangeProfile: await Devices.Change(s.Part, s.Profile, stop); break;
             case StepKind.Obs: await (player.Obs ?? throw new InvalidOperationException("OBS can't be used here.")).Do(s, stop); break;
             case StepKind.Discord: await (player.Discord ?? throw new InvalidOperationException("Discord can't be used here.")).Do(s, stop); break;
             case StepKind.Record: await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s, stop); break;
@@ -863,8 +884,19 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.SaveVariable when s.To == null: Desk.SetClipboard(ValueOf(s.Variable)); break;
             case StepKind.SaveVariable: SaveToFile(s, ValueOf(s.Variable)); break;
             case StepKind.DataList: NextLine(s); break;
-            case StepKind.Ask: await Ask(s); break;
+            case StepKind.Ask: await Ask(s, over => Desk.AskText(s.Text ?? "", s.Arguments ?? "", over)); break;
+            case StepKind.Choose:
+                if (s.Choice is null or ChoiceOf.List && Choices.Lines(s).Count == 0) throw new InvalidOperationException("The list has nothing to choose from.");
+                await Ask(s, over => Desk.Choose(s, over));
+                break;
+            case StepKind.ReadZone: SetVariable(s.Variable, ClockTime.Zone(s.Format)); break;
+            case StepKind.Notify:
+                // It is only news, so a macro that can't tell it goes on. The problem is told when the macro ends.
+                try { Desk.Notify(s.Title ?? "", s.Text ?? "", s.Silent == true); }
+                catch (Exception e) { _background.Add(Task.FromException(e)); }
+                break;
             case StepKind.WaitVoice: await WaitVoice(s); break;
+            case StepKind.Dictate: await Dictate(s); break;
             case StepKind.WaitSound:
                 var hearing = player.Hearing ?? throw new InvalidOperationException("Sounds can't be heard here.");
                 int which = await hearing.Wait(s, stop, () => gate.On);
@@ -878,8 +910,49 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
             case StepKind.PrintWindow: await Desk.Print(Desk.LookAtFront(), "DeviceMacro page", s.Printer, stop); break;
             case StepKind.Print: await Desk.Print(MacroFiles.ToPrint(s.Target), s.Printer, stop); break;
+            case StepKind.Wifi or StepKind.Bluetooth: await Desk.Network.Switch(NetworkSteps.Of(s), s.Turn ?? Turn.Toggle, stop); break;
+            case StepKind.ConnectWifi or StepKind.ConnectBluetooth: await Connect(s); break;
+            case StepKind.ReadSignal: SetVariable(s.Variable, Percent(Desk.Network.WifiSignal())); break;
+            case StepKind.ScanWifi or StepKind.ScanBluetooth: SetVariable(s.Variable, await Desk.Network.Scan(s, stop)); break;
+            case StepKind.WaitSignal: await Expect(s, () => NetworkSteps.IsBetween(s, Signal(s)) != (s.Not == true), "The strength of Wi-Fi did not change enough in time."); break;
+            case StepKind.WakeComputer:
+                var mac = NetworkSteps.MacToWake(s);
+                // A loop without waits must not fill the network.
+                await ServerPing.Pace("wake " + mac, stop);
+                await Desk.Network.Wake(mac, stop);
+                break;
+            case StepKind.Wallpaper: await Desk.Wallpaper(MacroFiles.ToShow(s.Target), s.Fit ?? WallpaperFit.Fill, s.Count, stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
+    }
+
+    static string Percent(int number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The strength of Wi-Fi now, which the variable of the step gets too.</summary>
+    int Signal(MacroStep s)
+    {
+        int now = Desk.Network.WifiSignal();
+        if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, Percent(now));
+        return now;
+    }
+
+    /// <summary>Connects to a Wi-Fi network or a Bluetooth device in the time limit of the step, which stands still while the macro is paused.</summary>
+    async Task Connect(MacroStep s)
+    {
+        string name = NetworkSteps.NameToConnect(s), why = $"{name} did not connect in time.";
+        int timeout = Clamp(s.TimeoutMs);
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var work = Desk.Network.Connect(s, failed => Volatile.Write(ref why, failed), over.Token);
+        await Task.WhenAny(work, Rest(timeout > 0 ? timeout : Timeout.Infinite, over.Token));
+        over.Cancel();
+        try
+        {
+            await work;
+            return;
+        }
+        catch (OperationCanceledException) { stop.ThrowIfCancellationRequested(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { why = e.Message; }
+        TimeRanOut(s, why);
     }
 
     /// <summary>Uses the shortcuts of Windows, because programs have no lasting way to change the desktop.</summary>
@@ -1015,9 +1088,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     }
 
     /// <summary>Puts the answer in the variable of the step. Without an answer the variable stays as it was.</summary>
-    async Task Ask(MacroStep s)
+    async Task Ask(MacroStep s, Func<CancellationToken, Task<string?>> question)
     {
-        var (inTime, answer) = await Answered(s, over => Desk.AskText(s.Text ?? "", s.Arguments ?? "", over));
+        var (inTime, answer) = await Answered(s, question);
         if (answer != null) SetVariable(s.Variable, answer);
         else if (!inTime) TimeRanOut(s, "The question was not answered in time.");
         // Giving up is what the person wanted, so it is not told as a problem.
@@ -1054,6 +1127,35 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         int heard = await Voice.Listen(s, words, stop, paused: () => gate.On);
         if (heard < 0) TimeRanOut(s, "No voice command was heard in time.");
         else if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, words[heard].Split(',').First(w => w.Trim().Length > 0).Trim());
+    }
+
+    /// <summary>Saves what the person says. When they say nothing in time, the variable and the file stay as they were.</summary>
+    async Task Dictate(MacroStep s)
+    {
+        // Known before the person speaks, or their words would be lost.
+        if (s.SaveTo == SaveTo.File) MacroVariables.Check(FilePath(s.To), s.Append == true, s.CreateMissing == true);
+        string? text;
+        bool finished = false;
+        try
+        {
+            text = await Voice.Dictate(s, stop, () => gate.On, (doing, part) =>
+            {
+                gate.Doing = part > 0 ? $"{doing} {part * 100:0} %" : doing;
+                if (doing == VoiceCommands.SpeakNow) gate.FinishSpeaking = () => Volatile.Write(ref finished, true);
+            }, () => Volatile.Read(ref finished));
+        }
+        finally { (gate.Doing, gate.FinishSpeaking) = (null, null); }
+        if (text == null) TimeRanOut(s, "Nothing was said in time.");
+        else
+        {
+            if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, text);
+            if (s.SaveTo == SaveTo.File) SaveToFile(s, text);
+            if (s.SaveTo == SaveTo.Typed)
+            {
+                await Halt();
+                await Type(s.SpaceAfter == true ? text + " " : text, 0);
+            }
+        }
     }
 
     async Task WaitInput(MacroStep s)

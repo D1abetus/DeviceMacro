@@ -60,6 +60,8 @@ public static class Paths
     public static readonly string OldSpeechModel = Path.Combine(Local, "VoiceMacro", "model");
     /// <summary>650 MB, so not in the folder that Windows may copy between computers. The uninstaller removes it.</summary>
     public static readonly string SpeechModel = Path.Combine(Local, "DeviceMacro", "model");
+    /// <summary>The picture beside the notifications of Windows. The uninstaller removes it.</summary>
+    public static readonly string NotificationIcon = Path.Combine(Local, "DeviceMacro", "notification.png");
     /// <summary>For taking the vocals out of a song. In the same folder, so the uninstaller removes it too.</summary>
     public static readonly string VocalModel = Path.Combine(SpeechModel, "vocals");
     /// <summary>For recognizing objects. In the same folder, so the uninstaller removes it too.</summary>

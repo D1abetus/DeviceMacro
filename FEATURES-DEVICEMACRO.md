@@ -43,6 +43,7 @@ Click a button or key on the picture of a device, and a menu opens next to it. T
 | Shortcuts | A ready-made shortcut, such as Copy, Paste, Undo, Switch window or Task Manager, or one of your own. |
 | Key | Presses one key: a letter, a number or a special key. |
 | Mouse click | Clicks a mouse button. |
+| Speech to text | Press the button and speak: what you say is typed where the cursor is, in English or Finnish. It ends when you have been silent for 2 seconds or press the button again. Speech is recognized on your computer, and the first use downloads the speech model (490 MB). |
 | OBS, Discord | Controls OBS or Discord. See [OBS and Discord](#obs-and-discord). |
 | ClipMacro | Starts and stops recording a sound clip, or plays the latest one. See [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
 | Pages | Launchpad and Stream Deck: opens another page of buttons. The Stream Deck can also show the number of the page. |
@@ -53,7 +54,7 @@ Click a button or key on the picture of a device, and a menu opens next to it. T
 | MIDI | Launchpad: sends a note, a control change, a program change or a fader to music programs, from the memory of the Launchpad. |
 | Steam Controller | Turns the mouse and keyboard of a Steam Controller on or off. |
 
-- **App volume**, under **Media buttons** in that menu and under **Audio** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
+- **App volume**, under **Media buttons** in that menu and in the step **Change app volume** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
 - What a device can do beyond this is under [Devices](#devices).
 
 ### Copy, paste and undo
@@ -95,6 +96,7 @@ waits for a key, pauses or blocks input is playing. Only a recording keeps the k
 | Own profile for each device | The profile row changes only the device whose tab is open. The home page changes all at once. |
 | Profile key of the keyboard | Switches that keyboard to the next profile. |
 | [Automatic](#automatic-profiles) | Changes the profile by the program or game in front. Nothing changes until you add programs there. |
+| [Macros](FEATURES-MACRO-RECORDER.md#devices) | The **Device profile** step changes the profile of one device or of all, or checks which one is active. |
 
 - **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. Every device, SoundMacro and VoiceMacro chooses its own: the profile row changes only the device whose tab is open. A profile made anywhere is in the list of all of them. Choosing on the home page changes all at once, and the list there shows every connected device with its profile. The keyboard's profile key switches only that keyboard to the next one.
 
@@ -120,7 +122,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 - **Discord:** mute the microphone, deafen, push to talk, and leave the call. Discord lets programs do this only through an application of your own, which is free and made once. **Settings > Connections** shows the steps.
 - Discord takes the changes back when DeviceMacro quits. While DeviceMacro is connected, other programs may not be able to change the same settings.
 - The OBS password, the client secret and Discord's permission are in `%APPDATA%\DeviceMacro\connections.dat`, which only your Windows user on this computer can read. They are not in the settings file.
-- Without the connection, a **Shortcut** step can mute and start things too, if you choose that shortcut in the Keybinds settings of Discord or the Hotkeys of OBS.
+- Without the connection, a **Press a shortcut** step can mute and start things too, if you choose that shortcut in the Keybinds settings of Discord or the Hotkeys of OBS.
 
 ## Settings of the app
 
@@ -345,7 +347,7 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 - Drop a sound file on a pad, and the pad plays it. If the pad does something already, you are asked first. More files at once go to the next free pads.
 - Drag a pad onto another to swap them. The right mouse button on a pad opens **Undo** (Ctrl+Z), **Copy** (Ctrl+C), **Cut** (Ctrl+X), **Paste** (Ctrl+V), **Clear** (Delete) and **Select all** (Ctrl+A), and the shortcuts work without the menu too. **Select all** takes every pad of the open page. To copy a whole page, press Ctrl+A and Ctrl+C, open the other page, and press Ctrl+A and Ctrl+V. With many pads chosen, they work on all of them: the copied pads keep their places beside each other, and the first one goes on the pad you choose.
 - A pad turns white while its macro runs (unless its light is off), and pressing it again stops the macro.
-- "Change pad color" in a macro gives its pad another look, or its own look back when it has that one already.
+- "Change Launchpad pad color" in a macro gives its pad another look, or its own look back when it has that one already.
 - **Stealth** turns all lights off while the pads keep working. 
 - To color many pads at once, draw a box over them with the mouse, starting beside the pads or on a grey pad. Hold Ctrl or Shift to start anywhere, or to add pads by clicking. Choosing a color or light changes only that; macros, sounds and labels stay. **Macro** gives all of them the same macro. **Delete** empties all chosen pads, and Ctrl+Z brings them back.
 - **Brightness of all lights**, under a pad's light, dims the whole Launchpad on every page and in every profile.

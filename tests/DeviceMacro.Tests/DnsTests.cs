@@ -55,7 +55,7 @@ public partial class UiTests
     {
         string? Named(MacroStep s, params MacroStep[] others) { MacroVariables.GiveNames(s, others); return s.Variable; }
         MacroStep Made(string variable) => new() { Kind = StepKind.SetVariable, Variable = variable };
-        MacroStep New() => StepCatalog.Conditions.Single(c => c.Name == "DNS check").Make();
+        MacroStep New() => StepCatalog.Conditions.Single(c => c.Name == "IF DNS gives an address").Make();
         Assert.Equal("dns_ip", Named(New()));
         Assert.Equal("dns_ip2", Named(New(), Made("DNS_IP")));
         Assert.Equal("dns_ip3", Named(New(), Made("dns_ip2"), new() { Kind = StepKind.Repeat, If = new() { Kind = StepKind.IfDns, Variable = "dns_ip" } }));
@@ -79,7 +79,7 @@ public partial class UiTests
         var w = new Window { Width = 1390, Height = 760, Content = new MacroEditor(model, macro) };
         w.Show();
         Dispatcher.UIThread.RunJobs();
-        for (int i = 0; i < 2; i++) AddStep(w, "Web", "DNS check", d => d.Step.Target = "google.com");
+        for (int i = 0; i < 2; i++) AddStep(w, "Web and network", "IF DNS gives an address", d => d.Step.Target = "google.com");
         Assert.Equal(["dns_ip", "dns_ip2"], MacroVariables.Of(macro.Steps).Order());
         Assert.Equal(2, macro.Steps.Count(s => s.Kind == StepKind.EndIf));
         w.Close();
@@ -90,9 +90,9 @@ public partial class UiTests
     {
         var desk = new FakeDesktop { Names = { ["google.com"] = "142.250.74.46" } };
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
-        var step = StepCatalog.Groups.Single(g => g.Name == "Web").Choices.Single(c => c.Name == "DNS check").Make();
+        var step = Choice("IF DNS gives an address").Make();
         MacroVariables.GiveNames(step, []);
-        var d = new StepDialog(model, step, "DNS check", []);
+        var d = new StepDialog(model, step, "IF DNS gives an address", []);
         d.Show();
         void Try(string name, string says)
         {

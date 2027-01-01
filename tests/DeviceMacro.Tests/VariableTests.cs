@@ -213,6 +213,9 @@ public partial class UiTests
         string Time(params MacroStep[] steps) => MacroTime.Of(new() { Steps = [.. steps] }, _ => null).ToString();
         Assert.Equal("at least 2sec", Time(each, wait, end, wait));
         MacroStep Written(string text) => new() { Kind = StepKind.Repeat, Each = true, Variable = "v", Text = text };
+        // Only one variable alone is taken for its value.
+        Assert.Equal("at least 1sec", Time(Written("{x}"), wait, end, new() { Kind = StepKind.Comment }));
+        Assert.Equal([true, true, false, false, false], new[] { "{x}", " {x} ", "{x} {y}", "{x}\nb", null }.Select(MacroVariables.IsOneVariable));
         Assert.Equal(("4sec", "1sec"), (Time(Written("a\nb\nc"), wait, end, wait), Time(Written(""), wait, end, wait)));
         MacroStep Until(int count) => new() { Kind = StepKind.Repeat, Until = true, Count = count, If = new() { Kind = StepKind.IfWindow } };
         Assert.Equal(("at least 2sec", "4sec"), (Time(Until(0), wait, end, wait), Time(Until(3), wait, end, wait)));
@@ -245,7 +248,7 @@ public partial class UiTests
         MacroStep[] mine = [Var(StepKind.CreateVariable, "count", "0")];
         StepDialog Open(string name, params MacroStep[] steps)
         {
-            var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Variables").Choices.Single(c => c.Name == name).Make(), name, ["End"], steps);
+            var d = new StepDialog(model, Choice(name).Make(), name, ["End"], steps);
             d.Show();
             Dispatcher.UIThread.RunJobs();
             return d;
@@ -289,7 +292,7 @@ public partial class UiTests
         Assert.Contains(All<TextBlock>(sum), t => t.Text == "= 10");
         sum.Close();
 
-        var save = Open("Save a variable to a file or the clipboard", mine);
+        var save = Open("Save a variable", mine);
         Shot(save, "203-variable-save");
         Click(save, "Replace it");
         Assert.Null(save.Step.Append);
@@ -298,7 +301,7 @@ public partial class UiTests
         Assert.Null(save.Step.To);
         save.Close();
 
-        var data = Open("Data list", mine);
+        var data = Open("Next line of a list", mine);
         All<TextBox>(data)[0].Text = "Anna\nBen\nCarla";
         All<ComboBox>(data)[1].SelectedIndex = 3;
         Dispatcher.UIThread.RunJobs();

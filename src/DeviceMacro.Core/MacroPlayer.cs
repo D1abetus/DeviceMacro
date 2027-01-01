@@ -35,7 +35,8 @@ public interface ISoundPlayer
 /// <param name="Slot">What started it, see <see cref="MacroPlayer.Slot"/>.</param>
 /// <param name="Steps">What it does. A button that does one thing without a macro has no name to show.</param>
 /// <param name="Paused">It stands still and can go on from there.</param>
-public sealed record RunningMacro(string Id, string Name, int Round, int Rounds, bool OnlySound, long Since, IReadOnlyList<(int X, int Y)> Spots, string Slot, IReadOnlyList<MacroStep> Steps, bool Paused = false);
+/// <param name="Doing">See <see cref="PauseGate.Doing"/>.</param>
+public sealed record RunningMacro(string Id, string Name, int Round, int Rounds, bool OnlySound, long Since, IReadOnlyList<(int X, int Y)> Spots, string Slot, IReadOnlyList<MacroStep> Steps, bool Paused = false, string? Doing = null);
 
 /// <summary>Plays macros, one at a time per button, and always releases any key or button it pressed.</summary>
 public sealed class MacroPlayer(IInputSender sender) : IDisposable
@@ -87,6 +88,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     /// <summary>Turns the mouse and keyboard of the connected Steam Controller on or off.</summary>
     public Action<Turn>? SteamMouse { get; set; }
     public IHeadsetControl? Headset { get; set; }
+    public IDeviceControl? Devices { get; set; }
     public IObsControl? Obs { get; set; }
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
@@ -126,6 +128,12 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             if (_disposed) return;
             if (_runs.TryGetValue(slot, out var old) && !old.Task.IsCompleted)
             {
+                // A second press tells that the person has said all, so they need not wait for the silence that ends a dictation.
+                if (old is { Mode: not RepeatMode.Toggle, Gate.FinishSpeaking: { } finish })
+                {
+                    finish();
+                    return;
+                }
                 // A second press stops a toggled macro. Other macros finish before they can start again.
                 if (old.Mode == RepeatMode.Toggle || pad) old.Stop.Cancel();
                 return;
@@ -236,7 +244,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         get
         {
             lock (_lock)
-                return [.. _runs.Values.Where(r => !r.Task.IsCompleted).Select(r => new RunningMacro(r.Macro, r.Name, r.Round, r.Rounds, false, r.Since, r.Spots, r.Slot, r.Steps, r.Gate.On))
+                return [.. _runs.Values.Where(r => !r.Task.IsCompleted).Select(r => new RunningMacro(r.Macro, r.Name, r.Round, r.Rounds, false, r.Since, r.Spots, r.Slot, r.Steps, r.Gate.On, r.Gate.Doing))
                     .Concat(_sounding.Select(s => new RunningMacro(s.Macro, s.Name, 0, 0, true, s.Since, [], s.From.Slot, s.From.Steps, s.From.Gate.On)))
                     .GroupBy(r => (r.Slot, r.Id, r.Name)).Select(g => g.First() with { Since = g.Min(r => r.Since), Paused = g.Any(r => r.Paused) }).OrderBy(r => r.Since)];
         }
@@ -332,7 +340,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
                 bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
-                    or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.WaitTime or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.Ask or StepKind.IfAsk or StepKind.WaitVoice or StepKind.WaitSound or StepKind.IfVoice or StepKind.Speak or StepKind.IfCode or StepKind.IfObject or StepKind.Repeat or StepKind.RunMacro or StepKind.Message or StepKind.Print or StepKind.PrintWindow) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
+                    or StepKind.WaitPixel or StepKind.WaitSignal or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.WaitTime or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.WaitSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfNearBluetooth or StepKind.ConnectWifi or StepKind.ConnectBluetooth or StepKind.Ask or StepKind.IfAsk or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.IfVoice or StepKind.Speak or StepKind.IfCode or StepKind.IfObject or StepKind.Repeat or StepKind.RunMacro or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.Choose) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
                 if (quick && options?.Debug == null) await new MacroRunner(this, send, slot, down, options, new(), CancellationToken.None).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);

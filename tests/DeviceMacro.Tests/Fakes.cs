@@ -138,6 +138,12 @@ sealed class FakeDesktop : IDesktop
         return Leaves;
     }
     public bool IsRunning(string program) => Running.Contains(program);
+    public BatteryLevel? Battery;
+    public BatteryLevel? ComputerBattery() => Battery;
+    public readonly HashSet<NetworkKind> Networks = [];
+    public bool IsOnline(NetworkKind network) => Networks.Contains(network);
+    public long Idle;
+    public long IdleTime() => Idle;
     public IReadOnlyList<string> SoundPrograms() => ["chrome", "spotify"];
     public bool ChangeSound(string program, int? volume, Turn turn)
     {
@@ -153,6 +159,11 @@ sealed class FakeDesktop : IDesktop
     public void Power(PowerAction action) => Done.Add(action.ToString());
     public Func<(int, int)?> Desktops = () => (1, 1);
     public (int Current, int Count)? VirtualDesktops() => Desktops();
+    public Task Wallpaper(string file, WallpaperFit fit, int? screen, CancellationToken stop)
+    {
+        Done.Add($"wallpaper {Path.GetFileName(file)} {fit} on {(screen == null ? "all" : $"screen {screen}")}");
+        return Task.CompletedTask;
+    }
     public IReadOnlyList<string> Printers() => ["HP LaserJet", "Microsoft Print to PDF"];
     public Task Print(string file, string? printer, CancellationToken stop)
     {
@@ -174,6 +185,8 @@ sealed class FakeDesktop : IDesktop
     /// <summary>The servers that answer.</summary>
     public readonly HashSet<string> Servers = [];
     public Task<bool> Ping(string host, int timeout, CancellationToken stop) { Done.Add($"ping {host} {timeout}"); return Task.FromResult(Servers.Contains(host)); }
+    public readonly FakeNetwork Net = new();
+    public INetworkControl Network => Net;
     /// <summary>What DNS knows.</summary>
     public readonly Dictionary<string, string> Names = [];
     public Task<System.Net.IPAddress?> Lookup(string name, int timeout, CancellationToken stop) { Done.Add($"dns {name} {timeout}"); return Task.FromResult(Names.TryGetValue(name, out var ip) ? System.Net.IPAddress.Parse(ip) : null); }
@@ -181,7 +194,38 @@ sealed class FakeDesktop : IDesktop
     public Func<string, string, CancellationToken, Task<string?>> Answers = (_, _, _) => Task.FromResult<string?>(null);
     public Task<string?> AskText(string question, string first, CancellationToken stop) { lock (Done) Done.Add("ask " + question); return Answers(question, first, stop); }
     public async Task<bool> AskYesNo(string question, CancellationToken stop, Task? listening = null) { lock (Done) Done.Add("yes or no " + question); return await Answers(question, "", stop) == "yes"; }
+    public Task<string?> Choose(MacroStep s, CancellationToken stop) { lock (Done) Done.Add($"choose {s.Choice} {s.Text}"); return Answers(s.Text ?? "", string.Join("|", Choices.Lines(s)), stop); }
+    /// <summary>Why Windows shows no notifications.</summary>
+    public Func<string?> Notifies = () => null;
+    public string? Notify(string title, string text, bool silent) { lock (Done) Done.Add($"notify {title}: {text}{(silent ? " silently" : "")}"); return Notifies(); }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
+}
+
+sealed class FakeNetwork : INetworkControl
+{
+    public readonly List<string> Done = [];
+    /// <summary>What is saved or paired, and what of it is connected now.</summary>
+    public readonly HashSet<string> Saved = [], Connected = [];
+    /// <summary>How many tries fail before a saved one connects.</summary>
+    public int Fails;
+    /// <summary>The strengths of Wi-Fi, one for each time it is asked. The last one stays.</summary>
+    public readonly Queue<int> Signals = new([0]);
+    public int WifiSignal() => Signals.Count > 1 ? Signals.Dequeue() : Signals.Peek();
+    public readonly List<Nearby> Near = [];
+    public Task<IReadOnlyList<Nearby>> Scan(Wireless what, bool again, CancellationToken stop) { Done.Add($"scan {what}{(again ? "" : " last")}"); return Task.FromResult<IReadOnlyList<Nearby>>(Near); }
+    public Task<Nearby?> Find(Wireless what, string name, bool again, CancellationToken stop) { Done.Add($"find {what}{(again ? "" : " last")}"); return Task.FromResult(Near.FirstOrDefault(n => name.Length == 0 ? n.Known : n.Name == name)); }
+    public readonly Dictionary<string, string> Macs = [];
+    public Task Switch(Wireless what, Turn turn, CancellationToken stop) { Done.Add($"{what} {turn}"); return Task.CompletedTask; }
+    public Task<IReadOnlyList<string>> Known(Wireless what, CancellationToken stop) => Task.FromResult<IReadOnlyList<string>>([.. Saved.Order()]);
+    public Task<bool> IsConnected(Wireless what, string name, CancellationToken stop) => Task.FromResult(name.Length == 0 ? Connected.Count > 0 : Connected.Contains(name));
+    public Task<string?> Connect(Wireless what, string name, CancellationToken stop)
+    {
+        Done.Add($"connect {what} {name}");
+        if (!Saved.Contains(name)) throw new InvalidOperationException($"{name} is not known.");
+        return Task.FromResult(Fails-- > 0 ? $"{name} is far away." : null);
+    }
+    public Task<System.Net.NetworkInformation.PhysicalAddress?> FindMac(string host, CancellationToken stop) => Task.FromResult(WakeOnLan.Read(Macs.GetValueOrDefault(host)));
+    public Task Wake(System.Net.NetworkInformation.PhysicalAddress mac, CancellationToken stop) { Done.Add("wake " + mac); return Task.CompletedTask; }
 }
 
 sealed class FakeWatcher : IInputWatcher

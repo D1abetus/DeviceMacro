@@ -2,8 +2,8 @@ using ZXingCpp;
 
 namespace DeviceMacro.Core;
 
-/// <summary>Where a step puts what it has read.</summary>
-public enum SaveTo { Clipboard, Variable, File }
+/// <summary>Where a step puts what it has read or heard. Typed is for dictation: the text goes to the program in front, as if it was typed.</summary>
+public enum SaveTo { Clipboard, Variable, File, Typed }
 
 /// <summary>A barcode or QR code that was read from the screen, and where it is.</summary>
 /// <param name="Kind">Such as "QR Code" or "EAN-13".</param>

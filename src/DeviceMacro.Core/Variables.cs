@@ -43,12 +43,16 @@ public sealed partial class MacroVariables
     /// <summary>The text with values in the place of {names}. What is not a variable stays as it is.</summary>
     public string Fill(string text) => !text.Contains('{') ? text : Marks().Replace(text, m => Get(m.Groups[1].Value) ?? m.Value);
 
+    /// <summary>Whether there is nothing but one {name} in the text.</summary>
+    public static bool IsOneVariable(string? text) => text?.Trim() is { } t && Marks().Match(t) is { Success: true, Index: 0 } m && m.Length == t.Length;
+
     /// <summary>The step as it is played now: with values in the place of the {names} in its texts, and with its calculated numbers.</summary>
     public MacroStep Fill(MacroStep s)
     {
         // A calculation reads its variables itself, and the lines of a data list are taken as they are.
+        // Only a REPEAT whose whole list is one variable goes through the lines of its value.
         // A value that came from outside, such as from the clipboard, must never become a part of a command.
-        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell) && s.Each != true;
+        bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell) && (s.Each != true || IsOneVariable(s.Text));
         static bool Has(string? t) => t?.Contains('{') == true;
         if (s.Numbers == null && !(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
         string? Put(string? t) => t == null ? null : Fill(t);
@@ -121,9 +125,16 @@ public sealed partial class MacroVariables
         };
         if (place != null) s.SpotVariable ??= Free(place, "_x", "_y");
         if (s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
+        if (s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal) s.Variable ??= Free("wifi_signal", "");
+        if (s.Kind == StepKind.ScanWifi) s.Variable ??= Free("wifi_networks", "");
+        if (s.Kind == StepKind.IfNearWifi) s.Variable ??= Free("network_signal", "");
+        if (s.Kind == StepKind.ScanBluetooth) s.Variable ??= Free("bluetooth_devices", "");
         if (s.Kind == StepKind.IfCode) s.Variable ??= Free("code_text", "");
         if (s.Kind == StepKind.Ask) s.Variable ??= Free("answer", "");
+        if (s.Kind == StepKind.Choose) s.Variable ??= Free(s.Choice switch { ChoiceOf.File => "file", ChoiceOf.Folder => "folder", ChoiceOf.Date => "date", ChoiceOf.Color => "color", ChoiceOf.Duration => "duration", _ => "choice" }, "");
+        if (s.Kind == StepKind.ReadZone) s.Variable ??= Free("time_zone", "");
         if (s.Kind == StepKind.WaitVoice) s.Variable ??= Free("command", "");
+        if (s.Kind == StepKind.Dictate) s.Variable ??= Free("dictation", "");
         if (s.Kind == StepKind.WaitSound) s.Variable ??= Free("sound", "");
         if (s.Each == true) s.Variable ??= Free("line", "");
     }
@@ -139,7 +150,7 @@ public sealed partial class MacroVariables
         var taken = Of(all).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var s in pasted.Select(p => p.If ?? p))
         {
-            if ((s.Kind is StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.WaitVoice or StepKind.WaitSound || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
+            if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
             {
                 s.Variable = null;
                 GiveNames(s, all.Concat(pasted));
@@ -182,7 +193,39 @@ public sealed partial class MacroVariables
 
     // --- files -------------------------------------------------------------------------
 
-    /// <summary>Writes a value to a file.</summary>
+    /// <summary>Throws when a value could not be saved to the file, for a step that takes long before it saves.</summary>
+    internal static void Check(string path, bool append, bool create)
+    {
+        if (path.Length == 0) throw new InvalidOperationException("Choose the file that the text is saved to.");
+        if (!File.Exists(path))
+        {
+            if (!create) throw new InvalidOperationException($"The file {path} does not exist.");
+            return;
+        }
+        try { using var file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw NotWritten(path, e); }
+        if (append && (OfficeFiles.IsWord(path) || OfficeFiles.IsExcel(path))) OfficeFiles.With(path, File.ReadAllBytes(path), "");
+    }
+
+    /// <summary>These files are read and written whole, so two macros that add to the same one must take turns.</summary>
+    static readonly Lock OfficeLock = new();
+
+    static InvalidOperationException NotWritten(string path, Exception e) => new($"{path} can't be written to. If it is open in another program, such as Word or Excel, close it there. ({e.Message})", e);
+
+    static void SaveOffice(string value, string path, bool append)
+    {
+        // Only a whole file takes the place of the old one.
+        string half = $"{path}.{Guid.NewGuid():N}.part";
+        try
+        {
+            File.WriteAllBytes(half, OfficeFiles.With(path, append && File.Exists(path) ? File.ReadAllBytes(path) : null, value));
+            File.Move(half, path, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw NotWritten(path, e); }
+        finally { File.Delete(half); }
+    }
+
+    /// <summary>Writes a value to a file: to a Word or an Excel file when its name ends in .docx or .xlsx, and otherwise to a text file.</summary>
     /// <param name="append">Adds it to the end, on a line of its own, instead of replacing what is there.</param>
     /// <param name="create">Makes the file and its folder when they do not exist.</param>
     internal static void Save(string value, string path, bool append, bool create)
@@ -193,6 +236,11 @@ public sealed partial class MacroVariables
         {
             if (!create) throw new InvalidOperationException($"The file {path} does not exist.");
             if (Path.GetDirectoryName(Path.GetFullPath(path)) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
+        }
+        if (OfficeFiles.IsWord(path) || OfficeFiles.IsExcel(path))
+        {
+            lock (OfficeLock) SaveOffice(value, path, append);
+            return;
         }
         if (!append)
         {

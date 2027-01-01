@@ -335,7 +335,7 @@ public class CoreTests
         {
             var type = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
             p.SetValue(made, type == typeof(string) ? p.Name : type == typeof(int) ? 7 : type == typeof(double) ? 0.7 : type == typeof(bool) ? true
-                : type.IsEnum ? Enum.GetValues(type).GetValue(1) : type == typeof(List<string>) ? new List<string> { "KeyA" } : type == typeof(List<SoundFix>) ? new List<SoundFix> { SoundFix.Hum } : type == typeof(List<int>) ? new List<int> { 1, 2, 3, 4 }
+                : type.IsEnum ? Enum.GetValues(type).GetValue(1) : type == typeof(List<string>) ? new List<string> { "KeyA" } : type == typeof(List<SoundFix>) ? new List<SoundFix> { SoundFix.Hum } : type == typeof(List<DayOfWeek>) ? new List<DayOfWeek> { DayOfWeek.Monday } : type == typeof(List<int>) ? new List<int> { 1, 2, 3, 4 }
                 : type == typeof(List<MacroStep>) ? new List<MacroStep> { Filled<MacroStep>() } : type == typeof(MacroHotKey) ? Filled<MacroHotKey>()
                 : type == typeof(Dictionary<string, string>) ? new Dictionary<string, string> { ["X"] = "{a}" }
                 : type == typeof(SoundSettings) ? Filled<SoundSettings>() : type == typeof(List<SoundClip>) ? new List<SoundClip> { Filled<SoundClip>() }
