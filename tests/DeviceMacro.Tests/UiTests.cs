@@ -76,7 +76,7 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    static void Press(Button b)
+    internal static void Press(Button b)
     {
         Assert.True(b.IsEffectivelyEnabled);
         b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

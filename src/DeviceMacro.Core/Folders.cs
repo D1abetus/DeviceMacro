@@ -5,6 +5,10 @@ public sealed class MacroFolder
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+    /// <summary>Such as "#3D9BE9". Null until the person chooses one, and then it has the color that fits its device.</summary>
+    public string? Color { get; set; }
+    /// <summary>The name of its picture. Null as with the color.</summary>
+    public string? Icon { get; set; }
 }
 
 public sealed partial class Config
@@ -56,7 +60,7 @@ public sealed partial class Config
     {
         if (Folders.Any(f => f.Id == other.Id)) return other.Id;
         if (Folders.FirstOrDefault(f => f.Name.Equals(other.Name, StringComparison.OrdinalIgnoreCase)) is { } named) return named.Id;
-        Folders.Add(new() { Id = other.Id, Name = FreeFolderName(other.Name) });
+        Folders.Add(new() { Id = other.Id, Name = FreeFolderName(other.Name), Color = other.Color, Icon = other.Icon });
         if (FolderName(other.Id) != null && !FoldersMade.Contains(other.Id)) FoldersMade.Add(other.Id);
         return other.Id;
     }
@@ -84,6 +88,7 @@ public sealed partial class Config
         Folders = Folders?.Where(f => f != null && !string.IsNullOrEmpty(f.Id)).DistinctBy(f => f.Id).ToList() ?? [];
         FoldersMade ??= [];
         foreach (var f in Folders) f.Name ??= "";
+        MacroOrder = MacroOrder?.Where(id => FindMacro(id) != null).Distinct().ToList() ?? [];
         if (Folders.All(f => f.Id != General)) Folders.Insert(0, new() { Id = General, Name = "General" });
         MakeFolder(DeviceIds.Voice);
         MakeFolder(DeviceIds.Sound);

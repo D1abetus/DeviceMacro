@@ -768,6 +768,13 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _saveTimer.Start();
     }
 
+    /// <summary>Call after changing the name or the steps of a macro.</summary>
+    public void Edited(Macro macro)
+    {
+        macro.Edited = DateTime.UtcNow;
+        Touch();
+    }
+
     /// <summary>Call after changing any setting.</summary>
     public void Touch()
     {

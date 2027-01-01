@@ -49,7 +49,7 @@ public partial class UiTests
             Assert.Equal(["Build 2", "build 10", "Mine", "Äxe"], Names());
             Shot(w, "103-sorted-macros");
             // In the other folders too, and the list itself stays as it was.
-            Box(b => b.SelectedItem is string s && s.StartsWith("General")).SelectedItem = "All macros";
+            Press(w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "Folder All macros"));
             Assert.Equal(["Build 2", "build 10", "Horn", "Mine", "Äxe"], Names());
             Assert.Equal("Name A to Z", Sort().SelectedItem);
             Assert.Equal("Mine", model.Config.Macros[0].Name);

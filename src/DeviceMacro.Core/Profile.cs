@@ -356,6 +356,10 @@ public sealed class Macro
     public string Name { get; set; } = "";
     /// <summary>Id of the folder it is in. Null until one is chosen for it.</summary>
     public string? Folder { get; set; }
+    /// <summary>A favourite, which is before the others in its folder.</summary>
+    public bool? Starred { get; set; }
+    /// <summary>When its name or steps were changed last, in UTC. Null for a macro that has not been changed since version 0.45.</summary>
+    public DateTime? Edited { get; set; }
     public List<MacroStep> Steps { get; set; } = [];
     /// <summary>More lists of steps, which play at the same time as Steps. Null when there are none.</summary>
     public List<MacroBranch>? Branches { get; set; }
