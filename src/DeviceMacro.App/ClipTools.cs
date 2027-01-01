@@ -106,7 +106,16 @@ public sealed class LevelMeter : Control
     float[] _top = [0];
     long _since;
 
-    public LevelMeter() => Height = 31;
+    readonly bool _numbers;
+
+    /// <param name="numbers">The decibels are below the bar. Without them it is a thin bar.</param>
+    public LevelMeter(bool numbers = true)
+    {
+        _numbers = numbers;
+        Height = numbers ? 31 : Thin;
+    }
+
+    const double Thin = 11;
 
     /// <summary>Shows nothing at once, without falling.</summary>
     public void Clear()
@@ -135,7 +144,8 @@ public sealed class LevelMeter : Control
 
     public override void Render(DrawingContext dc)
     {
-        double width = Bounds.Width, bars = 15;
+        double width = Bounds.Width, bars = _numbers ? 15 : Thin;
+        using var round = dc.PushClip(new RoundedRect(new Rect(Bounds.Size), _numbers ? 0 : Thin / 2));
         double X(double level) => width * Math.Clamp(1 - 20 * Math.Log10(Math.Max(level, 1e-6)) / Quietest, 0, 1);
         double each = (bars - (_now.Length - 1)) / _now.Length;
         for (int c = 0; c < _now.Length; c++)
@@ -149,6 +159,7 @@ public sealed class LevelMeter : Control
             }
             if (_top[c] > 0.001f) dc.DrawLine(Top, new(X(_top[c]), y), new(X(_top[c]), y + each));
         }
+        if (!_numbers) return;
         for (int db = -54; db <= 0; db += width > 200 ? 6 : 12)
         {
             var text = new FormattedText($"{db}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 10, Ui.DarkMuted);

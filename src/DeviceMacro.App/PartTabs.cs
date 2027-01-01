@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 
 namespace DeviceMacro.App;
@@ -22,6 +24,10 @@ public sealed class PartTabs : UserControl
 
     readonly WrapPanel _tabs = new() { ItemSpacing = 6, LineSpacing = 6 };
 
+    static readonly IBrush GreenBack = Themes.Brush(t => t.Light ? "#CFF1DC" : "#1B3A2A"), GreenEdge = Themes.Brush(t => t.Light ? "#1E9E58" : "#37C978");
+    /// <summary>The open tab is green instead of the color of the theme.</summary>
+    public bool Green { get; init; }
+
     readonly ScrollViewer _scroll;
     bool _oneRow;
     object? _chosen;
@@ -39,6 +45,8 @@ public sealed class PartTabs : UserControl
         // Many tabs must leave room for what is below them.
         Content = _scroll = new ScrollViewer { Content = drag, MaxHeight = 104, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         IsVisible = false;
+        // While the tabs can't be changed, the buttons in them must not turn into grey boxes.
+        Styles.Add(new Style(x => x.OfType<Button>().Class(":disabled").Template().OfType<ContentPresenter>()) { Setters = { new Setter(ContentPresenter.BackgroundProperty, Brushes.Transparent), new Setter(ContentPresenter.BorderBrushProperty, Brushes.Transparent) } });
         _scroll.SizeChanged += (_, _) => { if (_oneRow) Reveal(); };
         _scroll.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
@@ -99,7 +107,7 @@ public sealed class PartTabs : UserControl
         };
         var row = Ui.Row(open, ends);
         row.Spacing = 0;
-        var all = new Border { Tag = t.Key, Child = row, Padding = new Thickness(0, 0, 2, 0), CornerRadius = new CornerRadius(6), Background = chosen ? Ui.Chosen : Ui.Well, BorderBrush = chosen ? Ui.Accent : Ui.Edge, BorderThickness = new Thickness(1) };
+        var all = new Border { Tag = t.Key, Child = row, Padding = new Thickness(0, 0, 2, 0), CornerRadius = new CornerRadius(Green ? 10 : 6), Background = !chosen ? Ui.Well : Green ? GreenBack : Ui.Chosen, BorderBrush = !chosen ? Ui.Edge : Green ? GreenEdge : Ui.Accent, BorderThickness = new Thickness(1) };
         all.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Middle) CloseAsked?.Invoke(t.Key); };
         return all;
     }

@@ -78,6 +78,10 @@ public partial class UiTests
         Assert.False(Find(w, "Cut").IsEnabled);
         Assert.False(page.Saved);
         Shot(w, "400-clipmacro-tabs");
+        // All on one row, and the button for a new one is right after the last.
+        Rect Place(string name) => Find(w, name) is var b ? new(b.TranslatePoint(default, w)!.Value, b.Bounds.Size) : default;
+        Assert.Equal(Place("Tab One").Y, Place("Tab Three").Y);
+        Assert.InRange(Place("New tab").X - Place("Close Three").Right, 0, 20);
         Key(Avalonia.Input.Key.Tab, PhysicalKey.Tab);
         Assert.Equal(three, page.OpenFile);
         Key(Avalonia.Input.Key.Tab, PhysicalKey.Tab);
