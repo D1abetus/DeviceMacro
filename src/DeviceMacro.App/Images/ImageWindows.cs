@@ -210,20 +210,21 @@ sealed class ImageCommand(string name, string usual, Action act, Func<bool> on)
     }
 }
 
-/// <summary>The settings of ImageMacro. Changes are kept as they are made.</summary>
-public sealed class ImageSettingsWindow : Dialog
+/// <summary>The shortcuts of everything in ImageMacro, for its own settings and those of the home page. Changes are kept as they are made.</summary>
+public sealed class ImageKeysPanel : UserControl
 {
     readonly AppModel _model;
     readonly IReadOnlyList<ImageCommand> _all;
     readonly StackPanel _rows = new() { Spacing = 3, Margin = new Thickness(0, 0, 14, 0) };
     readonly TextBlock _note = Ui.Hint("");
     ImageCommand? _listens;
-    string _search = "";
+    /// <summary>A shortcut that is chosen here must not run what it is for.</summary>
+    IDisposable? _aside;
+    string _search = "", _shown = "";
 
-    internal ImageSettingsWindow(AppModel model, IReadOnlyList<ImageCommand> all) : base("ImageMacro settings", false, "Close")
+    internal ImageKeysPanel(AppModel model, IReadOnlyList<ImageCommand> all)
     {
         (_model, _all) = (model, all);
-        OkButton.IsDefault = false;
         var search = Ui.Input("", "Search", v => { _search = v; Stop(); });
         AutomationProperties.SetName(search, "Search");
         search.Width = 250;
@@ -235,16 +236,23 @@ public sealed class ImageSettingsWindow : Dialog
             Stop();
         });
         _note.MinHeight = 20;
-        var keys = new DockPanel { Children = { At(Ui.Row(search, usual), Dock.Top), At(_note, Dock.Top), new ScrollViewer { Content = _rows } } };
+        Content = new DockPanel { Children = { At(Ui.Row(search, usual), Dock.Top), At(_note, Dock.Top), new ScrollViewer { Content = _rows } } };
         _note.Margin = new Thickness(0, 8);
-        var adds = Ui.Choice([("Ask each time", ImageAdd.Ask), ("Open in a new tab", ImageAdd.Tab), ("Add, and expand the canvas", ImageAdd.Expand), ("Add, and keep the canvas size", ImageAdd.Keep)], model.Config.ImageAdd, v => { model.Config.ImageAdd = v; model.Touch(); });
-        adds.MinWidth = 300;
-        AutomationProperties.SetName(adds, "When an image is pasted or dropped");
-        var general = Ui.Column(Ui.Field("When an image is pasted or dropped and another one is open", adds), Ui.Hint("When nothing is open, it always opens by itself."));
-        static TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 16, Content = new ContentControl { Content = body, FontSize = 14 } };
-        SetBody(new TabControl { Width = 600, Height = 560, Padding = new Thickness(0, 14, 0, 0), Items = { Tab("Shortcuts", keys), Tab("General", general) } });
         Load();
+        AttachedToVisualTree += (_, _) => { model.Changed += Follow; Avalonia.Threading.Dispatcher.UIThread.Post(Follow); };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            model.Changed -= Follow;
+            // The rows can't be changed while they are being taken off the screen.
+            EndWait();
+            Avalonia.Threading.Dispatcher.UIThread.Post(Load);
+        };
     }
+
+    string AllKeys() => string.Join("\n", _all.Select(c => c.Keys(_model.Config)));
+
+    /// <summary>They can be changed in another window too.</summary>
+    void Follow() { if (_shown != AllKeys()) Load(); }
 
     static Control At(Control c, Dock side)
     {
@@ -252,14 +260,25 @@ public sealed class ImageSettingsWindow : Dialog
         return c;
     }
 
+    /// <summary>No longer waits for the new keys.</summary>
+    public void StopCapture() { if (_listens != null) Stop(); }
+
     void Stop()
     {
-        _listens = null;
+        EndWait();
         Load();
+    }
+
+    void EndWait()
+    {
+        _listens = null;
+        _aside?.Dispose();
+        _aside = null;
     }
 
     void Load()
     {
+        _shown = AllKeys();
         _rows.Children.Clear();
         foreach (var group in _all.Where(c => _search.Length == 0 || c.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) || ImageKeys.Show(c.Keys(_model.Config)).Contains(_search, StringComparison.OrdinalIgnoreCase)).GroupBy(c => c.Group))
         {
@@ -272,8 +291,11 @@ public sealed class ImageSettingsWindow : Dialog
                 bool listens = c == _listens;
                 var set = Ui.Button(listens ? "Press the keys" : now.Length == 0 ? "None" : ImageKeys.Show(now), () =>
                 {
-                    _listens = listens ? null : c;
+                    Stop();
                     _note.Text = listens ? "" : $"Press the new keys for {c.Name}. Esc leaves them as they are.";
+                    if (listens) return;
+                    _listens = c;
+                    _aside = _model.Recorder.StepAside();
                     Load();
                 }, "Click and press the new keys");
                 AutomationProperties.SetName(set, c.Name + " keys");
@@ -300,7 +322,8 @@ public sealed class ImageSettingsWindow : Dialog
         Stop();
     }
 
-    protected override void OnKey(KeyEventArgs e, bool down)
+    /// <summary>Called before any control sees the key.</summary>
+    public void OnKey(KeyEventArgs e, bool down)
     {
         if (_listens is not { } c) return;
         e.Handled = true;
@@ -313,4 +336,24 @@ public sealed class ImageSettingsWindow : Dialog
         else if (ImagePart.Fixed(e.Key, e.KeyModifiers)) _note.Text = $"{ImageKeys.Show(ImageKeys.Text(e.Key, e.KeyModifiers))} has a use of its own in ImageMacro. Press other keys.";
         else Set(c, ImageKeys.Text(e.Key, e.KeyModifiers));
     }
+}
+
+/// <summary>The settings of ImageMacro. Changes are kept as they are made.</summary>
+public sealed class ImageSettingsWindow : Dialog
+{
+    readonly ImageKeysPanel _keys;
+
+    internal ImageSettingsWindow(AppModel model, IReadOnlyList<ImageCommand> all) : base("ImageMacro settings", false, "Close")
+    {
+        OkButton.IsDefault = false;
+        _keys = new ImageKeysPanel(model, all);
+        var adds = Ui.Choice([("Ask each time", ImageAdd.Ask), ("Open in a new tab", ImageAdd.Tab), ("Add, and expand the canvas", ImageAdd.Expand), ("Add, and keep the canvas size", ImageAdd.Keep)], model.Config.ImageAdd, v => { model.Config.ImageAdd = v; model.Touch(); });
+        adds.MinWidth = 300;
+        AutomationProperties.SetName(adds, "When an image is pasted or dropped");
+        var general = Ui.Column(Ui.Field("When an image is pasted or dropped and another one is open", adds), Ui.Hint("When nothing is open, it always opens by itself."));
+        static TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 16, Content = new ContentControl { Content = body, FontSize = 14 } };
+        SetBody(new TabControl { Width = 600, Height = 560, Padding = new Thickness(0, 14, 0, 0), Items = { Tab("Shortcuts", _keys), Tab("General", general) } });
+    }
+
+    protected override void OnKey(KeyEventArgs e, bool down) => _keys.OnKey(e, down);
 }

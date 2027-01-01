@@ -41,7 +41,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | File > Make a macro that finds this | Makes a macro that looks for the image, or the selected part, on the screen and moves the mouse there. |
 | File > Convert files | Makes copies of many images in another format or size. |
 | Edit | Undo, redo, cut, copy, paste, delete and fill. |
-| Edit > Settings and shortcuts | Changes the shortcut of every tool and menu line, and what happens when an image is pasted or dropped. |
+| Edit > Settings and shortcuts | Changes the shortcut of every tool and menu line, and what happens when an image is pasted or dropped. The shortcuts are on the home page in **Settings > Shortcuts > ImageMacro** too. |
 | Select | Everything, nothing, the other parts, or a soft edge for the selection. |
 | Image | Crop, trim, size, room around the image, turning, mirroring and joining all layers. |
 | Adjust | Brightness, contrast, colors, automatic light, black and white, sepia, inverting, sharpening, blurring, pixelating and round corners. |

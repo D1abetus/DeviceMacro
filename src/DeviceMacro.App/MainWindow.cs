@@ -98,7 +98,7 @@ public sealed class MainWindow : Window
         ClipMacro = new ClipPart(model);
         ImageMacro = new ImagePart(model);
         model.TitleOf = id => _pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
-        _home = new HomePage(model, [.. _pages]);
+        _home = new HomePage(model, [.. _pages]) { ImageMacro = ImageMacro };
         _home.PartChosen += Open;
         _home.DeviceChosen += page =>
         {

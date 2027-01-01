@@ -17,7 +17,11 @@ public sealed class HomePage : Page
     readonly AppCards _apps;
     readonly ProfileChooser _profiles;
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
+    Images.ImageKeysPanel? _imageKeys;
     (List<string>? Inputs, List<string>? Outputs) _found;
+
+    /// <summary>The one whose shortcuts are in the settings.</summary>
+    public Images.ImagePart? ImageMacro { get; init; }
 
     /// <summary>A card was clicked.</summary>
     public event Action<string>? PartChosen;
@@ -120,19 +124,14 @@ public sealed class HomePage : Page
     Control SettingsFrame()
     {
         TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 18, Content = new ScrollViewer { Content = body, FontSize = 14 } };
-        var back = Ui.Row(Ui.Button("← Back", () => (_front.IsVisible, _settings.IsVisible) = (true, false)), Ui.Heading("Settings"));
+        var back = Ui.Row(Ui.Button("← Back", () =>
+        {
+            StopCapture();
+            (_front.IsVisible, _settings.IsVisible) = (true, false);
+        }), Ui.Heading("Settings"));
         var tabs = new TabControl { Padding = new Thickness(0, 12, 0, 0), Items = { Tab("Audio", _sounds) } };
-        var shortcuts = Ui.Column(Ui.Heading("All parts of the app"), Ui.Field(Shortcuts.NameOf(HotKeys.Use.StopAll), new ShortcutRow(_model, HotKeys.Use.StopAll)));
-        if (_model.Voice != null || _model.Sound != null) shortcuts.Children.Add(Ui.Heading("Start and stop listening"));
-        if (_model.Voice != null) shortcuts.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
-        if (_model.Sound != null) shortcuts.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
-        shortcuts.Children.Add(Ui.Heading("Macro Recorder"));
-        foreach (var use in Shortcuts.OfRecorder) shortcuts.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(_model, use)));
-        shortcuts.Children.Add(Ui.Heading("ClipMacro"));
-        foreach (var use in Shortcuts.OfClips) shortcuts.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(_model, use)));
-        var card = Ui.Card(shortcuts);
-        (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
-        tabs.Items.Add(Tab("Shortcuts", card));
+        // Its pages scroll by themselves, so that the list of them stays in sight.
+        tabs.Items.Add(new TabItem { Header = "Shortcuts", FontSize = 18, Content = ShortcutPages() });
         tabs.Items.Add(Tab("Connections", new ConnectionPanel(_model)));
         tabs.Items.Add(Tab("Battery", new BatterySettings(_model)));
         tabs.Items.Add(Tab("Theme", new ThemeSettings(_model)));
@@ -141,6 +140,42 @@ public sealed class HomePage : Page
         if (_model.Startup is { } startup) tabs.Items.Add(Tab("Windows", StartupCard(startup)));
         DockPanel.SetDock(back, Dock.Top);
         return new DockPanel { Children = { back, tabs } };
+    }
+
+    /// <summary>Every shortcut of the app, on a page for each part. Those that work everywhere are on the first one.</summary>
+    Control ShortcutPages()
+    {
+        static TabItem Sub(string name, Control body, bool scrolls = true)
+        {
+            var card = Ui.Card(body);
+            (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
+            return new() { Header = name, FontSize = 16, Content = scrolls ? new ScrollViewer { Content = card, FontSize = 14 } : new ContentControl { Content = card, FontSize = 14 } };
+        }
+        Control Of(string name, string about, HotKeys.Use[] uses) => Ui.Column([Ui.Heading(name), Ui.Hint(about), .. uses.Select(u => Ui.Field(Shortcuts.NameOf(u), new ShortcutRow(_model, u)))]);
+        var general = Ui.Column(Ui.Heading("All parts of the app"), Ui.Field(Shortcuts.NameOf(HotKeys.Use.StopAll), new ShortcutRow(_model, HotKeys.Use.StopAll)));
+        if (_model.Voice != null || _model.Sound != null) general.Children.Add(Ui.Heading("Start and stop listening"));
+        if (_model.Voice != null) general.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
+        if (_model.Sound != null) general.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
+        var pages = new TabControl
+        {
+            TabStripPlacement = Dock.Left, Padding = new Thickness(18, 0, 0, 0),
+            Items =
+            {
+                Sub("General", general),
+                Sub("Macro Recorder", Of("Macro Recorder", "These work while a macro is open in the Macro Recorder, also inside another program.", Shortcuts.OfRecorder)),
+                Sub("ClipMacro", Of("ClipMacro", "These work while ClipMacro is open or records, also inside another program.", Shortcuts.OfClips))
+            }
+        };
+        if (ImageMacro is { } images)
+        {
+            _imageKeys = new Images.ImageKeysPanel(_model, images.Commands);
+            var title = Ui.Column(Ui.Heading("ImageMacro"), Ui.Hint("These work only in ImageMacro."));
+            title.Margin = new Thickness(0, 0, 0, 10);
+            DockPanel.SetDock(title, Dock.Top);
+            // Its list is long, so only the list moves and the search stays in sight.
+            pages.Items.Add(Sub("ImageMacro", new DockPanel { Children = { title, _imageKeys } }, false));
+        }
+        return pages;
     }
 
     Control StartupCard(IStartup startup)
@@ -254,6 +289,6 @@ public sealed class HomePage : Page
     }
 
     public override void Refresh() => Reload();
-    public override void OnKey(KeyEventArgs e, bool down) { }
-    public override void StopCapture() { }
+    public override void OnKey(KeyEventArgs e, bool down) => _imageKeys?.OnKey(e, down);
+    public override void StopCapture() => _imageKeys?.StopCapture();
 }

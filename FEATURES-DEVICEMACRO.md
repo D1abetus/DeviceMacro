@@ -28,7 +28,7 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 | Devices | A card for each connected device, with its picture, battery and profile. A click opens the device. |
 | Apps | A card for each part of the app. Those of SoundMacro and VoiceMacro show their profile. |
 | Recent | The six macros, sounds and images that you opened or changed last. A click opens one for editing, and does not play it. When something else is open and would be lost or stopped, it opens in a window of its own. |
-| Stop all macros | The big red button stops every macro and sound at once. It is in the same card with the macros that run now. Its shortcut is shown inside it, and a right-click changes it. **Add a shortcut** is below it when there is none. It is one shortcut for the whole app: it comes first in **Settings > Shortcuts** on the home page, and it can also be changed in **Settings** of DeviceMacro, the Macro Recorder and ClipMacro, and under **Shortcut** in SoundMacro and VoiceMacro. |
+| Stop all macros | The big red button stops every macro and sound at once. It is in the same card with the macros that run now. Its shortcut is shown inside it, and a right-click changes it. **Add a shortcut** is below it when there is none. It is one shortcut for the whole app: it comes first in **Settings > Shortcuts > General** on the home page, and it can also be changed in **Settings** of DeviceMacro, the Macro Recorder and ClipMacro, and under **Shortcut** in SoundMacro and VoiceMacro. |
 | Running now | The macros that run now and for how long, with **Stop** for each. |
 | What's new | After an update, tells what it brought. Close it when you have read it. The **What's new** button brings it back. |
 
@@ -155,7 +155,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 | Tab | What it has |
 | --- | --- |
 | Audio | The sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. |
-| Shortcuts | The keys that start and stop VoiceMacro and SoundMacro, and the keys of the Macro Recorder and ClipMacro for recording, playing, pausing and stopping. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
+| Shortcuts | Has four pages. **General** has **Stop all macros** and the keys that start and stop VoiceMacro and SoundMacro. **Macro Recorder** and **ClipMacro** have their keys for recording, playing, pausing and stopping. **ImageMacro** has the keys of every tool and menu line, with a search. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
 | Connections | Sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). |
 | Battery | The level of the [battery warning](README.md#good-to-know). |
 | Theme | Changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them. |

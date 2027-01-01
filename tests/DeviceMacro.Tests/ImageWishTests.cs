@@ -405,6 +405,48 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
+    public void Shortcuts_can_be_changed_on_the_home_page()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        var main = new MainWindow(model);
+        main.Show();
+        Jobs();
+        Press(main, "Settings");
+        void Choose(string tab)
+        {
+            var at = main.GetVisualDescendants().OfType<TabItem>().Single(t => t.Header as string == tab);
+            at.IsSelected = true;
+            Jobs();
+        }
+        Choose("Shortcuts");
+        Choose("ImageMacro");
+        Press(main, "Brush keys");
+        Assert.True(model.Recorder.Aside);
+        main.KeyPress(Key.K, RawInputModifiers.Control, PhysicalKey.None, null);
+        Jobs();
+        Assert.False(model.Recorder.Aside);
+        Assert.Contains("Ctrl+K", model.Config.ImageKeys.Values);
+        UiTests.Shot(main, "wish-keys-home");
+        // An ImageMacro that is open in another window has them at once.
+        part.View.Focus();
+        Push(w, Key.K, RawInputModifiers.Control);
+        Assert.Equal(ImageTool.Brush, part.View.Tool);
+        // Leaving the page ends the waiting.
+        Press(main, "Crop keys");
+        Choose("General");
+        Assert.False(model.Recorder.Aside);
+        Choose("ImageMacro");
+        Press(main, "Crop keys");
+        Press(main, "← Back");
+        Assert.False(model.Recorder.Aside);
+        main.KeyPress(Key.J, RawInputModifiers.Control, PhysicalKey.None, null);
+        Assert.DoesNotContain("Ctrl+J", model.Config.ImageKeys.Values);
+        main.Close();
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task A_barcode_is_made_and_read()
     {
         var (model, w, part) = Open();

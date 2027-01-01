@@ -203,6 +203,8 @@ public sealed partial class ImagePart : AppPart
         _commands.Add(new("Smaller brush", "OemOpenBrackets", () => Thicker(-1), Ready) { Group = "Tools" });
         _commands.Add(new("Bigger brush", "OemCloseBrackets", () => Thicker(1), Ready) { Group = "Tools" });
         Use(ImageTool.Move);
+        AttachedToVisualTree += (_, _) => { model.Changed += ShowKeys; ShowKeys(); };
+        DetachedFromVisualTree += (_, _) => model.Changed -= ShowKeys;
         ShowKeys();
         ShowAll();
     }
@@ -263,7 +265,6 @@ public sealed partial class ImagePart : AppPart
         ShowLayers();
         ShowButtons();
         ShowTabs();
-        if (_keysShown != _keysChanged) ShowKeys();
         if (_view.Tool == ImageTool.Move) ShowOptions();
     }
 
@@ -715,13 +716,14 @@ public sealed partial class ImagePart : AppPart
     readonly Dictionary<MenuItem, ImageCommand> _keyItems = [];
     /// <summary>The buttons that tell the shortcut of a command.</summary>
     readonly Dictionary<Button, (string Id, string Name, string Tip)> _keyTips = [];
-    /// <summary>Counts the changes of the shortcuts, so that other windows show them too.</summary>
-    static int _keysChanged;
-    int _keysShown = -1;
+    string? _keysShown;
 
+    /// <summary>They can be changed in another window and on the home page too.</summary>
     void ShowKeys()
     {
-        _keysShown = _keysChanged;
+        string now = string.Join("\n", _commands.Select(c => c.Keys(_model.Config)));
+        if (now == _keysShown) return;
+        _keysShown = now;
         foreach (var (item, c) in _keyItems) item.InputGesture = ImageKeys.Gesture(c.Keys(_model.Config));
         foreach (var (b, (id, name, tip)) in _keyTips)
         {
@@ -733,8 +735,6 @@ public sealed partial class ImagePart : AppPart
     async void ShowSettings()
     {
         await new ImageSettingsWindow(_model, _commands).Open(this);
-        _keysChanged++;
-        ShowKeys();
     }
 
     void Thicker(int way)
