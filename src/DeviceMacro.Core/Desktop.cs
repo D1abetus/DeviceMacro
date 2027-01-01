@@ -34,6 +34,12 @@ public interface IDesktop
     Area? WindowArea(string program, string title);
     /// <summary>Moves a window, changes its size, or both. What is null stays as it is.</summary>
     void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height);
+    /// <summary>The usual and the greatest see-through of a window, in percent. A window that does not show at all could not be found again.</summary>
+    const int UsualSeeThrough = 30, MostSeeThrough = 90;
+    /// <summary>Minimizes, maximizes or restores a window, keeps it on top of the others or makes it see-through. Without a program and a title it is the window in front.</summary>
+    /// <param name="turn">Only for OnTop and SeeThrough.</param>
+    /// <param name="seeThrough">In percent.</param>
+    void ChangeWindow(string program, string title, WindowChange change, Turn turn, int seeThrough);
     /// <summary>Gives the keyboard from this app to the window behind it, without hiding anything. False when it did not go.</summary>
     bool LeaveFront();
     bool IsRunning(string program);

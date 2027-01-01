@@ -65,7 +65,7 @@ public static class PathPlan
                 // The person has the mouse meanwhile.
                 case StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects when s.Area == SearchArea.Drawn: Jump(null); break;
                 case StepKind.Focus: _front = desktop?.WindowArea(s.Target ?? "", s.Title ?? ""); break;
-                case StepKind.Launch or StepKind.Url or StepKind.PlaceWindow or StepKind.CloseWindow or StepKind.WaitWindow or StepKind.Message or StepKind.PowerShell or StepKind.Office or StepKind.VirtualDesktop or StepKind.Print: _front = null; break;
+                case StepKind.Launch or StepKind.Url or StepKind.PlaceWindow or StepKind.ChangeWindow or StepKind.CloseWindow or StepKind.WaitWindow or StepKind.Message or StepKind.PowerShell or StepKind.Office or StepKind.VirtualDesktop or StepKind.Print: _front = null; break;
             }
         }
 

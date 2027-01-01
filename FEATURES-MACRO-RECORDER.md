@@ -107,9 +107,14 @@ The last three can have a time limit, and you choose what happens when it runs o
 | --- | --- |
 | Activate or close a window | Brings a window to the front, or closes it. |
 | Move or resize a window | Puts a window in its place, in the size that you choose. |
+| Minimize or maximize a window | Minimizes or maximizes a window, or restores it. |
+| Keep a window always on top | Keeps a window on top of all the others, or stops that. |
+| Make a window see-through | Makes a window see-through, as much as you choose, or solid again. |
 | IF window is open or active | Plays the steps inside if a window is open, or if it is the one in front. |
 
 - **Windows > Move or resize a window** puts a program's window in its place. Set the window where you want it once, press **Capture** or F2, and the macro takes it there every time.
+- **Windows > Keep a window always on top** and **Make a window see-through** change to the other way each time by default, so one button turns them on and off. You can also choose one way. See-through goes from 1 to 90 percent. Both stay until a macro changes them back or the window is closed, also when DeviceMacro closes.
+- The steps that minimize, maximize, keep on top and make see-through use the window in front when you choose no program and title. They can't change the window of a program that runs as administrator, unless DeviceMacro does too. A few programs take care of their own see-through, and then the macro stops there and tells it.
 
 ### Computer
 

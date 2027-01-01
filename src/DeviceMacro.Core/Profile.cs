@@ -8,7 +8,7 @@ public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
-    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage }
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -16,6 +16,8 @@ public enum TextTest { Equals, Contains, Empty, More, Less, AtLeast, AtMost }
 public enum PowerAction { ShutDown, Restart, Sleep, Lock, LogOut }
 /// <summary>What happens with the virtual desktops of Windows. For GoTo, Count is the number of the desktop, from 1.</summary>
 public enum DesktopAction { Next, Previous, GoTo, New, Close, TaskView }
+/// <summary>What happens to a window. OnTop keeps it over the other windows.</summary>
+public enum WindowChange { Minimize, Maximize, Restore, OnTop, SeeThrough }
 public enum MouseButton { Left, Right, Middle, Forward, Back }
 /// <summary>What is printed on the keys of the keyboard.</summary>
 public enum Keyboards { Nordic, UnitedStates, UnitedKingdom, German, French, Spanish }
@@ -127,6 +129,8 @@ public sealed class MacroStep
     public string? Format { get; set; }
     public PowerAction? Power { get; set; }
     public DesktopAction? Desktop { get; set; }
+    /// <summary>For SeeThrough, Count is how see-through the window is made, in percent. OnTop and SeeThrough use Turn too.</summary>
+    public WindowChange? Change { get; set; }
     /// <summary>The name of the printer in Windows. Null is the default printer.</summary>
     public string? Printer { get; set; }
     /// <summary>What changes on the headset. Count is the new value, or <see cref="HeadsetSession.Next"/>.</summary>
@@ -134,7 +138,7 @@ public sealed class MacroStep
     /// <summary>What happens in OBS. Target is the scene, sound or source, and Title the scene that the source is in, or empty for the open one.</summary>
     public ObsAction? Obs { get; set; }
     public DiscordAction? Discord { get; set; }
-    /// <summary>For OBS, Discord, recording sound and muting a program. Null is the other way than now.</summary>
+    /// <summary>For OBS, Discord, recording sound, muting a program, and windows that are on top or see-through. Null is the other way than now.</summary>
     public Turn? Turn { get; set; }
     /// <summary>The button of the game controller that is pressed. Ms is how long it is held, like for keys.</summary>
     public GamepadButton? Gamepad { get; set; }

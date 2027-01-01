@@ -174,6 +174,15 @@ public static class MacroText
             (false, true) => $"Resize the window {Front(s)} to {Number(s, StepNumbers.Width, s.Width)} x {Number(s, StepNumbers.Height, s.Height)}",
             _ => $"Leave the window {Front(s)} where it is"
         },
+        StepKind.ChangeWindow => (s.Change ?? WindowChange.Minimize, s.Turn) switch
+        {
+            (WindowChange.OnTop, Turn.On) => $"Keep the window {Front(s)} always on top",
+            (WindowChange.OnTop, Turn.Off) => $"Stop keeping the window {Front(s)} always on top",
+            (WindowChange.OnTop, _) => $"Turn always on top on or off for the window {Front(s)}",
+            (WindowChange.SeeThrough, Turn.Off) => $"Make the window {Front(s)} solid again",
+            (WindowChange.SeeThrough, var turn) => $"Make the window {Front(s)} {Number(s, StepNumbers.Count, s.Count ?? IDesktop.UsualSeeThrough)}% see-through{(turn == Turn.On ? "" : " or solid again")}",
+            (var change, _) => $"{change} the window {Front(s)}"
+        },
         StepKind.CloseWindow => $"Close the window {Window(s)}",
         StepKind.ClearClipboard => "Clear the clipboard",
         StepKind.SetClipboard => $"Put \"{Short(s.Text)}\" on the clipboard",
@@ -396,7 +405,7 @@ public static class MacroText
         Add(s.RandomPixels > 0, $"± {s.RandomPixels} px");
         Add(s.Wander != null, $"wandering {s.Wander}%");
         Add(s.Kind == StepKind.Text && s.Ms > 0 || s.Kind == StepKind.Text && StepNumbers.Any(s, StepNumbers.Ms), $"{Number(s, StepNumbers.Ms, s.Ms)} ms per letter");
-        Add(s.Kind is StepKind.Focus or StepKind.CloseWindow or StepKind.PlaceWindow or StepKind.WaitWindow or StepKind.IfWindow or StepKind.IfWindowActive && !string.IsNullOrEmpty(s.Target) && !string.IsNullOrEmpty(s.Title), $"title contains \"{s.Title}\"");
+        Add(s.Kind is StepKind.Focus or StepKind.CloseWindow or StepKind.PlaceWindow or StepKind.ChangeWindow or StepKind.WaitWindow or StepKind.IfWindow or StepKind.IfWindowActive && !string.IsNullOrEmpty(s.Target) && !string.IsNullOrEmpty(s.Title), $"title contains \"{s.Title}\"");
         Add(!string.IsNullOrWhiteSpace(s.Arguments), s.Arguments ?? "");
         Add(s.AsAdmin == true, "as administrator");
         Add(s.Finish == true && s.Kind != StepKind.Text, s.Kind == StepKind.Launch ? "waits until open" : "waits until done");
