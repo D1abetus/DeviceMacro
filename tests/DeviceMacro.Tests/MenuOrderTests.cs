@@ -128,6 +128,20 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         AddStep(w, "Screen", "IF barcode / QR code is found");
         Assert.Equal([StepKind.IfCode, StepKind.EndIf], macro.Steps.Select(s => s.Kind));
+        foreach (string name in new[] { "Programs and files", "IF and ELSE" })
+        {
+            var tool = w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+            var menu = (MenuFlyout)tool.Flyout!;
+            menu.ShowAt(tool);
+            Dispatcher.UIThread.RunJobs();
+            var part = menu.Items.OfType<MenuItem>().First(i => i.ItemCount > 0);
+            part.IsSubMenuOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(part.IsSubMenuOpen);
+            Shot(w, "305-menu-" + name.Split(' ')[0].ToLowerInvariant());
+            menu.Hide();
+            Dispatcher.UIThread.RunJobs();
+        }
         w.Close();
     }
 
