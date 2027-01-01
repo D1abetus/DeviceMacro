@@ -206,7 +206,8 @@ public class PausedTests
             Assert.Equal("RECORD F9, PAUSE F8, STOP F6", Buttons());
             // It is known to last, so the bar does not wait.
             await Until(() => top != null, "the bar at the top");
-            Assert.Contains(top!.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Round 1/30");
+            // The round comes to it a moment later.
+            await Until(() => top!.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Round 1/30"), "the round on the bar");
             UiTests.Shot(top!, "212-playing-bar");
             Hit(HotKeys.Use.PlayPause);
             Assert.Equal((true, "RECORD F9, RESUME F8, STOP F6"), (r.IsPaused("m"), Buttons()));

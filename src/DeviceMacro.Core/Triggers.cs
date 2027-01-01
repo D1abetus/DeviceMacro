@@ -29,6 +29,7 @@ public sealed class SoundClip : Trigger
     public double MatchSeconds { get; set; } = 0.5;
     public SoundClip() => Threshold = 0.75;
     public override string GetLabel() => Name;
+    public SoundClip Copy() => (SoundClip)MemberwiseClone();
 }
 
 public sealed class VoiceSettings
@@ -52,6 +53,30 @@ public sealed class SoundSettings
     public List<SoundClip> Clips { get; set; } = [];
 
     public AudioSource ToSource() => OneWindow ? new("", true, Program ?? "", Title) : new(Device, !Microphone);
+
+    /// <summary>For trying the sounds of a step: what is heard is only shown.</summary>
+    public SoundSetup ToTest() => new(ToSource(), true, [.. Clips.Select(c => new ClipSetup(new(c.Id, c.Name, true, c.Threshold, c.Cooldown, null), c.File, c.MatchSeconds))]);
+
+    /// <summary>The copy shares the recordings.</summary>
+    public SoundSettings Copy()
+    {
+        var s = (SoundSettings)MemberwiseClone();
+        s.Clips = [.. Clips.Select(c => c.Copy())];
+        return s;
+    }
+
+    internal void Repair()
+    {
+        Clips = Profile.Repair(Clips);
+        Device ??= "";
+        foreach (var c in Clips)
+        {
+            c.Name ??= "";
+            // Only ever a name in the folder of recordings, also in a file edited by hand.
+            c.File = Path.GetFileName(c.File ?? "");
+            c.MatchSeconds = Math.Clamp(c.MatchSeconds, 0.1, 3);
+        }
+    }
 }
 
 public sealed partial class Profile
@@ -59,7 +84,7 @@ public sealed partial class Profile
     public VoiceSettings Voice { get; set; } = new();
     public SoundSettings Sound { get; set; } = new();
 
-    static List<T> Repair<T>(List<T>? all) where T : Trigger
+    internal static List<T> Repair<T>(List<T>? all) where T : Trigger
     {
         var good = all?.Where(t => t != null).ToList() ?? [];
         foreach (var t in good)
@@ -76,21 +101,17 @@ public sealed partial class Profile
         Voice ??= new();
         Sound ??= new();
         Voice.Words = Repair(Voice.Words);
-        Sound.Clips = Repair(Sound.Clips);
+        Sound.Repair();
         foreach (var w in Voice.Words) w.Text ??= "";
-        Sound.Device ??= "";
-        foreach (var c in Sound.Clips)
-        {
-            c.Name ??= "";
-            // Only ever a name in the folder of recordings, also in a file edited by hand.
-            c.File = Path.GetFileName(c.File ?? "");
-            c.MatchSeconds = Math.Clamp(c.MatchSeconds, 0.1, 3);
-        }
     }
 }
 
 public sealed partial class Config
 {
+    /// <summary>The files of the sounds that SoundMacro and the steps of macros listen for.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> Recordings => Profiles.SelectMany(p => p.Sound.Clips).Select(c => c.File).Concat(StepRecordings);
+    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> StepRecordings => Macros.SelectMany(m => m.Steps).SelectMany(s => s.Hear?.Clips ?? []).Select(c => c.File);
+
     /// <summary>The microphone for words. Empty is the one Windows uses.</summary>
     public string VoiceInput { get; set; } = "";
     /// <summary>In test mode what is heard is only shown.</summary>

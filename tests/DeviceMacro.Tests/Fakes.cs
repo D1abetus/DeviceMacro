@@ -120,7 +120,7 @@ sealed class FakeDesktop : IDesktop
     public Func<int, CancellationToken, Task<Area?>> Draws = (_, _) => Task.FromResult<Area?>(null);
     public Task<Area?> DrawArea(int timeout, CancellationToken stop) => Draws(timeout, stop);
     public IReadOnlyList<ScreenCode> ReadCodes(Area area) => [.. CodeReader.Read(Look(area)).Select(c => c with { Area = c.Area with { X = c.Area.X + area.X, Y = c.Area.Y + area.Y } })];
-    public readonly List<ScreenObject> Objects = [];
+    public List<ScreenObject> Objects = [];
     public int Prepared;
     public Task PrepareObjects(Action<double> progress, CancellationToken stop) { Prepared++; progress(1); return Task.CompletedTask; }
     public IReadOnlyList<ScreenObject> FindObjects(Area area, CancellationToken stop = default) => [.. Objects.Where(o => o.Area.Within(area) == o.Area)];
@@ -180,7 +180,7 @@ sealed class FakeDesktop : IDesktop
     /// <summary>What the person answers to a question, and null when they give up. The second text is the answer that is there at first.</summary>
     public Func<string, string, CancellationToken, Task<string?>> Answers = (_, _, _) => Task.FromResult<string?>(null);
     public Task<string?> AskText(string question, string first, CancellationToken stop) { lock (Done) Done.Add("ask " + question); return Answers(question, first, stop); }
-    public async Task<bool> AskYesNo(string question, CancellationToken stop) { lock (Done) Done.Add("yes or no " + question); return await Answers(question, "", stop) == "yes"; }
+    public async Task<bool> AskYesNo(string question, CancellationToken stop, Task? listening = null) { lock (Done) Done.Add("yes or no " + question); return await Answers(question, "", stop) == "yes"; }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 

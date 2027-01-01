@@ -62,8 +62,7 @@ static unsafe partial class WindowsText
 
     internal static nint Factory(string name, in Guid what)
     {
-        nint text;
-        fixed (char* p = name) Try(WindowsCreateString(p, name.Length, out text));
+        nint text = Text(name);
         try
         {
             Try(RoGetActivationFactory(text, in what, out nint factory));
@@ -75,8 +74,7 @@ static unsafe partial class WindowsText
     /// <summary>A new object of a kind that needs nothing to begin with, seen as one of its interfaces.</summary>
     internal static nint Make(string name, in Guid what, Things things)
     {
-        nint text;
-        fixed (char* p = name) Try(WindowsCreateString(p, name.Length, out text));
+        nint text = Text(name);
         try { Try(RoActivateInstance(text, out nint made)); return As(things.Keep(made), in what, things); }
         finally { WindowsDeleteString(text); }
     }
@@ -91,7 +89,7 @@ static unsafe partial class WindowsText
     internal static void Ready() => RoInitialize(1);
 
     /// <summary>The members of a list. Each must be given back.</summary>
-    static IEnumerable<nint> Members(nint list, Things things)
+    internal static IEnumerable<nint> Members(nint list, Things things)
     {
         uint count = Number(list, 7);
         for (uint i = 0; i < count; i++) yield return things.Keep(Member(list, i));
@@ -127,7 +125,7 @@ static unsafe partial class WindowsText
         double angle = Angle(things.Keep(Get(result, 7)));
         var lines = new List<IReadOnlyList<ScreenWord>>();
         foreach (nint line in Members(things.Keep(Get(result, 6)), things))
-            lines.Add([.. Members(things.Keep(Get(line, 6)), things).Select(w => new ScreenWord(TextOf(w), Place(w, angle, scale, width, height)))]);
+            lines.Add([.. Members(things.Keep(Get(line, 6)), things).Select(w => new ScreenWord(Words(w, 7), Place(w, angle, scale, width, height)))]);
         return lines;
     }
 
@@ -159,9 +157,19 @@ static unsafe partial class WindowsText
         throw new InvalidOperationException("Windows stopped before it was done.");
     }
 
-    static string TextOf(nint word)
+    /// <summary>A text for Windows. It is given back with <see cref="Drop"/>.</summary>
+    internal static nint Text(string text)
     {
-        nint text = Get(word, 7);
+        nint made;
+        fixed (char* p = text) Try(WindowsCreateString(p, text.Length, out made));
+        return made;
+    }
+
+    internal static void Drop(nint text) => WindowsDeleteString(text);
+
+    internal static string Words(nint thing, int place)
+    {
+        nint text = Get(thing, place);
         try { return new string(WindowsGetStringRawBuffer(text, out int length), 0, length); }
         finally { WindowsDeleteString(text); }
     }

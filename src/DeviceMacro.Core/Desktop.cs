@@ -82,7 +82,8 @@ public interface IDesktop
     /// <param name="first">The answer that is in the field at first.</param>
     Task<string?> AskText(string question, string first, CancellationToken stop);
     /// <summary>Asks the person for a Yes or a No, and returns like <see cref="AskText"/>. Closing the window is a No.</summary>
-    Task<bool> AskYesNo(string question, CancellationToken stop);
+    /// <param name="listening">Done when the answer can be said too. Null when it can only be pressed.</param>
+    Task<bool> AskYesNo(string question, CancellationToken stop, Task? listening = null);
 }
 
 public enum SeenKind { Key, Button, Move, Wheel }
@@ -219,9 +220,9 @@ public static class DesktopQuestions
     }
 
     /// <summary>One of the codes in an area.</summary>
-    static ScreenCode? CodeIn(this IDesktop desk, Area area, WhichPlace which)
+    static ScreenCode? CodeIn(this IDesktop desk, Area area, WhichPlace which, Func<ScreenCode, bool>? fits = null)
     {
-        var codes = desk.ReadCodes(area);
+        List<ScreenCode> codes = [.. desk.ReadCodes(area).Where(c => fits?.Invoke(c) != false)];
         return ScreenText.Choose([.. codes.Select(c => c.Area)], which, area, desk.MousePosition()) is { } place ? codes.First(c => c.Area == place) : null;
     }
 
@@ -246,8 +247,16 @@ public static class DesktopQuestions
     public static ScreenCode? FindCode(this IDesktop desk, MacroStep s)
     {
         var area = desk.AreaOf(s);
-        return area.IsEmpty ? null : desk.CodeIn(area, s.Which ?? WhichPlace.Top);
+        return area.IsEmpty ? null : desk.CodeIn(area, s.Which ?? WhichPlace.Top, c => s.Test == null || Same(c.Text, s));
     }
+
+    /// <summary>Whether a text is what the step compares it with.</summary>
+    static bool Same(string now, MacroStep s) => s.Test switch
+    {
+        TextTest.Empty => now.Length == 0,
+        TextTest.Contains => now.Contains(s.Text ?? "", StringComparison.OrdinalIgnoreCase),
+        _ => now.ReplaceLineEndings("\n") == (s.Text ?? "").ReplaceLineEndings("\n")
+    };
 
     /// <summary>Whether the pixel at the step's own spot has its color.</summary>
     public static bool PixelMatches(this IDesktop desk, MacroStep s) => desk.PixelSeen(s) == true;
@@ -264,14 +273,5 @@ public static class DesktopQuestions
         return spot.IsEmpty ? null : Picture.Near(desk.Look(spot)[0, 0], color, s.Tolerance ?? 0);
     }
 
-    public static bool ClipboardMatches(this IDesktop desk, MacroStep s)
-    {
-        string now = desk.ClipboardText();
-        return s.Test switch
-        {
-            TextTest.Empty => now.Length == 0,
-            TextTest.Contains => now.Contains(s.Text ?? "", StringComparison.OrdinalIgnoreCase),
-            _ => now.ReplaceLineEndings("\n") == (s.Text ?? "").ReplaceLineEndings("\n")
-        };
-    }
+    public static bool ClipboardMatches(this IDesktop desk, MacroStep s) => Same(desk.ClipboardText(), s);
 }

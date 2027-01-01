@@ -119,14 +119,15 @@ public sealed class MessageWindow : Dialog
     }
 }
 
-/// <summary>What the steps "Ask for a text" and "Ask Yes or No" show.</summary>
+/// <summary>What the steps "Ask for a text", "Ask Yes or No" and "Voice command Yes or No" show.</summary>
 public sealed class AskWindow : Dialog
 {
     readonly TextBox? _answer;
     bool _accepted;
 
     /// <param name="first">The answer that is in the field at first. Null asks for a Yes or a No.</param>
-    AskWindow(string question, string? first) : base("DeviceMacro", ok: first == null ? "Yes" : "OK")
+    /// <param name="listening">Done when the answer can be said too. Null when it can't.</param>
+    AskWindow(string question, string? first, Task? listening = null) : base("DeviceMacro", ok: first == null ? "Yes" : "OK")
     {
         (Topmost, ShowInTaskbar, WindowStartupLocation) = (true, true, WindowStartupLocation.CenterScreen);
         if (first == null) CancelButton!.Content = "No";
@@ -139,6 +140,12 @@ public sealed class AskWindow : Dialog
             (_answer.Width, _answer.HorizontalAlignment) = (420, HorizontalAlignment.Left);
             Avalonia.Automation.AutomationProperties.SetName(_answer, "Answer");
             body.Children.Add(_answer);
+        }
+        if (listening != null)
+        {
+            var hint = Ui.Hint("Getting ready to listen…");
+            body.Children.Add(hint);
+            listening.ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() => hint.Text = "🎤 Listening. Say your answer, or press a button."), TaskContinuationOptions.OnlyOnRanToCompletion);
         }
         SetBody(body);
         Opened += (_, _) =>
@@ -159,9 +166,9 @@ public sealed class AskWindow : Dialog
         return w._accepted ? w._answer!.Text ?? "" : null;
     }
 
-    public static async Task<bool> YesNo(string question, CancellationToken stop)
+    public static async Task<bool> YesNo(string question, CancellationToken stop, Task? listening = null)
     {
-        var w = new AskWindow(question, null);
+        var w = new AskWindow(question, null, listening);
         await w.Wait(stop);
         return w._accepted;
     }

@@ -111,7 +111,7 @@ public sealed class VoiceListener(IAudioFinder audio, ISpeechLoader loader, Macr
         }
     }
 
-    internal static string Score(double v) => v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+    public static string Score(double v) => v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>At most one word by its sound. Otherwise, if allowed, every listed word in the written sentence.</summary>
     internal static List<(TriggerSetup Word, double? Score)> Decide(string text, double[] scores, IReadOnlyList<TriggerSetup> words, bool sentences)

@@ -41,6 +41,17 @@ static class AudioSettings
     public static ComboBox Microphone(AppModel model, IReadOnlyList<string> inputs, object from, int window = 1) =>
         Devices(WithDefault(inputs), model.Config.VoiceInputOf(window), "Microphone", v => { model.Config.SetVoiceInput(window, v); model.SoundsChosen(from); });
 
+    /// <summary>The microphone that one step of a macro listens to.</summary>
+    public static ComboBox StepMicrophone(IReadOnlyList<string> inputs, string? now, Action<string?> set) =>
+        Devices(WithDefault(inputs), now ?? "", "Microphone", v => set(v.Length > 0 ? v : null));
+
+    /// <summary>The output of one step of a macro. Null is the outputs of all sounds.</summary>
+    public static ComboBox StepOutput(IReadOnlyList<string> outputs, string? now, Action<string?> set)
+    {
+        const string shared = "\u0002";
+        return Devices([("Same as other sounds", shared), .. WithDefault(outputs)], now ?? shared, "Play on", v => set(v == shared ? null : v));
+    }
+
     /// <summary>In front of a microphone's name, because a name alone does not tell the kind of the device.</summary>
     const string Mic = "\u0001";
 
@@ -49,23 +60,30 @@ static class AudioSettings
     /// <param name="number">Which window of SoundMacro it is for, counted from 1.</param>
     public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload, Control? refresh, int number = 1)
     {
-        var s = model.Config.SoundSourceOf(number);
-        var what = Named(Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { s.OneWindow = v; model.SoundsChosen(from); reload(); }), "Listen to");
+        return Source(model.Config.SoundSourceOf(number), inputs, outputs, () => model.SoundsChosen(from), reload, refresh, "run a macro");
+    }
+
+    /// <summary>The same for any settings, such as those of a step.</summary>
+    /// <param name="chosen">Called after every choice.</param>
+    /// <param name="does">What a sound that is heard does, for the hint.</param>
+    public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(SoundSettings s, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, Action chosen, Action reload, Control? refresh, string does)
+    {
+        var what = Named(Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { s.OneWindow = v; chosen(); reload(); }), "Listen to");
         string hint = !s.OneWindow ? "Everything that plays on the device, or that the microphone hears, is listened to."
-            : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? "Only this program is heard, so music and Discord can't run a macro."
+            : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? $"Only this program is heard, so music and Discord can't {does}."
             : "Listening to one window needs Windows 10 version 2004 or newer.";
         if (!s.OneWindow)
         {
             var devices = Devices([("Computer sound (default)", ""), .. outputs.Distinct().Select(n => ($"Computer sound: {n}", n)),
                 ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n))],
-                s.Microphone ? Mic + s.Device : s.Device, "Device", v => { (s.Microphone, s.Device) = (v.StartsWith(Mic[0]), v.TrimStart(Mic[0])); model.SoundsChosen(from); });
+                s.Microphone ? Mic + s.Device : s.Device, "Device", v => { (s.Microphone, s.Device) = (v.StartsWith(Mic[0]), v.TrimStart(Mic[0])); chosen(); });
             return ([("Listen to", what, null), ("Device", devices, refresh)], hint);
         }
         var window = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, Content = new TextBlock { Text = string.IsNullOrEmpty(s.Program) ? "Choose an open window" : $"{(string.IsNullOrEmpty(s.Title) ? "" : $"{s.Title} ")}({s.Program})", TextTrimming = TextTrimming.CharacterEllipsis } };
         window.Click += (_, _) => PickWindow(window, w =>
         {
             (s.Program, s.Title) = (w.Program, w.Title);
-            model.SoundsChosen(from);
+            chosen();
             reload();
         });
         return ([("Listen to", what, null), ("Window", window, null)], hint);
@@ -97,15 +115,60 @@ static class AudioSettings
             });
     }
 
-    /// <summary>What a button or a macro records, and where the clips go.</summary>
-    public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload)
+    /// <summary>All the settings of ClipMacro together. ClipMacro itself has them on two tabs.</summary>
+    public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload) =>
+        [.. ClipGeneral(model, from, reload), .. ClipSound(model, inputs, outputs, from)];
+
+    /// <summary>What Record does when a sound is open already, how long a clip is, and where the clips go.</summary>
+    public static Control[] ClipGeneral(AppModel model, object from, Action reload)
     {
         var c = model.Config;
-        var device = RecordFrom(model, inputs, outputs, from, "Same as the audio input");
+        var over = Named(Ui.Choice<ClipOver>([("Ask", ClipOver.Ask), ("Cancel", ClipOver.Cancel), ("Save", ClipOver.Save), ("Don't save", ClipOver.DontSave), ("Record to beginning", ClipOver.Start),
+            ("Record to selection", ClipOver.Cursor), ("Record to end", ClipOver.End), ("Record in a new window", ClipOver.NewWindow)], c.ClipOver, v => { c.ClipOver = v; model.SoundsChosen(from); reload(); }), "Record default");
+        ToolTip.SetTip(over, "What Record in ClipMacro does when a sound is open already");
+        string about = c.ClipOver switch
+        {
+            ClipOver.Cancel => "nothing is recorded, and the open sound stays as it is.",
+            ClipOver.Save => "the open sound is saved and closed, and then the recording starts. A sound that has no file yet asks where to save it.",
+            ClipOver.DontSave => "the open sound is closed without saving, and the recording starts. Undo brings the old sound back.",
+            ClipOver.Start => "the recording is added before it.",
+            ClipOver.Cursor => "the recording is added at the cursor, or where the selection starts. Nothing is removed: what is after that place moves later.",
+            ClipOver.End => "the recording is added after it.",
+            ClipOver.NewWindow => "the recording is made in a new window, and the open sound stays as it is.",
+            _ => "ClipMacro asks what to do."
+        };
         var length = Named(Ui.Choice<bool>([("Until the button is pressed again", false), ("A set time", true)], c.ClipTimed, v => { c.ClipTimed = v; model.SoundsChosen(from); reload(); }), "Length");
         var seconds = Ui.Number(c.ClipSeconds, 1, 3600, 1, v => { c.ClipSeconds = v; model.Touch(); });
         Avalonia.Automation.AutomationProperties.SetName(seconds, "Seconds");
         var format = Named(Ui.Choice<bool>([("WAV (exact, larger file)", false), ("MP3 (small file)", true)], c.ClipMp3, v => { c.ClipMp3 = v; model.SoundsChosen(from); }), "File format");
+        var folder = new TextBlock { Text = model.ClipFolder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(folder, model.ClipFolder);
+        async Task Choose()
+        {
+            if (TopLevel.GetTopLevel(folder) is not { } window) return;
+            if (await window.StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose a folder for the clips" }) is not [var f, ..] || f.TryGetLocalPath() is not { } path) return;
+            c.ClipFolder = path;
+            model.SoundsChosen(from);
+            reload();
+        }
+        void Open()
+        {
+            try
+            {
+                Directory.CreateDirectory(model.ClipFolder);
+                model.OpenForTest(model.ClipFolder, "", false);
+            }
+            catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
+        }
+        return [Form(("Record default", over, null), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open)))),
+            Ui.Hint($"Record default: when a sound is open and Record is pressed, {about}" + (c.ClipTimed ? " A recording ends by itself when the time is up." : ""))];
+    }
+
+    /// <summary>What ClipMacro, a button or a macro records, and where ClipMacro plays.</summary>
+    public static Control[] ClipSound(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from)
+    {
+        var c = model.Config;
+        var device = RecordFrom(model, inputs, outputs, from, "Same as the audio input");
         var channels = Named(Ui.Choice<bool>([("Mono (one channel)", false), ("Stereo (two channels)", true)], c.ClipStereo, v => { c.ClipStereo = v; model.SoundsChosen(from); }), "Channels");
         string About(int rate) => rate switch { 16000 => "speech, smallest file", 22050 => "low", 44100 => "CD", 48000 => "recommended", _ => "largest file" };
         var quality = Named(Ui.Choice<int>(ClipRecorder.Rates.Select(r => ($"{r} Hz ({About(r)})", r)), c.ClipRate, v => { c.ClipRate = v; model.SoundsChosen(from); }), "Quality");
@@ -140,28 +203,9 @@ static class AudioSettings
         var (before, after, test) = Levels(model);
         const string shared = "\u0002";
         var output = Devices([("Same as other sounds", shared), .. WithDefault(outputs)], c.ClipOutput ?? shared, "ClipMacro plays on", v => { c.ClipOutput = v == shared ? null : v; model.SoundsChosen(from); });
-        var folder = new TextBlock { Text = model.ClipFolder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(folder, model.ClipFolder);
-        async Task Choose()
-        {
-            if (TopLevel.GetTopLevel(folder) is not { } window) return;
-            if (await window.StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose a folder for the clips" }) is not [var f, ..] || f.TryGetLocalPath() is not { } path) return;
-            c.ClipFolder = path;
-            model.SoundsChosen(from);
-            reload();
-        }
-        void Open()
-        {
-            try
-            {
-                Directory.CreateDirectory(model.ClipFolder);
-                model.OpenForTest(model.ClipFolder, "", false);
-            }
-            catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
-        }
-        return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Volume boost", boost, boosted), ("Before boost", before.Meter, before.Number), ("After boost", after.Meter, after.Number), ("", test, null), ("Sound activated", activated, null), ("Level", level, decibels), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open))), ("ClipMacro plays on", output, null)),
+        return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Volume boost", boost, boosted), ("Before boost", before.Meter, before.Number), ("After boost", after.Meter, after.Number), ("", test, null), ("Sound activated", activated, null), ("Level", level, decibels), ("ClipMacro plays on", output, null)),
             Ui.Hint("The same settings are used by Record in ClipMacro, and by the recording lines of ClipMacro in the menu of a button. The first press of \"Start / stop recording\" starts recording, and the next one stops it. "
-                + (c.ClipTimed ? "It also ends when the time is up. " : "") + "\"Play the latest clip\" plays it from another button. "
+                + "\"Play the latest clip\" plays it from another button. "
                 + "Each button and each \"Record sound\" step of a macro can also have a device, a folder and a file format of its own. When the audio input is None, the microphone that Windows uses is recorded.")];
     }
 

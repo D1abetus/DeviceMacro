@@ -34,17 +34,17 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
     /// <summary>The shortcuts that no other program has.</summary>
     readonly HashSet<HotKeys.Use> _free = [];
 
-    internal CompiledMacro(Config config, IInputSender input, ISoundPlayer? sounds, IDesktop? desktop, IInputWatcher? watcher)
+    internal CompiledMacro(Config config, IInputSender input, ISoundPlayer? sounds, IDesktop? desktop, IInputWatcher? watcher, VoiceCommands? voice = null, ISpeaker? speaker = null, SoundWaiter? hearing = null)
     {
         _config = config;
         _macro = config.FindMacro(config.StartMacro)!;
         var gamepad = new Gamepad(VigemGamepad.Open) { Look = config.GamepadLook };
         _player = new(input)
         {
-            Sounds = sounds, Desktop = desktop, Watcher = watcher, Gamepad = gamepad, Screenshots = new(Paths.Screenshots, PictureFile.Encode),
+            Sounds = sounds, Desktop = desktop, Watcher = watcher, Voice = voice, Speaker = speaker, Hearing = hearing, Gamepad = gamepad, Screenshots = new(Paths.Screenshots, PictureFile.Encode),
             Library = config.Macros.ToDictionary(m => m.Id)
         };
-        _parts.AddRange([_player, gamepad, _keys, .. new object?[] { sounds, watcher }.OfType<IDisposable>()]);
+        _parts.AddRange([_player, gamepad, _keys, .. new object?[] { sounds, watcher, voice }.OfType<IDisposable>()]);
         void Changed()
         {
             MacrosRunningChanged?.Invoke();
@@ -120,7 +120,8 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
             try
             {
                 WindowsClock.Use();
-                App.Compiled = new(MacroExe.Read(Program, folder, Updater.CurrentVersion), new WindowsInput(), new Sounds(), new WindowsDesktop { Objects = new ObjectFinder(Updater.CreateHttp(), Paths.ObjectModel) }, new InputHooks());
+                App.Compiled = new(MacroExe.Read(Program, folder, Updater.CurrentVersion), new WindowsInput(), new Sounds(), new WindowsDesktop { Objects = new ObjectFinder(Updater.CreateHttp(), Paths.ObjectModel) }, new InputHooks(),
+                    new VoiceCommands(new AudioFinder(), new SharedSpeech(new SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel))), new WindowsSpeaker(), new SoundWaiter(new AudioFinder(), Path.Combine(folder, Backup.Recordings)));
                 return DeviceMacro.App.Program.BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
             }
             catch (Exception e)

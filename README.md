@@ -49,7 +49,7 @@ Say a word, and its macro runs. Speech is recognized on your computer and is not
 - Press **Add word**, write the word and choose what it does. Forms that mean the same go together with a comma, such as `jump, jumping`.
 - Press **Listen**, or F7 also inside a game. The first start downloads the speech model (490 MB, 650 MB on disk) from GitHub. If the separate VoiceMacro app has it already, that one is used. The words are recognized on your computer, and the usage statistics of the speech library are turned off.
 - **Play sounds on** is where the sounds of macros are heard. SoundMacro and the Launchpad's settings have the same setting.
-- English and Finnish have been tried most. **Accuracy** sets how exact the match must be, and **Cooldown** how soon the word can run its macro again.
+- English and Finnish have been tried most. **Threshold Level** sets how exact the match must be, and **Cooldown** how soon the word can run its macro again.
 - The words of the separate VoiceMacro app can be brought in with one button, which shows when they are on this computer.
 
 ## SoundMacro
@@ -58,7 +58,7 @@ Record a sound, and its macro runs when the sound plays again.
 
 - Listen to everything a device plays, to a microphone, or to one window only (Windows 10 version 2004 or newer).
 - Press **Record**, and ClipMacro opens. Record the sound there with **Record** and **Stop**, cut and edit it, and press **Done, to SoundMacro**. It records what SoundMacro listens to. You can also add a sound file. Silence at both ends is cut off, and 3 seconds are kept.
-- Press **Listen**, or F8 also inside a game. The monitor shows how well each sound matches, and the dashed line is the **Accuracy** it must reach.
+- Press **Listen**, or F8 also inside a game. The monitor shows how well each sound matches, and the dashed line is the **Threshold Level** it must reach.
 - To bring in the sounds of the separate SoundMacro app, press **Bring them in** and choose its `SoundMacro.exe`.
 
 Good to know about both:

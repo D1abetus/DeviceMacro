@@ -487,6 +487,9 @@ public sealed class SpeechCutter : IDisposable
         return result[0].GetTensorDataAsSpan<float>()[0];
     }
 
+    /// <summary>Somebody is in the middle of saying something.</summary>
+    public bool Speaking => _speech != null;
+
     /// <summary>Takes the next 512 samples. Returns what was said once it has ended, or null.</summary>
     public float[]? Push(float[] block)
     {

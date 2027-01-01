@@ -115,10 +115,10 @@ public partial class UiTests
         await Wait.Until(() => player.Running.Count == 0, "the end");
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Every_question_gets_its_own_variable_and_says_what_it_does()
     {
-        MacroStep New(string name) => StepCatalog.Groups.Single(g => g.Name == "Other").Choices.Single(c => c.Name == name).Make();
+        MacroStep New(string name) => StepCatalog.Groups.Single(g => g.Name == "User input").Choices.Single(c => c.Name == name).Make();
         var first = New("Ask for a text");
         MacroVariables.GiveNames(first, []);
         first.Text = "Your name?";
@@ -180,7 +180,7 @@ public partial class UiTests
     {
         var desk = new FakeDesktop { Answers = (_, _, _) => Task.FromResult(answer) };
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
-        var step = StepCatalog.Groups.Single(g => g.Name == "Other").Choices.Single(c => c.Name == name).Make();
+        var step = StepCatalog.Groups.Single(g => g.Name == "User input").Choices.Single(c => c.Name == name).Make();
         MacroVariables.GiveNames(step, []);
         var d = new StepDialog(model, step, name, []);
         d.Show();

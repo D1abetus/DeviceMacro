@@ -105,14 +105,14 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null)
     {
         Vocals = vocals;
         Updater = updater;
         _input = input;
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
-        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Screenshots = Screenshots };
+        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
         _player.Obs = Obs = new ObsLink(Connections);
         _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
@@ -141,9 +141,16 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
             Clips.Saved += (take, file, why) => Post(() => Say($"{(take.OnlyOpens ? take.End?.Minimized == true ? "The recording waits in a ClipMacro window on the taskbar. It is not saved yet." : "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
             Clips.Failed += (_, why) => Post(() => Say($"No clip was saved. {why}"));
         }
+        if (audio != null)
+        {
+            _player.Hearing = Hearing = new(audio, Paths.Recordings);
+            _newMonitor = s => new SoundListener(audio, _player, Paths.Recordings, s);
+        }
+        _stepRecordings = [.. Config.StepRecordings];
         if (audio != null && speech != null)
         {
             var shared = new SharedSpeech(speech);
+            _player.Voice = Commands = new(audio, shared);
             HeardLately words = new(), clips = new();
             _newVoice = n => new VoiceListener(audio, shared, _player, Config.VoiceSetup(n), words);
             _newSound = n => new SoundListener(audio, _player, Paths.Recordings, Config.SoundSetup(n), clips);
@@ -172,6 +179,32 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     /// <summary>Plays a file for the person at this computer only.</summary>
     public Task Preview(string file, CancellationToken stop) => _sounds?.Preview(file, Config.ClipOutput, stop) ?? Task.CompletedTask;
+
+    /// <summary>Hears the voice commands that macros wait for.</summary>
+    public VoiceCommands? Commands { get; }
+    /// <summary>The voices that read texts aloud.</summary>
+    public ISpeaker? Speaker { get; }
+    /// <summary>Says the text of a step, as a macro would.</summary>
+    public Task SayText(MacroStep s, CancellationToken stop) => Talking.Say(Speaker, _sounds, s, null, stop);
+
+    /// <summary>Hears the sounds that macros wait for, and records them.</summary>
+    public SoundWaiter? Hearing { get; }
+    readonly Func<SoundSetup, SoundListener>? _newMonitor;
+    /// <summary>Shows how well the sounds of a step match what is heard. Null when sound can't be heard here.</summary>
+    public SoundListener? MonitorOf(SoundSettings s) => _newMonitor?.Invoke(s.ToTest());
+
+    /// <summary>The files of sounds that steps use or have used since the app started. Those that no step needs any more are removed at the end, because Cancel and Undo can still bring a step back.</summary>
+    readonly HashSet<string> _stepRecordings;
+    /// <summary>Saves a sound for a step, and returns the name of its file.</summary>
+    public string SaveStepSound(float[] recording)
+    {
+        string file = (Hearing ?? throw new InvalidOperationException("Sounds can't be heard here.")).Save(recording);
+        lock (_stepRecordings) _stepRecordings.Add(file);
+        return file;
+    }
+
+    /// <summary>Plays a sound of a step on the output of that step.</summary>
+    public void PlayRecording(SoundClip clip, string? output) => _sounds?.Play(Path.Combine(Paths.Recordings, clip.File), 100, only: output);
 
     void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
         { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Boost = Config.ClipBoost, Finish = SoundFiles.Finish };
@@ -561,7 +594,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     /// <summary>Removes recordings that no sound uses any more. Copied profiles share them.</summary>
     public void DropRecordings(IEnumerable<string> files)
     {
-        var used = Config.Profiles.SelectMany(p => p.Sound.Clips).Select(c => c.File).ToHashSet();
+        var used = Config.Recordings.ToHashSet();
         foreach (string f in files.Where(f => f.Length > 0 && !used.Contains(f)))
             try { File.Delete(Path.Combine(Paths.Recordings, f)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Recording not removed: {e.Message}"); }
@@ -1054,7 +1087,8 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     public void Dispose()
     {
-        Save();
+        // After a backup was brought in, the steps are those of the backup, which are not read here any more.
+        if (Save() && !_replaced) DropRecordings(_stepRecordings);
         _disposed = true;
         _frontTimer.Stop();
         _lockTimer.Stop();
@@ -1064,6 +1098,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         foreach (var v in _voices) v.Dispose();
         foreach (var s in _soundListeners) s.Dispose();
         _player.Dispose();
+        Commands?.Dispose();
         Clips?.Dispose();
         Obs.Dispose();
         Discord.Dispose();
