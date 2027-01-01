@@ -98,12 +98,23 @@ public partial class UiTests
         string png = MakePicture(SKEncodedImageFormat.Png, "sea ä.png"), jpg = MakePicture(SKEncodedImageFormat.Jpeg, "wood.jpg");
         var desk = new WindowsDesktop();
         var before = WindowsWallpaper.Now(1);
+        // Windows takes the picture at once and shows it a moment later.
+        async Task Shows(string file, WallpaperFit fit)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (WindowsWallpaper.Now(1) != (file, fit))
+            {
+                using var key = OperatingSystem.IsWindows() ? Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop") : null;
+                Assert.True(clock.ElapsedMilliseconds < 15_000, $"Wanted {file} {fit}. Windows has {WindowsWallpaper.Now(1)}, its settings {key?.GetValue("WallPaper")} {key?.GetValue("WallpaperStyle")}. Before: {before}.");
+                await Task.Delay(50);
+            }
+        }
         try
         {
             await desk.Wallpaper(png, WallpaperFit.Fit, null, default);
-            Assert.Equal((png, WallpaperFit.Fit), WindowsWallpaper.Now(1));
+            await Shows(png, WallpaperFit.Fit);
             await desk.Wallpaper(jpg, WallpaperFit.Center, 1, default);
-            Assert.Equal((jpg, WallpaperFit.Center), WindowsWallpaper.Now(1));
+            await Shows(jpg, WallpaperFit.Center);
             Assert.Contains("There is no screen 50.", (await Assert.ThrowsAsync<InvalidOperationException>(() => desk.Wallpaper(png, WallpaperFit.Fill, 50, default))).Message);
             Assert.Equal(jpg, WindowsWallpaper.Now(1).File);
         }

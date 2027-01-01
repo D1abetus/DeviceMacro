@@ -53,6 +53,39 @@ public partial class UiTests
         Assert.Equal(["No Bluetooth device is chosen."], (await PlayCommand(desk, new MacroStep { Kind = StepKind.ConnectBluetooth })).Problems);
     }
 
+    [Theory]
+    [InlineData(50, null, null, "text:yes")]
+    [InlineData(61, null, null, "text:no")]
+    [InlineData(null, 60, null, "text:yes")]
+    [InlineData(null, 59, null, "text:no")]
+    [InlineData(70, 50, null, "text:yes")]
+    [InlineData(50, 70, true, "text:no")]
+    public async Task An_IF_compares_the_strength_of_Wifi(int? least, int? most, bool? not, string typed)
+    {
+        var desk = new FakeDesktop();
+        desk.Net.Signals.Enqueue(60);
+        desk.Net.WifiSignal();
+        var got = await PlayCommand(desk, new() { Kind = StepKind.IfSignal, Least = least, Most = most, Not = not }, Say("yes"), new() { Kind = StepKind.Else }, Say("no"), new() { Kind = StepKind.EndIf });
+        Assert.Equal((typed, 0), (got.Typed, got.Problems.Count));
+    }
+
+    [Fact]
+    public async Task The_strength_of_Wifi_is_waited_for_and_saved()
+    {
+        MacroStep Wait(int ms, bool? not = null) => new() { Kind = StepKind.WaitSignal, Least = 50, TimeoutMs = ms, Variable = "s", Not = not };
+        var desk = new FakeDesktop();
+        foreach (int s in new[] { 30, 80 }) desk.Net.Signals.Enqueue(s);
+        var got = await PlayCommand(desk, Wait(4000), Say("{s}"), new() { Kind = StepKind.ReadSignal, Variable = "r" }, Say("{r}"));
+        Assert.Equal(("text:80 text:80", 0), (got.Typed, got.Problems.Count));
+        Assert.Single((await PlayCommand(desk, Wait(150, true))).Problems);
+        Assert.Equal([0, 0, 60, 100, 100], new[] { -120, -100, -70, -50, -30 }.Select(NetworkSteps.Percent));
+        MacroStep first = FromMenu("Wi-Fi and Bluetooth", "Wi-Fi signal strength"), second = FromMenu("Wi-Fi and Bluetooth", "IF Wi-Fi signal strength");
+        MacroVariables.GiveNames(first, []);
+        MacroVariables.GiveNames(second, [first]);
+        Assert.Equal(("Read the signal strength of Wi-Fi → wifi_signal", "wifi_signal2"), (MacroText.Describe(first), second.Variable));
+        Assert.Contains("No variable is chosen", MacroBlocks.Problem([new() { Kind = StepKind.ReadSignal }]));
+    }
+
     [Fact]
     public async Task A_macro_wakes_a_computer_by_its_MAC_address()
     {
@@ -97,7 +130,8 @@ public partial class UiTests
         void Try(StepDialog d, string button, string says)
         {
             Click(d, button);
-            Dispatcher.UIThread.RunJobs();
+            // The signal is asked on another thread, so the answer can come a moment later.
+            SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == says); }, 5000);
             Assert.Contains(says, d.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         }
         void Write(StepDialog d, string text) { d.GetVisualDescendants().OfType<TextBox>().First().Text = text; Dispatcher.UIThread.RunJobs(); }
@@ -122,6 +156,18 @@ public partial class UiTests
         Assert.Equal(("Connect to the Wi-Fi network Home", 30_000), (MacroText.Describe(d.Step), d.Step.TimeoutMs));
         Shot(d, "271-connect-wifi");
         d.Close();
+
+        d = Open(menu, "Wait for Wi-Fi signal strength");
+        Assert.Equal("Wait until the signal of Wi-Fi is at least 50%", MacroText.Describe(d.Step));
+        Try(d, "Test", "The signal is 0% now.");
+        Shot(d, "274-wait-signal");
+        d.Close();
+
+        var between = new StepDialog(model, new() { Kind = StepKind.IfSignal, Least = 20, Most = 60 }, "IF Wi-Fi signal strength", []);
+        between.Show();
+        Assert.Equal("IF the signal of Wi-Fi is 20 to 60%", MacroText.Describe(between.Step));
+        Shot(between, "275-if-signal");
+        between.Close();
 
         d = Open(menu, "Connect a Bluetooth device");
         Shot(d, "272-connect-bluetooth");
@@ -148,6 +194,7 @@ public partial class UiTests
             await Refuses(() => net.Switch(what, Turn.On, default), "This computer has no", "Windows does not let");
             await Refuses(() => net.Connect(what, "no such thing", default), "This computer has no Wi-Fi.", "Windows has not saved", "No Bluetooth device called");
         }
+        Assert.Equal(0, net.WifiSignal());
         Assert.Empty(await net.Known(Wireless.Bluetooth, default));
         await net.Wake(WakeOnLan.Read("02-00-00-00-00-01")!, default);
         // The router of the network answers.
