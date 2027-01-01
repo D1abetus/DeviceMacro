@@ -125,14 +125,18 @@ public static class MacroBlocks
     }
 }
 
-/// <summary>The question of an "IF file exists" step.</summary>
+/// <summary>The question of an "IF file or folder exists" step.</summary>
 public static class MacroFiles
 {
     public static bool Exists(string? path) => MacroRunner.FileExists(path);
     /// <summary>The file that a step prints, or what is wrong with it.</summary>
-    public static string ToPrint(string? typed)
+    public static string ToPrint(string? typed) => Found(typed, "No file to print is chosen.");
+    /// <summary>The picture that a step sets as the wallpaper, or what is wrong with it.</summary>
+    public static string ToShow(string? typed) => Found(typed, "No picture is chosen for the wallpaper.");
+
+    static string Found(string? typed, string none)
     {
-        if (string.IsNullOrWhiteSpace(typed)) throw new InvalidOperationException("No file to print is chosen.");
+        if (string.IsNullOrWhiteSpace(typed)) throw new InvalidOperationException(none);
         string path = MacroRunner.FilePath(typed);
         return File.Exists(path) ? path : throw new InvalidOperationException($"The file {typed} was not found.");
     }
@@ -907,6 +911,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await ServerPing.Pace("wake " + mac, stop);
                 await Desk.Network.Wake(mac, stop);
                 break;
+            case StepKind.Wallpaper: await Desk.Wallpaper(MacroFiles.ToShow(s.Target), s.Fit ?? WallpaperFit.Fill, s.Count, stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
     }

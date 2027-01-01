@@ -16,23 +16,26 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task The_Computer_menu_has_every_step_and_macros_do_them()
     {
-        Assert.Equal(["Shut down, sleep or lock", "Print", "Change virtual desktop", "Run PowerShell command", "IF battery", "IF computer is idle"], ComputerGroup.Choices.Select(c => c.Name));
-        var steps = new[] { "Shut down", "Restart", "Sleep", "Lock", "Log out", "Wake another computer", "Change virtual desktop", "Print a file", "Print page", "Run PowerShell command" }.Select(n => Choice(n).Make()).ToArray();
+        Assert.Equal(["Shut down, sleep or lock", "Print", "Change virtual desktop", "Set wallpaper", "Run PowerShell command", "IF battery", "IF computer is idle"], ComputerGroup.Choices.Select(c => c.Name));
+        var steps = new[] { "Shut down", "Restart", "Sleep", "Lock", "Log out", "Wake another computer", "Change virtual desktop", "Set wallpaper", "Print a file", "Print page", "Run PowerShell command" }.Select(n => Choice(n).Make()).ToArray();
         Assert.All(steps, s => Assert.Equal(s.Kind == StepKind.WakeComputer ? "Web and network" : "Computer", StepCatalog.GroupOf(s).Name));
-        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Wake the computer (none given)", "Go to the next virtual desktop", "Print (none chosen)", "Print the active window", "Run a PowerShell command (none given)"], steps.Select(MacroText.Describe));
+        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Wake the computer (none given)", "Go to the next virtual desktop", "Set the wallpaper (none chosen)", "Print (none chosen)", "Print the active window", "Run a PowerShell command (none given)"], steps.Select(MacroText.Describe));
 
         string file = Path.Combine(Directory.CreateTempSubdirectory().FullName, "bill.pdf");
         File.WriteAllText(file, "");
-        (steps[7].Target, steps[7].Printer) = (file, "HP LaserJet");
-        (steps[9].Text, steps[9].Finish) = ("Get-Date", true);
+        (steps[8].Target, steps[8].Printer) = (file, "HP LaserJet");
+        (steps[10].Text, steps[10].Finish) = ("Get-Date", true);
         steps[5].Target = "001A2B3C4D5E";
+        string picture = Path.Combine(Path.GetDirectoryName(file)!, "sea.png");
+        File.WriteAllText(picture, "");
+        steps[7].Target = picture;
         var desk = new FakeDesktop();
         var (_, problems) = await PlayCommand(desk, [.. steps, new() { Kind = StepKind.Print, Target = $"\"{file}\"" }]);
         Assert.Empty(problems);
-        Assert.Equal(["ShutDown", "Restart", "Sleep", "Lock", "LogOut", "print bill.pdf on HP LaserJet", "print 200x200 on the default", "powershell Get-Date", "print bill.pdf on the default"], desk.Done);
+        Assert.Equal(["ShutDown", "Restart", "Sleep", "Lock", "LogOut", "wallpaper sea.png Fill on all", "print bill.pdf on HP LaserJet", "print 200x200 on the default", "powershell Get-Date", "print bill.pdf on the default"], desk.Done);
         Assert.Equal(["wake 001A2B3C4D5E"], desk.Net.Done);
-        Assert.Equal("on HP LaserJet", MacroText.Details(steps[7]));
-        Assert.False(new Macro { Steps = [steps[7]] }.CanRepeat);
+        Assert.Equal("on HP LaserJet", MacroText.Details(steps[8]));
+        Assert.False(new Macro { Steps = [steps[8]] }.CanRepeat);
     }
 
     [Theory]

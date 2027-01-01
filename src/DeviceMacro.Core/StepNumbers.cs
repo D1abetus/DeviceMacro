@@ -56,7 +56,7 @@ public static class StepNumbers
                         StepKind.Scroll => Answer(0, 100) * (s.Count < 0 ? -1 : 1),
                         StepKind.GamepadStick => Answer(1, 100),
                         StepKind.ChangeWindow => Answer(1, IDesktop.MostSeeThrough),
-                        StepKind.VirtualDesktop => Answer(1, 50),
+                        StepKind.VirtualDesktop or StepKind.Wallpaper => Answer(1, 50),
                         _ => Answer(0, 1_000_000)
                     };
                     break;

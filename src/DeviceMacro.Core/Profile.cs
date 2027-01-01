@@ -14,7 +14,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     Wifi, IfWifi, ConnectWifi, Bluetooth, IfBluetooth, ConnectBluetooth, WakeComputer,
     Choose, Notify,
     ChangeProfile, IfProfile, IfDevice,
-    IfProgram, IfBattery, IfCharging, IfNetwork, IfIdle }
+    IfProgram, IfBattery, IfCharging, IfNetwork, IfIdle,
+    Wallpaper }
 /// <summary>What the person chooses while a macro plays.</summary>
 public enum ChoiceOf { List, File, Folder, Date, Color }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
@@ -24,6 +25,8 @@ public enum TextTest { Equals, Contains, Empty, More, Less, AtLeast, AtMost }
 public enum PowerAction { ShutDown, Restart, Sleep, Lock, LogOut }
 /// <summary>What happens with the virtual desktops of Windows. For GoTo, Count is the number of the desktop, from 1.</summary>
 public enum DesktopAction { Next, Previous, GoTo, New, Close, TaskView }
+/// <summary>How the background picture of the desktop is placed, with the numbers that Windows has for them.</summary>
+public enum WallpaperFit { Center, Tile, Stretch, Fit, Fill, Span }
 /// <summary>What happens to a window. OnTop keeps it over the other windows.</summary>
 public enum WindowChange { Minimize, Maximize, Restore, OnTop, SeeThrough }
 public enum MouseButton { Left, Right, Middle, Forward, Back }
@@ -148,6 +151,8 @@ public sealed class MacroStep
     public DesktopAction? Desktop { get; set; }
     /// <summary>For SeeThrough, Count is how see-through the window is made, in percent. OnTop and SeeThrough use Turn too.</summary>
     public WindowChange? Change { get; set; }
+    /// <summary>For a wallpaper. Target is the picture, and Count the number of the screen from the left, or null for all screens.</summary>
+    public WallpaperFit? Fit { get; set; }
     /// <summary>The name of the printer in Windows. Null is the default printer.</summary>
     public string? Printer { get; set; }
     /// <summary>What changes on the headset. Count is the new value, or <see cref="HeadsetSession.Next"/>.</summary>

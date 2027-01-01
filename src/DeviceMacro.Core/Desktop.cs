@@ -65,6 +65,10 @@ public interface IDesktop
     void Power(PowerAction action);
     /// <summary>Which virtual desktop is open, from 1, and how many there are. Null when Windows does not tell.</summary>
     (int Current, int Count)? VirtualDesktops();
+    /// <summary>Changes the background picture of the desktop.</summary>
+    /// <param name="fit">Windows has one way for all screens.</param>
+    /// <param name="screen">Counted from the left, from 1. Null is all screens.</param>
+    Task Wallpaper(string file, WallpaperFit fit, int? screen, CancellationToken stop);
     /// <summary>The names of the printers in Windows.</summary>
     IReadOnlyList<string> Printers();
     /// <summary>Prints a file and returns when Windows has it all, or when another program has been asked to print it. Without a printer it goes to the default one.</summary>
@@ -218,7 +222,7 @@ public static class DesktopQuestions
         if (string.IsNullOrWhiteSpace(s.Target)) throw new InvalidOperationException("No name to ask from DNS is given.");
         string host = ServerPing.HostOf(s.Target);
         if (host.Length == 0) throw new InvalidOperationException($"{s.Target.Trim()} is not the name of a server.");
-        if (IPAddress.TryParse(host, out _)) throw new InvalidOperationException($"{host} is an IP address already. DNS check needs a name, such as google.com.");
+        if (IPAddress.TryParse(host, out _)) throw new InvalidOperationException($"{host} is an IP address already. This step needs a name, such as google.com.");
         return desk.Lookup(host, MacroRunner.Clamp(s.TimeoutMs) is > 0 and var ms ? ms : ServerPing.UsualTime, stop);
     }
 

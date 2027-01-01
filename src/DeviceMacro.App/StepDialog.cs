@@ -143,7 +143,7 @@ public sealed class StepDialog : Dialog
             Test("Test", () => AskNow("Looking…", (d, stop) => Task.Run(() => d.ProgramRuns(Now(s)) ? "The program is running." : "The program is not running.", stop)))],
         StepKind.IfBattery or StepKind.IfCharging => BatteryParts(s),
         StepKind.IfNetwork => [Field("Connection", Ui.Choice(MacroText.Networks.Where(n => !_inMacro || n.Value != NetworkKind.WiFi || s.Network == NetworkKind.WiFi).Select(n => (n.Choice, n.Value)), s.Network ?? NetworkKind.Internet, v => Redraw(() => s.Network = v))),
-            Hint(s.Network is null or NetworkKind.Internet ? "This is what Windows tells on the taskbar, and it can be a moment late. Ping server tests the connection itself."
+            Hint(s.Network is null or NetworkKind.Internet ? "This is what Windows tells on the taskbar, and it can be a moment late. The choice Ping server tests the connection itself."
                 : "A network counts also when the internet does not work in it."),
             Test("Test", () => AskNow("Looking…", (d, stop) => Task.Run(() => d.IsOnline(s.Network ?? NetworkKind.Internet) ? "It is connected." : "It is not connected.", stop)))],
         StepKind.IfIdle => [Field("The keyboard and mouse have not been used for at least", Time(s, s.Ms ?? 0, v => s.Ms = v)),
@@ -256,6 +256,7 @@ public sealed class StepDialog : Dialog
             Test("Print now", () => PrintNow(async (d, stop) => await d.Print(await ScreenPick.Behind(this, () => Task.Run(d.LookAtFront)), "DeviceMacro page", Step.Printer, stop)))
         ],
         StepKind.VirtualDesktop => VirtualDesktop(s),
+        StepKind.Wallpaper => Wallpaper(s),
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
             Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
         StepKind.Record => RecordParts(s),
@@ -456,7 +457,7 @@ public sealed class StepDialog : Dialog
     {
         if (string.IsNullOrWhiteSpace(s.Label))
         {
-            if (_labels.Count == 0) return Hint("This macro has no labels yet. Add one from Labels > Label, and choose it here after that.");
+            if (_labels.Count == 0) return Hint("This macro has no labels yet. Add one from Macro > Label, and choose it here after that.");
             s.Label = _labels[0];
         }
         string now = _labels.FirstOrDefault(l => MacroBlocks.SameLabel(l, s.Label)) ?? s.Label.Trim();
@@ -1406,9 +1407,56 @@ public sealed class StepDialog : Dialog
             Field("MAC address", Fillable(mac)),
             Hint("The computer is woken by its MAC address. Find it while the computer is on. The name is only for finding the address and for the line of this step."),
             Hint("Both computers must be in the same network, and the other one best with a cable. Wake-on-LAN must be on in its BIOS and in the settings of its network card in Windows."),
-            Hint("The message goes only to your own network, and nobody answers it. To wait until the computer is on, add REPEAT UNTIL with Ping server."),
+            Hint("The message goes only to your own network, and nobody answers it. To wait until the computer is on, add REPEAT UNTIL with IF server answers (ping)."),
             Test("Wake it now", () => AskNow("Sending…", async (d, stop) => { await d.Network.Wake(NetworkSteps.MacToWake(Now(s)), stop); return "The message was sent."; }))
         ];
+    }
+
+    Control[] Wallpaper(MacroStep s)
+    {
+        var fit = s.Fit ?? WallpaperFit.Fill;
+        return
+        [
+            Field("Picture", Path(s.Target, v => s.Target = v, "Choose a picture", types: new FilePickerFileType("Pictures") { Patterns = WindowsWallpaper.Types })),
+            Field("How it is placed", Ui.Choice(MacroText.WallpaperFits, fit, v => Redraw(() =>
+            {
+                s.Fit = v;
+                // One picture goes over all screens.
+                if (v == WallpaperFit.Span) OnAllScreens(s);
+            }))),
+            Hint(fit switch
+            {
+                WallpaperFit.Fit => "The whole picture shows, and there can be empty edges.",
+                WallpaperFit.Stretch => "The whole picture shows and fills the screen, but its shape can change.",
+                WallpaperFit.Tile => "The picture is repeated in its own size.",
+                WallpaperFit.Center => "The picture is in the middle in its own size.",
+                WallpaperFit.Span => "One picture goes over all screens.",
+                _ => "The picture fills the screen and keeps its shape. What does not fit is cut off."
+            }),
+            .. fit == WallpaperFit.Span ? [] : new Control[]
+            {
+                Field("Screen", Ui.Choice<bool>([("All screens", false), ("One screen", true)], s.Count != null, v => Redraw(() =>
+                {
+                    if (v) s.Count ??= 1;
+                    else OnAllScreens(s);
+                })))
+            },
+            .. s.Count != null ? [Ui.Row(new TextBlock { Text = "Screen number" }, Num(s, StepNumbers.Count, s.Count ?? 1, 1, 50, 1, v => s.Count = v)),
+                Hint("Screens are counted from the left. Windows places the pictures of all screens in the same way.")] : Array.Empty<Control>(),
+            Hint("The wallpaper stays until something changes it. Keep the picture where it is."),
+            Test("Set it now", () => AskNow("Setting…", async (d, stop) =>
+            {
+                var now = Now(s);
+                await d.Wallpaper(MacroFiles.ToShow(now.Target), now.Fit ?? WallpaperFit.Fill, now.Count, stop);
+                return "Done.";
+            }))
+        ];
+    }
+
+    static void OnAllScreens(MacroStep s)
+    {
+        s.Count = null;
+        StepNumbers.Set(s, StepNumbers.Count, null);
     }
 
     Control PrinterChoice(MacroStep s)

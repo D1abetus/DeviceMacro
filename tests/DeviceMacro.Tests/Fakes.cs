@@ -159,6 +159,11 @@ sealed class FakeDesktop : IDesktop
     public void Power(PowerAction action) => Done.Add(action.ToString());
     public Func<(int, int)?> Desktops = () => (1, 1);
     public (int Current, int Count)? VirtualDesktops() => Desktops();
+    public Task Wallpaper(string file, WallpaperFit fit, int? screen, CancellationToken stop)
+    {
+        Done.Add($"wallpaper {Path.GetFileName(file)} {fit} on {(screen == null ? "all" : $"screen {screen}")}");
+        return Task.CompletedTask;
+    }
     public IReadOnlyList<string> Printers() => ["HP LaserJet", "Microsoft Print to PDF"];
     public Task Print(string file, string? printer, CancellationToken stop)
     {

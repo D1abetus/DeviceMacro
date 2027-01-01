@@ -51,6 +51,7 @@ public static class StepSearch
         ["Lock"] = "screen",
         ["Log out"] = "sign off",
         ["Change virtual desktop"] = "switch",
+        ["Set wallpaper"] = "background desktop picture theme image screen",
         ["Print a file"] = "printer paper",
         ["Print page"] = "printer paper",
         ["Run PowerShell command"] = "script cmd terminal",

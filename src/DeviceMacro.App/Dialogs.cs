@@ -155,7 +155,7 @@ public abstract class QuestionWindow(string ok) : Dialog("DeviceMacro", ok: ok)
     }
 }
 
-/// <summary>What the steps "Ask for a text", "Ask Yes or No" and "Voice command Yes or No" show.</summary>
+/// <summary>What the steps "Ask for a text", "Ask Yes or No" and "Ask Yes or No by voice" show.</summary>
 public sealed class AskWindow : QuestionWindow
 {
     readonly TextBox? _answer;

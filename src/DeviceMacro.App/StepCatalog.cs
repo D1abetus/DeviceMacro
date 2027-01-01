@@ -185,6 +185,7 @@ public static class StepCatalog
                 Way("Print file", new("Print a file", () => new() { Kind = StepKind.Print, Target = "" })),
                 Way("Print page", new("Print page", () => new() { Kind = StepKind.PrintWindow }))),
             new("Change virtual desktop", () => new() { Kind = StepKind.VirtualDesktop, Desktop = DesktopAction.Next }),
+            new("Set wallpaper", () => new() { Kind = StepKind.Wallpaper, Target = "", Fit = WallpaperFit.Fill }),
             new("Run PowerShell command", () => new() { Kind = StepKind.PowerShell, Text = "" }),
             IfBattery, IfIdle)),
         Web = new("Web and network", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18", Here(

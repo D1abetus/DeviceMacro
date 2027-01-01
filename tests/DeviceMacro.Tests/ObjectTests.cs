@@ -303,7 +303,7 @@ public class ObjectTests
         Choose(scan, "Only how many there are, such as \"6\"");
         Assert.Equal(ObjectList.Number, scan.Step.Objects);
         scan.Close();
-        var check = Open("IF object is found");
+        var check = Open("IF object is found", "IF and ELSE");
         Assert.Contains(StepCatalog.Conditions, c => c.Name == "IF object is found");
         Box(check, "dog").IsChecked = true;
         Dispatcher.UIThread.RunJobs();
