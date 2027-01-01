@@ -269,7 +269,7 @@ public static class StepCatalog
                 new("Press a controller button", () => new() { Kind = StepKind.GamepadPress, Gamepad = GamepadButton.Cross }),
                 new("Move a controller stick", () => new() { Kind = StepKind.GamepadStick, Stick = GamepadStick.Left, Way = StickWay.Up, Count = 100, Ms = 500 }),
                 new("Steam Controller mouse mode on or off", () => new() { Kind = StepKind.SteamMouse }))),
-        Apps = new("Apps", "#E8743B", "M4,4 h6 v6 h-6 Z M14,4 h6 v6 h-6 Z M4,14 h6 v6 h-6 Z M14,14 h6 v6 h-6 Z",
+        Apps = new("Apps", "#A3C644", "M4,4 h6 v6 h-6 Z M14,4 h6 v6 h-6 Z M4,14 h6 v6 h-6 Z M14,14 h6 v6 h-6 Z",
             new StepMenu("Office", [.. OfficeCatalog.Apps.Select(a => new StepChoice($"{a.Name} command", () => new() { Kind = StepKind.Office, Target = a.Program, Text = "", Shortcut = [], ToFront = true }))]),
             new StepMenu("OBS",
                 Obs("Switch the scene", ObsAction.Scene), Obs("Mute or unmute a sound", ObsAction.Sound), Obs("Show or hide a source", ObsAction.Source),
@@ -310,7 +310,7 @@ public static class StepCatalog
                 new("UNTIL", new("REPEAT UNTIL", () => new() { Kind = StepKind.Repeat, Count = 0, If = Conditions[0].Make(), Until = true }), s => s is { Kind: StepKind.Repeat, If: not null, Until: true }),
                 new("For each line", new("REPEAT for each line", () => new() { Kind = StepKind.Repeat, Each = true, Target = "" }), s => s is { Kind: StepKind.Repeat, Each: true })),
             Plain("Stop repeating (leave the REPEAT)", StepKind.LeaveRepeat), Plain("END REPEAT", StepKind.EndRepeat))),
-        Flow = new("Macro", "#A3C644", "M6,21 v-17 M6,4.5 h12 l-3.5,4 l3.5,4 h-12", Here(
+        Flow = new("Macro", "#E8743B", "M6,21 v-17 M6,4.5 h12 l-3.5,4 l3.5,4 h-12", Here(
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" }),
             new("Catch failures", () => new() { Kind = StepKind.CatchFailure, Label = "", Variable = "" }),
@@ -322,7 +322,7 @@ public static class StepCatalog
             new("Write to the log", () => new() { Kind = StepKind.WriteLog, Text = "" }),
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" })),
             new StepMenu("Branches",
-                new("Fork (start a branch)", () => new() { Kind = StepKind.Fork, Branch = "" }),
+                new("Start branch", () => new() { Kind = StepKind.Fork, Branch = "" }),
                 WaitBranch,
                 new("Stop a branch", () => new() { Kind = StepKind.StopBranch })));
 

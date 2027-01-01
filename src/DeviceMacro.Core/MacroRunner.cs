@@ -616,13 +616,13 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             }
         }
 
-        /// <summary>Plays the first list and those that no fork starts, until all have ended.</summary>
+        /// <summary>Plays the first list and the branches that it starts, until all have ended.</summary>
         public async Task All()
         {
             lock (_running)
             {
                 Start(Macro.MainBranch);
-                foreach (var b in macro.Branches!) if (!macro.StartsByFork(b)) Start(b.Name);
+                foreach (var b in macro.Branches!) if (macro.StartsAlone(b)) Start(b.Name);
             }
             // The keys that the first list holds come up for a pause also after its last step.
             while (!_over.Task.IsCompleted)

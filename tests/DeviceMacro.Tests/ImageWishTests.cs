@@ -114,6 +114,51 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
+    public void Sliders_are_long_and_exact()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        foreach (var t in new[] { ImageTool.Wand, ImageTool.Fill, ImageTool.Brush, ImageTool.Eraser, ImageTool.Text, ImageTool.Rectangle, ImageTool.Hide })
+        {
+            part.Use(t);
+            Jobs();
+            UiTests.Shot(w, $"wish-slider-{t}");
+        }
+        part.Use(ImageTool.Brush);
+        Jobs();
+        var s = part.View.Settings;
+        var bar = One<Slider>(part, "Size slider");
+        // Every size can be written, and the slider stays with it.
+        foreach (int size in new[] { 1, 2, 3, 50, 499, 500 })
+        {
+            One<NumericUpDown>(part, "Size").Value = size;
+            Assert.Equal(size, s.BrushSize);
+        }
+        bar.Value = bar.Maximum / 2;
+        Assert.InRange(s.BrushSize, 120, 130);
+        int was = s.BrushSize;
+        var at = bar.TranslatePoint(new(bar.Bounds.Width / 2, bar.Bounds.Height / 2), w)!.Value;
+        w.MouseWheel(at, new(0, 1));
+        Jobs();
+        Assert.Equal(was + 1, s.BrushSize);
+        bar.Focus();
+        Push(w, Key.Left);
+        Push(w, Key.Left);
+        Assert.Equal(was - 1, s.BrushSize);
+        w.Close();
+    }
+
+    [Fact]
+    public void Tools_with_new_names_keep_their_shortcuts()
+    {
+        var c = new Config { ImageKeys = { ["Tools: Hand"] = "Ctrl+H", ["Tools: Move the selection"] = "" } };
+        string file = Path.Combine(Temp(), "config.json");
+        c.Save(file);
+        Assert.Equal([("Tools: Move selection", ""), ("Tools: Pan", "Ctrl+H")], Config.Load(file, out _).ImageKeys.OrderBy(k => k.Key).Select(k => (k.Key, k.Value)));
+        Assert.All(new[] { "Pan", "Move selected pixels", "Move selection" }, n => Assert.Contains(ImageTools.All, t => t.Name == n));
+    }
+
+    [AvaloniaFact]
     public void The_point_of_the_wand_moves()
     {
         var (model, w, part) = Open();
@@ -144,6 +189,42 @@ public class ImageWishTests
         Assert.Equal((1050, 620, was), (part.Image.Width, part.Image.Height, At(part.Image, 150, 120)));
         Pull(w, Spot(w, 500, 620) + new Point(25 * part.View.Zoomed, 12), Spot(w, 500, 520) + new Point(25 * part.View.Zoomed, 12));
         Assert.Equal(520, part.Image.Height);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_image_stays_in_its_place_when_its_edge_is_dragged()
+    {
+        var (model, w, part) = Open();
+        using var _ = model;
+        part.SetImage(Two(400, 200), "Two.png");
+        Jobs();
+        // The middle of the picture, where the colors meet.
+        var (place, zoom) = (Spot(w, 200, 100), part.View.Zoomed);
+        void Same(double x, double y)
+        {
+            Assert.Equal(zoom, part.View.Zoomed);
+            Assert.InRange(Point.Distance(place, Spot(w, x, y)), 0, 0.01);
+        }
+        Pull(w, Spot(w, 400, 100) + new Point(12, 0), Spot(w, 460, 100) + new Point(12, 0));
+        Same(200, 100);
+        Pull(w, Spot(w, 0, 0) + new Point(-12, -12), Spot(w, -50, -20) + new Point(-12, -12));
+        Assert.Equal((510, 220), (part.Image!.Width, part.Image.Height));
+        Same(250, 120);
+        UiTests.Shot(w, "wish-canvas-stays");
+        // The same on another tab and back, and when it is undone and done again.
+        part.AddTab(Two(), "Other.png");
+        Press(part, "Tab Two.png");
+        Same(250, 120);
+        part.View.Focus();
+        Push(w, Key.Z, RawInputModifiers.Control);
+        Same(200, 100);
+        Push(w, Key.Y, RawInputModifiers.Control);
+        Same(250, 120);
+        // A new size in the menu shows all of it again.
+        Menu(part, "Turn right");
+        await Until(() => !part.Busy, "the turn");
+        Assert.NotEqual(place, Spot(w, 250, 120));
         w.Close();
     }
 
@@ -183,6 +264,54 @@ public class ImageWishTests
         Push(w, Key.Z, RawInputModifiers.Control);
         Assert.Equal("Hello", part.Image.Layer.Mark!.Text);
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Letters_are_bold_italic_underlined_and_crossed_out()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.Use(ImageTool.Text);
+        part.View.Settings.FontSize = 70;
+        Drag(w, 60, 150, 60, 150);
+        Jobs();
+        w.KeyTextInput("Hello");
+        Press(part, "Underline");
+        Press(part, "Strikethrough");
+        Push(w, Key.I, RawInputModifiers.Control);
+        // The field still has the keys.
+        w.KeyTextInput(" you");
+        Jobs();
+        Assert.Equal(Ui.Chosen, One<Button>(part, "Italic").Background);
+        UiTests.Shot(w, "wish-letters-1");
+        Push(w, Key.Escape);
+        var all = Letters.Italic | Letters.Underline | Letters.Strikethrough;
+        Assert.Equal(("Hello you", all), (part.Image!.Layer.Mark!.Text, part.Image.Layer.Mark.Letters));
+        // A ready text is changed with the same buttons, and a file keeps how it looks.
+        part.Use(ImageTool.Move);
+        Press(part, "Bold");
+        Press(part, "Italic");
+        Assert.Equal(all ^ Letters.Italic | Letters.Bold, part.Image.Layer.Mark!.Letters);
+        UiTests.Shot(w, "wish-letters-2");
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ImageFiles.Own);
+        ImageFiles.Save(part.Image, file);
+        Assert.Equal(part.Image.Layer.Mark, ImageFiles.Open(file).Layer.Mark);
+        File.Delete(file);
+        w.Close();
+    }
+
+    [Theory]
+    [InlineData(Letters.Plain, false, false)]
+    [InlineData(Letters.Underline, true, false)]
+    [InlineData(Letters.Strikethrough, false, true)]
+    public void A_line_goes_under_or_through_the_letters(Letters look, bool under, bool through)
+    {
+        using var b = new SKBitmap(300, 130);
+        using (var canvas = new SKCanvas(b)) new Mark { Kind = MarkKind.Text, Text = "i i", FontSize = 100, Letters = look }.Draw(canvas);
+        var m = new Mark { Kind = MarkKind.Text, Text = "i i", FontSize = 100 };
+        // Between the letters there is only the line.
+        int x = (int)(m.TextRoom.Width / 2);
+        Assert.Equal((under, through), (b.GetPixel(x, 111).Alpha > 200, b.GetPixel(x, 71).Alpha > 200));
     }
 
     [Fact]
@@ -354,6 +483,7 @@ public class ImageWishTests
     {
         var (model, w, part) = OpenScene();
         using var _ = model;
+        foreach (var (g, all) in ImageSizes.All) Assert.Equal(all.Length, all.Select(s => s.Name).Distinct().Count());
         part.AskSize = ask =>
         {
             ask.Show();
@@ -365,6 +495,20 @@ public class ImageWishTests
                 Jobs();
                 UiTests.Shot(ask, $"wish-new-{i}");
             }
+            // A star takes a size to the favorites, and away from there.
+            groups.SelectedItem = "Favorites";
+            Jobs();
+            Assert.True(Says(ask, "Click the star"));
+            groups.SelectedItem = "Instagram";
+            Jobs();
+            Press(ask, "Star Instagram: Story or Reel");
+            Press(ask, "Star Instagram: Profile picture");
+            UiTests.Shot(ask, "wish-new-stars");
+            groups.SelectedItem = "Favorites";
+            Jobs();
+            UiTests.Shot(ask, "wish-new-favorites");
+            Press(ask, "Star Instagram: Profile picture");
+            Assert.Equal(["Instagram: Story or Reel"], model.Config.ImageSizes);
             ask.GetVisualDescendants().OfType<Button>().First(b => b.Tag is (int, int)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             One<NumericUpDown>(ask, "Height").Value = 333;
             Jobs();
@@ -372,7 +516,7 @@ public class ImageWishTests
             return Task.FromResult(true);
         };
         Menu(part, "New…");
-        Assert.Equal((2, 333), (part.Tabs, part.Image!.Height));
+        Assert.Equal((2, 1080, 333), (part.Tabs, part.Image!.Width, part.Image.Height));
         w.Close();
     }
 
@@ -451,6 +595,115 @@ public class ImageWishTests
         Assert.DoesNotContain("Ctrl+J", model.Config.ImageKeys.Values);
         main.Close();
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Any_tool_closes_the_codes()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        bool Scans() => Says(part, "Reads QR codes, barcodes and other codes.");
+        Press(part, "Read a code");
+        Assert.True(Scans());
+        // Looking closer does not close it.
+        Press(part, "Zoom in");
+        Assert.True(Scans());
+        Push(w, Key.Delete);
+        Assert.Equal(1, part.Image!.Layers.Count);
+        Assert.True(Scans());
+        Press(part, "Brush");
+        Assert.Equal((false, ImageTool.Brush), (Scans(), part.View.Tool));
+        Press(part, "Read a code");
+        Press(part, "QR code");
+        Assert.False(Scans());
+        // Nothing was written yet, so there is nothing to ask.
+        Press(part, "Lasso");
+        Assert.Equal((true, ImageTool.Lasso), (part.Free, part.View.Tool));
+
+        Press(part, "QR code");
+        One<TextBox>(part, "Address").Text = "example.com";
+        await Until(() => Says(part, "The code can be read."), "the code");
+        Press(part, "Brush");
+        Assert.True(Says(w, "This code is not saved."));
+        Assert.Equal((false, ImageTool.Lasso), (part.Free, part.View.Tool));
+        UiTests.Shot(w, "wish-code-question");
+        w.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && b.Content as string == "Cancel").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Jobs();
+        Assert.False(part.Free);
+        Assert.False(part.AllSaved);
+        string file = Path.Combine(Temp(), "code.png");
+        part.AskPlace = o => Task.FromResult<string?>(file);
+        Press(part, "Brush");
+        Press(w, "Save…");
+        await Until(() => part.Free, "the save");
+        Assert.Equal((true, ImageTool.Brush), (File.Exists(file), part.View.Tool));
+        // It is saved now. Another one is not, and can be left so.
+        Press(part, "QR code");
+        await Until(() => Says(part, "The code can be read."), "the same code");
+        Press(part, "Lasso");
+        Assert.True(part.Free);
+        Press(part, "QR code");
+        One<TextBox>(part, "Address").Text = "example.org";
+        Jobs();
+        Push(w, Key.Escape);
+        Press(w, "Don't save");
+        Assert.True(part.Free);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_question_about_saving_is_always_in_the_middle()
+    {
+        var (model, main, part) = OpenScene();
+        using var _ = model;
+        // Where the middle of the question is, compared with that of the image's place.
+        void InTheMiddle(Window w, ImagePart p, string name, string shot)
+        {
+            Jobs();
+            var text = w.GetVisualDescendants().OfType<TextBlock>().Last(t => t.IsEffectivelyVisible && t.Text == $"Do you want to save the changes to \"{name}\"?");
+            var box = text.FindAncestorOfType<FlyoutPresenter>()!;
+            Point Middle(Visual v) => v.TranslatePoint(new(v.Bounds.Width / 2, v.Bounds.Height / 2), w)!.Value;
+            var away = Middle(box) - Middle(p.View);
+            Assert.InRange(Math.Abs(away.X) + Math.Abs(away.Y), 0, 20);
+            UiTests.Shot(w, shot);
+        }
+        void Answer(Window w, string name)
+        {
+            w.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && b.Content as string == name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Jobs();
+        }
+        part.Use(ImageTool.Brush);
+        Drag(main, 100, 100, 200, 200);
+        foreach (var way in new Action[] { () => Press(part, "Close House.png"), () => Push(main, Key.W, RawInputModifiers.Control), () => Menu(part, "Close") })
+        {
+            way();
+            InTheMiddle(main, part, "House.png", "wish-save-tab");
+            Answer(main, "Cancel");
+            Assert.Equal(1, part.Tabs);
+        }
+
+        // Quitting asks about the main window and then about each tab of the others.
+        var own = main.NewImageWindow((ImageDoc.Of(Scene()), "One", null));
+        var other = (ImagePart)own.Part;
+        other.AddTab(ImageDoc.Of(Scene()), "Two");
+        Jobs();
+        bool quits = false;
+        main.IfWorkSaved(() => quits = true);
+        InTheMiddle(main, part, "House.png", "wish-save-quit");
+        Answer(main, "Don't save");
+        InTheMiddle(own, other, "One", "wish-save-window");
+        Answer(own, "Don't save");
+        InTheMiddle(own, other, "Two", "wish-save-window-2");
+        Assert.False(quits);
+        Answer(own, "Don't save");
+        Assert.True(quits);
+        // The cross of the window asks in the same way.
+        own.Close();
+        InTheMiddle(own, other, "One", "wish-save-cross");
+        Answer(own, "Don't save");
+        Answer(own, "Don't save");
+        Assert.False(own.IsVisible);
+        main.Close();
     }
 
     [AvaloniaFact]

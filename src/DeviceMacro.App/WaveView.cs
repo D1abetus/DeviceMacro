@@ -294,20 +294,22 @@ public sealed class WaveView : Control
         Select(from, to);
     }
 
+    static readonly IBrush SmallWave = Themes.Brush(t => t.Light ? "#14834A" : "#52F09C");
+
     /// <summary>A small picture of the whole sound, for its tab.</summary>
     public static IImage Small(SoundData sound, SoundPeaks peaks)
     {
-        const int wide = 90, high = 36, each = 2;
+        const int wide = 60, high = 36, each = 3, tallest = 13;
         var bars = new GeometryGroup();
         for (int x = 0; x < wide; x += each)
         {
             int from = (int)((long)sound.Length * x / wide), to = Math.Max(from + 1, (int)((long)sound.Length * (x + each) / wide));
             float top = 0;
             for (int c = 0; c < sound.Channels.Length; c++) top = Math.Max(top, peaks.Between(c, from, to) is var (low, up) ? Math.Max(-low, up) : 0);
-            double half = Math.Max(0.5, Math.Min(1, top) * (high / 2 - 2));
-            bars.Children.Add(new RectangleGeometry(new Rect(x, high / 2 - half, 1.4, 2 * half)));
+            double half = Math.Max(0.5, Math.Min(1, top) * tallest);
+            bars.Children.Add(new RectangleGeometry(new Rect(x, high / 2 - half, 1.7, 2 * half)));
         }
-        return new DrawingImage(new DrawingGroup { Children = { new GeometryDrawing { Brush = Back, Geometry = new RectangleGeometry(new Rect(0, 0, wide, high)) }, new GeometryDrawing { Brush = Wave, Geometry = bars } } });
+        return new DrawingImage(new DrawingGroup { Children = { new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new Rect(0, 0, wide, high)) }, new GeometryDrawing { Brush = SmallWave, Geometry = bars } } });
     }
 
     /// <summary>The loudness of a recording that is going on, or null when none is.</summary>

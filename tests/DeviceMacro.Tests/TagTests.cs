@@ -383,10 +383,16 @@ public partial class UiTests
         Assert.True(await page.SaveTo(copy));
         Assert.Equal("Song", SoundTags.Read(copy).Title);
 
+        void CloseTab()
+        {
+            Dispatcher.UIThread.RunJobs();
+            Press(page.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b)?.StartsWith("Close ") == true));
+            Dispatcher.UIThread.RunJobs();
+        }
         // Closing a saved sound asks nothing.
-        Click(w, "Close");
+        CloseTab();
         Assert.Null(page.Sound);
-        Assert.False(page.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Close").IsEnabled);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b)?.StartsWith("Close ") == true);
         Undo();
         Assert.Equal(copy, page.OpenFile);
         // With changes it asks: Cancel keeps it open, Save saves first, and the third closes without saving.
@@ -396,13 +402,13 @@ public partial class UiTests
         Shot(w, "144-clipmacro-close");
         Click(w, "Cancel");
         Assert.False(page.Saved);
-        Click(w, "Close");
+        CloseTab();
         Click(w, "Save");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Sound == null; }, "the sound to close");
         Assert.Equal("Another song", SoundTags.Read(copy).Title);
         await page.OpenSound(copy);
         await Ask("Not this");
-        Click(w, "Close");
+        CloseTab();
         Click(w, "Don't save");
         Assert.Null(page.Sound);
         Assert.Equal("Another song", SoundTags.Read(copy).Title);
@@ -412,14 +418,14 @@ public partial class UiTests
         string? place = null;
         List<string> types = [];
         page.AskPlace = o => { types = [.. o.FileTypeChoices!.Select(t => t.Name)]; return Task.FromResult(place); };
-        Click(w, "Close");
+        CloseTab();
         Click(w, "Save as…");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return types.Count > 0 && !page.Busy; }, "the question");
         Assert.Equal(4, types.Count);
         Assert.Equal(Path.GetExtension(copy).TrimStart('.').ToUpperInvariant(), types[0]);
         Assert.NotNull(page.Sound);
         place = Path.Combine(Path.GetDirectoryName(copy)!, "elsewhere.wav");
-        Click(w, "Close");
+        CloseTab();
         Click(w, "Save as…");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Sound == null; }, "the sound to close");
         Assert.Equal(("Another song", "Elsewhere"), (SoundTags.Read(copy).Title, SoundTags.Read(place).Title));

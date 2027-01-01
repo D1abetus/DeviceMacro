@@ -315,7 +315,6 @@ public sealed class MainWindow : Window
             _model.Say($"The file is not there any more: {item.Id}");
             return;
         }
-        bool Same(string? file) => string.Equals(file, item.Id, StringComparison.OrdinalIgnoreCase);
         if (item.Kind == RecentKind.Sound)
         {
             if (_clipWindows.FirstOrDefault(w => ((ClipPart)w.Part).ShowFile(item.Id)) is { } its) its.BringForward();
@@ -446,7 +445,7 @@ public sealed class MainWindow : Window
         {
             if (sure || part.AllSaved || e.CloseReason != WindowCloseReason.WindowClosing) return;
             e.Cancel = true;
-            part.IfAllSaved(part.View, () =>
+            part.IfAllSaved(() =>
             {
                 sure = true;
                 w.Close();
@@ -475,8 +474,37 @@ public sealed class MainWindow : Window
     async Task UpdateNow()
     {
         if (_update == null || !await _model.Install(_update)) return;
-        try { RestartRequested?.Invoke(); }
-        catch (System.ComponentModel.Win32Exception e) { _model.Say($"The update is in place, but could not start: {e.Message}. Quit and open DeviceMacro again."); }
+        IfWorkSaved(() =>
+        {
+            try { RestartRequested?.Invoke(); }
+            catch (System.ComponentModel.Win32Exception e) { _model.Say($"The update is in place, but could not start: {e.Message}. Quit and open DeviceMacro again."); }
+        });
+    }
+
+    /// <summary>Before the program quits: asks about each image and sound that is not saved, in its own window, and then goes on.</summary>
+    public void IfWorkSaved(Action then) => IfWorkSaved(then, [ImageMacro, .. _imageWindows.Select(w => w.Part), ClipMacro, .. _clipWindows.Select(w => w.Part)]);
+
+    void IfWorkSaved(Action then, List<AppPart> left)
+    {
+        if (left.FirstOrDefault(p => p is ImagePart { AllSaved: false } or ClipPart { Saved: false }) is not { } part)
+        {
+            then();
+            return;
+        }
+        if (_imageWindows.Concat(_clipWindows).FirstOrDefault(w => w.Part == part) is { } its) its.BringForward();
+        else
+        {
+            // It may be only an icon by the clock, or show another part.
+            Show();
+            PartWindow.BringForward(this);
+            Open(part is ImagePart ? "ImageMacro" : "ClipMacro");
+        }
+        void Next() => IfWorkSaved(then, [.. left.Where(p => p != part)]);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (part is ImagePart images) images.IfAllSaved(Next);
+            else ((ClipPart)part).IfSavedToQuit(Next);
+        }, DispatcherPriority.Background);
     }
 
     void Reload()

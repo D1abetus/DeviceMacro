@@ -75,7 +75,7 @@ public static class PathPlan
             // A macro that runs itself goes the same way again.
             if (!_inside.Add(macro)) return;
             Through(macro.Steps);
-            foreach (var b in macro.Branches ?? [])
+            foreach (var b in macro.Reached())
             {
                 // Nobody knows where the other branches have left the mouse.
                 Jump(null);

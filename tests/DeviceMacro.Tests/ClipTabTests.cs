@@ -78,6 +78,10 @@ public partial class UiTests
         Assert.False(Find(w, "Cut").IsEnabled);
         Assert.False(page.Saved);
         Shot(w, "400-clipmacro-tabs");
+        // All on one row, and the button for a new one is right after the last.
+        Rect Place(string name) => Find(w, name) is var b ? new(b.TranslatePoint(default, w)!.Value, b.Bounds.Size) : default;
+        Assert.Equal(Place("Tab One").Y, Place("Tab Three").Y);
+        Assert.InRange(Place("New tab").X - Place("Close Three").Right, 0, 20);
         Key(Avalonia.Input.Key.Tab, PhysicalKey.Tab);
         Assert.Equal(three, page.OpenFile);
         Key(Avalonia.Input.Key.Tab, PhysicalKey.Tab);
@@ -164,6 +168,81 @@ public partial class UiTests
         Click(own, "Don't save");
         Dispatcher.UIThread.RunJobs();
         Assert.True(closed);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Quitting_asks_about_sounds_that_are_not_saved()
+    {
+        File.Delete(Paths.Config);
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: new FakeAudio());
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+        async Task Change(Window on, ClipPart page, string name)
+        {
+            string file = Path.Combine(folder, name + ".wav");
+            SoundFiles.Save(new([ClipMacroTests.Sine(440, 1)], 48000), file);
+            Assert.True(await page.OpenTab(file));
+            page.View.Select(0, 1000);
+            Dispatcher.UIThread.RunJobs();
+            Press(on.GetVisualDescendants().OfType<Button>().First(b => AutomationProperties.GetName(b) == "Delete" && b.IsEffectivelyVisible));
+            await Until(() => page is { Busy: false, Saved: false } && page.Sound!.Length == 47000, "the edit");
+        }
+        int quits = 0;
+        void Quit()
+        {
+            w.IfWorkSaved(() => quits++);
+            Dispatcher.UIThread.RunJobs();
+        }
+        // Nothing to save, nothing to ask.
+        Quit();
+        Assert.Equal(1, quits);
+
+        OpenPart(w, "ClipMacro");
+        var page = w.ClipMacro;
+        await Change(w, page, "One");
+        await Change(w, page, "Two");
+        var own = w.NewClipWindow();
+        var other = (ClipPart)own.Part;
+        await Change(own, other, "Three");
+
+        // The window may be only an icon by the clock, and show another part.
+        OpenPart(w, "ImageMacro");
+        w.Hide();
+        Quit();
+        Assert.True(w.IsVisible && page.IsEffectivelyVisible);
+        Shot(w, "402-clipmacro-quit");
+        Click(w, "Cancel");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, quits);
+        Assert.Equal((2, 47000), (page.TabCount, page.Sound!.Length));
+
+        // Each tab is asked about, and then the other window. Save really saves.
+        Quit();
+        Assert.Equal("Two.wav", Path.GetFileName(page.OpenFile));
+        Click(w, "Save");
+        await Until(() => Path.GetFileName(page.OpenFile) == "One.wav", "the next question");
+        Assert.Equal(47000, SoundFiles.Load(Path.Combine(folder, "Two.wav")).Length);
+        Click(w, "Don't save");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, quits);
+        Click(own, "Don't save");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, quits);
+        Assert.Equal(48000, SoundFiles.Load(Path.Combine(folder, "Three.wav")).Length);
+
+        // While something is recorded, it tells what to do first.
+        page.NewTab();
+        page.StartRecording();
+        await Until(() => model.Clips!.Recording && !page.Free, "recording");
+        Quit();
+        Assert.Equal(2, quits);
+        Assert.StartsWith("Press Stop first.", page.Told);
+        own.Close();
+        Click(own, "Don't save");
         w.Close();
     }
 

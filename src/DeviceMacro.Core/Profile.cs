@@ -345,8 +345,10 @@ public sealed class MacroBranch
     public List<MacroStep> Steps { get; set; } = [];
     /// <summary>Left and top of its Start box in Block mode, when the person has moved it.</summary>
     public List<int>? StartBlockAt { get; set; }
+    /// <summary>It starts only from a step. Up to version 0.47 a branch that no step named started together with the macro, and reading such a macro gives it that step.</summary>
+    public bool? FromStep { get; set; }
 
-    public MacroBranch Copy() => new() { Id = Id, Name = Name, Steps = [.. Steps.Select(s => s.Copy())], StartBlockAt = StartBlockAt == null ? null : [.. StartBlockAt] };
+    public MacroBranch Copy() => new() { Id = Id, Name = Name, FromStep = FromStep, Steps = [.. Steps.Select(s => s.Copy())], StartBlockAt = StartBlockAt == null ? null : [.. StartBlockAt] };
 }
 
 public sealed class Macro
@@ -415,8 +417,24 @@ public sealed class Macro
         for (int i = 1; ; i++) if ($"Branch {i}" is var name && !Lists.Any(l => MacroBlocks.SameLabel(l.Name, name))) return name;
     }
 
-    /// <summary>Whether a branch waits for a Fork step, or for the time of a step to run out. Without one it starts together with the macro.</summary>
+    /// <summary>Whether a Fork step starts the branch, or the time of a step that runs out.</summary>
     public bool StartsByFork(MacroBranch b) => Lists.Any(l => l.Steps != b.Steps && l.Steps.Any(s => s.Starts != null && MacroBlocks.SameLabel(s.Starts, b.Name)));
+
+    /// <summary>A branch of an older version, which starts together with the macro.</summary>
+    public bool StartsAlone(MacroBranch b) => b.FromStep != true && !StartsByFork(b);
+
+    /// <summary>The branches that play when the macro does: those that the first list starts, and those that they start.</summary>
+    public List<MacroBranch> Reached()
+    {
+        List<MacroBranch> found = [.. (Branches ?? []).Where(StartsAlone)];
+        for (int before = -1; before != found.Count;)
+        {
+            before = found.Count;
+            var names = Steps.Concat(found.SelectMany(b => b.Steps)).Select(s => s.Starts).Where(n => n != null).ToList();
+            found.AddRange((Branches ?? []).Where(b => !found.Contains(b) && names.Exists(n => MacroBlocks.SameLabel(n, b.Name))).ToList());
+        }
+        return found;
+    }
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
@@ -458,6 +476,11 @@ public sealed class Macro
             b.Steps = b.Steps?.Where(s => s != null).ToList() ?? [];
         }
         if (Branches is { Count: 0 }) Branches = null;
+        // No step could start one without a name.
+        foreach (var b in Branches ?? []) if (b.Name.Trim().Length == 0) b.Name = FreeBranchName();
+        // The same order as they had before, each on a line of its own at the top.
+        Steps.InsertRange(0, [.. (Branches ?? []).Where(StartsAlone).Select(b => new MacroStep { Kind = StepKind.Fork, Branch = b.Name })]);
+        foreach (var b in Branches ?? []) b.FromStep = true;
         foreach (var s in AllSteps) s.Hear?.Repair();
         MacroStep? old = Kind switch
         {
@@ -670,6 +693,10 @@ public sealed partial class Config
         c.ClipKeys ??= new();
         c.ClipKeys.Repair();
         c.ImageKeys = (c.ImageKeys ?? []).Where(k => k.Value != null).ToDictionary();
+        c.ImageSizes = (c.ImageSizes ?? []).Where(s => s != null).Distinct().ToList();
+        // Tools that had other names in 0.47.0.
+        foreach (var (old, now) in new[] { ("Tools: Hand", "Tools: Pan"), ("Tools: Move", "Tools: Move selected pixels"), ("Tools: Move the selection", "Tools: Move selection") })
+            if (c.ImageKeys.Remove(old, out string? keys)) c.ImageKeys.TryAdd(now, keys);
         (c.VoiceKeys, c.SoundKeys) = (RecorderSettings.Known(c.VoiceKeys), RecorderSettings.Known(c.SoundKeys));
         c.RepairFolders();
         c.RepairRecent();

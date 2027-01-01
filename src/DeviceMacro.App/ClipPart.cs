@@ -61,14 +61,14 @@ public sealed class ClipPart : AppPart
     readonly ContentControl _source = new();
     readonly TextBlock _about = Ui.Hint(""), _now = new() { FontSize = 26, Text = "0:00.000", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }, _length = Ui.Hint("");
     readonly TextBox _from = new() { Width = 104 }, _to = new() { Width = 104 };
-    readonly LevelMeter _heard = new(), _played = new();
+    readonly LevelMeter _heard = new(false), _played = new(false);
     readonly SelectableTextBlock _tell = new() { TextWrapping = TextWrapping.Wrap };
-    readonly Button _record, _pause, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool, _stretchTool, _close, _newTab;
+    readonly Button _record, _pause, _stop, _start, _end, _zoomPart, _play, _playPart, _undo, _redo, _settings, _paste, _all, _selectTool, _envelopeTool, _stretchTool, _newTab;
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly MenuItem _menuUndo, _menuRedo, _menuPaste, _menuPlay, _menuPlayPart, _menuPause, _menuStop, _menuRecord, _menuSettings, _clearEnvelope, _menuClose, _menuNewTab;
     readonly Control[] _needSound, _needSelection, _needRest;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
-    readonly PartTabs _tabRow = new();
+    readonly PartTabs _tabRow = new() { OneRow = true };
     readonly List<Tab> _tabs = [new()];
     /// <summary>The tab that shows. Everything on the page is for it.</summary>
     Tab _tab;
@@ -174,7 +174,6 @@ public sealed class ClipPart : AppPart
         var menuLabel = Item("Add label…", () => AskLabel(), "Ctrl+B", "Puts a text or a comment at the cursor, or over the selection. Click a label twice to change it.");
         var level = ClipTools.Tool("Auto normalize", ClipTools.AutoLevel, "Sets the selection, or everything, to a good loudness by itself, without breaking up", AutoLevel);
 
-        _close = Ui.Button("Close", Close, "Closes the tab that is open (Ctrl+W)");
         _menuClose = Item("Close", Close, "Ctrl+W", "Closes the tab that is open");
         _newTab = ClipTools.Tool("New tab", "M10,3 V17 M3,10 H17", "For another sound, beside this one (Ctrl+T)", NewTab);
         _menuNewTab = Item("New tab", NewTab, "Ctrl+T", "For another sound, beside this one");
@@ -285,19 +284,18 @@ public sealed class ClipPart : AppPart
         var tools = Ui.Row(Ui.Row(_play, _playPart, _pause, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool, _stretchTool, removeSilence, level, addLabel), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
         tools.Spacing = 10;
         ((StackPanel)tools.Children[0]).Spacing = 4;
-        var meters = new Grid { Width = 168, ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
+        var meters = new Grid { Width = 190, ColumnDefinitions = new("30,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 4 };
         foreach (var (i, (name, meter)) in new[] { ("Rec", _heard), ("Play", _played) }.Index())
         {
             var label = Ui.Hint(name);
-            label.FontSize = 11;
-            ToolTip.SetTip(meter, i == 0 ? "How loud the recording is, in decibels, after Volume boost. Red is too loud. Settings > Audio can test the level without recording." : "How loud the sound that plays is, in decibels");
+            label.FontSize = 13;
+            meter.VerticalAlignment = VerticalAlignment.Center;
+            ToolTip.SetTip(meter, i == 0 ? "How loud the recording is, after Volume boost. Yellow starts at -12 dB, and red at -3 dB is close to too loud. Settings > Audio can test the level without recording." : "How loud the sound that plays is. Yellow starts at -12 dB, and red at -3 dB is close to too loud.");
             Grid.SetRow(label, i);
             Grid.SetRow(meter, i);
             Grid.SetColumn(meter, 1);
             meters.Children.AddRange([label, meter]);
         }
-        // The meters go below the rest when the window is narrow.
-        var top = new EndsPanel { Children = { tools, new Panel(), meters } };
         foreach (var (box, name) in new[] { (_from, "Selection start"), (_to, "Selection end") })
         {
             Avalonia.Automation.AutomationProperties.SetName(box, name);
@@ -307,22 +305,25 @@ public sealed class ClipPart : AppPart
         }
         var time = new Border { Background = Ui.Well, CornerRadius = new(6), Width = 170, Height = 48, Child = _now };
         ToolTip.SetTip(time, "Where the cursor, the playing or the recording is");
-        _about.Margin = new Thickness(24, 0, 0, 0);
-        (_about.VerticalAlignment, _about.HorizontalAlignment) = (VerticalAlignment.Center, HorizontalAlignment.Right);
-        var bottom = new DockPanel { Children = { Docked(Ui.Row(time, Ui.Hint("Selection"), _from, Ui.Hint("–"), _to, _length), Dock.Left), _about } };
+        // Always as wide, so that nothing moves while the text changes during a recording.
+        (_about.Width, _about.FontSize, _about.VerticalAlignment) = (170, 13, VerticalAlignment.Center);
+        var levels = Ui.Row(meters, _about);
+        levels.Spacing = 16;
+        // The meters go below the rest when the window is narrow.
+        var bottom = new EndsPanel { Children = { Ui.Row(time, Ui.Hint("Selection"), _from, Ui.Hint("–"), _to, _length), new Panel(), levels } };
         var grid = new Grid
         {
             RowDefinitions = new("Auto,*,Auto,Auto,Auto"), RowSpacing = 10,
-            Children = { top, _view, _scroll, bottom, _tell }
+            Children = { tools, _view, _scroll, bottom, _tell }
         };
         foreach (var (i, c) in grid.Children.Index()) Grid.SetRow(c, i);
 
         var title = new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
-        foreach (var b in new[] { _close, _newTab }) (b.VerticalAlignment, b.Margin) = (VerticalAlignment.Center, new Thickness(8, 0, 0, 0));
-        (_tabRow.Margin, _tabRow.VerticalAlignment) = (new Thickness(24, 0, 0, 0), VerticalAlignment.Center);
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), Docked(_close, Dock.Right), Docked(_newTab, Dock.Right), _tabRow } };
-        _about.TextWrapping = TextWrapping.NoWrap;
-        _about.TextTrimming = TextTrimming.CharacterEllipsis;
+        (_newTab.Width, _newTab.Height, _newTab.CornerRadius, _newTab.Margin, _newTab.VerticalAlignment) = (34, 36, new(9), new Thickness(8, 0, 0, 0), VerticalAlignment.Center);
+        _tabRow.VerticalAlignment = VerticalAlignment.Center;
+        // Right after the last tab, and always in sight also when the tabs don't fit.
+        var tabs = new DockPanel { Margin = new Thickness(12, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Children = { Docked(_newTab, Dock.Right), _tabRow } };
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), tabs }, MinHeight = 50 };
         _done = Ui.Button("Done", () => _ = Finish());
         _done.Classes.Add("accent");
         _orderBar.Child = new DockPanel { Children = { Docked(Ui.Row(_done, Ui.Button("Cancel", CancelOrder)), Dock.Right), _orderText } };
@@ -504,7 +505,7 @@ public sealed class ClipPart : AppPart
         if (_doc is { } d)
         {
             _view.Title = d.Name;
-            string about = $"{WaveView.Time(d.Sound.Seconds)}  ·  {(d.Sound.Channels.Length == 2 ? "stereo" : "mono")}  ·  {(d.Sound.Rate / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)} kHz  ·  {(d.Saved ? "saved" : "not saved")}";
+            string about = $"{WaveView.Time(d.Sound.Seconds)} · {(d.Sound.Channels.Length == 2 ? "stereo" : "mono")}\n{(d.Sound.Rate / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)} kHz · {(d.Saved ? "saved" : "not saved")}";
             _about.Text = about;
             bool tooLoud = d.Peaks.Loudest > 1.0001f;
             if (tooLoud) Tell(TooLoud, true);
@@ -564,7 +565,7 @@ public sealed class ClipPart : AppPart
     }
 
     /// <summary>An empty tab is enough for the next sound, so there is never more than one that was asked for.</summary>
-    void NewTab()
+    internal void NewTab()
     {
         if (!Free) return;
         var empty = _tabs.FirstOrDefault(t => t.Empty);
@@ -581,7 +582,7 @@ public sealed class ClipPart : AppPart
     {
         if (_busy || _recording || tab.Empty && _tabs.Count == 1) return;
         if (tab.Saved) Remove(tab);
-        else if (Go(tab)) AskSaved(_close, () => Remove(tab));
+        else if (Go(tab)) AskSaved(_tabRow, () => Remove(tab));
     }
 
     void Remove(Tab tab)
@@ -877,7 +878,7 @@ public sealed class ClipPart : AppPart
         _settings.IsEnabled = _menuSettings.IsEnabled = free && _order == null;
         _done.IsEnabled = sound;
         _tabRow.IsEnabled = _newTab.IsEnabled = _menuNewTab.IsEnabled = Free;
-        _close.IsEnabled = _menuClose.IsEnabled = sound || Free && _tabs.Count > 1;
+        _menuClose.IsEnabled = sound || Free && _tabs.Count > 1;
         bool plays = _playing != null;
         _play.IsEnabled = _menuPlay.IsEnabled = sound && !plays;
         _playPart.IsEnabled = _menuPlayPart.IsEnabled = sound && !plays && _view.HasSelection;
@@ -1816,6 +1817,13 @@ public sealed class ClipPart : AppPart
     /// <param name="from">What the question opens at.</param>
     public void IfSaved(Control from, Action then) => IfSaved(from, then, []);
 
+    /// <summary>The same before the program quits. Nothing can be saved while something is recorded or made ready, so that comes first.</summary>
+    public void IfSavedToQuit(Action then)
+    {
+        if (Saved || Free) IfSaved(_view, then);
+        else Tell(_recording ? "Press Stop first. There are sounds that are not saved." : "There are sounds that are not saved. Try again when this is ready.", true);
+    }
+
     void IfSaved(Control from, Action then, HashSet<Tab> answered)
     {
         if (_tabs.Where(t => !t.Saved && !answered.Contains(t)).OrderBy(t => t != _tab).FirstOrDefault() is not { } tab) then();
@@ -1831,7 +1839,8 @@ public sealed class ClipPart : AppPart
     /// <summary>Asks about the sound that shows, and goes on after a save or without one.</summary>
     void AskSaved(Control from, Action then)
     {
-        var fly = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        // When a window closes or the program quits, it is in the middle of the sound, as in ImageMacro.
+        var fly = new Flyout { Placement = from == _view ? PlacementMode.Center : PlacementMode.BottomEdgeAlignedRight };
         var text = Ui.Hint($"Do you want to save the changes to \"{_doc?.Name}\"?");
         text.MaxWidth = 360;
         async Task First(Func<Task<bool>> save)

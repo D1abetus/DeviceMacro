@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -40,21 +41,43 @@ public sealed partial class ImagePart
         return row;
     }
 
-    /// <summary>A name, a number and a slider in one row.</summary>
-    static Control Number(string name, string unit, int now, int least, int most, Action<int> changed, double wide = 110)
+    /// <summary>A name, a number and a slider in one row. The wheel and the arrow keys change it by one.</summary>
+    /// <param name="fine">Small numbers have more room on the slider than big ones.</param>
+    static Control Number(string name, string unit, int now, int least, int most, Action<int> changed, double wide = 240, bool fine = false)
     {
-        var bar = new Slider { Minimum = least, Maximum = most, Value = now, Width = wide, VerticalAlignment = VerticalAlignment.Center };
-        var box = new NumericUpDown { Value = now, Minimum = least, Maximum = most, Increment = 1, FormatString = "0", Width = 74, ShowButtonSpinner = false };
+        // The slider has its own scale, and the number beside it tells the value.
+        const double Whole = 10000;
+        double Place(int v) => Whole * (fine ? Math.Sqrt((v - least) / (double)(most - least)) : (v - least) / (double)(most - least));
+        int Value(double at) => least + (int)Math.Round((most - least) * (fine ? at / Whole * (at / Whole) : at / Whole));
+        var bar = new Slider { Minimum = 0, Maximum = Whole, Value = Place(now), Width = wide, VerticalAlignment = VerticalAlignment.Center };
+        bar.Resources["SliderTrackThemeHeight"] = 6.0;
+        var box = new NumericUpDown { Value = now, Minimum = least, Maximum = most, Increment = 1, FormatString = "0", Width = 60, ShowButtonSpinner = false };
         AutomationProperties.SetName(box, name);
         AutomationProperties.SetName(bar, name + " slider");
         box.ValueChanged += (_, e) =>
         {
             if (e.NewValue is not { } v || (int)v == now) return;
-            bar.Value = now = (int)v;
+            now = (int)v;
+            if (Value(bar.Value) != now) bar.Value = Place(now);
             changed(now);
         };
-        bar.ValueChanged += (_, e) => { if ((int)Math.Round(e.NewValue) != now) box.Value = (int)Math.Round(e.NewValue); };
-        return Ui.Row(Ui.Hint(name), box, Ui.Hint(unit), bar);
+        bar.ValueChanged += (_, e) => { if (Value(e.NewValue) is var v && v != now) box.Value = v; };
+        void By(int step) => box.Value = Math.Clamp(now + step, least, most);
+        bar.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            int step = e.Key switch { Key.Left or Key.Down => -1, Key.Right or Key.Up => 1, _ => 0 };
+            if (step == 0) return;
+            e.Handled = true;
+            By(step);
+        }, RoutingStrategies.Tunnel);
+        var row = Ui.Row(Ui.Hint(name), box, Ui.Hint(unit), bar);
+        row.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            e.Handled = true;
+            if (e.Delta.Y != 0) By(e.Delta.Y > 0 ? 1 : -1);
+        }, RoutingStrategies.Tunnel);
+        ToolTip.SetTip(bar, "The wheel and the arrow keys change it by one");
+        return row;
     }
 
     static CheckBox Check(string text, bool now, Action<bool> changed, string? tip = null)
@@ -69,6 +92,8 @@ public sealed partial class ImagePart
 
     void ShowOptions()
     {
+        // A slider of the row that moves now would go away with it.
+        if (_keepOptions) return;
         var s = _view.Settings;
         _options.Children.Clear();
         void Add(params Control[] all) => _options.Children.AddRange(all.Select(c => { c.VerticalAlignment = VerticalAlignment.Center; return c; }));
@@ -86,7 +111,7 @@ public sealed partial class ImagePart
             return;
         }
         Control Color() => ColorChoice(tool == ImageTool.Highlight ? s.MarkerColor : s.Color, c => { if (tool == ImageTool.Highlight) s.MarkerColor = c; else s.Color = c; });
-        Control Brush() => Number("Size", "", s.BrushSize, 1, 500, v => { s.BrushSize = v; _view.InvalidateVisual(); });
+        Control Brush() => Number("Size", "", s.BrushSize, 1, 500, v => { s.BrushSize = v; _view.InvalidateVisual(); }, tool == ImageTool.Brush ? 185 : 240, true);
         Control Opacity() => Number("Opacity", "%", s.Opacity, 1, 100, v => s.Opacity = v, 80);
         Control Hard() => Number("Hardness", "%", s.Hardness, 0, 100, v => s.Hardness = v, 80);
         Control How() => Group(Enum.GetValues<SelectHow>().Select(h => ImageTools.HowButton(h, h == s.How, () => { s.How = h; ShowOptions(); })));
@@ -121,8 +146,8 @@ public sealed partial class ImagePart
             return Group([how, Side("Selection width", w, v => Set(w = v, h)), Ui.Hint(ratio ? ":" : "x"), Side("Selection height", h, v => Set(w, h = v)),
                 ClipTools.Tool("Turn", ImageTools.Swap, "Changes the width and the height with each other", () => { Set(h, w); ShowOptions(); })]);
         }
-        Control[] Near() => [Number("Tolerance", "%", s.Tolerance, 0, 100, v => { s.Tolerance = v; if (tool == ImageTool.Wand) _view.Rewand(); }), Check("Only what touches", s.Touching, v => { s.Touching = v; if (tool == ImageTool.Wand) _view.Rewand(); }, "Off takes the color from the whole image")];
-        Control[] Writing() => [Color(), Number("Text size", "", s.FontSize, 6, 400, v => s.FontSize = v, 80), FontChoice(s.Font, v => s.Font = v), Check("Bold", s.Bold, v => s.Bold = v)];
+        Control[] Near() => [Number("Tolerance", "%", s.Tolerance, 0, 100, v => { s.Tolerance = v; if (tool == ImageTool.Wand) _view.Rewand(); }, tool == ImageTool.Fill ? 205 : 240), Check("Only what touches", s.Touching, v => { s.Touching = v; if (tool == ImageTool.Wand) _view.Rewand(); }, "Off takes the color from the whole image")];
+        Control[] Writing() => [Color(), Number("Text size", "", s.FontSize, 6, 400, v => s.FontSize = v, 180, true), FontChoice(s.Font, v => s.Font = v), LetterButtons(s.Letters, v => s.Letters = v)];
         switch (tool)
         {
             case ImageTool.SelectBox or ImageTool.SelectEllipse: Add(How(), Size(), Ui.Hint(s.Size == SelectSize.Fixed ? "Click the place of the selection, or drag it there." : "Shift adds and Alt takes away.")); break;
@@ -145,8 +170,8 @@ public sealed partial class ImagePart
             case ImageTool.Clone: Add(Brush(), Hard(), Opacity()); break;
             case ImageTool.Heal: Add(Brush()); break;
             case ImageTool.Text or ImageTool.Step or ImageTool.Bubble: Add(Writing()); break;
-            case ImageTool.Arrow or ImageTool.Line: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v)); break;
-            case ImageTool.Rectangle or ImageTool.Ellipse: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v), Check("Filled", s.Filled, v => s.Filled = v)); break;
+            case ImageTool.Arrow or ImageTool.Line: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v, fine: true)); break;
+            case ImageTool.Rectangle or ImageTool.Ellipse: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v, fine: true), Check("Filled", s.Filled, v => s.Filled = v)); break;
             case ImageTool.Highlight: Add(Color()); break;
             case ImageTool.Hide:
                 Add(Group([Pick("Pixelate", "Big squares hide secrets better than blur", !s.Blurs, () => s.Blurs = false), Pick("Blur", "Makes it unclear", s.Blurs, () => s.Blurs = true)]),
@@ -163,6 +188,37 @@ public sealed partial class ImagePart
                 else EndHidePreview();
                 break;
         }
+    }
+
+    /// <summary>Bold, italic, underline and strikethrough.</summary>
+    StackPanel LetterButtons(Letters now, Action<Letters> changed)
+    {
+        var row = Ui.Row();
+        row.Spacing = 3;
+        void Add(Letters look, string text, string tip, Action<TextBlock> style)
+        {
+            // Without the room a leaning letter is cut.
+            var letter = new TextBlock { Text = text, FontSize = 15, Padding = new Thickness(4, 0) };
+            style(letter);
+            var b = new Button { Content = letter, Width = text.Length > 1 ? 40 : 32, Height = 31, Padding = default, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(b, look.ToString());
+            ToolTip.SetTip(b, tip);
+            void Show() { if (now.HasFlag(look)) b.Background = Ui.Chosen; else b.ClearValue(BackgroundProperty); }
+            b.Click += (_, _) =>
+            {
+                changed(now ^= look);
+                Show();
+                // The writing goes on.
+                _box?.Focus();
+            };
+            Show();
+            row.Children.Add(b);
+        }
+        Add(Letters.Bold, "B", "Bold. Ctrl+B while you write.", t => t.FontWeight = FontWeight.Bold);
+        Add(Letters.Italic, "I", "Italic. Ctrl+I while you write.", t => t.FontStyle = FontStyle.Italic);
+        Add(Letters.Underline, "U", "Underline. Ctrl+U while you write.", t => t.TextDecorations = TextDecorations.Underline);
+        Add(Letters.Strikethrough, "abc", "Strikethrough", t => t.TextDecorations = TextDecorations.Strikethrough);
+        return row;
     }
 
     static Control FontChoice(string now, Action<string> changed)
@@ -228,7 +284,7 @@ public sealed partial class ImagePart
             if (_written is { } text)
             {
                 var (next, s) = (change(text), _view.Settings);
-                (s.Color, s.Font, s.FontSize, s.Bold) = (next.Color, next.Font, (int)next.FontSize, next.Bold);
+                (s.Color, s.Font, s.FontSize, s.Letters) = (next.Color, next.Font, (int)next.FontSize, next.Letters);
                 SetWriting(next);
                 return;
             }
@@ -238,17 +294,16 @@ public sealed partial class ImagePart
             try { Push(d.With(d.Layer with { Mark = mark, Name = d.Layer.Name == now.Name ? mark.Name : d.Layer.Name }), "Change the mark", true); }
             finally { _keepOptions = false; }
         }
-        if (_keepOptions) return;
         List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }))];
         if (m.HasText)
         {
-            all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 80));
+            all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 180, true));
             all.Add(FontChoice(m.Font, v => Set(x => x with { Font = v })));
-            all.Add(Check("Bold", m.Bold, v => Set(x => x with { Bold = v })));
-            if (_written != null) all.Add(Ui.Hint("Esc or a click outside is ready"));
+            all.Add(LetterButtons(m.Letters, v => Set(x => x with { Letters = v })));
+            if (_written != null) all.Add(Ui.Hint("Esc when ready"));
             else all.Add(Ui.Button("Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, "Two clicks on the text do the same"));
         }
-        else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v })));
+        else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v }), fine: true));
         if (m.Kind is MarkKind.Rectangle or MarkKind.Ellipse) all.Add(Check("Filled", m.Filled, v => Set(x => x with { Filled = v })));
         add([.. all]);
     }
@@ -412,6 +467,7 @@ public sealed partial class ImagePart
         {
             _inPanel = false;
             _cancelPanel = null;
+            (_codes, _saveCode, _codeNow) = (null, null, null);
             (_side.Content, _side.Width, _cover.IsVisible, _cover.Child) = (_layerPanel, 272, false, null);
             _closed?.Invoke();
             (_closed, _copyPanel, _view.Frames) = (null, null, []);
@@ -440,11 +496,58 @@ public sealed partial class ImagePart
         // Room for the bar that scrolls it.
         all.Margin = new Thickness(0, 0, 14, 0);
         _side.Width = 320;
-        _side.Content = new DockPanel { Children = { Docked(okText == "Close" ? Ui.Row(yes) : Ui.Row(yes, Ui.Button("Cancel", Leave)), Dock.Bottom), new ScrollViewer { Content = all, Margin = new Thickness(0, 0, 0, 10) } } };
+        _side.Content = new DockPanel { Children = { Docked(okText == "Close" ? Ui.Row(yes) : Ui.Row(yes, Ui.Button("Cancel", AskLeave)), Dock.Bottom), new ScrollViewer { Content = all, Margin = new Thickness(0, 0, 0, 10) } } };
         ShowButtons();
     }
 
     void ClosePanel() => _cancelPanel?.Invoke();
+
+    /// <summary>For Cancel and Esc.</summary>
+    void AskLeave()
+    {
+        if (_codes != null) LeaveCodes(() => { });
+        else ClosePanel();
+    }
+
+    /// <summary>What opened the panel that makes or reads codes. Unlike the other panels, it goes away when something else is chosen.</summary>
+    Action? _codes;
+    /// <summary>What is in the code that is being made, and what was in the one that was last saved, copied or put in the editor.</summary>
+    object? _codeNow, _codeKept;
+    Func<Task<bool>>? _saveCode;
+
+    bool LosesCode => _saveCode != null && _codeNow != null && !_codeNow.Equals(_codeKept);
+
+    void OpenCodes(Action from, Func<Task<bool>>? save)
+    {
+        (_codes, _saveCode) = (from, save);
+        ShowButtons();
+    }
+
+    /// <summary>The code is in use now, so nothing is lost with the panel.</summary>
+    void KeepCode()
+    {
+        _codeKept = _codeNow;
+        ClosePanel();
+    }
+
+    /// <summary>Closes the codes and goes on. It asks first about a code that was made but not saved.</summary>
+    void LeaveCodes(Action then)
+    {
+        if (!LosesCode || _saveCode is not { } save)
+        {
+            ClosePanel();
+            then();
+            return;
+        }
+        async Task First()
+        {
+            // A save that failed or was cancelled keeps the code open.
+            if (!await save() || _codes == null) return;
+            ClosePanel();
+            then();
+        }
+        AskToSave("This code is not saved. Do you want to save it?", ("Save…", () => _ = First()), ("Don't save", () => { KeepCode(); then(); }));
+    }
 
     static Control Under(string name, string unit, int now, int least, int most, Action<int> changed)
     {

@@ -39,6 +39,13 @@ public sealed partial class ImagePart
         box.TextChanged += (_, _) => { if (box == _box && _written is { } m && m.Text != (box.Text ?? "")) SetWriting(m with { Text = box.Text ?? "" }); };
         box.AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (e.KeyModifiers == KeyModifiers.Control && LetterKeys.TryGetValue(e.Key, out var look))
+            {
+                e.Handled = true;
+                // The same as a press of its button, which shows the state too.
+                if (_written is { } m) ChangeLetters(m.Letters ^ look);
+                return;
+            }
             if (e.Key != Key.Escape && !(e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Control)) return;
             e.Handled = true;
             FinishText();
@@ -61,6 +68,16 @@ public sealed partial class ImagePart
         }, DispatcherPriority.Background);
     }
 
+    static readonly Dictionary<Key, Letters> LetterKeys = new() { [Key.B] = Letters.Bold, [Key.I] = Letters.Italic, [Key.U] = Letters.Underline };
+
+    /// <summary>For the text that is being written, and for the next ones.</summary>
+    void ChangeLetters(Letters look)
+    {
+        _view.Settings.Letters = look;
+        if (_written is { } m) SetWriting(m with { Letters = look });
+        ShowOptions();
+    }
+
     /// <summary>The text was written, moved or changed in another way.</summary>
     void SetWriting(Mark mark)
     {
@@ -76,7 +93,8 @@ public sealed partial class ImagePart
         if (_box is not { } box || _written is not { } m) return;
         double zoom = _view.Zoomed;
         box.FontFamily = m.Font.Length == 0 ? new FontFamily("fonts:Inter#Inter") : new FontFamily(m.Font);
-        box.FontWeight = m.Bold ? FontWeight.Bold : FontWeight.Normal;
+        box.FontWeight = m.Letters.HasFlag(Letters.Bold) ? FontWeight.Bold : FontWeight.Normal;
+        box.FontStyle = m.Letters.HasFlag(Letters.Italic) ? FontStyle.Italic : FontStyle.Normal;
         box.FontSize = Math.Max(1, m.FontSize * zoom);
         box.LineHeight = box.FontSize * Mark.LinePart;
         box.TextWrapping = m.Wide > 0 && m.Kind == MarkKind.Text ? TextWrapping.Wrap : TextWrapping.NoWrap;

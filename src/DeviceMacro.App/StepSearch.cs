@@ -31,7 +31,7 @@ public static class StepSearch
         ["Press a controller button"] = "gamepad xbox playstation joystick trigger",
         ["Move a controller stick"] = "gamepad xbox playstation joystick",
         ["Wait"] = "delay pause sleep random time",
-        ["Fork (start a branch)"] = "multi parallel same time at once thread fiber split simultaneous",
+        ["Start branch"] = "fork multi parallel same time at once thread fiber split simultaneous",
         ["Wait for a branch to end"] = "fork join fiber stopped parallel",
         ["Stop a branch"] = "fork end fiber parallel",
         ["Catch failures"] = "error exception problem try",

@@ -169,12 +169,34 @@ public class BranchTests
     }
 
     [Fact]
+    public async Task A_branch_without_a_line_that_starts_it_does_not_play()
+    {
+        var m = With([Type("1"), Wait(50), Branch(StepKind.Fork, "A")], ("A", [Type("a")]), ("B", [Type("b")]));
+        foreach (var b in m.Branches!) b.FromStep = true;
+        Assert.Equal(["text:1", "text:a"], (await Play(m)).Log);
+        // Also after the line is gone and the macro was saved, read again, copied and repeated. A branch that does not play starts no others.
+        m.Steps.RemoveAt(2);
+        m.Branches[0].Steps.Add(Branch(StepKind.Fork, "B"));
+        m = Config.Parse(Config.Parse(new Config { Macros = [m] }.ToJson()).ToJson()).Macros[0].Copy();
+        Assert.Empty(m.Reached());
+        Assert.Equal(["text:1", "text:1"], (await Play(m, options: new(2, 1, false, false, false, false, []))).Log);
+        m.Steps.Add(Branch(StepKind.Fork, "A"));
+        Assert.Equal(["A", "B"], m.Reached().Select(b => b.Name));
+        Assert.Equal(["text:1", "text:a", "text:b"], (await Play(m)).Log);
+    }
+
+    [Fact]
     public void Branches_are_saved_copied_checked_and_counted()
     {
         var m = With([Wait(1000), Branch(StepKind.Fork, "Side")], ("Side", [Wait(3000)]), ("Long", [Wait(3500)]));
         var back = Config.Parse(new Config { Macros = [m] }.ToJson()).Macros[0];
         Assert.Equal(["Side", "Long"], back.Branches!.Select(b => b.Name));
-        Assert.Equal(4, back.AllSteps.Count());
+        // A branch of an older version started with the macro. Now it has a step for that at the top, which comes only once.
+        Assert.Equal((5, StepKind.Fork, "Long"), (back.AllSteps.Count(), back.Steps[0].Kind, back.Steps[0].Branch));
+        Assert.Equal(MacroTime.Of(m, _ => null).Least, MacroTime.Of(back, _ => null).Least);
+        back.Steps.RemoveAt(0);
+        back = Config.Parse(new Config { Macros = [back] }.ToJson()).Macros[0];
+        Assert.Equal((4, true, false), (back.AllSteps.Count(), back.Branches![1].FromStep, back.StartsAlone(back.Branches[1])));
         var copy = m.Copy();
         copy.Branches![0].Steps[0].Ms = 1;
         Assert.Equal(3000, m.Branches![0].Steps[0].Ms);

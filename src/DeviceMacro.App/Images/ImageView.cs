@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -9,7 +10,7 @@ using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 
-public enum ImageTool { Move, Hand, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Step, Bubble, Highlight, Hide, Clone, Heal }
+public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Step, Bubble, Highlight, Hide, Clone, Heal }
 
 /// <summary>How the size of a selection is decided while it is drawn.</summary>
 public enum SelectSize { Any, Fixed, Ratio }
@@ -41,7 +42,7 @@ public sealed class ImageSettings
     public bool Blurs { get; set; }
     public int FontSize { get; set; } = 32;
     public string Font { get; set; } = "";
-    public bool Bold { get; set; }
+    public Letters Letters { get; set; }
     public bool Filled { get; set; }
     public int Strength { get; set; } = 12;
     /// <summary>Width divided by height for cropping. 0 is free.</summary>
@@ -63,6 +64,10 @@ public sealed class ImageView : Control
     double _zoom = 1;
     Point _at;
     bool _fit = true;
+    /// <summary>A small image stays where it is, instead of in the middle, after its edge was dragged.</summary>
+    bool _free;
+    /// <summary>What each image was before its edge was dragged, and how far its corner moved, so that undoing keeps it in its place too.</summary>
+    readonly ConditionalWeakTable<object, Tuple<WeakReference, Point>> _dragged = [];
     Point? _mouse;
     ImageTool _tool = ImageTool.Move;
 
@@ -122,11 +127,21 @@ public sealed class ImageView : Control
         bool other = doc?.Width != _doc?.Width || doc?.Height != _doc?.Height;
         Cancel();
         if (!ReferenceEquals(doc?.Layers, _doc?.Layers)) _whole = null;
+        var moved = other ? Dragged(_doc, doc) ?? -Dragged(doc, _doc) : null;
         _doc = doc;
         Paint(doc);
-        if (other) Fit();
+        if (moved is { } by)
+        {
+            _at += by * _zoom;
+            (_fit, _free) = (false, true);
+            Keep();
+        }
+        else if (other) Fit();
         InvalidateVisual();
     }
+
+    /// <summary>How far the corner moved, when one came from the other by dragging an edge of the canvas.</summary>
+    Point? Dragged(ImageDoc? from, ImageDoc? to) => from != null && to != null && _dragged.TryGetValue(to.Layers, out var d) && ReferenceEquals(d.Item1.Target, from.Layers) ? d.Item2 : null;
 
     /// <summary>Shows something else for a while, without changing what the tools work on.</summary>
     public void Preview(ImageDoc? doc)
@@ -175,12 +190,12 @@ public sealed class ImageView : Control
     }
 
     /// <summary>What is seen of the image, to come back to it later.</summary>
-    public (double Zoom, Point At, bool Fit) Look
+    public (double Zoom, Point At, bool Fit, bool Free) Look
     {
-        get => (_zoom, _at, _fit);
+        get => (_zoom, _at, _fit, _free);
         set
         {
-            (_zoom, _at, _fit) = value;
+            (_zoom, _at, _fit, _free) = value;
             if (_fit) Fit();
             else Keep();
         }
@@ -198,6 +213,7 @@ public sealed class ImageView : Control
 
     void Middle()
     {
+        _free = false;
         if (_doc is { } d) _at = new((Bounds.Width - d.Width * _zoom) / 2, (Bounds.Height - d.Height * _zoom) / 2);
         Keep();
     }
@@ -206,7 +222,7 @@ public sealed class ImageView : Control
     void Keep()
     {
         if (_doc is not { } d) return;
-        static double Side(double at, double size, double room) => size <= room ? (room - size) / 2 : Math.Clamp(at, room * 0.5 - size, room * 0.5);
+        double Side(double at, double size, double room) => _free ? Math.Clamp(at, Math.Min(0, 40 - size), Math.Max(0, room - 40)) : size <= room ? (room - size) / 2 : Math.Clamp(at, room * 0.5 - size, room * 0.5);
         _at = new(Side(_at.X, d.Width * _zoom, Bounds.Width), Side(_at.Y, d.Height * _zoom, Bounds.Height));
         RenderOptions.SetBitmapInterpolationMode(this, _zoom >= 2 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality);
         InvalidateVisual();
@@ -710,7 +726,7 @@ public sealed class ImageView : Control
         else SetToolCursor();
     }
 
-    void SetToolCursor() => Cursor = new Cursor(_spaceDown || _tool == ImageTool.Hand ? StandardCursorType.Hand : _tool switch
+    void SetToolCursor() => Cursor = new Cursor(_spaceDown || _tool == ImageTool.Pan ? StandardCursorType.Hand : _tool switch
     {
         ImageTool.Move => StandardCursorType.Arrow,
         ImageTool.MoveSelection => StandardCursorType.SizeAll,
@@ -763,7 +779,7 @@ public sealed class ImageView : Control
         _mouse = e.GetPosition(this);
         if (_doc is not { } d || _down != null) return;
         var how = e.GetCurrentPoint(this).Properties;
-        if (how.IsMiddleButtonPressed || how.IsLeftButtonPressed && (_spaceDown || _tool == ImageTool.Hand))
+        if (how.IsMiddleButtonPressed || how.IsLeftButtonPressed && (_spaceDown || _tool == ImageTool.Pan))
         {
             (_panning, _panFrom) = (true, _mouse.Value);
             e.Handled = true;
@@ -1057,7 +1073,12 @@ public sealed class ImageView : Control
         }
         if (_canvas is var (_, to) && _canvas != null)
         {
-            if (to != new SKRectI(0, 0, d.Width, d.Height)) Edited?.Invoke(ImageEdit.Canvas(d, to), "Change the canvas");
+            if (to != new SKRectI(0, 0, d.Width, d.Height))
+            {
+                var made = ImageEdit.Canvas(d, to);
+                _dragged.AddOrUpdate(made.Layers, Tuple.Create(new WeakReference(d.Layers), new Point(to.Left, to.Top)));
+                Edited?.Invoke(made, "Change the canvas");
+            }
             return;
         }
         if (_wrote != null) return;
@@ -1111,7 +1132,7 @@ public sealed class ImageView : Control
     {
         if (_shaped is not { } made || made.To == SelectionBoxOf(d)) return;
         if (made.Now == null) throw new InvalidOperationException("The selection would be outside the image.");
-        Edited?.Invoke(d with { Selected = made.Now }, "Move the selection");
+        Edited?.Invoke(d with { Selected = made.Now }, "Move selection");
         // Kept also when all of it is not in the image now.
         _shape = made;
     }
@@ -1126,7 +1147,7 @@ public sealed class ImageView : Control
 
     Mark NewMark(MarkKind kind, SKPoint a, SKPoint b) => new()
     {
-        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Bold = Settings.Bold
+        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Letters = Settings.Letters
     };
 
     public static ImageDoc With(ImageDoc d, Mark m) => d.Add(new() { Name = m.Name, Mark = m, Blend = m.Kind == MarkKind.Highlight ? SKBlendMode.Multiply : SKBlendMode.SrcOver });
