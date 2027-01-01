@@ -110,6 +110,13 @@ public sealed class WaveView : Control
         }
     }
 
+    /// <summary>The cross on the corner of the box was clicked.</summary>
+    public event Action? CloseAsked;
+    bool _overCross, _crossing;
+    /// <summary>The cross stays in sight when the end of the box is outside the view.</summary>
+    public Rect Cross => new(Math.Min(Bounds.Width, XOf(Length)) - Head - 2, Ruler, Head, Head);
+    bool OnCross(Point p) => Length > 0 && _live == null && CanChange && Cross.Contains(p) && XOf(Length) - XOf(0) > 3 * Head;
+
     string _title = "";
     public string Title { get => _title; set { _title = value; InvalidateVisual(); } }
     /// <summary>False while something else is being done with the sound.</summary>
@@ -126,6 +133,11 @@ public sealed class WaveView : Control
         {
             if (Length == 0 || _live != null) return;
             var (mouse, where) = (e.GetCurrentPoint(this).Properties, e.GetPosition(this));
+            if (OnCross(where))
+            {
+                _crossing = mouse.IsLeftButtonPressed;
+                return;
+            }
             if (_labels.Count > 0 && where.Y >= Bounds.Height - LabelRow)
             {
                 if (LabelPlaces().LastOrDefault(l => l.Place.Contains(where)).Label is not { } label) return;
@@ -177,7 +189,15 @@ public sealed class WaveView : Control
             var where = e.GetPosition(this);
             if (e.Pointer.Captured != this)
             {
-                Point(Length > 0 && AtEnd(where));
+                bool over = OnCross(where);
+                if (over != _overCross)
+                {
+                    _overCross = over;
+                    ToolTip.SetTip(this, over ? "Removes this sound. Changes that are not saved are asked about first." : null);
+                    InvalidateVisual();
+                }
+                if (over) Cursor = _hand;
+                else Point(Length > 0 && AtEnd(where));
                 return;
             }
             if (_stretching)
@@ -198,8 +218,22 @@ public sealed class WaveView : Control
             _points[_held] = new(Math.Clamp(SampleAt(where.X), least, Math.Max(least, most)), GainAt(where.Y));
             InvalidateVisual();
         };
+        PointerExited += (_, _) =>
+        {
+            if (!_overCross) return;
+            _overCross = false;
+            ToolTip.SetTip(this, null);
+            InvalidateVisual();
+        };
         PointerReleased += (_, e) =>
         {
+            if (_crossing)
+            {
+                _crossing = false;
+                e.Pointer.Capture(null);
+                if (OnCross(e.GetPosition(this))) CloseAsked?.Invoke();
+                return;
+            }
             bool changed = _held >= 0 && !_points.SequenceEqual(_kept);
             bool stretched = _stretching && _times != 1;
             (_held, _selecting, _stretching) = (-1, false, false);
@@ -258,6 +292,22 @@ public sealed class WaveView : Control
         if (all || _tool == WaveTool.Stretch && First + Shown < Length * 1.1) Look(0, double.MaxValue);
         else Look(First, Shown);
         Select(from, to);
+    }
+
+    /// <summary>A small picture of the whole sound, for its tab.</summary>
+    public static IImage Small(SoundData sound, SoundPeaks peaks)
+    {
+        const int wide = 90, high = 36, each = 2;
+        var bars = new GeometryGroup();
+        for (int x = 0; x < wide; x += each)
+        {
+            int from = (int)((long)sound.Length * x / wide), to = Math.Max(from + 1, (int)((long)sound.Length * (x + each) / wide));
+            float top = 0;
+            for (int c = 0; c < sound.Channels.Length; c++) top = Math.Max(top, peaks.Between(c, from, to) is var (low, up) ? Math.Max(-low, up) : 0);
+            double half = Math.Max(0.5, Math.Min(1, top) * (high / 2 - 2));
+            bars.Children.Add(new RectangleGeometry(new Rect(x, high / 2 - half, 1.4, 2 * half)));
+        }
+        return new DrawingImage(new DrawingGroup { Children = { new GeometryDrawing { Brush = Back, Geometry = new RectangleGeometry(new Rect(0, 0, wide, high)) }, new GeometryDrawing { Brush = Wave, Geometry = bars } } });
     }
 
     /// <summary>The loudness of a recording that is going on, or null when none is.</summary>
@@ -387,11 +437,17 @@ public sealed class WaveView : Control
         dc.DrawRectangle(Strip, null, new RoundedRect(box.WithHeight(Head), 5, 5, 0, 0));
         dc.DrawRectangle(null, _stretching ? BoxHeld : BoxEdge, box, 5, 5);
         string says = _times == 1 ? Title : $"{Time(sound.Seconds * _times)}  ·  speed {(100 / _times).ToString("0", CultureInfo.InvariantCulture)} %";
-        double left = Math.Max(0, start) + 8, room = Math.Min(width, stop) - left - 8;
+        double left = Math.Max(0, start) + 8, room = Math.Min(width, stop) - left - 8 - (_times == 1 ? Head : 0);
         if (room > 20)
         {
             var text = new FormattedText(says, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.White) { MaxTextWidth = room, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
             dc.DrawText(text, new(left, Ruler + (Head - text.Height) / 2));
+        }
+        if (_times == 1 && stop - start > 3 * Head)
+        {
+            if (_overCross) dc.DrawRectangle(Loud, null, Cross.Deflate(2), 3, 3);
+            var (x, y) = (Cross.Center.X, Cross.Center.Y);
+            foreach (int side in new[] { -1, 1 }) dc.DrawLine(_overCross ? CrossOver : CrossLine, new(x - 4.5, y - 4.5 * side), new(x + 4.5, y + 4.5 * side));
         }
         if (_tool != WaveTool.Stretch || stop > width) return;
         double middle = Top + (box.Bottom - Top) / 2;
@@ -399,6 +455,7 @@ public sealed class WaveView : Control
         foreach (int side in new[] { -1, 1 }) dc.DrawLine(Grip, new(stop + side * 2, middle - 10), new(stop + side * 2, middle + 10));
     }
 
+    static readonly IPen CrossLine = new Pen(Loud, 2, lineCap: PenLineCap.Round), CrossOver = new Pen(Brushes.White, 2, lineCap: PenLineCap.Round);
     static readonly IPen Grip = new Pen(Back, 1.5);
     static readonly IBrush PointFill = new SolidColorBrush(Color.Parse("#7FB8FF"));
     static readonly IPen VolumeLine = new Pen(PointFill, 2), PointEdge = new Pen(Brushes.White, 1.5);
