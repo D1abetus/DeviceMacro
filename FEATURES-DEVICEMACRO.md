@@ -26,7 +26,7 @@ Every part can be open in many windows at the same time. The small button beside
 
 - **DeviceMacro:** each window shows another device. A device is open in one window at a time, and its tab in the other windows brings that window to the front. The device that the main window shows moves to the new window, and the main window goes on to the next one.
 - **Macro Recorder:** each window edits a macro of its own, and they can play at the same time. The recorder's shortcuts are for the window that you used last. One macro is recorded at a time.
-- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them. A new window starts with the source or microphone in **Settings > Sounds** on the home page, and what you choose in it is only for that window until you close it. The main window uses the settings of the home page itself. The shortcut stops all of them when any listens, and otherwise starts all the open windows. The main window starts with them only when it shows that part, or when the part has no other window. When two windows hear the same thing at the same time, its macro runs once. Closing a window of its own stops its listening.
+- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them. A new window starts with the source or microphone in **Settings > Audio** on the home page, and what you choose in it is only for that window until you close it. The main window uses the settings of the home page itself. The shortcut stops all of them when any listens, and otherwise starts all the open windows. The main window starts with them only when it shows that part, or when the part has no other window. When two windows hear the same thing at the same time, its macro runs once. Closing a window of its own stops its listening.
 - **ClipMacro:** each window has its own recording or file.
 
 ## Buttons
@@ -130,7 +130,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 
 | Tab | What it has |
 | --- | --- |
-| Sounds | The sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. |
+| Audio | The sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. |
 | Shortcuts | The keys that start and stop VoiceMacro and SoundMacro, and the keys of the Macro Recorder and ClipMacro for recording, playing, pausing and stopping. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
 | Connections | Sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). |
 | Battery | The level of the [battery warning](README.md#good-to-know). |
