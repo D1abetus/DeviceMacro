@@ -1312,6 +1312,21 @@ public partial class UiTests
         computer.Flyout.Hide();
         Shot(w, "42-editor");
 
+        var open = new StepDialog(model, new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen }, "Take a screenshot");
+        open.Show();
+        Shot(open, "62-screenshot-save");
+        Assert.DoesNotContain(open.GetVisualDescendants().OfType<CheckBox>(), c => c.Content as string == "Open as minimized");
+        Click(open, "Save file and open ImageMacro");
+        Dispatcher.UIThread.RunJobs();
+        open.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Open as minimized").IsChecked = true;
+        Shot(open, "63-screenshot-both");
+        Click(open, "Open ImageMacro");
+        Dispatcher.UIThread.RunJobs();
+        Shot(open, "64-screenshot-open");
+        Assert.Equal((ShotAfter.Open, true), (open.Step.Shot, open.Step.OpensMinimized));
+        Assert.DoesNotContain(open.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "File name");
+        Assert.Equal(("Take a screenshot of the whole screen", "opens ImageMacro minimized"), (MacroText.Describe(open.Step), MacroText.Details(open.Step)));
+        open.Close();
         var shoot = new StepDialog(model, macro.Steps.Single(s => s.Kind == StepKind.Screenshot), "Take a screenshot");
         shoot.Show();
         Dispatcher.UIThread.RunJobs();

@@ -326,7 +326,11 @@ public static class StepCatalog
                 WaitBranch,
                 new("Stop a branch", () => new() { Kind = StepKind.StopBranch })));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Screen, Programs, Computer, Web, Sound, Input, Devices, Apps, Wait, Variables, If, Repeat, Flow];
+    /// <summary>A step that is in many menus belongs to the first of these, and has its color. Wait comes after the menus of what is waited for.</summary>
+    internal static readonly IReadOnlyList<StepGroup> Subjects = [Mouse, Keyboard, Screen, Programs, Computer, Web, Sound, Input, Devices, Apps, Wait, Variables, If, Repeat, Flow];
+
+    /// <summary>The menus in the order of the screen.</summary>
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Wait, .. Subjects.Where(g => g != Mouse && g != Keyboard && g != Wait)];
 
     /// <summary>Recorded movements and the second half of a press are made by the recorder or in the settings window, so no menu has them.</summary>
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
@@ -337,8 +341,7 @@ public static class StepCatalog
 
     static StepCatalog()
     {
-        // The first menu that has a step is the menu of what it is about, because Wait comes after those.
-        foreach (var g in Groups)
+        foreach (var g in Subjects)
             foreach (var c in g.Choices.SelectMany(c => c.Ways.Count > 0 ? c.Ways.Select(w => w.Choice) : [c]))
                 if (c.Make().Kind is var kind && !ByKind.ContainsKey(kind)) ByKind[kind] = g;
     }

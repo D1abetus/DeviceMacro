@@ -139,6 +139,7 @@ public sealed class MainWindow : Window
             {
                 if (take.By == null && take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => _ = ShowClip(file, why, take.End));
             };
+        model.Screenshots.Open = (picture, file, minimized) => Dispatcher.UIThread.Post(() => ShowShot(picture, file, minimized));
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
 
@@ -430,13 +431,16 @@ public sealed class MainWindow : Window
     }
 
     readonly List<PartWindow> _imageWindows = [];
+    internal IReadOnlyList<PartWindow> ImageWindows => _imageWindows;
 
     /// <summary>One more ImageMacro, with an image of its own.</summary>
     /// <param name="with">What is open there at first.</param>
-    public PartWindow NewImageWindow((ImageDoc Doc, string Name, string? File)? with = null)
+    /// <param name="minimized">It waits on the taskbar, and the program in front stays in front.</param>
+    public PartWindow NewImageWindow((ImageDoc Doc, string Name, string? File)? with = null, bool minimized = false)
     {
         var part = new ImagePart(_model);
         var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon, WindowStartupLocation = WindowStartupLocation.Manual, Position = Below(_imageWindows.LastOrDefault() ?? (Window)this) };
+        if (minimized) (w.ShowActivated, w.WindowState) = (false, WindowState.Minimized);
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         part.NewWindow += more => NewImageWindow(more);
         part.MovedOut += tab => ((ImagePart)NewImageWindow().Part).TakeTab(tab);
@@ -460,6 +464,17 @@ public sealed class MainWindow : Window
         w.Show();
         if (with is var (doc, title, file)) part.SetImage(doc, title, file);
         return w;
+    }
+
+    /// <summary>The window that the screenshots of macros come to.</summary>
+    PartWindow? _shots;
+
+    /// <summary>The screenshots of macros are tabs in one window, so that a macro that takes many does not fill the taskbar.</summary>
+    void ShowShot(Picture picture, string? file, bool minimized)
+    {
+        if (_shots == null || !_imageWindows.Contains(_shots) || !((ImagePart)_shots.Part).CanTake) _shots = NewImageWindow(minimized: minimized);
+        ((ImagePart)_shots.Part).TakeShot(picture, file);
+        if (!minimized) _shots.BringForward();
     }
 
     /// <summary>A recording that a macro made gets a ClipMacro window of its own, so what was open before stays open.</summary>

@@ -3,6 +3,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeviceMacro.App;
+using DeviceMacro.App.Images;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.Tests;
@@ -579,6 +580,45 @@ public partial class UiTests
             m.Close();
             Click(m, "Don't save");
         }
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Screenshots_of_a_macro_open_as_tabs_in_one_ImageMacro_window()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+        async Task Shoot(ShotAfter after, bool minimized, Func<bool> ready)
+        {
+            model.Test(new() { Steps = [new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, To = folder, Shot = after, OpensMinimized = minimized }] });
+            await Until(ready, $"{after}");
+        }
+        // Without saving, on the taskbar.
+        await Shoot(ShotAfter.Open, true, () => w.ImageWindows.Count == 1 && ((ImagePart)w.ImageWindows[0].Part).Tabs == 1);
+        var its = w.ImageWindows[0];
+        var part = (ImagePart)its.Part;
+        Assert.Equal((WindowState.Minimized, false, false), (its.WindowState, its.ShowActivated, part.AllSaved));
+        Assert.Empty(Directory.GetFiles(folder));
+        // The next one is saved, and comes to the same window. It comes to the front only when that is asked for.
+        await Shoot(ShotAfter.SaveAndOpen, true, () => part.Tabs == 2);
+        Assert.True(part.HasFile(Assert.Single(Directory.GetFiles(folder))));
+        Assert.Equal(WindowState.Minimized, its.WindowState);
+        await Shoot(ShotAfter.Open, false, () => part.Tabs == 3);
+        Assert.Equal((WindowState.Normal, 1), (its.WindowState, w.ImageWindows.Count));
+        // Only saved, as before.
+        await Shoot(ShotAfter.Save, false, () => Directory.GetFiles(folder).Length == 2);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(3, part.Tabs);
+
+        // A program made of a macro has no ImageMacro.
+        var macro = new Macro { Id = "x", Steps = [new() { Kind = StepKind.Screenshot, Shot = ShotAfter.Open }, new() { Kind = StepKind.Screenshot }] };
+        Assert.Same(macro.Steps[0], Assert.Single(MacroExe.Unfit(new Config { Macros = [macro] }, macro)));
+        Assert.Throws<InvalidOperationException>(() => new Screenshots(folder, PictureFile.Encode).Take(new FakeDesktop(), macro.Steps[0]));
         w.Close();
     }
 

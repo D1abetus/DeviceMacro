@@ -280,6 +280,7 @@ public static class MacroText
         StepKind.FindPixel => $"Find the color {V(s.Color ?? "(none chosen)")}{Then(s)}",
         StepKind.WaitImage => $"Wait until {Image(s)} {(s.Not == true ? "is gone from" : "is on")} the screen{(s.Not == true ? "" : Then(s))}",
         StepKind.FindImage => $"Find {Image(s)} on the screen{Then(s)}",
+        StepKind.Screenshot when s.Shot == ShotAfter.Open => $"Take a screenshot of {ReadFrom(s)}",
         StepKind.Screenshot => $"Take a screenshot of {ReadFrom(s)} as {V(ShotFormats.First(f => f.Value == (s.SaveAs ?? ShotFormat.Png)).Name)}",
         StepKind.IfWindow => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} open",
         StepKind.IfWindowActive => $"IF the window {Window(s)} {(s.Not == true ? "is not" : "is")} in front",
@@ -605,6 +606,7 @@ public static class MacroText
             }
             if (s.EndsRecording && s.After != null) all.AddRange(SoundFixNames.Where(f => s.Fixes?.Contains(f.Value) == true).Select(f => Lower(f.Name)));
         }
+        Add(s is { Kind: StepKind.Screenshot, Shot: ShotAfter.Open or ShotAfter.SaveAndOpen }, s.OpensMinimized == true ? "opens ImageMacro minimized" : "opens ImageMacro");
         Add(s.AnySpot == true && !stays, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
         Add(s is { Kind: StepKind.IfVoice, Aloud: true }, "asked aloud");

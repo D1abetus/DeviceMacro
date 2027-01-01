@@ -26,13 +26,15 @@ public partial class UiTests
     [AvaloniaFact]
     public void The_menus_are_short_and_in_order()
     {
-        Assert.Equal(["Mouse", "Keyboard and text", "Screen", "Programs and files", "Computer", "Web and network", "Audio", "User input and messages", "Devices", "Apps", "Wait", "Variables", "IF and ELSE", "Repeat", "Macro"],
+        Assert.Equal(["Mouse", "Keyboard and text", "Wait", "Screen", "Programs and files", "Computer", "Web and network", "Audio", "User input and messages", "Devices", "Apps", "Variables", "IF and ELSE", "Repeat", "Macro"],
             StepCatalog.Groups.Select(g => g.Name));
-        Assert.Equal(["Keyboard and text: Clipboard", "Programs and files: Windows, Files", "Computer: Date and time", "Devices: Launchpad and Stream Deck, Game controller", "Apps: Office, OBS, Discord", "Wait: Screen", "IF and ELSE: Screen, Programs and files, Computer and devices, Network and Bluetooth", "Macro: Branches"],
+        Assert.Equal(["Keyboard and text: Clipboard", "Wait: Screen", "Programs and files: Windows, Files", "Computer: Date and time", "Devices: Launchpad and Stream Deck, Game controller", "Apps: Office, OBS, Discord", "IF and ELSE: Screen, Programs and files, Computer and devices, Network and Bluetooth", "Macro: Branches"],
             StepCatalog.Groups.Where(g => g.Menus.Any(m => m.Name != "")).Select(g => $"{g.Name}: {string.Join(", ", g.Menus.Where(m => m.Name != "").Select(m => m.Name))}"));
         Assert.All(StepCatalog.Groups, g => Assert.All(g.Menus, m => Assert.InRange(m.Choices.Length, 1, 9)));
         // The same name never means two different steps.
         Assert.All(StepCatalog.Groups.SelectMany(g => g.Choices).Distinct().GroupBy(c => c.Name), g => Assert.Single(g));
+        // A step that is in Wait too keeps the color of its own menu.
+        Assert.Equal(["Screen", "Audio", "Wait"], new[] { StepKind.WaitPixel, StepKind.WaitSound, StepKind.Wait }.Select(k => StepCatalog.GroupOf(new() { Kind = k }).Name));
         // The Wait and IF menus have all of them.
         var waits = StepCatalog.Groups.Single(g => g.Name == "Wait").Choices;
         foreach (var c in StepCatalog.Groups.SelectMany(g => g.Choices).SelectMany(c => c.Ways.Select(w => w.Choice).Append(c)).Where(c => c.Make().Kind.ToString().StartsWith("Wait")))

@@ -2210,7 +2210,13 @@ public sealed class StepDialog : Dialog
         file.Add(Field("File name", Box(s.Text, "", v => s.Text = v, 300)));
         file.Add(Field("Add to file name", Ui.Choice(MacroText.ShotNames, s.Naming ?? ShotName.DateTime, v => s.Naming = v)));
         file.Add(Hint("A file that is there already is never replaced."));
-        all.AddRange([Frame("File", [.. file]), Test("Test", ShootNow)]);
+        var after = s.Shot ?? ShotAfter.Save;
+        List<Control> then = [Field("What to do", Pick<ShotAfter>([("Save file", ShotAfter.Save), ("Open ImageMacro", ShotAfter.Open), ("Save file and open ImageMacro", ShotAfter.SaveAndOpen)], after, v => Redraw(() => s.Shot = v == ShotAfter.Save ? null : v)))];
+        if (after != ShotAfter.Save) then.Add(Ui.Column(Check("Open as minimized", s.OpensMinimized, v => s.OpensMinimized = v), Hint("The window waits on the taskbar and does not come in front of a game.")));
+        if (after == ShotAfter.Open) then.Add(Hint("The picture is not saved until you save it in ImageMacro."));
+        all.Add(Frame("After the picture", [.. then]));
+        if (after != ShotAfter.Open) all.Add(Frame("File", [.. file]));
+        all.Add(Test("Test", ShootNow));
         return [.. all];
     }
 
@@ -2643,7 +2649,8 @@ public sealed class StepDialog : Dialog
             {
                 Area? drawn = null;
                 if (s.Area == SearchArea.Drawn && (drawn = await AreaNow(d, s)) == null) return "No area was drawn.";
-                return $"Saved {await Task.Run(() => _model.Screenshots.Take(d, s, drawn))}";
+                string? file = await Task.Run(() => _model.Screenshots.Take(d, s, drawn));
+                return $"{(file != null ? $"Saved {file}" : "")}{(s.Shot == ShotAfter.SaveAndOpen ? ", and " : "")}{(s.Shot is null or ShotAfter.Save ? "" : file != null ? "it opens in ImageMacro" : "The picture opens in ImageMacro")}";
             });
         }
         catch (Exception e) { _result.Text = e.Message; }

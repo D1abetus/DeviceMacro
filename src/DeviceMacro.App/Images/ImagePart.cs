@@ -530,6 +530,17 @@ public sealed partial class ImagePart : AppPart
 
     internal void TakeCapture(Picture picture) => AddTab(ImageDoc.Of(FromScreen(picture)), $"Screenshot {DateTime.Now:yyyy-MM-dd HH.mm.ss}", null);
 
+    /// <summary>A screenshot of a macro comes to a tab of its own.</summary>
+    /// <param name="file">Where the macro has saved it, or null.</param>
+    internal void TakeShot(Picture picture, string? file)
+    {
+        if (file == null) TakeCapture(picture);
+        else AddTab(ImageDoc.Of(FromScreen(picture)), Path.GetFileName(file), file);
+    }
+
+    /// <summary>Nothing is being done that a new tab would disturb.</summary>
+    internal bool CanTake => Free && !_view.Busy;
+
     static unsafe SKBitmap FromScreen(Picture p)
     {
         var b = Pixel.New(p.Width, p.Height);

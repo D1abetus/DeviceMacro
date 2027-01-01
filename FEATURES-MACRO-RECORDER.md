@@ -119,6 +119,29 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 | Clipboard > Wait for a change on the clipboard | Waits until something is copied. It is also in [Wait](#wait), which tells more. |
 | Clipboard > IF clipboard text | Plays the steps inside if the clipboard equals or contains a text, or is empty. |
 
+### Wait
+
+| Step | What it does |
+| --- | --- |
+| Wait for a time | **Duration** waits for a time, and a random time can be added. **Clock time** waits until the clock shows a time, such as 08:30, on any day or on the days that you choose. |
+| Wait for a key or mouse button, Wait for a voice command | Also in [User input and messages](#user-input-and-messages), which tells more. |
+| Wait for sound | Also in [Audio](#audio), which tells more. |
+| Wait for a window or program | Waits until a window appears or is gone, or until a program is running or has closed. |
+| Wait for a file or folder | Waits until a file or folder changes, exists or is gone. |
+| Wait for a change on the clipboard | Waits until something is copied. |
+| Wait for a branch to end | Also in [Macro](#macro), which tells more. |
+| Wait for Wi-Fi signal strength | Also in [Web and network](#web-and-network), which tells more. |
+| Screen > Wait for pixel color, Wait for an image, Wait for an object | The same steps as in [Screen](#screen), with **Wait** chosen. |
+| Screen > Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. |
+
+All but **Wait for a time** can have a time limit, and you choose what happens when it runs out: the macro stops, goes on or goes to a label.
+
+- **Changes** are counted from when the macro comes to the step. If the step before it presses keys, clicks or opens something, they are counted from before that one, so Ctrl + C followed by **Wait for a change on the clipboard** works however fast the program copies.
+- **Wait > Wait for a change on the screen** has a **Threshold Level** for how much a color may differ, and a smallest part of the area, in percent, that must change. Choose a small area, because clocks and animations are changes too. The windows of DeviceMacro and what happens while the macro is paused do not count.
+- **Wait > Wait for a change on the clipboard** goes on for anything that is copied: texts, pictures, files, and also the same text again. What you copy while the macro is paused does not count.
+- **Wait > Wait for a file or folder** can also wait until no program writes to the file any more, such as for a big file that is still being copied. A folder changes when a file right in it does.
+- **Wait for a time > Clock time** takes times like 08:30, 08:30:15 and 8:30 PM, and the time can come from a variable. If the time has passed today, the macro waits until tomorrow or goes on at once, as you choose. It can also be only for some weekdays, a day of the month or a date, and by the clock of another time zone, in the same way as in **IF time or day** in [Computer](#computer). When a date with a year has passed, the macro stops or goes on at once. The speed of the macro does not change it. The computer must be awake.
+
 ### Screen
 
 | Step | What it does |
@@ -146,7 +169,7 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 - **Screen > IF object** plays the steps inside it when one of the things that you ticked is on the screen, or any thing if you ticked none. The other choices are the same as in **Find an object**, without the time limit: it looks once.
 - **Screen > Object recognition** tells what is in one part of the screen, such as "horse: 5, person: 1", and saves it to the clipboard, a variable or a file. With **User capture** you draw the area yourself while the macro plays, as in **Read all text (OCR)**. You can save the names and numbers, only the names, or only how many there are, and a window can show the answer too.
   These steps know 80 common things, and nothing else: the buttons and icons of programs are for **Find an image** and **Find a text (OCR)**. Photos and videos work best, and drawn or small things can be missed or taken for something else. **At least % sure** sets how easily something counts, and **Test** tells what was recognized. The first use downloads the network that does this from GitHub (101 MB). After that it works without the internet, and nothing on the screen is sent anywhere. The whole screen takes longer than a small area. DeviceMacro's own windows are left out.
-- **Screen > Take a screenshot** saves a picture of the whole screen (all screens together), the active window, a chosen area or **User capture** as PNG, JPG, WebP or BMP. With **User capture** the screen goes darker when the macro comes to the step, and you drag over the area that you want in the picture. The time limit is 30 seconds at first, and you choose whether the macro stops, goes on or goes to a label when it runs out or you give up with Esc or a right click. Then no picture is saved. The folder is yours to choose, and is `DeviceMacro screenshots` in your Pictures when you don't. The file gets the name you write, and after it the date and time, only the time, a number, letters or something random, such as `Screenshot_1`. It never replaces another file.
+- **Screen > Take a screenshot** saves a picture of the whole screen (all screens together), the active window, a chosen area or **User capture** as PNG, JPG, WebP or BMP. With **User capture** the screen goes darker when the macro comes to the step, and you drag over the area that you want in the picture. The time limit is 30 seconds at first, and you choose whether the macro stops, goes on or goes to a label when it runs out or you give up with Esc or a right click. Then no picture is saved. The folder is yours to choose, and is `DeviceMacro screenshots` in your Pictures when you don't. The file gets the name you write, and after it the date and time, only the time, a number, letters or something random, such as `Screenshot_1`. It never replaces another file. **After the picture** you choose **Save file**, **Open ImageMacro** or both. With only **Open ImageMacro** the picture is not saved until you save it there. **Open as minimized** leaves the window on the taskbar, so that it does not come in front of a game. The screenshots of macros open as tabs in one ImageMacro window. A macro with this choice can't be compiled to a program of its own.
 
 ### Programs and files
 
@@ -313,29 +336,6 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 
 - **Office** has a step for **Excel**, **Word**, **PowerPoint** and **Teams** with what their shortcuts do, such as Bold, New slide or Microphone on or off. Search or scroll, choose one, and it goes to the macro. The program comes to the front first, and the macro stops there if it is not open; without **Bring to the front first** the keys go to the window that is in front. The keys are those of the English Office. If yours uses others, change them in the same window.
 - See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting those two.
-
-### Wait
-
-| Step | What it does |
-| --- | --- |
-| Wait for a time | **Duration** waits for a time, and a random time can be added. **Clock time** waits until the clock shows a time, such as 08:30, on any day or on the days that you choose. |
-| Wait for a key or mouse button, Wait for a voice command | Also in [User input and messages](#user-input-and-messages), which tells more. |
-| Wait for sound | Also in [Audio](#audio), which tells more. |
-| Wait for a window or program | Waits until a window appears or is gone, or until a program is running or has closed. |
-| Wait for a file or folder | Waits until a file or folder changes, exists or is gone. |
-| Wait for a change on the clipboard | Waits until something is copied. |
-| Wait for a branch to end | Also in [Macro](#macro), which tells more. |
-| Wait for Wi-Fi signal strength | Also in [Web and network](#web-and-network), which tells more. |
-| Screen > Wait for pixel color, Wait for an image, Wait for an object | The same steps as in [Screen](#screen), with **Wait** chosen. |
-| Screen > Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. |
-
-All but **Wait for a time** can have a time limit, and you choose what happens when it runs out: the macro stops, goes on or goes to a label.
-
-- **Changes** are counted from when the macro comes to the step. If the step before it presses keys, clicks or opens something, they are counted from before that one, so Ctrl + C followed by **Wait for a change on the clipboard** works however fast the program copies.
-- **Wait > Wait for a change on the screen** has a **Threshold Level** for how much a color may differ, and a smallest part of the area, in percent, that must change. Choose a small area, because clocks and animations are changes too. The windows of DeviceMacro and what happens while the macro is paused do not count.
-- **Wait > Wait for a change on the clipboard** goes on for anything that is copied: texts, pictures, files, and also the same text again. What you copy while the macro is paused does not count.
-- **Wait > Wait for a file or folder** can also wait until no program writes to the file any more, such as for a big file that is still being copied. A folder changes when a file right in it does.
-- **Wait for a time > Clock time** takes times like 08:30, 08:30:15 and 8:30 PM, and the time can come from a variable. If the time has passed today, the macro waits until tomorrow or goes on at once, as you choose. It can also be only for some weekdays, a day of the month or a date, and by the clock of another time zone, in the same way as in **IF time or day** in [Computer](#computer). When a date with a year has passed, the macro stops or goes on at once. The speed of the macro does not change it. The computer must be awake.
 
 ### Variables
 
