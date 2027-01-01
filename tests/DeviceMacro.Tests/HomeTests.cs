@@ -193,6 +193,37 @@ public partial class UiTests
         Click(w, "What's new");
         Assert.False(news.IsVisible);
 
+        // One shortcut for stopping everything, which every part shows and can change.
+        Button Key() => w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "Change the shortcut: Stop all macros");
+        Assert.Equal("Add a shortcut", Key().Content);
+        Press(Key());
+        var ask = w.OwnedWindows.OfType<ShortcutWindow>().Single();
+        Click(ask, "Set by pressing keys");
+        ask.KeyPressQwerty(Avalonia.Input.PhysicalKey.F12, Avalonia.Input.RawInputModifiers.None);
+        ask.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.F12, Avalonia.Input.RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        ask.Close();
+        Assert.Equal(["F12"], model.Config.Recorder.StopAllKeys);
+        Assert.Equal("F12", Key().Content);
+        string[] Told(Window window)
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            return [.. window.GetVisualDescendants().OfType<ShortcutRow>().First().GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "")];
+        }
+        foreach (string part in new[] { "DeviceMacro", "SoundMacro", "VoiceMacro", "ClipMacro" })
+        {
+            OpenPart(w, part);
+            if (part != "ClipMacro") Assert.Contains(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Stop all macros (F12)");
+            Click(w, part is "SoundMacro" or "VoiceMacro" ? "Shortcut" : "Settings");
+            var settings = w.OwnedWindows.Single();
+            if (part == "ClipMacro") settings.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 2;
+            Assert.Contains("F12", Told(settings));
+            Shot(settings, $"198-stop-all-{part}");
+            settings.Close();
+        }
+        OpenPart(w, "Home");
+
         Macro Long(string id, string name) => new() { Id = id, Name = name, Steps = [new() { Kind = StepKind.Wait, Ms = 60_000 }] };
         model.Test(Long("a", "Collect ore"));
         await Wait.Until(() => model.Running.Count == 1, "running");
@@ -232,6 +263,9 @@ public partial class UiTests
         w.UpdateLayout();
         w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Moving colors behind the home page").IsChecked = false;
         Shot(w, "195-home-settings");
+        tabs.SelectedItem = tabs.Items.OfType<TabItem>().Single(i => i.Header as string == "Shortcuts");
+        Assert.Contains("F12", Told(w)); // the first one
+        Shot(w, "199-home-shortcuts");
         Assert.Equal((true, false, false), (model.Config.PlainHome, colors.Moves, colors.IsVisible));
         Click(w, "← Back");
         Shot(w, "196-home-plain");

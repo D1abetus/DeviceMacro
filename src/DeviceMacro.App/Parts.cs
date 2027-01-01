@@ -153,7 +153,12 @@ sealed class ProfileBar : DockPanel
     public ProfileBar(AppModel model, Func<string?> part, params Control[] right)
     {
         LastChildFill = false;
-        var end = Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]);
+        var stop = Ui.Button("", model.StopMacros, "Stops running macros and lets go of their keys");
+        void Show() => stop.Content = Shortcuts.With("Stop all macros", Shortcuts.Keys(model.Config, HotKeys.Use.StopAll));
+        Show();
+        stop.AttachedToVisualTree += (_, _) => { model.Changed += Show; Show(); };
+        stop.DetachedFromVisualTree += (_, _) => model.Changed -= Show;
+        var end = Ui.Row([.. right, stop]);
         SetDock(end, Dock.Right);
         Children.AddRange([end, _profiles = new ProfileChooser(model, part)]);
     }
@@ -224,8 +229,8 @@ public sealed class DevicesPart : AppPart
         var status = new Grid { ColumnDefinitions = new("Auto,Auto"), HorizontalAlignment = HorizontalAlignment.Right, Children = { _dot, _status } };
         Grid.SetColumn(_status, 1);
         var right = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Children = { buttons, status } };
-        ToolTip.SetTip(_keyboard, "The layout of your keyboard");
-        _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
+        ToolTip.SetTip(_keyboard, "The shortcut of Stop all macros, and the layout of your keyboard");
+        _keyboard.Click += (_, _) => _ = new LayoutWindow(model, _page is KeyboardPage).Open(_keyboard);
         _bar = new ProfileBar(model, () => _page?.Session.Device, _keyboard);
         _drag = new TabDrag(_deviceTabs);
         _drag.Dropped += (tab, before) =>
@@ -386,7 +391,7 @@ public sealed class DevicesPart : AppPart
     {
         _main.Child = _page ?? _nothing;
         _bar.CanChoose = _page != null;
-        _keyboard.IsVisible = _page is KeyboardPage;
+        _keyboard.IsVisible = _page != null;
     }
 
     void ShowStatus()

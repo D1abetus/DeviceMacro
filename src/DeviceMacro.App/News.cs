@@ -10,6 +10,7 @@ public sealed record News(Version Version, params string[] Lines)
             "The home page has a card for each connected device and for each part of the app. A click opens it.",
             "Recent takes you back to the macros, sounds and images that you opened or changed last.",
             "Running now shows how long each macro has been running, and stops them one by one.",
+            "The big stop button has a new look and shows its shortcut, which is the same in every part of the app.",
             "Colors move slowly behind the home page. Turn them off in Settings > Theme."),
         new(new(0, 45, 0),
             "ImageMacro is a new part: an image editor with layers, drawing tools and a QR code maker."),

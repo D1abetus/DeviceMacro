@@ -95,7 +95,7 @@ public sealed class ClipSettingsWindow : Dialog
             _pickers[use] = p;
             return Ui.Field(Shortcuts.NameOf(use), p);
         }
-        return Ui.Column([note, .. Shortcuts.OfClips.Select(Picker),
+        return Ui.Column([note, ShortcutRow.StopAll(model), .. Shortcuts.OfClips.Select(Picker),
             Ui.Hint("These work while ClipMacro is open or records, also inside another program. The other program does not get the key then. With several windows they are for the one that you used last. "
                 + "Play plays the selection, or from the cursor when nothing is selected.")]);
     }

@@ -28,7 +28,7 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 | Devices | A card for each connected device, with its picture, battery and profile. A click opens the device. |
 | Apps | A card for each part of the app. Those of SoundMacro and VoiceMacro show their profile. |
 | Recent | The six macros, sounds and images that you opened or changed last. A click opens one for editing, and does not play it. When something else is open and would be lost or stopped, it opens in a window of its own. |
-| Stop all macros | The big red button stops every macro and sound at once. |
+| Stop all macros | The big red button stops every macro and sound at once. Its shortcut is below it, and a click there changes it. It is one shortcut for the whole app: it comes first in **Settings > Shortcuts** on the home page, and it can also be changed in **Settings** of DeviceMacro, the Macro Recorder and ClipMacro, and under **Shortcut** in SoundMacro and VoiceMacro. |
 | Running now | The macros that run now and for how long, with **Stop** for each. |
 | What's new | After an update, tells what it brought. Close it when you have read it. The **What's new** button brings it back. |
 
@@ -153,7 +153,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 | Log | Chooses whether the log tells when macros start and end and the details of devices, and how much space it takes: 2, 10 or 50 MB. **Open the log folder** shows `log.txt` in File Explorer. Crashes, faults and messages are always written. |
 | Windows | Opens DeviceMacro when Windows starts. It is off until you turn it on. When it is on, you can also choose a macro that plays once right after that. |
 
-**Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
+**Settings** on the profile row of the devices has the shortcut of **Stop all macros** and, when the keyboard is chosen, the keyboard layout of the picture.
 
 ## Backup
 

@@ -2068,11 +2068,19 @@ public partial class UiTests
         Press(Named(w, "Show only the logos"));
         Assert.True(model.Config.SmallEdge);
         Shot(w, "64-small-edge");
-        // Only the keyboard has these settings.
-        bool HasSettings() => w.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Settings" && b.IsEffectivelyVisible);
-        Assert.False(HasSettings());
+        // Only the keyboard has a layout there.
+        bool HasLayout()
+        {
+            Click(w, "Settings");
+            var settings = Asked<LayoutWindow>(w)!;
+            Dispatcher.UIThread.RunJobs();
+            bool has = settings.GetVisualDescendants().OfType<ComboBox>().Any();
+            Click(settings, "Close");
+            return has;
+        }
+        Assert.False(HasLayout());
         Press(w.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "K95 RGB Platinum"));
-        Assert.True(HasSettings());
+        Assert.True(HasLayout());
         Click(w, "Settings");
         Shot(Asked<LayoutWindow>(w)!, "65-layout");
         Click(Asked<LayoutWindow>(w)!, "Close");

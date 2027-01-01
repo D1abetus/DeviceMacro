@@ -83,9 +83,19 @@ public sealed class HomePage : Page
         };
         // The button that stops everything is always in the same place, whatever runs.
         var stop = new EmergencyButton(model.StopMacros) { HorizontalAlignment = HorizontalAlignment.Center };
+        var keys = ShortcutRow.ChangeButton(model, HotKeys.Use.StopAll);
+        keys.HorizontalAlignment = HorizontalAlignment.Center;
+        void ShowKeys()
+        {
+            var now = Shortcuts.Keys(model.Config, HotKeys.Use.StopAll);
+            keys.Content = now.Count > 0 ? MacroText.Keys(now) : "Add a shortcut";
+            ToolTip.SetTip(keys, now.Count > 0 ? "The shortcut that stops all macros. A click changes it." : "Choose a shortcut that stops all macros");
+        }
+        ShowKeys();
+        model.Changed += ShowKeys;
         var running = new RunningCard(model);
         Grid.SetRow(running, 1);
-        var side = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 16, Width = 270, Children = { stop, running } };
+        var side = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 16, Width = 270, Children = { new StackPanel { Spacing = 6, Children = { stop, keys } }, running } };
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(side, Dock.Right);
         // The colors go to the edges of the window, past the empty space around every page.
@@ -125,12 +135,12 @@ public sealed class HomePage : Page
         TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 18, Content = new ScrollViewer { Content = body, FontSize = 14 } };
         var back = Ui.Row(Ui.Button("← Back", () => (_front.IsVisible, _settings.IsVisible) = (true, false)), Ui.Heading("Settings"));
         var tabs = new TabControl { Padding = new Thickness(0, 12, 0, 0), Items = { Tab("Audio", _sounds) } };
-        var shortcuts = Ui.Column();
+        var shortcuts = Ui.Column(Ui.Heading("All parts of the app"), Ui.Field(Shortcuts.NameOf(HotKeys.Use.StopAll), new ShortcutRow(_model, HotKeys.Use.StopAll)));
         if (_model.Voice != null || _model.Sound != null) shortcuts.Children.Add(Ui.Heading("Start and stop listening"));
         if (_model.Voice != null) shortcuts.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
         if (_model.Sound != null) shortcuts.Children.Add(Ui.Field("SoundMacro", new ListenShortcut(_model, false)));
         shortcuts.Children.Add(Ui.Heading("Macro Recorder"));
-        foreach (var use in Shortcuts.OfRecorder.Append(HotKeys.Use.StopAll)) shortcuts.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(_model, use)));
+        foreach (var use in Shortcuts.OfRecorder) shortcuts.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(_model, use)));
         shortcuts.Children.Add(Ui.Heading("ClipMacro"));
         foreach (var use in Shortcuts.OfClips) shortcuts.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(_model, use)));
         var card = Ui.Card(shortcuts);
