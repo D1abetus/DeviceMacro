@@ -578,22 +578,19 @@ public sealed class ClipPart : AppPart
         void Into(int at) => _ = Record((d.Sound, at));
         var close = Choice(d.Saved ? "Close it" : "Save and close", () => IfSavedNow(() => { if (Clear()) _ = Record(); }), "The new recording takes its place here");
         close.Classes.Add("accent");
-        var choices = new List<Control>
-        {
-            Ui.Hint($"\"{d.Name}\" is open. What do you want to do?"), close,
+        var text = Ui.Hint($"\"{d.Name}\" is open. What do you want to do?");
+        text.MaxWidth = 320;
+        int cursor = _view.From;
+        fly.Content = Ui.Column(text, close,
             Choice("Record in a new window", () =>
             {
                 _playing?.Cancel();
                 RecordBeside?.Invoke();
             }, "This sound stays open here"),
-            Choice("Continue at the end", () => Into(d.Sound.Length), "The new recording is added after this sound")
-        };
-        int cursor = _view.From;
-        // At the end it would be the same as the choice above.
-        if (cursor < d.Sound.Length) choices.Add(Choice($"Add at the cursor, {WaveView.Time((double)cursor / d.Sound.Rate, 3)}", () => Into(cursor), "The new recording goes in between, and what is after the cursor moves later"));
-        choices.Add(Choice("Cancel", () => { }));
-        ((TextBlock)choices[0]).MaxWidth = 320;
-        fly.Content = Ui.Column([.. choices]);
+            Choice("Add at the start", () => Into(0), "The new recording goes before this sound"),
+            Choice($"Add at the cursor, {WaveView.Time((double)cursor / d.Sound.Rate, 3)}", () => Into(cursor), "The new recording goes in between, and what is after the cursor moves later"),
+            Choice("Add at the end", () => Into(d.Sound.Length), "The new recording goes after this sound"),
+            Choice("Cancel", () => { }));
         fly.ShowAt(_record);
     }
 

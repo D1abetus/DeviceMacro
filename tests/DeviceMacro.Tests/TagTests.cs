@@ -176,7 +176,7 @@ public partial class UiTests
         Assert.Same(kept, third.Sound);
         // It can go on at the end, or in between at the cursor, which is then after the new part.
         Ask();
-        Click(three, "Continue at the end");
+        Click(three, "Add at the end");
         await Take(three);
         await Until(() => third.Sound!.Length > kept.Length, "the longer sound");
         var longer = third.Sound!;
@@ -190,6 +190,14 @@ public partial class UiTests
         int added = third.Sound!.Length - longer.Length;
         Assert.Equal(100 + added, third.View.From);
         Assert.Equal(longer.Channels[0], SoundEdit.Delete(third.Sound, 100, 100 + added).Channels[0]);
+        var middle = third.Sound;
+        Ask();
+        Click(three, "Add at the start");
+        await Take(three);
+        await Until(() => third.Sound!.Length > middle.Length, "the sound with a new start");
+        added = third.Sound!.Length - middle.Length;
+        Assert.Equal(added, third.View.From);
+        Assert.Equal(middle.Channels[0], third.Sound.Channels[0][added..]);
         // Save and close: without a place nothing is closed or recorded.
         string? place = null;
         int asked = 0;
