@@ -417,7 +417,7 @@ public partial class UiTests
         w.GetVisualDescendants().OfType<TabItem>().First(t => t.Header as string == "Connections").IsSelected = true;
         Dispatcher.UIThread.RunJobs();
         Click(w, "Test");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Connected to OBS 31.0.0"); }, "OBS");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Connected to OBS 31.0.0"); }, "OBS", 10); // the app itself gives OBS 5 seconds
         Shot(w, "95-connections");
 
         OpenPart(w, "DeviceMacro");
