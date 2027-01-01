@@ -53,7 +53,7 @@ public sealed class HomePage : Page
         }
         Show();
         model.UpdateStateChanged += Show;
-        var corner = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Sounds, shortcuts, the connections to OBS and Discord, the game controller, the battery warning, the theme and backups"));
+        var corner = Ui.Row(Ui.Hint($"Version {Updater.CurrentVersion}"), check, Ui.Button("Settings", OpenSettings, "Audio, shortcuts, the connections to OBS and Discord, the game controller, the battery warning, the theme and backups"));
         corner.Spacing = 16;
         _profiles = new ProfileChooser(model, () => null, small: true);
         text.VerticalAlignment = VerticalAlignment.Center;
@@ -116,7 +116,7 @@ public sealed class HomePage : Page
     {
         TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 18, Content = new ScrollViewer { Content = body, FontSize = 14 } };
         var back = Ui.Row(Ui.Button("← Back", () => (_front.IsVisible, _settings.IsVisible) = (true, false)), Ui.Heading("Settings"));
-        var tabs = new TabControl { Padding = new Thickness(0, 12, 0, 0), Items = { Tab("Sounds", _sounds) } };
+        var tabs = new TabControl { Padding = new Thickness(0, 12, 0, 0), Items = { Tab("Audio", _sounds) } };
         var shortcuts = Ui.Column();
         if (_model.Voice != null || _model.Sound != null) shortcuts.Children.Add(Ui.Heading("Start and stop listening"));
         if (_model.Voice != null) shortcuts.Children.Add(Ui.Field("VoiceMacro", new ListenShortcut(_model, true)));
