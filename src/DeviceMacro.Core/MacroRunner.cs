@@ -624,6 +624,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (s.Keep == true) player.Variables[list] = next >= lines.Count ? 0 : next;
     }
 
+    IDeviceControl Devices => player.Devices ?? throw new InvalidOperationException("Devices can't be used here.");
+
     async Task<bool> IsSo(MacroStep s) => await Holds(Filled(s)) != (s.Not == true);
 
     async Task<bool> Holds(MacroStep s)
@@ -634,6 +636,13 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfWindowActive: return Desk.IsWindowInFront(s.Target ?? "", s.Title ?? "");
             case StepKind.IfFile: return FileExists(s.Target);
             case StepKind.IfVariable: return player.Variables.Matches(s);
+            case StepKind.IfProfile: return await Devices.IsActive(s.Part, s.Profile, stop);
+            case StepKind.IfDevice: return await Devices.IsConnected(s.Part, stop);
+            case StepKind.IfProgram: return Desk.ProgramRuns(s);
+            case StepKind.IfBattery or StepKind.IfCharging:
+                return Conditions.BatteryIs(s, s.Part == DeviceIds.Computer ? Desk.ComputerBattery() is { } own ? [own] : [] : await Devices.Batteries(s.Part, stop));
+            case StepKind.IfNetwork: return Desk.IsOnline(s.Network ?? NetworkKind.Internet);
+            case StepKind.IfIdle: return Desk.IdleTime() >= Clamp(s.Ms);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
             case StepKind.IfWifi or StepKind.IfBluetooth: return await Desk.Network.IsConnected(NetworkSteps.Of(s), s.Target ?? "", stop);
@@ -727,6 +736,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.MouseDpi: (player.ChangeDpi ?? throw new InvalidOperationException("No supported mouse is connected."))(slot.Split(':')[0], s.Count ?? 800); break;
             case StepKind.SteamMouse: (player.SteamMouse ?? throw new InvalidOperationException("No Steam Controller is connected."))(s.Turn ?? Turn.Toggle); break;
             case StepKind.Headset: (player.Headset ?? throw new InvalidOperationException("The headset is not connected.")).Change(s.Headset ?? HeadsetChange.Noise, s.Count ?? HeadsetSession.Next); break;
+            case StepKind.ChangeProfile: await Devices.Change(s.Part, s.Profile, stop); break;
             case StepKind.Obs: await (player.Obs ?? throw new InvalidOperationException("OBS can't be used here.")).Do(s, stop); break;
             case StepKind.Discord: await (player.Discord ?? throw new InvalidOperationException("Discord can't be used here.")).Do(s, stop); break;
             case StepKind.Record: await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s, stop); break;

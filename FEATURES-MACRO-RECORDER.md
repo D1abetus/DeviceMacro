@@ -7,7 +7,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 **On this page**
 
 - [The recorder](#the-recorder) · [Steps of macros](#steps-of-macros) · [A macro as a program](#a-macro-as-a-program)
-- **Steps:** [Mouse](#mouse) · [Keyboard](#keyboard) · [Game controller](#game-controller) · [Wait](#wait) · [User input](#user-input) · [Files](#files) · [Windows](#windows) · [Computer](#computer) · [Office](#office) · [Clipboard](#clipboard) · [Text](#text) · [Pixel color](#pixel-color) · [Image](#image) · [Web](#web) · [Audio](#audio) · [ClipMacro steps](#clipmacro-steps) · [Launchpad and Stream Deck steps](#launchpad-and-stream-deck-steps) · [Headset](#headset) · [OBS](#obs) · [Discord](#discord) · [Variables](#variables) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Labels](#labels) · [Other](#other)
+- **Steps:** [Mouse](#mouse) · [Keyboard](#keyboard) · [Game controller](#game-controller) · [Wait](#wait) · [User input](#user-input) · [Files](#files) · [Windows](#windows) · [Computer](#computer) · [Office](#office) · [Clipboard](#clipboard) · [Text](#text) · [Pixel color](#pixel-color) · [Image](#image) · [Web](#web) · [Audio](#audio) · [ClipMacro steps](#clipmacro-steps) · [Device](#device) · [Launchpad and Stream Deck steps](#launchpad-and-stream-deck-steps) · [Headset](#headset) · [OBS](#obs) · [Discord](#discord) · [Variables](#variables) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Labels](#labels) · [Other](#other)
 
 ## The recorder
 
@@ -22,6 +22,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 | Right-click menu | Renames, duplicates, deletes, moves or exports a macro, or makes a program of it. |
 | Add shortcut | Gives the macro keys that play it in any program. |
 | Edit buttons | Copy, paste, cut, delete, edit, undo, redo and select all for the steps. |
+| Search (Ctrl+F) | Finds a step from all the menus by its name or another word for it, and adds it to the macro. |
 | Run time | Tells how long one round of the macro takes. |
 | Settings > Playback | Repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse, keeping the window in sight and the Mouse Path Overlay. |
 | Mouse Path Overlay | Draws the mouse movements of the macro on the screen. |
@@ -53,6 +54,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 ## Steps of macros
 
 The pictures on the left of the Macro Recorder add these steps. They are here in the same order.
+
+**Search**, the magnifying glass above the pictures, or Ctrl+F, finds a step from all the menus. Write a part of its name, its menu or another word for it, such as **loop** for REPEAT. Beside each step is the menu it is in. Click a step to add it, or choose it with the arrow keys and press Enter.
 
 An **IF** step plays the steps between it and END IF only when something is so. With **IF True** that is when it is so, and with **IF False** when it is not.
 
@@ -170,10 +173,19 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Print a file | Prints a PDF, a picture, a text file or another document. |
 | Print page | Prints what shows in the active window on one page. |
 | Run PowerShell command | Runs one or many lines in Windows PowerShell without a window. |
+| IF program is running | Plays the steps inside when a program is running, also in the background without a window. |
+| IF battery level | Plays them when the battery of a device or of the computer is below or above a charge that you choose. |
+| IF battery is charging | Plays them when the battery of a device or of the computer is on the charger. |
+| IF network is connected | Plays them when the internet, any network, Wi-Fi or a network cable is connected. |
+| IF computer is idle | Plays them when the keyboard and mouse have not been used for a time. |
 
 - **Computer** has **Shut down**, **Restart**, **Sleep**, **Lock**, **Log out**, **Wake another computer**, **Virtual desktop**, **Print a file**, **Print page** and **Run PowerShell command**. Shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work. **Virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View. **Print a file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. **Print page** prints what shows in the active window on one page of the chosen printer. What must be scrolled to is left out, so print a whole web page or document with the program's own printing, such as with a **Shortcut** step of Ctrl + P. A button does not repeat a macro that prints.
 - **Computer > Wake another computer** sends the Wake-on-LAN message to the MAC address of a computer. Write its name or IP address while it is on, and **Find the MAC address** gets the address. Both computers must be in the same network, and the other one best with a cable. Wake-on-LAN must be on in its BIOS and in the settings of its network card in Windows. The message goes only to your own network and nobody answers it, so use **REPEAT UNTIL** with **Ping server** to wait until the computer is on.
 - **Computer > Run PowerShell command** runs a command, or many lines of them, in Windows PowerShell without a window. **Run as administrator** is off until you turn it on, and then Windows asks for permission every time. With **Wait until it is done** the next step waits for the command, and you choose whether the macro stops, goes on or goes to a label if it fails. Stopping the macro also ends the command and the programs it has started, but not a command that runs as administrator. A button does not repeat a macro that has one of those.
+- **IF battery level** and **IF battery is charging**, also in the Device menu, are for the wireless mice, keyboards and headsets that DeviceMacro shows a charge for, and for the computer's own battery. **Any device** means that one of the connected devices is enough, such as any of them below 20%. When the charge is not known, such as when the device is off, the condition is not so, and then **IF False** plays its steps. **Test** shows the charge now. Some devices tell it only in big steps, and the old M705 only while a button set in the app is used.
+- **IF network is connected**, also in the Web menu, looks at what Windows knows and sends nothing. To test the connection itself, use **Web > Ping server**.
+- **IF computer is idle** counts from the last time you pressed or moved something. What the macros of DeviceMacro press does not count, so a macro can keep looking. Game controllers, and device buttons that only start macros, do not count as use. **Test for 5 s** tells if a device moves by itself, because then the computer is never idle.
+- All of them work in **REPEAT IF** and **REPEAT UNTIL** too. Put a **Wait** inside the REPEAT when it waits for something, such as a battery to be charged.
 
 ### Office
 
@@ -252,6 +264,7 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Open a web address | Opens a page in your browser. |
 | Ping server | An IF that asks a server whether it answers. |
 | DNS check | An IF that tests whether DNS gives an IP address for a name, and saves the address. |
+| IF network is connected | See [Computer](#computer). |
 
 - **Web > Ping server** asks a server, by its name or IP address, whether it answers. It adds an IF block: with **IF True** the steps inside are played when the server answers, with **IF False** when it does not, and with **ELSE** between them you have steps for both. **REPEAT IF** has it too, for example to wait until a server is back. You choose how long the answer is waited for, 4 seconds at first. The same server is pinged at most once a second. Some servers never answer a ping, although they work, so try yours with **Test**.
 - **Web > DNS check** tests whether DNS gives an IP address for a name, such as `google.com`. It is an IF block like **Ping server**: **IF True** when an address comes, **IF False** when it does not. It asks the DNS server of your network every time, so an old answer in the memory of Windows or a line in the hosts file does not count. **Test** shows the address. The step brings the variable `dns_ip` with it, and the address goes there, so the next steps can use it as `{dns_ip}`. You can change the name or leave it empty. When no address comes, the variable keeps what it had.
@@ -297,6 +310,27 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Play the latest clip | Plays the newest recorded clip. |
 
 More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips).
+
+### Device
+
+| Step | What it does |
+| --- | --- |
+| Device profile | Changes the profile of a device or of all, or checks which one is active. |
+| IF device is connected | Plays the steps inside when the device that you choose is connected, or with IF False when it is not. A device that is disabled in DeviceMacro is not connected. |
+| IF battery level, IF battery is charging | See [Computer](#computer). |
+
+**Device profile** has three choices at the top of its window:
+
+| Choice | What it does |
+| --- | --- |
+| Is profile active | An IF: plays the steps inside when a device, SoundMacro or VoiceMacro has the profile, or when everything has it. It is in the IF menu too, and works in REPEAT IF and REPEAT UNTIL. |
+| Change profile | Changes the profile of one device, SoundMacro or VoiceMacro. The others keep theirs. |
+| Change all to profile | Gives every device, SoundMacro and VoiceMacro the same profile, like the home page. |
+
+- The next step waits until the profile has changed.
+- The steps follow a profile that you rename. If it is deleted, the macro stops at the step and tells why.
+- [Automatic profiles](FEATURES-DEVICEMACRO.md#automatic-profiles) treat the change like one made by hand.
+- If you bring the macro to another computer, choose the profile again there.
 
 ### Launchpad and Stream Deck steps
 
@@ -405,7 +439,7 @@ Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. I
 - It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play / Stop, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. The shortcuts of Pause and Stop work too, if you have set them. If it can't go on, it tells why.
 - The macros that it runs, the sounds that it plays and those that it waits for come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses, unless a **Text to speech** or **Voice command Yes or No** step has its own.
 - The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Activate or close a window** or **Open a file or program** if it types something.
-- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the Steam Controller's mouse and keyboard, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
+- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the Steam Controller's mouse and keyboard, device profiles and checking a device, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
 - Steps that wait for your voice download the speech model (490 MB) on a computer that does not have it. A voice, microphone or sound device that you chose must be on that computer too.
 - The file is about 32 MB, because all of DeviceMacro is in it. It does not follow later changes of the macro: compile it again.
 - It is not signed, so Windows may warn on another computer: choose **More info**, then **Run anyway**. Some antivirus programs may stop it.

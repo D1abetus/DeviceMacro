@@ -95,6 +95,7 @@ waits for a key, pauses or blocks input is playing. Only a recording keeps the k
 | Own profile for each device | The profile row changes only the device whose tab is open. The home page changes all at once. |
 | Profile key of the keyboard | Switches that keyboard to the next profile. |
 | [Automatic](#automatic-profiles) | Changes the profile by the program or game in front. Nothing changes until you add programs there. |
+| [Macros](FEATURES-MACRO-RECORDER.md#device) | The **Device profile** step changes the profile of one device or of all, or checks which one is active. |
 
 - **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. Every device, SoundMacro and VoiceMacro chooses its own: the profile row changes only the device whose tab is open. A profile made anywhere is in the list of all of them. Choosing on the home page changes all at once, and the list there shows every connected device with its profile. The keyboard's profile key switches only that keyboard to the next one.
 

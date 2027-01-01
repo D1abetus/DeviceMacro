@@ -4,7 +4,7 @@ using DeviceMacro.Core;
 namespace DeviceMacro.App;
 
 /// <summary>Holds the settings, saves them, and passes changes to the devices. Used from the UI thread.</summary>
-public sealed partial class AppModel : IRunningMacros, IDisposable
+public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposable
 {
     readonly MacroPlayer _player;
     readonly DispatcherTimer _saveTimer, _frontTimer, _lockTimer;
@@ -31,6 +31,9 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public IReadOnlyList<(string Part, string Name)> ProfileParts =>
         [.. Devices.Where(d => d.Status.Present || d.Off || Config.FoldersMade.Contains(d.Device) || InRules(d.Device)).Select(d => (d.Device, TitleOf(d.Device))),
             (DeviceIds.Sound, "SoundMacro"), (DeviceIds.Voice, "VoiceMacro")];
+
+    /// <summary>The name of one of <see cref="ProfileParts"/>, also when the device is not here now.</summary>
+    public string PartName(string part) => ProfileParts.FirstOrDefault(p => p.Part == part).Name ?? Config.KnownAs(part)?.Name ?? TitleOf(part);
 
     /// <summary>The profile of all connected devices, SoundMacro and VoiceMacro, or null while they have different ones.</summary>
     public Profile? CommonProfile => Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.Sound).Append(DeviceIds.Voice)
@@ -114,10 +117,13 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         Notice = problem;
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
+        _player.Devices = this;
         _player.Obs = Obs = new ObsLink(Connections);
         _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
         _player.Gamepad = Gamepad = new(gamepad ?? VigemGamepad.Open) { Look = Config.GamepadLook };
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
+        MacroText.ProfileName = id => Config.FindProfile(id)?.Name;
+        MacroText.PartName = PartName;
         Recorder = new(this, _player, _keys, watcher);
         ClipParts = new(SetHotKeys);
         _keys.Pressed += use => Post(() => OnHotKey(use));
@@ -330,8 +336,12 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     {
         if (Config.FindMacro(Config.StartMacro) is not { } macro) return;
         // Right after the start the devices are still being connected, and a step that needs one would stop the macro.
-        var kinds = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.Steps : []).Select(s => s.Kind).ToHashSet();
-        bool Ready() => (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
+        var steps = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.Steps : []).ToList();
+        var kinds = steps.Select(s => s.Kind).ToHashSet();
+        // A device that is asked about may be on its way too.
+        var asked = steps.Select(s => s.If ?? s).Where(s => s.Kind == StepKind.IfDevice && !string.IsNullOrEmpty(s.Part)).Select(s => s.Part).ToHashSet();
+        var charges = steps.Select(s => s.If ?? s).Where(s => s is { Kind: StepKind.IfBattery or StepKind.IfCharging, Part: not (DeviceIds.Computer or "") }).Select(s => s.Part).ToHashSet();
+        bool Ready() => asked.All(IsConnected) && charges.All(c => BatteriesOf(c).Count > 0) && (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
             && (!kinds.Contains(StepKind.Headset) || Headset?.Status.Connected == true)
             && (!kinds.Contains(StepKind.SteamMouse) || Devices.Any(d => d is ControllerSession && d.Status.Connected))
             && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth]) || Devices.Any(d => d is LaunchpadSession && d.Status.Connected))
@@ -767,6 +777,44 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         var profile = Config.Profiles[index];
         Change(() => part == null ? Config.Use(profile) : Config.UseIn(part, profile));
     }
+
+    Task<bool> IDeviceControl.IsActive(string? part, string? profile, CancellationToken stop) =>
+        Dispatcher.UIThread.InvokeAsync(() => IsActive(part, profile), DispatcherPriority.Normal, stop).GetTask();
+
+    /// <summary>Like a change by hand, it stays until another program with a profile comes to the front.</summary>
+    Task IDeviceControl.Change(string? part, string? profile, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() =>
+    {
+        var wanted = Wanted(part, profile);
+        if (!_disposed) Select(Config.Profiles.IndexOf(wanted), part);
+    }, DispatcherPriority.Normal, stop).GetTask();
+
+    Task<bool> IDeviceControl.IsConnected(string? device, CancellationToken stop) =>
+        Dispatcher.UIThread.InvokeAsync(() => IsConnected(device), DispatcherPriority.Normal, stop).GetTask();
+
+    /// <summary>As the home page shows it. A device that is disabled in the app is not connected.</summary>
+    public bool IsConnected(string? device) => string.IsNullOrEmpty(device) ? throw new InvalidOperationException("No device is chosen.")
+        : Devices.Any(d => d.Device == device && d.Status.Connected);
+
+    Task<IReadOnlyList<BatteryLevel>> IDeviceControl.Batteries(string? device, CancellationToken stop) =>
+        Dispatcher.UIThread.InvokeAsync<IReadOnlyList<BatteryLevel>>(() => [.. BatteriesOf(device).Select(b => b.Level)], DispatcherPriority.Normal, stop).GetTask();
+
+    /// <summary>The devices that may have a battery.</summary>
+    public IReadOnlyList<(string Part, string Name)> BatteryParts => [.. ProfileParts.Where(p => Batteries.CanTell(p.Part))];
+
+    /// <summary>The charge of a device, or of every device for null. Those whose charge is not known now are left out.</summary>
+    public IReadOnlyList<(string Name, BatteryLevel Level)> BatteriesOf(string? device) => device == "" ? throw new InvalidOperationException("No device is chosen.")
+        : [.. Devices.Where(d => (device == null || d.Device == device) && d.Status.Connected).Select(d => (PartName(d.Device), Level: Batteries.LevelOf(d.Device)!)).Where(b => b.Level != null)];
+
+    /// <summary>Whether a device, SoundMacro or VoiceMacro uses the profile now. For everything, whether all of them do.</summary>
+    public bool IsActive(string? part, string? profile)
+    {
+        var wanted = Wanted(part, profile);
+        return (part == null ? CommonProfile : ProfileOf(part)) == wanted;
+    }
+
+    Profile Wanted(string? part, string? profile) =>
+        part == "" ? throw new InvalidOperationException("No device is chosen for the profile.")
+        : Config.FindProfile(profile) ?? throw new InvalidOperationException(profile == null ? "No profile is chosen." : "The profile of this step has been deleted. Choose another one in its settings.");
 
     /// <summary>Changes which profiles are in use. Pages of a device start over only when its own profile is another one.</summary>
     /// <param name="change">Tells whether something changed.</param>

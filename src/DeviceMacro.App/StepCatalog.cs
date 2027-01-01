@@ -33,6 +33,14 @@ public static class StepCatalog
     /// <summary>It is a wait, and it listens, so it is in both of those menus.</summary>
     static readonly StepChoice WaitSound = new("Wait for sound", () => new() { Kind = StepKind.WaitSound, Hear = new(), TimeoutMs = 0 });
 
+    /// <summary>In the Device menu this is one of the choices in the window of the step.</summary>
+    static readonly StepChoice IfProfile = new("IF device profile is active", () => new() { Kind = StepKind.IfProfile, Part = "" });
+
+    // About the computer, and also in the menu of what they ask about.
+    static readonly StepChoice IfBattery = new("IF battery level", () => new() { Kind = StepKind.IfBattery, Part = "", Test = TextTest.Less, Count = Core.Conditions.UsualLow });
+    static readonly StepChoice IfCharging = new("IF battery is charging", () => new() { Kind = StepKind.IfCharging, Part = "" });
+    static readonly StepChoice IfNetwork = new("IF network is connected", () => new() { Kind = StepKind.IfNetwork, Network = NetworkKind.Internet });
+
     static readonly StepGroup
         Mouse = new("Mouse", "#4CAF6A", "M12,3 a6,6 0 0 1 6,6 v6 a6,6 0 0 1 -12,0 v-6 a6,6 0 0 1 6,-6 Z M12,3 v7 M6,10 h12",
             new("Mouse click", () => new() { Kind = StepKind.Click, Button = MouseButton.Left }),
@@ -90,7 +98,12 @@ public static class StepCatalog
             new("Virtual desktop", () => new() { Kind = StepKind.VirtualDesktop, Desktop = DesktopAction.Next }),
             new("Print a file", () => new() { Kind = StepKind.Print, Target = "" }),
             new("Print page", () => new() { Kind = StepKind.PrintWindow }),
-            new("Run PowerShell command", () => new() { Kind = StepKind.PowerShell, Text = "" })),
+            new("Run PowerShell command", () => new() { Kind = StepKind.PowerShell, Text = "" }),
+            new("IF program is running", () => new() { Kind = StepKind.IfProgram, Target = "" }),
+            IfBattery,
+            IfCharging,
+            IfNetwork,
+            new("IF computer is idle", () => new() { Kind = StepKind.IfIdle, Ms = 300_000 })),
         Clipboard = new("Clipboard", "#C08457", "M6,5 h12 v16 h-12 Z M9,3 h6 v4 h-6 Z M9,12 h6 M9,16 h6",
             new("Set the clipboard text", () => new() { Kind = StepKind.SetClipboard, Text = "" }),
             Plain("Paste", StepKind.PasteClipboard),
@@ -122,7 +135,8 @@ public static class StepCatalog
         Web = new("Web", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18",
             new("Open a web address", () => new() { Kind = StepKind.Url, Target = "" }),
             new("Ping server", () => new() { Kind = StepKind.IfPing, Target = "", TimeoutMs = ServerPing.UsualTime }),
-            new("DNS check", () => new() { Kind = StepKind.IfDns, Target = "", TimeoutMs = ServerPing.UsualTime })),
+            new("DNS check", () => new() { Kind = StepKind.IfDns, Target = "", TimeoutMs = ServerPing.UsualTime }),
+            IfNetwork),
         Radios = new("Wi-Fi and Bluetooth", "#4F9DDE", "M2.5,10 a13,13 0 0 1 19,0 M6,13.5 a8.5,8.5 0 0 1 12,0 M9.3,16.8 a4,4 0 0 1 5.4,0 M12,20 h.5",
             new("Wi-Fi on or off", () => new() { Kind = StepKind.Wifi }),
             new("IF Wi-Fi is connected", () => new() { Kind = StepKind.IfWifi, Target = "" }),
@@ -140,6 +154,11 @@ public static class StepCatalog
         Clips = new("ClipMacro", "#3CCB7F", "M2,10 v4 M5,7 v10 M8,4 v16 M12,4 l7,11 M20,4 l-7,11 M14.5,17.5 a2,2 0 1 1 -4,0 a2,2 0 1 1 4,0 M21.5,17.5 a2,2 0 1 1 -4,0 a2,2 0 1 1 4,0",
             new("Record sound", () => new() { Kind = StepKind.Record, Turn = Turn.On }),
             new("Play the latest clip", () => new() { Kind = StepKind.PlayClip, Volume = 100 })),
+        Device = new("Device", "#D98CF5", "M2,8 h11 v9 h-11 Z M4.5,11 h.5 M7.5,11 h.5 M10.5,11 h.5 M5,14 h5 M19,7 a3,3 0 0 1 3,3 v4 a3,3 0 0 1 -6,0 v-4 a3,3 0 0 1 3,-3 Z M19,7 v3",
+            new("Device profile", () => new() { Kind = StepKind.ChangeProfile, Part = "" }),
+            new("IF device is connected", () => new() { Kind = StepKind.IfDevice, Part = "" }),
+            IfBattery,
+            IfCharging),
         Pads = new("Launchpad", "#EC4899", "M4,4 h6 v6 h-6 Z M14,4 h6 v6 h-6 Z M4,14 h6 v6 h-6 Z M14,14 h6 v6 h-6 Z",
             new("Change pad color", () => new() { Kind = StepKind.PadColor, Color = "#EF4444", Effect = PadEffect.Steady }),
             new("Next page", () => new() { Kind = StepKind.PadPage, Page = PadPage.Next }),
@@ -185,7 +204,7 @@ public static class StepCatalog
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Input, Files, Window, Computer, Office, Clipboard, Text, Color, Image, Web, Radios, Sound, Clips, Pads, Deck, Headset, Obs, Discord, Variables, If, Repeat, Labels, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Input, Files, Window, Computer, Office, Clipboard, Text, Color, Image, Web, Radios, Sound, Clips, Device, Pads, Deck, Headset, Obs, Discord, Variables, If, Repeat, Labels, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -197,7 +216,7 @@ public static class StepCatalog
         [StepKind.Launch] = Files, [StepKind.CopyFile] = Files, [StepKind.MoveFile] = Files, [StepKind.DeleteFile] = Files,
         [StepKind.Focus] = Window, [StepKind.CloseWindow] = Window, [StepKind.PlaceWindow] = Window, [StepKind.ChangeWindow] = Window, [StepKind.Power] = Computer, [StepKind.Print] = Computer, [StepKind.PrintWindow] = Computer, [StepKind.PowerShell] = Computer, [StepKind.VirtualDesktop] = Computer, [StepKind.ClearClipboard] = Clipboard, [StepKind.SetClipboard] = Clipboard, [StepKind.PasteClipboard] = Clipboard,
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.WaitImage] = Image, [StepKind.FindText] = Image, [StepKind.ScanCode] = Image, [StepKind.ReadText] = Image, [StepKind.ReadCode] = Image, [StepKind.FindObject] = Image, [StepKind.WaitObject] = Image, [StepKind.ScanObjects] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
-        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Speak] = Sound, [StepKind.WaitSound] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
+        [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Speak] = Sound, [StepKind.WaitSound] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.ChangeProfile] = Device, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
         [StepKind.Wifi] = Radios, [StepKind.ConnectWifi] = Radios, [StepKind.Bluetooth] = Radios, [StepKind.ConnectBluetooth] = Radios, [StepKind.WakeComputer] = Computer,
         [StepKind.Office] = Office,
@@ -206,7 +225,7 @@ public static class StepCatalog
     };
 
     /// <summary>Every IF, in the order of the IF menu.</summary>
-    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Files, Clipboard, Color, Image, Web, Radios, Variables, Input }.SelectMany(g => g.Choices).Where(c => c.Make().IsCondition)];
+    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Computer, Files, Clipboard, Color, Image, Web, Radios, Variables, Input, Device }.SelectMany(g => g.Choices).Where(c => c.Make().IsCondition).Distinct(), IfProfile];
 
     public static StepGroup GroupOf(MacroStep s) => ByKind.GetValueOrDefault(s.Kind) ?? (s.IsCondition || s.Kind is StepKind.Else or StepKind.EndIf ? If : Other);
 

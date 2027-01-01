@@ -59,10 +59,14 @@ public sealed unsafe partial class WindowsInput : IInputSender
         for (int i = 0; i < inputs.Length; i++)
             if (inputs[i].Type == 1) inputs[i].U.Key.Extra = Ours;
             else inputs[i].U.Mouse.Extra = Ours;
+        WindowsIdle.Before();
         fixed (Input* p = inputs)
         {
-            if (SendInput((uint)inputs.Length, p, sizeof(Input)) == inputs.Length) return;
-            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+            uint sent = SendInput((uint)inputs.Length, p, sizeof(Input));
+            int problem = Marshal.GetLastPInvokeError();
+            WindowsIdle.After();
+            if (sent == inputs.Length) return;
+            throw new Win32Exception(problem,
                 "Windows blocked the input. If the window in front runs as administrator, run DeviceMacro as administrator too.");
         }
     }
@@ -144,6 +148,7 @@ public sealed unsafe partial class WindowsInput : IInputSender
         int Scaled(int at, int start, int size) => (int)Math.Clamp((at - start) * 65535L / Math.Max(1, size - 1), 0, 65535);
         Send(MouseEvent(move | allScreens | absolute, Scaled(x, left, width), Scaled(y, top, height)));
         SetCursorPos(x, y);
+        WindowsIdle.After();
     }
 
     public static (int X, int Y)? MousePosition() =>

@@ -45,6 +45,11 @@ public interface IDesktop
     /// <summary>Gives the keyboard from this app to the window behind it, without hiding anything. False when it did not go.</summary>
     bool LeaveFront();
     bool IsRunning(string program);
+    /// <summary>The charge of the computer's own battery. Null when it has none.</summary>
+    BatteryLevel? ComputerBattery();
+    bool IsOnline(NetworkKind network);
+    /// <summary>For how many milliseconds the person has not touched the keyboard or mouse. What macros of this app do is not counted.</summary>
+    long IdleTime();
     /// <summary>The programs that have a volume in Windows now, by name.</summary>
     IReadOnlyList<string> SoundPrograms();
     /// <summary>Sets the volume of a program, 0 to 100, and lets it be heard. Without a volume it is muted or unmuted: On is heard, like in OBS. False when Windows has no volume for it, because it is not open or has played nothing.</summary>
@@ -278,6 +283,9 @@ public static class DesktopQuestions
         var spot = new Area(x, y, 1, 1).Within(desk.Screens());
         return spot.IsEmpty ? null : Picture.Near(desk.Look(spot)[0, 0], color, s.Tolerance ?? 0);
     }
+
+    public static bool ProgramRuns(this IDesktop desk, MacroStep s) =>
+        string.IsNullOrWhiteSpace(s.Target) ? throw new InvalidOperationException("No program is chosen.") : desk.IsRunning(s.Target);
 
     public static bool ClipboardMatches(this IDesktop desk, MacroStep s) => Same(desk.ClipboardText(), s);
 }
