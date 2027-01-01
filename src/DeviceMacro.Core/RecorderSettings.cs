@@ -3,6 +3,9 @@ namespace DeviceMacro.Core;
 /// <summary>How the mouse is recorded: clicks that jump to their place, clicks with a wandering way between them, or every movement.</summary>
 public enum MouseRecording { Clicks, Paths, Movement }
 
+/// <summary>What a playing macro does when the computer is locked.</summary>
+public enum LockAction { KeepPlaying, Pause, Stop }
+
 /// <summary>The settings window of the Macro Recorder. Playback settings are for Play in the recorder; a device's button follows its macro.</summary>
 public sealed class RecorderSettings
 {
@@ -14,6 +17,8 @@ public sealed class RecorderSettings
     public bool BlockMouse { get; set; }
     public bool PauseOnMouse { get; set; }
     public bool RestoreMouse { get; set; }
+    /// <summary>Unlocking does not make a paused macro go on, because the person may have something else to do first.</summary>
+    public LockAction OnLock { get; set; }
     /// <summary>The window stays in sight while Play plays any macro. Off, it goes out of the way of a macro that uses the mouse or looks at the screen.</summary>
     public bool KeepWindow { get; set; }
     /// <summary>The Mouse Path Overlay: the movements are drawn on the screen.</summary>
@@ -53,11 +58,11 @@ public sealed class RecorderSettings
     /// <summary>How the recorder plays a macro with these settings.</summary>
     /// <param name="stop">The shortcut that stops it. None means that nothing is blocked.</param>
     public PlayOptions Options(IReadOnlyCollection<string> stop, MousePath? path = null) =>
-        new(Repeat, PauseFactor(Speed), BlockKeyboard, BlockMouse, PauseOnMouse, RestoreMouse, [.. stop], path, WhilePlayingKeys());
+        new(Repeat, PauseFactor(Speed), BlockKeyboard, BlockMouse, PauseOnMouse, RestoreMouse, [.. stop], path, WhilePlayingKeys(), OnLock: OnLock);
 
     /// <summary>How the recorder debugs a macro: one round, and the keyboard and mouse stay with the person, who needs them for going on.</summary>
     public PlayOptions DebugOptions(MacroDebugger debug, MousePath? path = null) =>
-        new(1, PauseFactor(Speed), false, false, false, false, [.. BlockStopKeys()], path, [.. WhilePlayingKeys(), .. StepKeys], debug);
+        new(1, PauseFactor(Speed), false, false, false, false, [.. BlockStopKeys()], path, [.. WhilePlayingKeys(), .. StepKeys], debug, OnLock);
 
     /// <summary>What pauses are multiplied by: 10 is sixteen times as fast, -10 sixteen times as slow.</summary>
     public static double PauseFactor(int speed) => Math.Pow(2, -Math.Clamp(speed, -10, 10) / 2.5);
@@ -68,6 +73,7 @@ public sealed class RecorderSettings
     {
         Repeat = Math.Clamp(Repeat, 0, 1_000_000);
         Speed = Math.Clamp(Speed, -10, 10);
+        if (!Enum.IsDefined(OnLock)) OnLock = LockAction.KeepPlaying;
         Wander = Math.Clamp(Wander, 0, 100);
         (RecordKeys, PlayKeys, StopAllKeys) = (Known(RecordKeys), Known(PlayKeys), Known(StopAllKeys));
         (RecordPauseKeys, PlayPauseKeys) = (Known(RecordPauseKeys), Known(PlayPauseKeys));

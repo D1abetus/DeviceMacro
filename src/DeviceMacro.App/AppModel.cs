@@ -112,7 +112,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         _input = input;
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
-        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Screenshots = Screenshots, Speaker = Speaker = speaker };
+        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
         _player.Obs = Obs = new ObsLink(Connections);
         _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
@@ -129,6 +129,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         _player.Ended += _ => MacrosRunningChanged?.Invoke();
         _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
         _player.PauseChanged += () => MacrosRunningChanged?.Invoke();
+        _player.LockActed += (name, what) => Post(() => Say($"{(name.Length > 0 ? $"\"{name}\"" : "The macro")} was {(what == LockAction.Pause ? "paused" : "stopped")}, because the computer was locked."));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via);
         Batteries = new(this);

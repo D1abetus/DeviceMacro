@@ -50,6 +50,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         /// <summary>For the sounds. While a macro is debugged they play on when it waits for the next step, and only a real pause makes them quiet.</summary>
         public readonly PauseGate SoundGate = new();
         public bool Pad, HoldsKeys;
+        /// <summary>It was stopped because the computer was locked. Windows takes no input then, and that is not worth telling.</summary>
+        public volatile bool LockedOut;
         public required RepeatMode Mode;
         public required string Slot, Macro, Name;
         public required IReadOnlyList<MacroStep> Steps;
@@ -82,6 +84,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IReadOnlyList<IDeckControl> Decks { get; set; } = [];
     public IDesktop? Desktop { get; set; }
     public IInputWatcher? Watcher { get; set; }
+    /// <summary>Whether the computer is locked, or null when it is not known.</summary>
+    public Func<bool?>? Locked { get; set; }
     /// <summary>Changes the speed. The id tells which device started the macro.</summary>
     public Action<string, int>? ChangeDpi { get; set; }
     /// <summary>Turns the mouse and keyboard of the connected Steam Controller on or off.</summary>
@@ -114,6 +118,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public event Action? SoundEnded;
     /// <summary>A macro was paused or goes on.</summary>
     public event Action? PauseChanged;
+    /// <summary>The lock of the computer has paused or stopped the macro with this name.</summary>
+    public event Action<string, LockAction>? LockActed;
 
     /// <summary>
     /// Starts a button's macro. On a pad, a second press stops any macro, and a repeating one waits
@@ -135,6 +141,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             var run = new Run { Spots = Spots(macro, Library), Slot = slot, Steps = macro.Steps, Macro = macro.Id, Name = macro.Name, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
             _runs[slot] = run;
             run.Task = Task.Run(() => Play(slot, macro, run));
+            if (MindsLock(run)) _ = Task.Run(() => WatchLock(run));
         }
         Started?.Invoke(slot);
     }
@@ -184,6 +191,55 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             changed |= r.Gate.Set(on);
         }
         if (changed) PauseChanged?.Invoke();
+    }
+
+    internal const int LookAtLock = 250;
+
+    bool MindsLock(Run run) => Locked != null && run.Options is { OnLock: not LockAction.KeepPlaying };
+
+    /// <summary>Waits for the computer to be locked, for as long as the macro or a sound of it goes on.</summary>
+    async Task WatchLock(Run run)
+    {
+        bool before = false;
+        while (Find(r => r == run).Count > 0)
+        {
+            // Only the moment of locking counts, so that the person can let the macro go on.
+            if (Locked!() is { } now && now != before && (before = now)) ActOnLock(run);
+            await Task.Delay(LookAtLock);
+        }
+    }
+
+    void ActOnLock(Run run)
+    {
+        var what = run.Options!.OnLock;
+        if (what == LockAction.Pause ? run.Gate.On : run.Stop.IsCancellationRequested && run.LockedOut) return;
+        if (what == LockAction.Pause) PauseWhere(r => r == run, true);
+        else
+        {
+            run.LockedOut = true;
+            StopWhere(r => r == run);
+        }
+        LockActed?.Invoke(run.Name, what);
+    }
+
+    /// <summary>
+    /// Asked when Windows did not take the input of a macro: the lock can have come after the last look. Then the macro is paused or stopped
+    /// as its settings ask, and the answer is true.
+    /// </summary>
+    async Task<bool> StoppedByLock(Run run)
+    {
+        if (!MindsLock(run)) return false;
+        // Windows closes the desktop a moment before it tells that it is locked.
+        for (int i = 0; ; i++)
+        {
+            if (Locked!() == true)
+            {
+                ActOnLock(run);
+                return true;
+            }
+            if (i == 10) return false;
+            await Task.Delay(50);
+        }
     }
 
     /// <summary>Lets a macro that is debugged do its next step, or finish the one that was paused, and stops it before the one after that. Nothing happens while a step is being done.</summary>
@@ -310,9 +366,9 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         var options = run.Options;
         var path = options?.Path;
         IInputSender send = path == null ? sender : new PathSender(sender, path, Desktop);
-        var down = new HeldInput(send, Gamepad, _stuck);
+        var down = new HeldInput(send, Gamepad, _stuck, MindsLock(run));
         var stop = run.Stop.Token;
-        var runner = new MacroRunner(this, send, slot, down, options, run.Gate, stop);
+        var runner = new MacroRunner(this, send, slot, down, options, run.Gate, stop, () => StoppedByLock(run));
         (int X, int Y)? start = null;
         IDisposable? guard = null;
         bool stopped = false;
@@ -348,7 +404,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 catch (MacroRunner.EndException) { ended = true; }
                 // What goes on beside the steps still belongs to the macro, so that it can be stopped.
                 await runner.Background();
-                if (down.ReleaseAll() is { } problem) throw problem;
+                if (down.ReleaseAll() is { } problem && !await StoppedByLock(run)) throw problem;
                 if (ended) break;
                 if (options != null ? options.Repeat > 0 && round >= options.Repeat : run.Mode == RepeatMode.Once) break;
                 int pause = Math.Max(10, m.RepeatDelayMs);
@@ -366,10 +422,10 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         finally
         {
             guard?.Dispose();
-            if (down.ReleaseAll() is { } problem && error == null) Failed?.Invoke(slot, error = problem.Message);
+            if (down.ReleaseAll() is { } problem && error == null && !run.LockedOut) Failed?.Invoke(slot, error = problem.Message);
             if (start is var (x, y))
                 try { sender.MoveMouse(x, y); }
-                catch (Exception e) { Failed?.Invoke(slot, e.Message); }
+                catch (Exception e) { if (!run.LockedOut) Failed?.Invoke(slot, e.Message); }
         }
         options?.Debug?.End(stopped, error);
         // Only now, so that whoever hears of it finds the macro ended.
@@ -410,10 +466,12 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 /// <param name="Path">Where the way of the mouse is written down, if somebody wants to see it.</param>
 /// <param name="OtherKeys">Other shortcuts for what plays, such as the one that pauses it. They are not blocked either.</param>
 /// <param name="Debug">Plays one step at a time.</param>
-public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeyboard, bool BlockMouse, bool PauseOnMouse, bool RestoreMouse, IReadOnlyCollection<string> StopKeys, MousePath? Path = null, IReadOnlyCollection<string>? OtherKeys = null, MacroDebugger? Debug = null);
+/// <param name="OnLock">What happens when the computer is locked.</param>
+public sealed record PlayOptions(int Repeat, double PauseFactor, bool BlockKeyboard, bool BlockMouse, bool PauseOnMouse, bool RestoreMouse, IReadOnlyCollection<string> StopKeys, MousePath? Path = null, IReadOnlyCollection<string>? OtherKeys = null, MacroDebugger? Debug = null, LockAction OnLock = LockAction.KeepPlaying);
 
 /// <summary>The keys (InputKey), mouse buttons (MouseButton) and controller buttons (GamepadButton) that a macro has down now, and the sticks (GamepadStick) that it has tilted.</summary>
-sealed class HeldInput(IInputSender sender, Gamepad? gamepad, StuckInput stuck)
+/// <param name="later">What can't be let go of now is let go of later, and the macro does not fail for it.</param>
+sealed class HeldInput(IInputSender sender, Gamepad? gamepad, StuckInput stuck, bool later = false)
 {
     readonly Lock _lock = new();
     readonly List<object> _down = [];
@@ -487,7 +545,8 @@ sealed class HeldInput(IInputSender sender, Gamepad? gamepad, StuckInput stuck)
 
     public void Up(object what)
     {
-        Send(what, false);
+        if (later) LetGo(what);
+        else Send(what, false);
         _down.Remove(what);
     }
 
