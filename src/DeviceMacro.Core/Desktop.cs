@@ -16,6 +16,8 @@ public interface IDesktop
     bool IsLocked() => false;
     /// <summary>A copy of what shows in an area of the screen.</summary>
     Picture Look(Area area);
+    /// <summary>The same, but where a window of this app shows, the picture has holes, see <see cref="Picture.HasHoles"/>.</summary>
+    Picture LookWithoutOurs(Area area);
     /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
     IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default);
     /// <summary>Lets the person draw an area on the screen, and returns when the screen looks as it did before. Null when they gave up or did not begin in this many milliseconds. 0 is without a limit.</summary>
@@ -45,6 +47,8 @@ public interface IDesktop
     void Recycle(string path);
     /// <summary>The text on the clipboard. Empty when there is none.</summary>
     string ClipboardText();
+    /// <summary>A number that changes whenever something is put on the clipboard, also when it is the same as before or not text.</summary>
+    uint ClipboardChanges();
     /// <summary>Null empties the clipboard.</summary>
     void SetClipboard(string? text);
     void Power(PowerAction action);

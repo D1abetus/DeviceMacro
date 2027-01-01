@@ -6,7 +6,14 @@ namespace DeviceMacro.Tests;
 sealed class FakeInput : IInputSender
 {
     public readonly ConcurrentQueue<string> Log = new();
-    public void Key(InputKey key, bool down) => Log.Enqueue((down ? "+" : "-") + key.Id);
+    /// <summary>What another program does when a key goes down or up.</summary>
+    public Action<string>? Did;
+    public void Key(InputKey key, bool down)
+    {
+        string what = (down ? "+" : "-") + key.Id;
+        Log.Enqueue(what);
+        Did?.Invoke(what);
+    }
     public void Text(string text) => Log.Enqueue("text:" + text);
     public void Mouse(MouseButton button, bool down) => Log.Enqueue((down ? "+" : "-") + button);
     public void MoveMouse(int x, int y) => Log.Enqueue($"move:{x},{y}");
@@ -99,6 +106,14 @@ sealed class FakeDesktop : IDesktop
     public bool Locked;
     public bool IsLocked() => Locked;
     public Picture Look(Area area) => Screen.Cut(area);
+    /// <summary>Where a window of this app is.</summary>
+    public Area Ours;
+    public Picture LookWithoutOurs(Area area)
+    {
+        var p = new Picture(area.Width, area.Height, Look(area).Pixels, true);
+        for (int i = 0; i < area.Width * area.Height; i++) p.Pixels[i * 4 + 3] = (byte)(new Area(area.X + i % area.Width, area.Y + i / area.Width, 1, 1).Within(Ours).IsEmpty ? 255 : 0);
+        return p;
+    }
     public readonly List<ScreenWord[]> Lines = [];
     public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default) => [.. Lines.Select(l => l.Where(w => w.Area.Within(area) == w.Area).ToArray())];
     /// <summary>How the person draws an area.</summary>
@@ -130,7 +145,9 @@ sealed class FakeDesktop : IDesktop
     }
     public void Recycle(string path) => Done.Add("recycle " + path);
     public string ClipboardText() => Clipboard;
-    public void SetClipboard(string? text) => Clipboard = text ?? "";
+    public void SetClipboard(string? text) { Clipboard = text ?? ""; Copies++; }
+    public volatile uint Copies;
+    public uint ClipboardChanges() => Copies;
     public void Power(PowerAction action) => Done.Add(action.ToString());
     public Func<(int, int)?> Desktops = () => (1, 1);
     public (int Current, int Count)? VirtualDesktops() => Desktops();

@@ -8,7 +8,8 @@ public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
-    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage }
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage,
+    WaitScreen, WaitClipboard, WaitFile, WaitTime }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -73,12 +74,14 @@ public sealed class MacroStep
     public bool? Not { get; set; }
     /// <summary>How long to wait or look. 0 is without an end.</summary>
     public int? TimeoutMs { get; set; }
-    /// <summary>The macro goes on when the time runs out, nothing is found, the app is not open or the command failed. Otherwise it stops.</summary>
+    /// <summary>The macro goes on when the time runs out, nothing is found, the app is not open or the command failed. Otherwise it stops. For a clock time that has passed today: it is not waited for until tomorrow.</summary>
     public bool? GoOn { get; set; }
     /// <summary>The name of a <see cref="StepKind.Label"/> step, or the label to go to. For steps with a time limit, where the macro goes on when the time runs out, for the volume of an app that is not open and for a command that failed, and null when it does not go to a label.</summary>
     public string? Label { get; set; }
     public bool? AsAdmin { get; set; }
-    /// <summary>Waits until the program is open, the file is copied, the text is typed or the command has ended.</summary>
+    /// <summary>What is waited for of a file or folder. Null is any change.</summary>
+    public FileEvent? Event { get; set; }
+    /// <summary>Waits until the program is open, the file is copied, the text is typed, the command has ended or no program writes to the file that is waited for.</summary>
     public bool? Finish { get; set; }
     /// <summary>Where a file is copied or moved to.</summary>
     public string? To { get; set; }
@@ -104,7 +107,7 @@ public sealed class MacroStep
     public WhichPlace? Which { get; set; }
     /// <summary>Goes to any spot of the image or text instead of its middle.</summary>
     public bool? AnySpot { get; set; }
-    /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
+    /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click. For a change on the screen, how many percent of the area must change, or null for any change.</summary>
     public int? Count { get; set; }
     /// <summary>How many notches a wheel step turns: up and right are positive. Up to version 0.36 they were in Y, also when that was the place where the mouse goes first.</summary>
     [JsonIgnore] public int Notches => Count ?? Y ?? 1;

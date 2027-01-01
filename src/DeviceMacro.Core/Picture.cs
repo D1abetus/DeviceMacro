@@ -90,6 +90,16 @@ public sealed class Picture
 
     public static bool Near(Rgb a, Rgb b, int tolerance) => Math.Abs(a.R - b.R) <= tolerance && Math.Abs(a.G - b.G) <= tolerance && Math.Abs(a.B - b.B) <= tolerance;
 
+    /// <summary>How many pixels differ from a picture of the same size. What is a hole in either does not count.</summary>
+    public int Changed(Picture now, int tolerance = 0)
+    {
+        if (Pixels.AsSpan().SequenceEqual(now.Pixels)) return 0;
+        int changed = 0;
+        for (int i = 0; i < Pixels.Length; i += 4)
+            if (!IsHole(i) && !now.IsHole(i) && !Near(Pixels, i, now.Pixels, i, tolerance)) changed++;
+        return changed;
+    }
+
     /// <summary>The first pixel of this color, from the top left.</summary>
     public (int X, int Y)? Find(Rgb color, int tolerance = 0)
     {

@@ -71,7 +71,7 @@ public static unsafe partial class Windows
         return handles;
     }
 
-    /// <summary>Makes what shows of this app's own windows black in a picture of the screen.</summary>
+    /// <summary>Makes what shows of this app's own windows black in a picture of the screen, and its fourth byte 0.</summary>
     public static void HideOurs(DeviceMacro.Core.Area area, byte[] pixels)
     {
         // Windows that let the mouse through are the see-through ones that some programs, and our mouse path, keep on top of everything.
@@ -96,7 +96,7 @@ public static unsafe partial class Windows
         var hide = new bool[area.Width * area.Height];
         foreach (var (ours, a) in Enumerable.Reverse(shown))
             for (int y = 0; y < a.Height; y++) hide.AsSpan((a.Y - area.Y + y) * area.Width + a.X - area.X, a.Width).Fill(ours);
-        for (int i = 0; i < hide.Length; i++) if (hide[i]) pixels.AsSpan(i * 4, 3).Clear();
+        for (int i = 0; i < hide.Length; i++) if (hide[i]) pixels.AsSpan(i * 4, 4).Clear();
     }
 
     /// <summary>Windows that a person would see in Alt+Tab, front to back.</summary>
