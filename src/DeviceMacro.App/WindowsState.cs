@@ -49,6 +49,8 @@ public sealed partial class WindowsDesktop
 
     static readonly Guid NetworkList = new("dcb00c01-570f-4a9b-8d69-199fdba5723b"), NetworkListManager = new("dcb00000-570f-4a9b-8d69-199fdba5723b");
 
+    public Task<int?> Load(Load what, CancellationToken stop) => WindowsLoad.Shared.Ask(what, stop);
+
     public long IdleTime() => WindowsIdle.Time();
 
     public BatteryLevel? ComputerBattery()

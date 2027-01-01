@@ -9,19 +9,24 @@ public static partial class DeviceIds
     public const string Computer = "computer";
 }
 
-/// <summary>The answers to the conditions that are about batteries.</summary>
+/// <summary>The answers to the conditions that compare a number of the computer or its devices.</summary>
 public static class Conditions
 {
-    public const int UsualLow = 20;
+    public const int UsualLow = 20, UsualHigh = 80;
 
     /// <summary>Whether any of the batteries is as the step asks. A charge that is not known is not.</summary>
-    public static bool BatteryIs(MacroStep s, IEnumerable<BatteryLevel> levels) => levels.Any(l => s.Kind == StepKind.IfCharging ? l.Charging : (s.Count ?? UsualLow) is var wanted && s.Test switch
+    public static bool BatteryIs(MacroStep s, IEnumerable<BatteryLevel> levels) => levels.Any(l => s.Kind == StepKind.IfCharging ? l.Charging : Is(l.Percent, s.Test ?? TextTest.Less, s.Count ?? UsualLow));
+
+    /// <summary>Whether the computer is as busy or as warm as the step asks. What is not known is not.</summary>
+    public static bool LoadIs(MacroStep s, int? now) => now is { } n && Is(n, s.Test ?? TextTest.More, s.Count ?? UsualHigh);
+
+    static bool Is(int now, TextTest test, int wanted) => test switch
     {
-        TextTest.More => l.Percent > wanted,
-        TextTest.AtLeast => l.Percent >= wanted,
-        TextTest.AtMost => l.Percent <= wanted,
-        _ => l.Percent < wanted
-    });
+        TextTest.More => now > wanted,
+        TextTest.AtLeast => now >= wanted,
+        TextTest.AtMost => now <= wanted,
+        _ => now < wanted
+    };
 }
 
 /// <summary>

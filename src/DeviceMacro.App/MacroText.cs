@@ -219,6 +219,8 @@ public static class MacroText
         StepKind.IfDevice => $"IF {PartOf(s)} {(s.Not == true ? "is not" : "is")} connected",
         StepKind.IfProgram => $"IF the program {FileName(s.Target)} {(s.Not == true ? "is not" : "is")} running",
         StepKind.IfBattery => $"IF {BatteryOf(s)} {(Tests[(int)(s.Test ?? TextTest.Less)] is var (so, not) && s.Not == true ? not : so)} {Number(s, StepNumbers.Count, s.Count ?? Conditions.UsualLow)}%",
+        StepKind.SaveLoad => $"Save the {(s.Load ?? Load.Cpu).What()} to {VariableName(s)}",
+        StepKind.IfLoad => $"IF the {(s.Load ?? Load.Cpu).What()} {(Tests[(int)(s.Test ?? TextTest.More)] is var (so, not) && s.Not == true ? not : so)} {Number(s, StepNumbers.Count, s.Count ?? Conditions.UsualHigh)}{(s.Load == Load.GpuTemperature ? " °C" : "%")}",
         StepKind.IfCharging => $"IF {BatteryOf(s)} {(s.Not == true ? "is not" : "is")} charging",
         StepKind.IfNetwork => $"IF {Networks.First(n => n.Value == (s.Network ?? NetworkKind.Internet)).Name} {(s.Not == true ? "is not" : "is")} connected",
         StepKind.IfIdle => $"IF the computer {(s.Not == true ? "has not" : "has")} been idle for {Time(s, StepNumbers.Ms, s.Ms)}",

@@ -9,9 +9,12 @@ namespace DeviceMacro.App;
 /// </summary>
 public sealed partial class WindowsLoad : ILoadMeter, IDisposable
 {
+    /// <summary>The one that the whole app uses, so that everything is measured only once. It sleeps while nobody asks.</summary>
+    public static WindowsLoad Shared { get; } = new();
+
     const int Doubles = 0x200, MoreData = unchecked((int)0x800007D2);
     /// <summary>Goes on this long after the last question.</summary>
-    const int IdleMs = 5000;
+    const int IdleMs = 5000, LongestMs = 5000;
 
     readonly AutoResetEvent _wake = new(false);
     readonly int[] _now = [-1, -1, -1, -1];
@@ -33,6 +36,18 @@ public sealed partial class WindowsLoad : ILoadMeter, IDisposable
         }
         _wake.Set();
         return Volatile.Read(ref _now[(int)what]) is >= 0 and var v ? v : null;
+    }
+
+    /// <summary>The same, but waits for the first measuring. What is still not known then, this computer does not tell.</summary>
+    public async Task<int?> Ask(Load what, CancellationToken stop)
+    {
+        for (long end = Environment.TickCount64 + LongestMs; ; await Task.Delay(50, stop))
+        {
+            // The memory is always known, and it is written last.
+            bool measured = Value(Load.Ram) != null;
+            if (Value(what) is { } now) return now;
+            if (measured || Environment.TickCount64 > end) return null;
+        }
     }
 
     void Measure()
@@ -57,6 +72,7 @@ public sealed partial class WindowsLoad : ILoadMeter, IDisposable
                     Set(Load.Gpu, gpu == 0 ? null : BusiestEngine(Read(gpu)));
                     var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
                     Set(Load.GpuTemperature, GraphicsTemperature());
+                    // Last, because it tells that the others are ready.
                     Set(Load.Ram, GlobalMemoryStatusEx(ref memory) ? memory.Load : null);
                 }
             }

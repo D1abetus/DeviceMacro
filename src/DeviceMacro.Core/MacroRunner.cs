@@ -111,7 +111,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.SaveLoad || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if ((steps[i].If ?? steps[i]).Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -646,6 +646,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfBattery or StepKind.IfCharging:
                 return Conditions.BatteryIs(s, s.Part == DeviceIds.Computer ? Desk.ComputerBattery() is { } own ? [own] : [] : await Devices.Batteries(s.Part, stop));
             case StepKind.IfNetwork: return Desk.IsOnline(s.Network ?? NetworkKind.Internet);
+            case StepKind.IfLoad: return Conditions.LoadIs(s, await Desk.Load(s.Load ?? Load.Cpu, stop));
             case StepKind.IfIdle: return Desk.IdleTime() >= Clamp(s.Ms);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
@@ -878,6 +879,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.SaveVariable when s.To == null: Desk.SetClipboard(ValueOf(s.Variable)); break;
             case StepKind.SaveVariable: SaveToFile(s, ValueOf(s.Variable)); break;
             case StepKind.DataList: NextLine(s); break;
+            case StepKind.SaveLoad:
+                var what = s.Load ?? Load.Cpu;
+                SetVariable(s.Variable, $"{await Desk.Load(what, stop) ?? throw new InvalidOperationException($"Windows does not tell the {what.What()} of this computer.")}");
+                break;
             case StepKind.Ask: await Ask(s, over => Desk.AskText(s.Text ?? "", s.Arguments ?? "", over)); break;
             case StepKind.Choose:
                 if (s.Choice is null or ChoiceOf.List && Choices.Lines(s).Count == 0) throw new InvalidOperationException("The list has nothing to choose from.");

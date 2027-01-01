@@ -16,7 +16,7 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task The_Computer_menu_has_every_step_and_macros_do_them()
     {
-        Assert.Equal(["Shut down, sleep or lock", "Print", "Change virtual desktop", "Set wallpaper", "Run PowerShell command", "IF battery", "IF computer is idle"], ComputerGroup.Choices.Select(c => c.Name));
+        Assert.Equal(["Shut down, sleep or lock", "Print", "Change virtual desktop", "Set wallpaper", "Run PowerShell command", "CPU, GPU and RAM", "IF battery", "IF computer is idle"], ComputerGroup.Choices.Select(c => c.Name));
         var steps = new[] { "Shut down", "Restart", "Sleep", "Lock", "Log out", "Wake another computer", "Change virtual desktop", "Set wallpaper", "Print a file", "Print page", "Run PowerShell command" }.Select(n => Choice(n).Make()).ToArray();
         Assert.All(steps, s => Assert.Equal(s.Kind == StepKind.WakeComputer ? "Web and network" : "Computer", StepCatalog.GroupOf(s).Name));
         Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Wake the computer (none given)", "Go to the next virtual desktop", "Set the wallpaper (none chosen)", "Print (none chosen)", "Print the active window", "Run a PowerShell command (none given)"], steps.Select(MacroText.Describe));

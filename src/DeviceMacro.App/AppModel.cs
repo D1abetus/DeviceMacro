@@ -53,7 +53,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     /// <summary>Records clips for the "Record sound" step.</summary>
     public ClipRecorder? Clips { get; }
     readonly HotKeys _keys = new();
-    readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? new() : null;
+    readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? WindowsLoad.Shared : null;
     readonly IInputWatcher? _watcher;
     readonly IInputSender _input;
     IDisposable? _ripple;
@@ -1154,7 +1154,6 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         (_watcher as IDisposable)?.Dispose();
         foreach (var k in _kinds) k.Hub?.Dispose();
         foreach (var d in Devices) d.Dispose();
-        _load?.Dispose();
         (_sounds as IDisposable)?.Dispose();
     }
 }

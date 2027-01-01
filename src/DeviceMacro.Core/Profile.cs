@@ -15,7 +15,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     Choose, Notify,
     ChangeProfile, IfProfile, IfDevice,
     IfProgram, IfBattery, IfCharging, IfNetwork, IfIdle,
-    Wallpaper }
+    Wallpaper,
+    SaveLoad, IfLoad }
 /// <summary>What the person chooses while a macro plays.</summary>
 public enum ChoiceOf { List, File, Folder, Date, Color }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
@@ -250,6 +251,9 @@ public sealed class MacroStep
     /// <summary>The connection that is looked for. Null is the internet.</summary>
     public NetworkKind? Network { get; set; }
 
+    /// <summary>What is measured of the computer. Null is the processor. Count is the percent or the degrees that an IF compares it with.</summary>
+    public Load? Load { get; set; }
+
     /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
     public bool? Folded { get; set; }
     /// <summary>A recorded movement can have thousands of points, so it is closed until the person opens it.</summary>
@@ -257,7 +261,7 @@ public sealed class MacroStep
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
     [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfProfile or StepKind.IfDevice
-        or StepKind.IfProgram or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfNetwork or StepKind.IfIdle or StepKind.IfWifi or StepKind.IfBluetooth;
+        or StepKind.IfProgram or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfNetwork or StepKind.IfIdle or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.IfLoad;
 
     public MacroStep Copy()
     {
