@@ -204,7 +204,38 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         ask.Close();
         Assert.Equal(["F12"], model.Config.Recorder.StopAllKeys);
-        Assert.Equal("F12", Key().Content);
+        var big = w.GetVisualDescendants().OfType<EmergencyButton>().Single();
+        string[] Caps()
+        {
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            return [.. big.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text!)];
+        }
+        Assert.Equal(["F12", "Stop all macros"], Caps());
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Add a shortcut");
+        // A right-click on the button changes the shortcut and stops nothing. A click on the shortcut stops, as everywhere on the button.
+        var cap = big.GetVisualDescendants().OfType<TextBlock>().First();
+        var at = cap.TranslatePoint(new(4, 4), w)!.Value;
+        model.Test(new Macro { Id = "a", Name = "Collect ore", Steps = [new() { Kind = StepKind.Wait, Ms = 60_000 }] });
+        await Wait.Until(() => model.Running.Count == 1, "running before the clicks");
+        w.MouseDown(at, Avalonia.Input.MouseButton.Right);
+        w.MouseUp(at, Avalonia.Input.MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        w.OwnedWindows.OfType<ShortcutWindow>().Single().Close();
+        Assert.Single(model.Running);
+        w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+        w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+        await Wait.Until(() => model.Running.Count == 0, "stopped with a click on the shortcut");
+        w.MouseMove(new(700, 880));
+        foreach (var keys in new List<string>[] { ["ControlLeft", "F12"], ["ControlLeft", "ShiftLeft", "AltLeft", "F12"], ["ControlLeft", "ShiftLeft", "AltLeft", "MetaLeft", "NumPadEnter"], ["F12"] })
+        {
+            model.Config.Recorder.StopAllKeys = keys;
+            model.Touch();
+            Assert.Equal([.. keys.Select(KeyLabels.InMacro), "Stop all macros"], Caps());
+            var hexagon = big.GetVisualDescendants().OfType<Viewbox>().Single();
+            Assert.InRange(hexagon.Bounds.Width, 1, 128);
+            Shot(w, $"200-stop-keys-{keys.Count}");
+        }
         string[] Told(Window window)
         {
             Dispatcher.UIThread.RunJobs();

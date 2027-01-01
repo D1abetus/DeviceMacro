@@ -81,21 +81,8 @@ public sealed class HomePage : Page
                 }
             }
         };
-        // The button that stops everything is always in the same place, whatever runs.
-        var stop = new EmergencyButton(model.StopMacros) { HorizontalAlignment = HorizontalAlignment.Center };
-        var keys = ShortcutRow.ChangeButton(model, HotKeys.Use.StopAll);
-        keys.HorizontalAlignment = HorizontalAlignment.Center;
-        void ShowKeys()
-        {
-            var now = Shortcuts.Keys(model.Config, HotKeys.Use.StopAll);
-            keys.Content = now.Count > 0 ? MacroText.Keys(now) : "Add a shortcut";
-            ToolTip.SetTip(keys, now.Count > 0 ? "The shortcut that stops all macros. A click changes it." : "Choose a shortcut that stops all macros");
-        }
-        ShowKeys();
-        model.Changed += ShowKeys;
-        var running = new RunningCard(model);
-        Grid.SetRow(running, 1);
-        var side = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 16, Width = 270, Children = { new StackPanel { Spacing = 6, Children = { stop, keys } }, running } };
+        // Its top is level with the cards of the devices, which are below their heading.
+        var side = new RunningCard(model) { Width = 270, Margin = new(0, 29, 0, 0) };
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(side, Dock.Right);
         // The colors go to the edges of the window, past the empty space around every page.

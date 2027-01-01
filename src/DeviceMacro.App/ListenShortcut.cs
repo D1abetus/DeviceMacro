@@ -78,16 +78,23 @@ public sealed class ShortcutRow : UserControl
         DetachedFromVisualTree += (_, _) => model.Changed -= Show;
     }
 
-    /// <summary>Opens the window where the shortcut is changed.</summary>
+    /// <summary>A button that opens the window where the shortcut is changed.</summary>
     public static Button ChangeButton(AppModel model, HotKeys.Use use)
     {
         var change = new Button();
         bool clips = Shortcuts.OfClips.Contains(use);
         Avalonia.Automation.AutomationProperties.SetName(change, $"Change the shortcut: {(clips ? Shortcuts.FullName(use) : Shortcuts.NameOf(use))}");
-        change.Click += (_, _) => _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys), $"{Shortcuts.About(use)} " + (use == HotKeys.Use.StopAll
-            ? "The same shortcut is used in every part of the app. The key does not reach other programs."
-            : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : use == HotKeys.Use.StopAll ? "Stop all macros" : null).Open(change);
+        change.Click += (_, _) => Change(model, use, change);
         return change;
+    }
+
+    /// <summary>Opens the window where the shortcut is changed.</summary>
+    public static void Change(AppModel model, HotKeys.Use use, Control from)
+    {
+        bool clips = Shortcuts.OfClips.Contains(use);
+        _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys), $"{Shortcuts.About(use)} " + (use == HotKeys.Use.StopAll
+            ? "The same shortcut is used in every part of the app. The key does not reach other programs."
+            : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : use == HotKeys.Use.StopAll ? "Stop all macros" : null).Open(from);
     }
 
     /// <summary>The shortcut of Stop all macros, for the settings of each part. It is the same one everywhere.</summary>
