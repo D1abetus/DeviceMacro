@@ -118,7 +118,7 @@ public static class ImageFiles
                     o["mark"] = new JsonObject
                     {
                         ["kind"] = m.Kind.ToString(), ["x1"] = m.A.X, ["y1"] = m.A.Y, ["x2"] = m.B.X, ["y2"] = m.B.Y, ["color"] = m.Color.ToString(), ["size"] = m.Size, ["filled"] = m.Filled,
-                        ["text"] = m.Text, ["fontSize"] = m.FontSize, ["font"] = m.Font, ["bold"] = m.Bold, ["angle"] = m.Angle, ["wide"] = m.Wide
+                        ["text"] = m.Text, ["fontSize"] = m.FontSize, ["font"] = m.Font, ["bold"] = m.Letters.HasFlag(Letters.Bold), ["italic"] = m.Letters.HasFlag(Letters.Italic), ["underline"] = m.Letters.HasFlag(Letters.Underline), ["strikethrough"] = m.Letters.HasFlag(Letters.Strikethrough), ["angle"] = m.Angle, ["wide"] = m.Wide
                     };
                 layers.Add((JsonNode)o);
             }
@@ -177,7 +177,9 @@ public static class ImageFiles
                 Mark = l["mark"] is not { } m ? null : new Mark
                 {
                     Kind = Enum.Parse<MarkKind>((string)m["kind"]!), A = new((float)m["x1"]!, (float)m["y1"]!), B = new((float)m["x2"]!, (float)m["y2"]!), Color = SKColor.Parse((string)m["color"]!), Size = (float)m["size"]!,
-                    Filled = (bool)m["filled"]!, Text = (string)m["text"]!, FontSize = (float)m["fontSize"]!, Font = (string)m["font"]!, Bold = (bool)m["bold"]!,
+                    Filled = (bool)m["filled"]!, Text = (string)m["text"]!, FontSize = (float)m["fontSize"]!, Font = (string)m["font"]!,
+                    // Files from before 0.48.0 have only the first one.
+                    Letters = ((bool)m["bold"]! ? Letters.Bold : 0) | ((bool?)m["italic"] == true ? Letters.Italic : 0) | ((bool?)m["underline"] == true ? Letters.Underline : 0) | ((bool?)m["strikethrough"] == true ? Letters.Strikethrough : 0),
                     Angle = (float?)m["angle"] ?? 0, Wide = (float?)m["wide"] ?? 0
                 },
                 Pixels = l["mark"] == null ? Picture($"{i}.png") : null,

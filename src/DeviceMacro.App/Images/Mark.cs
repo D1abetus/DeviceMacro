@@ -7,6 +7,10 @@ namespace DeviceMacro.App.Images;
 /// <summary>The names are kept in the files of ImageMacro, so they must not change.</summary>
 public enum MarkKind { Arrow, Line, Rectangle, Ellipse, Text, Step, Bubble, Highlight }
 
+/// <summary>How the letters of a text look.</summary>
+[Flags]
+public enum Letters { Plain = 0, Bold = 1, Italic = 2, Underline = 4, Strikethrough = 8 }
+
 /// <summary>Something that was drawn on the image and can still be moved and changed.</summary>
 public sealed record Mark
 {
@@ -23,7 +27,7 @@ public sealed record Mark
     public float FontSize { get; init; } = 32;
     /// <summary>Empty is the font of the app.</summary>
     public string Font { get; init; } = "";
-    public bool Bold { get; init; }
+    public Letters Letters { get; init; }
     /// <summary>A text is turned around A, in degrees to the right.</summary>
     public float Angle { get; init; }
     /// <summary>How wide a text can be before it goes on to the next line. 0 has no limit.</summary>
@@ -150,8 +154,10 @@ public sealed record Mark
     /// <summary>The font of the app.</summary>
     public static SKTypeface UsualFace => Regular.Value;
 
-    SKTypeface Face => Font.Length == 0 ? (Bold ? Strong : Regular).Value
-        : SKTypeface.FromFamilyName(Font, Bold ? SKFontStyle.Bold : SKFontStyle.Normal) ?? Regular.Value;
+    bool Is(Letters look) => Letters.HasFlag(look);
+
+    SKTypeface Face => Font.Length == 0 ? (Is(Letters.Bold) ? Strong : Regular).Value
+        : SKTypeface.FromFamilyName(Font, (Is(Letters.Bold), Is(Letters.Italic)) switch { (true, true) => SKFontStyle.BoldItalic, (true, false) => SKFontStyle.Bold, (false, true) => SKFontStyle.Italic, _ => SKFontStyle.Normal }) ?? Regular.Value;
 
     /// <summary>Pieces that one font can write. Letters that the chosen font does not have come from another one on the computer.</summary>
     static List<(string Text, SKTypeface Face)> Pieces(string line, SKTypeface face)
@@ -218,10 +224,15 @@ public sealed record Mark
 
     void Write(SKCanvas canvas, string line, float x, float middle, SKPaint paint)
     {
+        float foot = middle + FontSize * 0.36f, thick = FontSize * (Is(Letters.Bold) ? 0.09f : 0.06f), wide = WidthOf(line.TrimEnd());
+        if (wide > 0 && Is(Letters.Underline)) canvas.DrawRect(x, foot + FontSize * 0.1f, wide, thick, paint);
+        // Through the middle of the small letters.
+        if (wide > 0 && Is(Letters.Strikethrough)) canvas.DrawRect(x, foot - FontSize * 0.27f - thick / 2, wide, thick, paint);
         foreach (var (text, face) in Pieces(line, Face))
         {
-            using var font = new SKFont(face, FontSize) { Edging = SKFontEdging.Antialias, Subpixel = true };
-            canvas.DrawText(text, x, middle + FontSize * 0.36f, font, paint);
+            // A font with no leaning letters of its own is leaned here.
+            using var font = new SKFont(face, FontSize) { Edging = SKFontEdging.Antialias, Subpixel = true, SkewX = Is(Letters.Italic) && !face.IsItalic ? -0.21f : 0 };
+            canvas.DrawText(text, x, foot, font, paint);
             using var pen = new SKPaint { Typeface = face, TextSize = FontSize };
             x += pen.MeasureText(text);
         }

@@ -19,7 +19,7 @@ sealed class ImageTab(ImageHistory history, string title)
     public SKColor? Back { get; set; }
     public bool BackChosen { get; set; }
     /// <summary>What was seen of it when another one was chosen.</summary>
-    public (double Zoom, Avalonia.Point At, bool Fit)? Look { get; set; }
+    public (double Zoom, Avalonia.Point At, bool Fit, bool Free)? Look { get; set; }
     public (object Of, Bitmap Picture)? Small { get; set; }
     /// <summary>Choosing a layer or a part is not an edit.</summary>
     public bool Saved => SavedDoc is { } s && ReferenceEquals(s.Layers, History.Now.Layers);
@@ -44,7 +44,7 @@ public sealed partial class ImagePart
         get
         {
             FinishText();
-            return _tabs.All(t => t.Saved);
+            return !LosesCode && _tabs.All(t => t.Saved);
         }
     }
 
@@ -147,7 +147,7 @@ public sealed partial class ImagePart
         // The question is about the image that is seen.
         if (!tab.Saved) ShowTab(tab);
         if (tab.Saved) Remove(tab);
-        else IfSaved(_tabRow, () => Remove(tab));
+        else IfSaved(() => Remove(tab));
     }
 
     void Remove(ImageTab tab)
@@ -160,9 +160,14 @@ public sealed partial class ImagePart
     }
 
     /// <summary>Asks about each image that is not saved, one after another, and then goes on.</summary>
-    public void IfAllSaved(Control from, Action then, int next = 0)
+    public void IfAllSaved(Action then, int next = 0)
     {
         FinishText();
+        if (_codes != null)
+        {
+            LeaveCodes(() => IfAllSaved(then, next));
+            return;
+        }
         int at = _tabs.FindIndex(Math.Min(next, _tabs.Count), t => !t.Saved);
         if (at < 0)
         {
@@ -170,7 +175,7 @@ public sealed partial class ImagePart
             return;
         }
         if (_tabs[at] != _tab) SwitchTo(_tabs[at]);
-        IfSaved(from, () => IfAllSaved(from, then, at + 1));
+        IfSaved(() => IfAllSaved(then, at + 1));
     }
 
     // --- more images -------------------------------------------------------------------
@@ -233,7 +238,7 @@ public sealed partial class ImagePart
     async void AskNew()
     {
         if (_busy || _inPanel || _view.Busy) return;
-        var ask = new NewFileWindow();
+        var ask = new NewFileWindow(_model);
         if (!await (AskSize?.Invoke(ask) ?? ask.Open(this))) return;
         try
         {

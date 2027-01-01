@@ -13,7 +13,10 @@ namespace DeviceMacro.App.Images;
 /// <summary>Asks the size and the background of a new image, with ready sizes in groups.</summary>
 public sealed class NewFileWindow : Dialog
 {
-    static string _lastGroup = "Common", _lastBack = "white";
+    const string Favorites = "Favorites";
+    static string? _lastGroup;
+    static string _lastBack = "white";
+    readonly AppModel _model;
     static (int Width, int Height) _last = (1920, 1080);
 
     readonly NumericUpDown _wide, _high;
@@ -26,8 +29,9 @@ public sealed class NewFileWindow : Dialog
     public string Back { get; private set; } = _lastBack;
     public bool OwnWindow { get; private set; }
 
-    public NewFileWindow() : base("New image", ok: "Make")
+    public NewFileWindow(AppModel model) : base("New image", ok: "Make")
     {
+        _model = model;
         NumericUpDown Side(string name, int now, Action<int> set)
         {
             var n = Ui.Number(now, 1, ImageDoc.MostSide, 1, v => { set(v); ShowSize(); });
@@ -40,10 +44,11 @@ public sealed class NewFileWindow : Dialog
         var turn = ClipTools.Tool("Turn", ImageTools.Swap, "Changes the width and the height with each other", () => Set(Size.Height, Size.Width));
         _wrong.Foreground = Ui.Warning;
 
-        var groups = new ListBox { Width = 190, Height = 470, Background = Ui.Well, CornerRadius = new CornerRadius(6), ItemsSource = ImageSizes.All.Select(g => g.Name).ToArray() };
+        var groups = new ListBox { Width = 190, Height = 470, Background = Ui.Well, CornerRadius = new CornerRadius(6), ItemsSource = ImageSizes.All.Select(g => g.Name).Prepend(Favorites).ToArray() };
         AutomationProperties.SetName(groups, "Groups of sizes");
         groups.SelectionChanged += (_, _) => { if (groups.SelectedItem is string name) ShowGroup(name); };
-        groups.SelectedItem = _lastGroup;
+        // Without any favorites the first ready sizes show.
+        groups.SelectedItem = _lastGroup ?? (Stars().Any() ? Favorites : ImageSizes.All[0].Name);
 
         var side = Ui.Column(new Border { Width = 230, Height = 150, Child = _shape }, Ui.Row(Ui.Field("Width in pixels", _wide), new Border { Padding = new Thickness(0, 18, 0, 0), Child = turn }), Ui.Field("Height in pixels", _high),
             Ui.Field("Background", Ui.Choice([("White", "white"), ("See-through", "none"), ("Black", "black"), ("The chosen color", "color")], Back, v => { Back = v; ShowSize(); })),
@@ -64,24 +69,52 @@ public sealed class NewFileWindow : Dialog
     {
         _lastGroup = name;
         _list.Children.Clear();
-        foreach (var s in ImageSizes.All.First(g => g.Name == name).Sizes)
+        var all = name == Favorites ? Stars().ToList() : [.. ImageSizes.All.First(g => g.Name == name).Sizes.Select(s => (name, s))];
+        if (all.Count == 0) _list.Children.Add(Ui.Hint("Click the star of a size in the other groups, and it shows here."));
+        foreach (var (group, s) in all)
         {
             double scale = 30.0 / Math.Max(s.Width, s.Height);
             var shape = new Border { Width = 34, Height = 34, Child = new Border { Width = Math.Max(3, s.Width * scale), Height = Math.Max(3, s.Height * scale), BorderBrush = Ui.Outline, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-            var b = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 5), Margin = new Thickness(0, 0, 14, 0), Tag = (s.Width, s.Height), Content = Ui.Row(shape, new StackPanel { Children = { new TextBlock { Text = s.Name }, Small($"{s.Width} x {s.Height}") } }) };
+            var b = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 5, 44, 5), Tag = (s.Width, s.Height), Content = Ui.Row(shape, new StackPanel { Children = { new TextBlock { Text = s.Name }, Small(name == Favorites ? $"{s.Width} x {s.Height}  ·  {group}" : $"{s.Width} x {s.Height}") } }) };
             AutomationProperties.SetName(b, s.Name);
             b.Click += (_, _) => Set(s.Width, s.Height);
             b.DoubleTapped += (_, _) => { if (Accept()) Close(true); };
-            _list.Children.Add(b);
+            // The star is on the button of the size.
+            _list.Children.Add(new Panel { Margin = new Thickness(0, 0, 14, 0), Children = { b, Star(group, s, () => ShowGroup(name)) } });
         }
         ShowSize();
     }
+
+    /// <summary>The sizes with a star, in the order in which they got it.</summary>
+    IEnumerable<(string Group, ImageSizes.Size Size)> Stars() => _model.Config.ImageSizes.SelectMany(id => ImageSizes.All.SelectMany(g => g.Sizes.Where(s => Id(g.Name, s) == id).Select(s => (g.Name, s))));
+    static string Id(string group, ImageSizes.Size s) => $"{group}: {s.Name}";
+
+    Button Star(string group, ImageSizes.Size s, Action changed)
+    {
+        string id = Id(group, s);
+        bool on = _model.Config.ImageSizes.Contains(id);
+        var b = new Button
+        {
+            Width = 40, Padding = default, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Background = Brushes.Transparent,
+            Content = new Avalonia.Controls.Shapes.Path { Data = FolderLooks.Star, Width = 18, Height = 18, Stretch = Stretch.Uniform, StrokeThickness = 1.5, Stroke = on ? Gold : Ui.Muted, Fill = on ? Gold : null }
+        };
+        AutomationProperties.SetName(b, "Star " + id);
+        ToolTip.SetTip(b, on ? "Takes it away from Favorites" : "Adds it to Favorites");
+        b.Click += (_, _) =>
+        {
+            if (!_model.Config.ImageSizes.Remove(id)) _model.Config.ImageSizes.Add(id);
+            _model.Touch();
+            changed();
+        };
+        return b;
+    }
+    static readonly IBrush Gold = new SolidColorBrush(Color.Parse("#F2B134"));
 
     static TextBlock Small(string text) => new() { Text = text, Foreground = Ui.Muted, FontSize = 12 };
 
     void ShowSize()
     {
-        foreach (var b in _list.Children.OfType<Button>())
+        foreach (var b in _list.Children.OfType<Panel>().SelectMany(r => r.Children.OfType<Button>()).Where(b => b.Tag != null))
             if (b.Tag is (int w, int h) && (w, h) == Size) b.Background = Ui.Chosen;
             else b.ClearValue(BackgroundProperty);
         double scale = Math.Min(220.0 / Size.Width, 140.0 / Size.Height);

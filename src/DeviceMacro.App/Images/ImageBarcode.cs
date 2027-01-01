@@ -119,19 +119,27 @@ public sealed partial class ImagePart
     }
 
     /// <summary>Asks for a place and saves a code there.</summary>
-    async Task SaveCode(string name, string ending, Func<byte[]> make)
+    /// <returns>Whether it was saved.</returns>
+    async Task<bool> SaveCode(string name, string ending, Func<byte[]> make)
     {
-        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        if (TopLevel.GetTopLevel(this) is not { } top) return false;
+        var code = _codeNow;
         var options = new FilePickerSaveOptions { Title = $"Save the {name}", SuggestedFileName = name, DefaultExtension = ending[1..], FileTypeChoices = [new(ending[1..].ToUpperInvariant()) { Patterns = ["*" + ending] }] };
         string? path = AskPlace != null ? await AskPlace(options) : (await top.StorageProvider.SaveFilePickerAsync(options))?.TryGetLocalPath();
-        if (path == null) return;
+        if (path == null) return false;
         if (!Path.GetExtension(path).Equals(ending, StringComparison.OrdinalIgnoreCase)) path += ending;
         try
         {
             await Task.Run(() => File.WriteAllBytes(path, make()));
+            _codeKept = code;
             Tell($"Saved: {path}");
+            return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Tell(e.Message, true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Tell(e.Message, true);
+            return false;
+        }
     }
 
     void AskBarcode(BarcodeKind kind)
@@ -147,7 +155,7 @@ public sealed partial class ImagePart
         {
             try
             {
-                made = null;
+                (made, _codeNow) = (null, null);
                 if (_barText.Trim().Length == 0)
                 {
                     (picture.Source, told.Text, told.Foreground, why) = (null, "Write what the code has in it. It shows here at once.", Ui.Muted, "Write first what the code has in it.");
@@ -156,7 +164,7 @@ public sealed partial class ImagePart
                 var code = Barcodes.Make(kind, _barText);
                 var b = BarPainter.Draw(code, _barLook, _barWide);
                 bool reads = CodeReader.Read(ToPicture(b)).Any(r => r.Text.Trim('A', 'B', 'C', 'D') == code.Text.Trim('A', 'B', 'C', 'D') || r.Text.TrimStart('0') == code.Text.TrimStart('0'));
-                (made, picture.Source) = (code, ToBitmap(b));
+                (made, picture.Source, _codeNow) = (code, ToBitmap(b), (kind.Name, _barText, _barLook, _barWide));
                 (told.Text, told.Foreground) = reads ? ("The code can be read.", Ui.Good) : ("This can't be read. Use a dark color on a light background, or make it wider.", Ui.Warning);
                 Tell("");
             }
@@ -177,11 +185,16 @@ public sealed partial class ImagePart
             try { act(); }
             catch (InvalidOperationException e) { Tell(e.Message, true); }
         }
-        void Save(string ending) => Try(() =>
+        Task<bool> Save(string ending)
         {
-            var (code, look, wide) = (Ready(), _barLook, _barWide);
-            _ = SaveCode("Barcode", ending, () => BarPainter.File(code, look, wide, ending));
-        });
+            if (made is not { } code)
+            {
+                Tell(why, true);
+                return Task.FromResult(false);
+            }
+            var (look, wide) = (_barLook, _barWide);
+            return SaveCode("Barcode", ending, () => BarPainter.File(code, look, wide, ending));
+        }
         Control Color(string name, SKColor now, Action<SKColor> changed)
         {
             var row = (StackPanel)ColorChoice(now, changed);
@@ -201,21 +214,26 @@ public sealed partial class ImagePart
         var layer = Ui.Button("Add as a layer", () => Try(() =>
         {
             var b = BarPainter.Draw(Ready(), _barLook, _barWide);
-            ClosePanel();
+            KeepCode();
             AddLayer(ImageDoc.Of(b), "Barcode");
             Use(ImageTool.Move);
         }), "Puts the code on top of the open image, where you can move it and change its size");
         layer.IsVisible = Image != null;
         all.Add(Ui.Row(Ui.Button("Copy", () => _copyPanel?.Invoke(), "Copies the code as an image, to paste in another program (Ctrl+C)"), layer));
-        all.Add(Ui.Field("Save straight to a file", Ui.Row(Ui.Button("PNG…", () => Save(".png")), Ui.Button("SVG…", () => Save(".svg"), "Stays sharp in every size"), Ui.Button("PDF…", () => Save(".pdf"), "Stays sharp in every size"))));
+        all.Add(Ui.Field("Save straight to a file", Ui.Row(Ui.Button("PNG…", () => _ = Save(".png")), Ui.Button("SVG…", () => _ = Save(".svg"), "Stays sharp in every size"), Ui.Button("PDF…", () => _ = Save(".pdf"), "Stays sharp in every size"))));
         Panel("Barcode", "Open in the editor", () =>
         {
             var b = BarPainter.Draw(Ready(), _barLook, _barWide);
-            ClosePanel();
+            KeepCode();
             AddTab(ImageDoc.Of(b), "Barcode");
             return true;
         }, [.. all]);
-        _copyPanel = () => Try(() => _ = Put(BarPainter.Draw(Ready(), _barLook, _barWide)));
+        _copyPanel = () => Try(() =>
+        {
+            _ = Put(BarPainter.Draw(Ready(), _barLook, _barWide));
+            _codeKept = _codeNow;
+        });
+        OpenCodes(AskQr, () => Save(".png"));
         _side.Width = 368;
         _cover.Child = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(20), Children = { picture, told } };
         _cover.IsVisible = true;

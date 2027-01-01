@@ -30,7 +30,7 @@ public sealed partial class ImagePart : AppPart
     readonly StackPanel _layers = new() { Spacing = 4 };
     readonly Control _layerPanel;
     readonly ContentControl _layerSettings = new();
-    readonly Button _close, _undo, _redo, _zoom;
+    readonly Button _undo, _redo, _zoom;
     readonly MenuItem _menuUndo, _menuRedo, _menuDeck;
     readonly List<Control> _needImage = [], _needSelection = [], _needMask = [], _needView = [];
 
@@ -68,7 +68,6 @@ public sealed partial class ImagePart : AppPart
         _model = model;
         _undo = ClipTools.Tool("Undo", ClipTools.Undo, "", () => Run(Undo));
         _redo = ClipTools.Tool("Redo", ClipTools.Redo, "", () => Run(Redo));
-        _close = Ui.Button("Close", Close, "Closes the image that is open (Ctrl+W)");
         (_keyTips[_undo], _keyTips[_redo]) = (("Undo", "Undo", "Takes back what was done last"), ("Redo", "Redo", "Does it again"));
         foreach (var t in ImageTools.All) _commands.Add(new(t.Name, t.Key == Key.None ? "" : t.Key.ToString(), () => Use(t.Tool), Ready) { Group = "Tools" });
         _menuUndo = Item("Undo", Undo, "Ctrl+Z");
@@ -90,16 +89,16 @@ public sealed partial class ImagePart : AppPart
 
         foreach (var menu in new[]
         {
-            Sub("File", Item("New window", () => NewWindow?.Invoke(null), "Ctrl+Shift+N"), Item("New…", AskNew, "Ctrl+N", "An empty image in the size that you choose"), Item("Make a QR code or barcode…", AskQr, "Ctrl+Shift+Q", "Makes a QR code for a link, Wi-Fi, a contact and more, or a barcode"), Item("Read a QR code or barcode…", AskScan, "Ctrl+Shift+R", "Reads the codes of the open image, the screen or a file"), Item("Open…", () => _ = PickAndOpen(), "Ctrl+O"), Needs(Item("Close", Close, "Ctrl+W")), new Separator(),
+            Sub("File", Item("New window", Stay(() => NewWindow?.Invoke(null)), "Ctrl+Shift+N"), Item("New…", AskNew, "Ctrl+N", "An empty image in the size that you choose"), Item("Make a QR code or barcode…", AskQr, "Ctrl+Shift+Q", "Makes a QR code for a link, Wi-Fi, a contact and more, or a barcode"), Item("Read a QR code or barcode…", AskScan, "Ctrl+Shift+R", "Reads the codes of the open image, the screen or a file"), Item("Open…", () => _ = PickAndOpen(), "Ctrl+O"), Needs(Item("Close", Close, "Ctrl+W")), new Separator(),
                 Needs(Item("Save", () => _ = Save(), "Ctrl+S", "Saves to the same file. A new image asks for a place.")), Needs(Item("Save as…", () => _ = SaveAs(), "Ctrl+Shift+S", "Saves as PNG, JPG, WebP or BMP, or as an ImageMacro file that keeps the layers")),
                 Needs(Item("Export…", AskExport, "Ctrl+E", "Chooses the size and quality first, and shows how big the file will be")), new Separator(),
                 Item("Capture a part of the screen", () => _ = Capture(false), "Ctrl+Shift+C"), Item("Capture the whole screen", () => _ = Capture(true)), new Separator(),
                 Needs(_menuDeck), Needs(Item("Make a macro that finds this", MakeMacro, null, "Makes a macro that looks for this image, or the selected part, on the screen and moves the mouse there")), new Separator(),
                 Item("Convert files…", () => _ = AskConvert(), null, "Makes copies of many images in another format or size, without opening them here")),
-            Sub("Edit", Needs(_menuUndo), Needs(_menuRedo), new Separator(), Needs(Item("Cut", () => _ = Copy(true), "Ctrl+X")), Needs(Item("Copy", () => _ = Copy(false), "Ctrl+C", "Copies the selected part of the layer, or all of it")), Needs(Item("Copy everything", () => _ = CopyAll(), "Ctrl+Shift+X", "Copies all layers together")), Item("Paste", () => _ = Paste(), "Ctrl+V", "Asks whether the copied image opens in a tab or goes on this image"), Needs(Item("Delete", Delete, "Delete")), new Separator(),
-                Needs(Item("Fill with the color", FillAll, null, "Fills the selection, or the whole layer")), new Separator(), Item("Settings and shortcuts…", ShowSettings, null, "Choose the keys for everything in ImageMacro, and what happens when you paste")),
+            Sub("Edit", Needs(_menuUndo), Needs(_menuRedo), new Separator(), Needs(Item("Cut", () => _ = Copy(true), "Ctrl+X")), Needs(Item("Copy", CopyNow, "Ctrl+C", "Copies the selected part of the layer, or all of it")), Needs(Item("Copy everything", () => _ = CopyAll(), "Ctrl+Shift+X", "Copies all layers together")), Item("Paste", () => _ = Paste(), "Ctrl+V", "Asks whether the copied image opens in a tab or goes on this image"), Needs(Item("Delete", Delete, "Delete")), new Separator(),
+                Needs(Item("Fill with the color", FillAll, null, "Fills the selection, or the whole layer")), new Separator(), Item("Settings and shortcuts…", Stay(ShowSettings), null, "Choose the keys for everything in ImageMacro, and what happens when you paste")),
             Sub("Select", Needs(Item("All", () => Select(Selection.All), "Ctrl+A")), Needs(Item("None", () => Select((_, _) => null), "Ctrl+D"), _needSelection), Needs(Item("The other parts", () => Select((w, h) => Selection.Invert(Image!.Selected, w, h)), "Ctrl+I", "Selects what is not selected now")), Needs(Item("Soft edge…", AskFeather), _needSelection)),
-            Sub("View", Needs(Item("Zoom in", () => _view.ZoomTo(_view.Zoomed * 1.25), "Ctrl+OemPlus"), _needView), Needs(Item("Zoom out", () => _view.ZoomTo(_view.Zoomed / 1.25), "Ctrl+OemMinus"), _needView), Needs(Item("Show all", _view.Fit, "Ctrl+D0"), _needView), Needs(Item("Real size", () => _view.ZoomTo(1), "Ctrl+D1"), _needView)),
+            Sub("View", Needs(Item("Zoom in", Stay(() => _view.ZoomTo(_view.Zoomed * 1.25)), "Ctrl+OemPlus"), _needView), Needs(Item("Zoom out", Stay(() => _view.ZoomTo(_view.Zoomed / 1.25)), "Ctrl+OemMinus"), _needView), Needs(Item("Show all", Stay(_view.Fit), "Ctrl+D0"), _needView), Needs(Item("Real size", Stay(() => _view.ZoomTo(1)), "Ctrl+D1"), _needView)),
             Sub("Image", Needs(Item("Crop to the selection", CropToSelection), _needSelection), Needs(Item("Trim the edges", () => Whole("Trim", ImageEdit.Trim), null, "Takes away the see-through or one-colored edges")), new Separator(),
                 Needs(Item("Change the size…", AskResize, "Ctrl+R")), Needs(Item("Room around the image…", AskCanvas, null, "Makes the canvas bigger or smaller without changing what is on it")), new Separator(),
                 Needs(Item("Turn right", () => Whole("Turn right", d => ImageEdit.Turn(d, true)))), Needs(Item("Turn left", () => Whole("Turn left", d => ImageEdit.Turn(d, false)))), Needs(Item("Turn by an angle…", AskRotate)),
@@ -145,16 +144,16 @@ public sealed partial class ImagePart : AppPart
         }
         var quick = Ui.Row(
             Near(Top("New", ImageTools.New, "An empty image", AskNew, null, "New…"), Top("Open", ImageTools.Open, "Opens an image from a file", () => _ = PickAndOpen(), null, "Open…"), Top("Save", ImageTools.Save, "Saves to the same file", () => _ = Save(), _needImage, "Save"), Top("Capture", ImageTools.Capture, "Draw the part of the screen to capture", () => _ = Capture(false), null, "Capture a part of the screen"), Top("QR code", ImageTools.Qr, "Makes a QR code or a barcode", AskQr, null, "Make a QR code or barcode…"), Top("Read a code", ImageTools.Scan, "Reads QR codes and barcodes from the open image, the screen or a file", AskScan, null, "Read a QR code or barcode…")),
-            Near(Top("Cut", ClipTools.Cut, "Copies and deletes", () => _ = Copy(true), _needImage, "Cut"), Top("Copy", ClipTools.Copy, "Copies the selected part of the layer, or all of it", () => _ = Copy(false), _needImage, "Copy"), Top("Paste", ClipTools.Paste, "Asks whether the copied image opens in a tab or goes on this image", () => _ = Paste(), null, "Paste"), _undo, _redo),
+            Near(Top("Cut", ClipTools.Cut, "Copies and deletes", () => _ = Copy(true), _needImage, "Cut"), Top("Copy", ClipTools.Copy, "Copies the selected part of the layer, or all of it", CopyNow, _needImage, "Copy"), Top("Paste", ClipTools.Paste, "Asks whether the copied image opens in a tab or goes on this image", () => _ = Paste(), null, "Paste"), _undo, _redo),
             Near(Top("Turn left", ImageTools.TurnLeft, "A quarter of a turn", () => Whole("Turn left", d => ImageEdit.Turn(d, false)), _needImage), Top("Turn right", ImageTools.TurnRight, "A quarter of a turn", () => Whole("Turn right", d => ImageEdit.Turn(d, true)), _needImage)),
-            Near(Top("Zoom out", ClipTools.ZoomOut, "Ctrl and the mouse wheel do the same", () => _view.ZoomTo(_view.Zoomed / 1.25), _needView, "Zoom out"), _zoom, Top("Zoom in", ClipTools.ZoomIn, "Ctrl and the mouse wheel do the same", () => _view.ZoomTo(_view.Zoomed * 1.25), _needView, "Zoom in"), Top("Show all", ClipTools.ZoomAll, "Fits the image to the window", _view.Fit, _needView, "Show all")));
+            Near(Top("Zoom out", ClipTools.ZoomOut, "Ctrl and the mouse wheel do the same", Stay(() => _view.ZoomTo(_view.Zoomed / 1.25)), _needView, "Zoom out"), _zoom, Top("Zoom in", ClipTools.ZoomIn, "Ctrl and the mouse wheel do the same", Stay(() => _view.ZoomTo(_view.Zoomed * 1.25)), _needView, "Zoom in"), Top("Show all", ClipTools.ZoomAll, "Fits the image to the window", _view.Fit, _needView, "Show all")));
         quick.Spacing = 16;
 
         _layerPanel = LayerPanel();
         _side.Content = _layerPanel;
-        var frame = new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = new Panel { Children = { _view, _writes, _cover, _alert } } };
-        var middle = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10, Children = { new ScrollViewer { Content = tools, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, frame, _side } };
-        Grid.SetColumn(frame, 1);
+        _middle.Child = new Panel { Children = { _view, _writes, _cover, _alert } };
+        var middle = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10, Children = { new ScrollViewer { Content = tools, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, _middle, _side } };
+        Grid.SetColumn(_middle, 1);
         Grid.SetColumn(_side, 2);
         _tell.TextTrimming = _place.TextTrimming = TextTrimming.CharacterEllipsis;
         var bottom = new DockPanel { Children = { Docked(_place, Dock.Right), _tell } };
@@ -166,13 +165,11 @@ public sealed partial class ImagePart : AppPart
         foreach (var (i, c) in grid.Children.Index()) Grid.SetRow(c, i);
 
         var title = new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
-        _close.VerticalAlignment = VerticalAlignment.Center;
-        _needImage.Add(_close);
         // The tabs take its place when something is open.
         var hint = Ui.Hint("Open, paste, capture or drop an image here");
         (hint.TextWrapping, hint.TextTrimming) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis);
         _nothing.Children.AddRange([new TextBlock { Text = "No image open", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, hint]);
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), Docked(_close, Dock.Right), new Panel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _nothing, _tabRow } } } };
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), new Panel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _nothing, _tabRow } } } };
         var main = Ui.Card(grid);
         Grid.SetRow(main, 1);
         Content = new Grid { RowDefinitions = new("Auto,*"), Children = { head, main } };
@@ -206,8 +203,8 @@ public sealed partial class ImagePart : AppPart
             e.Handled = true;
             if (FilesIn(e) is { Count: > 0 } files) _ = Add(files);
         });
-        _commands.Add(new("Smaller brush", "OemOpenBrackets", () => Thicker(-1), Ready) { Group = "Tools" });
-        _commands.Add(new("Bigger brush", "OemCloseBrackets", () => Thicker(1), Ready) { Group = "Tools" });
+        _commands.Add(new("Smaller brush", "OemOpenBrackets", Stay(() => Thicker(-1)), Ready) { Group = "Tools" });
+        _commands.Add(new("Bigger brush", "OemCloseBrackets", Stay(() => Thicker(1)), Ready) { Group = "Tools" });
         Use(ImageTool.Move);
         AttachedToVisualTree += (_, _) => { model.Changed += ShowKeys; ShowKeys(); };
         DetachedFromVisualTree += (_, _) => model.Changed -= ShowKeys;
@@ -262,6 +259,9 @@ public sealed partial class ImagePart : AppPart
         IsVisible = false, Background = Ui.Panel, BorderBrush = Ui.Warning, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 8, 8, 8), Margin = new Thickness(20), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top
     };
 
+    /// <summary>The place of the image.</summary>
+    readonly Border _middle = new() { CornerRadius = new CornerRadius(6), ClipToBounds = true };
+
     // --- what shows --------------------------------------------------------------------
 
     void ShowAll()
@@ -294,8 +294,10 @@ public sealed partial class ImagePart : AppPart
 
     void ShowButtons()
     {
-        bool ready = Image != null && !_busy && !_inPanel;
+        bool ready = Ready();
         foreach (var c in _needImage) c.IsEnabled = ready;
+        // Any of them closes the codes, also when no image is open.
+        if (_codes != null && !_busy) foreach (var b in _tools.Values) b.IsEnabled = true;
         foreach (var c in _needView) c.IsEnabled = Image != null && _cover.IsVisible == false;
         foreach (var c in _needSelection) c.IsEnabled = ready && Image!.Selected != null;
         foreach (var c in _needMask) c.IsEnabled = ready && Image!.Layer.Mask != null;
@@ -460,10 +462,8 @@ public sealed partial class ImagePart : AppPart
     /// <summary>For an extra window that closes.</summary>
     public void Leave() => _job?.Cancel();
 
-    /// <summary>Goes on at once when everything is saved. Otherwise it asks, and goes on after a save or without one.</summary>
-    /// <param name="from">What the question opens at.</param>
-    /// <param name="more">Another way to go on.</param>
-    public void IfSaved(Control from, Action then, params Button[] more)
+    /// <summary>Goes on at once when the image is saved. Otherwise it asks, and goes on after a save or without one.</summary>
+    void IfSaved(Action then)
     {
         FinishText();
         if (Saved)
@@ -471,22 +471,28 @@ public sealed partial class ImagePart : AppPart
             then();
             return;
         }
-        var fly = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
-        var text = Ui.Hint($"Do you want to save the changes to \"{_title}\"?");
-        text.MaxWidth = 360;
         async Task First(Func<Task<bool>> save)
         {
             // A save that failed or was cancelled keeps the image open.
             if (await save()) then();
         }
-        var save = Ui.Button("Save", () => { fly.Hide(); _ = First(Save); });
-        save.Classes.Add("accent");
-        foreach (var b in more) b.Click += (_, _) => fly.Hide();
-        var all = Ui.Column(text, Ui.Row(save, Ui.Button("Save as…", () => { fly.Hide(); _ = First(SaveAs); }), Ui.Button("Don't save", () => { fly.Hide(); then(); }), Ui.Button("Cancel", fly.Hide)));
-        if (more.Length > 0) all.Children.Add(Ui.Row(more));
-        fly.Content = all;
-        fly.ShowAt(from);
+        AskToSave($"Do you want to save the changes to \"{_title}\"?", ("Save", () => _ = First(Save)), ("Save as…", () => _ = First(SaveAs)), ("Don't save", then));
     }
+
+    /// <summary>All questions about what is not saved come here, in the middle of the image that they are about.</summary>
+    void AskToSave(string question, params (string Text, Action Act)[] ways)
+    {
+        _question?.Hide();
+        var fly = _question = new Flyout { Placement = PlacementMode.Center };
+        var text = Ui.Hint(question);
+        text.MaxWidth = 360;
+        // The next question can open only after this one has closed.
+        var buttons = Ui.Row([.. ways.Select(w => Ui.Button(w.Text, () => { fly.Hide(); Dispatcher.UIThread.Post(w.Act); })), Ui.Button("Cancel", fly.Hide)]);
+        ((Button)buttons.Children[0]).Classes.Add("accent");
+        fly.Content = Ui.Column(text, buttons);
+        fly.ShowAt(_middle);
+    }
+    Flyout? _question;
 
     async Task PickAndOpen()
     {
@@ -676,13 +682,13 @@ public sealed partial class ImagePart : AppPart
         string keys = ImageKeys.Text(e.Key, e.KeyModifiers);
         var focus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         // What is written on the image keeps the keys of a text.
-        if (focus == _box ? !e.KeyModifiers.HasFlag(KeyModifiers.Control) || keys is "Ctrl+C" or "Ctrl+X" or "Ctrl+V" or "Ctrl+A" or "Ctrl+Z" or "Ctrl+Y" || e.KeyModifiers.HasFlag(KeyModifiers.Alt) : focus is TextBox or ComboBox or ComboBoxItem or Slider) return;
+        if (focus == _box ? !e.KeyModifiers.HasFlag(KeyModifiers.Control) || keys is "Ctrl+C" or "Ctrl+X" or "Ctrl+V" or "Ctrl+A" or "Ctrl+Z" or "Ctrl+Y" or "Ctrl+B" or "Ctrl+I" or "Ctrl+U" || e.KeyModifiers.HasFlag(KeyModifiers.Alt) : focus is TextBox or ComboBox or ComboBoxItem or Slider) return;
         int step = e.KeyModifiers == KeyModifiers.Shift ? 10 : 1;
         bool moves = _view.Tool is ImageTool.Move or ImageTool.MoveSelection && !_inPanel;
         Action? act = (e.Key, e.KeyModifiers) switch
         {
             (Key.C, KeyModifiers.Control) when _copyPanel != null => _copyPanel,
-            (Key.Escape, KeyModifiers.None) => _inPanel ? () => _cancelPanel?.Invoke() : _view.Cancel,
+            (Key.Escape, KeyModifiers.None) => _inPanel ? AskLeave : _view.Cancel,
             _ when Image == null => null,
             (Key.Space, KeyModifiers.None) => () => _view.Space(true),
             (Key.Enter, KeyModifiers.None) when _view.Tool == ImageTool.Crop && _view.CropBox != null => Crop,
@@ -697,7 +703,8 @@ public sealed partial class ImagePart : AppPart
             var command = _commands.FirstOrDefault(c => c.Keys(_model.Config) == keys);
             // Many programs have these for Redo too.
             if (command == null && keys == "Ctrl+Shift+Z") command = _commands.First(c => c.Name == "Redo");
-            if (command?.On() == true) act = () => Run(command.Act);
+            // Delete and the like are not for the image while codes are open over it.
+            if (command?.On() == true && !(_codes != null && command.Group == "Edit")) act = () => Run(command.Act);
         }
         if (act == null) return;
         e.Handled = true;
@@ -707,13 +714,28 @@ public sealed partial class ImagePart : AppPart
     /// <summary>Keys that can't be chosen for anything else.</summary>
     internal static bool Fixed(Key key, KeyModifiers with) => with == KeyModifiers.None && key is Key.Escape or Key.Enter or Key.Space || with is KeyModifiers.None or KeyModifiers.Shift && key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab;
 
-    bool Ready() => Image != null && !_busy && !_inPanel;
+    bool Ready() => Image != null && !_busy && (!_inPanel || _codes != null);
 
     /// <summary>Does what a button, a menu or a shortcut is for. A text that is being written is finished first.</summary>
     void Run(Action act)
     {
         FinishText();
-        act();
+        if (_codes == null || _stays.Contains(act) || act == (Action)CopyNow && _copyPanel != null) act();
+        else if (act != _codes) LeaveCodes(act);
+    }
+
+    /// <summary>What can be done without closing the codes.</summary>
+    readonly HashSet<Action> _stays = [];
+    Action Stay(Action act)
+    {
+        _stays.Add(act);
+        return act;
+    }
+
+    void CopyNow()
+    {
+        if (_copyPanel != null) _copyPanel();
+        else _ = Copy(false);
     }
 
     readonly List<ImageCommand> _commands = [];

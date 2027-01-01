@@ -12,16 +12,16 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 | Tool | What it does |
 | --- | --- |
-| Move (V) | Moves a layer, a mark or the selected part, and changes its size from the small squares. |
-| Hand (H) | Drags the view. The space bar and the middle mouse button do the same with any tool. |
+| Move selected pixels (V) | Moves the picture: the selected part, the whole layer or a mark, and changes its size from the small squares. |
+| Pan (H) | Moves the view, and nothing in the image. The space bar and the middle mouse button do the same with any tool. |
 | Select a box (M), Select an ellipse, Lasso (L) | Select a part. What you then do changes only that part. Buttons above the image choose whether the new part takes the place of the old selection, is added to it, is taken away from it, or leaves only what is in both or in one of them. A box and an ellipse can have any size, a fixed size or a fixed shape. |
 | Magic wand (W) | Selects what has nearly the same color. Drag the small square to start from another place. |
-| Move the selection (D) | Moves the selection or changes its size, and leaves the image as it is. |
+| Move selection (D) | Moves only the selected area or changes its size, and leaves the picture as it is. |
 | Crop (C) | Keeps only what is inside the box, in any shape or in a fixed one such as 16 : 9. |
 | Pick a color (I) | Takes a color from the image. |
 | Brush (B), Eraser (E) | Paint and erase, with size, hardness and opacity. The eraser is round or a box. |
 | Fill (G) | Fills what has nearly the same color. |
-| Text (T) | Click the image and write straight on it. The frame moves the text, its squares change the width and the size, and the round handle turns it. |
+| Text (T) | Click the image and write straight on it. The frame moves the text, its squares change the width and the size, and the round handle turns it. Buttons for bold, italic, underline and strikethrough, and Ctrl+B, Ctrl+I and Ctrl+U while you write. |
 | Arrow (A), Line (K), Box (R), Ellipse (O), Numbered step (N), Speech bubble, Highlighter (Q) | Mark things on the image. Each mark is a layer, so it can be moved and changed later. |
 | Blur and pixelate (P) | Hides a part of the image for good. **Pen** draws over it, **Box** hides a box, and **Layer** changes the whole layer or the selected part, with a slider for the strength and a button to apply it. |
 | Clone stamp (S) | Copies one place over another. |
@@ -31,10 +31,10 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 | Function | What it does |
 | --- | --- |
-| File > New | Asks the size, with ready sizes for computers, TVs, phones, tablets, social media, streaming, app stores and printing. |
+| File > New | Asks the size, with ready sizes for computers, TVs, phones, tablets, social media, streaming, app stores and printing. A star puts a size on the **Favorites** page. |
 | File > Open, Save, Save as | Opens PNG, JPG, WebP, BMP, GIF and ICO, and saves PNG, JPG, WebP and BMP. An ImageMacro file (.imagemacro) keeps the layers. |
 | File > Make a QR code or barcode | Makes a [QR code](#qr-codes) or a [barcode](#barcodes). |
-| File > Read a QR code or barcode | Reads the codes in the open image, on the screen or in a file. |
+| File > Read a QR code or barcode | Reads the codes in the open image, on the screen or in a file. Choosing any tool closes it, and the code maker too, which first asks about a code that is not saved. |
 | File > Export | Chooses the format, size and quality, and shows how big the file will be. |
 | File > Capture a part of the screen, Capture the whole screen | Takes a screenshot straight into the editor. |
 | File > To a Stream Deck key | Puts the image, or the selected part, on a key. |

@@ -75,6 +75,9 @@ public sealed partial class ImagePart
         async void Show()
         {
             again = true;
+            // At once, so that the newest one is asked about also while an older one is being drawn.
+            try { _codeNow = QrContent() is var t && t.Trim().Length > 0 ? (t, _qrLook) : null; }
+            catch (InvalidOperationException) { _codeNow = null; }
             if (runs) return;
             runs = true;
             while (again && open)
@@ -267,17 +270,17 @@ public sealed partial class ImagePart
         Control Sizes() => Ui.Column(Ui.Field("Side in pixels", Side()), Ui.Hint("Use 1000 or more for print."), Under("Empty edge", "squares", _qrLook.Margin, 0, 10, v => Look(l => l with { Margin = v })),
             Ui.Field("Works when a part is hidden", Ui.Choice([("Automatic", QrLevel.Auto), ("7 %", QrLevel.L), ("15 %", QrLevel.M), ("25 %", QrLevel.Q), ("30 %", QrLevel.H)], _qrLook.Level, v => Look(l => l with { Level = v }))), Ui.Hint("More of it makes the code denser. Automatic uses the most when there is a logo."));
 
-        async Task File(string ending)
+        async Task<bool> File(string ending)
         {
             (bool[,] Code, QrLook Look) now;
             try { now = Ready(); }
             catch (InvalidOperationException e)
             {
                 Tell(e.Message, true);
-                return;
+                return false;
             }
             int side = _qrSize;
-            await SaveCode(Name(), ending, () => ending == ".svg" ? QrPainter.Svg(now.Code, now.Look, side) : ending == ".pdf" ? QrPainter.Pdf(now.Code, now.Look, side) : ImageFiles.Encode(QrPainter.Draw(now.Code, now.Look, side), ending));
+            return await SaveCode(Name(), ending, () => ending == ".svg" ? QrPainter.Svg(now.Code, now.Look, side) : ending == ".pdf" ? QrPainter.Pdf(now.Code, now.Look, side) : ImageFiles.Encode(QrPainter.Draw(now.Code, now.Look, side), ending));
         }
 
         tabs.Children.AddRange(new[] { "Content", "Colors", "Shapes", "Logo", "Size" }.Select(t => (Control)Ui.Button(t, () => Tab(t))));
@@ -287,7 +290,9 @@ public sealed partial class ImagePart
             try
             {
                 var (code, look) = Ready();
+                var kept = _codeNow;
                 await Put(QrPainter.Draw(code, look, _qrSize));
+                _codeKept = kept;
             }
             catch (InvalidOperationException e) { Tell(e.Message, true); }
         }
@@ -301,7 +306,7 @@ public sealed partial class ImagePart
                 int side = Math.Min(_qrSize, Math.Min(Image!.Width, Image.Height));
                 if (side < code.GetLength(0) + 2 * look.Margin) throw new InvalidOperationException("The open image is too small for this code.");
                 var b = QrPainter.Draw(code, look, side);
-                ClosePanel();
+                KeepCode();
                 AddLayer(ImageDoc.Of(b), Name());
                 Use(ImageTool.Move);
             }
@@ -313,11 +318,12 @@ public sealed partial class ImagePart
         {
             var (code, look) = Ready();
             var b = QrPainter.Draw(code, look, _qrSize);
-            ClosePanel();
+            KeepCode();
             AddTab(ImageDoc.Of(b), Name());
             return true;
         }, CodeKind(), tabs, body, Ui.Row(copy, layer), files);
         _copyPanel = () => _ = Copy();
+        OpenCodes(AskQr, () => File(".png"));
         _closed = () => open = false;
         _side.Width = 368;
         _cover.Child = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(20), Children = { picture, told } };

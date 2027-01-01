@@ -83,6 +83,7 @@ public sealed partial class ImagePart
         if (Image != null) ways.Children.Insert(0, Ui.Button("From the open image", () => _ = Read(FromImage, "in the open image", true)));
         Panel("Read a code", "Close", () => true, Ui.Hint("Reads QR codes, barcodes and other codes. It is done on this computer, and nothing is sent anywhere."), ways, found);
         _closed = () => open = false;
+        OpenCodes(AskScan, null);
         if (Image != null) _ = Read(FromImage, "in the open image", true);
     }
 }
