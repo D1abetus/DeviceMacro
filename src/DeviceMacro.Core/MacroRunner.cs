@@ -880,7 +880,11 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.FindObject: await FindObject(s); break;
             case StepKind.WaitObject: await WaitObject(s); break;
             case StepKind.ScanObjects: await ScanObjects(s); break;
-            case StepKind.Screenshot: (player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Take(Desk, s); break;
+            case StepKind.Screenshot:
+                var shots = player.Screenshots ?? throw new InvalidOperationException("Screenshots can't be taken here.");
+                if (s.Area != SearchArea.Drawn) shots.Take(Desk, s);
+                else if (await AreaToRead(s) is { } shot) shots.Take(Desk, s, shot);
+                break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
             case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
             case StepKind.AppVolume:

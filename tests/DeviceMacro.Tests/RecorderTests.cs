@@ -526,6 +526,79 @@ public class RecorderTests
     }
 
     [Fact]
+    public async Task The_person_draws_the_area_of_a_screenshot()
+    {
+        async Task<(int Limit, List<(int, int)> Sizes, List<string> Log, List<string> Failed)> Play(Area? drawn, Action<MacroStep>? change = null, bool held = false)
+        {
+            string home = Directory.CreateTempSubdirectory().FullName;
+            var (limit, input, failed) = (0, new FakeInput(), new List<string>());
+            var step = new MacroStep { Kind = StepKind.Screenshot, Area = SearchArea.Drawn, TimeoutMs = 700 };
+            change?.Invoke(step);
+            using var player = new MacroPlayer(input) { Screenshots = new(home, PictureFile.Encode), Desktop = new FakeDesktop { Draws = (ms, _) => { limit = ms; return Task.FromResult(drawn); } } };
+            player.Failed += (_, why) => failed.Add(why);
+            var ended = new TaskCompletionSource();
+            player.Ended += _ => ended.TrySetResult();
+            player.Press("x", new Macro { Steps = [step, new() { Kind = StepKind.Text, Text = "next" }, new() { Kind = StepKind.Label, Label = "end" }, new() { Kind = StepKind.Text, Text = "end" }] });
+            await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            List<(int, int)> sizes = [.. Directory.GetFiles(home).Select(f => { using var b = SkiaSharp.SKBitmap.Decode(f); return (b.Width, b.Height); })];
+            return (limit, sizes, [.. input.Log], failed);
+        }
+        // What goes over the edge of the screen is left out.
+        var (limit, sizes, log, failed) = await Play(new(390, 10, 40, 30));
+        Assert.Empty(failed);
+        Assert.Equal((700, (10, 30)), (limit, Assert.Single(sizes)));
+        Assert.Equal(["text:next", "text:end"], log);
+        // Nobody drew, so there is no picture.
+        (_, sizes, log, failed) = await Play(null);
+        Assert.Equal("No area was drawn on the screen.", Assert.Single(failed));
+        Assert.Empty(sizes);
+        Assert.Empty(log);
+        (_, sizes, log, failed) = await Play(null, s => s.GoOn = true);
+        Assert.Empty(failed);
+        Assert.Empty(sizes);
+        Assert.Equal(["text:next", "text:end"], log);
+        (_, _, log, failed) = await Play(null, s => s.Label = "end");
+        Assert.Empty(failed);
+        Assert.Equal(["text:end"], log);
+    }
+
+    [AvaloniaFact]
+    public async Task User_capture_of_a_screenshot_has_a_time_limit()
+    {
+        string home = Directory.CreateTempSubdirectory().FullName;
+        var step = new MacroStep { Kind = StepKind.Screenshot, Area = SearchArea.Drawn, TimeoutMs = 30_000, Label = "end", To = home, SaveAs = ShotFormat.Png, Text = "Screenshot" };
+        Assert.Equal("Take a screenshot of the area you draw as PNG", MacroText.Describe(step));
+        Assert.Contains("at most 30 s", MacroText.Details(step));
+        var settle = ScreenPick.Settle;
+        ScreenPick.Settle = TimeSpan.Zero;
+        try
+        {
+            Area? drawn = null;
+            var desk = new FakeDesktop { Draws = (_, _) => Task.FromResult(drawn) };
+            using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
+            var d = new StepDialog(model, step, "Take a screenshot");
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            UiTests.Shot(d, "280-screenshot-user-capture");
+            bool Says(string start) { Dispatcher.UIThread.RunJobs(); return d.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text?.StartsWith(start) == true); }
+            UiTests.Click(d, "Test");
+            await Wait.Until(() => Says("No area was drawn."), "giving up");
+            Assert.Empty(Directory.GetFiles(home));
+            drawn = new(10, 10, 60, 40);
+            UiTests.Click(d, "Test");
+            await Wait.Until(() => Says("Saved "), "a screenshot");
+            Assert.Single(Directory.GetFiles(home));
+            // Another area has no limit and nothing to give up.
+            var area = d.GetVisualDescendants().OfType<ComboBox>().First();
+            area.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((SearchArea.Screen, null, null), (d.Step.Area, d.Step.TimeoutMs, d.Step.Label));
+            d.Close();
+        }
+        finally { ScreenPick.Settle = settle; }
+    }
+
+    [Fact]
     public void See_through_pixels_match_anything()
     {
         var desk = new FakeDesktop();

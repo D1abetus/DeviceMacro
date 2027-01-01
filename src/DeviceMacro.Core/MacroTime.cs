@@ -165,6 +165,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
                 case StepKind.ScanWifi or StepKind.ScanBluetooth: return new(0, 0, Open: true);
                 case StepKind.WaitSignal or StepKind.ConnectWifi or StepKind.ConnectBluetooth or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.Screenshot when s.Area == SearchArea.Drawn: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.WaitTime or StepKind.Speak: return new(0, 0, Open: true);
                 // Giving up can stop the macro or go to a label.
                 case StepKind.Ask or StepKind.Choose: return new(0, 0, Open: true, MayStop: s.GoOn != true);

@@ -206,7 +206,7 @@ sealed class AreaCover : Window
             {
                 long left = timeout - (Environment.TickCount64 - start);
                 if (timeout > 0 && left <= 0 && !covers.Any(c => c._dragging)) done.TrySetResult(null);
-                string text = "Drag over the area that the macro reads. Esc or a right click gives up." + (timeout > 0 && left > 0 ? $"\nTime left: {MacroText.Time((int)((left + 999) / 1000 * 1000))}" : "");
+                string text = "Drag over the area for the macro. Esc or a right click gives up." + (timeout > 0 && left > 0 ? $"\nTime left: {MacroText.Time((int)((left + 999) / 1000 * 1000))}" : "");
                 foreach (var c in covers.Where(c => c._sheet.Text != text))
                 {
                     c._sheet.Text = text;

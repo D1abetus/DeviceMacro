@@ -49,7 +49,7 @@ public partial class UiTests
     }
 
     /// <summary>Last picks the button lowest in the window, when the profile row has one with the same text.</summary>
-    static void Click(Window w, string text, bool last = false)
+    internal static void Click(Window w, string text, bool last = false)
     {
         var all = w.GetVisualDescendants().OfType<Button>().Where(x => x.Content as string == text && x.IsEffectivelyVisible).ToList();
         Press(last ? all[^1] : all[0]);

@@ -72,7 +72,7 @@ public static class StepSearch
         ["Find an image"] = "picture search screen",
         ["Find a text (OCR)"] = "search read screen",
         ["Read all text (OCR)"] = "scan read screen",
-        ["Take a screenshot"] = "capture picture save",
+        ["Take a screenshot"] = "user capture picture save draw area",
         ["Open a web address"] = "url link website browser internet page",
         ["IF server answers (ping)"] = "network internet connection online check",
         ["IF program is running"] = "process application app exe open",

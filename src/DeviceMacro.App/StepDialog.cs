@@ -1788,6 +1788,8 @@ public sealed class StepDialog : Dialog
             if (v == SearchArea.Region) s.Region ??= [0, 0, 400, 300];
             // Only drawing takes time. Without a limit a macro would wait for somebody who has left.
             if (drawn) s.TimeoutMs = v == SearchArea.Drawn ? s.TimeoutMs ?? 30_000 : null;
+            // The other areas of a screenshot have nothing to give up, and a label left behind would be looked for.
+            if (s.Kind == StepKind.Screenshot && v != SearchArea.Drawn) (s.GoOn, s.Label) = (null, null);
         })));
         if (now == SearchArea.Place) return [list, Coordinates(s)];
         if (now == SearchArea.Drawn) return [list, Hint("When the macro comes to this step, the screen goes darker and you drag over the area with the left mouse button held down. Esc or a right click gives up.")];
@@ -2007,7 +2009,8 @@ public sealed class StepDialog : Dialog
     Control[] ScreenshotParts(MacroStep s)
     {
         var format = s.SaveAs ?? ShotFormat.Png;
-        List<Control> all = [.. AreaChoice(s, false, "Take a picture of"),
+        List<Control> all = [.. AreaChoice(s, false, "Take a picture of", true),
+            .. s.Area == SearchArea.Drawn ? new[] { Limit(s), Hint("The same happens if you give up. Then no picture is saved.") } : [],
             Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.Screenshots.Home)),
             Field("File type", Pick(MacroText.ShotFormats, format, v => Redraw(() => s.SaveAs = v)))];
         if (Screenshots.HasQuality(format)) all.Add(Ui.Row(new TextBlock { Text = "Quality" }, Ui.Number(s.Count ?? Screenshots.Quality, 1, 100, 5, v => s.Count = v), Ui.Hint("% (smaller makes a smaller file)")));
@@ -2424,7 +2427,12 @@ public sealed class StepDialog : Dialog
         try
         {
             var s = Now(Step).Copy();
-            _result.Text = $"Saved {await ScreenPick.Behind(this, () => Task.Run(() => _model.Screenshots.Take(d, s)))}";
+            _result.Text = await ScreenPick.Behind(this, async () =>
+            {
+                Area? drawn = null;
+                if (s.Area == SearchArea.Drawn && (drawn = await AreaNow(d, s)) == null) return "No area was drawn.";
+                return $"Saved {await Task.Run(() => _model.Screenshots.Take(d, s, drawn))}";
+            });
         }
         catch (Exception e) { _result.Text = e.Message; }
     }
