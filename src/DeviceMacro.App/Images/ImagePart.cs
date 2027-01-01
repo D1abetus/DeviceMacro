@@ -22,7 +22,8 @@ public sealed partial class ImagePart : AppPart
     readonly AppModel _model;
     readonly ImageView _view = new();
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock _name = new() { FontWeight = FontWeight.SemiBold }, _about = Ui.Hint(""), _tell = Ui.Hint(""), _place = Ui.Hint("");
+    readonly StackPanel _nothing = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _tell = Ui.Hint(""), _place = Ui.Hint("");
     readonly Dictionary<ImageTool, Button> _tools = [];
     readonly StackPanel _options = new() { Orientation = Orientation.Horizontal, Spacing = 12, MinHeight = 34 };
     readonly ContentControl _side = new() { Width = 272 };
@@ -33,6 +34,8 @@ public sealed partial class ImagePart : AppPart
     readonly MenuItem _menuUndo, _menuRedo, _menuDeck;
     readonly List<Control> _needImage = [], _needSelection = [], _needMask = [], _needView = [];
 
+    /// <summary>The size of the image and if it is saved, for the corner at the bottom.</summary>
+    string _about = "";
     bool _busy, _inPanel;
     CancellationTokenSource? _job;
     /// <summary>What was copied here last. Its see-through parts would not always survive on the clipboard of Windows.</summary>
@@ -159,14 +162,17 @@ public sealed partial class ImagePart : AppPart
         _tabRow.CloseAsked += key => Run(() => CloseTab((ImageTab)key));
         _tabRow.WindowAsked += key => Run(() => MoveOut((ImageTab)key));
         _tabRow.Moved += MoveTab;
-        var grid = new Grid { RowDefinitions = new("Auto,Auto,Auto,*,Auto"), RowSpacing = 10, Children = { quick, _tabRow, new ScrollViewer { Content = _options, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }, middle, bottom } };
+        var grid = new Grid { RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = 10, Children = { quick, new ScrollViewer { Content = _options, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }, middle, bottom } };
         foreach (var (i, c) in grid.Children.Index()) Grid.SetRow(c, i);
 
         var title = new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
         _close.VerticalAlignment = VerticalAlignment.Center;
         _needImage.Add(_close);
-        (_about.TextWrapping, _about.TextTrimming, _name.TextTrimming) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, TextTrimming.CharacterEllipsis);
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), Docked(_close, Dock.Right), new StackPanel { Margin = new Thickness(24, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _about } } } };
+        // The tabs take its place when something is open.
+        var hint = Ui.Hint("Open, paste, capture or drop an image here");
+        (hint.TextWrapping, hint.TextTrimming) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis);
+        _nothing.Children.AddRange([new TextBlock { Text = "No image open", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, hint]);
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), Docked(_close, Dock.Right), new Panel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _nothing, _tabRow } } } };
         var main = Ui.Card(grid);
         Grid.SetRow(main, 1);
         Content = new Grid { RowDefinitions = new("Auto,*"), Children = { head, main } };
@@ -270,11 +276,9 @@ public sealed partial class ImagePart : AppPart
     void ShowHead()
     {
         if (Image is { } d)
-        {
-            _name.Text = _title;
-            _about.Text = $"{d.Width} x {d.Height}  ·  {(d.Layers.Count == 1 ? "1 layer" : $"{d.Layers.Count} layers")}  ·  {(Saved ? "saved" : "not saved")}";
-        }
-        else (_name.Text, _about.Text) = ("No image open", "Open, paste, capture or drop an image here");
+            _about = $"{d.Width} x {d.Height}  ·  {(d.Layers.Count == 1 ? "1 layer" : $"{d.Layers.Count} layers")}  ·  {(Saved ? "saved" : "not saved")}";
+        else _about = "";
+        _nothing.IsVisible = Image == null;
         NameChanged?.Invoke(Image == null ? "" : Saved ? _title : _title + " *");
         ShowPlace();
     }
@@ -284,7 +288,7 @@ public sealed partial class ImagePart : AppPart
         _zoom.Content = $"{Math.Round(_view.Zoomed * 100)} %";
         string text = _view.Under is var (x, y) ? $"{x}, {y}" : "";
         if (Image?.Selected is { } s) text = $"Selection {s.Bounds.Width} x {s.Bounds.Height}" + (text.Length > 0 ? $"  ·  {text}" : "");
-        _place.Text = text;
+        _place.Text = text.Length > 0 && _about.Length > 0 ? $"{_about}  ·  {text}" : _about + text;
     }
 
     void ShowButtons()

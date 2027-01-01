@@ -29,7 +29,7 @@ sealed class ImageTab(ImageHistory history, string title)
 public sealed partial class ImagePart
 {
     readonly List<ImageTab> _tabs = [];
-    readonly PartTabs _tabRow = new();
+    readonly PartTabs _tabRow = new() { OneRow = true };
     ImageTab? _tab;
 
     ImageHistory? _history => _tab?.History;
