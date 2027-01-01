@@ -867,7 +867,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.WaitVoice: await WaitVoice(s); break;
             case StepKind.WaitSound:
                 var hearing = player.Hearing ?? throw new InvalidOperationException("Sounds can't be heard here.");
-                if (await hearing.Wait(s, stop, () => gate.On) < 0) TimeRanOut(s, "The sound was not heard in time.");
+                int which = await hearing.Wait(s, stop, () => gate.On);
+                if (which < 0) TimeRanOut(s, "The sound was not heard in time.");
+                else if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, s.Hear!.Clips[which].Name);
                 break;
             // Like a text that is typed, it would stand still whenever a debugged macro waits for the next step.
             case StepKind.Speak when s.Finish == true || options?.Debug != null: await Talking.Say(player.Speaker, player.Sounds, s, gate, stop); break;

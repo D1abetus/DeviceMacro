@@ -208,7 +208,7 @@ public sealed class StepDialog : Dialog
         ],
         StepKind.WaitVoice => WaitVoiceParts(s),
         StepKind.IfVoice => IfVoiceParts(s),
-        StepKind.WaitSound => [new SoundStepPanel(_model, s), Limit(s)],
+        StepKind.WaitSound => [new SoundStepPanel(_model, s), SoundVariable(s), Limit(s)],
         StepKind.Speak =>
         [
             Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), .. VoiceAndOutput(s),
@@ -767,6 +767,13 @@ public sealed class StepDialog : Dialog
     }
 
     static TextBlock SpeechHint() => Hint("Your speech is recognized on this computer and is not sent anywhere. The microphone is open only while this step listens. The first use downloads the speech model from GitHub (490 MB), unless VoiceMacro has it already, and Test does that too.");
+
+    static Control SoundVariable(MacroStep s)
+    {
+        var name = Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220);
+        ToolTip.SetTip(name, "Gets the name that the heard sound has in the list. IF variable can compare it, to do different things for different sounds. Leave it empty if you don't need it.");
+        return Ui.Row(new TextBlock { Text = "Save the name of the heard sound to the variable" }, name);
+    }
 
     Control[] WaitVoiceParts(MacroStep s) =>
     [

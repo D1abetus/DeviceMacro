@@ -44,7 +44,7 @@ sealed class SoundStepPanel : StackPanel
         _rename = new Button { Content = "Rename" };
         _rename.Click += (_, _) => { if (_chosen is { } c) Ui.AskName(_rename, c.Name, name => { c.Name = name; Changed(); }); };
         _delete = Ui.Button("Delete", Delete);
-        var list = new Border { Background = Ui.Well, CornerRadius = new(6), Padding = new(4), Child = new ScrollViewer { Content = _rows, Height = 4 * RowHeight } };
+        var list = new Border { Background = Ui.Well, CornerRadius = new(6), Padding = new(4), Child = new ScrollViewer { Content = _rows, Height = 3 * RowHeight } };
 
         AutomationProperties.SetName(_threshold, "Threshold Level");
         ToolTip.SetTip(_threshold, "Higher needs a more exact match. Lower reacts more easily.");
@@ -61,7 +61,7 @@ sealed class SoundStepPanel : StackPanel
             Ui.Row(new TextBlock { Text = "Threshold Level" }, _threshold, _value, _listen)]);
         if (_monitor != null)
         {
-            _view = new ScoreView(_monitor) { Height = 130 };
+            _view = new ScoreView(_monitor) { Height = 110 };
             _view.ThresholdPicked += v => _threshold.Value = Math.Clamp(v, LeastThreshold, 1);
             _monitor.StateChanged += () => Dispatcher.UIThread.Post(ShowMonitor);
             _monitor.Hit += id => Dispatcher.UIThread.Post(() => { if (_hear.Clips.FirstOrDefault(c => c.Id == id) is { } c) _heard.Text = $"{DateTime.Now:HH:mm:ss}  Heard \"{c.Name}\""; });
