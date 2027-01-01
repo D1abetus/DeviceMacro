@@ -2212,13 +2212,21 @@ public sealed class StepDialog : Dialog
         file.Add(Hint("A file that is there already is never replaced."));
         var after = s.Shot ?? ShotAfter.Save;
         List<Control> then = [Field("What to do", Pick<ShotAfter>([("Save file", ShotAfter.Save), ("Open ImageMacro", ShotAfter.Open), ("Save file and open ImageMacro", ShotAfter.SaveAndOpen)], after, v => Redraw(() => s.Shot = v == ShotAfter.Save ? null : v)))];
-        if (after != ShotAfter.Save) then.Add(Ui.Column(Check("Open as minimized", s.OpensMinimized, v => s.OpensMinimized = v), Hint("The window waits on the taskbar and does not come in front of a game.")));
+        if (after != ShotAfter.Save) then.AddRange(OpenParts(s, "ImageMacro", OpenIn.Tab));
         if (after == ShotAfter.Open) then.Add(Hint("The picture is not saved until you save it in ImageMacro."));
         all.Add(Frame("After the picture", [.. then]));
         if (after != ShotAfter.Open) all.Add(Frame("File", [.. file]));
         all.Add(Test("Test", ShootNow));
         return [.. all];
     }
+
+    /// <summary>How ClipMacro or ImageMacro opens what the step made.</summary>
+    Control[] OpenParts(MacroStep s, string part, OpenIn usual) =>
+    [
+        Ui.Column(Field("Open in", Pick<OpenIn>([("New window", OpenIn.Window), ("Tab", OpenIn.Tab)], s.OpenIn ?? usual, v => Redraw(() => s.OpenIn = v))),
+            Hint((s.OpenIn ?? usual) == OpenIn.Tab ? $"A tab comes to the {part} window that was opened last. When only the main window is open, a new window opens." : "Each one gets a window of its own.")),
+        Ui.Column(Check("Open as minimized", s.OpensMinimized, v => s.OpensMinimized = v), Hint("The window waits on the taskbar and does not come in front of a game."))
+    ];
 
     enum Recording { StartStop, StartPause, Start, Pause, Stop }
 
@@ -2284,16 +2292,16 @@ public sealed class StepDialog : Dialog
             // A step from an older version is shown as what it is closest to.
             var after = s.After ??= ClipAfter.Open;
             List<Control> end = [];
-            end.Add(Field("What to do", Pick<ClipAfter>([("Open ClipMacro", ClipAfter.Open), ("Save", ClipAfter.Save)], after, v => Redraw(() => s.After = v))));
+            end.Add(Field("What to do", Pick<ClipAfter>([("Save file", ClipAfter.Save), ("Open ClipMacro", ClipAfter.Open), ("Save file and open ClipMacro", ClipAfter.SaveAndOpen)], after, v => Redraw(() => s.After = v))));
             var fixes = Ui.Column([.. MacroText.SoundFixNames.Select(f => Check(f.Name, s.Fixes?.Contains(f.Value), v =>
             {
                 List<SoundFix> chosen = [.. (s.Fixes ?? []).Where(x => x != f.Value), .. v == true ? new[] { f.Value } : []];
                 s.Fixes = chosen.Count > 0 ? chosen : null;
             }))]);
             fixes.Spacing = 2;
+            if (after != ClipAfter.Save) end.AddRange(OpenParts(s, "ClipMacro", OpenIn.Window));
             if (after == ClipAfter.Open)
-                end.AddRange([Ui.Column(Check("Open as minimized", s.OpensMinimized, v => s.OpensMinimized = v), Hint("The window waits on the taskbar and does not come in front of a game.")),
-                    Field("Do these when it opens", fixes), Hint("The recording is not saved until you save it in ClipMacro, and Undo brings it back as it was before these. Every recording opens in a new ClipMacro window, so you can start another one while the earlier ones stay open.")]);
+                end.AddRange([Field("Do these when it opens", fixes), Hint("The recording is not saved until you save it in ClipMacro, and Undo brings it back as it was before these. You can start another recording while the earlier ones stay open.")]);
             else
                 end.AddRange([Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)),
                     Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)), Field("Before saving", fixes),

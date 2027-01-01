@@ -18,14 +18,17 @@ public sealed record RecordingSetup(AudioSource Source, string Folder, Action<st
     public Func<string, ClipEnd, string>? Finish { get; init; }
 }
 
-/// <summary>What happens to a recording when it is stopped: it opens in ClipMacro without being saved, or it is saved ready.</summary>
-public enum ClipAfter { Open, Save }
+/// <summary>What happens to a recording when it is stopped: it opens in ClipMacro without being saved, it is saved ready, or it is saved and then opened.</summary>
+public enum ClipAfter { Open, Save, SaveAndOpen }
+/// <summary>Where ClipMacro and ImageMacro open what a macro made: a new window each time, or a tab in the window that is open.</summary>
+public enum OpenIn { Window, Tab }
 public enum SoundFormat { Wav, Mp3, M4a, Flac }
 
 /// <summary>What a macro step does with the recording that it ends.</summary>
 /// <param name="Folder">Where it is saved. Null is the folder of the clips.</param>
 /// <param name="Minimized">The window that opens waits on the taskbar.</param>
-public sealed record ClipEnd(ClipAfter After, string? Folder = null, SoundFormat Format = SoundFormat.Wav, IReadOnlyList<SoundFix>? Fixes = null, bool Minimized = false);
+/// <param name="Tab">It opens in a window that is open already, if there is one.</param>
+public sealed record ClipEnd(ClipAfter After, string? Folder = null, SoundFormat Format = SoundFormat.Wav, IReadOnlyList<SoundFix>? Fixes = null, bool Minimized = false, bool Tab = false);
 
 /// <summary>One recording, from its start until its file is ready.</summary>
 public sealed class ClipTake
@@ -112,8 +115,8 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     public Task Do(MacroStep s, CancellationToken cancel = default) => Do(s.Turn ?? Turn.Toggle, s.Pauses == true, s.Device is { } device ? new(device, s.Playing == true) : null,
         s.After switch
         {
-            ClipAfter.Open => new(ClipAfter.Open, Fixes: s.Fixes, Minimized: s.OpensMinimized == true),
-            ClipAfter.Save => new(ClipAfter.Save, MacroRunner.FilePath(s.To) is { Length: > 0 } folder ? folder : null, s.SoundAs ?? SoundFormat.Wav, s.Fixes),
+            ClipAfter.Open => new(ClipAfter.Open, Fixes: s.Fixes, Minimized: s.OpensMinimized == true, Tab: s.OpenIn == OpenIn.Tab),
+            ClipAfter.Save or ClipAfter.SaveAndOpen => new(s.After.Value, MacroRunner.FilePath(s.To) is { Length: > 0 } folder ? folder : null, s.SoundAs ?? SoundFormat.Wav, s.Fixes, s.OpensMinimized == true, s.OpenIn == OpenIn.Tab),
             _ => null
         }, null, null, cancel);
 
@@ -295,7 +298,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             string reason = why ?? (how.Above is { } least ? $"Nothing was louder than {least} dB, the level of sound activated recording." : "The recording was stopped before any sound came.");
             return () => Failed?.Invoke(take, reason);
         }
-        if (take.End is { After: ClipAfter.Save } end && how.Finish is { } finish)
+        if (take.End is { After: ClipAfter.Save or ClipAfter.SaveAndOpen } end && how.Finish is { } finish)
             try { _elsewhere = path = finish(path, end with { Folder = end.Folder ?? how.Folder }); }
             // The WAV file is still there, so nothing is lost.
             catch (Exception e) { why = $"{why} It stayed as it was recorded, because it could not be saved as the step wants: {e.Message}".Trim(); }

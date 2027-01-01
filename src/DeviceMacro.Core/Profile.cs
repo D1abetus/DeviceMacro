@@ -200,6 +200,8 @@ public sealed class MacroStep
     public ShotAfter? Shot { get; set; }
     /// <summary>The ClipMacro or ImageMacro window that opens waits on the taskbar, so that it does not come in front of a game.</summary>
     public bool? OpensMinimized { get; set; }
+    /// <summary>Null is a new window for a recording and a tab for a screenshot.</summary>
+    public OpenIn? OpenIn { get; set; }
     public SoundFormat? SoundAs { get; set; }
     /// <summary>What is cleaned before the recording is saved, or when it opens in ClipMacro.</summary>
     public List<SoundFix>? Fixes { get; set; }

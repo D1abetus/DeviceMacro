@@ -19,8 +19,8 @@ public sealed class Screenshots(string home, Func<Picture, ShotFormat, int, byte
 
     public string Home => home;
 
-    /// <summary>Opens a picture in ImageMacro: the picture, the file it was saved to or null, and whether the window waits on the taskbar. Null where there is no ImageMacro.</summary>
-    public Action<Picture, string?, bool>? Open { get; set; }
+    /// <summary>Opens a picture in ImageMacro: the picture, the file it was saved to or null, whether the window waits on the taskbar, and whether it is a tab in a window that is open. Null where there is no ImageMacro.</summary>
+    public Action<Picture, string?, bool, bool>? Open { get; set; }
 
     /// <summary>Only JPG and WebP leave something out to make the file smaller.</summary>
     public static bool HasQuality(ShotFormat f) => f is ShotFormat.Jpg or ShotFormat.WebP;
@@ -40,7 +40,7 @@ public sealed class Screenshots(string home, Func<Picture, ShotFormat, int, byte
         if (area.IsEmpty) throw new InvalidOperationException(s.Area == SearchArea.Window ? "The window in front is not on the screen." : "The chosen area is not on the screen.");
         var picture = desk.Look(area);
         string? file = s.Shot == ShotAfter.Open ? null : Save(picture, s);
-        if (opens) Open!(picture, file, s.OpensMinimized == true);
+        if (opens) Open!(picture, file, s.OpensMinimized == true, s.OpenIn != OpenIn.Window);
         return file;
     }
 

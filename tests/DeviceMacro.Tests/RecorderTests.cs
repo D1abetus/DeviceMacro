@@ -1325,6 +1325,9 @@ public partial class UiTests
         Shot(open, "64-screenshot-open");
         Assert.Equal((ShotAfter.Open, true), (open.Step.Shot, open.Step.OpensMinimized));
         Assert.DoesNotContain(open.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "File name");
+        Click(open, "New window");
+        Assert.Equal("opens ImageMacro in a new window minimized", MacroText.Details(open.Step));
+        Click(open, "Tab");
         Assert.Equal(("Take a screenshot of the whole screen", "opens ImageMacro minimized"), (MacroText.Describe(open.Step), MacroText.Details(open.Step)));
         open.Close();
         var shoot = new StepDialog(model, macro.Steps.Single(s => s.Kind == StepKind.Screenshot), "Take a screenshot");
