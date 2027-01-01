@@ -245,6 +245,7 @@ public static class MacroText
             DesktopAction.GoTo => $"Go to virtual desktop {Number(s, StepNumbers.Count, s.Count ?? 1)}",
             var d => DesktopActions.First(a => a.Value == d).Name
         },
+        StepKind.Wallpaper => $"Set the wallpaper {FileName(s.Target)}",
         StepKind.PrintWindow => "Print the active window",
         StepKind.Print => $"Print {FileName(s.Target)}",
         StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", PowerAction.LogOut => "Log out of Windows", _ => "Lock the computer" },
@@ -266,6 +267,9 @@ public static class MacroText
         StepKind.PadStealth => "Launchpad stealth on or off",
         _ => Media(s.Media)
     };
+
+    /// <summary>With the names that Windows has for them in its settings.</summary>
+    public static readonly (string Name, WallpaperFit Value)[] WallpaperFits = [("Fill", WallpaperFit.Fill), ("Fit", WallpaperFit.Fit), ("Stretch", WallpaperFit.Stretch), ("Tile", WallpaperFit.Tile), ("Center", WallpaperFit.Center), ("Span", WallpaperFit.Span)];
 
     public static readonly (string Name, DesktopAction Value)[] DesktopActions = [("Go to the next virtual desktop", DesktopAction.Next), ("Go to the previous virtual desktop", DesktopAction.Previous),
         ("Go to a virtual desktop by number", DesktopAction.GoTo), ("Make a new virtual desktop", DesktopAction.New), ("Close this virtual desktop", DesktopAction.Close), ("Open Task View", DesktopAction.TaskView)];
@@ -469,6 +473,8 @@ public static class MacroText
         Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && (v != 100 || StepNumbers.Any(s, StepNumbers.Volume)), $"volume {Number(s, StepNumbers.Volume, s.Volume)}%");
         Add(s.Kind is StepKind.Print or StepKind.PrintWindow, s.Printer == null ? "on the default printer" : $"on {s.Printer}");
+        Add(s.Kind == StepKind.Wallpaper, WallpaperFits.First(f => f.Value == (s.Fit ?? WallpaperFit.Fill)).Name.ToLowerInvariant());
+        Add(s.Kind == StepKind.Wallpaper && s.Count != null, $"screen {Number(s, StepNumbers.Count, s.Count)}");
         Add(s.Kind == StepKind.Office, Keys(s.Shortcut));
         Add(s.Kind == StepKind.Office && s.ToFront != true, "to the window in front");
         Add(s.Kind == StepKind.MousePath, $"{Time(MouseTrail.Parse(s.Trail).Sum(p => p.Ms))}");

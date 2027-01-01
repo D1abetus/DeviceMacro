@@ -130,9 +130,13 @@ public static class MacroFiles
 {
     public static bool Exists(string? path) => MacroRunner.FileExists(path);
     /// <summary>The file that a step prints, or what is wrong with it.</summary>
-    public static string ToPrint(string? typed)
+    public static string ToPrint(string? typed) => Found(typed, "No file to print is chosen.");
+    /// <summary>The picture that a step sets as the wallpaper, or what is wrong with it.</summary>
+    public static string ToShow(string? typed) => Found(typed, "No picture is chosen for the wallpaper.");
+
+    static string Found(string? typed, string none)
     {
-        if (string.IsNullOrWhiteSpace(typed)) throw new InvalidOperationException("No file to print is chosen.");
+        if (string.IsNullOrWhiteSpace(typed)) throw new InvalidOperationException(none);
         string path = MacroRunner.FilePath(typed);
         return File.Exists(path) ? path : throw new InvalidOperationException($"The file {typed} was not found.");
     }
@@ -878,6 +882,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
             case StepKind.PrintWindow: await Desk.Print(Desk.LookAtFront(), "DeviceMacro page", s.Printer, stop); break;
             case StepKind.Print: await Desk.Print(MacroFiles.ToPrint(s.Target), s.Printer, stop); break;
+            case StepKind.Wallpaper: await Desk.Wallpaper(MacroFiles.ToShow(s.Target), s.Fit ?? WallpaperFit.Fill, s.Count, stop); break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
     }

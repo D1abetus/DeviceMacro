@@ -60,6 +60,10 @@ public interface IDesktop
     void Power(PowerAction action);
     /// <summary>Which virtual desktop is open, from 1, and how many there are. Null when Windows does not tell.</summary>
     (int Current, int Count)? VirtualDesktops();
+    /// <summary>Changes the background picture of the desktop.</summary>
+    /// <param name="fit">Windows has one way for all screens.</param>
+    /// <param name="screen">Counted from the left, from 1. Null is all screens.</param>
+    Task Wallpaper(string file, WallpaperFit fit, int? screen, CancellationToken stop);
     /// <summary>The names of the printers in Windows.</summary>
     IReadOnlyList<string> Printers();
     /// <summary>Prints a file and returns when Windows has it all, or when another program has been asked to print it. Without a printer it goes to the default one.</summary>

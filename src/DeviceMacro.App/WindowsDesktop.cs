@@ -286,6 +286,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         return null;
     }
 
+    public Task Wallpaper(string file, WallpaperFit fit, int? screen, CancellationToken stop) => Task.Run(() => WindowsWallpaper.Change(file, fit, screen), stop).WaitAsync(stop);
+
     public IReadOnlyList<string> Printers() => WindowsPrinter.Names();
     // The macro can stop while Windows asks something, such as where the printer of PDF files saves. Pages not sent yet are left out then.
     public Task Print(string file, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(file, printer, stop), stop).WaitAsync(stop);

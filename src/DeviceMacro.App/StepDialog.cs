@@ -231,6 +231,7 @@ public sealed class StepDialog : Dialog
             Test("Print now", () => PrintNow(async (d, stop) => await d.Print(await ScreenPick.Behind(this, () => Task.Run(d.LookAtFront)), "DeviceMacro page", Step.Printer, stop)))
         ],
         StepKind.VirtualDesktop => VirtualDesktop(s),
+        StepKind.Wallpaper => Wallpaper(s),
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
             Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
         StepKind.Record => RecordParts(s),
@@ -1136,6 +1137,53 @@ public sealed class StepDialog : Dialog
             }),
             Hint("Add a short Wait after this step if the next one uses a window there.")
         ];
+    }
+
+    Control[] Wallpaper(MacroStep s)
+    {
+        var fit = s.Fit ?? WallpaperFit.Fill;
+        return
+        [
+            Field("Picture", Path(s.Target, v => s.Target = v, "Choose a picture", types: new FilePickerFileType("Pictures") { Patterns = WindowsWallpaper.Types })),
+            Field("How it is placed", Ui.Choice(MacroText.WallpaperFits, fit, v => Redraw(() =>
+            {
+                s.Fit = v;
+                // One picture goes over all screens.
+                if (v == WallpaperFit.Span) OnAllScreens(s);
+            }))),
+            Hint(fit switch
+            {
+                WallpaperFit.Fit => "The whole picture shows, and there can be empty edges.",
+                WallpaperFit.Stretch => "The whole picture shows and fills the screen, but its shape can change.",
+                WallpaperFit.Tile => "The picture is repeated in its own size.",
+                WallpaperFit.Center => "The picture is in the middle in its own size.",
+                WallpaperFit.Span => "One picture goes over all screens.",
+                _ => "The picture fills the screen and keeps its shape. What does not fit is cut off."
+            }),
+            .. fit == WallpaperFit.Span ? [] : new Control[]
+            {
+                Field("Screen", Ui.Choice<bool>([("All screens", false), ("One screen", true)], s.Count != null, v => Redraw(() =>
+                {
+                    if (v) s.Count ??= 1;
+                    else OnAllScreens(s);
+                })))
+            },
+            .. s.Count != null ? [Ui.Row(new TextBlock { Text = "Screen number" }, Num(s, StepNumbers.Count, s.Count ?? 1, 1, 50, 1, v => s.Count = v)),
+                Hint("Screens are counted from the left. Windows places the pictures of all screens in the same way.")] : Array.Empty<Control>(),
+            Hint("The wallpaper stays until something changes it. Keep the picture where it is."),
+            Test("Set it now", () => AskNow("Setting…", async (d, stop) =>
+            {
+                var now = Now(s);
+                await d.Wallpaper(MacroFiles.ToShow(now.Target), now.Fit ?? WallpaperFit.Fill, now.Count, stop);
+                return "Done.";
+            }))
+        ];
+    }
+
+    static void OnAllScreens(MacroStep s)
+    {
+        s.Count = null;
+        StepNumbers.Set(s, StepNumbers.Count, null);
     }
 
     Control PrinterChoice(MacroStep s)
