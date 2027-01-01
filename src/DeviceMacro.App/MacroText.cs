@@ -132,7 +132,7 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         List<string> names = MacroVariables.Spot(s) is var (x, y) ? [x, y] : [];
-        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.WaitVoice or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
         return names.Count > 0 ? $" → {string.Join(", ", names)}" : "";
     }
 
@@ -237,6 +237,8 @@ public static class MacroText
         StepKind.SaveVariable => s.To == null ? $"Put {VariableName(s)} on the clipboard" : $"Save {VariableName(s)} to {(string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To))}",
         StepKind.DataList => $"Next line of {ListName(s)} to {VariableName(s)}",
         StepKind.Ask => $"Ask {Question(s)}",
+        StepKind.Choose => $"Choose {s.Choice switch { ChoiceOf.File => "a file", ChoiceOf.Folder => "a folder", ChoiceOf.Color => "a color", ChoiceOf.Date => DateOrTime(s), _ => "from a list" }}: {Question(s)}",
+        StepKind.Notify => $"Show the notification \"{Short(string.Join(": ", new[] { s.Title, s.Text }.Where(t => !string.IsNullOrWhiteSpace(t))))}\"",
         StepKind.Speak => string.IsNullOrWhiteSpace(s.Text) ? "Say a text (none given)" : $"Say \"{Short(s.Text)}\"",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
         StepKind.Comment => Short(s.Text),
@@ -382,6 +384,7 @@ public static class MacroText
     static string Objects(MacroStep s) => s.Texts is { Count: > 0 } all ? string.Join(" or ", all.Take(4)) + (all.Count > 4 ? $" or {all.Count - 4} others" : "") : "any object";
     public static readonly (string Name, ObjectList Value)[] ObjectLists = [("the names and numbers", ObjectList.NamesAndNumbers), ("the names", ObjectList.Names), ("the number of all", ObjectList.Number)];
 
+    static string DateOrTime(MacroStep s) => Choices.FormatOf(s) is var f && !Choices.HasDate(f) ? "a time" : Choices.HasTime(f) ? "a date and time" : "a date";
     static string Question(MacroStep s) => string.IsNullOrWhiteSpace(s.Text) ? "(no question given)" : $"\"{Short(s.Text)}\"";
     static string SavedTo(MacroStep s) => s.SaveTo switch { SaveTo.Variable => VariableName(s), SaveTo.File => string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To), _ => "the clipboard" };
     static string AppName(MacroStep s) => ProgramRule.NameOf(s.Target ?? "") is { Length: > 0 } name ? name : "(no app chosen)";
@@ -420,7 +423,14 @@ public static class MacroText
         Add(s.Wander != null, $"wandering {s.Wander}%");
         Add(s.Kind == StepKind.Text && s.Ms > 0 || s.Kind == StepKind.Text && StepNumbers.Any(s, StepNumbers.Ms), $"{Number(s, StepNumbers.Ms, s.Ms)} ms per letter");
         Add(s.Kind is StepKind.Focus or StepKind.CloseWindow or StepKind.PlaceWindow or StepKind.ChangeWindow or StepKind.WaitWindow or StepKind.IfWindow or StepKind.IfWindowActive && !string.IsNullOrEmpty(s.Target) && !string.IsNullOrEmpty(s.Title), $"title contains \"{s.Title}\"");
-        Add(!string.IsNullOrWhiteSpace(s.Arguments), s.Kind == StepKind.Ask ? $"suggests \"{Short(s.Arguments)}\"" : s.Arguments ?? "");
+        Add(!string.IsNullOrWhiteSpace(s.Arguments), s.Kind == StepKind.Ask ? $"suggests \"{Short(s.Arguments)}\"" : s.Kind == StepKind.Choose ? $"opens in {Short(s.Arguments)}" : s.Arguments ?? "");
+        if (s.Kind == StepKind.Choose)
+        {
+            if (s.Choice is null or ChoiceOf.List) all.Add(s.Texts is { Count: > 0 } lines ? Short(string.Join(" / ", lines)) : "the list is empty");
+            Add(s is { Choice: ChoiceOf.File, Texts.Count: > 0 }, $"only {string.Join(", ", s.Texts ?? [])}");
+            Add(s.Choice == ChoiceOf.Date, $"as {Choices.FormatOf(s)}");
+        }
+        Add(s.Silent == true, "without a sound");
         Add(s.AsAdmin == true, "as administrator");
         Add(s.Finish == true && s.Kind != StepKind.Text, s.Kind == StepKind.Launch ? "waits until open" : s.Kind == StepKind.WaitFile ? "when nothing writes to it" : "waits until done");
         Add(s.Kind == StepKind.Text && s.Finish == false && s.Ms > 0, "does not wait");
@@ -454,7 +464,7 @@ public static class MacroText
         Add(speaks && s.Voice != null, s.Voice ?? "");
         Add(speaks && s.Output != null, $"on {(s.Output is { Length: > 0 } output ? output : "the output of Windows")}");
         Add(s.Kind is StepKind.IfAsk or StepKind.IfVoice && (s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs)), $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {(s.Label != null || s.GoOn == false ? Otherwise(s) : "No")}");
-        bool waits = s.Kind is StepKind.Ask or StepKind.WaitVoice or StepKind.WaitSound or StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, Area: SearchArea.Drawn };
+        bool waits = s.Kind is StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.WaitSound or StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, Area: SearchArea.Drawn };
         Add(waits, s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs) ? $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind is StepKind.ReadText or StepKind.ReadCode && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there is no {(s.Kind == StepKind.ReadCode ? "code" : "text")}");
         Add(s.Kind == StepKind.ScanObjects && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there are no objects");

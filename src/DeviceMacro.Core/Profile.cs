@@ -10,7 +10,10 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
     CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow,
     WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject, WaitObject,
-    WaitVoice, IfVoice, Speak, WaitSound }
+    WaitVoice, IfVoice, Speak, WaitSound,
+    Choose, Notify }
+/// <summary>What the person chooses while a macro plays.</summary>
+public enum ChoiceOf { List, File, Folder, Date, Color }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -136,7 +139,7 @@ public sealed class MacroStep
     /// <summary>A REPEAT with one round for each line of a list or a text file, see <see cref="MacroVariables.Lines"/>. The line goes to the <see cref="Variable"/>.</summary>
     public bool? Each { get; set; }
     public string? MacroId { get; set; }
-    /// <summary>A date format of .NET.</summary>
+    /// <summary>A date format of .NET. Null or empty is the usual one of the step.</summary>
     public string? Format { get; set; }
     public PowerAction? Power { get; set; }
     public DesktopAction? Desktop { get; set; }
@@ -190,6 +193,11 @@ public sealed class MacroStep
     public string? Voice { get; set; }
     /// <summary>The output where a text is read aloud, or empty for the one Windows uses. Null is the outputs of all sounds.</summary>
     public string? Output { get; set; }
+
+    /// <summary>What a question lets the person choose. For a list, Texts are its lines. For a file, they are the types that can be chosen, such as png, and Arguments is the folder that it opens in. A date or time is saved in the Format, and Color is the one that is there at first.</summary>
+    public ChoiceOf? Choice { get; set; }
+    /// <summary>A notification comes without a sound.</summary>
+    public bool? Silent { get; set; }
 
     /// <summary>For waiting for a sound: what is listened to, and the sounds. Output is where the person hears them in the settings window.</summary>
     public SoundSettings? Hear { get; set; }

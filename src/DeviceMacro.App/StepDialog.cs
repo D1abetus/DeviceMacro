@@ -200,6 +200,14 @@ public sealed class StepDialog : Dialog
             Limit(s), Hint("The same happens if you press Cancel. Then the variable stays as it was."),
             Test("Test", () => AskNow("Asking…", async (d, stop) => Now(s) is var now && await d.AskText(now.Text ?? "", now.Arguments ?? "", stop) is { } answer ? $"The answer was \"{answer}\"." : "No answer was given."))
         ],
+        StepKind.Choose => ChooseParts(s),
+        StepKind.Notify =>
+        [
+            Field("Title (optional)", Fillable(Box(s.Title, "", v => s.Title = v))), Field("Text", Fillable(Lines(s.Text, v => s.Text = v))),
+            Check("Without a sound", s.Silent, v => s.Silent = v),
+            Hint("The macro goes on at once. The notification comes to the corner of the screen and then waits in the notification center of Windows. Windows leaves out the end of a long text, and while Do not disturb is on, the notification goes straight to the notification center."),
+            Test("Test", () => AskNow("Showing…", (d, _) => Task.FromResult(Now(s) is var now && d.Notify(now.Title ?? "", now.Text ?? "", now.Silent == true) is { } why ? why : "Windows has the notification. If you don't see it, look in the notification center.")))
+        ],
         StepKind.IfAsk =>
         [
             Field("Question", Fillable(Lines(s.Text, v => s.Text = v))), Hint("The question has the buttons Yes and No. Closing it is the same as No."),
@@ -766,6 +774,40 @@ public sealed class StepDialog : Dialog
             Check("Also react when a word is part of a longer sentence", s.Sentences != false, v => s.Sentences = v == true ? null : false)];
     }
 
+    Control[] ChooseParts(MacroStep s)
+    {
+        Control question = Field("Question", Fillable(Lines(s.Text, v => s.Text = v)));
+        Control[] own = s.Choice switch
+        {
+            ChoiceOf.File or ChoiceOf.Folder =>
+            [
+                Field("What is chosen", Pick<ChoiceOf>([("A file", ChoiceOf.File), ("A folder", ChoiceOf.Folder)], s.Choice.Value, v => Redraw(() => s.Choice = v))),
+                .. s.Choice == ChoiceOf.File ? [Field("Only files of these types (optional)", Box(string.Join(", ", s.Texts ?? []), "Such as png, jpg", v => s.Texts = Choices.Types(v) is { Count: > 0 } types ? types : null))] : Array.Empty<Control>(),
+                Field("Folder that is open at first (optional)", Path(s.Arguments, v => s.Arguments = v, "Choose a folder", true))
+            ],
+            ChoiceOf.Date => [Field("What is chosen, and how it is saved", DateFormat(s, "Today it would be"))],
+            ChoiceOf.Color => [Field("Color that is there at first", ColorChoice(s, false)), Hint("The color is saved as #RRGGBB, such as #FF0000 for red.")],
+            _ =>
+            [
+                Field("List", new TextList(s.Texts, v => s.Texts = v)),
+                Hint("A line can have a variable in braces, such as {text}. If the variable has many lines, each of them comes to the list.")
+            ]
+        };
+        string name = MacroVariables.Clean(s.Variable) is { Length: > 0 } given ? given : "choice";
+        return
+        [
+            question, .. own, VariableChoice(s, "Save the choice to the variable"),
+            Hint($"The macro waits until you choose and press OK. In the steps after it, write the name of the variable in braces, such as {{{name}}}, or choose it with Insert a variable. IF variable compares it."),
+            Limit(s), Hint("The same happens if you press Cancel. Then the variable stays as it was."),
+            Test("Test", () => AskNow("Asking…", async (d, stop) =>
+            {
+                var now = Now(s);
+                if (now.Choice is null or ChoiceOf.List && Choices.Lines(now).Count == 0) return "The list has nothing to choose from.";
+                return await d.Choose(now, stop) is { } chosen ? $"You chose \"{chosen}\"." : "Nothing was chosen.";
+            }))
+        ];
+    }
+
     static TextBlock SpeechHint() => Hint("Your speech is recognized on this computer and is not sent anywhere. The microphone is open only while this step listens. The first use downloads the speech model from GitHub (490 MB), unless VoiceMacro has it already, and Test does that too.");
 
     static Control SoundVariable(MacroStep s)
@@ -1286,7 +1328,7 @@ public sealed class StepDialog : Dialog
     static readonly string[] Dates = ["", "yyyy-MM-dd", "dd.MM.yyyy", "d.M.yyyy", "dd/MM/yyyy", "MM/dd/yyyy", "d MMMM yyyy", "MMMM d, yyyy", "dddd"];
     static readonly string[] Times = ["", "HH:mm", "HH:mm:ss", "HH.mm", "h:mm tt", "h:mm:ss tt"];
 
-    static Control DateFormat(MacroStep s)
+    static Control DateFormat(MacroStep s, string shows = "Types this now")
     {
         string now = s.Format ?? "";
         string time = Times.Where(t => t.Length > 0 && now.EndsWith(t)).MaxBy(t => t.Length) ?? "";
@@ -1313,7 +1355,7 @@ public sealed class StepDialog : Dialog
             return Ui.Row(on, list);
         }
         Show();
-        return Ui.Column(Part("Date", Dates, date, v => date = v), Part("Time", Times, time, v => time = v), Field("Types this now", shown));
+        return Ui.Column(Part("Date", Dates, date, v => date = v), Part("Time", Times, time, v => time = v), Field(shows, shown));
     }
 
     // --- colors and images -------------------------------------------------------------
