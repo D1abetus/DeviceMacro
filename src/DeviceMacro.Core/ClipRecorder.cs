@@ -46,6 +46,9 @@ public sealed class ClipTake
 
     /// <summary>How loud the last moment was, 0 to 1, and how long the recording is.</summary>
     public float Level => _level;
+    /// <summary>How loud the same moment was before the boost, and the boost in decibels.</summary>
+    public float Unboosted => _unboosted;
+    public int Boost { get; init; }
     public double Seconds => _seconds;
     /// <summary>It waits for a sound that is loud enough.</summary>
     public bool Waiting => _waiting;
@@ -55,7 +58,7 @@ public sealed class ClipTake
     public long Began { get; } = Environment.TickCount64;
     public long Ended { get; internal set; } = long.MaxValue;
 
-    internal volatile float _level;
+    internal volatile float _level, _unboosted;
     internal double _seconds;
     internal volatile bool _waiting, _paused, _ending;
     internal readonly CancellationTokenSource Stop = new();
@@ -96,6 +99,9 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     /// <summary>The recordings that go on now, the oldest first.</summary>
     public IReadOnlyList<ClipTake> Takes { get { lock (_lock) return [.. _takes.Where(t => !t._ending)]; } }
     public bool Recording => Takes.Count > 0;
+
+    /// <summary>Listens with the settings without recording, until it is disposed.</summary>
+    public LevelTest Listen() => new(audio, setup);
 
     /// <summary>Returns when the recording runs, or when its file is ready. Throws when the device can't be used.</summary>
     /// <param name="own">Used instead of the settings, when this starts a recording.</param>
@@ -211,7 +217,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             input.Dispose();
             throw;
         }
-        var take = new ClipTake { By = by, Source = how.Source, Usual = usual, Name = input.Name, End = end, File = path, _waiting = how.Above != null };
+        var take = new ClipTake { By = by, Source = how.Source, Usual = usual, Name = input.Name, End = end, File = path, Boost = how.Boost, _waiting = how.Above != null };
         lock (_lock) _takes.Add(take);
         Started?.Invoke(take);
         take.Work = Task.Factory.StartNew(() =>
@@ -255,11 +261,12 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
                     if (take.Paused)
                     {
                         before.Clear();
-                        (take._level, after) = (0, 0);
+                        (take._level, take._unboosted, after) = (0, 0, 0);
                         continue;
                     }
                     // The level that starts the recording is that of the sound itself, so the boost does not change what is recorded.
                     float level = block.Max(Math.Abs);
+                    take._unboosted = level;
                     boost?.Raise(block);
                     take._level = boost == null ? level : block.Max(Math.Abs);
                     after = level >= loud ? After : after - 1;

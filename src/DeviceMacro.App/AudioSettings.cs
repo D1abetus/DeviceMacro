@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -136,6 +137,7 @@ static class AudioSettings
             level.IsEnabled = c.ClipActivated = activated.IsChecked == true;
             model.SoundsChosen(from);
         };
+        var (before, after, test) = Levels(model);
         const string shared = "\u0002";
         var output = Devices([("Same as other sounds", shared), .. WithDefault(outputs)], c.ClipOutput ?? shared, "ClipMacro plays on", v => { c.ClipOutput = v == shared ? null : v; model.SoundsChosen(from); });
         var folder = new TextBlock { Text = model.ClipFolder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -157,7 +159,7 @@ static class AudioSettings
             }
             catch (Exception e) { model.Say($"The folder can't be opened: {e.Message}"); }
         }
-        return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Volume boost", boost, boosted), ("Sound activated", activated, null), ("Level", level, decibels), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open))), ("ClipMacro plays on", output, null)),
+        return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Volume boost", boost, boosted), ("Before boost", before.Meter, before.Number), ("After boost", after.Meter, after.Number), ("", test, null), ("Sound activated", activated, null), ("Level", level, decibels), ("Length", length, c.ClipTimed ? Ui.Row(seconds, Ui.Hint("seconds")) : null), ("File format", format, null), ("Save location", folder, Ui.Row(Ui.Button("Choose", () => _ = Choose()), Ui.Button("Open", Open))), ("ClipMacro plays on", output, null)),
             Ui.Hint("The same settings are used by Record in ClipMacro, and by the recording lines of ClipMacro in the menu of a button. The first press of \"Start / stop recording\" starts recording, and the next one stops it. "
                 + (c.ClipTimed ? "It also ends when the time is up. " : "") + "\"Play the latest clip\" plays it from another button. "
                 + "Each button and each \"Record sound\" step of a macro can also have a device, a folder and a file format of its own. When the audio input is None, the microphone that Windows uses is recorded.")];
@@ -217,6 +219,74 @@ static class AudioSettings
     }
 
     /// <summary>Labels on the left, inputs on the right, and maybe a button after an input.</summary>
+    /// <summary>Two meters, which show without recording what Volume boost does, and the button that starts them. The device is listened to only meanwhile.</summary>
+    static ((LevelMeter Meter, TextBlock Number) Before, (LevelMeter Meter, TextBlock Number) After, Control Test) Levels(AppModel model)
+    {
+        const string help = "Shows how loud the recording would be. Nothing is recorded. Play the sound and move Volume boost: the meters follow at once.";
+        static (LevelMeter, TextBlock) Meter(string name, string tip)
+        {
+            var m = new LevelMeter();
+            Avalonia.Automation.AutomationProperties.SetName(m, name);
+            ToolTip.SetTip(m, tip);
+            return (m, new() { Width = 50, VerticalAlignment = VerticalAlignment.Center });
+        }
+        var before = Meter("Level before boost", "How loud the sound comes from the device, in decibels");
+        var after = Meter("Level after boost", "How loud it is recorded, in decibels. Red is too loud.");
+        var about = Ui.Hint(help);
+        var button = new Button { Content = "Test the level", IsEnabled = model.Clips != null, HorizontalAlignment = HorizontalAlignment.Left };
+        var body = Ui.Column(button, about);
+        var levels = new BoostLevels();
+        LevelTest? test = null;
+        int boost = model.Config.ClipBoost;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        void Stop(string text)
+        {
+            timer.Stop();
+            test?.Dispose();
+            test = null;
+            levels.Clear();
+            foreach (var (meter, number) in new[] { before, after })
+            {
+                meter.Clear();
+                number.Text = "";
+            }
+            (button.Content, about.Text) = ("Test the level", text);
+        }
+        timer.Tick += (_, _) =>
+        {
+            // The microphone is not left open behind a page that can't be seen.
+            if (test == null || !body.IsEffectivelyVisible) Stop(help);
+            else if (test.Problem is { } problem) Stop($"The level can't be tested: {problem}");
+            else
+            {
+                // Moments with the old boost would make the words wrong for a while.
+                if (boost != model.Config.ClipBoost) levels.Clear();
+                boost = model.Config.ClipBoost;
+                if (test.Take() is var (raw, raised))
+                {
+                    levels.Add(raw, raised);
+                    before.Item1.Show(raw);
+                    after.Item1.Show(raised);
+                }
+                (before.Item2.Text, after.Item2.Text) = (BoostLevels.Text(levels.Before), BoostLevels.Text(levels.After));
+                about.Text = levels.About(model.Config.ClipBoost);
+            }
+        };
+        button.Click += (_, _) =>
+        {
+            if (test != null)
+            {
+                Stop(help);
+                return;
+            }
+            test = model.Clips?.Listen();
+            (button.Content, about.Text) = ("Stop the test", "Listening");
+            timer.Start();
+        };
+        body.DetachedFromVisualTree += (_, _) => Stop(help);
+        return (before, after, body);
+    }
+
     public static Grid Form(params IReadOnlyList<(string Label, Control Input, Control? After)> lines)
     {
         var g = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10, RowSpacing = 8 };

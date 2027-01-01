@@ -617,8 +617,22 @@ public partial class UiTests
         var settings = w.OwnedWindows.OfType<ClipSettingsWindow>().Single();
         Shot(settings, "128-clipmacro-settings");
         foreach (var name in new[] { "Record from", "Channels", "Quality", "Length", "File format", "ClipMacro plays on" }) Assert.Contains(settings.GetVisualDescendants().OfType<ComboBox>(), b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+        // The level test shows what the boost does, and listens only until the window closes.
+        var boost = settings.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Volume boost");
+        boost.Value = 25;
+        bool Says(string text) => settings.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(text) == true);
+        audio.Play(Enumerable.Range(0, 60 * 48000).Select(i => 0.005f * MathF.Sin(i * MathF.Tau / 100)));
+        Click(settings, "Test the level");
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Says("It raises the sound by 25 dB. The recording is loud enough."); }, "the level");
+        Assert.True(Says("-46 dB") && Says("-21 dB"));
+        Shot(settings, "233-clipmacro-level-test");
         settings.Close();
         Dispatcher.UIThread.RunJobs();
+        await Task.Delay(100);
+        int left = audio.Left;
+        await Task.Delay(100);
+        Assert.Equal(left, audio.Left);
+        audio.Clear();
 
         int filesBefore = Directory.Exists(model.ClipFolder) ? Directory.GetFiles(model.ClipFolder).Length : 0;
         // Speech-like: tones with pauses and some hiss.
@@ -627,7 +641,10 @@ public partial class UiTests
         Press(Find("Record"));
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return audio.Left == 0; }, "the recording");
         await Task.Delay(120);
+        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("Volume boost +25 dB: ") == true);
         Shot(w, "121-clipmacro-recording");
+        model.Config.ClipBoost = 0;
+        model.Touch();
         Press(Find("Stop"));
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Sound != null && !page.Busy; }, "the recorded clip");
         // Nothing is saved before the person does it, and closing asks first.

@@ -15,6 +15,8 @@ sealed class FakeAudio : IAudioFinder
 
     public void Play(IEnumerable<float> sound) { foreach (float x in sound) _sound.Enqueue(x); }
 
+    public void Clear() => _sound.Clear();
+
     public IAudioStream Open(AudioSource source, int rate, int channels = 1)
     {
         Format = (rate, channels);
