@@ -16,6 +16,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Pause | Pauses the recording or the clip that plays. Press it again to go on from the same place. |
 | Stop | Stops the recording or the clip. |
 | Settings > Audio | Has the input, mono or stereo, the sample rate, the length, the format and the folder. |
+| Settings > Audio > Test the level | Shows at once how loud the sound is before and after the volume boost, without recording. |
 | Settings > Shortcuts | Has ClipMacro's own keys for recording, playing, pausing and stopping. |
 | File > Open | Opens a sound, or takes the sound out of a video. A file can also be dragged to the window. |
 | File > Save, Save as, Export as | Save over the open file, or make a new WAV, MP3, M4A or FLAC file. |
@@ -107,4 +108,5 @@ A clip of a button that was set in version 0.38 or older is saved in the folder 
 - **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
 - **Sound activated** records only while it is louder than the level you set, from -60 to 0 dB, and leaves the quiet moments out. A little is kept before and after each sound, so that words are not cut. A set length counts only what is recorded.
 - **Volume boost** records the sound louder, from 0 to +40 dB, in ClipMacro and from buttons and macros. Quiet sound, such as music in the background, rises by all of it. Loud sounds are held back so that they do not break up, and the music gets quieter for a moment after them. Noise gets louder too. The level of **Sound activated** is measured before the boost. A new value is used from the next recording on.
+- **Test the level**, under Volume boost in the same settings, shows without recording how loud the sound is before and after the boost, and says if the boost works and if the recording would still be quiet. Play the sound and move the slider: the meters follow at once. The device is listened to only until you stop the test or leave the settings, and nothing is saved. While ClipMacro records with a boost, the line at the top tells the same two levels.
 - **Stop all macros** and quitting DeviceMacro also stop the recording and save it. A clip can be one hour long.

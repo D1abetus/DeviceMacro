@@ -52,6 +52,7 @@ public sealed class ClipPart : AppPart
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     readonly List<Doc> _past = [], _future = [];
     readonly List<float> _levels = [];
+    readonly BoostLevels _boosted = new();
     IReadOnlyList<string> _inputs = [], _outputs = [];
     Doc? _doc;
     SoundData? _noiseSample;
@@ -243,7 +244,7 @@ public sealed class ClipPart : AppPart
         {
             var label = Ui.Hint(name);
             label.FontSize = 11;
-            ToolTip.SetTip(meter, i == 0 ? "How loud the recording is, in decibels. Red is too loud." : "How loud the sound that plays is, in decibels");
+            ToolTip.SetTip(meter, i == 0 ? "How loud the recording is, in decibels, after Volume boost. Red is too loud. Settings > Audio can test the level without recording." : "How loud the sound that plays is, in decibels");
             Grid.SetRow(label, i);
             Grid.SetRow(meter, i);
             Grid.SetColumn(meter, 1);
@@ -635,6 +636,11 @@ public sealed class ClipPart : AppPart
         {
             if (_take is { Waiting: false, Paused: false }) _levels.Add(_take.Level);
             _about.Text = _take is { Paused: true } ? "Paused. Press Pause to go on, or Stop to end it." : _take is { Waiting: true } ? $"Waiting for a sound louder than {_model.Config.ClipLevel} dB. Press Stop to end it." : RecordingHelp;
+            if (_take is { Paused: false, Boost: > 0 and var boost } t)
+            {
+                _boosted.Add(t.Unboosted, t.Level);
+                _about.Text += $". Volume boost +{boost} dB: {BoostLevels.Text(_boosted.Before)} before, {BoostLevels.Text(_boosted.After)} after";
+            }
             // More than fits on any screen.
             if (_levels.Count > 6000) _levels.RemoveRange(0, 3000);
             _now.Text = WaveView.Time(_take?.Seconds ?? 0, 1);
@@ -1237,6 +1243,7 @@ public sealed class ClipPart : AppPart
         EndPause();
         _playing?.Cancel();
         _levels.Clear();
+        _boosted.Clear();
         _recording = true;
         TellShortcuts();
         (_name.Text, _about.Text) = ("Recording", RecordingHelp);

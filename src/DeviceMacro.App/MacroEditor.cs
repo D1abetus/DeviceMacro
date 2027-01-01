@@ -33,7 +33,7 @@ public sealed class MacroEditor : UserControl
     readonly Border _top = new();
     readonly BigButton _record, _play, _stop;
     /// <summary>Plays the macro one step at a time.</summary>
-    readonly Button _debug = new() { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = "Debug" };
+    readonly Button _debug = WithSign("Debug", Bug, BigButton.Orange);
     readonly Button _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all;
     readonly Grid _tools;
     /// <summary>Shows all the mouse movements of the macro on the screen without playing it.</summary>
@@ -231,6 +231,18 @@ public sealed class MacroEditor : UserControl
         return b;
     }
 
+    static readonly Geometry Bug = Geometry.Parse("M7,12 A5,5 0 0 1 17,12 L17,15.5 A5,5 0 0 1 7,15.5 Z M7.3,10.5 L16.7,10.5 M12,10.5 L12,20.5 M9,7.5 A3,3 0 0 1 15,7.5 M9.8,4.8 L8,2.5 M14.2,4.8 L16,2.5 M7,11 L3.5,8.5 M17,11 L20.5,8.5 M7,14 L2.8,14 M17,14 L21.2,14 M7.6,17.5 L4,20.5 M16.4,17.5 L20,20.5"),
+        Gear = Geometry.Parse("M10.2,4.8 L10.4,1.9 L13.6,1.9 L13.8,4.8 L15.8,5.7 L18.0,3.7 L20.3,6.0 L18.3,8.2 L19.2,10.2 L22.1,10.4 L22.1,13.6 L19.2,13.8 L18.3,15.8 L20.3,18.0 L18.0,20.3 L15.8,18.3 L13.8,19.2 L13.6,22.1 L10.4,22.1 L10.2,19.2 L8.2,18.3 L6.0,20.3 L3.7,18.0 L5.7,15.8 L4.8,13.8 L1.9,13.6 L1.9,10.4 L4.8,10.2 L5.7,8.2 L3.7,6.0 L6.0,3.7 L8.2,5.7 Z M15.2,12 A3.2,3.2 0 1 1 8.8,12 A3.2,3.2 0 1 1 15.2,12 Z");
+
+    /// <summary>A button as high as the big ones, with a sign before its text.</summary>
+    static Button WithSign(string text, Geometry shape, IBrush brush)
+    {
+        var b = new Button { Height = 46, Padding = new Thickness(10, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        b.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new Icon(shape, brush, 20), new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center } } };
+        Avalonia.Automation.AutomationProperties.SetName(b, text);
+        return b;
+    }
+
     sealed class Icon : Control
     {
         readonly Geometry _shape;
@@ -361,11 +373,11 @@ public sealed class MacroEditor : UserControl
     {
         var m = Macro;
         var name = Ui.Input(m.Name, "Name", v => { m.Name = v; _model.Touch(); });
-        name.Width = 170;
+        name.Width = 155;
         // An empty name would leave a blank line in the macro list.
         name.LostFocus += (_, _) => NeedName();
         _name = name;
-        var settings = new Button { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = "Settings" };
+        var settings = WithSign("Settings", Gear, Ui.Muted);
         ToolTip.SetTip(settings, "Playback, recording and shortcuts");
         settings.Click += async (_, _) =>
         {
@@ -827,7 +839,7 @@ public sealed class MacroEditor : UserControl
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
     static bool CanStay(Macro m) => m.Steps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
-        or StepKind.WaitPixel or StepKind.WaitImage or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.Message));
+        or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitScreen or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.Message or StepKind.Ask or StepKind.IfAsk));
 
     /// <summary>
     /// Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.

@@ -6,7 +6,14 @@ namespace DeviceMacro.Tests;
 sealed class FakeInput : IInputSender
 {
     public readonly ConcurrentQueue<string> Log = new();
-    public void Key(InputKey key, bool down) => Log.Enqueue((down ? "+" : "-") + key.Id);
+    /// <summary>What another program does when a key goes down or up.</summary>
+    public Action<string>? Did;
+    public void Key(InputKey key, bool down)
+    {
+        string what = (down ? "+" : "-") + key.Id;
+        Log.Enqueue(what);
+        Did?.Invoke(what);
+    }
     public void Text(string text) => Log.Enqueue("text:" + text);
     public void Mouse(MouseButton button, bool down) => Log.Enqueue((down ? "+" : "-") + button);
     public void MoveMouse(int x, int y) => Log.Enqueue($"move:{x},{y}");
@@ -99,6 +106,14 @@ sealed class FakeDesktop : IDesktop
     public bool Locked;
     public bool IsLocked() => Locked;
     public Picture Look(Area area) => Screen.Cut(area);
+    /// <summary>Where a window of this app is.</summary>
+    public Area Ours;
+    public Picture LookWithoutOurs(Area area)
+    {
+        var p = new Picture(area.Width, area.Height, Look(area).Pixels, true);
+        for (int i = 0; i < area.Width * area.Height; i++) p.Pixels[i * 4 + 3] = (byte)(new Area(area.X + i % area.Width, area.Y + i / area.Width, 1, 1).Within(Ours).IsEmpty ? 255 : 0);
+        return p;
+    }
     public readonly List<ScreenWord[]> Lines = [];
     public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default) => [.. Lines.Select(l => l.Where(w => w.Area.Within(area) == w.Area).ToArray())];
     /// <summary>How the person draws an area.</summary>
@@ -113,6 +128,8 @@ sealed class FakeDesktop : IDesktop
     public bool IsWindowInFront(string program, string title) => InFront == program;
     public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
     public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Done.Add($"place {program} {x},{y} {width}x{height}");
+    public void ChangeWindow(string program, string title, WindowChange change, Turn turn, int seeThrough) =>
+        Done.Add($"{change} {program}{(change == WindowChange.OnTop ? $" {turn}" : change == WindowChange.SeeThrough ? $" {turn} {seeThrough}" : "")}");
     public void CloseWindow(string program, string title) => Done.Add("close " + program);
     public bool Leaves = true;
     public bool LeaveFront()
@@ -130,7 +147,9 @@ sealed class FakeDesktop : IDesktop
     }
     public void Recycle(string path) => Done.Add("recycle " + path);
     public string ClipboardText() => Clipboard;
-    public void SetClipboard(string? text) => Clipboard = text ?? "";
+    public void SetClipboard(string? text) { Clipboard = text ?? ""; Copies++; }
+    public volatile uint Copies;
+    public uint ClipboardChanges() => Copies;
     public void Power(PowerAction action) => Done.Add(action.ToString());
     public Func<(int, int)?> Desktops = () => (1, 1);
     public (int Current, int Count)? VirtualDesktops() => Desktops();
@@ -158,6 +177,10 @@ sealed class FakeDesktop : IDesktop
     /// <summary>What DNS knows.</summary>
     public readonly Dictionary<string, string> Names = [];
     public Task<System.Net.IPAddress?> Lookup(string name, int timeout, CancellationToken stop) { Done.Add($"dns {name} {timeout}"); return Task.FromResult(Names.TryGetValue(name, out var ip) ? System.Net.IPAddress.Parse(ip) : null); }
+    /// <summary>What the person answers to a question, and null when they give up. The second text is the answer that is there at first.</summary>
+    public Func<string, string, CancellationToken, Task<string?>> Answers = (_, _, _) => Task.FromResult<string?>(null);
+    public Task<string?> AskText(string question, string first, CancellationToken stop) { lock (Done) Done.Add("ask " + question); return Answers(question, first, stop); }
+    public async Task<bool> AskYesNo(string question, CancellationToken stop) { lock (Done) Done.Add("yes or no " + question); return await Answers(question, "", stop) == "yes"; }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
 }
 

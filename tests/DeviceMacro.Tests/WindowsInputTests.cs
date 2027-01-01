@@ -122,6 +122,34 @@ public class WindowsInputTests
             App.Windows.Place("notepad", "", null, null, 600, 450);
             Assert.Equal(new Area(90, 70, 600, 450), App.Windows.AreaOf("notepad", ""));
             Assert.Throws<InvalidOperationException>(() => App.Windows.Place("not-a-program", "", 0, 0, null, null));
+
+            nint pad = Find("notepad")!.Handle;
+            void Change(WindowChange change, Turn turn = Turn.Toggle, int percent = 30) => App.Windows.Change("notepad", "", change, turn, percent);
+            Change(WindowChange.Maximize);
+            Assert.True(IsZoomed(pad));
+            Change(WindowChange.Minimize);
+            Assert.True(IsIconic(pad));
+            Change(WindowChange.Restore);
+            Assert.Equal((false, true), (IsIconic(pad), IsZoomed(pad)));
+            Change(WindowChange.Restore);
+            Assert.False(IsZoomed(pad));
+            Assert.Equal(new Area(90, 70, 600, 450), App.Windows.AreaOf("notepad", ""));
+            foreach (bool on in new[] { true, false })
+            {
+                Change(WindowChange.OnTop);
+                Assert.Equal(on, App.Windows.IsOnTop(pad));
+                Change(WindowChange.OnTop, on ? Turn.On : Turn.Off);
+                Assert.Equal(on, App.Windows.IsOnTop(pad));
+            }
+            Change(WindowChange.SeeThrough);
+            Assert.Equal(178, App.Windows.Alpha(pad));
+            Change(WindowChange.SeeThrough, Turn.On, 60);
+            Assert.Equal(102, App.Windows.Alpha(pad));
+            Change(WindowChange.SeeThrough);
+            Assert.Equal(255, App.Windows.Alpha(pad));
+            Change(WindowChange.SeeThrough, Turn.Off);
+            Assert.Equal(255, App.Windows.Alpha(pad));
+            Assert.Throws<InvalidOperationException>(() => App.Windows.Change("not-a-program", "", WindowChange.Minimize, Turn.Toggle, 0));
         }
         finally { foreach (var p in started) { if (!p.HasExited) p.Kill(); p.Dispose(); } }
     }
@@ -162,6 +190,10 @@ public class WindowsInputTests
         finally { startup.Set(false); }
     }
 
+    [DllImport("user32.dll")]
+    static extern bool IsIconic(nint window);
+    [DllImport("user32.dll")]
+    static extern bool IsZoomed(nint window);
     [DllImport("user32.dll")]
     static extern bool ShowWindow(nint window, int how);
 

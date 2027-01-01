@@ -16,6 +16,8 @@ public interface IDesktop
     bool IsLocked() => false;
     /// <summary>A copy of what shows in an area of the screen.</summary>
     Picture Look(Area area);
+    /// <summary>The same, but where a window of this app shows, the picture has holes, see <see cref="Picture.HasHoles"/>.</summary>
+    Picture LookWithoutOurs(Area area);
     /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
     IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default);
     /// <summary>Lets the person draw an area on the screen, and returns when the screen looks as it did before. Null when they gave up or did not begin in this many milliseconds. 0 is without a limit.</summary>
@@ -34,6 +36,12 @@ public interface IDesktop
     Area? WindowArea(string program, string title);
     /// <summary>Moves a window, changes its size, or both. What is null stays as it is.</summary>
     void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height);
+    /// <summary>The usual and the greatest see-through of a window, in percent. A window that does not show at all could not be found again.</summary>
+    const int UsualSeeThrough = 30, MostSeeThrough = 90;
+    /// <summary>Minimizes, maximizes or restores a window, keeps it on top of the others or makes it see-through. Without a program and a title it is the window in front.</summary>
+    /// <param name="turn">Only for OnTop and SeeThrough.</param>
+    /// <param name="seeThrough">In percent.</param>
+    void ChangeWindow(string program, string title, WindowChange change, Turn turn, int seeThrough);
     /// <summary>Gives the keyboard from this app to the window behind it, without hiding anything. False when it did not go.</summary>
     bool LeaveFront();
     bool IsRunning(string program);
@@ -45,6 +53,8 @@ public interface IDesktop
     void Recycle(string path);
     /// <summary>The text on the clipboard. Empty when there is none.</summary>
     string ClipboardText();
+    /// <summary>A number that changes whenever something is put on the clipboard, also when it is the same as before or not text.</summary>
+    uint ClipboardChanges();
     /// <summary>Null empties the clipboard.</summary>
     void SetClipboard(string? text);
     void Power(PowerAction action);
@@ -68,6 +78,11 @@ public interface IDesktop
     Task<IPAddress?> Lookup(string name, int timeout, CancellationToken stop);
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
+    /// <summary>Asks the person for a text, and returns when the program that was in front has the keyboard again. Null when they gave up.</summary>
+    /// <param name="first">The answer that is in the field at first.</param>
+    Task<string?> AskText(string question, string first, CancellationToken stop);
+    /// <summary>Asks the person for a Yes or a No, and returns like <see cref="AskText"/>. Closing the window is a No.</summary>
+    Task<bool> AskYesNo(string question, CancellationToken stop);
 }
 
 public enum SeenKind { Key, Button, Move, Wheel }
@@ -148,7 +163,10 @@ public static class DesktopQuestions
     }
 
     /// <summary>The place of the image, or of the part of it inside the frame, on the screen.</summary>
-    public static Area? FindImage(this IDesktop desk, MacroStep s, CancellationToken stop = default)
+    public static Area? FindImage(this IDesktop desk, MacroStep s, CancellationToken stop = default) => desk.LookForImage(s, stop).Found?.Area;
+
+    /// <summary>The place of the image, and when it is not found in any size, the one that looks most like it.</summary>
+    public static (Likeness? Found, Likeness? Nearest) LookForImage(this IDesktop desk, MacroStep s, CancellationToken stop = default)
     {
         var image = Picture.Parse(s.Image) ?? throw new InvalidOperationException("No image is chosen.");
         var frame = image.FrameOf(s.Frame);
@@ -160,8 +178,14 @@ public static class DesktopQuestions
             (s.X, s.Y) = ((s.X ?? 0) + frame.X, (s.Y ?? 0) + frame.Y);
         }
         var area = desk.AreaOf(s, image.Width, image.Height);
-        if (area.Width < image.Width || area.Height < image.Height) return null;
-        return desk.Look(area).Find(image, s.Tolerance ?? 0, stop) is var (x, y) ? new(area.X + x, area.Y + y, image.Width, image.Height) : null;
+        if (area.IsEmpty || !s.FindsSizes && (area.Width < image.Width || area.Height < image.Height)) return default;
+        var screen = desk.Look(area);
+        // The same pixels are found faster and more surely than something that only looks like them.
+        if (screen.Find(image, s.Tolerance ?? 0, stop) is var (x, y)) return (new(new(area.X + x, area.Y + y, image.Width, image.Height), 1, 1), null);
+        if (!s.FindsSizes) return default;
+        var all = SizeSearch.Find(screen, image, s.Tolerance ?? 0, stop);
+        Likeness? OnScreen(Likeness? l) => l is { } f ? f with { Area = f.Area with { X = f.Area.X + area.X, Y = f.Area.Y + area.Y } } : null;
+        return (OnScreen(SizeSearch.Choose(all, s.Alike ?? SizeSearch.UsualAlike)), OnScreen(all.Count > 0 ? all[0] : null));
     }
 
     /// <summary>Whether an image that must go away can't be seen any more. Where nothing can be looked at now, such as when no window is in front, it has not gone.</summary>

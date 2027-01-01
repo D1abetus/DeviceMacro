@@ -8,7 +8,8 @@ public enum RepeatMode { Once, WhileHeld, Toggle, Hold }
 public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, MouseDown, MouseUp, MouseMove, Launch, Focus, Media, Url, Scroll, Sound, StopSounds, PadColor, PadPage, PadStealth, DeckPage, DeckStealth,
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
-    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage }
+    CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow,
+    WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -16,6 +17,8 @@ public enum TextTest { Equals, Contains, Empty, More, Less, AtLeast, AtMost }
 public enum PowerAction { ShutDown, Restart, Sleep, Lock, LogOut }
 /// <summary>What happens with the virtual desktops of Windows. For GoTo, Count is the number of the desktop, from 1.</summary>
 public enum DesktopAction { Next, Previous, GoTo, New, Close, TaskView }
+/// <summary>What happens to a window. OnTop keeps it over the other windows.</summary>
+public enum WindowChange { Minimize, Maximize, Restore, OnTop, SeeThrough }
 public enum MouseButton { Left, Right, Middle, Forward, Back }
 /// <summary>What is printed on the keys of the keyboard.</summary>
 public enum Keyboards { Nordic, UnitedStates, UnitedKingdom, German, French, Spanish }
@@ -42,6 +45,7 @@ public sealed class MacroStep
     public MouseButton? Button { get; set; }
     /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change, the server to ping, or the name to ask from DNS.</summary>
     public string? Target { get; set; }
+    /// <summary>What a program is opened with. For a question, the answer that is in the field at first.</summary>
     public string? Arguments { get; set; }
     /// <summary>Part of the window title. Empty matches any window of the program.</summary>
     public string? Title { get; set; }
@@ -73,12 +77,14 @@ public sealed class MacroStep
     public bool? Not { get; set; }
     /// <summary>How long to wait or look. 0 is without an end.</summary>
     public int? TimeoutMs { get; set; }
-    /// <summary>The macro goes on when the time runs out, nothing is found, the app is not open or the command failed. Otherwise it stops.</summary>
+    /// <summary>The macro goes on when the time runs out, nothing is found, the app is not open or the command failed. Otherwise it stops. For a clock time that has passed today: it is not waited for until tomorrow.</summary>
     public bool? GoOn { get; set; }
     /// <summary>The name of a <see cref="StepKind.Label"/> step, or the label to go to. For steps with a time limit, where the macro goes on when the time runs out, for the volume of an app that is not open and for a command that failed, and null when it does not go to a label.</summary>
     public string? Label { get; set; }
     public bool? AsAdmin { get; set; }
-    /// <summary>Waits until the program is open, the file is copied, the text is typed or the command has ended.</summary>
+    /// <summary>What is waited for of a file or folder. Null is any change.</summary>
+    public FileEvent? Event { get; set; }
+    /// <summary>Waits until the program is open, the file is copied, the text is typed, the command has ended or no program writes to the file that is waited for.</summary>
     public bool? Finish { get; set; }
     /// <summary>Where a file is copied or moved to.</summary>
     public string? To { get; set; }
@@ -89,6 +95,12 @@ public sealed class MacroStep
     public string? Image { get; set; }
     /// <summary>Left, top, width and height of the part of <see cref="Image"/> to look for. All of it without this.</summary>
     public List<int>? Frame { get; set; }
+    /// <summary>The image is found also when it is smaller or bigger on the screen, see <see cref="SizeSearch"/>. Not for <see cref="SearchArea.Place"/>.</summary>
+    public bool? AnySize { get; set; }
+    /// <summary>How much, in percent, an image of another size must look like the wanted one. Null is <see cref="SizeSearch.UsualAlike"/>.</summary>
+    public int? Alike { get; set; }
+    /// <summary>A place is for an image of one size only, because everything moves when the sizes change.</summary>
+    [JsonIgnore] public bool FindsSizes => AnySize == true && Area != SearchArea.Place;
     public SearchArea? Area { get; set; }
     /// <summary>Left, top, width and height in pixels, for <see cref="SearchArea.Region"/>.</summary>
     public List<int>? Region { get; set; }
@@ -104,7 +116,7 @@ public sealed class MacroStep
     public WhichPlace? Which { get; set; }
     /// <summary>Goes to any spot of the image or text instead of its middle.</summary>
     public bool? AnySpot { get; set; }
-    /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click.</summary>
+    /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click. For a change on the screen, how many percent of the area must change, or null for any change.</summary>
     public int? Count { get; set; }
     /// <summary>How many notches a wheel step turns: up and right are positive. Up to version 0.36 they were in Y, also when that was the place where the mouse goes first.</summary>
     [JsonIgnore] public int Notches => Count ?? Y ?? 1;
@@ -121,6 +133,8 @@ public sealed class MacroStep
     public string? Format { get; set; }
     public PowerAction? Power { get; set; }
     public DesktopAction? Desktop { get; set; }
+    /// <summary>For SeeThrough, Count is how see-through the window is made, in percent. OnTop and SeeThrough use Turn too.</summary>
+    public WindowChange? Change { get; set; }
     /// <summary>The name of the printer in Windows. Null is the default printer.</summary>
     public string? Printer { get; set; }
     /// <summary>What changes on the headset. Count is the new value, or <see cref="HeadsetSession.Next"/>.</summary>
@@ -128,7 +142,7 @@ public sealed class MacroStep
     /// <summary>What happens in OBS. Target is the scene, sound or source, and Title the scene that the source is in, or empty for the open one.</summary>
     public ObsAction? Obs { get; set; }
     public DiscordAction? Discord { get; set; }
-    /// <summary>For OBS, Discord, recording sound and muting a program. Null is the other way than now.</summary>
+    /// <summary>For OBS, Discord, recording sound, muting a program, and windows that are on top or see-through. Null is the other way than now.</summary>
     public Turn? Turn { get; set; }
     /// <summary>The button of the game controller that is pressed. Ms is how long it is held, like for keys.</summary>
     public GamepadButton? Gamepad { get; set; }
@@ -170,7 +184,7 @@ public sealed class MacroStep
     public bool? Tell { get; set; }
 
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
-    /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, or null or empty for none.</summary>
+    /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, or null or empty for none. For a question, the one that gets the answer.</summary>
     public string? Variable { get; set; }
     /// <summary>Steps that find something on the screen put its place in two variables, which are this name with _x and _y after it. Null does not save the place.</summary>
     public string? SpotVariable { get; set; }
@@ -195,7 +209,7 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk;
 
     public MacroStep Copy()
     {

@@ -16,18 +16,19 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task The_Computer_menu_has_every_step_and_macros_do_them()
     {
-        Assert.Equal(["Shut down", "Restart", "Sleep", "Lock", "Log out", "Virtual desktop", "Print a file", "Print page"], ComputerGroup.Choices.Select(c => c.Name));
+        Assert.Equal(["Shut down", "Restart", "Sleep", "Lock", "Log out", "Virtual desktop", "Print a file", "Print page", "Run PowerShell command"], ComputerGroup.Choices.Select(c => c.Name));
         var steps = ComputerGroup.Choices.Select(c => c.Make()).ToArray();
         Assert.All(steps, s => Assert.Same(ComputerGroup, StepCatalog.GroupOf(s)));
-        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Go to the next virtual desktop", "Print (none chosen)", "Print the active window"], steps.Select(MacroText.Describe));
+        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Go to the next virtual desktop", "Print (none chosen)", "Print the active window", "Run a PowerShell command (none given)"], steps.Select(MacroText.Describe));
 
         string file = Path.Combine(Directory.CreateTempSubdirectory().FullName, "bill.pdf");
         File.WriteAllText(file, "");
         (steps[6].Target, steps[6].Printer) = (file, "HP LaserJet");
+        (steps[8].Text, steps[8].Finish) = ("Get-Date", true);
         var desk = new FakeDesktop();
         var (_, problems) = await PlayCommand(desk, [.. steps, new() { Kind = StepKind.Print, Target = $"\"{file}\"" }]);
         Assert.Empty(problems);
-        Assert.Equal(["ShutDown", "Restart", "Sleep", "Lock", "LogOut", "print bill.pdf on HP LaserJet", "print 200x200 on the default", "print bill.pdf on the default"], desk.Done);
+        Assert.Equal(["ShutDown", "Restart", "Sleep", "Lock", "LogOut", "print bill.pdf on HP LaserJet", "print 200x200 on the default", "powershell Get-Date", "print bill.pdf on the default"], desk.Done);
         Assert.Equal("on HP LaserJet", MacroText.Details(steps[6]));
         Assert.False(new Macro { Steps = [steps[6]] }.CanRepeat);
     }

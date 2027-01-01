@@ -182,6 +182,48 @@ public class ClipTests
     }
 
     [Fact]
+    public async Task The_level_test_follows_the_boost_and_the_device_and_saves_nothing()
+    {
+        var how = new RecordingSetup(new("First"), _folder);
+        using var clips = new ClipRecorder(_audio, () => how);
+        void Play() => _audio.Play(Enumerable.Repeat(0.01f, ClipRecorder.Rate));
+        async Task Hears(LevelTest test, float before, float after)
+        {
+            Play();
+            await Wait.Until(() => test.Take() is var (b, a) && b == before && MathF.Abs(a - after) < 0.001f, $"{after}");
+        }
+        using (var test = clips.Listen())
+        {
+            await Hears(test, 0.01f, 0.01f);
+            how = how with { Boost = 20 };
+            await Hears(test, 0.01f, 0.1f);
+            how = how with { Source = new("Second", true), Channels = 2 };
+            await Hears(test, 0.01f, 0.1f);
+            Assert.Equal([new("First"), new("Second", true)], _audio.Opened);
+            Assert.False(clips.Recording);
+            _audio.Problem = "It was unplugged";
+            await Wait.Until(() => test.Problem == "It was unplugged", "the problem");
+        }
+        Assert.Empty(Files());
+    }
+
+    [Fact]
+    public void The_levels_tell_in_words_if_the_boost_works()
+    {
+        static string About(float before, float after, int boost)
+        {
+            var l = new BoostLevels();
+            l.Add(before, after);
+            return l.About(boost);
+        }
+        Assert.Contains("No sound", About(0, 0, 20));
+        Assert.Equal("Volume boost is off. The recording would still be quiet, so raise Volume boost.", About(0.002f, 0.002f, 0));
+        Assert.Equal("Volume boost works. It raises the sound by 30 dB. The recording is loud enough.", About(0.002f, 0.0632f, 30));
+        Assert.Contains("by 6 dB now, because louder would break up", About(0.475f, 0.95f, 20));
+        Assert.Equal(["silent", "-54 dB", "0 dB"], new[] { 0, 0.002f, 1 }.Select(BoostLevels.Text));
+    }
+
+    [Fact]
     public void A_boost_treats_both_channels_alike_and_leaves_the_loudest_as_it_is()
     {
         float[] x = [0.5f, -0.25f, 1.2f, 0.1f];

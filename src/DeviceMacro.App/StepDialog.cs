@@ -62,6 +62,7 @@ public sealed class StepDialog : Dialog
         {
             StepKind.IfPing => "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both.",
             StepKind.IfDns => "IF True plays the steps inside when DNS gives an IP address for the name, IF False when it does not. Put ELSE between them to have steps for both.",
+            StepKind.IfAsk => "IF True plays the steps inside when the answer is Yes, IF False when it is No. Put ELSE between them to have steps for both.",
             _ => null
         }), .. Parts(Step)] : Parts(Step));
         body.Spacing = 14;
@@ -102,6 +103,14 @@ public sealed class StepDialog : Dialog
         StepKind.WaitWindow => [Appears(s, "The window appears", "The window is gone"), .. Window(s), Limit(s)],
         StepKind.WaitProcess => [Appears(s, "The program is running", "The program has closed"), Program(s), Limit(s)],
         StepKind.WaitInput => [InputChoice(s), Limit(s)],
+        StepKind.WaitScreen => [.. AreaChoice(s, false, "Wait for a change in"), Accuracy(s),
+            Ui.Row(new TextBlock { Text = "At least" }, Num(s, StepNumbers.Count, s.Count ?? 0, 0, 100, 1, v => s.Count = v > 0 ? v : null), Ui.Hint("% of it must change (0 = any change is enough)")),
+            Hint("The screen is compared with how it is when the macro comes to this step. If the step before this one clicks or presses keys, what that changes counts too. Choose a small area, because clocks and animations are changes as well. The windows of DeviceMacro don't count."),
+            Limit(s), Test("Test for 10 s", WatchNow)],
+        StepKind.WaitClipboard => [Hint("The macro goes on when something is copied after it comes to this step. It can be anything, also the same text again. If the step before this one presses keys or clicks, such as Ctrl + C, what that copies counts too."),
+            Limit(s), Test("Test for 10 s", WatchNow)],
+        StepKind.WaitFile => WaitFileParts(s),
+        StepKind.WaitTime => WaitTimeParts(s),
         StepKind.Launch => [Field("Program or file", Path(s.Target, v => s.Target = v, "Choose what to open")), Field("Parameters (optional)", Box(s.Arguments, "", v => s.Arguments = v)),
             Check("Run as administrator", s.AsAdmin, v => s.AsAdmin = v), Check("Wait until it is open", s.Finish, v => s.Finish = v), Test("Test", OpenNow)],
         StepKind.PowerShell => PowerShell(s),
@@ -120,6 +129,7 @@ public sealed class StepDialog : Dialog
         StepKind.IfFile => [Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")), Test("Test", () => Say(MacroFiles.Exists(s.Target), "It exists.", "It does not exist."))],
         StepKind.Focus or StepKind.CloseWindow => [Kinds(s, ("Activate", StepKind.Focus), ("Close", StepKind.CloseWindow)), .. Window(s)],
         StepKind.PlaceWindow => [.. Window(s), .. PlaceAndSize(s), Test("Test", () => PlaceNow(s))],
+        StepKind.ChangeWindow => ChangeWindow(s),
         StepKind.IfWindow => [WindowIs(s), .. Window(s), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
         StepKind.IfWindowActive => [WindowIs(s), .. Window(s)],
         StepKind.SetClipboard => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v)))],
@@ -140,9 +150,9 @@ public sealed class StepDialog : Dialog
         StepKind.IfPixel => [ColorChoice(s, true), Coordinates(s), Accuracy(s), Check("Move the mouse to the pixel", s.MoveThere, v => s.MoveThere = v), Wander(s),
             Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
         StepKind.WaitImage => WaitImageParts(s),
-        StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
+        StepKind.FindImage => [ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, false), .. ToImage(s), Limit(s), Test("Test", FindNow)],
         StepKind.Screenshot => ScreenshotParts(s),
-        StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
+        StepKind.IfImage => [ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, true), .. ToImage(s), Test("Test", FindNow)],
         StepKind.FindText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Limit(s), Test("Test", FindTextNow)],
         StepKind.ScanCode => ScanParts(s),
         StepKind.ReadText => ReadParts(s),
@@ -179,6 +189,20 @@ public sealed class StepDialog : Dialog
             .. s.To == null ? Array.Empty<Control>() : FileSettings(s)],
         StepKind.DataList => DataListParts(s),
         StepKind.Message => [Field("Message", Fillable(Lines(s.Text, v => s.Text = v))), Hint("The macro goes on when the message is closed.")],
+        StepKind.Ask =>
+        [
+            Field("Question", Fillable(Lines(s.Text, v => s.Text = v))), Field("Answer that is in the field at first (optional)", Fillable(Box(s.Arguments, "", v => s.Arguments = v))),
+            VariableChoice(s, "Save the answer to the variable"),
+            Hint("The macro waits until you write an answer and press OK. In the steps after it, write the name of the variable in braces, such as {answer}, or choose it with Insert a variable. IF variable compares it."),
+            Limit(s), Hint("The same happens if you press Cancel. Then the variable stays as it was."),
+            Test("Test", () => AskNow("Asking…", async (d, stop) => Now(s) is var now && await d.AskText(now.Text ?? "", now.Arguments ?? "", stop) is { } answer ? $"The answer was \"{answer}\"." : "No answer was given."))
+        ],
+        StepKind.IfAsk =>
+        [
+            Field("Question", Fillable(Lines(s.Text, v => s.Text = v))), Hint("The question has the buttons Yes and No. Closing it is the same as No."),
+            Ui.Row(new TextBlock { Text = "Time limit" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit). Then the answer is No.")),
+            Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AskYesNo(Now(s).Text ?? "", stop) ? "The answer was Yes." : "The answer was No."))
+        ],
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
         StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v),
             Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],
@@ -1050,6 +1074,34 @@ public sealed class StepDialog : Dialog
         return [.. parts];
     }
 
+    Control[] ChangeWindow(MacroStep s)
+    {
+        var change = s.Change ?? WindowChange.Minimize;
+        Control[] what = change switch
+        {
+            WindowChange.OnTop => [TurnTo(s, ("Always on top", "Not on top any more"))],
+            WindowChange.SeeThrough =>
+            [
+                Field("Change it to", Pick<Turn>([("The other way", Turn.Toggle), ("See-through", Turn.On), ("Solid again", Turn.Off)], s.Turn ?? Turn.Toggle, v => Redraw(() => s.Turn = v == Turn.Toggle ? null : v))),
+                .. s.Turn == Turn.Off ? Array.Empty<Control>() :
+                    [Ui.Row(new TextBlock { Text = "See-through" }, Num(s, StepNumbers.Count, s.Count ?? IDesktop.UsualSeeThrough, 1, IDesktop.MostSeeThrough, 5, v => s.Count = v), Ui.Hint("% (more = shows more of what is behind)"))]
+            ],
+            _ => [Pick<WindowChange>([("Minimize", WindowChange.Minimize), ("Maximize", WindowChange.Maximize), ("Restore", WindowChange.Restore)], change, v => s.Change = v),
+                Hint("Restore brings a minimized window back, and a maximized one to its usual size.")]
+        };
+        return
+        [
+            .. what, .. Window(s), Hint("With no program and title, it is the window that is in front."),
+            .. change is WindowChange.OnTop or WindowChange.SeeThrough ? [Hint("It stays so until a macro changes it back or the window is closed, also when DeviceMacro closes.")] : Array.Empty<Control>(),
+            Test("Test", () =>
+            {
+                var now = Now(s);
+                _model.Desktop?.ChangeWindow(now.Target ?? "", now.Title ?? "", now.Change ?? WindowChange.Minimize, now.Turn ?? Turn.Toggle, now.Count ?? IDesktop.UsualSeeThrough);
+                _result.Text = "Done.";
+            })
+        ];
+    }
+
     void PlaceNow(MacroStep s)
     {
         _model.Desktop?.PlaceWindow(s.Target ?? "", s.Title ?? "", s.X, s.Y, s.Width, s.Height);
@@ -1122,6 +1174,21 @@ public sealed class StepDialog : Dialog
 
     static Control Accuracy(MacroStep s) =>
         Ui.Row(new TextBlock { Text = "Accuracy" }, Ui.Number(s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
+
+    /// <summary>Whether the image may be smaller or bigger on the screen than in the step.</summary>
+    Control[] Sizes(MacroStep s)
+    {
+        if (s.Area == SearchArea.Place) return [Hint("The image must be the same size as on the screen. To find other sizes too, search in more than the coordinate.")];
+        var any = new CheckBox { Content = "Find it in other sizes too", IsChecked = s.AnySize == true };
+        any.IsCheckedChanged += (_, _) => Redraw(() => s.AnySize = any.IsChecked == true ? true : null);
+        if (s.AnySize != true) return [any, Hint("Without this the image must be the same size as on the screen. Turn it on if the image changes its size, or if Windows or the program is used with another scaling or zoom.")];
+        return
+        [
+            any,
+            Ui.Row(new TextBlock { Text = "At least" }, Ui.Number(s.Alike ?? SizeSearch.UsualAlike, SizeSearch.LeastAlike, 99, 1, v => s.Alike = v == SizeSearch.UsualAlike ? null : v), Ui.Hint("% alike. Smaller finds more, but also more that is wrong.")),
+            Hint($"Finds sizes from {SizeSearch.Smallest * 100:0} % to {SizeSearch.Largest * 100:0} %. Looking takes longer than for one size, so choose a small area if you can. Test tells how alike the image is.")
+        ];
+    }
 
     Control[] AreaChoice(MacroStep s, bool withPlace, string label = "Search in", bool drawn = false)
     {
@@ -1202,7 +1269,7 @@ public sealed class StepDialog : Dialog
             var files = await StorageProvider.OpenFilePickerAsync(new() { Title = "Choose an image", FileTypeFilter = [new("Images") { Patterns = DeckPainter.Types }] });
             if (files is [var f, ..]) UseImage(f.TryGetLocalPath() ?? f.Name);
         }, "PNG, JPG, BMP, GIF, WebP or ICO");
-        var hint = Hint("Press Capture, then hold the left mouse button and drag over the area on the screen, or choose an image file. The image must be the same size as on the screen. Small images are found fastest. Only the part inside the red frame is looked for: drag its edges, or drag it to move it.");
+        var hint = Hint("Press Capture, then hold the left mouse button and drag over the area on the screen, or choose an image file. Small images are found fastest. Only the part inside the red frame is looked for: drag its edges, or drag it to move it.");
         hint.MaxWidth = 240;
         return Ui.Row(preview, Ui.Column(Ui.Row(capture, file), hint));
     }
@@ -1435,7 +1502,47 @@ public sealed class StepDialog : Dialog
             (s.Not, s.MoveThere, s.SpotVariable) = (v ? true : null, null, null);
             if (!v) MacroVariables.GiveNames(s, _steps);
         })));
-        return [until, ImageChoice(s), Accuracy(s), .. AreaChoice(s, true), .. s.Not == true ? [] : ToImage(s), Limit(s), Test("Test", FindNow)];
+        return [until, ImageChoice(s), Accuracy(s), .. Sizes(s), .. AreaChoice(s, true), .. s.Not == true ? [] : ToImage(s), Limit(s), Test("Test", FindNow)];
+    }
+
+    Control[] WaitFileParts(MacroStep s)
+    {
+        var what = s.Event ?? FileEvent.Changes;
+        var until = Field("Wait until", Ui.Choice<FileEvent>([("The file changes", FileEvent.Changes), ("The file exists", FileEvent.Appears), ("The file is gone", FileEvent.Gone)], what, v => Redraw(() =>
+        {
+            s.Event = v == FileEvent.Changes ? null : v;
+            if (v == FileEvent.Gone) s.Finish = null;
+        })));
+        return
+        [
+            until, Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")),
+            .. what == FileEvent.Gone ? Array.Empty<Control>() : [Check("Wait also until no program writes to it", s.Finish, v => s.Finish = v)],
+            .. what == FileEvent.Changes ? [Hint("It changes when it is saved, made or deleted after the macro comes to this step. A folder changes when a file right in it does. If the step before this one clicks, presses keys or starts a program, what that changes counts too.")] : Array.Empty<Control>(),
+            Limit(s), Test("Test for 10 s", WatchNow)
+        ];
+    }
+
+    Control[] WaitTimeParts(MacroStep s)
+    {
+        var when = Hint("");
+        void Show()
+        {
+            try
+            {
+                var (now, step) = (DateTime.Now, Now(s));
+                var end = ClockTime.Next(step, now);
+                when.Text = end == now ? "That time has passed today, so now the macro would go on at once."
+                    : $"Now it would wait until {end.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)} {(end.Date == now.Date ? "today" : "tomorrow")}, which is {MacroTime.Text(Math.Ceiling((end - now).TotalSeconds) * 1000)} from now.";
+            }
+            catch (InvalidOperationException e) { when.Text = e.Message; }
+        }
+        var time = Box(s.Text, "Such as 08:30 or 08:30:15", v => { s.Text = v; Show(); }, 220);
+        Show();
+        return
+        [
+            Field("Clock time", Fillable(time)), when,
+            Field("If the time has passed today", Ui.Choice<bool>([("wait until tomorrow", false), ("go on at once", true)], s.GoOn == true, v => { s.GoOn = v ? true : null; Show(); }))
+        ];
     }
 
     /// <summary>The variables that get the place of what was found.</summary>
@@ -1505,6 +1612,26 @@ public sealed class StepDialog : Dialog
         try { Say(await ScreenPick.Behind(this, () => Task.Run(() => question(d))), yes, no); }
         catch (Exception e) { _result.Text = e.Message; }
     }
+
+    /// <summary>Waits for the change for a moment, as the macro would.</summary>
+    void WatchNow() => AskNow("Waiting for 10 seconds…", async (d, stop) =>
+    {
+        var s = Now(Step).Copy();
+        async Task<string> Look()
+        {
+            var watch = new ChangeWatch(d, s);
+            long start = Environment.TickCount64;
+            while (Environment.TickCount64 - start < WatchTime)
+            {
+                if (watch.Happened()) return $"It happened after {((Environment.TickCount64 - start) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} seconds.";
+                await Task.Delay(100, stop);
+            }
+            return "It did not happen in 10 seconds.";
+        }
+        return s.Kind == StepKind.WaitScreen ? await ScreenPick.Behind(this, () => Task.Run(Look, stop)) : await Task.Run(Look, stop);
+    });
+
+    const int WatchTime = 10_000;
 
     async void FindTextNow()
     {
@@ -1636,8 +1763,16 @@ public sealed class StepDialog : Dialog
         try
         {
             var s = Now(Step.If ?? Step).Copy();
-            var found = await ScreenPick.Behind(this, () => Task.Run(() => s.Color != null ? d.FindPixel(s) is var (x, y) ? new Area(x, y, 1, 1) : null : d.FindImage(s)));
-            _result.Text = found is { } a ? $"Found at {a.X}, {a.Y}." : "Not found.";
+            if (s.Color != null)
+            {
+                _result.Text = await ScreenPick.Behind(this, () => Task.Run(() => d.FindPixel(s))) is var (x, y) ? $"Found at {x}, {y}." : "Not found.";
+                return;
+            }
+            var (found, nearest) = await ScreenPick.Behind(this, () => Task.Run(() => d.LookForImage(s)));
+            static string How(Likeness l) => $"{Math.Floor(l.Alike * 100):0} % alike and {l.Size * 100:0} % of its size";
+            _result.Text = found is { } f ? $"Found at {f.Area.X}, {f.Area.Y}{(s.FindsSizes ? $", {How(f)}" : "")}."
+                : nearest is { } n ? $"Not found. The nearest is at {n.Area.X}, {n.Area.Y}, {How(n)}."
+                : s.FindsSizes && Picture.Parse(s.Image) is { } p && !SizeSearch.HasShape(p.Cut(p.FrameOf(s.Frame))) ? "Not found. The image is all one color, so it can only be found in its own size." : "Not found.";
         }
         catch (Exception e) { _result.Text = e.Message; }
     }

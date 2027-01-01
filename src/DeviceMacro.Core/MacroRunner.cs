@@ -111,7 +111,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if (steps[i].Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -152,8 +152,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     readonly List<Task> _background = [];
     readonly double _factor = options?.PauseFactor ?? 1;
     long _mouseMoved = long.MinValue;
-    /// <summary>The person draws an area now, so nothing of theirs is blocked and their mouse does not pause the macro.</summary>
-    volatile bool _drawing;
+    /// <summary>The person draws an area or answers a question now, so nothing of theirs is blocked and their mouse does not pause the macro.</summary>
+    volatile bool _answering;
 
     IDesktop Desk => player.Desktop ?? throw new InvalidOperationException("This step needs Windows.");
 
@@ -170,7 +170,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         (int X, int Y)? at = null;
         return watcher.Watch(keys, mouse || o.PauseOnMouse, e =>
         {
-            if (e.Made || e.Ours || _drawing) return false;
+            if (e.Made || e.Ours || _answering) return false;
             // A paused macro leaves the computer to the person. Only what went down before that and was kept must not come up now.
             if (gate.On && (e.Down || e.Kind is not (SeenKind.Key or SeenKind.Button))) return false;
             if (e.Kind == SeenKind.Move && o.PauseOnMouse)
@@ -255,23 +255,51 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     internal static int Clamp(int? ms) => Math.Clamp(ms ?? 0, 0, 86_400_000);
 
     /// <summary>Asks again and again until the answer is yes. False when the time runs out.</summary>
-    async Task<bool> Until(Func<bool> done, int timeout)
+    /// <param name="heavy">Asking takes much of the processor, so it rests for as long as the last answer took.</param>
+    /// <param name="paused">Called after every pause.</param>
+    async Task<bool> Until(Func<bool> done, int timeout, bool heavy = false, Action? paused = null)
     {
         long start = Environment.TickCount64;
         while (true)
         {
             stop.ThrowIfCancellationRequested();
+            long asked = Environment.TickCount64;
             if (done()) return true;
+            long took = Environment.TickCount64 - asked;
             if (timeout > 0 && Environment.TickCount64 - start >= timeout) return false;
-            await Task.Delay(Look, stop);
+            await Task.Delay(heavy ? (int)Math.Clamp(took, Look, 5000) : Look, stop);
             // The time limit stands still too.
-            start += await Halt();
+            long pause = await Halt();
+            start += pause;
+            if (pause > 0) paused?.Invoke();
         }
     }
 
-    async Task Expect(MacroStep s, Func<bool> done, string failure)
+    async Task Expect(MacroStep s, Func<bool> done, string failure, Action? paused = null)
     {
-        if (!await Until(done, Clamp(s.TimeoutMs))) TimeRanOut(s, failure);
+        if (!await Until(done, Clamp(s.TimeoutMs), s.FindsSizes, paused)) TimeRanOut(s, failure);
+    }
+
+    /// <summary>How things were before the step that was just played, when the next one waits for a change. See <see cref="ChangeWatch.CanCause"/>.</summary>
+    ChangeWatch? _before;
+
+    async Task WaitChange(MacroStep s, string failure)
+    {
+        var watch = _before ?? new ChangeWatch(Desk, s);
+        await Expect(s, watch.Happened, failure, watch.AfterPause);
+    }
+
+    /// <summary>The speed of the macro does not change the clock. It is looked at often, because it can be set and the computer can sleep.</summary>
+    async Task WaitTime(MacroStep s)
+    {
+        var end = ClockTime.Next(s, DateTime.Now);
+        while (true)
+        {
+            await Halt();
+            double left = (end - DateTime.Now).TotalMilliseconds;
+            if (left <= 0) return;
+            await Rest(Math.Min(Math.Ceiling(left), 1000), stop);
+        }
     }
 
     /// <summary>The label that the macro goes to after this step, because its time ran out, its app is not open or its command failed.</summary>
@@ -473,7 +501,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 debug.Arrive(new(m.Id, m.Name, i, s));
                 if (debug.Stepping) player.Hold(gate);
             }
-            await Halt();
+            // While a macro is debugged, it is paused before every step.
+            if (await Halt() > 0 && options?.Debug == null) _before = null;
             debug?.Begin(player.Variables.All());
             switch (s.Kind)
             {
@@ -506,8 +535,15 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     if (!s.IsCondition)
                     {
                         (_goTo, _macro) = (null, m.Id);
-                        await Play(Filled(s), keep);
-                        if (_goTo is { } label) i = await GoTo(label);
+                        var filled = Filled(s);
+                        var next = i + 1 < steps.Count && ChangeWatch.Is(steps[i + 1]) && ChangeWatch.CanCause(s) ? new ChangeWatch(Desk, Filled(steps[i + 1])) : null;
+                        await Play(filled, keep);
+                        _before = next;
+                        if (_goTo is { } label)
+                        {
+                            _before = null;
+                            i = await GoTo(label);
+                        }
                     }
                     else if (!await IsSo(s)) i = partner[i];
                     break;
@@ -583,6 +619,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (await Desk.AddressFromDns(s, stop) is not { } ip) return false;
                 if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, ip.ToString());
                 return true;
+            // No answer in time is a No, like closing the window.
+            case StepKind.IfAsk: return (await Answered(s, over => Desk.AskYesNo(s.Text ?? "", over))).Answer;
             case StepKind.IfPixel:
                 if (!Desk.PixelMatches(s)) return false;
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
@@ -687,6 +725,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.WaitWindow: await Expect(s, () => Desk.IsWindowOpen(s.Target ?? "", s.Title ?? "") != (s.Not == true), $"The window {window} did not {(s.Not == true ? "close" : "appear")} in time."); break;
             case StepKind.WaitProcess: await Expect(s, () => Desk.IsRunning(s.Target ?? "") != (s.Not == true), $"The program {s.Target} did not {(s.Not == true ? "close" : "start")} in time."); break;
             case StepKind.WaitInput: await WaitInput(s); break;
+            case StepKind.WaitScreen: await WaitChange(s, "Nothing changed on the screen in time."); break;
+            case StepKind.WaitClipboard: await WaitChange(s, "Nothing was copied to the clipboard in time."); break;
+            case StepKind.WaitFile: await WaitChange(s, $"The file {s.Target} did not {s.Event switch { FileEvent.Appears => "appear", FileEvent.Gone => "go away", _ => "change" }} in time."); break;
+            case StepKind.WaitTime: await WaitTime(s); break;
             case StepKind.Launch:
                 var opened = sender.Launch(s.Target ?? "", s.Arguments ?? "", s.AsAdmin == true);
                 if (s.Finish == true && !await Until(opened, OpenTime)) throw new InvalidOperationException($"{s.Target} did not open in 30 seconds.");
@@ -700,6 +742,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.Focus: sender.Focus(s.Target ?? "", s.Title ?? ""); break;
             case StepKind.PlaceWindow: Desk.PlaceWindow(s.Target ?? "", s.Title ?? "", s.X, s.Y, s.Width, s.Height); break;
+            case StepKind.ChangeWindow:
+                Desk.ChangeWindow(s.Target ?? "", s.Title ?? "", s.Change ?? WindowChange.Minimize, s.Turn ?? Turn.Toggle, s.Count ?? IDesktop.UsualSeeThrough);
+                break;
             case StepKind.CloseWindow: Desk.CloseWindow(s.Target ?? "", s.Title ?? ""); break;
             case StepKind.ClearClipboard: Desk.SetClipboard(null); break;
             case StepKind.SetClipboard: Desk.SetClipboard(s.Text ?? ""); break;
@@ -778,6 +823,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.SaveVariable when s.To == null: Desk.SetClipboard(ValueOf(s.Variable)); break;
             case StepKind.SaveVariable: SaveToFile(s, ValueOf(s.Variable)); break;
             case StepKind.DataList: NextLine(s); break;
+            case StepKind.Ask: await Ask(s); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
             case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
             case StepKind.PrintWindow: await Desk.Print(Desk.LookAtFront(), "DeviceMacro page", s.Printer, stop); break;
@@ -851,7 +897,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
             long since = Environment.TickCount64;
             Area? drawn = null;
-            _drawing = true;
+            _answering = true;
             try
             {
                 var drawing = Desk.DrawArea((int)left, over.Token);
@@ -859,7 +905,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 drawn = await drawing;
             }
             catch (OperationCanceledException) when (over.IsCancellationRequested) { }
-            finally { _drawing = false; }
+            finally { _answering = false; }
             stop.ThrowIfCancellationRequested();
             if (drawn != null || !over.IsCancellationRequested) return drawn;
             if (timeout > 0) left = Math.Max(1000, left - (Environment.TickCount64 - since));
@@ -897,6 +943,37 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         if (found.Count > 0 || what == ObjectList.Number) SaveFound(s, ScreenObjects.Of(found, what));
         if (found.Count == 0) TimeRanOut(s, "No objects were recognized on the screen.");
         else if (s.Tell == true) await Desk.Message(ScreenObjects.Of(found, ObjectList.NamesAndNumbers), stop);
+    }
+
+    /// <summary>Puts the answer in the variable of the step. Without an answer the variable stays as it was.</summary>
+    async Task Ask(MacroStep s)
+    {
+        var (inTime, answer) = await Answered(s, over => Desk.AskText(s.Text ?? "", s.Arguments ?? "", over));
+        if (answer != null) SetVariable(s.Variable, answer);
+        else if (!inTime) TimeRanOut(s, "The question was not answered in time.");
+        // Giving up is what the person wanted, so it is not told as a problem.
+        else if (s.Label != null) _goTo = s.Label;
+        else if (s.GoOn != true) throw new EndException();
+    }
+
+    /// <summary>Waits for the person's answer in the time limit of the step. The question stays in sight when the macro is paused, and the time limit stands still.</summary>
+    async Task<(bool InTime, T? Answer)> Answered<T>(MacroStep s, Func<CancellationToken, Task<T>> question)
+    {
+        int timeout = Clamp(s.TimeoutMs);
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        _answering = true;
+        try
+        {
+            var asking = question(over.Token);
+            await Task.WhenAny(asking, Rest(timeout > 0 ? timeout : Timeout.Infinite, over.Token));
+            over.Cancel();
+            // Also when it is too late, the window must be gone before the next step.
+            try { return (true, await asking); }
+            catch (OperationCanceledException) { }
+        }
+        finally { _answering = false; }
+        stop.ThrowIfCancellationRequested();
+        return (false, default);
     }
 
     async Task WaitInput(MacroStep s)

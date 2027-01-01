@@ -65,7 +65,7 @@ Good to know about both:
 
 - Words and sounds belong to the profile. Their macros are in the same list as those of the devices.
 - One macro runs at a time for the words, and one for the sounds. **Test mode** shows hits without running anything.
-- While a profile has words or sounds, its shortcut does not reach other programs. Press **Shortcut** on the page to use other keys. To free the key, clear **F7 starts and stops** or **F8 starts and stops** in **Settings > Shortcuts** on the home page.
+- While a profile has words or sounds, its shortcut does not reach other programs. The **Listen** button shows the shortcut. Press **Shortcut** on the page to use other keys. To free the key, clear **F7 starts and stops** or **F8 starts and stops** in **Settings > Shortcuts** on the home page.
 - Close the separate VoiceMacro and SoundMacro apps, so that macros don't run twice.
 
 ## If the lights or G-keys stop

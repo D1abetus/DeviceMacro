@@ -46,6 +46,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool EmptyClipboard();
     [LibraryImport("user32.dll")]
+    private static partial uint GetClipboardSequenceNumber();
+    [LibraryImport("user32.dll")]
     private static partial nint GetClipboardData(uint format);
     [LibraryImport("user32.dll")]
     private static partial nint SetClipboardData(uint format, nint data);
@@ -119,6 +121,14 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         }
     }
 
+    public Picture LookWithoutOurs(Area a)
+    {
+        byte[] pixels = Look(a).Pixels;
+        for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+        Windows.HideOurs(a, pixels);
+        return new(a.Width, a.Height, pixels, true);
+    }
+
     readonly Lock _readLock = new();
     (Area Area, byte[] Print, IReadOnlyList<IReadOnlyList<ScreenWord>> Lines)? _read;
 
@@ -161,6 +171,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public bool IsWindowInFront(string program, string title) => Windows.IsInFront(program, title);
     public Area? WindowArea(string program, string title) => Windows.AreaOf(program, title);
     public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Windows.Place(program, title, x, y, width, height);
+    public void ChangeWindow(string program, string title, WindowChange change, Turn turn, int seeThrough) => Windows.Change(program, title, change, turn, seeThrough);
     public void CloseWindow(string program, string title) => Windows.Close(program, title);
 
     public bool LeaveFront() => Windows.LeaveFront();
@@ -202,6 +213,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         try { use(); }
         finally { CloseClipboard(); }
     }
+
+    public uint ClipboardChanges() => GetClipboardSequenceNumber();
 
     public string ClipboardText()
     {
@@ -279,4 +292,6 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public Task Print(Picture picture, string name, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(picture, name, printer, stop), stop).WaitAsync(stop);
 
     public Task Message(string text, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => MessageWindow.Show(text, stop));
+    public Task<string?> AskText(string question, string first, CancellationToken stop) => AskWindow.ForMacro(() => AskWindow.Text(question, first, stop));
+    public Task<bool> AskYesNo(string question, CancellationToken stop) => AskWindow.ForMacro(() => AskWindow.YesNo(question, stop));
 }

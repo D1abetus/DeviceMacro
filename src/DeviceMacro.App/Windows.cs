@@ -71,7 +71,7 @@ public static unsafe partial class Windows
         return handles;
     }
 
-    /// <summary>Makes what shows of this app's own windows black in a picture of the screen.</summary>
+    /// <summary>Makes what shows of this app's own windows black in a picture of the screen, and its fourth byte 0.</summary>
     public static void HideOurs(DeviceMacro.Core.Area area, byte[] pixels)
     {
         // Windows that let the mouse through are the see-through ones that some programs, and our mouse path, keep on top of everything.
@@ -96,7 +96,7 @@ public static unsafe partial class Windows
         var hide = new bool[area.Width * area.Height];
         foreach (var (ours, a) in Enumerable.Reverse(shown))
             for (int y = 0; y < a.Height; y++) hide.AsSpan((a.Y - area.Y + y) * area.Width + a.X - area.X, a.Width).Fill(ours);
-        for (int i = 0; i < hide.Length; i++) if (hide[i]) pixels.AsSpan(i * 4, 3).Clear();
+        for (int i = 0; i < hide.Length; i++) if (hide[i]) pixels.AsSpan(i * 4, 4).Clear();
     }
 
     /// <summary>Windows that a person would see in Alt+Tab, front to back.</summary>
@@ -236,6 +236,85 @@ public static unsafe partial class Windows
                 noOrder | noActivate | (moves ? 0 : noMove) | (sizes ? 0 : noSize)))
                 throw new InvalidOperationException($"Windows did not let the window of {wanted} be moved. A program that runs as administrator can only be moved when DeviceMacro does too.");
         }
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetLayeredWindowAttributes(nint window, out uint color, out byte alpha, out uint what);
+
+    const long Layered = 0x80000, TopMost = 0x8;
+    const uint AlphaCounts = 2;
+
+    /// <summary>The windows that were made layered here, with their process, because Windows can give the number of a closed window to a new one.</summary>
+    static readonly HashSet<(nint, int)> MadeLayered = [];
+
+    public static void Change(string program, string title, DeviceMacro.Core.WindowChange change, DeviceMacro.Core.Turn turn, int seeThrough)
+    {
+        const int maximize = 3, minimize = 6;
+        string wanted = program.Trim().Length > 0 ? program : title.Trim().Length > 0 ? $"\"{title}\"" : "the window in front";
+        // The desktop is a window too.
+        if (Chosen(program, title) is not { } found || found.Handle == GetShellWindow()) throw new InvalidOperationException($"No open window found for {wanted}.");
+        nint w = found.Handle;
+        if (IsHungAppWindow(w)) throw new InvalidOperationException($"The window of {wanted} does not answer now, so it was not changed.");
+        bool done = change switch
+        {
+            DeviceMacro.Core.WindowChange.Minimize => Show(minimize, () => IsIconic(w)),
+            DeviceMacro.Core.WindowChange.Maximize => Show(maximize, () => IsZoomed(w)),
+            // A window that was maximized before it was minimized comes back maximized.
+            DeviceMacro.Core.WindowChange.Restore => IsIconic(w) ? Show(Restore, () => !IsIconic(w)) : Show(Restore, () => !IsZoomed(w)),
+            DeviceMacro.Core.WindowChange.OnTop => KeepOnTop(w, turn),
+            _ => SeeThrough(found, turn, seeThrough)
+        };
+        if (!done) throw new InvalidOperationException($"Windows did not let the window of {wanted} be changed. A program that runs as administrator can only be changed when DeviceMacro does too.");
+
+        bool Show(int how, Func<bool> so)
+        {
+            if (so()) return true;
+            ShowWindow(w, how);
+            for (int i = 0; i < 25 && !so(); i++) Thread.Sleep(20);
+            return so();
+        }
+    }
+
+    internal static bool IsOnTop(nint w) => (GetWindowLong(w, ExtendedStyle) & TopMost) != 0;
+
+    static bool KeepOnTop(nint w, DeviceMacro.Core.Turn turn)
+    {
+        const uint noSize = 0x1, noMove = 0x2, noActivate = 0x10;
+        const nint top = -1, notTop = -2;
+        bool on = turn == DeviceMacro.Core.Turn.Toggle ? !IsOnTop(w) : turn == DeviceMacro.Core.Turn.On;
+        if (IsOnTop(w) != on) SetWindowPos(w, on ? top : notTop, 0, 0, 0, 0, noSize | noMove | noActivate);
+        return IsOnTop(w) == on;
+    }
+
+    /// <summary>How much of a window shows, 0 to 255.</summary>
+    internal static byte Alpha(nint w) =>
+        (GetWindowLong(w, ExtendedStyle) & Layered) != 0 && GetLayeredWindowAttributes(w, out _, out byte alpha, out uint what) && (what & AlphaCounts) != 0 ? alpha : (byte)255;
+
+    static bool SeeThrough(OpenWindow window, DeviceMacro.Core.Turn turn, int percent)
+    {
+        nint w = window.Handle;
+        bool on = turn == DeviceMacro.Core.Turn.Toggle ? Alpha(w) == 255 : turn == DeviceMacro.Core.Turn.On;
+        if (!on && Alpha(w) == 255) return true;
+        byte alpha = on ? (byte)Math.Round(255 * (100 - Math.Clamp(percent, 1, DeviceMacro.Core.IDesktop.MostSeeThrough)) / 100.0) : (byte)255;
+        nint style = GetWindowLong(w, ExtendedStyle);
+        uint color = 0, what = 0;
+        if ((style & Layered) == 0)
+        {
+            SetWindowLong(w, ExtendedStyle, style | (nint)Layered);
+            if ((GetWindowLong(w, ExtendedStyle) & Layered) == 0) return false;
+            lock (MadeLayered) MadeLayered.Add((w, window.ProcessId));
+        }
+        // A window that draws its own see-through parts would stop showing anything new.
+        else if (!GetLayeredWindowAttributes(w, out color, out _, out what)) throw new InvalidOperationException("This window takes care of its own see-through, so it can't be changed.");
+        if (!SetLayeredWindowAttributes(w, color, alpha, what | AlphaCounts)) return false;
+        if (!on)
+        {
+            bool ours;
+            lock (MadeLayered) ours = MadeLayered.Remove((w, window.ProcessId));
+            if (ours) SetWindowLong(w, ExtendedStyle, GetWindowLong(w, ExtendedStyle) & ~(nint)Layered);
+        }
+        return Alpha(w) == alpha;
     }
 
     [LibraryImport("user32.dll")]
