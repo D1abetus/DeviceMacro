@@ -120,6 +120,7 @@ public sealed class StepDialog : Dialog
         StepKind.IfFile => [Field("File or folder", Path(s.Target, v => s.Target = v, "Choose a file")), Test("Test", () => Say(MacroFiles.Exists(s.Target), "It exists.", "It does not exist."))],
         StepKind.Focus or StepKind.CloseWindow => [Kinds(s, ("Activate", StepKind.Focus), ("Close", StepKind.CloseWindow)), .. Window(s)],
         StepKind.PlaceWindow => [.. Window(s), .. PlaceAndSize(s), Test("Test", () => PlaceNow(s))],
+        StepKind.ChangeWindow => ChangeWindow(s),
         StepKind.IfWindow => [WindowIs(s), .. Window(s), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
         StepKind.IfWindowActive => [WindowIs(s), .. Window(s)],
         StepKind.SetClipboard => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v)))],
@@ -1048,6 +1049,34 @@ public sealed class StepDialog : Dialog
         parts.Insert(0, Ui.Column(Hint("Put the window where you want it and press Capture, or F2. The macro then takes it there every time. With no program and title, the macro moves the window that is in front."), Ui.Row(capture,
             Ui.Button("Draw the area", async () => { if (await ScreenPick.Area(this, _model) is var (a, _)) Take(a); }, "Drag over the place on the screen where the window should be"))));
         return [.. parts];
+    }
+
+    Control[] ChangeWindow(MacroStep s)
+    {
+        var change = s.Change ?? WindowChange.Minimize;
+        Control[] what = change switch
+        {
+            WindowChange.OnTop => [TurnTo(s, ("Always on top", "Not on top any more"))],
+            WindowChange.SeeThrough =>
+            [
+                Field("Change it to", Pick<Turn>([("The other way", Turn.Toggle), ("See-through", Turn.On), ("Solid again", Turn.Off)], s.Turn ?? Turn.Toggle, v => Redraw(() => s.Turn = v == Turn.Toggle ? null : v))),
+                .. s.Turn == Turn.Off ? Array.Empty<Control>() :
+                    [Ui.Row(new TextBlock { Text = "See-through" }, Num(s, StepNumbers.Count, s.Count ?? IDesktop.UsualSeeThrough, 1, IDesktop.MostSeeThrough, 5, v => s.Count = v), Ui.Hint("% (more = shows more of what is behind)"))]
+            ],
+            _ => [Pick<WindowChange>([("Minimize", WindowChange.Minimize), ("Maximize", WindowChange.Maximize), ("Restore", WindowChange.Restore)], change, v => s.Change = v),
+                Hint("Restore brings a minimized window back, and a maximized one to its usual size.")]
+        };
+        return
+        [
+            .. what, .. Window(s), Hint("With no program and title, it is the window that is in front."),
+            .. change is WindowChange.OnTop or WindowChange.SeeThrough ? [Hint("It stays so until a macro changes it back or the window is closed, also when DeviceMacro closes.")] : Array.Empty<Control>(),
+            Test("Test", () =>
+            {
+                var now = Now(s);
+                _model.Desktop?.ChangeWindow(now.Target ?? "", now.Title ?? "", now.Change ?? WindowChange.Minimize, now.Turn ?? Turn.Toggle, now.Count ?? IDesktop.UsualSeeThrough);
+                _result.Text = "Done.";
+            })
+        ];
     }
 
     void PlaceNow(MacroStep s)

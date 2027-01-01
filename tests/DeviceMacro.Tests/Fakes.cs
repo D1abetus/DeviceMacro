@@ -113,6 +113,8 @@ sealed class FakeDesktop : IDesktop
     public bool IsWindowInFront(string program, string title) => InFront == program;
     public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
     public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Done.Add($"place {program} {x},{y} {width}x{height}");
+    public void ChangeWindow(string program, string title, WindowChange change, Turn turn, int seeThrough) =>
+        Done.Add($"{change} {program}{(change == WindowChange.OnTop ? $" {turn}" : change == WindowChange.SeeThrough ? $" {turn} {seeThrough}" : "")}");
     public void CloseWindow(string program, string title) => Done.Add("close " + program);
     public bool Leaves = true;
     public bool LeaveFront()

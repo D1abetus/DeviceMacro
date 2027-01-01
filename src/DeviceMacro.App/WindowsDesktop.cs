@@ -161,6 +161,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public bool IsWindowInFront(string program, string title) => Windows.IsInFront(program, title);
     public Area? WindowArea(string program, string title) => Windows.AreaOf(program, title);
     public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Windows.Place(program, title, x, y, width, height);
+    public void ChangeWindow(string program, string title, WindowChange change, Turn turn, int seeThrough) => Windows.Change(program, title, change, turn, seeThrough);
     public void CloseWindow(string program, string title) => Windows.Close(program, title);
 
     public bool LeaveFront() => Windows.LeaveFront();
