@@ -91,6 +91,7 @@ The first two need a driver. See [Game controllers](FEATURES-DEVICEMACRO.md#game
 | Wait for user voice command | Waits until you say one of the words on your list. It is also in [User input](#user-input), which tells more. |
 | Wait for a program | Waits until a program is running or has closed. |
 | Wait for pixel color | Waits until one place on the screen gets a color, or changes to another. It is also in [Pixel color](#pixel-color), which tells more. |
+| Wait for an image | Waits until an image appears on the screen, or until it is gone. It is also in [Image](#image), which tells more. |
 | Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. |
 | Wait for a change on the clipboard | Waits until something is copied. |
 | Wait for a file | Waits until a file or folder changes, exists or is gone. |
@@ -176,6 +177,7 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Set the clipboard text | Puts a text on the clipboard. |
 | Paste | Pastes what is on the clipboard. |
 | Clear the clipboard | Empties it. |
+| Wait for a change on the clipboard | Waits until something is copied. It is also in [Wait](#wait), which tells more. |
 | IF clipboard | Plays the steps inside if the clipboard equals or contains a text, or is empty. |
 
 ### Text

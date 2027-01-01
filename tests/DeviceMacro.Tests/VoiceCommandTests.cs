@@ -279,6 +279,8 @@ public partial class UiTests
         // It is a wait too.
         Assert.Contains(Group("Wait").Choices, c => c.Name == "Wait for user voice command");
         foreach (var menu in new[] { "Wait", "Pixel color" }) Assert.Contains(Group(menu).Choices, c => c.Name == "Wait for pixel color" && c.Make().Kind == StepKind.WaitPixel);
+        foreach (var menu in new[] { "Wait", "Image" }) Assert.Contains(Group(menu).Choices, c => c.Name == "Wait for an image" && c.Make().Kind == StepKind.WaitImage);
+        foreach (var menu in new[] { "Wait", "Clipboard" }) Assert.Contains(Group(menu).Choices, c => c.Name == "Wait for a change on the clipboard" && c.Make().Kind == StepKind.WaitClipboard);
 
         var wait = WaitVoice("jump", "stop");
         (wait.Device, wait.TimeoutMs, wait.GoOn) = ("Headset", 5000, true);

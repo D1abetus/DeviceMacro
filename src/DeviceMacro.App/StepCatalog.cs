@@ -25,6 +25,8 @@ public static class StepCatalog
 
     // These are in the Wait menu and in the menu of what they wait for.
     static readonly StepChoice WaitPixel = new("Wait for pixel color", () => new() { Kind = StepKind.WaitPixel, Color = "#FF0000", X = 0, Y = 0, TimeoutMs = 0 });
+    static readonly StepChoice WaitImage = new("Wait for an image", () => new() { Kind = StepKind.WaitImage, Tolerance = 0, Area = SearchArea.Screen, TimeoutMs = 0 });
+    static readonly StepChoice WaitClipboard = new("Wait for a change on the clipboard", () => new() { Kind = StepKind.WaitClipboard, TimeoutMs = 0 });
     static readonly StepChoice WaitVoice = new("Wait for user voice command", () => new() { Kind = StepKind.WaitVoice, Texts = [], TimeoutMs = 0 });
 
     static readonly StepGroup
@@ -46,8 +48,9 @@ public static class StepCatalog
             WaitVoice,
             new("Wait for a program", () => new() { Kind = StepKind.WaitProcess, Target = "", TimeoutMs = 0 }),
             WaitPixel,
+            WaitImage,
             new("Wait for a change on the screen", () => new() { Kind = StepKind.WaitScreen, Area = SearchArea.Region, Region = [0, 0, 400, 300], Tolerance = 0, TimeoutMs = 0 }),
-            new("Wait for a change on the clipboard", () => new() { Kind = StepKind.WaitClipboard, TimeoutMs = 0 }),
+            WaitClipboard,
             new("Wait for a file", () => new() { Kind = StepKind.WaitFile, Target = "", TimeoutMs = 0 }),
             new("Wait for a clock time", () => new() { Kind = StepKind.WaitTime, Text = "12:00" })),
         Input = new("User input", "#F2789F", "M9,4 a3.5,3.5 0 1 0 .01,0 Z M2.5,20 v-1.5 a5,5 0 0 1 5,-5 h3 a5,5 0 0 1 5,5 v1.5 M17,9 q2,2.5 0,5 M19.5,6.5 q4,5 0,10",
@@ -81,6 +84,7 @@ public static class StepCatalog
             new("Set the clipboard text", () => new() { Kind = StepKind.SetClipboard, Text = "" }),
             Plain("Paste", StepKind.PasteClipboard),
             Plain("Clear the clipboard", StepKind.ClearClipboard),
+            WaitClipboard,
             new("IF clipboard", () => new() { Kind = StepKind.IfClipboard, Test = TextTest.Equals, Text = "" })),
         Text = new("Text", "#7FB3FF", "M5,7 v-2 h14 v2 M12,5 v14 M9,19 h6",
             new("Type text", () => new() { Kind = StepKind.Text, Text = "", Ms = 0, Finish = true }),
@@ -91,7 +95,7 @@ public static class StepCatalog
             new("IF pixel has a color", () => new() { Kind = StepKind.IfPixel, Color = "#FF0000", X = 0, Y = 0 })),
         Image = new("Image", "#B48CF2", "M3,5 h18 v14 h-18 Z M3,16 l5,-5 l4,4 l3,-3 l6,5 M16,9 h.5",
             new("Find an image", () => new() { Kind = StepKind.FindImage, Tolerance = 0, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
-            new("Wait for an image", () => new() { Kind = StepKind.WaitImage, Tolerance = 0, Area = SearchArea.Screen, TimeoutMs = 0 }),
+            WaitImage,
             new("IF image is found", () => new() { Kind = StepKind.IfImage, Tolerance = 0, Area = SearchArea.Place }),
             new("Find a text (OCR)", () => new() { Kind = StepKind.FindText, Texts = [], WholeWords = true, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
             new("IF text is found (OCR)", () => new() { Kind = StepKind.IfText, Texts = [], WholeWords = true, Area = SearchArea.Screen }),
