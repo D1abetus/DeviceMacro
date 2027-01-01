@@ -10,7 +10,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
     CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow,
     WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject, WaitObject,
-    WaitVoice, IfVoice, Speak, WaitSound }
+    WaitVoice, IfVoice, Speak, WaitSound,
+    ChangeProfile, IfProfile, IfDevice }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -223,13 +224,18 @@ public sealed class MacroStep
     /// <summary>For the shortcuts of Office: Target is the program and Text the name of what the shortcut does. The program's window comes to the front first.</summary>
     public bool? ToFront { get; set; }
 
+    /// <summary>The <see cref="Core.Profile.Id"/> of the profile to change to or to look for.</summary>
+    public string? Profile { get; set; }
+    /// <summary>Whose profile it is: a device, "voice" or "sound" of <see cref="DeviceIds"/>. Null is everything, and empty is not chosen yet. For <see cref="StepKind.IfDevice"/>, the device.</summary>
+    public string? Part { get; set; }
+
     /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
     public bool? Folded { get; set; }
     /// <summary>A recorded movement can have thousands of points, so it is closed until the person opens it.</summary>
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfProfile or StepKind.IfDevice;
 
     public MacroStep Copy()
     {
@@ -365,6 +371,8 @@ public sealed class Lighting
 public sealed partial class Profile
 {
     public string Name { get; set; } = "Default";
+    /// <summary>Steps of macros point to a profile by this, so it can be renamed. Null until one does, see <see cref="Config.IdOf"/>.</summary>
+    public string? Id { get; set; }
     /// <summary>What the buttons do, by device and then by button. A button that is missing has its default.</summary>
     public Dictionary<string, Dictionary<string, ButtonAction>> Buttons { get; set; } = [];
     public Lighting Lighting { get; set; } = new();
@@ -382,7 +390,7 @@ public sealed partial class Profile
     public Profile Copy(string name)
     {
         var p = JsonSerializer.Deserialize(JsonSerializer.Serialize(this, ConfigJson.Default.Profile), ConfigJson.Default.Profile)!;
-        p.Name = name;
+        (p.Name, p.Id) = (name, null);
         // A program belongs to one profile, and that is the first one.
         (p.Programs, p.OtherPrograms) = ([], false);
         return p;

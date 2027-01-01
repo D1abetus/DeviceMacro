@@ -67,6 +67,11 @@ public sealed partial class Config
     /// <summary>The profile that a device, "voice" or "sound" uses now.</summary>
     public Profile CurrentOf(string part) => Profiles[ActiveIn.GetValueOrDefault(part, Active)];
 
+    /// <summary>The id that steps of macros know a profile by. It gets one now if it has none.</summary>
+    public static string IdOf(Profile profile) => profile.Id ??= Macro.NewId();
+
+    public Profile? FindProfile(string? id) => id == null ? null : Profiles.Find(p => p.Id == id);
+
     /// <summary>Gives everything the same profile. True when something changed.</summary>
     public bool Use(Profile profile) => Use(new ProfileChange(profile, new Dictionary<string, Profile>()));
 
@@ -106,6 +111,17 @@ public sealed partial class Config
         ActiveIn ??= [];
         foreach (string part in ActiveIn.Where(a => a.Value == Active || a.Value < 0 || a.Value >= Profiles.Count).Select(a => a.Key).ToList()) ActiveIn.Remove(part);
     }
+}
+
+/// <summary>Lets macros look at the devices, and look at and change the profiles. Those of profiles fail when the profile has been deleted.</summary>
+public interface IDeviceControl
+{
+    /// <param name="part">A device, "voice" or "sound" of <see cref="DeviceIds"/>, or null for everything.</param>
+    /// <param name="profile">The <see cref="Profile.Id"/>.</param>
+    Task<bool> IsActive(string? part, string? profile, CancellationToken stop);
+    /// <summary>The profile is in use when the task ends.</summary>
+    Task Change(string? part, string? profile, CancellationToken stop);
+    Task<bool> IsConnected(string? device, CancellationToken stop);
 }
 
 /// <summary>Which profiles come into use.</summary>

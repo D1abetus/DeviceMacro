@@ -14,8 +14,8 @@ public static class MacroExe
 
     /// <summary>The steps, also of the macros that it runs, that need a device or a connection of DeviceMacro.</summary>
     public static List<MacroStep> Unfit(Config config, Macro macro) =>
-        [.. Backup.WithRun(config, [macro]).SelectMany(m => m.Steps).Where(s => s.Kind is StepKind.MouseDpi or StepKind.SteamMouse or StepKind.PadColor or StepKind.PadPage or StepKind.PadStealth
-            or StepKind.DeckPage or StepKind.DeckStealth or StepKind.Headset or StepKind.Obs or StepKind.Discord or StepKind.Record or StepKind.PlayClip)];
+        [.. Backup.WithRun(config, [macro]).SelectMany(m => m.Steps).Where(s => (s.If ?? s).Kind is StepKind.MouseDpi or StepKind.SteamMouse or StepKind.PadColor or StepKind.PadPage or StepKind.PadStealth
+            or StepKind.DeckPage or StepKind.DeckStealth or StepKind.Headset or StepKind.Obs or StepKind.Discord or StepKind.Record or StepKind.PlayClip or StepKind.ChangeProfile or StepKind.IfProfile or StepKind.IfDevice)];
 
     /// <summary>Takes a copy of the macro at once, and returns the work that makes the file. That can run on any thread.</summary>
     /// <param name="program">The finished DeviceMacro.exe.</param>

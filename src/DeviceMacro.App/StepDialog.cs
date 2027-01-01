@@ -31,10 +31,12 @@ public sealed class StepDialog : Dialog
     readonly IReadOnlyList<MacroStep> _steps;
     /// <summary>False when a button does the step without a macro.</summary>
     readonly bool _inMacro;
+    /// <summary>The step is not in the macro yet, so it can still become an IF, which brings its END IF along.</summary>
+    readonly bool _isNew;
 
-    public StepDialog(AppModel model, MacroStep step, string title, IReadOnlyList<string>? labels = null, IEnumerable<MacroStep>? steps = null) : base(title)
+    public StepDialog(AppModel model, MacroStep step, string title, IReadOnlyList<string>? labels = null, IEnumerable<MacroStep>? steps = null, bool isNew = false) : base(title)
     {
-        (_model, _labels, _inMacro) = (model, labels ?? [], labels != null);
+        (_model, _labels, _inMacro, _isNew) = (model, labels ?? [], labels != null, isNew);
         _steps = [.. steps ?? [], .. model.Config.Macros.SelectMany(m => m.Steps)];
         _variables = VariableSource.All(steps ?? [], model.Config.Macros);
         Step = step.Copy();
@@ -65,6 +67,7 @@ public sealed class StepDialog : Dialog
             StepKind.IfAsk or StepKind.IfVoice => "IF True plays the steps inside when the answer is Yes, IF False when it is No. Put ELSE between them to have steps for both.",
             _ => null
         }), .. Parts(Step)] : Parts(Step));
+        if (ProfileWork(Step) is { } work) body.Children.Insert(0, work);
         body.Spacing = 14;
         body.MinWidth = 420;
         SetBody(body);
@@ -132,6 +135,8 @@ public sealed class StepDialog : Dialog
         StepKind.ChangeWindow => ChangeWindow(s),
         StepKind.IfWindow => [WindowIs(s), .. Window(s), Test("Test", () => Ask(d => d.IsWindowOpen(s.Target ?? "", s.Title ?? ""), "The window is open.", "No such window is open."))],
         StepKind.IfWindowActive => [WindowIs(s), .. Window(s)],
+        StepKind.ChangeProfile or StepKind.IfProfile => ProfileParts(s),
+        StepKind.IfDevice => DeviceParts(s),
         StepKind.SetClipboard => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v)))],
         StepKind.IfClipboard =>
         [
@@ -533,6 +538,52 @@ public sealed class StepDialog : Dialog
     Control Kinds(MacroStep s, params (string, StepKind)[] all) => Pick(all, s.Kind, k => { if (k != s.Kind) Redraw(() => s.Kind = k); });
 
     Control WindowIs(MacroStep s) => Field("The window is", Kinds(s, ("Open", StepKind.IfWindow), ("Active, in front", StepKind.IfWindowActive)));
+
+    enum ProfileUse { If, One, All }
+
+    /// <summary>What a profile step does. An IF that is in the macro stays one, because the steps up to its END IF belong to it.</summary>
+    Control? ProfileWork(MacroStep s)
+    {
+        if (s.Kind != StepKind.ChangeProfile && !(_isNew && s.Kind == StepKind.IfProfile)) return null;
+        (string, ProfileUse)[] all = [("Is profile active", ProfileUse.If), ("Change profile", ProfileUse.One), ("Change all to profile", ProfileUse.All)];
+        var now = s.Kind == StepKind.IfProfile ? ProfileUse.If : s.Part == null ? ProfileUse.All : ProfileUse.One;
+        return Pick(_isNew && _inMacro ? all : all[1..], now, v =>
+        {
+            if (v == now) return;
+            Redraw(() => (s.Kind, s.Not, s.Part) = (v == ProfileUse.If ? StepKind.IfProfile : StepKind.ChangeProfile, null, v == ProfileUse.All ? null : s.Part ?? ""));
+            _result.Text = "";
+        });
+    }
+
+    Control[] DeviceParts(MacroStep s)
+    {
+        var devices = _model.ProfileParts.Where(p => p.Part is not (DeviceIds.Sound or DeviceIds.Voice)).ToList();
+        if (s.Part == "" && devices.Count > 0) s.Part = devices[0].Part;
+        if (s.Part is { Length: > 0 } own && !devices.Exists(p => p.Part == own)) devices.Add((own, _model.PartName(own)));
+        if (devices.Count == 0) return [Hint("No device has been connected yet. Connect one that DeviceMacro supports first.")];
+        return [Field("Device", Ui.Choice(devices.Select(p => (p.Name, (string?)p.Part)), s.Part, v => s.Part = v)),
+            Hint("The list has the devices that have been connected to DeviceMacro. A wireless device that is off or asleep, or one that is disabled in DeviceMacro, may count as not connected."),
+            Test("Test", () => Say(_model.IsConnected(s.Part), "The device is connected.", "The device is not connected."))];
+    }
+
+    Control[] ProfileParts(MacroStep s)
+    {
+        bool looks = s.Kind == StepKind.IfProfile;
+        var parts = _model.ProfileParts.ToList();
+        if (s.Part == "") s.Part = parts[0].Part;
+        // A device of another time keeps its place in the list.
+        if (s.Part is { } own && !parts.Exists(p => p.Part == own)) parts.Add((own, _model.PartName(own)));
+        s.Profile ??= Config.IdOf(_model.Config.Profiles[0]);
+        var profile = Field("Profile", Ui.Choice(_model.Config.Profiles.Select(p => (p.Name, (string?)Config.IdOf(p))), s.Profile, v => s.Profile = v));
+        if (!looks && s.Part == null) return [profile, Hint("Every device, SoundMacro and VoiceMacro gets this profile, like when you choose it on the home page.")];
+        var device = Field("Device", Ui.Choice([.. looks ? [("Everything", null)] : Array.Empty<(string, string?)>(), .. parts.Select(p => (p.Name, (string?)p.Part))], s.Part, v => s.Part = v));
+        if (!looks) return [device, profile, Hint("The others keep their profile. It stays until you, a macro or an automatic profile changes it.")];
+        return [device, profile, Hint("Everything means that all connected devices, SoundMacro and VoiceMacro have this profile."), Test("Test", () =>
+        {
+            try { Say(_model.IsActive(s.Part, s.Profile), "The profile is active.", "Another profile is active."); }
+            catch (InvalidOperationException e) { _result.Text = e.Message; }
+        })];
+    }
 
     Control FileWork(MacroStep s) => Pick([("Copy", StepKind.CopyFile), ("Move", StepKind.MoveFile), ("Delete", StepKind.DeleteFile)], s.Kind, k =>
     {

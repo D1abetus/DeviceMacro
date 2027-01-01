@@ -575,7 +575,7 @@ public sealed class MacroEditor : UserControl
         if (step.Kind == StepKind.Label) step.Label = Enumerable.Range(1, labels.Count + 1).Select(n => $"Label {n}").First(n => !labels.Contains(n, StringComparer.OrdinalIgnoreCase));
         if (c.HasSettings)
         {
-            var dialog = new StepDialog(_model, step, c.Name, labels, Macro.Steps);
+            var dialog = new StepDialog(_model, step, c.Name, labels, Macro.Steps, isNew: true);
             if (!await dialog.Open(this)) return;
             step = dialog.Step;
         }

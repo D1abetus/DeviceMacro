@@ -7,7 +7,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 **On this page**
 
 - [The recorder](#the-recorder) · [Steps of macros](#steps-of-macros) · [A macro as a program](#a-macro-as-a-program)
-- **Steps:** [Mouse](#mouse) · [Keyboard](#keyboard) · [Game controller](#game-controller) · [Wait](#wait) · [User input](#user-input) · [Files](#files) · [Windows](#windows) · [Computer](#computer) · [Office](#office) · [Clipboard](#clipboard) · [Text](#text) · [Pixel color](#pixel-color) · [Image](#image) · [Web](#web) · [Audio](#audio) · [ClipMacro steps](#clipmacro-steps) · [Launchpad and Stream Deck steps](#launchpad-and-stream-deck-steps) · [Headset](#headset) · [OBS](#obs) · [Discord](#discord) · [Variables](#variables) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Labels](#labels) · [Other](#other)
+- **Steps:** [Mouse](#mouse) · [Keyboard](#keyboard) · [Game controller](#game-controller) · [Wait](#wait) · [User input](#user-input) · [Files](#files) · [Windows](#windows) · [Computer](#computer) · [Office](#office) · [Clipboard](#clipboard) · [Text](#text) · [Pixel color](#pixel-color) · [Image](#image) · [Web](#web) · [Audio](#audio) · [ClipMacro steps](#clipmacro-steps) · [Device](#device) · [Launchpad and Stream Deck steps](#launchpad-and-stream-deck-steps) · [Headset](#headset) · [OBS](#obs) · [Discord](#discord) · [Variables](#variables) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Labels](#labels) · [Other](#other)
 
 ## The recorder
 
@@ -272,6 +272,26 @@ All of them can have a time limit, and you choose what happens when it runs out.
 
 More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips).
 
+### Device
+
+| Step | What it does |
+| --- | --- |
+| Device profile | Changes the profile of a device or of all, or checks which one is active. |
+| IF device is connected | Plays the steps inside when the device that you choose is connected, or with IF False when it is not. A device that is disabled in DeviceMacro is not connected. |
+
+**Device profile** has three choices at the top of its window:
+
+| Choice | What it does |
+| --- | --- |
+| Is profile active | An IF: plays the steps inside when a device, SoundMacro or VoiceMacro has the profile, or when everything has it. It is in the IF menu too, and works in REPEAT IF and REPEAT UNTIL. |
+| Change profile | Changes the profile of one device, SoundMacro or VoiceMacro. The others keep theirs. |
+| Change all to profile | Gives every device, SoundMacro and VoiceMacro the same profile, like the home page. |
+
+- The next step waits until the profile has changed.
+- The steps follow a profile that you rename. If it is deleted, the macro stops at the step and tells why.
+- [Automatic profiles](FEATURES-DEVICEMACRO.md#automatic-profiles) treat the change like one made by hand.
+- If you bring the macro to another computer, choose the profile again there.
+
 ### Launchpad and Stream Deck steps
 
 The two devices have menus of their own.
@@ -376,7 +396,7 @@ Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. I
 - It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play / Stop, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. The shortcuts of Pause and Stop work too, if you have set them. If it can't go on, it tells why.
 - The macros that it runs, the sounds that it plays and those that it waits for come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses, unless a **Text to speech** or **Voice command Yes or No** step has its own.
 - The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Activate or close a window** or **Open a file or program** if it types something.
-- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the Steam Controller's mouse and keyboard, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
+- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the Steam Controller's mouse and keyboard, device profiles and checking a device, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
 - Steps that wait for your voice download the speech model (490 MB) on a computer that does not have it. A voice, microphone or sound device that you chose must be on that computer too.
 - The file is about 32 MB, because all of DeviceMacro is in it. It does not follow later changes of the macro: compile it again.
 - It is not signed, so Windows may warn on another computer: choose **More info**, then **Run anyway**. Some antivirus programs may stop it.
