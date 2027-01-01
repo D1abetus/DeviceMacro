@@ -16,6 +16,54 @@ namespace DeviceMacro.Tests;
 public partial class UiTests
 {
     [AvaloniaFact]
+    public void A_step_with_a_time_limit_makes_a_branch_for_when_the_time_runs_out()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        var macro = new Macro { Id = "m", Name = "Late", Steps = [new() { Kind = StepKind.Wait, Ms = 10 }] };
+        model.Config.Macros.Add(macro);
+        var w = new Window { Width = 1390, Height = 760, Content = new MacroEditor(model, macro) };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            static CheckBox Tick(Window d) => d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Start a branch then");
+            static string[] Stops(Window d) => [.. d.GetVisualDescendants().OfType<ComboBox>().SelectMany(c => c.ItemsSource!.OfType<string>()).Where(t => t.StartsWith("stop "))];
+            for (int i = 0; i < 2; i++)
+                AddStep(w, "Wait", "Wait for a window", d =>
+                {
+                    Assert.Equal(["stop the macro"], Stops(d));
+                    Tick(d).IsChecked = true;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(("Time out", 10_000, "stop Main"), (d.Step.LateBranch, d.Step.TimeoutMs, Assert.Single(Stops(d))));
+                    Shot(d, $"405-time-out-{i}");
+                });
+            // The second step uses the branch that the first one made.
+            Assert.Equal("Time out", Assert.Single(macro.Branches!).Name);
+            Assert.True(macro.StartsByFork(macro.Branches![0]));
+            Assert.Equal(3, macro.Steps.Count);
+            Shot(w, "406-time-out-list");
+
+            var box = w.GetVisualDescendants().OfType<StepsPane>().Last().GetVisualDescendants().OfType<TextBox>().Single();
+            box.Focus();
+            box.Text = "Too late";
+            w.GetVisualDescendants().OfType<StepsPane>().First().TakeFocus();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal([null, "Too late", "Too late"], macro.Steps.Select(s => s.LateBranch));
+
+            // A question has it too, and without the tick nothing is started. A button has no branches.
+            var ask = new StepDialog(model, new() { Kind = StepKind.IfAsk, LateBranch = "Too late", GoOn = false }, "Ask", [], macro.Steps, branches: new(["Main", "Too late"], "Main", "Branch 1"));
+            ask.Show();
+            Shot(ask, "407-time-out-question");
+            Tick(ask).IsChecked = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((null, false), (ask.Step.LateBranch, ask.Step.GoOn));
+            ask.Close();
+        }
+        finally { w.Close(); }
+    }
+
+    [AvaloniaFact]
     public void Branches_are_lists_side_by_side()
     {
         File.Delete(Paths.Config);

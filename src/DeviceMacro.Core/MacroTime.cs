@@ -90,6 +90,8 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 int end = Math.Min(partner[i], to);
                 // Nobody knows how soon a server, DNS or the person answers.
                 if ((s.If ?? s).Kind is StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfNearWifi or StepKind.IfNearBluetooth) sum += new Part(0, 0, Open: true, MayStop: (s.If ?? s).Label != null);
+                // Nobody knows whether its branch is started.
+                if ((s.If ?? s).LateBranch != null) sum += new Part(0, 0, Open: true, MayStop: true);
                 if (s.IsCondition)
                 {
                     var yes = Steps(steps, partner, i + 1, end, inRepeat);

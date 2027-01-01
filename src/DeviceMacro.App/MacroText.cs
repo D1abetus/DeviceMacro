@@ -488,11 +488,15 @@ public static class MacroText
     static string Image(MacroStep s) => s.Image?.Split(':')[0].TrimEnd('a') is { Length: > 0 } size ? $"the image ({(s.Frame is [_, _, var w, var h] ? $"{w}x{h}" : size)})" : "an image (none chosen)";
 
     /// <summary>What the macro does when the step did not work out.</summary>
-    static string Otherwise(MacroStep s) => s.Label != null ? $"goes to label {LabelName(s)}" : s.GoOn == true ? "goes on" : "stops";
+    static string Otherwise(MacroStep s) => (s.LateBranch != null ? $"starts {BranchName(s.LateBranch)} and " : "") + (s.Label != null ? $"goes to label {LabelName(s)}" : s.GoOn == true ? "goes on" : s.LateBranch != null ? "stops this branch" : "stops");
+
+    /// <summary>The step does something else than stop the macro when it did not work out.</summary>
+    static bool HasOtherwise(MacroStep s) => s.GoOn == true || s.Label != null || s.LateBranch != null;
 
     static string VariableName(MacroStep s) => MacroVariables.Clean(s.Variable) is { Length: > 0 } name ? name : "(no variable chosen)";
 
-    static string BranchName(MacroStep s) => string.IsNullOrWhiteSpace(s.Branch) ? "a branch (none chosen)" : $"\"{s.Branch.Trim()}\"";
+    static string BranchName(MacroStep s) => BranchName(s.Branch);
+    static string BranchName(string? name) => string.IsNullOrWhiteSpace(name) ? "a branch (none chosen)" : $"\"{name.Trim()}\"";
 
     static string LabelName(MacroStep s) => string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"";
 
@@ -564,16 +568,16 @@ public static class MacroText
         bool speaks = s.Kind == StepKind.Speak || s is { Kind: StepKind.IfVoice, Aloud: true };
         Add(speaks && s.Voice != null, s.Voice ?? "");
         Add(speaks && s.Output != null, $"on {(s.Output is { Length: > 0 } output ? output : "the output of Windows")}");
-        Add(s.Kind is StepKind.IfAsk or StepKind.IfVoice && (s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs)), $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {(s.Label != null || s.GoOn == false ? Otherwise(s) : "No")}");
+        Add(s.Kind is StepKind.IfAsk or StepKind.IfVoice && (s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs)), $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {(s.Label != null || s.GoOn == false ? Otherwise(s) : s.LateBranch != null ? $"starts {BranchName(s.LateBranch)} and No" : "No")}");
         bool waits = s.Kind is StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects or StepKind.Screenshot, Area: SearchArea.Drawn };
         Add(waits, s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs) ? $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {Otherwise(s)}" : "without a time limit");
-        Add(s.Kind is StepKind.ReadText or StepKind.ReadCode && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there is no {(s.Kind == StepKind.ReadCode ? "code" : "text")}");
-        Add(s.Kind == StepKind.ScanObjects && s.Area != SearchArea.Drawn && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if there are no objects");
+        Add(s.Kind is StepKind.ReadText or StepKind.ReadCode && s.Area != SearchArea.Drawn && HasOtherwise(s), $"{Otherwise(s)} if there is no {(s.Kind == StepKind.ReadCode ? "code" : "text")}");
+        Add(s.Kind == StepKind.ScanObjects && s.Area != SearchArea.Drawn && HasOtherwise(s), $"{Otherwise(s)} if there are no objects");
         Add(s is { Kind: StepKind.ReadText, CleanText: true }, "clean text");
         Add(s is { Kind: StepKind.ScanObjects, Tell: true }, "shows it too");
         Add(s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ScanObjects && (s.Sure ?? ScreenObjects.UsualSure) != ScreenObjects.UsualSure, $"at least {s.Sure}% sure");
-        Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
-        Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
+        Add(s.Kind == StepKind.AppVolume && HasOtherwise(s), $"{Otherwise(s)} if the app is not open");
+        Add(s is { Kind: StepKind.PowerShell, Finish: true } && HasOtherwise(s), $"{Otherwise(s)} if the command fails");
         Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
         Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects or StepKind.Dictate, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
         Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");

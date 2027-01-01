@@ -514,9 +514,11 @@ public sealed class MacroEditor : UserControl
         string old = branch.Name;
         List<MacroStep> Follow(List<MacroStep> steps) => [.. steps.Select(s =>
         {
-            if (s.Branch == null || !MacroBlocks.SameLabel(s.Branch, old)) return s;
+            bool Is(string? branch) => branch != null && MacroBlocks.SameLabel(branch, old);
+            if (!Is(s.Branch) && !Is((s.If ?? s).LateBranch)) return s;
             var now = s.Copy();
-            now.Branch = name;
+            if (Is(now.Branch)) now.Branch = name;
+            if (Is((now.If ?? now).LateBranch)) (now.If ?? now).LateBranch = name;
             return now;
         })];
         ChangeBranches(() =>
@@ -529,8 +531,8 @@ public sealed class MacroEditor : UserControl
 
     MacroBranches BranchesFor(StepsPane pane) => new([.. Macro.Lists.Select(l => l.Name)], pane.BranchName, Macro.FreeBranchName());
 
-    /// <summary>The name of the branch that a Fork step was just given and that is still to be made, or null.</summary>
-    string? ToMake(MacroStep step) => step.Kind == StepKind.Fork && !string.IsNullOrWhiteSpace(step.Branch) && !Macro.Lists.Any(l => MacroBlocks.SameLabel(l.Name, step.Branch)) ? step.Branch.Trim() : null;
+    /// <summary>The name of the branch that a step was just given to start and that is still to be made, or null.</summary>
+    string? ToMake(MacroStep step) => step.Starts is { } name && !string.IsNullOrWhiteSpace(name) && !Macro.Lists.Any(l => MacroBlocks.SameLabel(l.Name, name)) ? name.Trim() : null;
 
     /// <summary>A click on a dot chooses the step that comes next there.</summary>
     void PortPressed(int from, BlockPort port)

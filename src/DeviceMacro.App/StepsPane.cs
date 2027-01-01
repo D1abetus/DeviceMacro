@@ -176,8 +176,8 @@ sealed class StepsPane : Border
         BorderBrush = many && active ? Ui.Accent : Brushes.Transparent;
         _head.IsVisible = many;
         if (_nameBox is { IsFocused: false } box) box.Text = BranchName;
-        _starts.Text = Branch is not { } b || !Macro.StartsByFork(b) ? "starts with the macro" : "starts from a Fork step";
-        ToolTip.SetTip(_starts, Branch == null ? "The first list of the macro" : "A branch starts together with the macro, or when a Fork step that names it is played.");
+        _starts.Text = Branch is not { } b || !Macro.StartsByFork(b) ? "starts with the macro" : "starts from a step";
+        ToolTip.SetTip(_starts, Branch == null ? "The first list of the macro" : "A branch starts together with the macro, or when a Fork step that names it is played or the time of a step that names it runs out.");
         if (_many == many) return;
         _many = many;
         ShowColumns();

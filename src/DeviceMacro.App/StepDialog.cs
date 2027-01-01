@@ -451,19 +451,22 @@ public sealed class StepDialog : Dialog
     }
 
     /// <summary>How long to try, and what happens after that.</summary>
-    Control Limit(MacroStep s) => Ui.Column(TimeLimit(s), Otherwise(s, "When the time runs out"));
+    Control Limit(MacroStep s) => Ui.Column(TimeLimit(s), Otherwise(s, "When the time runs out", TimeBranch));
 
     Control TimeLimit(MacroStep s) =>
         Ui.Row(new TextBlock { Text = "Time limit" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit)"));
 
     /// <summary>What the macro does when the step did not work out: it stops, goes on or goes to a label.</summary>
-    Control Otherwise(MacroStep s, string when)
+    /// <param name="branch">The name of a new branch that is started then.</param>
+    Control Otherwise(MacroStep s, string when, string? branch = null)
     {
         var where = new ContentControl();
         void ShowLabels() => where.Content = s.Label != null ? LabelChoice(s) : null;
         // A question with Yes and No goes on with a No, and that is the usual way.
         bool question = s.Kind is StepKind.IfAsk or StepKind.IfVoice;
-        (string, AfterTime)[] ways = question ? [("the answer is No", AfterTime.GoOn), ("stop the macro", AfterTime.Stop)] : [("stop the macro", AfterTime.Stop), ("go on with the next step", AfterTime.GoOn)];
+        // With a branch of its own only this list ends.
+        string stop = s.LateBranch != null ? $"stop {_branches.Here}" : "stop the macro";
+        (string, AfterTime)[] ways = question ? [("the answer is No", AfterTime.GoOn), (stop, AfterTime.Stop)] : [(stop, AfterTime.Stop), ("go on with the next step", AfterTime.GoOn)];
         var then = Ui.Choice([.. ways, ("go to label", AfterTime.Label)],
             s.Label != null ? AfterTime.Label : (question ? s.GoOn != false : s.GoOn == true) ? AfterTime.GoOn : AfterTime.Stop, v =>
             {
@@ -472,7 +475,34 @@ public sealed class StepDialog : Dialog
                 ShowLabels();
             });
         ShowLabels();
-        return Ui.Row(new TextBlock { Text = when }, then, where);
+        var row = Ui.Row(new TextBlock { Text = when }, then, where);
+        return _inMacro ? Ui.Column(row, LateBranch(s, branch)) : row;
+    }
+
+    /// <summary>What a new branch for a time that ran out is called at first.</summary>
+    const string TimeBranch = "Time out";
+
+    /// <summary>The branch that is started when the step did not work out, beside what this list does then. The editor makes it when its name is a new one.</summary>
+    Control LateBranch(MacroStep s, string? usual)
+    {
+        List<string> others = [.. _branches.Names.Where(n => !MacroBlocks.SameLabel(n, _branches.Here) && !MacroBlocks.SameLabel(n, Macro.MainBranch))];
+        string made = usual == null || _branches.Names.Any(n => MacroBlocks.SameLabel(n, usual)) ? _branches.Free : usual;
+        // The branch that was made for this before is offered first. Any other one can be meant to start with the macro.
+        string first = others.FirstOrDefault(n => usual != null && MacroBlocks.SameLabel(n, usual)) ?? made;
+        var on = new CheckBox { Content = "Start a branch then", IsChecked = s.LateBranch != null };
+        on.IsCheckedChanged += (_, _) => Redraw(() =>
+        {
+            s.LateBranch = on.IsChecked == true ? first : null;
+            // Without a limit the time never runs out, and the branch would never start.
+            if (s.LateBranch != null && usual == TimeBranch && !(s.TimeoutMs > 0) && !StepNumbers.Any(s, StepNumbers.TimeoutMs)) s.TimeoutMs = 10_000;
+        });
+        if (s.LateBranch == null) return on;
+        string? old = others.FirstOrDefault(n => MacroBlocks.SameLabel(n, s.LateBranch));
+        var choice = Ui.Choice<string?>([.. others.Select(n => (n, (string?)n)), ("New branch", null)], old, v => Redraw(() => s.LateBranch = v ?? made));
+        Avalonia.Automation.AutomationProperties.SetName(choice, "Branch to start");
+        var row = Ui.Row(on, choice);
+        if (old == null) row.Children.Add(Box(s.LateBranch, made, v => s.LateBranch = v.Trim().Length > 0 ? v.Trim() : made, 180));
+        return Ui.Column(row, Hint($"The branch is a list of its own beside this one, and it no longer starts with the macro. With \"stop {_branches.Here}\" only this list ends, and the branch goes on."));
     }
 
     enum AfterTime { Stop, GoOn, Label }
@@ -1369,7 +1399,7 @@ public sealed class StepDialog : Dialog
         {
             s.Finish = v;
             // Without waiting, nobody knows yet whether it fails.
-            if (v != true) (s.GoOn, s.Label) = (null, null);
+            if (v != true) (s.GoOn, s.Label, s.LateBranch) = (null, null, null);
         })),
         .. s.Finish == true && _inMacro ? [Otherwise(s, "If the command fails")] : Array.Empty<Control>(),
         Hint("The command runs without a window and can have many lines. It is saved as plain text, so don't put passwords here."),
@@ -1836,7 +1866,7 @@ public sealed class StepDialog : Dialog
             // Only drawing takes time. Without a limit a macro would wait for somebody who has left.
             if (drawn) s.TimeoutMs = v == SearchArea.Drawn ? s.TimeoutMs ?? 30_000 : null;
             // The other areas of a screenshot have nothing to give up, and a label left behind would be looked for.
-            if (s.Kind == StepKind.Screenshot && v != SearchArea.Drawn) (s.GoOn, s.Label) = (null, null);
+            if (s.Kind == StepKind.Screenshot && v != SearchArea.Drawn) (s.GoOn, s.Label, s.LateBranch) = (null, null, null);
         })));
         if (now == SearchArea.Place) return [list, Coordinates(s)];
         if (now == SearchArea.Drawn) return [list, Hint("When the macro comes to this step, the screen goes darker and you drag over the area with the left mouse button held down. Esc or a right click gives up.")];

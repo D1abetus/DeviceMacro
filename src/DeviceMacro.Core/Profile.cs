@@ -237,6 +237,10 @@ public sealed class MacroStep
 
     /// <summary>The name of the branch that a fork starts, or that is waited for or stopped. Null stops the one that the step is in.</summary>
     public string? Branch { get; set; }
+    /// <summary>The name of the branch that starts when the time of this step runs out, or what it does fails. Then <see cref="GoOn"/> and <see cref="Label"/> tell about the list that the step is in, and without them only that list ends. Null starts nothing.</summary>
+    public string? LateBranch { get; set; }
+    /// <summary>The name of the branch that this step can start, or null.</summary>
+    [JsonIgnore] public string? Starts => Kind == StepKind.Fork ? Branch : (If ?? this).LateBranch;
 
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
     /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, and for an IF with a barcode or QR code, the one that gets its content, or null or empty for none. For a question, the one that gets the answer.</summary>
@@ -407,8 +411,8 @@ public sealed class Macro
         for (int i = 1; ; i++) if ($"Branch {i}" is var name && !Lists.Any(l => MacroBlocks.SameLabel(l.Name, name))) return name;
     }
 
-    /// <summary>Whether a branch waits for a Fork step. Without one it starts together with the macro.</summary>
-    public bool StartsByFork(MacroBranch b) => Lists.Any(l => l.Steps != b.Steps && l.Steps.Any(s => s.Kind == StepKind.Fork && MacroBlocks.SameLabel(s.Branch, b.Name)));
+    /// <summary>Whether a branch waits for a Fork step, or for the time of a step to run out. Without one it starts together with the macro.</summary>
+    public bool StartsByFork(MacroBranch b) => Lists.Any(l => l.Steps != b.Steps && l.Steps.Any(s => s.Starts != null && MacroBlocks.SameLabel(s.Starts, b.Name)));
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
