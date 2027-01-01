@@ -48,7 +48,7 @@ public sealed class PartTabs : UserControl
     {
         var name = new TextBlock { Text = t.Changed ? t.Name + " *" : t.Name, MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontWeight = chosen ? FontWeight.SemiBold : FontWeight.Normal };
         var inside = Ui.Row(name);
-        if (t.Picture != null) inside.Children.Insert(0, new Image { Source = t.Picture, Height = 36, MaxWidth = 64, Stretch = Stretch.Uniform });
+        if (t.Picture != null) inside.Children.Insert(0, new Image { Source = t.Picture, Height = 36, MaxWidth = 90, Stretch = Stretch.Uniform });
         var open = new Button { Content = inside, Background = Brushes.Transparent, Padding = new Thickness(8, 4, 4, 4), MinHeight = 32 };
         AutomationProperties.SetName(open, "Tab " + t.Name);
         ToolTip.SetTip(open, t.Tip);
@@ -56,16 +56,21 @@ public sealed class PartTabs : UserControl
         Button Small(string what, string shape, string tip, IBrush? color, Action click)
         {
             var b = ClipTools.Tool(what, shape, tip, click);
-            (b.Width, b.Height, b.Background, b.VerticalAlignment) = (24, 24, Brushes.Transparent, VerticalAlignment.Center);
+            (b.Width, b.Height, b.Background, b.VerticalAlignment) = (22, 20, Brushes.Transparent, VerticalAlignment.Center);
             var picture = (Avalonia.Controls.Shapes.Path)b.Content!;
-            (picture.Width, picture.Height) = (11, 11);
+            (picture.Width, picture.Height) = (10, 10);
             if (color != null) picture.Stroke = color;
             AutomationProperties.SetName(b, $"{what} {t.Name}");
             return b;
         }
-        var row = Ui.Row(open, Small("Own window", Window, "Takes it to a window of its own", null, () => WindowAsked?.Invoke(t.Key)), Small("Close", Cross, "The middle mouse button on the tab does the same", Red, () => CloseAsked?.Invoke(t.Key)));
+        var ends = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Top,
+            Children = { Small("Close", Cross, "The middle mouse button on the tab does the same", Red, () => CloseAsked?.Invoke(t.Key)), Small("Own window", Window, "Takes it to a window of its own", null, () => WindowAsked?.Invoke(t.Key)) }
+        };
+        var row = Ui.Row(open, ends);
         row.Spacing = 0;
-        var all = new Border { Tag = t.Key, Child = row, Padding = new Thickness(0, 0, 4, 0), CornerRadius = new CornerRadius(6), Background = chosen ? Ui.Chosen : Ui.Well, BorderBrush = chosen ? Ui.Accent : Ui.Edge, BorderThickness = new Thickness(1) };
+        var all = new Border { Tag = t.Key, Child = row, Padding = new Thickness(0, 0, 2, 0), CornerRadius = new CornerRadius(6), Background = chosen ? Ui.Chosen : Ui.Well, BorderBrush = chosen ? Ui.Accent : Ui.Edge, BorderThickness = new Thickness(1) };
         all.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Middle) CloseAsked?.Invoke(t.Key); };
         return all;
     }
