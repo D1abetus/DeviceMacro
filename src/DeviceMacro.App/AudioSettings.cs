@@ -60,23 +60,30 @@ static class AudioSettings
     /// <param name="number">Which window of SoundMacro it is for, counted from 1.</param>
     public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload, Control? refresh, int number = 1)
     {
-        var s = model.Config.SoundSourceOf(number);
-        var what = Named(Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { s.OneWindow = v; model.SoundsChosen(from); reload(); }), "Listen to");
+        return Source(model.Config.SoundSourceOf(number), inputs, outputs, () => model.SoundsChosen(from), reload, refresh, "run a macro");
+    }
+
+    /// <summary>The same for any settings, such as those of a step.</summary>
+    /// <param name="chosen">Called after every choice.</param>
+    /// <param name="does">What a sound that is heard does, for the hint.</param>
+    public static (List<(string Label, Control Input, Control? After)> Lines, string Hint) Source(SoundSettings s, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, Action chosen, Action reload, Control? refresh, string does)
+    {
+        var what = Named(Ui.Choice<bool>([("Whole device", false), ("One window only", true)], s.OneWindow, v => { s.OneWindow = v; chosen(); reload(); }), "Listen to");
         string hint = !s.OneWindow ? "Everything that plays on the device, or that the microphone hears, is listened to."
-            : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? "Only this program is heard, so music and Discord can't run a macro."
+            : AudioFinder.CanHearOneProgram || !OperatingSystem.IsWindows() ? $"Only this program is heard, so music and Discord can't {does}."
             : "Listening to one window needs Windows 10 version 2004 or newer.";
         if (!s.OneWindow)
         {
             var devices = Devices([("Computer sound (default)", ""), .. outputs.Distinct().Select(n => ($"Computer sound: {n}", n)),
                 ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n))],
-                s.Microphone ? Mic + s.Device : s.Device, "Device", v => { (s.Microphone, s.Device) = (v.StartsWith(Mic[0]), v.TrimStart(Mic[0])); model.SoundsChosen(from); });
+                s.Microphone ? Mic + s.Device : s.Device, "Device", v => { (s.Microphone, s.Device) = (v.StartsWith(Mic[0]), v.TrimStart(Mic[0])); chosen(); });
             return ([("Listen to", what, null), ("Device", devices, refresh)], hint);
         }
         var window = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, Content = new TextBlock { Text = string.IsNullOrEmpty(s.Program) ? "Choose an open window" : $"{(string.IsNullOrEmpty(s.Title) ? "" : $"{s.Title} ")}({s.Program})", TextTrimming = TextTrimming.CharacterEllipsis } };
         window.Click += (_, _) => PickWindow(window, w =>
         {
             (s.Program, s.Title) = (w.Program, w.Title);
-            model.SoundsChosen(from);
+            chosen();
             reload();
         });
         return ([("Listen to", what, null), ("Window", window, null)], hint);

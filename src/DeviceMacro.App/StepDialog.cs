@@ -207,6 +207,7 @@ public sealed class StepDialog : Dialog
         ],
         StepKind.WaitVoice => WaitVoiceParts(s),
         StepKind.IfVoice => IfVoiceParts(s),
+        StepKind.WaitSound => [new SoundStepPanel(_model, s), Limit(s)],
         StepKind.Speak =>
         [
             Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), .. VoiceAndOutput(s),

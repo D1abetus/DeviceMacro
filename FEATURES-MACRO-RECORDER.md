@@ -89,6 +89,7 @@ The first two need a driver. See [Game controllers](FEATURES-DEVICEMACRO.md#game
 | Wait | Waits for a time. A random time can be added. |
 | Wait for a window | Waits until a window appears or is gone. |
 | Wait for user voice command | Waits until you say one of the words on your list. It is also in [User input](#user-input), which tells more. |
+| Wait for sound | Waits until one of the sounds on your list is heard. It is also in [Audio](#audio), which tells more. |
 | Wait for a program | Waits until a program is running or has closed. |
 | Wait for pixel color | Waits until one place on the screen gets a color, or changes to another. It is also in [Pixel color](#pixel-color), which tells more. |
 | Wait for an image | Waits until an image appears on the screen, or until it is gone. It is also in [Image](#image), which tells more. |
@@ -265,8 +266,13 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Stop sounds | Stops the sounds that macros play. |
 | Media button | Play or pause, next track, previous track, stop, mute, volume up or volume down. |
 | App volume | Sets or mutes the volume of one app only. See [Buttons](FEATURES-DEVICEMACRO.md#buttons). |
+| Wait for sound | Waits until one of the sounds on your list is heard, such as the sound of a game or a program. |
 | Text to speech | Reads a text aloud with the voice and on the sound device that you choose. |
 
+- **Audio > Wait for sound** listens to everything that a sound device plays, to a microphone or to one window only. The sounds in its list are only for that step: **Record** one while it plays, or **Add file**. Of each, the loudest sound is kept, at most 3 seconds, and the macro goes on as soon as one of them is heard. When the time limit runs out, the macro stops, goes on or goes to a label.
+  - **Threshold Level** tells how well a sound must match, and each sound has its own. Press **Listen** and let the sound play: the monitor draws how well the chosen sound matches, and you can drag the orange line to where only the right sound reaches it.
+  - **Play sounds on** is where you hear the sounds of the list when you press **Play**. The macro itself does not play them.
+  - A sound counts from when the macro comes to the step, and not while the macro is paused. The sounds are compared on your computer, in the same way as in [SoundMacro](README.md#soundmacro), and nothing is sent anywhere. The device is listened to only while the step waits.
 - **Audio > Text to speech** uses the voices of Windows, and each of them reads its own language. Add more in the settings of Windows, in **Time & language > Speech**. The text can have variables, such as `{answer}`. The macro goes on when all is said, or at once without **Wait until all is said**. Your text is not sent anywhere.
 
 ### ClipMacro steps
@@ -364,10 +370,10 @@ See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting it
 Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. It makes one exe file that plays the macro when you open it and then closes itself. It works on other Windows computers too, also without DeviceMacro.
 
 - It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play / Stop, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. The shortcuts of Pause and Stop work too, if you have set them. If it can't go on, it tells why.
-- The macros that it runs and the sounds that it plays come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses, unless a **Text to speech** or **Voice command Yes or No** step has its own.
+- The macros that it runs, the sounds that it plays and those that it waits for come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses, unless a **Text to speech** or **Voice command Yes or No** step has its own.
 - The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Activate or close a window** or **Open a file or program** if it types something.
 - Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the Steam Controller's mouse and keyboard, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
-- Steps that listen to you download the speech model (490 MB) on a computer that does not have it. A voice, microphone or sound device that you chose must be on that computer too.
+- Steps that wait for your voice download the speech model (490 MB) on a computer that does not have it. A voice, microphone or sound device that you chose must be on that computer too.
 - The file is about 32 MB, because all of DeviceMacro is in it. It does not follow later changes of the macro: compile it again.
 - It is not signed, so Windows may warn on another computer: choose **More info**, then **Run anyway**. Some antivirus programs may stop it.
 - Anyone who has the file can find out what the macro does and types, so do not share one that has a password in it.

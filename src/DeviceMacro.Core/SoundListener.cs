@@ -60,7 +60,7 @@ public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string
             using var input = audio.Open(s.Source, Rate);
             Show(ListenState.On);
             Note(NoteKind.Good, $"Listening to {input.Name}");
-            if (templates.Count == 0) Note(NoteKind.Warning, "This profile has no sounds yet.");
+            if (templates.Count == 0) Note(NoteKind.Warning, "There are no sounds yet.");
             string files = Files(s);
             var block = new float[Block];
             // Until another profile, source or recording is chosen. Thresholds and macros change along the way.
@@ -95,13 +95,5 @@ public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string
     }
 
     /// <summary>Saves the sound that is in a recording. Refuses one that is silent.</summary>
-    public string Save(float[] recording)
-    {
-        var x = SoundClips.Trim(recording, SoundClips.LongestSaved);
-        SoundTemplate.From(x, 0.5);
-        Directory.CreateDirectory(folder);
-        string file = $"{Macro.NewId()}.wav";
-        Wav.Write(Path.Combine(folder, file), x, Rate);
-        return file;
-    }
+    public string Save(float[] recording) => SoundWaiter.Save(folder, recording);
 }
