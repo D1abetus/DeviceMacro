@@ -565,7 +565,7 @@ public sealed class ClipPart : AppPart
     }
 
     /// <summary>An empty tab is enough for the next sound, so there is never more than one that was asked for.</summary>
-    void NewTab()
+    internal void NewTab()
     {
         if (!Free) return;
         var empty = _tabs.FirstOrDefault(t => t.Empty);
@@ -1817,6 +1817,13 @@ public sealed class ClipPart : AppPart
     /// <param name="from">What the question opens at.</param>
     public void IfSaved(Control from, Action then) => IfSaved(from, then, []);
 
+    /// <summary>The same before the program quits. Nothing can be saved while something is recorded or made ready, so that comes first.</summary>
+    public void IfSavedToQuit(Action then)
+    {
+        if (Saved || Free) IfSaved(_view, then);
+        else Tell(_recording ? "Press Stop first. There are sounds that are not saved." : "There are sounds that are not saved. Try again when this is ready.", true);
+    }
+
     void IfSaved(Control from, Action then, HashSet<Tab> answered)
     {
         if (_tabs.Where(t => !t.Saved && !answered.Contains(t)).OrderBy(t => t != _tab).FirstOrDefault() is not { } tab) then();
@@ -1832,7 +1839,8 @@ public sealed class ClipPart : AppPart
     /// <summary>Asks about the sound that shows, and goes on after a save or without one.</summary>
     void AskSaved(Control from, Action then)
     {
-        var fly = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        // When a window closes or the program quits, it is in the middle of the sound, as in ImageMacro.
+        var fly = new Flyout { Placement = from == _view ? PlacementMode.Center : PlacementMode.BottomEdgeAlignedRight };
         var text = Ui.Hint($"Do you want to save the changes to \"{_doc?.Name}\"?");
         text.MaxWidth = 360;
         async Task First(Func<Task<bool>> save)

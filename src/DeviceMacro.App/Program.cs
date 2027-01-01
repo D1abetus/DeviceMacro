@@ -239,7 +239,7 @@ public sealed class App : Application
                 _model.Updater!.StartNewVersion();
                 desktop.Shutdown();
             };
-            _model.RestartNeeded += () => _window.IfImagesSaved(() =>
+            _model.RestartNeeded += () => _window.IfWorkSaved(() =>
             {
                 try
                 {
@@ -255,7 +255,7 @@ public sealed class App : Application
             var open = new NativeMenuItem("Open DeviceMacro");
             open.Click += (_, _) => ShowWindow();
             var quit = new NativeMenuItem("Quit");
-            quit.Click += (_, _) => _window.IfImagesSaved(() => desktop.Shutdown());
+            quit.Click += (_, _) => _window.IfWorkSaved(() => desktop.Shutdown());
             var tray = new TrayIcon { Icon = icon, ToolTipText = "DeviceMacro", Menu = new NativeMenu { open, quit } };
             tray.Clicked += (_, _) => ShowWindow();
             TrayIcon.SetIcons(this, [tray]);

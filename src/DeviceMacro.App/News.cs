@@ -10,6 +10,7 @@ public sealed record News(Version Version, params string[] Lines)
             "ClipMacro's tabs are on one row beside the menus, and + is right after the last one.",
             "The Rec and Play meters of ClipMacro are at the bottom, with the length and the other details of the sound beside them.",
             "The color of the open tab no longer covers its picture, name and buttons, also in ImageMacro.",
+            "ClipMacro asks about unsaved sounds also at Quit, before an update and before a restored backup.",
             "A branch of a macro starts from its own line, Start branch. Add branch adds the line, and older macros get it by themselves.",
             "Steps can be dragged from one list to another, also in Block mode.",
             "Block mode has no edges, and its boxes open in the middle. The button beside Arrange, or Home, shows all boxes.",

@@ -90,7 +90,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 - **File > Save** (Ctrl+S) saves over the open file, **Save as** (Ctrl+Shift+S) lets you choose the place, name and file type, and **Export as** makes a new WAV, MP3, M4A or FLAC file. **Convert files to** does the same for many sounds or videos of any length at once, beside the originals, and replaces nothing.
 - **Make a macro** makes a macro that plays the clip. Choose it for any button.
 - One channel can be 60 minutes and two channels 30 minutes long.
-- Edits that are not saved are lost when DeviceMacro quits.
+- Quit at the clock, an update and a restored backup ask about sounds that are not saved. Shutting down Windows does not ask, so save before it.
 
 ## Recording clips
 

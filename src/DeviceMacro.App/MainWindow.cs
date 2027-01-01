@@ -474,32 +474,37 @@ public sealed class MainWindow : Window
     async Task UpdateNow()
     {
         if (_update == null || !await _model.Install(_update)) return;
-        IfImagesSaved(() =>
+        IfWorkSaved(() =>
         {
             try { RestartRequested?.Invoke(); }
             catch (System.ComponentModel.Win32Exception e) { _model.Say($"The update is in place, but could not start: {e.Message}. Quit and open DeviceMacro again."); }
         });
     }
 
-    /// <summary>Before the program quits: asks about each image that is not saved, in its own window, and then goes on.</summary>
-    public void IfImagesSaved(Action then) => IfImagesSaved(then, [ImageMacro, .. _imageWindows.Select(w => (ImagePart)w.Part)]);
+    /// <summary>Before the program quits: asks about each image and sound that is not saved, in its own window, and then goes on.</summary>
+    public void IfWorkSaved(Action then) => IfWorkSaved(then, [ImageMacro, .. _imageWindows.Select(w => w.Part), ClipMacro, .. _clipWindows.Select(w => w.Part)]);
 
-    void IfImagesSaved(Action then, List<ImagePart> left)
+    void IfWorkSaved(Action then, List<AppPart> left)
     {
-        if (left.FirstOrDefault(p => !p.AllSaved) is not { } part)
+        if (left.FirstOrDefault(p => p is ImagePart { AllSaved: false } or ClipPart { Saved: false }) is not { } part)
         {
             then();
             return;
         }
-        if (_imageWindows.FirstOrDefault(w => w.Part == part) is { } its) its.BringForward();
+        if (_imageWindows.Concat(_clipWindows).FirstOrDefault(w => w.Part == part) is { } its) its.BringForward();
         else
         {
             // It may be only an icon by the clock, or show another part.
             Show();
             PartWindow.BringForward(this);
-            Open("ImageMacro");
+            Open(part is ImagePart ? "ImageMacro" : "ClipMacro");
         }
-        Dispatcher.UIThread.Post(() => part.IfAllSaved(() => IfImagesSaved(then, [.. left.Where(p => p != part)])), DispatcherPriority.Background);
+        void Next() => IfWorkSaved(then, [.. left.Where(p => p != part)]);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (part is ImagePart images) images.IfAllSaved(Next);
+            else ((ClipPart)part).IfSavedToQuit(Next);
+        }, DispatcherPriority.Background);
     }
 
     void Reload()

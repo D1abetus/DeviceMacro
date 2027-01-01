@@ -688,7 +688,7 @@ public class ImageWishTests
         other.AddTab(ImageDoc.Of(Scene()), "Two");
         Jobs();
         bool quits = false;
-        main.IfImagesSaved(() => quits = true);
+        main.IfWorkSaved(() => quits = true);
         InTheMiddle(main, part, "House.png", "wish-save-quit");
         Answer(main, "Don't save");
         InTheMiddle(own, other, "One", "wish-save-window");
