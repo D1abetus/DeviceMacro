@@ -598,6 +598,41 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
+    public void Pan_moves_an_image_that_fits_in_the_view()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.Use(ImageTool.Pan);
+        Jobs();
+        Press(part, "Show all");
+        var start = Spot(w, 0, 0);
+        void Moves(double x, double y, Action drag)
+        {
+            var was = Spot(w, 0, 0);
+            drag();
+            var by = Spot(w, 0, 0) - was;
+            Assert.InRange(Math.Abs(by.X - x) + Math.Abs(by.Y - y), 0, 2);
+        }
+        var from = Spot(w, 400, 300);
+        Moves(60, 45, () => Pull(w, from, from + new Point(60, 45)));
+        UiTests.Shot(w, "wish-pan");
+        // The space bar does the same with another tool, and the image itself stays as it was.
+        part.Use(ImageTool.Brush);
+        part.View.Focus();
+        w.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        Moves(-90, 20, () => Pull(w, from, from + new Point(-90, 20)));
+        w.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        Assert.True(part.Image!.Layers.Count == 1 && !part.View.Busy);
+        Assert.False(One<Button>(part, "Undo").IsEffectivelyEnabled);
+        // The row above the image is as high as at first only with the same tool.
+        part.Use(ImageTool.Pan);
+        Jobs();
+        Press(part, "Show all");
+        Assert.InRange(Math.Abs(Spot(w, 0, 0).X - start.X) + Math.Abs(Spot(w, 0, 0).Y - start.Y), 0, 2);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Any_tool_closes_the_codes()
     {
         var (model, w, part) = OpenScene();

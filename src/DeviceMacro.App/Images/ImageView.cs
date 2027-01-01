@@ -64,7 +64,7 @@ public sealed class ImageView : Control
     double _zoom = 1;
     Point _at;
     bool _fit = true;
-    /// <summary>A small image stays where it is, instead of in the middle, after its edge was dragged.</summary>
+    /// <summary>A small image stays where it is, instead of in the middle, after it or its edge was dragged.</summary>
     bool _free;
     /// <summary>What each image was before its edge was dragged, and how far its corner moved, so that undoing keeps it in its place too.</summary>
     readonly ConditionalWeakTable<object, Tuple<WeakReference, Point>> _dragged = [];
@@ -218,7 +218,7 @@ public sealed class ImageView : Control
         Keep();
     }
 
-    /// <summary>Some of the image always stays in sight. A small one is in the middle.</summary>
+    /// <summary>Some of the image always stays in sight. A small one is in the middle until it is dragged.</summary>
     void Keep()
     {
         if (_doc is not { } d) return;
@@ -927,7 +927,8 @@ public sealed class ImageView : Control
         if (_panning)
         {
             _at += now - _panFrom;
-            (_panFrom, _fit, _mouse) = (now, false, now);
+            // Also an image that fits in the view goes where it is dragged.
+            (_panFrom, _fit, _free, _mouse) = (now, false, true, now);
             Keep();
             return;
         }
