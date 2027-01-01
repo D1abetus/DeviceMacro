@@ -69,7 +69,7 @@ public partial class UiTests
     {
         MacroStep New(string name)
         {
-            var s = StepCatalog.Groups.Single(g => g.Name == "User input").Choices.Single(c => c.Name == name).Make();
+            var s = Choice(name).Make();
             MacroVariables.GiveNames(s, []);
             s.Text = "Which?";
             return s;
@@ -91,7 +91,7 @@ public partial class UiTests
         Assert.StartsWith("Choose a time:", MacroText.Describe(date));
         Assert.Equal("Choose a color: \"Which?\" → color", MacroText.Describe(New("Choose a color")));
         Assert.Equal("No variable is chosen on line 1.", MacroBlocks.Problem([ChooseStep(ChoiceOf.List, s => s.Variable = "")]));
-        var news = StepCatalog.Groups.Single(g => g.Name == "Other").Choices.Single(c => c.Name == "Show a Windows notification").Make();
+        var news = Choice("Show a Windows notification").Make();
         (news.Title, news.Text, news.Silent) = ("Ready", "All is copied", true);
         Assert.Equal(("Show the notification \"Ready: All is copied\"", "without a sound"), (MacroText.Describe(news), MacroText.Details(news)));
     }
@@ -183,7 +183,7 @@ public partial class UiTests
     {
         var desk = new FakeDesktop { Answers = (_, _, _) => Task.FromResult<string?>("this") };
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
-        var step = StepCatalog.Groups.Single(g => g.Name == "User input").Choices.Single(c => c.Name == name).Make();
+        var step = Choice(name).Make();
         MacroVariables.GiveNames(step, []);
         if (step.Choice == ChoiceOf.List) step.Texts = ["Test server", "Office server"];
         var d = new StepDialog(model, step, name, []);

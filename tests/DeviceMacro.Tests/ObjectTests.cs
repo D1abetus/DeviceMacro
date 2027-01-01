@@ -257,10 +257,9 @@ public class ObjectTests
     {
         var desk = new FakeDesktop();
         using var model = UiTests.Model(new FakeInput(), desk, new FakeWatcher());
-        var image = StepCatalog.Groups.Single(g => g.Name == "Image");
-        StepDialog Open(string name, string group = "Image")
+        StepDialog Open(string name, string group = "Screen")
         {
-            var step = image.Choices.Single(c => c.Name == name).Make();
+            var step = UiTests.Choice(name).Make();
             MacroVariables.GiveNames(step, []);
             Assert.Equal(group, StepCatalog.GroupOf(step).Name);
             var d = new StepDialog(model, step, name, ["Not found"]);
@@ -304,8 +303,8 @@ public class ObjectTests
         Choose(scan, "Only how many there are, such as \"6\"");
         Assert.Equal(ObjectList.Number, scan.Step.Objects);
         scan.Close();
-        var check = Open("IF object recognition", "IF and ELSE");
-        Assert.Contains(StepCatalog.Conditions, c => c.Name == "IF object recognition");
+        var check = Open("IF object is found");
+        Assert.Contains(StepCatalog.Conditions, c => c.Name == "IF object is found");
         Box(check, "dog").IsChecked = true;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("IF dog is on the screen → object_x, object_y", MacroText.Describe(check.Step));

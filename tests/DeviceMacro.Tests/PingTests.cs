@@ -62,7 +62,7 @@ public partial class UiTests
     {
         var desk = new FakeDesktop { Servers = { "google.com" } };
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
-        var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Web").Choices.Single(c => c.Name == "Ping server").Make(), "Ping server", []);
+        var d = new StepDialog(model, Choice("IF server answers (ping)").Make(), "IF server answers (ping)", []);
         d.Show();
         Dispatcher.UIThread.RunJobs();
         var box = d.GetVisualDescendants().OfType<TextBox>().First();

@@ -33,7 +33,7 @@ public partial class UiTests
         var (_, problems) = await PlayCommand(desk, Command("one", true), Command("two", true, true));
         Assert.Equal(["powershell one", "admin powershell two"], desk.Done);
         Assert.Empty(problems);
-        Assert.Null(StepCatalog.Groups.SelectMany(g => g.Choices).Single(c => c.Name == "Run PowerShell command").Make().AsAdmin);
+        Assert.Null(Choice("Run PowerShell command").Make().AsAdmin);
         Assert.True(new Macro { Steps = [Command("one")] }.CanRepeat);
         Assert.False(new Macro { Steps = [Command("one", null, true)] }.CanRepeat);
     }
@@ -70,7 +70,7 @@ public partial class UiTests
     {
         var desk = new FakeDesktop();
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
-        var d = new StepDialog(model, StepCatalog.Groups.SelectMany(g => g.Choices).Single(c => c.Name == "Run PowerShell command").Make(), "Run PowerShell command", ["Failed"]);
+        var d = new StepDialog(model, Choice("Run PowerShell command").Make(), "Run PowerShell command", ["Failed"]);
         d.Show();
         Dispatcher.UIThread.RunJobs();
         CheckBox Box(string name) => d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == name);

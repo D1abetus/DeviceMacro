@@ -15,13 +15,15 @@ public partial class UiTests
 {
     [AvaloniaTheory]
     [InlineData("wait", "Wait")]
+    [InlineData("restart", "Restart")]
+    [InlineData("print", "Print")]
     [InlineData("CLICK", "Mouse click")]
     [InlineData("mou cli", "Mouse click")]
     [InlineData("click mouse", "Mouse click")]
     [InlineData("loop", "REPEAT")]
     [InlineData("scroll", "Mouse wheel")]
-    [InlineData("qr", "Find barcode / QR code")]
-    [InlineData("  excel ", "Excel")]
+    [InlineData("qr", "Find or read barcode / QR code")]
+    [InlineData("  excel ", "Excel command")]
     public void The_search_finds_a_step_first(string text, string first) => Assert.Equal(first, StepSearch.Find(text)[0].Choice.Name);
 
     [AvaloniaFact]
@@ -30,12 +32,12 @@ public partial class UiTests
         var all = StepSearch.Find("").Select(f => f.Choice).ToList();
         Assert.Equal(StepCatalog.Groups.SelectMany(g => g.Choices).Distinct().Count(), all.Count);
         Assert.Equal(all.Count, all.Distinct().Count());
-        Assert.Equal("Wait, Image", StepSearch.Find("wait for an image")[0].Menus);
-        Assert.Equal(["Launchpad", "Stream Deck"], StepSearch.Find("next page").Select(f => f.Menus));
+        Assert.Equal("Screen, Wait", StepSearch.Find("wait for an image")[0].Menus);
+        Assert.Equal(["Change Launchpad page", "Change Stream Deck page"], StepSearch.Find("next page").Select(f => f.Choice.Name));
         Assert.Empty(StepSearch.Find("xyzzy"));
         Assert.Empty(StepSearch.Find("click xyzzy"));
         // A step that gets a new name needs it here too.
-        Assert.All(StepSearch.Also.Keys, name => Assert.Contains(all, c => c.Name == name));
+        Assert.All(StepSearch.Also.Keys, name => Assert.Contains(all.SelectMany(c => c.Ways.Select(x => x.Choice).Prepend(c)), c => c.Name == name));
     }
 
     [AvaloniaFact]

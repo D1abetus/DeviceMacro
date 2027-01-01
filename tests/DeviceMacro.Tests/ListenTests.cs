@@ -333,7 +333,7 @@ public partial class UiTests
         Assert.Equal(DeviceIds.Voice, model.Config.Macros.Single(m => m.Name == "kartta").Folder);
         var at = used.TranslatePoint(new Point(5, 5), w)!.Value;
         for (int i = 0; i < 2; i++) { w.MouseDown(at, Avalonia.Input.MouseButton.Left); w.MouseUp(at, Avalonia.Input.MouseButton.Left); Dispatcher.UIThread.RunJobs(); }
-        AddStep(w, "Text", "Type text");
+        AddStep(w, "Keyboard and text", "Type text");
         Click(w, "← Back");
         Click(w, "← Back");
         Assert.True(Shows("4   Type \"\""));

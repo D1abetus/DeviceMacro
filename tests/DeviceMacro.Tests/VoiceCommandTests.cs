@@ -351,19 +351,12 @@ public partial class UiTests
     public void The_menus_and_lines_of_the_new_steps()
     {
         StepGroup Group(string name) => StepCatalog.Groups.Single(g => g.Name == name);
-        Assert.Equal(["Wait for user input", "Wait for user voice command", "Ask for a text", "Choose from a list", "Choose a file or folder", "Choose a date or time", "Choose a color", "Dictate a text", "Speak to file", "Ask Yes or No", "Voice command Yes or No"], Group("User input").Choices.Select(c => c.Name));
-        Assert.All(Group("User input").Choices.Where(c => !c.Make().IsCondition), c => Assert.Equal("User input", StepCatalog.GroupOf(c.Make()).Name));
-        Assert.DoesNotContain(Group("Wait").Choices.Concat(Group("Other").Choices), c => c.Name.StartsWith("Ask") || c.Name == "Wait for user input");
+        Assert.Equal(["Ask the user", "Dictate a text", "Wait for a key or mouse button", "Wait for a voice command", "Show a message"], Group("User input and messages").Choices.Select(c => c.Name));
+        Assert.Equal(["Ask for a text", "Ask Yes or No", "Ask Yes or No by voice", "Choose from a list", "Choose a file or folder", "Choose a date or time", "Choose a color"], Choice("Ask the user").Ways.Select(w => w.Choice.Name));
         Assert.Equal("Audio", StepCatalog.GroupOf(new() { Kind = StepKind.Speak }).Name);
-        Assert.Contains(Group("Audio").Choices, c => c.Name == "Text to speech");
-        Assert.Contains(StepCatalog.Conditions, c => c.Name == "Voice command Yes or No");
-        var order = StepCatalog.Groups.Select(g => g.Name).ToList();
-        Assert.Equal(order.IndexOf("Discord") + 1, order.IndexOf("Variables"));
-        // It is a wait too.
-        Assert.Contains(Group("Wait").Choices, c => c.Name == "Wait for user voice command");
-        foreach (var menu in new[] { "Wait", "Pixel color" }) Assert.Contains(Group(menu).Choices, c => c.Name == "Wait for pixel color" && c.Make().Kind == StepKind.WaitPixel);
-        foreach (var menu in new[] { "Wait", "Image" }) Assert.Contains(Group(menu).Choices, c => c.Name == "Wait for an image" && c.Make().Kind == StepKind.WaitImage);
-        foreach (var menu in new[] { "Wait", "Clipboard" }) Assert.Contains(Group(menu).Choices, c => c.Name == "Wait for a change on the clipboard" && c.Make().Kind == StepKind.WaitClipboard);
+        Assert.Contains(StepCatalog.Conditions, c => c.Name == "Ask Yes or No by voice");
+        // They are waits too.
+        foreach (var name in new[] { "Wait for a voice command", "Wait for a key or mouse button", "Wait for pixel color", "Wait for an image", "Wait for a change on the clipboard" }) Assert.Contains(Group("Wait").Choices, c => c.Name == name);
 
         var wait = WaitVoice("jump", "stop");
         (wait.Device, wait.TimeoutMs, wait.GoOn) = ("Headset", 5000, true);
@@ -423,9 +416,9 @@ public partial class UiTests
     }
 
     [AvaloniaTheory]
-    [InlineData("Wait for user voice command", false, "jump", "Heard \"jump\".", "261-wait-voice")]
-    [InlineData("Voice command Yes or No", false, "no", "The answer was No.", "262-voice-question-window")]
-    [InlineData("Voice command Yes or No", true, "yes", "The answer was Yes.", "263-voice-question-aloud")]
+    [InlineData("Wait for a voice command", false, "jump", "Heard \"jump\".", "261-wait-voice")]
+    [InlineData("Ask Yes or No by voice", false, "no", "The answer was No.", "262-voice-question-window")]
+    [InlineData("Ask Yes or No by voice", true, "yes", "The answer was Yes.", "263-voice-question-aloud")]
     [InlineData("Text to speech", false, "", "", "264-text-to-speech")]
     [InlineData("Dictate a text", false, "Call Ada at noon.", "You said: Call Ada at noon.", "265-dictate")]
     [InlineData("Speak to file", false, "Call Ada at noon.", "You said: Call Ada at noon.", "267-speak-to-file")]
@@ -434,7 +427,7 @@ public partial class UiTests
         var (audio, speech, speaker) = (new FakeAudio(), new FakeSpeech { Says = word }, new FakeSpeaker());
         var desk = new FakeDesktop { Answers = async (_, _, stop) => { await Task.Delay(Timeout.Infinite, stop); return null; } };
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk, sounds: new FakeSounds(), audio: audio, speech: speech, speaker: speaker);
-        var step = StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == name).Make();
+        var step = Choice(name).Make();
         MacroVariables.GiveNames(step, []);
         if (step.SaveTo == SaveTo.File) (step.To, step.Variable) = (@"C:\Notes\Ideas.docx", Assert.IsType<string>(step.Variable));
         if (step.Kind == StepKind.WaitVoice) step.Texts = ["jump", "stop, halt"];

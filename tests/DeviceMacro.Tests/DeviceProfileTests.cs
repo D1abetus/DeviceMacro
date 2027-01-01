@@ -106,20 +106,20 @@ public partial class UiTests
         w.Show();
         Dispatcher.UIThread.RunJobs();
         ComboBox[] Lists(StepDialog d) => [.. d.GetVisualDescendants().OfType<ComboBox>()];
-        AddStep(w, "Device", "Device profile", d =>
+        AddStep(w, "Devices", "Device profile", d =>
         {
             Assert.Equal(DeviceIds.K95, d.Step.Part);
             Lists(d)[1].SelectedItem = "Game";
             Shot(d, "260-change-profile");
         });
-        AddStep(w, "Device", "Device profile", d =>
+        AddStep(w, "Devices", "Device profile", d =>
         {
             Click(d, "Change all to profile");
             Dispatcher.UIThread.RunJobs();
             Assert.Single(Lists(d)).SelectedItem = "Game";
             Shot(d, "261-change-all");
         });
-        AddStep(w, "Device", "Device profile", d =>
+        AddStep(w, "Devices", "Device profile", d =>
         {
             Click(d, "Is profile active");
             Dispatcher.UIThread.RunJobs();
@@ -128,7 +128,7 @@ public partial class UiTests
             Assert.Contains(d.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "The profile is active.");
             Shot(d, "262-is-active");
         });
-        AddStep(w, "Device", "IF device is connected", d =>
+        AddStep(w, "Devices", "IF device is connected", d =>
         {
             Assert.Equal(DeviceIds.K95, d.Step.Part);
             Click(d, "Test");

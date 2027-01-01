@@ -21,7 +21,7 @@ public sealed class StepDialog : Dialog
     readonly CancellationTokenSource _closed = new();
 
     /// <summary>The step with its new settings.</summary>
-    public MacroStep Step { get; }
+    public MacroStep Step { get; private set; }
 
     /// <summary>The labels of the macro that the step is in.</summary>
     readonly IReadOnlyList<string> _labels;
@@ -67,7 +67,7 @@ public sealed class StepDialog : Dialog
             StepKind.IfAsk or StepKind.IfVoice => "IF True plays the steps inside when the answer is Yes, IF False when it is No. Put ELSE between them to have steps for both.",
             _ => null
         }), .. Parts(Step)] : Parts(Step));
-        if (ProfileWork(Step) is { } work) body.Children.Insert(0, work);
+        if (WayPicker() is { } picker) body.Children.Insert(0, picker);
         body.Spacing = 14;
         body.MinWidth = 420;
         SetBody(body);
@@ -142,8 +142,8 @@ public sealed class StepDialog : Dialog
         StepKind.IfProgram => [Program(s), Hint("A program counts also when it has no window, such as one that runs in the background."),
             Test("Test", () => AskNow("Looking…", (d, stop) => Task.Run(() => d.ProgramRuns(Now(s)) ? "The program is running." : "The program is not running.", stop)))],
         StepKind.IfBattery or StepKind.IfCharging => BatteryParts(s),
-        StepKind.IfNetwork => [Field("Connection", Ui.Choice(MacroText.Networks.Select(n => (n.Choice, n.Value)), s.Network ?? NetworkKind.Internet, v => Redraw(() => s.Network = v))),
-            Hint(s.Network is null or NetworkKind.Internet ? "This is what Windows tells on the taskbar, and it can be a moment late. Ping server in the Web menu tests the connection itself."
+        StepKind.IfNetwork => [Field("Connection", Ui.Choice(MacroText.Networks.Where(n => !_inMacro || n.Value != NetworkKind.WiFi || s.Network == NetworkKind.WiFi).Select(n => (n.Choice, n.Value)), s.Network ?? NetworkKind.Internet, v => Redraw(() => s.Network = v))),
+            Hint(s.Network is null or NetworkKind.Internet ? "This is what Windows tells on the taskbar, and it can be a moment late. Ping server tests the connection itself."
                 : "A network counts also when the internet does not work in it."),
             Test("Test", () => AskNow("Looking…", (d, stop) => Task.Run(() => d.IsOnline(s.Network ?? NetworkKind.Internet) ? "It is connected." : "It is not connected.", stop)))],
         StepKind.IfIdle => [Field("The keyboard and mouse have not been used for at least", Time(s, s.Ms ?? 0, v => s.Ms = v)),
@@ -241,7 +241,7 @@ public sealed class StepDialog : Dialog
             Test("Test", () => AskNow("Speaking…", async (_, stop) => { await _model.SayText(Now(s), stop); return ""; }))
         ],
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
-        StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v),
+        StepKind.Power => [.. _inMacro ? Array.Empty<Control>() : [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v)],
             Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],
         StepKind.Print =>
         [
@@ -269,6 +269,11 @@ public sealed class StepDialog : Dialog
             Field("Change it to", Ui.Choice([("The next one", HeadsetSession.Next), .. MacroText.HeadsetValues(s.Headset.Value)], s.Count ??= HeadsetSession.Next, v => s.Count = v)),
             Hint("The next one goes through all of them in turn, one for each press. The macro stops at this step when the headset is not connected.")],
         StepKind.Obs => ObsParts(s),
+        StepKind.Discord when s.Discord == DiscordAction.Leave => [Hint("Leaves the voice call.")],
+        StepKind.StopSounds => [Hint("Stops the sounds that macros play.")],
+        StepKind.ClearClipboard => [Hint("Empties the clipboard.")],
+        StepKind.PadStealth => [Hint("Turns the lights of the Launchpad off while its pads keep working, or turns them on again.")],
+        StepKind.DeckStealth => [Hint("Turns the displays of the Stream Deck off while its keys keep working, or turns them on again.")],
         StepKind.Discord => [TurnTo(s, MacroText.DiscordActions.First(a => a.Value == (s.Discord ?? DiscordAction.Microphone)) is var (_, _, on, off) ? (on, off) : default), Hint("Discord must be connected in Settings > Connections on the home page.")],
         StepKind.PadPage => [Field("Page of the Launchpad in this profile", Ui.Choice([("Next page", PadPage.Next), ("Previous page", PadPage.Previous),
             .. _model.PadPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.PadPages.First().Id, v => s.Page = v))],
@@ -559,20 +564,37 @@ public sealed class StepDialog : Dialog
 
     Control WindowIs(MacroStep s) => Field("The window is", Kinds(s, ("Open", StepKind.IfWindow), ("Active, in front", StepKind.IfWindowActive)));
 
-    enum ProfileUse { If, One, All }
+    /// <summary>The ways that were set before another one was chosen, so that going back brings the settings back.</summary>
+    readonly Dictionary<StepWay, MacroStep> _ways = [];
 
-    /// <summary>What a profile step does. An IF that is in the macro stays one, because the steps up to its END IF belong to it.</summary>
-    Control? ProfileWork(MacroStep s)
+    /// <summary>What a step of many ways does, at the top of its window. The settings below it are those of the chosen way.</summary>
+    WrapPanel? WayPicker()
     {
-        if (s.Kind != StepKind.ChangeProfile && !(_isNew && s.Kind == StepKind.IfProfile)) return null;
-        (string, ProfileUse)[] all = [("Is profile active", ProfileUse.If), ("Change profile", ProfileUse.One), ("Change all to profile", ProfileUse.All)];
-        var now = s.Kind == StepKind.IfProfile ? ProfileUse.If : s.Part == null ? ProfileUse.All : ProfileUse.One;
-        return Pick(_isNew && _inMacro ? all : all[1..], now, v =>
+        if (!_inMacro || StepCatalog.WaysFor(Step, _isNew) is not { Count: > 0 } ways) return null;
+        var join = StepCatalog.JoinedOf(Step)!;
+        var now = join.WayOf(Step)!;
+        var row = new WrapPanel { MaxWidth = 480, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (var way in ways)
         {
-            if (v == now) return;
-            Redraw(() => (s.Kind, s.Not, s.Part) = (v == ProfileUse.If ? StepKind.IfProfile : StepKind.ChangeProfile, null, v == ProfileUse.All ? null : s.Part ?? ""));
-            _result.Text = "";
-        });
+            var b = new Button { Content = way.Label, MinWidth = 76, Margin = new Thickness(0, 0, 6, 6), HorizontalContentAlignment = HorizontalAlignment.Center };
+            b.Classes.Set("accent", way == now);
+            b.Click += (_, _) =>
+            {
+                if (way == now) return;
+                _ways[now] = Step;
+                _command?.Cancel();
+                (_command, _keyWanted, _result.Text) = (null, null, "");
+                if (!_ways.TryGetValue(way, out var next))
+                {
+                    next = way.Choice.Make();
+                    join.Carry?.Invoke(Step.Copy(), next);
+                    MacroVariables.GiveNames(next, _steps);
+                }
+                Redraw(() => Step = next);
+            };
+            row.Children.Add(b);
+        }
+        return row;
     }
 
     Control[] DeviceParts(MacroStep s)
@@ -800,6 +822,14 @@ public sealed class StepDialog : Dialog
                 ObsName("Source", s.Target, v => s.Target = v, () => _model.Obs.Sources(s.Title ?? ""))],
             _ => []
         };
+        // Starting and pausing are both about the recording, and the replay buffer is also what is saved.
+        (string, ObsAction)[] both = action switch
+        {
+            ObsAction.Record or ObsAction.Pause => [("Start or stop", ObsAction.Record), ("Pause or go on", ObsAction.Pause)],
+            ObsAction.Replay or ObsAction.SaveReplay => [("Start or stop", ObsAction.Replay), ("Save the replay", ObsAction.SaveReplay)],
+            _ => []
+        };
+        if (_inMacro && both.Length > 0) what = [Pick(both, action, v => Redraw(() => (s.Obs, s.Turn) = (v, null)))];
         return [.. what, .. on == null ? Array.Empty<Control>() : [TurnTo(s, (on, off))], _result];
     }
 
@@ -1099,7 +1129,7 @@ public sealed class StepDialog : Dialog
     Control VariableChoice(MacroStep s, string label = "Variable", bool mayBeNew = true)
     {
         string now = MacroVariables.Clean(s.Variable);
-        if (_variables.Count == 0 && !mayBeNew && now.Length == 0) return Field(label, Hint("There are no variables yet. Add one from Variables > Create a variable, and choose it here after that."));
+        if (_variables.Count == 0 && !mayBeNew && now.Length == 0) return Field(label, Hint("There are no variables yet. Add one from Variables > Create or set a variable, and choose it here after that."));
         // The first one is chosen until the person picks another.
         if (now.Length == 0 && _variables.Count > 0) s.Variable = now = _variables[0].Name;
         string? known = _variables.FirstOrDefault(v => string.Equals(v.Name, now, StringComparison.OrdinalIgnoreCase))?.Name;

@@ -481,9 +481,7 @@ public partial class UiTests
         File.Delete(Paths.Config);
         var audio = new FakeAudio();
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: audio);
-        var group = StepCatalog.Groups.Single(g => g.Name == "ClipMacro");
-        Assert.Equal(["Record sound", "Play the latest clip"], group.Choices.Select(c => c.Name));
-        var d = new StepDialog(model, group.Choices[0].Make(), "Record sound", []);
+        var d = new StepDialog(model, Choice("Record sound").Make(), "Record sound", []);
         d.Show();
         void Go(string text) { Click(d, text); Dispatcher.UIThread.RunJobs(); }
         IEnumerable<CheckBox> Fixes() => d.GetVisualDescendants().OfType<CheckBox>();

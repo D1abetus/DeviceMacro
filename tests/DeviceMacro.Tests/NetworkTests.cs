@@ -13,7 +13,7 @@ namespace DeviceMacro.Tests;
 public partial class UiTests
 {
     static MacroStep Say(string text) => new() { Kind = StepKind.Text, Text = text };
-    static MacroStep FromMenu(string menu, string name) => StepCatalog.Groups.Single(g => g.Name == menu).Choices.Single(c => c.Name == name).Make();
+    static MacroStep FromMenu(string menu, string name) => Choice(name).Make();
 
     [Fact]
     public async Task Macros_turn_Wifi_and_Bluetooth_on_and_off()

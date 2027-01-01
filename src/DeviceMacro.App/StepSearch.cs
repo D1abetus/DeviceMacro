@@ -25,19 +25,19 @@ public static class StepSearch
         ["Mouse click"] = "left right middle double press button hold release",
         ["Move mouse"] = "cursor pointer position drag",
         ["Mouse wheel"] = "scroll",
-        ["Change DPI"] = "sensitivity speed",
+        ["Change mouse speed (DPI)"] = "sensitivity speed",
         ["Press key"] = "button hold release",
-        ["Shortcut"] = "hotkey key combination ctrl alt shift",
+        ["Press a shortcut"] = "hotkey key combination ctrl alt shift",
         ["Press a controller button"] = "gamepad xbox playstation joystick trigger",
-        ["Move a stick"] = "gamepad xbox playstation joystick",
+        ["Move a controller stick"] = "gamepad xbox playstation joystick",
         ["Wait"] = "delay pause sleep random time",
         ["Wait for a program"] = "process application app exe",
         ["Wait for a clock time"] = "schedule timer hour",
-        ["Wait for user input"] = "key click press",
-        ["Ask for a text"] = "input box prompt question password",
+        ["Wait for a key or mouse button"] = "user input click press",
+        ["Ask for a text"] = "input box prompt question password user",
         ["Ask Yes or No"] = "question confirm prompt message box",
-        ["Wait for user voice command"] = "speech microphone say listen",
-        ["Voice command Yes or No"] = "speech microphone say listen question",
+        ["Wait for a voice command"] = "speech microphone say listen",
+        ["Ask Yes or No by voice"] = "speech microphone say listen question command",
         ["Open a file or program"] = "launch start run exe application app folder",
         ["Copy, move or delete a file"] = "remove rename folder",
         ["Activate or close a window"] = "focus front switch",
@@ -50,7 +50,7 @@ public static class StepSearch
         ["Sleep"] = "power",
         ["Lock"] = "screen",
         ["Log out"] = "sign off",
-        ["Virtual desktop"] = "switch",
+        ["Change virtual desktop"] = "switch",
         ["Print a file"] = "printer paper",
         ["Print page"] = "printer paper",
         ["Run PowerShell command"] = "script cmd terminal",
@@ -59,26 +59,26 @@ public static class StepSearch
         ["Type date or time"] = "write clock day",
         ["Find an image"] = "picture search screen",
         ["Find a text (OCR)"] = "search read screen",
-        ["Scan text (OCR)"] = "read screen",
+        ["Read all text (OCR)"] = "scan read screen",
         ["Take a screenshot"] = "capture picture save",
         ["Open a web address"] = "url link website browser internet page",
-        ["Ping server"] = "network internet connection online",
+        ["IF server answers (ping)"] = "network internet connection online check",
         ["IF program is running"] = "process application app exe open",
         ["IF battery level"] = "charge percent low empty mouse headset keyboard laptop",
         ["IF battery is charging"] = "charger plugged power mouse headset keyboard laptop",
         ["IF network is connected"] = "internet wi-fi wifi cable ethernet online offline connection",
         ["IF computer is idle"] = "away unused inactive afk time",
-        ["DNS check"] = "network internet domain ip address",
+        ["IF DNS gives an address"] = "network internet domain ip address check",
         ["Play a sound"] = "music song mp3 wav file",
         ["Stop sounds"] = "music silence quiet",
         ["Text to speech"] = "speak say read voice tts",
-        ["Media button"] = "music play pause next previous track mute volume",
-        ["App volume"] = "mute sound louder quieter program",
+        ["Media and volume keys"] = "music play pause next previous track mute button",
+        ["Change app volume"] = "mute sound louder quieter program",
         ["Record sound"] = "microphone clip",
         ["Create a variable"] = "value",
         ["Set a variable"] = "value change",
         ["Calculate"] = "math number sum plus minus",
-        ["Data list"] = "table csv excel rows",
+        ["Next line of a list"] = "table csv excel rows data",
         ["Show a message"] = "notification popup box alert",
         ["Comment"] = "note",
         ["Stop this macro"] = "end exit quit",
@@ -88,21 +88,39 @@ public static class StepSearch
         ["REPEAT IF"] = "loop while",
         ["REPEAT UNTIL"] = "loop while",
         ["REPEAT for each line"] = "loop file list",
-        ["Leave the REPEAT"] = "loop break exit stop",
+        ["Stop repeating (leave the REPEAT)"] = "loop break exit stop",
         ["Label"] = "goto jump",
-        ["Go to label"] = "goto jump"
+        ["Go to label"] = "goto jump",
+        ["Paste from the clipboard"] = "insert ctrl",
+        ["Speak to file"] = "write notes word excel dictate speech microphone docx xlsx",
+        ["Dictate a text"] = "speech microphone say write",
+        ["Read barcode / QR code from an area"] = "scan",
+        ["Object recognition"] = "recognize objects ai what",
+        ["Show a Windows notification"] = "popup alert toast",
+        ["Change Launchpad page"] = "next previous go to",
+        ["Change Stream Deck page"] = "next previous go to",
+        ["Launchpad stealth on or off"] = "lights dark",
+        ["Stream Deck stealth on or off"] = "displays dark",
+        ["Save a variable"] = "file clipboard write",
+        ["Start or stop the OBS recording"] = "record video",
+        ["Start or stop the stream"] = "live streaming"
     };
 
-    /// <summary>Every step once, in the order of the menus. Some are in many of them.</summary>
-    static IReadOnlyList<FoundStep> All => field ??=
-        [.. StepCatalog.Groups.SelectMany(g => g.Choices, (g, c) => (Group: g, Choice: c)).GroupBy(p => p.Choice, p => p.Group, ReferenceEqualityComparer.Instance)
-            .Select(p => new FoundStep((StepChoice)p.Key!, [.. p]))];
+    /// <summary>The steps of all menus, each once. With the ways of joined steps, a way can be found on its own, such as Restart.</summary>
+    static IReadOnlyList<FoundStep> All(bool ways) =>
+        [.. StepCatalog.Groups.SelectMany(g => g.Choices.SelectMany(c => ways ? [c, .. c.Ways.Select(w => w.Choice)] : new[] { c }), (g, c) => (Group: g, Choice: c)).GroupBy(p => p.Choice.Name)
+            // What is in a menu as it is comes before a way that has the same name, because it opens all the ways.
+            .Select(p => new FoundStep(p.First().Choice, [.. p.Select(x => x.Group).Distinct()]))];
+    static IReadOnlyList<FoundStep> Menus => field ??= All(false);
+    static IReadOnlyList<FoundStep> Ways => field ??= All(true);
 
-    /// <summary>The steps that have every word of the text, the best ones first. Without a text, all of them.</summary>
+    /// <summary>The steps that have every word of the text, the best ones first. Without a text, all that are in the menus.</summary>
     public static IReadOnlyList<FoundStep> Find(string text)
     {
         var words = Words(text);
-        return [.. All.Select(f => (Step: f, Rank: words.Length == 0 ? 0 : words.Max(w => Rank(f, w)))).Where(f => f.Rank < None).OrderBy(f => f.Rank).Select(f => f.Step)];
+        return words.Length == 0 ? Menus : [.. Ways.Select(f => (Step: f, Rank: words.Max(w => Rank(f, w)))).Where(f => f.Rank < None).OrderBy(f => f.Rank)
+            // A name that is exactly what was written comes before longer ones.
+            .ThenBy(f => Words(f.Step.Choice.Name).Length == words.Length ? 0 : 1).Select(f => f.Step)];
     }
 
     const int None = 5;

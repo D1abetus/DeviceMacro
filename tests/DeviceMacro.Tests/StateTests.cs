@@ -149,20 +149,20 @@ public partial class UiTests
         desk.Running.Add("chrome.exe");
         desk.Networks.Add(NetworkKind.Internet);
         desk.Idle = 5000;
-        AddStep(w, "Device", "IF battery level", d =>
+        AddStep(w, "Devices", "IF battery level", d =>
         {
             Assert.Equal(DeviceIds.G502X, d.Step.Part);
             Tells(d, "Test", $"{name}: {level.Percent}%");
             Shot(d, "270-battery-level");
         });
-        AddStep(w, "Device", "IF battery is charging", d => { Tells(d, "Test", "that is"); Shot(d, "271-charging"); });
-        AddStep(w, "Computer", "IF program is running", d =>
+        AddStep(w, "Devices", "IF battery is charging", d => { Tells(d, "Test", "that is"); Shot(d, "271-charging"); });
+        AddStep(w, "Programs and files", "IF program is running", d =>
         {
             d.Step.Target = "chrome.exe";
             Tells(d, "Test", "The program is running.");
             Shot(d, "272-program");
         });
-        AddStep(w, "Web", "IF network is connected", d => { Tells(d, "Test", "It is connected."); Shot(d, "273-network"); });
+        AddStep(w, "Web and network", "IF network is connected", d => { Tells(d, "Test", "It is connected."); Shot(d, "273-network"); });
         AddStep(w, "Computer", "IF computer is idle", d => { Tells(d, "Test for 5 s", "It works."); Shot(d, "274-idle"); });
         Assert.Equal([StepKind.IfBattery, StepKind.IfCharging, StepKind.IfProgram, StepKind.IfNetwork, StepKind.IfIdle], model.Config.FindMacro("s")!.Steps.Where(s => s.IsCondition).Select(s => s.Kind));
         Shot(w, "275-state-steps");

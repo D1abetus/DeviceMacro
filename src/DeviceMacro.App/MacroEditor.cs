@@ -283,10 +283,17 @@ public sealed class MacroEditor : UserControl
         return item;
     }
 
+    /// <summary>The steps of a group for any menu, with its submenus.</summary>
+    internal static IEnumerable<MenuItem> StepItems(StepGroup g, Action<StepChoice> picked) => g.Menus.SelectMany(part =>
+    {
+        var steps = part.Choices.Select(c => Item(c.Name, () => picked(c))).ToList();
+        return part.Name.Length == 0 ? steps : [new MenuItem { Header = part.Name, ItemsSource = steps }];
+    });
+
     MenuFlyout MenuOf(StepGroup g)
     {
         var menu = new MenuFlyout { Placement = PlacementMode.RightEdgeAlignedTop };
-        foreach (var c in g.Choices) menu.Items.Add(Item(c.Name, () => _ = Add(c)));
+        foreach (var i in StepItems(g, c => _ = Add(c))) menu.Items.Add(i);
         if (g.Name == "Wait")
         {
             menu.Items.Add(new Separator());

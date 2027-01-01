@@ -245,7 +245,7 @@ public partial class UiTests
         MacroStep[] mine = [Var(StepKind.CreateVariable, "count", "0")];
         StepDialog Open(string name, params MacroStep[] steps)
         {
-            var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Variables").Choices.Single(c => c.Name == name).Make(), name, ["End"], steps);
+            var d = new StepDialog(model, Choice(name).Make(), name, ["End"], steps);
             d.Show();
             Dispatcher.UIThread.RunJobs();
             return d;
@@ -289,7 +289,7 @@ public partial class UiTests
         Assert.Contains(All<TextBlock>(sum), t => t.Text == "= 10");
         sum.Close();
 
-        var save = Open("Save a variable to a file or the clipboard", mine);
+        var save = Open("Save a variable", mine);
         Shot(save, "203-variable-save");
         Click(save, "Replace it");
         Assert.Null(save.Step.Append);
@@ -298,7 +298,7 @@ public partial class UiTests
         Assert.Null(save.Step.To);
         save.Close();
 
-        var data = Open("Data list", mine);
+        var data = Open("Next line of a list", mine);
         All<TextBox>(data)[0].Text = "Anna\nBen\nCarla";
         All<ComboBox>(data)[1].SelectedIndex = 3;
         Dispatcher.UIThread.RunJobs();

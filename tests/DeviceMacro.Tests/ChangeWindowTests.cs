@@ -48,7 +48,7 @@ public partial class UiTests
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
         StepDialog Open(string name, string shot)
         {
-            var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Windows").Choices.Single(c => c.Name == name).Make(), name);
+            var d = new StepDialog(model, Choice(name).Make(), name);
             d.Show();
             Dispatcher.UIThread.RunJobs();
             d.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark == "Such as chrome").Text = "chrome";
