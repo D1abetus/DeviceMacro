@@ -5,6 +5,13 @@ using System.Net.Sockets;
 namespace DeviceMacro.Core;
 
 public enum Wireless { Wifi, Bluetooth }
+public enum WifiSecurity { Open, Wep, Wpa, Wpa2, Wpa3 }
+
+/// <summary>A Wi-Fi network or Bluetooth device that was found near the computer.</summary>
+/// <param name="Known">Windows has saved the network, or the device is paired.</param>
+/// <param name="Signal">0 to 100. Only for Wi-Fi, like the security.</param>
+/// <param name="Address">The MAC address of the device, or of the strongest access point of the network. Empty when it is not known.</param>
+public sealed record Nearby(string Name, bool Known, string Address, int Signal = 0, WifiSecurity? Security = null);
 
 /// <summary>The Wi-Fi and Bluetooth of the computer, and the other computers of its network. Questions fail with a text for the person when Windows does not answer them.</summary>
 public interface INetworkControl
@@ -19,6 +26,11 @@ public interface INetworkControl
     Task<string?> Connect(Wireless what, string name, CancellationToken stop);
     /// <summary>How strong the signal of the Wi-Fi network in use is, 0 to 100. 0 when no network is connected or Wi-Fi is off.</summary>
     int WifiSignal();
+    /// <summary>Looks for the networks or devices near the computer. Those without a name are left out. The strongest network is first, and devices are by name.</summary>
+    /// <param name="again">False takes what Windows found the last time. Bluetooth always looks again.</param>
+    Task<IReadOnlyList<Nearby>> Scan(Wireless what, bool again, CancellationToken stop);
+    /// <summary>The network or device of this name when it is near, and otherwise null. Without a name, any that is saved or paired.</summary>
+    Task<Nearby?> Find(Wireless what, string name, bool again, CancellationToken stop);
     /// <summary>The MAC address of another computer of the network, by its name or IP address. Null when it does not answer.</summary>
     Task<PhysicalAddress?> FindMac(string host, CancellationToken stop);
     /// <summary>Sends the message that wakes a computer up.</summary>
@@ -88,7 +100,30 @@ public static class NetworkSteps
         return signal >= Math.Min(a, b) && signal <= Math.Max(a, b);
     }
 
-    public static Wireless Of(MacroStep s) => s.Kind is StepKind.Bluetooth or StepKind.IfBluetooth or StepKind.ConnectBluetooth ? Wireless.Bluetooth : Wireless.Wifi;
+    public static Wireless Of(MacroStep s) => s.Kind is StepKind.Bluetooth or StepKind.IfBluetooth or StepKind.ConnectBluetooth or StepKind.ScanBluetooth or StepKind.IfNearBluetooth ? Wireless.Bluetooth : Wireless.Wifi;
+
+    public static readonly (string Name, WifiSecurity Value)[] Securities = [("Open", WifiSecurity.Open), ("WEP", WifiSecurity.Wep), ("WPA", WifiSecurity.Wpa), ("WPA2", WifiSecurity.Wpa2), ("WPA3", WifiSecurity.Wpa3)];
+
+    /// <summary>What a scanning step saves: one line for each that fits the step.</summary>
+    public static string List(MacroStep s, IEnumerable<Nearby> found) => string.Join("\n", found
+        .Where(n => (s.KnownOnly != true || n.Known) && (s.Security == null || Of(s) == Wireless.Bluetooth || n.Security == s.Security)).Select(n => s.Details == true ? Line(s, n) : n.Name));
+
+    static string Line(MacroStep s, Nearby n) => string.Join('\t', Of(s) == Wireless.Wifi
+        ? [n.Name, $"{n.Signal}%", Securities.FirstOrDefault(x => x.Value == n.Security).Name ?? "", n.Known ? "saved" : "not saved", n.Address]
+        : new[] { n.Name, n.Known ? "paired" : "not paired", n.Address });
+
+    /// <summary>Scans for the step. A loop without waits must not scan all the time.</summary>
+    public static async Task<string> Scan(this INetworkControl net, MacroStep s, CancellationToken stop)
+    {
+        await ServerPing.Pace("scan " + Of(s), stop);
+        return List(s, await net.Scan(Of(s), s.LastScan != true, stop));
+    }
+
+    public static async Task<Nearby?> Find(this INetworkControl net, MacroStep s, CancellationToken stop)
+    {
+        await ServerPing.Pace("scan " + Of(s), stop);
+        return await net.Find(Of(s), (s.Target ?? "").Trim(), s.LastScan != true, stop);
+    }
 
     /// <summary>The name that the step connects to.</summary>
     public static string NameToConnect(MacroStep s) =>

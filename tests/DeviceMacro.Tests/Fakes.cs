@@ -196,6 +196,9 @@ sealed class FakeNetwork : INetworkControl
     /// <summary>The strengths of Wi-Fi, one for each time it is asked. The last one stays.</summary>
     public readonly Queue<int> Signals = new([0]);
     public int WifiSignal() => Signals.Count > 1 ? Signals.Dequeue() : Signals.Peek();
+    public readonly List<Nearby> Near = [];
+    public Task<IReadOnlyList<Nearby>> Scan(Wireless what, bool again, CancellationToken stop) { Done.Add($"scan {what}{(again ? "" : " last")}"); return Task.FromResult<IReadOnlyList<Nearby>>(Near); }
+    public Task<Nearby?> Find(Wireless what, string name, bool again, CancellationToken stop) { Done.Add($"find {what}{(again ? "" : " last")}"); return Task.FromResult(Near.FirstOrDefault(n => name.Length == 0 ? n.Known : n.Name == name)); }
     public readonly Dictionary<string, string> Macs = [];
     public Task Switch(Wireless what, Turn turn, CancellationToken stop) { Done.Add($"{what} {turn}"); return Task.CompletedTask; }
     public Task<IReadOnlyList<string>> Known(Wireless what, CancellationToken stop) => Task.FromResult<IReadOnlyList<string>>([.. Saved.Order()]);

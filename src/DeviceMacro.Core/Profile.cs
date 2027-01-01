@@ -12,7 +12,7 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject, WaitObject,
     WaitVoice, IfVoice, Speak, WaitSound,
     Wifi, IfWifi, ConnectWifi, Bluetooth, IfBluetooth, ConnectBluetooth, WakeComputer,
-    ReadSignal, WaitSignal, IfSignal }
+    ReadSignal, WaitSignal, IfSignal, ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -215,6 +215,15 @@ public sealed class MacroStep
     /// <summary>The strength of Wi-Fi that is waited for or compared, in percent. Null is without a limit.</summary>
     public int? Least { get; set; }
     public int? Most { get; set; }
+    // For scanning Wi-Fi and Bluetooth, see NetworkSteps.
+    /// <summary>Each line of the list has everything that is known, with tabs between, instead of only the name.</summary>
+    public bool? Details { get; set; }
+    /// <summary>Only the networks that Windows has saved or the devices that are paired.</summary>
+    public bool? KnownOnly { get; set; }
+    /// <summary>Takes what Windows found the last time, instead of waiting for a new scan. Only for Wi-Fi.</summary>
+    public bool? LastScan { get; set; }
+    /// <summary>Only the networks with this security. Null is any.</summary>
+    public WifiSecurity? Security { get; set; }
     /// <summary>The value comes from the clipboard instead of from Text.</summary>
     public bool? FromClipboard { get; set; }
     /// <summary>For a new variable: one that exists keeps its value. For a data list: it goes on from the next line when the macro is played again.</summary>
@@ -234,7 +243,7 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.IfSignal;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.IfSignal or StepKind.IfNearWifi or StepKind.IfNearBluetooth;
 
     public MacroStep Copy()
     {

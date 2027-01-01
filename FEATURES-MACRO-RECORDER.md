@@ -257,11 +257,18 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | Wi-Fi signal strength | Saves the strength of the Wi-Fi signal, in percent, to a variable. |
 | Wait for Wi-Fi signal strength | Waits until the signal is strong or weak enough. |
 | IF Wi-Fi signal strength | An IF that compares the strength of the signal. |
+| Scan for Wi-Fi networks | Saves a list of the networks near the computer to a variable. |
+| IF Wi-Fi network is found | An IF that tests whether the network that you choose, or any saved one, is near. |
 | IF Bluetooth is connected | An IF that tests whether any Bluetooth device, or the one that you choose, is connected. |
 | Connect a Bluetooth device | Connects paired headphones, speakers and other sound devices, and waits for the others. |
+| Scan for Bluetooth devices | Saves a list of the devices near the computer to a variable. |
+| IF Bluetooth device is found | An IF that tests whether the device that you choose, or any paired one, is near. |
 
 - **Connect to Wi-Fi** needs no password, because it uses what Windows has saved. Connect to a new network once in Windows first. The next step begins when the network has given the computer an address.
 - **Wi-Fi signal strength**: the IF and the wait compare it with at least, at most or between the percents that you give. All three steps save the percent to the variable `wifi_signal`, or another one that you choose. It is 0 when Wi-Fi is off or not connected.
+- **Scan for Wi-Fi networks** saves one line for each network, the strongest first: only the name, or also the signal strength, the security, whether Windows has saved it and the address, with tabs between. You can take only the saved networks, or only those with one kind of security. Write only the variable, such as `{wifi_networks}`, as the lines of **REPEAT for each line** to go through them. A scan takes up to 4 seconds, and the last scan of Windows can be used instead. Hidden networks are left out.
+- **IF Wi-Fi network is found** tests whether a network is near, connected or not, and saves its signal strength to a variable. Windows counts looking for networks as using your location, so these two steps need its permission in Windows, in Privacy & security > Location. DeviceMacro does not save or send your location.
+- **Scan for Bluetooth devices** takes about half a minute, and saves the names, or also whether they are paired and their addresses. **IF Bluetooth device is found** answers sooner for a device that is paired. Devices are found when they are connected, or on and set to be found. Paired phones, headphones and other ordinary Bluetooth devices answer also without that, but paired mice and other low energy devices are found only when they are connected.
 - **Connect a Bluetooth device** works for devices that are paired with the computer. Windows lets programs connect only sound devices. Others, such as mice and controllers, connect by themselves when you turn them on, and the step waits for that.
 - Both are tried again until the time limit, 30 seconds at first, runs out. Then the macro stops, goes on or goes to a label.
 - **Choose** lists the saved networks and the paired devices. Turning Bluetooth off also cuts a Bluetooth mouse and keyboard.
@@ -370,7 +377,7 @@ See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting it
 
 - **Repeat > REPEAT IF** repeats the steps up to END REPEAT only as long as a condition is so. Give the most rounds at the top (0 is no limit), choose one of the IFs from the menu, and its settings come below it. **Check the IF** says when: **On every repeat** ends the repeating when the condition is not so any more, and **Only the first time** plays all the rounds or none.
 - **Repeat > REPEAT UNTIL** repeats the steps up to END REPEAT until a condition is so, such as an image is found, a window is open or a variable is at least 10. It uses the same IFs as REPEAT IF, but checks after every round, so the steps are played at least once. **At most** limits the rounds (0 is no limit).
-- **Repeat > REPEAT for each line** plays the steps up to END REPEAT once for each line of a text file, or of a list that you write in the step. The line goes to a variable, `line` at first, so the steps inside can use it as `{line}`. The file is read when the repeating begins. Empty lines at its end do not count, and if there are no lines, the steps are not played. **Leave the REPEAT** ends it early.
+- **Repeat > REPEAT for each line** plays the steps up to END REPEAT once for each line of a text file, or of a list that you write in the step. The line goes to a variable, `line` at first, so the steps inside can use it as `{line}`. If the list is only the name of a variable in braces, such as `{wifi_networks}`, the steps are played for each line of its value. The file is read when the repeating begins. Empty lines at its end do not count, and if there are no lines, the steps are not played. **Leave the REPEAT** ends it early.
 
 ### Labels
 
