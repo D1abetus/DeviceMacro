@@ -76,7 +76,7 @@ public class ManyMiceTests
                 tabs = [.. w.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && w.Mice.Any(m => m.Title == ToolTip.GetTip(b) as string))];
                 return tabs.Count == 2;
             }, "the tabs of both mice");
-            Assert.All(tabs, t => Assert.Empty(t.GetVisualDescendants().OfType<TextBlock>())); // the name is only in the tooltip
+            Assert.All(tabs, t => Assert.DoesNotContain(t.GetVisualDescendants().OfType<TextBlock>(), b => b.IsVisible && b.Text?.Contains("G502") == true)); // the name is only in the tooltip
             (lightId, plusId) = (Of(model, "G502 LIGHTSPEED").Device, Of(model, "G502 X PLUS").Device);
             Assert.NotEqual(lightId, plusId);
 

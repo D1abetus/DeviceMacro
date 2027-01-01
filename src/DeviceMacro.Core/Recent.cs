@@ -20,6 +20,9 @@ public sealed partial class Config
     /// <summary>The home page has no moving colors.</summary>
     public bool PlainHome { get; set; }
 
+    /// <summary>The pages of devices do not glow in the color of the device's lights.</summary>
+    public bool PlainDevices { get; set; }
+
     public void Remember(RecentKind kind, string id, DateTime? now = null)
     {
         Forget(kind, id);

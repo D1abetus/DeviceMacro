@@ -52,7 +52,7 @@ sealed class HomeCard : Button
 
     /// <param name="light">The color of the edge under the mouse.</param>
     /// <param name="tint">A color over the card, or null for a plain one.</param>
-    public HomeCard(Control content, string name, IBrush light, Action click, IBrush? tint = null)
+    public HomeCard(Control content, string name, IBrush light, Action click, IBrush? tint = null, Thickness? padding = null)
     {
         _light = light;
         (Padding, BorderThickness, CornerRadius) = (new(0), new(0), new(10));
@@ -62,7 +62,7 @@ sealed class HomeCard : Button
         _face = new Border
         {
             Background = Ui.Panel, CornerRadius = new(10), BorderThickness = new(1.5), BorderBrush = Ui.Line,
-            Child = new Border { Background = tint, CornerRadius = new(8.5), Padding = new(14, 12), Child = content }
+            Child = new Border { Background = tint, CornerRadius = new(8.5), Padding = padding ?? new(14, 12), Child = content }
         };
         Content = _face;
         AutomationProperties.SetName(this, name);

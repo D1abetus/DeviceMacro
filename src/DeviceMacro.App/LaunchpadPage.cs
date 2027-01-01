@@ -62,6 +62,8 @@ public sealed class LaunchpadPage : DevicePage
         (_model, _session) = (model, session);
         View.FaceOf = FaceOf;
         View.MinHeight = 340;
+        var life = View.Life = new ButtonLife(model, session.Device);
+        View.IdOf = (x, y) => new PadPlace(session.Page, x, y).Id;
         Buttons = new ActionPanel(model, session.Device, id => new(id, PadPlace.Parse(id)!.Value.Name, "Nothing"), Pad.Id)
         {
             IsVisible = false,
@@ -94,8 +96,11 @@ public sealed class LaunchpadPage : DevicePage
         } } });
         _offer.Padding = new Thickness(12, 8);
 
-        var side = Ui.Card(new ScrollViewer { Content = _pad });
-        side.Width = 380;
+        _list = new(model, life, "this page", "pad", id => PadPlace.Parse(id) is { } p && p.Page == session.Page ? new(p.Name, null, p.Y * PadPlace.Size + p.X) : null,
+            id => { if (PadPlace.Parse(id) is { } p) View.Select(p.X, p.Y); }, legend: false) { MaxHeight = 210 };
+        _ = new HoverCard(model, life, View, id => PadPlace.Parse(id)?.Name ?? id, () => !IsOpen && !Buttons.MenuShows && !_menu!.Shows);
+        Grid.SetRow(_list, 1);
+        var side = new Grid { Width = 380, RowDefinitions = new("*,Auto"), RowSpacing = 12, Children = { Ui.Card(new ScrollViewer { Content = _pad }), _list } };
         var body = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 14, Children = { View, side } };
         Grid.SetColumn(side, 1);
         var grid = _pads = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10, Children = { _offer, top, body } };
@@ -145,8 +150,10 @@ public sealed class LaunchpadPage : DevicePage
             if (shown != session.Page) View.Select(View.Selected.X, View.Selected.Y);
             shown = session.Page;
             ShowPages();
+            _list.Load();
             Follow();
         });
+        session.PadPressed += p => life.Press(p.Id);
         session.PadPressed += p => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real pad jumps to it.
@@ -160,6 +167,11 @@ public sealed class LaunchpadPage : DevicePage
     }
 
     readonly Button _deletePage, _addPage, _save;
+    readonly SetList _list;
+
+    /// <summary>The color that most of the lit pads on this page have.</summary>
+    public override Color? LightNow(double seconds) =>
+        _session.Stealth ? null : LightGlow.Of(Page.Pads.Values.Where(l => l.Effect != PadEffect.Off).Select(l => l.Color));
 
     void ShowSave()
     {

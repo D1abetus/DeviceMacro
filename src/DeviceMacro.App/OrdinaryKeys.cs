@@ -28,12 +28,13 @@ public sealed class OrdinaryKeys : UserControl
     };
 
     public KeyboardView View { get; }
+    public ButtonLife Life { get; }
 
     /// <param name="shown">Which of the special keys above the others this keyboard has.</param>
     public OrdinaryKeys(AppModel model, string device, ActionPanel buttons, string hint, params string[] shown)
     {
         View = new() { Lighting = () => Plain, OneKey = true, Shows = k => k.GNumber == 0 && !k.IsLightBar && (!KeyMap.IsSpecial(k.Id) || shown.Contains(k.Id)) };
-        View.Follow(model, device);
+        View.Follow(model, Life = new(model, device));
         View.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
         View.SelectionChanged += () => { if (View.Selected.FirstOrDefault() is { } id) buttons.Pick(id); };
         View.KeyClicked += (_, at) => buttons.ShowMenu(View, at);

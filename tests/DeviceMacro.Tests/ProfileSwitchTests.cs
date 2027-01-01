@@ -258,7 +258,7 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(0, model.Config.Active);
 
-        Click(w, "Automatic");
+        More(w, "profile", "Automatic");
         var d = Asked<ProgramsWindow>(w)!;
         Shot(d, "31-programs-empty");
         T[] All<T>() where T : Control => [.. d.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible)];

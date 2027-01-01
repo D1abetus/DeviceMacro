@@ -29,6 +29,33 @@ static class Ui
         return b;
     }
 
+    /// <summary>A button with three dots that opens a menu, which is made again each time. Null is a line between two parts of it.</summary>
+    public static Button More(string name, Func<IEnumerable<(string Text, Action Act, bool On, string? Tip)?>> items)
+    {
+        var b = new Button { Content = "⋯", Padding = new(12, 5), FontWeight = FontWeight.Bold };
+        Avalonia.Automation.AutomationProperties.SetName(b, name);
+        ToolTip.SetTip(b, name);
+        b.Click += (_, _) =>
+        {
+            var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+            foreach (var item in items())
+            {
+                if (item is not var (text, act, on, tip))
+                {
+                    menu.Items.Add(new Separator());
+                    continue;
+                }
+                var line = new MenuItem { Header = text, IsEnabled = on };
+                if (tip != null) ToolTip.SetTip(line, tip);
+                // After the menu has closed, or its closing would close also what this opens.
+                line.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(act, Avalonia.Threading.DispatcherPriority.Background);
+                menu.Items.Add(line);
+            }
+            menu.ShowAt(b);
+        };
+        return b;
+    }
+
     public static StackPanel Row(params Control[] items) => Stack(Orientation.Horizontal, 8, items);
     public static StackPanel Column(params Control[] items) => Stack(Orientation.Vertical, 10, items);
 

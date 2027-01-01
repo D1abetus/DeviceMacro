@@ -366,6 +366,9 @@ public sealed class ActionPanel : UserControl
         menu.ShowAt(picture);
     }
 
+    /// <summary>The menu of a button is on the screen.</summary>
+    public bool MenuShows => _menu?.IsOpen == true;
+
     public void CloseMenu()
     {
         _menu?.Hide();

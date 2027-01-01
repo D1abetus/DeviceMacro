@@ -160,18 +160,18 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         w.UpdateLayout();
         Shot(w, "97-warning-disabled");
-        Click(w, "Enable battery warning");
+        More(w, "device", "Enable battery warning");
         Dispatcher.UIThread.RunJobs();
         Assert.NotNull(shown); // still low
         Assert.Empty(model.Config.BatteryWarningsOff);
         Click(shown!, "Close");
-        Click(w, "Disable battery warning");
+        More(w, "device", "Disable battery warning");
         Assert.Equal([DeviceIds.G502X], model.Config.BatteryWarningsOff);
         Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Arctis Nova Pro Wireless"));
         Dispatcher.UIThread.RunJobs();
         w.UpdateLayout();
         Shot(w, "98-headset-battery");
-        Click(w, "Disable battery warning");
+        More(w, "device", "Disable battery warning");
         Assert.Equal([DeviceIds.G502X, DeviceIds.Headset], model.Config.BatteryWarningsOff);
 
         OpenPart(w, "Home");

@@ -65,7 +65,9 @@ public sealed class LogiKeysPage : PicturePage
     readonly SectionBar<bool> _bar;
     readonly Border _place = new();
     readonly TextBlock _hint = Ui.Hint("");
-    public BatteryView Battery { get; } = new();
+    public override Control Sections => _bar;
+    protected override (string, string) Words => ("this keyboard", "key");
+    protected override ButtonLabel? LabelOf(string id) => KeyMap.IsKey(id) ? ButtonLabel.OfKey(id) : base.LabelOf(id);
 
     public override string Title => _model.TitleFor(_session.Device, _session.Model.Name);
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#3D9BE9");
@@ -83,15 +85,11 @@ public sealed class LogiKeysPage : PicturePage
         hint.MaxWidth = 900;
         hint.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         hint.MinHeight = 24;
-        var battery = new BatteryCorner(model, session.Device, Battery);
-        var grid = new Grid { RowDefinitions = new("Auto,Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { _bar, battery, hint, _place } };
-        Grid.SetColumn(battery, 1);
-        Grid.SetRow(hint, 1);
-        Grid.SetRow(_place, 2);
-        Grid.SetColumnSpan(hint, 2);
-        Grid.SetColumnSpan(_place, 2);
-        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
+        hint.Margin = new(0, 0, 0, 10);
+        var grid = new Grid { RowDefinitions = new("Auto,*"), Children = { hint, _place } };
+        Grid.SetRow(_place, 1);
         Fill(model, grid, Keys);
+        session.ButtonPressed += Life.Press;
         session.ButtonPressed += JumpTo;
         session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowModel);
         ShowModel();
@@ -105,6 +103,15 @@ public sealed class LogiKeysPage : PicturePage
         _bar.Mark(keys);
         _hint.IsVisible = !keys;
         _place.Child = keys ? Keys : View;
+    }
+
+    protected override void Reveal(string id)
+    {
+        bool key = KeyMap.IsKey(id);
+        Show(key);
+        Buttons.Pick(id);
+        if (key) Keys.View.Select([id]);
+        else View.Select(id);
     }
 
     void ShowModel()

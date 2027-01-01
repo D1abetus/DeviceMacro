@@ -2046,10 +2046,10 @@ public partial class UiTests
         OpenPart(w, "Home");
         Press(own.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "G502 X PLUS"));
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("77%", w.Mouse!.Battery.Text);
+        Assert.Equal("77%", Charge(own, "G502 X PLUS"));
         mouse.Charge(15, 2, 0, 0);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("15%", w.Mouse.Battery.Text);
+        Assert.Equal("15%", Charge(own, "G502 X PLUS"));
         Shot(own, "66-battery-low");
         mouse.Charge(80, 4, 1, 1);
         Click(own, "Sensitivity");

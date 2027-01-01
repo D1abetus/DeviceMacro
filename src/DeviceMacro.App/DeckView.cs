@@ -10,9 +10,9 @@ using DeviceMacro.Core;
 namespace DeviceMacro.App;
 
 /// <summary>Draws one page of the Stream Deck. A key can be clicked, or dragged onto another one, a picture can be dropped on it, and a box drawn over several chooses them all.</summary>
-public sealed class DeckView : Control
+public sealed class DeckView : Control, ILivePicture
 {
-    static readonly IBrush Back = Brush("#0E1012"), Empty = Brush("#1B1E23"), Knob = Brush("#30343B");
+    static readonly IBrush Empty = KeyboardView.Shade("#23272D", "#17191D"), Shadow = Brush("#70000000"), Knob = KeyboardView.Shade("#454C56", "#23272D");
     static readonly IPen Edge = new Pen(Brush("#3A4049"), 1), Chosen = new Pen(Brushes.White, 2.5), Target = new Pen(Brush("#F0A63A"), 2.5);
     static readonly IPen BoxEdge = new Pen(Brush("#AAFFFFFF"), 1, DashStyle.Dash);
     static readonly IBrush BoxFill = Brush("#22FFFFFF");
@@ -38,6 +38,19 @@ public sealed class DeckView : Control
     HashSet<string> _group = [];
 
     public DeckModel Model { get; private set; } = DeckModel.Standard;
+    public event Action<string?, Rect>? Hovered;
+    public ButtonLife? Life
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value != null) value.Changed += InvalidateVisual;
+        }
+    }
+    /// <summary>The id of a place in the settings, which has the open page too.</summary>
+    public Func<string, string> IdOf { get; set; } = key => key;
+    string? _hovered;
     public Func<string, DeckFace> FaceOf { get; set; } = _ => DeckFace.Empty;
     public Func<string, Rgb> LightOf { get; set; } = _ => Rgb.Black;
     /// <summary>Whether something is chosen for the place.</summary>
@@ -152,7 +165,12 @@ public sealed class DeckView : Control
         }
     }
 
-    double Scale => Math.Clamp(Math.Min((Bounds.Width - 48) / _size.Width, (Bounds.Height - 48) / _size.Height), 1, MostCell);
+    double Scale => ScaleIn(Bounds.Size);
+    double ScaleIn(Size space) => Math.Clamp(Math.Min((space.Width - 48) / _size.Width, (space.Height - 48) / _size.Height), 1, MostCell);
+
+    /// <summary>As big as fits, so that what is under the picture comes right after it.</summary>
+    protected override Size MeasureOverride(Size space) =>
+        double.IsInfinity(space.Width) || double.IsInfinity(space.Height) ? default : new(space.Width, Math.Min(space.Height, _size.Height * ScaleIn(space) + 48));
 
     Rect Real(Rect r)
     {
@@ -222,7 +240,7 @@ public sealed class DeckView : Control
 
     public override void Render(DrawingContext dc)
     {
-        dc.DrawRectangle(Back, null, new Rect(Bounds.Size), 10, 10);
+        KeyboardView.DrawBase(dc, new Rect(Bounds.Size));
         var chosen = (_boxTo is { } to ? Boxed(to) : Group).ToHashSet();
         // Twice the size of the real key, so that it is sharp here too.
         foreach (var (key, place) in _places)
@@ -230,6 +248,9 @@ public sealed class DeckView : Control
             var area = Real(place);
             var face = _shown.GetValueOrDefault(key) ?? DeckFace.Empty;
             double round = CanShow(key) ? Math.Min(area.Width, area.Height) * 0.1 : 8;
+            string id = IdOf(key);
+            if (key[0] != 'd') dc.DrawRectangle(Shadow, null, area.Translate(new(0, 3)), round, round);
+            if (Life?.Runs(id) == true) SortLook.Glow(dc, area, round, ButtonLife.Green, 1);
             if (CanShow(key) && face != DeckFace.Empty)
             {
                 var (w, h) = key[0] == 't' ? (2 * Model.WindowWidth / Model.Dials, 2 * Model.WindowHeight) : (2 * Model.KeyWidth, 2 * Model.KeyHeight);
@@ -246,6 +267,8 @@ public sealed class DeckView : Control
                 using (dc.PushClip(new RoundedRect(area, round))) dc.DrawImage(ImageOf(face with { Color = "#30343B", Image = null }, 240, 240), area);
             }
             else dc.DrawRectangle(Empty, Edge, area, round, round);
+            if (key[0] is not ('d' or 'n')) Life?.LookOf(id)?.DrawBadge(dc, area);
+            if (Life?.Flash(id) is > 0 and var flash) dc.DrawRectangle(new SolidColorBrush(Colors.White, flash * 0.6), null, area, round, round);
             if (chosen.Contains(key)) dc.DrawRectangle(null, Chosen, area.Inflate(3), round + 3, round + 3);
             if (_dragging && _over == key && _over != _pressed || _fileOver == key) dc.DrawRectangle(null, Target, area.Inflate(3), round + 3, round + 3);
         }
@@ -259,7 +282,7 @@ public sealed class DeckView : Control
 
     void Dial(DrawingContext dc, string key, Rect area)
     {
-        var color = IsUsed(key) ? Ui.DarkAccent : Ui.DarkMuted;
+        var color = Life?.LookOf(IdOf(key))?.DarkInk ?? (IsUsed(key) ? Ui.DarkAccent : Ui.DarkMuted);
         if (key[^1] is not ('-' or '+'))
         {
             double r = Math.Min(area.Width, area.Height) / 2;
@@ -290,6 +313,7 @@ public sealed class DeckView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         var at = e.GetPosition(this);
+        Hover(_pressed == null && !_mayBox ? Hit(at) : null);
         if (_mayBox)
         {
             if (_boxTo == null && Point.Distance(at, _from) <= DragStart) return;
@@ -348,5 +372,18 @@ public sealed class DeckView : Control
     {
         (_pressed, _dragging, _mayBox, _adding, _boxTo) = (null, false, false, false, null);
         InvalidateVisual();
+    }
+
+    void Hover(string? over)
+    {
+        if (over == _hovered) return;
+        _hovered = over;
+        Hovered?.Invoke(over == null ? null : IdOf(over), over == null ? default : Real(_places[over]));
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        Hover(null);
     }
 }

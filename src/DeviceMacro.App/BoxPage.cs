@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 using DeviceMacro.Core;
 
@@ -10,7 +11,6 @@ public abstract class BoxPage : PicturePage
     readonly IDeviceSession _session;
     (string Name, MouseLook Look)[] _parts;
     SectionBar<int>? _bar;
-    readonly StackPanel _top = new() { Spacing = 10 };
     readonly string? _extraName;
     readonly Control? _extra;
     readonly Border _place = new();
@@ -25,6 +25,10 @@ public abstract class BoxPage : PicturePage
     /// <summary>The picture of the ordinary keys, for a keyboard where they can be set.</summary>
     public OrdinaryKeys? Keys { get; }
     protected AppModel Model { get; }
+    public override Control? Sections => _bar;
+    protected override bool Picking => _place.Child == View || Keys != null && _place.Child == Keys;
+    protected override (string, string) Words => Keys != null ? ("this keyboard", "key") : ("this device", "button");
+    protected override ButtonLabel? LabelOf(string id) => Keys != null && KeyMap.IsKey(id) ? ButtonLabel.OfKey(id) : ButtonLabel.In(_parts.SelectMany(p => p.Look.Buttons), id);
     readonly string _usual;
     public override string Title => Model.TitleFor(_session.Device, _usual);
 
@@ -42,28 +46,43 @@ public abstract class BoxPage : PicturePage
         View = new(parts[0].Look) { Describe = id => MacroText.Describe(model.Config, device, id, Find(id).Default) };
         Buttons = new ActionPanel(model, device, Find, parts[0].Look.Buttons[0].Id) { IsVisible = false, HasDepth = id => DeviceIds.KindOf(device) == DeviceIds.G27 && G27.IsPedal(id) };
         if (keys != null) (_extraName, _extra) = ("All keys", Keys = keys(Buttons));
-        _top.Children.Add(Info);
         MakeBar();
-        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { _top, _place, Below } };
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { Info, _place, Below } };
         _place.Child = View;
         Grid.SetRow(_place, 1);
         Grid.SetRow(Below, 2);
         Fill(model, grid, Keys);
-        if (session is BoxSession box) box.ButtonPressed += Jump;
-        if (session is KeyboardSession corsair) corsair.GKeyPressed += Jump;
+        if (session is BoxSession box)
+        {
+            box.ButtonPressed += Life.Press;
+            box.ButtonPressed += Jump;
+        }
+        if (session is KeyboardSession corsair)
+        {
+            corsair.GKeyPressed += Life.Press;
+            corsair.GKeyPressed += Jump;
+        }
         void Jump(string id) => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real button jumps to it, also on another picture.
-            if (!IsEffectivelyVisible || Buttons.IsOpen || _place.Child != View && _place.Child != Keys || TopLevel.GetTopLevel(this) is not Window { IsActive: true }) return;
-            int part = Keys != null && KeyMap.IsKey(id) ? _parts.Length : Array.FindIndex(_parts, p => p.Look.Buttons.Any(b => b.Id == id));
-            if (part < 0) return;
-            Show(part);
-            Buttons.Pick(id);
+            if (!IsEffectivelyVisible || Buttons.IsOpen || !Picking || TopLevel.GetTopLevel(this) is not Window { IsActive: true }) return;
+            Reveal(id);
         });
     }
 
+    protected override void Reveal(string id)
+    {
+        bool key = Keys != null && KeyMap.IsKey(id);
+        int part = key ? _parts.Length : Array.FindIndex(_parts, p => p.Look.Buttons.Any(b => b.Id == id));
+        if (part < 0) return;
+        Show(part);
+        Buttons.Pick(id);
+        if (key) Keys!.View.Select([id]);
+        else View.Select(id);
+    }
+
     /// <summary>For keyboards whose ordinary keys are taken from Windows, see <see cref="TakenKeys"/>.</summary>
-    public const string EveryKeyboard = "Click any key to choose what it does. Bright keys have something set. Windows does not tell which keyboard a key came from, so a key that is set here changes on every keyboard you type with.";
+    public const string EveryKeyboard = "Click any key to choose what it does. Colored keys have something set. Windows does not tell which keyboard a key came from, so a key that is set here changes on every keyboard you type with.";
 
     DeviceButton Find(string id) => Keys != null && KeyMap.IsKey(id) ? OrdinaryKeys.Button(id) : _parts.SelectMany(p => p.Look.Buttons).First(b => b.Id == id);
 
@@ -84,11 +103,9 @@ public abstract class BoxPage : PicturePage
     /// <summary>The names of the parts at the top. With one part and nothing more there is nothing to choose.</summary>
     void MakeBar()
     {
-        if (_bar != null) _top.Children.Remove(_bar);
         _bar = _parts.Length < 2 && _extraName == null ? null : new(Show, [.. _parts.Select((p, i) => (p.Name, i)), .. _extraName is { } e ? [(e, _parts.Length)] : Array.Empty<(string, int)>()]);
-        if (_bar == null) return;
-        _top.Children.Insert(0, _bar);
-        _bar.Mark(0);
+        _bar?.Mark(0);
+        TellSections();
     }
 
     public void Show(int part)
@@ -99,6 +116,7 @@ public abstract class BoxPage : PicturePage
         Info.IsVisible = picture;
         _place.Child = picture ? View : _extra;
         if (picture) View.Show(_parts[part].Look);
+        ShowList();
     }
 }
 
@@ -145,8 +163,9 @@ public sealed class OldK95Page : BoxPage
 {
 
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E9C23D");
+    public override Color? LightNow(double seconds) => LightGlow.Of(Model.SettingsOf(Session.Device).Lighting, seconds);
 
-    public OldK95Page(AppModel model, KeyboardSession session) : base(model, session, "K95 RGB", null, b => new(model, session.Device, b, "Click any key to choose what it does. Bright keys have something set.", "Brightness", "WinLock"), ("G-keys", OldK95Look.Look)) =>
+    public OldK95Page(AppModel model, KeyboardSession session) : base(model, session, "K95 RGB", null, b => new(model, session.Device, b, "Click any key to choose what it does. Colored keys have something set.", "Brightness", "WinLock"), ("G-keys", OldK95Look.Look)) =>
         ShowLights(model, session.Device);
 
     void ShowLights(AppModel model, string device)

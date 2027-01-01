@@ -12,9 +12,9 @@ namespace DeviceMacro.App;
 public readonly record struct PadFace(string Text, Rgb Light, bool HasAction, bool Used);
 
 /// <summary>Draws the pads of one Launchpad page. A pad can be clicked, or dragged onto another one, and a box drawn over several chooses them all.</summary>
-public sealed class LaunchpadView : Control
+public sealed class LaunchpadView : Control, ILivePicture
 {
-    static readonly IBrush Back = Brush("#0E1012"), Empty = Brush("#30343B");
+    static readonly IBrush Empty = KeyboardView.Shade("#373C44", "#282C32"), Shadow = Brush("#70000000");
     static readonly IPen DarkEdge = new Pen(Brush("#3A4049"), 1), Chosen = new Pen(Brushes.White, 2.5), Target = new Pen(Brush("#F0A63A"), 2.5);
     static readonly Typeface Face = new("Inter");
     static readonly IPen BoxEdge = new Pen(Brush("#AAFFFFFF"), 1, DashStyle.Dash);
@@ -34,6 +34,19 @@ public sealed class LaunchpadView : Control
     Point? _boxTo;
     HashSet<(int X, int Y)> _group = [];
 
+    public event Action<string?, Rect>? Hovered;
+    public ButtonLife? Life
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value != null) value.Changed += InvalidateVisual;
+        }
+    }
+    /// <summary>The id of a place in the settings, which has the open page too.</summary>
+    public Func<int, int, string> IdOf { get; set; } = (x, y) => $"{x},{y}";
+    (int X, int Y)? _hovered;
     public Func<int, int, PadFace> FaceOf { get; set; } = (_, _) => default;
     public (int X, int Y) Selected { get; private set; } = (0, 1);
     /// <summary>All chosen pads. The selected one is always among them.</summary>
@@ -142,7 +155,7 @@ public sealed class LaunchpadView : Control
 
     public override void Render(DrawingContext dc)
     {
-        dc.DrawRectangle(Back, null, new Rect(Bounds.Size), 10, 10);
+        KeyboardView.DrawBase(dc, new Rect(Bounds.Size));
         var chosen = (_boxTo is { } to ? Boxed(to) : Group).ToHashSet();
         foreach (var (x, y) in PadPlace.All)
         {
@@ -153,19 +166,29 @@ public sealed class LaunchpadView : Control
             bool lit = face.Light != Rgb.Black;
             // Grey means that the pad does nothing. Its light then shows as an edge.
             var fill = face.HasAction ? new SolidColorBrush(light) : Empty;
+            string id = IdOf(x, y);
+            dc.DrawRectangle(Shadow, null, area.Translate(new(0, 2.5)), radius, radius);
+            if (Life?.Runs(id) == true) SortLook.Glow(dc, area, radius, ButtonLife.Green, 1);
             dc.DrawRectangle(fill, face.HasAction && Math.Max(light.R, Math.Max(light.G, light.B)) < 40 ? DarkEdge : null, area, radius, radius);
             if (!face.HasAction && lit) dc.DrawRectangle(null, new Pen(new SolidColorBrush(light), 3), area.Deflate(1.5), radius - 1.5, radius - 1.5);
             if (chosen.Contains((x, y))) dc.DrawRectangle(null, Chosen, area.Inflate(2), radius + 2, radius + 2);
             if (_dragging && _over == (x, y) && _over != _pressed || _soundOver == (x, y)) dc.DrawRectangle(null, Target, area.Inflate(2), radius + 2, radius + 2);
-            if (string.IsNullOrEmpty(face.Text)) continue;
-            bool bright = face.HasAction && 0.3 * light.R + 0.59 * light.G + 0.11 * light.B > 120;
-            var text = new FormattedText(face.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 11, bright ? Brushes.Black : Brushes.White)
-            {
-                MaxTextWidth = Math.Max(1, area.Width - 6), MaxLineCount = 3, Trimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center
-            };
-            dc.DrawText(text, new(area.X + 3, area.Center.Y - text.Height / 2));
+            DrawText(dc, face, light, area);
+            Life?.LookOf(id)?.DrawBadge(dc, area);
+            if (Life?.Flash(id) is > 0 and var flash) dc.DrawRectangle(new SolidColorBrush(Colors.White, flash * 0.6), null, area, radius, radius);
         }
         if (_boxTo is { } corner) dc.DrawRectangle(BoxFill, BoxEdge, new Rect(_from, corner).Normalize());
+    }
+
+    static void DrawText(DrawingContext dc, PadFace face, Color light, Rect area)
+    {
+        if (string.IsNullOrEmpty(face.Text)) return;
+        bool bright = face.HasAction && 0.3 * light.R + 0.59 * light.G + 0.11 * light.B > 120;
+        var text = new FormattedText(face.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 11, bright ? Brushes.Black : Brushes.White)
+        {
+            MaxTextWidth = Math.Max(1, area.Width - 6), MaxLineCount = 3, Trimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center
+        };
+        dc.DrawText(text, new(area.X + 3, area.Center.Y - text.Height / 2));
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -186,6 +209,7 @@ public sealed class LaunchpadView : Control
     {
         var at = e.GetPosition(this);
         var over = Hit(at);
+        Hover(_pressed == null && !_mayBox ? over : null);
         if (_mayBox)
         {
             if (_boxTo == null && Point.Distance(at, _from) <= DragStart) return;
@@ -241,5 +265,18 @@ public sealed class LaunchpadView : Control
     {
         (_pressed, _dragging, _mayBox, _adding, _boxTo) = (null, false, false, false, null);
         InvalidateVisual();
+    }
+
+    void Hover((int X, int Y)? over)
+    {
+        if (over == _hovered) return;
+        _hovered = over;
+        Hovered?.Invoke(over is var (x, y) ? IdOf(x, y) : null, over is var (a, b) ? Area(a, b) : default);
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        Hover(null);
     }
 }

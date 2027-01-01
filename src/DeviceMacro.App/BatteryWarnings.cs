@@ -107,29 +107,6 @@ public sealed class BatteryWarnings
     }
 }
 
-/// <summary>A device's battery on its page, with the button that disables its warning. Both are hidden while the charge is not known.</summary>
-sealed class BatteryCorner : StackPanel
-{
-    public BatteryCorner(AppModel model, string device, BatteryView battery, Control? label = null)
-    {
-        (Orientation, Spacing, HorizontalAlignment, VerticalAlignment) = (Orientation.Horizontal, 14, HorizontalAlignment.Right, VerticalAlignment.Center);
-        var button = Ui.Button("", () => model.Batteries.SetOff(device, !model.Batteries.IsOff(device)));
-        button.VerticalAlignment = VerticalAlignment.Center;
-        void Show()
-        {
-            bool off = model.Batteries.IsOff(device);
-            button.Content = off ? "Enable battery warning" : "Disable battery warning";
-            ToolTip.SetTip(button, off ? "You are not told when this battery is low" : $"You are told when this battery is at {model.Batteries.WarnAt}%. The level is in Settings on the home page.");
-        }
-        Show();
-        model.Changed += Show; // the warning has the same button
-        button.IsVisible = battery.IsVisible;
-        battery.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) button.IsVisible = battery.IsVisible; };
-        Children.AddRange(label == null ? [button, battery] : [button, label, battery]);
-        if (label != null) label.VerticalAlignment = VerticalAlignment.Center;
-    }
-}
-
 /// <summary>The settings of the warnings, on the home page.</summary>
 sealed class BatterySettings : Border
 {

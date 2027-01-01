@@ -49,10 +49,10 @@ public sealed class HeadsetPage : DevicePage
         (_model, _session) = (model, session);
         _noise = new(session.SetNoise, [.. MacroText.NoiseModes.Select(m => (m.Name, (NoiseControl)m.Value))]);
         _transparency.ValueChanged += (_, e) => { if (!_loading) session.SetTransparency((int)e.NewValue); };
-        _live = Ui.Column(Ui.Heading("Noise control"), _noise, Ui.Field("How much you hear around you with Transparency", _transparency),
+        _live = Ui.Column(Ui.Heading("Noise control"), new Border { Background = Ui.Well, CornerRadius = new(8), Padding = new(4), HorizontalAlignment = HorizontalAlignment.Left, Child = _noise }, Ui.Field("How much you hear around you with Transparency", _transparency),
             Ui.Hint("Changes at once, and also shows what you choose on the headset. It is not part of the profile."));
         _spare = Ui.Row(Ui.Hint("In the base station"), Spare);
-        var batteries = _batteries = Ui.Row(new BatteryCorner(model, DeviceIds.Headset, Battery, Ui.Hint("In the headset")), _spare);
+        var batteries = _batteries = Ui.Row(Ui.Row(Ui.Hint("In the headset"), Battery), _spare);
         (batteries.Spacing, batteries.HorizontalAlignment, batteries.MinHeight) = (16, HorizontalAlignment.Right, 24);
         var rows = Ui.Column(batteries, Ui.Card(_live), _settings);
         Content = new ScrollViewer { Content = rows };

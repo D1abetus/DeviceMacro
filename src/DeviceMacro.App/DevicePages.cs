@@ -29,6 +29,45 @@ public abstract class DevicePage : Page
     public abstract DeviceIcon Icon { get; }
     public abstract IDeviceSession Session { get; }
     public SessionStatus Status => Session.Status;
+    /// <summary>The buttons that open the sections of this page. They are in the bar above it. Null when there is only one.</summary>
+    public virtual Control? Sections => null;
+    public event Action? SectionsChanged;
+    protected void TellSections() => SectionsChanged?.Invoke();
+    /// <summary>The color of the device's lights at a moment, which shines behind the page. Null when it has none or they are not known.</summary>
+    public virtual Color? LightNow(double seconds) => null;
+}
+
+/// <summary>The picture of a device and the list of its buttons right under it. The list gets what the picture leaves, and always some.</summary>
+sealed class PicturePanel : Panel
+{
+    const double Gap = 12, LeastList = 130;
+
+    public PicturePanel(Control picture, Control list) => Children.AddRange([picture, list]);
+
+    protected override Size MeasureOverride(Size space)
+    {
+        var (picture, list) = (Children[0], Children[1]);
+        if (!list.IsVisible || double.IsInfinity(space.Height))
+        {
+            picture.Measure(space);
+            list.Measure(default);
+            return picture.DesiredSize;
+        }
+        list.Measure(new(space.Width, double.PositiveInfinity));
+        double least = Math.Min(list.DesiredSize.Height, Math.Max(LeastList, space.Height * 0.3));
+        picture.Measure(new(space.Width, Math.Max(0, space.Height - Gap - least)));
+        list.Measure(new(space.Width, Math.Max(0, space.Height - Gap - picture.DesiredSize.Height)));
+        return new(space.Width, Math.Min(space.Height, picture.DesiredSize.Height + Gap + list.DesiredSize.Height));
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        var (picture, list) = (Children[0], Children[1]);
+        double height = list.IsVisible ? Math.Min(picture.DesiredSize.Height, size.Height) : size.Height;
+        picture.Arrange(new(0, 0, size.Width, height));
+        if (list.IsVisible) list.Arrange(new(0, height + Gap, size.Width, Math.Min(list.DesiredSize.Height, Math.Max(0, size.Height - height - Gap))));
+        return size;
+    }
 }
 
 /// <summary>A device with a picture, whose buttons are clicked to choose what they do.</summary>
@@ -38,7 +77,28 @@ public abstract class PicturePage : DevicePage
     public abstract MouseView View { get; }
     /// <summary>False while some other settings of the device are open.</summary>
     protected virtual bool Picking => true;
+    /// <summary>What a device of this kind is called in "Set on this mouse", and one of its buttons.</summary>
+    protected virtual (string Device, string Button) Words => ("this mouse", "button");
+    /// <summary>What the pictures show of the buttons as they are now.</summary>
+    protected ButtonLife Life { get; private set; } = null!;
     ButtonEdit? _edit;
+    SetList? _list;
+
+    /// <summary>The name of a button, or null when the device now here does not have it.</summary>
+    protected virtual ButtonLabel? LabelOf(string id) => ButtonLabel.In(View.Look.Buttons, id);
+
+    /// <summary>Chooses a button from the list, also when it is in another picture of this device.</summary>
+    protected virtual void Reveal(string id)
+    {
+        Buttons.Pick(id);
+        View.Select(id);
+    }
+
+    /// <summary>Call when <see cref="Picking"/> changes.</summary>
+    protected void ShowList()
+    {
+        if (_list != null) _list.IsVisible = Picking;
+    }
 
     /// <summary>Joins the picture and the settings of its buttons, which take the place of everything else while they are open.</summary>
     /// <param name="keys">The picture of the ordinary keys, for a keyboard where they can be set.</param>
@@ -47,11 +107,19 @@ public abstract class PicturePage : DevicePage
         _edit = new(model, Session.Device, Buttons);
         _edit.Add(View);
         if (keys != null) _edit.Add(keys.View);
-        Content = new Panel { Children = { rest, Buttons } };
+        Life = keys?.Life ?? new(model, Session.Device);
+        View.Life = Life;
+        string Name(string id) => LabelOf(id)?.Name ?? id;
+        bool Ready() => Picking && !Buttons.IsOpen && !Buttons.MenuShows;
+        _ = new HoverCard(model, Life, View, Name, Ready);
+        if (keys != null) _ = new HoverCard(model, Life, keys.View, Name, Ready);
+        _list = new(model, Life, Words.Device, Words.Button, LabelOf, Reveal);
+        var page = new PicturePanel(rest, _list);
+        Content = new Panel { Children = { page, Buttons } };
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
-        Buttons.OpenChanged += () => (rest.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
+        Buttons.OpenChanged += () => (page.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         model.Changed += View.InvalidateVisual;
     }
 
@@ -138,18 +206,17 @@ public sealed class BatteryView : StackPanel
     }
 }
 
-/// <summary>A row of buttons that open the sections of a device. The chosen one is lit.</summary>
-sealed class SectionBar<T> : StackPanel where T : struct
+/// <summary>A row of buttons that open the sections of a device. The chosen one is lit. Many go on to a new row.</summary>
+sealed class SectionBar<T> : WrapPanel where T : struct
 {
     readonly List<(T Section, Button Button)> _all = [];
 
     public SectionBar(Action<T> pick, params (string Name, T Section)[] sections)
     {
-        (Orientation, Spacing) = (Avalonia.Layout.Orientation.Horizontal, 8);
+        (ItemSpacing, LineSpacing) = (2, 2);
         foreach (var (name, section) in sections)
         {
-            var b = new Button { Content = name, FontSize = 16, MinWidth = 96, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
-            b.Click += (_, _) => pick(section);
+            var b = NewButton(name, () => pick(section));
             _all.Add((section, b));
             Children.Add(b);
         }
@@ -159,9 +226,17 @@ sealed class SectionBar<T> : StackPanel where T : struct
     {
         foreach (var (s, b) in _all) b.Classes.Set("accent", s.Equals(section));
     }
+
+    /// <summary>Flat, for a place that has a background of its own.</summary>
+    internal static Button NewButton(string name, Action click)
+    {
+        var b = Ui.Button(name, click);
+        (b.Background, b.Padding, b.CornerRadius) = (Brushes.Transparent, new(16, 6), new(6));
+        return b;
+    }
 }
 
-public enum KeyboardSection { None, Lights, Macro }
+public enum KeyboardSection { Macro, Lights }
 
 public sealed class KeyboardPage : DevicePage
 {
@@ -173,9 +248,8 @@ public sealed class KeyboardPage : DevicePage
     readonly LightsPanel _lights;
     readonly ScrollViewer _lightsPlace;
     readonly SectionBar<KeyboardSection> _sections;
-    readonly TextBlock _hint = Ui.Hint("Click any key on the keyboard to choose what it does. Bright keys have something set.");
+    readonly SetList _list;
 
-    /// <summary>The settings stay hidden until one of the two buttons is pressed.</summary>
     public KeyboardSection Section { get; private set; }
     public ActionPanel Buttons { get; }
     public KeyboardView View { get; } = new();
@@ -184,32 +258,38 @@ public sealed class KeyboardPage : DevicePage
     public override string Support => DeviceScan.Support(true);
     public override DeviceIcon Icon { get; } = new KeyboardIcon();
     public override IDeviceSession Session => _session;
+    public override Control Sections => _sections;
+    public override Color? LightNow(double seconds) => LightGlow.Of(_model.SettingsOf(_session.Device).Lighting, seconds);
 
     public KeyboardPage(AppModel model, KeyboardSession session)
     {
         (_model, _session) = (model, session);
         View.Lighting = () => _model.SettingsOf(session.Device).Lighting;
         View.Ripples = session.Ripples;
-        View.Follow(model, session.Device);
+        var life = new ButtonLife(model, session.Device);
+        View.Follow(model, life);
         _lights = new LightsPanel(model, session, View);
         _lightsPlace = new ScrollViewer { Content = _lights };
         Buttons = new ActionPanel(model, session.Device, id => KeyMap.IsKey(id) ? OrdinaryKeys.Button(id) : new(id, id, "Nothing"), "G1");
         _edit = new(model, session.Device, Buttons);
         _edit.Add(View);
-        // The button of the open section closes it again.
-        _sections = new(s => Show(s == Section ? KeyboardSection.None : s), ("Lights", KeyboardSection.Lights), ("Macro", KeyboardSection.Macro));
-        var top = Ui.Row(_sections, _hint);
-        top.Spacing = 16;
-        var grid = new Grid { RowDefinitions = new("Auto,Auto,*"), Children = { top, _lightsPlace, View } };
+        _sections = new(Show, ("Macro", KeyboardSection.Macro), ("Lights", KeyboardSection.Lights));
+        _list = new(model, life, "this keyboard", "key", ButtonLabel.OfKey, id =>
+        {
+            Buttons.Pick(id);
+            View.Select([id]);
+        });
+        _ = new HoverCard(model, life, View, id => ButtonLabel.OfKey(id).Name, () => View.OneKey && !Buttons.IsOpen && !Buttons.MenuShows);
+        var grid = new Grid { RowDefinitions = new("Auto,*"), Children = { _lightsPlace, View } };
+        var page = new PicturePanel(grid, _list);
         // Not row spacing, because hidden lights leave no gap.
-        _lightsPlace.Margin = View.Margin = new Thickness(0, 10, 0, 0);
+        _lightsPlace.Margin = new Thickness(0, 0, 0, 10);
         View.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
-        Grid.SetRow(_lightsPlace, 1);
-        Grid.SetRow(View, 2);
+        Grid.SetRow(View, 1);
         // In a low window the settings scroll, so that the keyboard stays in sight.
-        grid.SizeChanged += (_, e) => _lightsPlace.MaxHeight = Math.Max(140, e.NewSize.Height - LeastKeyboard - 60);
+        page.SizeChanged += (_, e) => _lightsPlace.MaxHeight = Math.Max(140, e.NewSize.Height - LeastKeyboard - 10);
         Buttons.IsVisible = false;
-        Content = new Panel { Children = { grid, Buttons } };
+        Content = new Panel { Children = { page, Buttons } };
 
         View.SelectionChanged += () =>
         {
@@ -217,14 +297,15 @@ public sealed class KeyboardPage : DevicePage
             else if (View.Selected.FirstOrDefault() is { } id) Buttons.Pick(id);
         };
         Buttons.ButtonChanged += Mark;
-        Buttons.OpenChanged += () => (grid.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
+        Buttons.OpenChanged += () => (page.IsVisible, Buttons.IsVisible) = (!Buttons.IsOpen, Buttons.IsOpen);
         View.KeyClicked += (_, at) => Buttons.ShowMenu(View, at);
+        session.GKeyPressed += life.Press;
         session.GKeyPressed += id => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real key while setting it up jumps to it.
             if (IsEffectivelyVisible && View.OneKey && TopLevel.GetTopLevel(this) is Window { IsActive: true }) Buttons.Pick(id);
         });
-        Show(KeyboardSection.None);
+        Show(KeyboardSection.Macro);
     }
 
     public void Show(KeyboardSection section)
@@ -233,10 +314,10 @@ public sealed class KeyboardPage : DevicePage
         Section = section;
         _sections.Mark(section);
         _lightsPlace.IsVisible = section == KeyboardSection.Lights;
-        _hint.IsVisible = View.OneKey = section == KeyboardSection.Macro;
-        View.Locked = section == KeyboardSection.None;
+        _list.IsVisible = View.OneKey = section == KeyboardSection.Macro;
         if (View.OneKey) Mark(Buttons.Button);
         else View.Select([]);
+        View.InvalidateVisual();
     }
 
     void Mark(string id)
@@ -295,7 +376,8 @@ public sealed class MousePage : PicturePage
     protected override bool Picking => Section == MouseSection.Macro;
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; }
-    public BatteryView Battery { get; } = new();
+    public override Control Sections => _sections;
+    public override Color? LightNow(double seconds) => LightGlow.Of(_model.SettingsOf(_session.Device).Mouse?.Light, seconds);
 
     public override string Title => _model.NameOf(_session.Device) ?? _session.Model.Name;
     public override string Support => $"G502 X PLUS and G502 LIGHTSPEED: {DeviceScan.Support(true)}. Other models: {DeviceScan.Support(false)}";
@@ -315,11 +397,9 @@ public sealed class MousePage : PicturePage
         _speed = new MouseSpeedPanel(model, session);
         _lights = new MouseLightsPanel(model, session);
         _sections = new(Show, ("Macro", MouseSection.Macro), ("Sensitivity", MouseSection.Sensitivity), ("Lights", MouseSection.Lights));
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, session.Device, Battery), _place } };
-        Grid.SetRow(_place, 1);
-        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
-        Fill(model, grid);
+        Fill(model, _place);
         session.StatusChanged += _ => Dispatcher.UIThread.Post(() => { View.Show(G502XLook.Of(session.Model)); ((MouseIcon)Icon).Show(G502XLook.Of(session.Model)); Buttons.Reload(); _speed.Load(); _lights.Load(); });
+        session.ButtonPressed += Life.Press;
         // The main ones are needed for using this window.
         session.ButtonPressed += id => { if (id is not (G502X.Left or "Right")) JumpTo(id); };
         Show(MouseSection.Macro);
@@ -331,6 +411,7 @@ public sealed class MousePage : PicturePage
         Section = section;
         _sections.Mark(section);
         _place.Child = section switch { MouseSection.Sensitivity => _speed, MouseSection.Lights => _lights, _ => View };
+        ShowList();
     }
 
     public override void Reload()

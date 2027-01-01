@@ -207,7 +207,7 @@ public class StickTests
         box.Say(wheel.Report([], rest: 1));
         Dispatcher.UIThread.RunJobs();
         var page = w.Stick!;
-        string[] Bar() => [.. page.GetVisualDescendants().OfType<SectionBar<int>>().Single().GetVisualDescendants().OfType<Button>().Select(b => $"{b.Content}")];
+        string[] Bar() => [.. w.GetVisualDescendants().OfType<SectionBar<int>>().Single().GetVisualDescendants().OfType<Button>().Select(b => $"{b.Content}")];
         async Task Look(string shot, params string[][] parts)
         {
             for (int i = 0; i < parts.Length; i++)

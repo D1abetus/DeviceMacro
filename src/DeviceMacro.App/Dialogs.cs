@@ -70,7 +70,13 @@ public sealed class LayoutWindow : Dialog
         box.Width = 300;
         var hint = Ui.Hint("The keyboard picture and the names of keys in macros follow this. American keyboards have a flat Enter, and the others a tall one.");
         hint.MaxWidth = 380;
-        var body = Ui.Column(ShortcutRow.StopAll(model));
+        var glow = new CheckBox { Content = "Glow behind the page in the color of the device's lights", IsChecked = !model.Config.PlainDevices };
+        glow.IsCheckedChanged += (_, _) =>
+        {
+            model.Config.PlainDevices = glow.IsChecked != true;
+            model.Touch();
+        };
+        var body = Ui.Column(ShortcutRow.StopAll(model), glow);
         if (keyboard) body.Children.InsertRange(0, [Ui.Field("Keyboard layout", box), hint]);
         SetBody(body);
     }

@@ -13,7 +13,6 @@ public sealed class MarathonPage : PicturePage
 
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; }
-    public BatteryView Battery { get; } = new();
 
     public override string Title => _model.TitleFor(_session.Device, Marathon.Name);
     public override DeviceIcon Icon { get; } = new MouseIcon(MarathonLook.Of(Marathon.OfOld));
@@ -29,14 +28,11 @@ public sealed class MarathonPage : PicturePage
         _hint.MaxWidth = 980;
         _hint.MinHeight = 24;
         _hint.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
-        var battery = new BatteryCorner(model, session.Device, Battery);
-        var grid = new Grid { RowDefinitions = new("Auto,*"), ColumnDefinitions = new("*,Auto"), RowSpacing = 10, ColumnSpacing = 16, Children = { _hint, battery, View } };
-        Grid.SetColumn(battery, 1);
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _hint, View } };
         Grid.SetRow(View, 1);
-        Grid.SetColumnSpan(View, 2);
-        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
         Fill(model, grid);
         session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowVersion);
+        session.ButtonPressed += Life.Press;
         session.ButtonPressed += JumpTo;
         ShowVersion();
     }

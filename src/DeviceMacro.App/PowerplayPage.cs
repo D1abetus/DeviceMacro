@@ -18,6 +18,7 @@ public sealed class PowerplayPage : DevicePage
     public override string Title => "Powerplay";
     public override DeviceIcon Icon { get; } = new PowerplayIcon();
     public override IDeviceSession Session => _session;
+    public override Avalonia.Media.Color? LightNow(double seconds) => LightGlow.Of(_model.ProfileOf(DeviceIds.Powerplay).MatLight, seconds);
 
     public PowerplayPage(AppModel model, PowerplaySession session)
     {
