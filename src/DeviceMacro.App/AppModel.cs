@@ -141,6 +141,12 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
             Clips.Saved += (take, file, why) => Post(() => Say($"{(take.OnlyOpens ? take.End?.Minimized == true ? "The recording waits in a ClipMacro window on the taskbar. It is not saved yet." : "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
             Clips.Failed += (_, why) => Post(() => Say($"No clip was saved. {why}"));
         }
+        if (audio != null)
+        {
+            _player.Hearing = Hearing = new(audio, Paths.Recordings);
+            _newMonitor = s => new SoundListener(audio, _player, Paths.Recordings, s);
+        }
+        _stepRecordings = [.. Config.StepRecordings];
         if (audio != null && speech != null)
         {
             var shared = new SharedSpeech(speech);
@@ -180,6 +186,25 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public ISpeaker? Speaker { get; }
     /// <summary>Says the text of a step, as a macro would.</summary>
     public Task SayText(MacroStep s, CancellationToken stop) => Talking.Say(Speaker, _sounds, s, null, stop);
+
+    /// <summary>Hears the sounds that macros wait for, and records them.</summary>
+    public SoundWaiter? Hearing { get; }
+    readonly Func<SoundSetup, SoundListener>? _newMonitor;
+    /// <summary>Shows how well the sounds of a step match what is heard. Null when sound can't be heard here.</summary>
+    public SoundListener? MonitorOf(SoundSettings s) => _newMonitor?.Invoke(s.ToTest());
+
+    /// <summary>The files of sounds that steps use or have used since the app started. Those that no step needs any more are removed at the end, because Cancel and Undo can still bring a step back.</summary>
+    readonly HashSet<string> _stepRecordings;
+    /// <summary>Saves a sound for a step, and returns the name of its file.</summary>
+    public string SaveStepSound(float[] recording)
+    {
+        string file = (Hearing ?? throw new InvalidOperationException("Sounds can't be heard here.")).Save(recording);
+        lock (_stepRecordings) _stepRecordings.Add(file);
+        return file;
+    }
+
+    /// <summary>Plays a sound of a step on the output of that step.</summary>
+    public void PlayRecording(SoundClip clip, string? output) => _sounds?.Play(Path.Combine(Paths.Recordings, clip.File), 100, only: output);
 
     void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
         { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Boost = Config.ClipBoost, Finish = SoundFiles.Finish };
@@ -569,7 +594,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     /// <summary>Removes recordings that no sound uses any more. Copied profiles share them.</summary>
     public void DropRecordings(IEnumerable<string> files)
     {
-        var used = Config.Profiles.SelectMany(p => p.Sound.Clips).Select(c => c.File).ToHashSet();
+        var used = Config.Recordings.ToHashSet();
         foreach (string f in files.Where(f => f.Length > 0 && !used.Contains(f)))
             try { File.Delete(Path.Combine(Paths.Recordings, f)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Recording not removed: {e.Message}"); }
@@ -1062,7 +1087,8 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     public void Dispose()
     {
-        Save();
+        // After a backup was brought in, the steps are those of the backup, which are not read here any more.
+        if (Save() && !_replaced) DropRecordings(_stepRecordings);
         _disposed = true;
         _frontTimer.Stop();
         _lockTimer.Stop();

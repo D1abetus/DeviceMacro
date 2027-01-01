@@ -10,7 +10,7 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
     CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow,
     WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject, WaitObject,
-    WaitVoice, IfVoice, Speak }
+    WaitVoice, IfVoice, Speak, WaitSound }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -191,6 +191,9 @@ public sealed class MacroStep
     /// <summary>The output where a text is read aloud, or empty for the one Windows uses. Null is the outputs of all sounds.</summary>
     public string? Output { get; set; }
 
+    /// <summary>For waiting for a sound: what is listened to, and the sounds. Output is where the person hears them in the settings window.</summary>
+    public SoundSettings? Hear { get; set; }
+
     // Recognizing objects, see ScreenObjects. Texts are the names of the objects to look for, and without them any object will do.
     // Variable gets the number of the objects that were found.
     /// <summary>How sure, in percent, the recognition must be. Null is <see cref="ScreenObjects.UsualSure"/>.</summary>
@@ -238,6 +241,7 @@ public sealed class MacroStep
         if (Fixes != null) s.Fixes = [.. Fixes];
         if (Numbers != null) s.Numbers = new(Numbers);
         s.If = If?.Copy();
+        s.Hear = Hear?.Copy();
         if (Frame != null) s.Frame = [.. Frame];
         return s;
     }
@@ -327,6 +331,7 @@ public sealed class Macro
             if (HotKey.Keys.Count == 0) HotKey = null;
         }
         Steps = Steps?.Where(s => s != null).ToList() ?? [];
+        foreach (var s in Steps) s.Hear?.Repair();
         MacroStep? old = Kind switch
         {
             "Text" => new() { Kind = StepKind.Text, Text = Text },
