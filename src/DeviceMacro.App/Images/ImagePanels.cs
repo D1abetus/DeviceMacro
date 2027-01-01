@@ -467,6 +467,7 @@ public sealed partial class ImagePart
         {
             _inPanel = false;
             _cancelPanel = null;
+            (_codes, _saveCode, _codeNow) = (null, null, null);
             (_side.Content, _side.Width, _cover.IsVisible, _cover.Child) = (_layerPanel, 272, false, null);
             _closed?.Invoke();
             (_closed, _copyPanel, _view.Frames) = (null, null, []);
@@ -495,11 +496,58 @@ public sealed partial class ImagePart
         // Room for the bar that scrolls it.
         all.Margin = new Thickness(0, 0, 14, 0);
         _side.Width = 320;
-        _side.Content = new DockPanel { Children = { Docked(okText == "Close" ? Ui.Row(yes) : Ui.Row(yes, Ui.Button("Cancel", Leave)), Dock.Bottom), new ScrollViewer { Content = all, Margin = new Thickness(0, 0, 0, 10) } } };
+        _side.Content = new DockPanel { Children = { Docked(okText == "Close" ? Ui.Row(yes) : Ui.Row(yes, Ui.Button("Cancel", AskLeave)), Dock.Bottom), new ScrollViewer { Content = all, Margin = new Thickness(0, 0, 0, 10) } } };
         ShowButtons();
     }
 
     void ClosePanel() => _cancelPanel?.Invoke();
+
+    /// <summary>For Cancel and Esc.</summary>
+    void AskLeave()
+    {
+        if (_codes != null) LeaveCodes(() => { });
+        else ClosePanel();
+    }
+
+    /// <summary>What opened the panel that makes or reads codes. Unlike the other panels, it goes away when something else is chosen.</summary>
+    Action? _codes;
+    /// <summary>What is in the code that is being made, and what was in the one that was last saved, copied or put in the editor.</summary>
+    object? _codeNow, _codeKept;
+    Func<Task<bool>>? _saveCode;
+
+    bool LosesCode => _saveCode != null && _codeNow != null && !_codeNow.Equals(_codeKept);
+
+    void OpenCodes(Action from, Func<Task<bool>>? save)
+    {
+        (_codes, _saveCode) = (from, save);
+        ShowButtons();
+    }
+
+    /// <summary>The code is in use now, so nothing is lost with the panel.</summary>
+    void KeepCode()
+    {
+        _codeKept = _codeNow;
+        ClosePanel();
+    }
+
+    /// <summary>Closes the codes and goes on. It asks first about a code that was made but not saved.</summary>
+    void LeaveCodes(Action then)
+    {
+        if (!LosesCode || _saveCode is not { } save)
+        {
+            ClosePanel();
+            then();
+            return;
+        }
+        async Task First()
+        {
+            // A save that failed or was cancelled keeps the code open.
+            if (!await save() || _codes == null) return;
+            ClosePanel();
+            then();
+        }
+        AskToSave("This code is not saved. Do you want to save it?", ("Save…", () => _ = First()), ("Don't save", () => { KeepCode(); then(); }));
+    }
 
     static Control Under(string name, string unit, int now, int least, int most, Action<int> changed)
     {

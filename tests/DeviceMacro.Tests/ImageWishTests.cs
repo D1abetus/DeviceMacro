@@ -598,6 +598,115 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
+    public async Task Any_tool_closes_the_codes()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        bool Scans() => Says(part, "Reads QR codes, barcodes and other codes.");
+        Press(part, "Read a code");
+        Assert.True(Scans());
+        // Looking closer does not close it.
+        Press(part, "Zoom in");
+        Assert.True(Scans());
+        Push(w, Key.Delete);
+        Assert.Equal(1, part.Image!.Layers.Count);
+        Assert.True(Scans());
+        Press(part, "Brush");
+        Assert.Equal((false, ImageTool.Brush), (Scans(), part.View.Tool));
+        Press(part, "Read a code");
+        Press(part, "QR code");
+        Assert.False(Scans());
+        // Nothing was written yet, so there is nothing to ask.
+        Press(part, "Lasso");
+        Assert.Equal((true, ImageTool.Lasso), (part.Free, part.View.Tool));
+
+        Press(part, "QR code");
+        One<TextBox>(part, "Address").Text = "example.com";
+        await Until(() => Says(part, "The code can be read."), "the code");
+        Press(part, "Brush");
+        Assert.True(Says(w, "This code is not saved."));
+        Assert.Equal((false, ImageTool.Lasso), (part.Free, part.View.Tool));
+        UiTests.Shot(w, "wish-code-question");
+        w.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && b.Content as string == "Cancel").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Jobs();
+        Assert.False(part.Free);
+        Assert.False(part.AllSaved);
+        string file = Path.Combine(Temp(), "code.png");
+        part.AskPlace = o => Task.FromResult<string?>(file);
+        Press(part, "Brush");
+        Press(w, "Save…");
+        await Until(() => part.Free, "the save");
+        Assert.Equal((true, ImageTool.Brush), (File.Exists(file), part.View.Tool));
+        // It is saved now. Another one is not, and can be left so.
+        Press(part, "QR code");
+        await Until(() => Says(part, "The code can be read."), "the same code");
+        Press(part, "Lasso");
+        Assert.True(part.Free);
+        Press(part, "QR code");
+        One<TextBox>(part, "Address").Text = "example.org";
+        Jobs();
+        Push(w, Key.Escape);
+        Press(w, "Don't save");
+        Assert.True(part.Free);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_question_about_saving_is_always_in_the_middle()
+    {
+        var (model, main, part) = OpenScene();
+        using var _ = model;
+        // Where the middle of the question is, compared with that of the image's place.
+        void InTheMiddle(Window w, ImagePart p, string name, string shot)
+        {
+            Jobs();
+            var text = w.GetVisualDescendants().OfType<TextBlock>().Last(t => t.IsEffectivelyVisible && t.Text == $"Do you want to save the changes to \"{name}\"?");
+            var box = text.FindAncestorOfType<FlyoutPresenter>()!;
+            Point Middle(Visual v) => v.TranslatePoint(new(v.Bounds.Width / 2, v.Bounds.Height / 2), w)!.Value;
+            var away = Middle(box) - Middle(p.View);
+            Assert.InRange(Math.Abs(away.X) + Math.Abs(away.Y), 0, 20);
+            UiTests.Shot(w, shot);
+        }
+        void Answer(Window w, string name)
+        {
+            w.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && b.Content as string == name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Jobs();
+        }
+        part.Use(ImageTool.Brush);
+        Drag(main, 100, 100, 200, 200);
+        foreach (var way in new Action[] { () => Press(part, "Close House.png"), () => Push(main, Key.W, RawInputModifiers.Control), () => Menu(part, "Close") })
+        {
+            way();
+            InTheMiddle(main, part, "House.png", "wish-save-tab");
+            Answer(main, "Cancel");
+            Assert.Equal(1, part.Tabs);
+        }
+
+        // Quitting asks about the main window and then about each tab of the others.
+        var own = main.NewImageWindow((ImageDoc.Of(Scene()), "One", null));
+        var other = (ImagePart)own.Part;
+        other.AddTab(ImageDoc.Of(Scene()), "Two");
+        Jobs();
+        bool quits = false;
+        main.IfImagesSaved(() => quits = true);
+        InTheMiddle(main, part, "House.png", "wish-save-quit");
+        Answer(main, "Don't save");
+        InTheMiddle(own, other, "One", "wish-save-window");
+        Answer(own, "Don't save");
+        InTheMiddle(own, other, "Two", "wish-save-window-2");
+        Assert.False(quits);
+        Answer(own, "Don't save");
+        Assert.True(quits);
+        // The cross of the window asks in the same way.
+        own.Close();
+        InTheMiddle(own, other, "One", "wish-save-cross");
+        Answer(own, "Don't save");
+        Answer(own, "Don't save");
+        Assert.False(own.IsVisible);
+        main.Close();
+    }
+
+    [AvaloniaFact]
     public async Task A_barcode_is_made_and_read()
     {
         var (model, w, part) = Open();

@@ -239,7 +239,7 @@ public sealed class App : Application
                 _model.Updater!.StartNewVersion();
                 desktop.Shutdown();
             };
-            _model.RestartNeeded += () =>
+            _model.RestartNeeded += () => _window.IfImagesSaved(() =>
             {
                 try
                 {
@@ -247,7 +247,7 @@ public sealed class App : Application
                     desktop.Shutdown();
                 }
                 catch (System.ComponentModel.Win32Exception e) { _model.Say($"The backup is in place, but DeviceMacro could not start again: {e.Message}. Quit it from its icon by the clock, and open it again."); }
-            };
+            });
             desktop.Exit += (_, _) => _model.Dispose();
 
             var icon = new WindowIcon(AssetLoader.Open(new Uri("avares://DeviceMacro/icon.ico")));
@@ -255,7 +255,7 @@ public sealed class App : Application
             var open = new NativeMenuItem("Open DeviceMacro");
             open.Click += (_, _) => ShowWindow();
             var quit = new NativeMenuItem("Quit");
-            quit.Click += (_, _) => desktop.Shutdown();
+            quit.Click += (_, _) => _window.IfImagesSaved(() => desktop.Shutdown());
             var tray = new TrayIcon { Icon = icon, ToolTipText = "DeviceMacro", Menu = new NativeMenu { open, quit } };
             tray.Clicked += (_, _) => ShowWindow();
             TrayIcon.SetIcons(this, [tray]);
