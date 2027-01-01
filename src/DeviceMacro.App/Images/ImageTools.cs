@@ -11,29 +11,28 @@ namespace DeviceMacro.App.Images;
 /// <summary>The pictures and names of the tools.</summary>
 static class ImageTools
 {
-    public sealed record About(ImageTool Tool, string Name, string Shape, string Tip, Key Key = Key.None, string Fill = "");
+    public sealed record About(ImageTool Tool, string Name, string Shape, string Tip, Key Key = Key.None);
 
-    const string Arrow = "M2,1.5 V14.5 L5.5,11 L12.5,9 Z ";
-
+    /// <summary>In two columns, row by row. The person chose the order.</summary>
     public static readonly About[] All =
     [
         new(ImageTool.SelectBox, "Select a box", "M2,5 V2 H5 M8,2 H12 M15,2 H18 V5 M18,8 V12 M18,15 V18 H15 M12,18 H8 M5,18 H2 V15 M2,12 V8", "Drag over a part to select it. Shift adds to the selection and Alt takes away from it.", Key.M),
-        new(ImageTool.Move, "Move selected pixels", "M14,10 V18.5 M9.8,14.2 H18.3 M12.6,11.4 L14,10 L15.4,11.4 M12.6,17.1 L14,18.5 L15.4,17.1 M11.2,12.8 L9.8,14.2 L11.2,15.6 M16.9,12.8 L18.3,14.2 L16.9,15.6", "Moves the picture: the selected part, the whole layer, or the mark that you click. Drag the small squares to change the size.", Key.V, Arrow),
-        new(ImageTool.Lasso, "Lasso", "M6,13.5 C2,12 1,8 4,5 C7,2 14,1.8 17,5 C20,9 15,13.5 9,13.2 M6,13.5 A2,2 0 1 0 8,11.8 A2,2 0 0 0 6,13.5 C6.5,15.5 6,17 4,18.5", "Draw around a part to select it.", Key.L),
-        new(ImageTool.MoveSelection, "Move selection", "M14,10 V18.5 M9.8,14.2 H18.3 M12.6,11.4 L14,10 L15.4,11.4 M12.6,17.1 L14,18.5 L15.4,17.1 M11.2,12.8 L9.8,14.2 L11.2,15.6 M16.9,12.8 L18.3,14.2 L16.9,15.6", "Moves only the selected area, and the picture stays as it is. The small squares change its size.", Key.D, Arrow),
+        new(ImageTool.Move, "Move selected pixels", "M10,1.5 V18.5 M1.5,10 H18.5 M7.5,4 L10,1.5 L12.5,4 M7.5,16 L10,18.5 L12.5,16 M4,7.5 L1.5,10 L4,12.5 M16,7.5 L18.5,10 L16,12.5", "Moves the picture: the selected part, the whole layer, or the mark that you click. Drag the small squares to change the size.", Key.V),
         new(ImageTool.SelectEllipse, "Select an ellipse", "M7.5,2.4 A8,8 0 0 1 12.5,2.4 M15.9,4.6 A8,8 0 0 1 18,8.5 M17.9,12 A8,8 0 0 1 15.5,15.8 M12.3,17.7 A8,8 0 0 1 7.7,17.7 M4.4,15.7 A8,8 0 0 1 2.1,12 M2,8.5 A8,8 0 0 1 4.1,4.6", "Drag over a part to select it. Shift adds to the selection and Alt takes away from it."),
+        new(ImageTool.MoveSelection, "Move selection", "M2,4.5 V2 H4.5 M7,2 H9 M11.5,2 H14 V4.5 M2,7 V9 M2,11.5 V14 H4.5 M12,8 V18 M7,13 H17 M10.5,9.5 L12,8 L13.5,9.5 M10.5,16.5 L12,18 L13.5,16.5 M8.5,11.5 L7,13 L8.5,14.5 M15.5,11.5 L17,13 L15.5,14.5", "Moves only the selected area, and the picture stays as it is. The small squares change its size.", Key.D),
+        new(ImageTool.Lasso, "Lasso", "M6,13.5 C2,12 1,8 4,5 C7,2 14,1.8 17,5 C20,9 15,13.5 9,13.2 M6,13.5 A2,2 0 1 0 8,11.8 A2,2 0 0 0 6,13.5 C6.5,15.5 6,17 4,18.5", "Draw around a part to select it.", Key.L),
         new(ImageTool.Pan, "Pan", "M5,10 V5.5 A1.3,1.3 0 0 1 7.6,5.5 V9 M7.6,8 V3 A1.3,1.3 0 0 1 10.2,3 V9 M10.2,8 V3.8 A1.3,1.3 0 0 1 12.8,3.8 V9 M12.8,8 V5.5 A1.3,1.3 0 0 1 15.4,5.5 V12 A6,6 0 0 1 9.5,18 C6.5,18 5,16 2.5,11.8 A1.4,1.4 0 0 1 5,10.4", "Moves the view, and nothing in the image. The space bar or the middle mouse button does the same with any tool.", Key.H),
         new(ImageTool.Wand, "Magic wand", "M2,18 L11,9 M13,1.5 V4.5 M13,10 V13 M7.5,7 H10 M16,7 H18.5 M9.5,3.5 L10.8,4.8 M16.5,3.5 L15.2,4.8 M16.5,10.5 L15.2,9.2", "Click to select what has nearly the same color. Then drag the small square to another place, or change the tolerance.", Key.W),
-        new(ImageTool.Crop, "Crop", "M5,1 V15 H19 M1,5 H15 V19", "Drag over what you want to keep, and press Enter.", Key.C),
-        new(ImageTool.Picker, "Pick a color", "M2,18 L3,14.5 L10.5,7 L13,9.5 L5.5,17 Z M9,5.5 L14.5,11 M12,5.5 L14.5,3 A1.8,1.8 0 0 1 17,5.5 L14.5,8", "Click the image to take its color into use.", Key.I),
-        new(ImageTool.Brush, "Brush", "M18,2 L9,11 M18,2 C15,2 9,7.5 7.5,10 L10,12.5 C12.5,11 18,5 18,2 Z M6.8,11.5 C4,11.5 4,14.5 1.8,16.5 C5,18.5 9,17.5 9,13.7 Z", "Paints with the color. [ and ] change the size.", Key.B),
-        new(ImageTool.Eraser, "Eraser", "M7,17.5 L2,12.5 L11.5,3 L17.5,9 L9,17.5 Z M6.5,8 L12.5,14 M7,17.5 H18", "Makes the layer see-through. [ and ] change the size.", Key.E),
-        new(ImageTool.Fill, "Fill", "M8,3 L15.5,10.5 L8.5,17.5 L1.5,10.5 L9.5,2.5 M2,10.5 H15 M17.5,13 C19,15.5 19,17.5 17.5,17.5 C16,17.5 16,15.5 17.5,13 Z", "Fills what has nearly the same color, inside the selection.", Key.G),
         new(ImageTool.Text, "Text", "M3,5 V3 H17 V5 M10,3 V17 M7.5,17 H12.5", "Click the image and write straight on it. Click an older text to change it.", Key.T),
-        new(ImageTool.Arrow, "Arrow", "M3,17 L16,4 M8,3.5 H16.5 V12", "Drag from the end to the tip. Shift keeps it straight.", Key.A),
+        new(ImageTool.Eraser, "Eraser", "M7,17.5 L2,12.5 L11.5,3 L17.5,9 L9,17.5 Z M6.5,8 L12.5,14 M7,17.5 H18", "Makes the layer see-through. [ and ] change the size.", Key.E),
+        new(ImageTool.Brush, "Brush", "M18,2 L9,11 M18,2 C15,2 9,7.5 7.5,10 L10,12.5 C12.5,11 18,5 18,2 Z M6.8,11.5 C4,11.5 4,14.5 1.8,16.5 C5,18.5 9,17.5 9,13.7 Z", "Paints with the color. [ and ] change the size.", Key.B),
+        new(ImageTool.Picker, "Pick a color", "M2,18 L3,14.5 L10.5,7 L13,9.5 L5.5,17 Z M9,5.5 L14.5,11 M12,5.5 L14.5,3 A1.8,1.8 0 0 1 17,5.5 L14.5,8", "Click the image to take its color into use.", Key.I),
+        new(ImageTool.Fill, "Fill", "M8,3 L15.5,10.5 L8.5,17.5 L1.5,10.5 L9.5,2.5 M2,10.5 H15 M17.5,13 C19,15.5 19,17.5 17.5,17.5 C16,17.5 16,15.5 17.5,13 Z", "Fills what has nearly the same color, inside the selection.", Key.G),
         new(ImageTool.Line, "Line", "M3,17 L17,3", "Drag a line. Shift keeps it straight.", Key.K),
-        new(ImageTool.Rectangle, "Box", "M2,4 H18 V16 H2 Z", "Drag a box. Shift makes it a square.", Key.R),
+        new(ImageTool.Arrow, "Arrow", "M3,17 L16,4 M8,3.5 H16.5 V12", "Drag from the end to the tip. Shift keeps it straight.", Key.A),
         new(ImageTool.Ellipse, "Ellipse", "M18,10 A8,6.5 0 1 1 2,10 A8,6.5 0 1 1 18,10 Z", "Drag an ellipse. Shift makes it a circle.", Key.O),
+        new(ImageTool.Rectangle, "Box", "M2,4 H18 V16 H2 Z", "Drag a box. Shift makes it a square.", Key.R),
+        new(ImageTool.Crop, "Crop", "M5,1 V15 H19 M1,5 H15 V19", "Drag over what you want to keep, and press Enter.", Key.C),
         new(ImageTool.Step, "Numbered step", "M18,10 A8,8 0 1 1 2,10 A8,8 0 1 1 18,10 Z M8,7.5 L10.5,6 V14 M8.5,14 H12.5", "Each click adds the next number.", Key.N),
         new(ImageTool.Bubble, "Speech bubble", "M2,3 H18 V13 H9 L5,17.5 V13 H2 Z", "Drag from what it points at to the place of the text."),
         new(ImageTool.Highlight, "Highlighter", "M3,18 H17 M6,13 L13,3 L17,6 L10,15.5 H6.5 Z", "Drag over a text to mark it.", Key.Q),
@@ -45,19 +44,13 @@ static class ImageTools
     public static About Of(ImageTool tool) => All.First(a => a.Tool == tool);
 
     /// <summary>The same button with a colored part under its lines.</summary>
-    static Button Filled(Button b, string fill, IBrush? color = null)
+    static Button Filled(Button b, string fill)
     {
         var line = (Avalonia.Controls.Shapes.Path)b.Content!;
         b.Content = null;
         // On the same scale as the lines.
-        b.Content = new Panel { Width = 17, Height = 17, Children = { new Canvas { Width = 20, Height = 20, RenderTransform = new ScaleTransform(0.85, 0.85), RenderTransformOrigin = RelativePoint.TopLeft, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top, Children = { new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(fill), Fill = color ?? Ui.Accent }, new Avalonia.Controls.Shapes.Path { Data = line.Data, Stroke = Ui.Outline, StrokeThickness = 1.5 } } } } };
+        b.Content = new Panel { Width = 17, Height = 17, Children = { new Canvas { Width = 20, Height = 20, RenderTransform = new ScaleTransform(0.85, 0.85), RenderTransformOrigin = RelativePoint.TopLeft, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top, Children = { new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(fill), Fill = Ui.Accent }, new Avalonia.Controls.Shapes.Path { Data = line.Data, Stroke = Ui.Outline, StrokeThickness = 1.5 } } } } };
         return b;
-    }
-
-    public static Button ToolButton(About t, Action click)
-    {
-        var b = ClipTools.Tool(t.Name, t.Shape, t.Tip, click);
-        return t.Fill.Length > 0 ? Filled(b, t.Fill, t.Tool == ImageTool.MoveSelection ? Brushes.White : null) : b;
     }
 
     /// <summary>A button for a way to join selections. The filled part is what will be selected.</summary>

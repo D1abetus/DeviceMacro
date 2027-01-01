@@ -119,7 +119,7 @@ public sealed partial class ImagePart : AppPart
         var tools = new UniformGrid { Columns = 2, ColumnSpacing = 4, RowSpacing = 4, VerticalAlignment = VerticalAlignment.Top };
         foreach (var t in ImageTools.All)
         {
-            var b = _tools[t.Tool] = ImageTools.ToolButton(t, () => Run(() => Use(t.Tool)));
+            var b = _tools[t.Tool] = ClipTools.Tool(t.Name, t.Shape, t.Tip, () => Run(() => Use(t.Tool)));
             _keyTips[b] = (t.Name, t.Name, t.Tip);
             _needImage.Add(b);
             tools.Children.Add(b);
