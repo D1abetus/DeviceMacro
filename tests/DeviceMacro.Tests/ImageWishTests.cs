@@ -290,6 +290,13 @@ public class ImageWishTests
         Push(w, Key.Escape);
         Press(part, "Save");
         await Until(() => part.Saved && !part.Busy, "the save");
+        for (int i = 0; i < 7; i++) part.AddTab(Two(), $"More {i}.png");
+        Jobs();
+        UiTests.Shot(w, "wish-tabs-many");
+        w.Width = 1000;
+        Jobs();
+        UiTests.Shot(w, "wish-tabs-narrow");
+        for (int i = 0; i < 7; i++) Press(part, $"Own window More {i}.png");
         Press(part, "Close a.png");
         Assert.Equal((1, 2), (part.Tabs, part.Image!.Layers.Count));
         w.Close();

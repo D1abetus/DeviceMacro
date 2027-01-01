@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace DeviceMacro.App;
 
@@ -21,6 +22,10 @@ public sealed class PartTabs : UserControl
 
     readonly WrapPanel _tabs = new() { ItemSpacing = 6, LineSpacing = 6 };
 
+    readonly ScrollViewer _scroll;
+    bool _oneRow;
+    object? _chosen;
+
     public event Action<object>? Chosen;
     public event Action<object>? CloseAsked;
     public event Action<object>? WindowAsked;
@@ -32,8 +37,26 @@ public sealed class PartTabs : UserControl
         var drag = new TabDrag(_tabs);
         drag.Dropped += (tab, before) => Moved?.Invoke(tab.Tag!, before?.Tag);
         // Many tabs must leave room for what is below them.
-        Content = new ScrollViewer { Content = drag, MaxHeight = 104, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        Content = _scroll = new ScrollViewer { Content = drag, MaxHeight = 104, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         IsVisible = false;
+        _scroll.SizeChanged += (_, _) => { if (_oneRow) Reveal(); };
+        _scroll.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (!_oneRow || _scroll.Extent.Width <= _scroll.Viewport.Width) return;
+            _scroll.Offset = new(_scroll.Offset.X - (e.Delta.X + e.Delta.Y) * 80, 0);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>All tabs are on one row, for a low place such as beside the menus. The wheel goes along it when they don't fit.</summary>
+    public bool OneRow
+    {
+        get => _oneRow;
+        set
+        {
+            _oneRow = value;
+            _scroll.HorizontalScrollBarVisibility = value ? Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        }
     }
 
     /// <summary>Shows these tabs in this order. Without any there is no row at all.</summary>
@@ -42,7 +65,13 @@ public sealed class PartTabs : UserControl
         IsVisible = tabs.Count > 0;
         _tabs.Children.Clear();
         foreach (var t in tabs) _tabs.Children.Add(Row(t, Equals(t.Key, chosen)));
+        // After the new tabs have their places.
+        _chosen = chosen;
+        if (_oneRow) Dispatcher.UIThread.Post(Reveal, DispatcherPriority.Background);
     }
+
+    /// <summary>The chosen tab is always in sight on one row.</summary>
+    void Reveal() => _tabs.Children.FirstOrDefault(c => Equals(c.Tag, _chosen))?.BringIntoView();
 
     Border Row(PartTab t, bool chosen)
     {
