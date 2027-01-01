@@ -455,7 +455,7 @@ public sealed class ActionPanel : UserControl
         Edit(m, () =>
         {
             // Opened by mistake: nothing was put in it, so nothing should remain.
-            if (m.Steps.Count > 0 || m.Name != name || Editor?.Saved == true) return;
+            if (m.AllSteps.Any() || m.Name != name || Editor?.Saved == true) return;
             _model.Config.DeleteMacro(m);
             if (_model.ProfileOf(_device) == profile && Targets.All(before.ContainsKey)) SetEach(id => before[id]);
             else _model.Touch();

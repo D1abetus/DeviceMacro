@@ -96,6 +96,7 @@ public static class StepCatalog
         WaitScreen = new("Wait for a change on the screen", () => new() { Kind = StepKind.WaitScreen, Area = SearchArea.Region, Region = [0, 0, 400, 300], Tolerance = 0, TimeoutMs = 0 }),
         WaitClipboard = new("Wait for a change on the clipboard", () => new() { Kind = StepKind.WaitClipboard, TimeoutMs = 0 }),
         IfClipboard = new("IF clipboard text", () => new() { Kind = StepKind.IfClipboard, Test = TextTest.Equals, Text = "" }),
+        WaitBranch = new("Wait for a branch to end", () => new() { Kind = StepKind.WaitBranch, Branch = "", TimeoutMs = 0 }),
         WaitFile = new("Wait for a file or folder", () => new() { Kind = StepKind.WaitFile, Target = "", TimeoutMs = 0 }),
         IfFile = new("IF file or folder exists", () => new() { Kind = StepKind.IfFile, Target = "" }),
         WaitInput = new("Wait for a key or mouse button", () => new() { Kind = StepKind.WaitInput, TimeoutMs = 0 }),
@@ -286,7 +287,7 @@ public static class StepCatalog
             Join("Wait for a time", null,
                 Way("Duration", new("Wait", () => new() { Kind = StepKind.Wait, Ms = 1000 })),
                 Way("Clock time", new("Wait for a clock time", () => new() { Kind = StepKind.WaitTime, Text = "12:00" }))),
-            WaitInput, WaitVoice, WaitSound, WaitWindow, WaitFile, WaitClipboard, WaitSignal),
+            WaitInput, WaitVoice, WaitSound, WaitWindow, WaitFile, WaitClipboard, WaitSignal, WaitBranch),
             new StepMenu("Screen", WaitPixel, WaitImage, WaitObject, WaitScreen)),
         Variables = new("Variables", "#38BDF8", "M8,4 q-3,0 -3,3 v2.5 q0,2.5 -2,2.5 q2,0 2,2.5 v2.5 q0,3 3,3 M16,4 q3,0 3,3 v2.5 q0,2.5 2,2.5 q-2,0 -2,2.5 v2.5 q0,3 -3,3 M9.5,9 l5,6 M14.5,9 l-5,6", Here(
             Join("Create or set a variable", Name,
@@ -312,9 +313,18 @@ public static class StepCatalog
         Flow = new("Macro", "#A3C644", "M6,21 v-17 M6,4.5 h12 l-3.5,4 l3.5,4 h-12", Here(
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" }),
-            new("Run another macro", () => new() { Kind = StepKind.RunMacro }),
+            new("Catch failures", () => new() { Kind = StepKind.CatchFailure, Label = "", Variable = "" }),
+            Join("Run another macro", (from, to) => to.MacroId = from.MacroId,
+                Way("Wait for its end", new("Run another macro and wait", () => new() { Kind = StepKind.RunMacro })),
+                Way("Beside this one", new("Start another macro beside this one", () => new() { Kind = StepKind.StartMacro }))),
+            new("Stop another macro", () => new() { Kind = StepKind.StopOtherMacro }),
             Plain("Stop this macro", StepKind.StopMacro),
-            new("Comment", () => new() { Kind = StepKind.Comment, Text = "" })));
+            new("Write to the log", () => new() { Kind = StepKind.WriteLog, Text = "" }),
+            new("Comment", () => new() { Kind = StepKind.Comment, Text = "" })),
+            new StepMenu("Branches",
+                new("Fork (start a branch)", () => new() { Kind = StepKind.Fork, Branch = "" }),
+                WaitBranch,
+                new("Stop a branch", () => new() { Kind = StepKind.StopBranch })));
 
     public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Screen, Programs, Computer, Web, Sound, Input, Devices, Apps, Wait, Variables, If, Repeat, Flow];
 

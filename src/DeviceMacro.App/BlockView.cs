@@ -44,8 +44,13 @@ sealed class BlockView : Panel
     int _at = -2;
     BlockPort? _port;
     bool _only;
+    /// <summary>The right button has moved the view, so no menu opens when it is let go.</summary>
+    bool _panned;
+    /// <summary>Empty room on every side of the boxes, so that the view can be moved also when all of them fit in it.</summary>
+    Vector _room;
     Point _from, _now, _inView;
     Vector _offset;
+    Point _grip;
     HashSet<int> _kept = [];
     Dictionary<int, (int X, int Y)> _places = [];
 
@@ -65,6 +70,8 @@ sealed class BlockView : Panel
     /// <summary>Boxes were dragged to new places.</summary>
     public event Action<IReadOnlyDictionary<int, (int X, int Y)>>? Moved;
     public event Action? ArrangePressed;
+    /// <summary>A right click on a box, or on the empty area with the place there (-2). The place is null when a key asked for the menu.</summary>
+    public event Action<int, (int X, int Y)?>? MenuAsked;
 
     public BlockView()
     {
@@ -78,7 +85,7 @@ sealed class BlockView : Panel
             Avalonia.Automation.AutomationProperties.SetName(b, tip);
             return b;
         }
-        var tools = Ui.Row(Small("Arrange", "Puts all boxes back in order", () => ArrangePressed?.Invoke()), Small("−", "Smaller (Ctrl and the wheel)", () => ZoomBy(1 / 1.25)), _percent, Small("+", "Bigger (Ctrl and the wheel)", () => ZoomBy(1.25)));
+        var tools = Ui.Row(Small("Arrange", "Puts all boxes back in order", () => ArrangePressed?.Invoke()), Small("−", "Smaller (the wheel)", () => ZoomBy(1 / 1.25)), _percent, Small("+", "Bigger (the wheel)", () => ZoomBy(1.25)));
         Children.Add(_scroll);
         Children.Add(new Border
         {
@@ -86,19 +93,20 @@ sealed class BlockView : Panel
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
         });
         _scroll.ScrollChanged += (_, _) => _board.InvalidateVisual();
-        _scroll.SizeChanged += (_, _) => Resize();
+        // After the layout, which would not let the view move in the middle of it.
+        _scroll.SizeChanged += (_, _) => Dispatcher.UIThread.Post(Resize, DispatcherPriority.Render);
         _scroll.AddHandler(PointerWheelChangedEvent, Wheel, RoutingStrategies.Tunnel);
         ActualThemeVariantChanged += (_, _) => _board.InvalidateVisual();
         _board.PointerPressed += Pressed;
         _board.PointerMoved += (_, e) => Move(e);
         _board.PointerReleased += Released;
+        _board.ContextRequested += AskMenu;
         _board.PointerCaptureLost += (_, _) => Cancel();
         _along.Tick += (_, _) => ScrollAlong();
         DetachedFromVisualTree += (_, _) => Cancel();
         ShowZoom();
     }
 
-    public FlyoutBase? Menu { set => _board.ContextFlyout = value; }
     public bool HasFocus => _board.IsKeyboardFocusWithin;
     public void TakeFocus() => _board.Focus();
     /// <summary>The mouse holds something.</summary>
@@ -156,9 +164,11 @@ sealed class BlockView : Panel
     {
         if (Map.Find(step) is not { } b) return;
         _scroll.UpdateLayout();
+        Resize();
         var (view, room) = (_scroll.Viewport, 40 * _zoom);
         double Near(double now, double size, double from, double to) => to + room > now + size ? Math.Min(from - room, to + room - size) : from - room < now ? from - room : now;
-        _scroll.Offset = new Vector(Math.Max(0, Near(_scroll.Offset.X, view.Width, b.X * _zoom, (b.X + MacroMap.Width) * _zoom)), Math.Max(0, Near(_scroll.Offset.Y, view.Height, b.Y * _zoom, (b.Y + MacroMap.Height) * _zoom)));
+        var (from, to) = (PlaceOf(b.X, b.Y), PlaceOf(b.X + MacroMap.Width, b.Y + MacroMap.Height));
+        _scroll.Offset = new Vector(Math.Max(0, Near(_scroll.Offset.X, view.Width, from.X, to.X)), Math.Max(0, Near(_scroll.Offset.Y, view.Height, from.Y, to.Y)));
     }
 
     // --- size --------------------------------------------------------------------------
@@ -167,10 +177,23 @@ sealed class BlockView : Panel
     {
         // Room around the boxes, so that there is somewhere to drag them to.
         var (x, y) = Map.Size;
-        _board.Width = Math.Max(_scroll.Viewport.Width, (x + 200) * _zoom);
-        _board.Height = Math.Max(_scroll.Viewport.Height, (y + 160) * _zoom);
+        var room = new Vector(Math.Round(_scroll.Viewport.Width * 0.8), Math.Round(_scroll.Viewport.Height * 0.8));
+        _board.Width = 2 * room.X + (x + 200) * _zoom;
+        _board.Height = 2 * room.Y + (y + 160) * _zoom;
+        if (room != _room)
+        {
+            // The boxes stay where they are in the view.
+            var by = room - _room;
+            _room = room;
+            _scroll.UpdateLayout();
+            _scroll.Offset = new Vector(Math.Max(0, _scroll.Offset.X + by.X), Math.Max(0, _scroll.Offset.Y + by.Y));
+        }
         _board.InvalidateVisual();
     }
+
+    /// <summary>Where a place of the map is on the board.</summary>
+    public Point PlaceOf(double x, double y) => new Point(x, y) * _zoom + _room;
+    Point OnMap(PointerEventArgs e) => (e.GetPosition(_board) - _room) / _zoom;
 
     void ShowZoom() => _percent.Text = $"{Math.Round(_zoom * 100)} %";
 
@@ -182,17 +205,18 @@ sealed class BlockView : Panel
         double next = Math.Clamp(_zoom * by, Smallest, Biggest);
         if (Math.Abs(next - 1) < 0.02) next = 1;
         if (next == _zoom || Busy) return;
-        var place = (_scroll.Offset + around) / _zoom;
+        var place = (_scroll.Offset + around - _room) / _zoom;
         _zoom = next;
         ShowZoom();
         Resize();
         _scroll.UpdateLayout();
-        _scroll.Offset = new Vector(Math.Max(0, place.X * _zoom - around.X), Math.Max(0, place.Y * _zoom - around.Y));
+        _scroll.Offset = new Vector(Math.Max(0, place.X * _zoom + _room.X - around.X), Math.Max(0, place.Y * _zoom + _room.Y - around.Y));
     }
 
     void Wheel(object? sender, PointerWheelEventArgs e)
     {
-        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+        // With Shift the view scrolls sideways.
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return;
         e.Handled = true;
         if (e.Delta.Y != 0) ZoomBy(Math.Pow(1.12, e.Delta.Y), e.GetPosition(_scroll));
     }
@@ -223,24 +247,18 @@ sealed class BlockView : Panel
         if (Busy) return;
         _board.Focus();
         var about = e.GetCurrentPoint(_board).Properties;
-        _from = _now = e.GetPosition(_board) / _zoom;
+        _from = _now = OnMap(e);
         _inView = e.GetPosition(_scroll);
-        if (about.IsMiddleButtonPressed)
+        _panned = false;
+        if (about.IsMiddleButtonPressed || about.IsRightButtonPressed)
         {
-            (_doing, _offset) = (Doing.Panning, _scroll.Offset);
-            _board.Cursor = new Cursor(StandardCursorType.SizeAll);
+            (_doing, _offset, _grip) = (Doing.Panning, _scroll.Offset, _inView);
             e.Pointer.Capture(_board);
             e.Handled = true;
             return;
         }
         var port = PortUnder(_from);
         int at = port?.Step ?? BoxAt(_from);
-        if (about.IsRightButtonPressed)
-        {
-            // The menu is for the box under the mouse.
-            if (at > -2 && !_picked.Contains(at)) Select([at]);
-            return;
-        }
         if (!about.IsLeftButtonPressed) return;
         e.Handled = true;
         bool add = e.KeyModifiers.HasFlag(KeyModifiers.Control);
@@ -269,18 +287,22 @@ sealed class BlockView : Panel
         _inView = e.GetPosition(_scroll);
         if (_doing == Doing.Nothing)
         {
-            var p = e.GetPosition(_board) / _zoom;
+            var p = OnMap(e);
             _board.Cursor = PortUnder(p) != null ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
             return;
         }
         e.Handled = true;
         if (_doing == Doing.Panning)
         {
-            var by = e.GetPosition(_scroll) - _from * _zoom + _offset;
+            var by = _inView - _grip;
+            // A hand that shakes a little during a right click still gets the menu.
+            if (!_panned && Math.Abs(by.X) < Shake && Math.Abs(by.Y) < Shake) return;
+            if (!_panned) _board.Cursor = new Cursor(StandardCursorType.SizeAll);
+            _panned = true;
             _scroll.Offset = new Vector(Math.Max(0, _offset.X - by.X), Math.Max(0, _offset.Y - by.Y));
             return;
         }
-        Follow(e.GetPosition(_board) / _zoom);
+        Follow(OnMap(e));
     }
 
     void Follow(Point to)
@@ -335,6 +357,23 @@ sealed class BlockView : Panel
         else if (places.Count > 0) Moved?.Invoke(places);
     }
 
+    void AskMenu(object? sender, ContextRequestedEventArgs e)
+    {
+        e.Handled = true;
+        if (!e.TryGetPosition(_board, out var at))
+        {
+            MenuAsked?.Invoke(_picked.Count > 0 ? _picked.Max() : -2, null);
+            return;
+        }
+        if (_panned) return;
+        Cancel();
+        var p = (at - _room) / _zoom;
+        int box = PortUnder(p)?.Step ?? BoxAt(p);
+        // The menu is for the box under the mouse.
+        if (box > -2 && !_picked.Contains(box)) Select([box]);
+        MenuAsked?.Invoke(box, MacroMap.Snap(p.X - MacroMap.Width / 2.0, p.Y - MacroMap.Height / 2.0));
+    }
+
     /// <summary>Lets go of what the mouse holds, and everything is as before.</summary>
     public void Cancel()
     {
@@ -382,11 +421,11 @@ sealed class BlockView : Panel
     {
         // Also the empty parts take the mouse.
         dc.FillRectangle(Brushes.Transparent, new Rect(_board.Bounds.Size));
-        var seen = new Rect(_scroll.Offset.X / _zoom, _scroll.Offset.Y / _zoom, _scroll.Viewport.Width / _zoom, _scroll.Viewport.Height / _zoom);
-        using var _ = dc.PushTransform(Matrix.CreateScale(_zoom, _zoom));
+        var seen = new Rect((_scroll.Offset.X - _room.X) / _zoom, (_scroll.Offset.Y - _room.Y) / _zoom, _scroll.Viewport.Width / _zoom, _scroll.Viewport.Height / _zoom);
+        using var _ = dc.PushTransform(Matrix.CreateScale(_zoom, _zoom) * Matrix.CreateTranslation(_room));
         if (_zoom >= 0.5)
-            for (double x = Math.Floor(seen.X / 40) * 40; x < seen.Right; x += 40)
-                for (double y = Math.Floor(seen.Y / 40) * 40; y < seen.Bottom; y += 40) dc.FillRectangle(Ui.Edge, new Rect(x - 1, y - 1, 2, 2));
+            for (double x = Math.Max(0, Math.Floor(seen.X / 40) * 40); x < seen.Right; x += 40)
+                for (double y = Math.Max(0, Math.Floor(seen.Y / 40) * 40); y < seen.Bottom; y += 40) dc.FillRectangle(Ui.Edge, new Rect(x - 1, y - 1, 2, 2));
 
         foreach (var l in Map.Lines) DrawLine(dc, l, seen);
         foreach (var b in Map.Boxes) if (seen.Intersects(RectOf(b).Inflate(Dot))) DrawBox(dc, b);

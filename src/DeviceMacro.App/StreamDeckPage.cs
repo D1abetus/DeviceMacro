@@ -297,10 +297,10 @@ public sealed class StreamDeckPage : DevicePage
         if (ActionOf(place) is { Kind: ActionKind.Macro } a && _model.Config.FindMacro(a.MacroId) is { } macro)
         {
             var does = new StackPanel { Spacing = 3 };
-            foreach (var (i, s) in macro.Steps.Take(MostShown).Index())
+            foreach (var (i, s) in macro.AllSteps.Take(MostShown).Index())
                 does.Children.Add(new TextBlock { Text = $"{i + 1}   {MacroText.Describe(s)}", FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-            if (macro.Steps.Count == 0) does.Children.Add(Ui.Hint("The macro has no steps yet."));
-            else if (macro.Steps.Count > MostShown) does.Children.Add(Ui.Hint($"and {macro.Steps.Count - MostShown} more"));
+            if (!macro.AllSteps.Any()) does.Children.Add(Ui.Hint("The macro has no steps yet."));
+            else if (macro.AllSteps.Count() > MostShown) does.Children.Add(Ui.Hint($"and {macro.AllSteps.Count() - MostShown} more"));
             all.Children.Add(new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = does });
         }
         all.Children.Add(Ui.Button("Macro", Buttons.OpenMacros, "Opens the macro folder, where a macro is chosen or made for this key"));

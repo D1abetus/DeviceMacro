@@ -74,7 +74,19 @@ public static class PathPlan
         {
             // A macro that runs itself goes the same way again.
             if (!_inside.Add(macro)) return;
-            var steps = macro.Steps;
+            Through(macro.Steps);
+            foreach (var b in macro.Branches ?? [])
+            {
+                // Nobody knows where the other branches have left the mouse.
+                Jump(null);
+                Through(b.Steps);
+            }
+            if (macro.Branches != null) Jump(null);
+            _inside.Remove(macro);
+        }
+
+        void Through(List<MacroStep> steps)
+        {
             var partner = MacroBlocks.Partners(steps);
             var opener = new Dictionary<int, int>();
             for (int i = 0; i < partner.Length; i++) if (partner[i] > i) opener.TryAdd(partner[i], i);
@@ -116,7 +128,7 @@ public static class PathPlan
                     }
                     else if (left == null && !dead && steps[from].Kind != StepKind.Else) Jump(null);
                 }
-                else if (s.Kind is StepKind.StopMacro or StepKind.GoToLabel or StepKind.LeaveRepeat) dead = true;
+                else if (s.Kind is StepKind.StopMacro or StepKind.GoToLabel or StepKind.LeaveRepeat || s is { Kind: StepKind.StopBranch, Branch: null }) dead = true;
                 else if (s.Kind == StepKind.RunMacro)
                 {
                     if (library.GetValueOrDefault(s.MacroId ?? "") is { } next) Through(next);
@@ -124,7 +136,6 @@ public static class PathPlan
                 else Do(s);
             }
             if (dead) Jump(null);
-            _inside.Remove(macro);
         }
     }
 

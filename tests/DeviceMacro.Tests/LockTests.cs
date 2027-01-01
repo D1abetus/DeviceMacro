@@ -132,6 +132,31 @@ public class LockTests
         Assert.Empty(p.Failed);
     }
 
+    /// <summary>Two look at the lock: the watch, and the macro whose input was refused. Whichever sees it first, the macro goes on after the pause.</summary>
+    [Fact]
+    public async Task A_lock_that_only_one_of_the_two_sees_is_enough()
+    {
+        await Task.WhenAll(Enumerable.Range(0, 30).Select(async i =>
+        {
+            using var p = new Playing();
+            int seen = 0;
+            // Open again right after the first look that saw it.
+            p.Player.Locked = () =>
+            {
+                if (!p.Input.Told || Interlocked.Exchange(ref seen, 1) == 1) return false;
+                p.Input.Set(false);
+                return true;
+            };
+            p.Input.LockAt = "b";
+            p.Play(LockAction.Pause, Pause(i * 8), Text("a"), Text("b"), Text("c"));
+            await p.Paused();
+            p.Player.Pause("a", false);
+            await p.Ended();
+            Assert.Empty(p.Failed);
+            Assert.Equal(["a", "b", "c"], p.Input.Log);
+        }));
+    }
+
     [Fact]
     public async Task Refused_input_stops_it_without_a_message()
     {

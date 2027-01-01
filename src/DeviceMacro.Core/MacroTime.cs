@@ -47,7 +47,38 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
         /// <summary>Where the mouse is, as far as the steps tell. A way that wanders takes longer the longer it is.</summary>
         (int X, int Y, bool InWindow)? _mouse;
 
-        public Part Whole(Macro m) => Steps(m.Steps, MacroBlocks.Partners(m.Steps), 0, m.Steps.Count, false);
+        public Part Whole(Macro m)
+        {
+            var before = (_now, _mouse);
+            _now = m;
+            try
+            {
+                var sum = new Part();
+                // Those that start with the macro go on beside the first list.
+                foreach (var b in m.Branches ?? []) if (!m.StartsByFork(b)) sum += Branch(b);
+                sum += All(m.Steps);
+                // Nobody knows which branch stops the others, or when.
+                return m.Branches != null && m.AllSteps.Any(s => s.Kind is StepKind.StopMacro or StepKind.StopBranch) ? sum with { Open = true } : sum;
+            }
+            finally { (_now, _mouse) = (before._now, m.Branches == null ? _mouse : null); }
+        }
+
+        /// <summary>The macro whose steps are counted now, and the branches that are being counted.</summary>
+        Macro? _now;
+        readonly HashSet<MacroBranch> _inside = [];
+
+        Part All(List<MacroStep> steps) => Steps(steps, MacroBlocks.Partners(steps), 0, steps.Count, false);
+
+        Part Branch(MacroBranch? b)
+        {
+            if (b == null || !_inside.Add(b)) return default;
+            var mouse = _mouse;
+            _mouse = null;
+            var p = All(b.Steps);
+            _mouse = mouse;
+            _inside.Remove(b);
+            return new(0, 0, p.Least + p.LeastBeside, p.Most + p.MostBeside, p.Open, p.Endless);
+        }
 
         /// <summary>The steps from one line up to another, with the blocks inside them.</summary>
         Part Steps(IReadOnlyList<MacroStep> steps, int[] partner, int from, int to, bool inRepeat)
@@ -94,13 +125,15 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                     i = end;
                 }
                 else if (s.Kind == StepKind.LeaveRepeat && inRepeat) return sum + new Part(0, 0, Then: Then.Leave);
-                else if (s.Kind == StepKind.StopMacro) return sum + new Part(0, 0, Then: Then.Stop);
+                else if (s.Kind == StepKind.StopMacro || s is { Kind: StepKind.StopBranch, Branch: null }) return sum + new Part(0, 0, Then: Then.Stop);
                 else if (s.Kind == StepKind.GoToLabel)
                 {
                     // Back to an earlier line without any other way out goes round for ever. Otherwise nobody knows what is still played.
                     bool round = from == 0 && to == steps.Count && !sum.MayStop && MacroBlocks.FindLabel(steps, s.Label) is >= 0 and var at && at < i;
                     return sum + new Part(0, 0, Open: !round, Endless: round, Then: Then.Stop);
                 }
+                // One that still goes on is not started again, and nobody knows that.
+                else if (s.Kind == StepKind.Fork) sum += Branch(_now?.Branches?.FirstOrDefault(b => MacroBlocks.SameLabel(b.Name, s.Branch)));
                 else sum += s.Kind == StepKind.RunMacro ? Other(s.MacroId) : Step(s);
                 if (sum.Then != Then.Next) return sum;
             }
@@ -166,6 +199,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.ScanWifi or StepKind.ScanBluetooth: return new(0, 0, Open: true);
                 case StepKind.WaitSignal or StepKind.ConnectWifi or StepKind.ConnectBluetooth or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.Screenshot when s.Area == SearchArea.Drawn: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.WaitBranch: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.WaitTime or StepKind.Speak: return new(0, 0, Open: true);
                 // Giving up can stop the macro or go to a label.
                 case StepKind.Ask or StepKind.Choose: return new(0, 0, Open: true, MayStop: s.GoOn != true);

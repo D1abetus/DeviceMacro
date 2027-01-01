@@ -85,8 +85,8 @@ public static class MacroText
 
     public static string Keys(IReadOnlyCollection<string>? ids) => ids is { Count: > 0 } ? string.Join(" + ", ids.Select(KeyLabels.InMacro)) : "No keys yet";
 
-    public static string Describe(Macro m) => m.Steps.Count == 0 ? "No steps yet"
-        : string.Join(", ", m.Steps.Take(4).Select(s => Lower(Describe(s)))) + (m.Steps.Count > 4 ? $" and {m.Steps.Count - 4} more" : "");
+    public static string Describe(Macro m) => !m.AllSteps.Any() ? "No steps yet"
+        : string.Join(", ", m.AllSteps.Take(4).Select(s => Lower(Describe(s)))) + (m.AllSteps.Count() is > 4 and var all ? $" and {all - 4} more" : "");
 
     public static string Lower(string s) => s.Length > 1 && char.IsLower(s[1]) ? char.ToLowerInvariant(s[0]) + s[1..] : s;
 
@@ -293,6 +293,13 @@ public static class MacroText
         StepKind.GoToLabel => $"Go to label {LabelName(s)}",
         StepKind.StopMacro => "Stop this macro",
         StepKind.RunMacro => $"Run the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
+        StepKind.StartMacro => $"Start the macro {MacroName(s.MacroId) ?? "(none chosen)"} beside this one",
+        StepKind.StopOtherMacro => $"Stop the macro {MacroName(s.MacroId) ?? "(none chosen)"}",
+        StepKind.Fork => $"Fork: start {BranchName(s)}",
+        StepKind.WaitBranch => $"Wait until {BranchName(s)} has ended",
+        StepKind.StopBranch => s.Branch == null ? "Stop this branch" : $"Stop {BranchName(s)}",
+        StepKind.CatchFailure => "Catch the next failure",
+        StepKind.WriteLog => string.IsNullOrWhiteSpace(s.Text) ? "Write to the log (nothing yet)" : $"Write \"{Short(s.Text)}\" to the log",
         StepKind.CreateVariable => $"Create the variable {VariableName(s)}{(string.IsNullOrEmpty(s.Text) ? "" : $" = \"{Short(s.Text)}\"")}",
         StepKind.SetVariable => $"Set {VariableName(s)} to {(s.FromClipboard == true ? "what is on the clipboard" : $"\"{Short(s.Text)}\"")}",
         StepKind.Calculate => $"Calculate {VariableName(s)} = {(string.IsNullOrWhiteSpace(s.Text) ? "(nothing yet)" : Short(s.Text.Trim()))}",
@@ -485,6 +492,8 @@ public static class MacroText
 
     static string VariableName(MacroStep s) => MacroVariables.Clean(s.Variable) is { Length: > 0 } name ? name : "(no variable chosen)";
 
+    static string BranchName(MacroStep s) => string.IsNullOrWhiteSpace(s.Branch) ? "a branch (none chosen)" : $"\"{s.Branch.Trim()}\"";
+
     static string LabelName(MacroStep s) => string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"";
 
     /// <summary>Where the lines of a data list are.</summary>
@@ -518,6 +527,7 @@ public static class MacroText
             Add(s.Choice == ChoiceOf.Duration, $"{Time(s, StepNumbers.Ms, s.Ms ?? Choices.UsualDurationMs)} at first, in {Choices.Durations.FirstOrDefault(d => d.Format == s.Format, Choices.Durations[0]).Name}");
             Add(s.Choice == ChoiceOf.Date, $"as {Choices.FormatOf(s)}");
         }
+        Add(s.Kind == StepKind.CatchFailure, $"goes to label {LabelName(s)}{(string.IsNullOrWhiteSpace(s.Variable) ? "" : $", why to {VariableName(s)}")}");
         Add(s.Silent == true, "without a sound");
         Add(s.AsAdmin == true, "as administrator");
         Add(s.Finish == true && s.Kind != StepKind.Text, s.Kind == StepKind.Launch ? "waits until open" : s.Kind == StepKind.WaitFile ? "when nothing writes to it" : "waits until done");
