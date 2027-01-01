@@ -423,6 +423,19 @@ public sealed class Macro
     /// <summary>A branch of an older version, which starts together with the macro.</summary>
     public bool StartsAlone(MacroBranch b) => b.FromStep != true && !StartsByFork(b);
 
+    /// <summary>The branches that play when the macro does: those that the first list starts, and those that they start.</summary>
+    public List<MacroBranch> Reached()
+    {
+        List<MacroBranch> found = [.. (Branches ?? []).Where(StartsAlone)];
+        for (int before = -1; before != found.Count;)
+        {
+            before = found.Count;
+            var names = Steps.Concat(found.SelectMany(b => b.Steps)).Select(s => s.Starts).Where(n => n != null).ToList();
+            found.AddRange((Branches ?? []).Where(b => !found.Contains(b) && names.Exists(n => MacroBlocks.SameLabel(n, b.Name))).ToList());
+        }
+        return found;
+    }
+
     public static string NewId() => Guid.NewGuid().ToString("N");
 
     /// <summary>Every change of any setting copies all macros in use, so this does not go through text.</summary>
@@ -463,9 +476,11 @@ public sealed class Macro
             b.Steps = b.Steps?.Where(s => s != null).ToList() ?? [];
         }
         if (Branches is { Count: 0 }) Branches = null;
+        // No step could start one without a name.
+        foreach (var b in Branches ?? []) if (b.Name.Trim().Length == 0) b.Name = FreeBranchName();
         // The same order as they had before, each on a line of its own at the top.
-        Steps.InsertRange(0, [.. (Branches ?? []).Where(b => b.Name.Trim().Length > 0 && StartsAlone(b)).Select(b => new MacroStep { Kind = StepKind.Fork, Branch = b.Name })]);
-        foreach (var b in Branches ?? []) if (b.Name.Trim().Length > 0) b.FromStep = true;
+        Steps.InsertRange(0, [.. (Branches ?? []).Where(StartsAlone).Select(b => new MacroStep { Kind = StepKind.Fork, Branch = b.Name })]);
+        foreach (var b in Branches ?? []) b.FromStep = true;
         foreach (var s in AllSteps) s.Hear?.Repair();
         MacroStep? old = Kind switch
         {

@@ -206,6 +206,16 @@ public partial class UiTests
             Assert.True(macro.StartsByFork(macro.Branches[0]));
             Shot(w, "400-branches");
 
+            // Without its line the branch does not play, and the top of it says so.
+            Panes()[0].Select([3]);
+            Press(Panes()[0].List, new Point(200, 152));
+            Key(Avalonia.Input.Key.Delete);
+            Assert.DoesNotContain(macro.Steps, s => s.Kind == StepKind.Fork);
+            Assert.Empty(macro.Reached());
+            Assert.Contains(Panes()[1].GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "no step starts this");
+            Key(Avalonia.Input.Key.Z, KeyModifiers.Control);
+            Assert.Single(macro.Reached());
+
             // A click in the first list takes the steps there again, and only one list has something selected.
             Press(Panes()[0].List, new Point(200, 20));
             Assert.Equal([0], Panes()[0].Selected);
