@@ -259,7 +259,7 @@ public partial class UiTests
         await Wait.Until(() => speech.Disposed == 1, "the model to go");
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void The_menus_and_lines_of_the_new_steps()
     {
         StepGroup Group(string name) => StepCatalog.Groups.Single(g => g.Name == name);
