@@ -159,6 +159,8 @@ public sealed class StepDialog : Dialog
         StepKind.ReadCode => [.. AreaToRead(s, "Read the code of", "code"), .. SaveChoice(s, "Save the content to", "code_text"), Test("Test", ReadCodeNow)],
         StepKind.FindObject => FindObjectParts(s),
         StepKind.ScanObjects => ScanObjectParts(s),
+        StepKind.IfCode => IfCodeParts(s),
+        StepKind.IfObject => FindObjectParts(s),
         StepKind.IfText => [.. TextChoice(s), .. AreaChoice(s, false), .. ToText(s), Test("Test", FindTextNow)],
         StepKind.Repeat when s.Each == true => EachLineParts(s),
         StepKind.Repeat when s.If != null => RepeatIf(s, s.If),
@@ -1307,8 +1309,20 @@ public sealed class StepDialog : Dialog
     Control[] ScanParts(MacroStep s) =>
     [
         .. AreaChoice(s, false), .. ToImage(s, "code"),
-        Ui.Row(new TextBlock { Text = "If there are many codes, take" }, Ui.Choice(MacroText.Places.Where(p => p.Value != WhichPlace.None), s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v)),
-        .. SaveChoice(s), Limit(s), Test("Test", ScanNow)
+        OneCode(s), .. SaveChoice(s), Limit(s), Test("Test", ScanNow)
+    ];
+
+    static Control OneCode(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "If there are many codes, take" }, Ui.Choice(MacroText.Places.Where(p => p.Value != WhichPlace.None), s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v));
+
+    Control[] IfCodeParts(MacroStep s) =>
+    [
+        Field("Look for", Ui.Choice<TextTest?>([("Any barcode or QR code", null), ("A code that says exactly", TextTest.Equals), ("A code that contains", TextTest.Contains)], s.Test, v => Redraw(() => s.Test = v))),
+        .. s.Test == null ? Array.Empty<Control>() : [Fillable(Lines(s.Text, v => s.Text = v))],
+        .. AreaChoice(s, false), .. ToImage(s, "code"), OneCode(s),
+        Field("Save the content to the variable", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
+        Hint("The variable comes by itself with this step. In the steps after it, write its name in braces, such as {code_text}, or choose it with Insert a variable. Leave the name empty if you don't need it."),
+        Test("Test", ScanNow)
     ];
 
     /// <summary>The part of the screen that a step reads, or "User capture" with its time limit, and what happens when nothing was read.</summary>
@@ -1336,7 +1350,7 @@ public sealed class StepDialog : Dialog
     [
         Field("Objects to look for", new ObjectPicker(s.Texts, v => s.Texts = v)),
         .. AreaChoice(s, false), Sureness(s), .. ToImage(s, "object"), OneOfMany(s, "If there are many, go to"),
-        NumberVariable(s), Limit(s), .. FirstTime(), Test("Test", FindObjectsNow)
+        NumberVariable(s), .. s.IsCondition ? Array.Empty<Control>() : [Limit(s)], .. FirstTime(), Test("Test", FindObjectsNow)
     ];
 
     Control[] ScanObjectParts(MacroStep s) =>
@@ -1659,9 +1673,16 @@ public sealed class StepDialog : Dialog
         if (_model.Desktop is not { } d) return;
         try
         {
-            var s = Now(Step).Copy();
-            _result.Text = await ScreenPick.Behind(this, () => Task.Run(() => d.FindCode(s) is { } c
-                ? $"Found {c.Kind} at {c.Area.Middle.X}, {c.Area.Middle.Y}: {(c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text)}" : "No barcode or QR code was found."));
+            var s = Now(Step.If ?? Step).Copy();
+            static string Says(ScreenCode c) => c.Text.Length > 300 ? c.Text[..300] + "..." : c.Text;
+            _result.Text = await ScreenPick.Behind(this, () => Task.Run(() =>
+            {
+                if (d.FindCode(s) is { } c) return $"Found {c.Kind} at {c.Area.Middle.X}, {c.Area.Middle.Y}: {Says(c)}";
+                // Tells whether there is a code that says something else.
+                if (s.Test == null) return "No barcode or QR code was found.";
+                s.Test = null;
+                return d.FindCode(s) is { } other ? $"Not found. This code is there: {Says(other)}" : "No barcode or QR code was found.";
+            }));
         }
         catch (Exception e) { _result.Text = e.Message; }
     }
@@ -1715,7 +1736,7 @@ public sealed class StepDialog : Dialog
         try
         {
             await PrepareObjects(d);
-            var s = Now(Step).Copy();
+            var s = Now(Step.If ?? Step).Copy();
             _result.Text = await ScreenPick.Behind(this, () => test(d, s));
         }
         catch (OperationCanceledException) { }

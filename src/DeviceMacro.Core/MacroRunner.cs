@@ -629,6 +629,18 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (Desk.FindText(s, stop) is not { } text) return false;
                 await GoToOne(s, text.Places);
                 return true;
+            case StepKind.IfCode:
+                if (Desk.FindCode(s) is not { } code) return false;
+                if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, code.Text);
+                await GoToFound(s, code.Area);
+                return true;
+            case StepKind.IfObject:
+                await Desk.PrepareObjects(_ => { }, stop);
+                var objects = Desk.FindObjects(s, stop);
+                SaveNumber(s, objects.Count);
+                if (objects.Count == 0) return false;
+                await GoToOne(s, objects);
+                return true;
             default:
                 if (Desk.FindImage(s, stop) is not { } found) return false;
                 await GoToFound(s, found);
@@ -927,10 +939,15 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         await Desk.PrepareObjects(_ => { }, stop);
         List<Area> places = [];
         bool found = await Until(() => (places = Desk.FindObjects(s, stop)).Count > 0, Clamp(s.TimeoutMs));
-        // None is a number too, so that a macro can go on and compare it.
-        if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, places.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SaveNumber(s, places.Count);
         if (found) await GoToOne(s, places);
         else TimeRanOut(s, $"{(s.Texts is { Count: > 0 } names ? $"No {string.Join(" or ", names)}" : "No object")} was found on the screen.");
+    }
+
+    /// <summary>Saves how many objects were found. None is a number too, so that a macro can go on and compare it.</summary>
+    void SaveNumber(MacroStep s, int count)
+    {
+        if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, count.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>Tells and saves what is in an area. What was saved before stays when there is nothing, unless only the number is saved.</summary>

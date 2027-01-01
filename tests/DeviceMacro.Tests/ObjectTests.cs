@@ -178,6 +178,24 @@ public class ObjectTests
     }
 
     [Fact]
+    public async Task An_IF_looks_for_objects()
+    {
+        MacroStep If(Action<MacroStep>? change = null) => With(new() { Kind = StepKind.IfObject, Texts = ["horse"] }, change ?? (_ => { }));
+        MacroStep End() => new() { Kind = StepKind.EndIf };
+        var (desk, log, failed) = await Play(new(),
+            If(s => (s.MoveThere, s.Which, s.SpotVariable, s.Variable) = (true, WhichPlace.Bottom, "object", "count")), Say("{count}, one at {object_x}, {object_y}"), new() { Kind = StepKind.Else }, Say("wrong"), End(),
+            If(s => (s.Texts, s.Variable) = (["cow"], "count")), Say("wrong"), new() { Kind = StepKind.Else }, Say("{count} cows"), End(),
+            If(s => (s.Texts, s.Sure) = (["cow"], 20)), Say("a cow, perhaps"), End(),
+            If(s => (s.Texts, s.Not) = (["dog"], true)), Say("no dog"), End(),
+            If(s => (s.Texts, s.Area, s.Region) = ([], SearchArea.Region, [350, 200, 40, 40])), Say("wrong"), End());
+        Assert.Empty(failed);
+        Assert.Equal(["move:130,280", "text:5, one at 130, 280", "text:0 cows", "text:a cow, perhaps", "text:no dog"], log);
+        Assert.True(desk.Prepared > 0);
+        Assert.Equal("IF horse is on the screen", MacroText.Describe(If()));
+        Assert.Equal("IF no object is on the screen", MacroText.Describe(If(s => (s.Texts, s.Not) = ([], true))));
+    }
+
+    [Fact]
     public async Task What_is_in_an_area_is_told_and_saved()
     {
         MacroStep Scan(Action<MacroStep>? change = null) => With(new() { Kind = StepKind.ScanObjects }, change ?? (_ => { }));
@@ -216,11 +234,11 @@ public class ObjectTests
         var desk = new FakeDesktop();
         using var model = UiTests.Model(new FakeInput(), desk, new FakeWatcher());
         var image = StepCatalog.Groups.Single(g => g.Name == "Image");
-        StepDialog Open(string name)
+        StepDialog Open(string name, string group = "Image")
         {
             var step = image.Choices.Single(c => c.Name == name).Make();
             MacroVariables.GiveNames(step, []);
-            Assert.Same(image, StepCatalog.GroupOf(step));
+            Assert.Equal(group, StepCatalog.GroupOf(step).Name);
             var d = new StepDialog(model, step, name, ["Not found"]);
             d.Show();
             Dispatcher.UIThread.RunJobs();
@@ -253,15 +271,22 @@ public class ObjectTests
         Assert.Null(find.Step.Variable);
         find.Close();
 
-        var scan = Open("Recognize objects");
+        var scan = Open("Object recognition");
         Assert.Equal("Recognize the objects in the area you draw, and save the names and numbers to the clipboard", MacroText.Describe(scan.Step));
         Assert.Contains("at most 30 s, then stops", MacroText.Details(scan.Step));
         Choose(scan, "Variable");
         Assert.Equal("objects", scan.Step.Variable);
-        UiTests.Shot(scan, "221-recognize-objects");
+        UiTests.Shot(scan, "221-object-recognition");
         Choose(scan, "Only how many there are, such as \"6\"");
         Assert.Equal(ObjectList.Number, scan.Step.Objects);
         scan.Close();
+        var check = Open("IF object recognition", "IF and ELSE");
+        Assert.Contains(StepCatalog.Conditions, c => c.Name == "IF object recognition");
+        Box(check, "dog").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("IF dog is on the screen → object_x, object_y", MacroText.Describe(check.Step));
+        UiTests.Shot(check, "222-if-object");
+        check.Close();
         // Kept in the settings file.
         Assert.Equal(ObjectList.Number, scan.Step.Copy().Objects);
     }

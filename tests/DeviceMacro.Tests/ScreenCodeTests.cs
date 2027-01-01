@@ -184,6 +184,65 @@ public class ScreenCodeTests
         Assert.Contains("No variable is chosen on line 1", MacroBlocks.Problem([Read(s => s.SaveTo = SaveTo.Variable)]));
     }
 
+    [Fact]
+    public async Task An_IF_looks_for_a_code_and_what_it_says()
+    {
+        var desk = new FakeDesktop { Clipboard = "old" };
+        Draw(desk, 10, 10, BarcodeFormat.QRCode, "Top ticket");
+        var bottom = Draw(desk, 220, 180, BarcodeFormat.QRCode, "bottom");
+        static MacroStep If(Action<MacroStep>? change = null) => Scan((s => (s.Kind, s.TimeoutMs) = (StepKind.IfCode, null)) + change);
+        static MacroStep Say(string text) => new() { Kind = StepKind.Text, Text = text };
+        async Task<string> Got(Action<MacroStep>? change = null)
+        {
+            var (input, failed) = await Play(desk, If(change), Say("yes"), new() { Kind = StepKind.Else }, Say("no"), new() { Kind = StepKind.EndIf });
+            Assert.Empty(failed);
+            return Assert.Single(input.Log);
+        }
+        Assert.Equal("text:yes", await Got());
+        Assert.Equal("text:no", await Got(s => s.Not = true));
+        Assert.Equal("text:no", await Got(s => (s.Area, s.Region) = (SearchArea.Region, [0, 200, 100, 100])));
+        Assert.Equal("text:yes", await Got(s => (s.Test, s.Text) = (TextTest.Contains, "TICKET")));
+        // Any of many codes is enough, not only the topmost one.
+        Assert.Equal("text:yes", await Got(s => (s.Test, s.Text) = (TextTest.Equals, "bottom")));
+        Assert.Equal("text:no", await Got(s => (s.Test, s.Text) = (TextTest.Equals, "bott")));
+
+        var (input, failed) = await Play(desk, new() { Kind = StepKind.CreateVariable, Variable = "wanted", Text = "bottom" },
+            If(s => (s.Test, s.Text, s.Variable, s.SpotVariable, s.MoveThere) = (TextTest.Equals, "{wanted}", "code_text", "code", true)), Say("{code_text}"), new() { Kind = StepKind.EndIf });
+        Assert.Empty(failed);
+        string[] log = [.. input.Log];
+        Assert.Equal("text:bottom", log[^1]);
+        int[] to = [.. log[0]["move:".Length..].Split(',').Select(int.Parse)];
+        Assert.True(Math.Abs(to[0] - bottom.Middle.X) < 5 && Math.Abs(to[1] - bottom.Middle.Y) < 5);
+        Assert.Equal("old", desk.Clipboard);
+    }
+
+    [AvaloniaFact]
+    public void The_settings_of_the_IF()
+    {
+        using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        const string name = "IF barcode / QR code";
+        Assert.Contains(StepCatalog.Groups.Single(g => g.Name == "Image").Choices, c => c.Name == name);
+        var step = StepCatalog.Groups.Single(g => g.Name == "IF and ELSE").Choices.Single(c => c.Name == name).Make();
+        MacroVariables.GiveNames(step, []);
+        var d = new StepDialog(model, step, name);
+        d.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("IF a barcode or QR code is on the screen → code_x, code_y, code_text", MacroText.Describe(d.Step));
+        d.GetVisualDescendants().OfType<ComboBox>().First(c => c.Items.Contains("A code that contains")).SelectedItem = "A code that contains";
+        Dispatcher.UIThread.RunJobs();
+        d.GetVisualDescendants().OfType<TextBox>().First(t => t.AcceptsReturn).Text = "ticket";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((TextTest.Contains, "ticket"), (d.Step.Test, d.Step.Text));
+        Assert.Equal("IF a barcode or QR code that contains \"ticket\" is on the screen", MacroText.What(d.Step));
+        UiTests.Shot(d, "222-if-code");
+        d.Close();
+
+        // A copy gets variables of its own, and the steps copied with it use them.
+        MacroStep[] pasted = [d.Step.Copy(), new() { Kind = StepKind.Text, Text = "{code_text} {code_x}" }];
+        MacroVariables.Renew(pasted, [d.Step]);
+        Assert.Equal(("code_text2", "code2", "{code_text2} {code2_x}"), (pasted[0].Variable, pasted[0].SpotVariable, pasted[1].Text));
+    }
+
     [AvaloniaFact]
     public void Scanning_begins_with_user_capture()
     {
