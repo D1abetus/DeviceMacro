@@ -145,9 +145,17 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         List<string> names = MacroVariables.Spot(s) is var (x, y) ? [x, y] : [];
-        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
         return names.Count > 0 ? $" → {string.Join(", ", names)}" : "";
     }
+
+    static string Limits(MacroStep s) => (s.Least, s.Most) switch
+    {
+        (null, null) => "0 to 100%",
+        (_, null) => $"at least {Number(s, StepNumbers.Least, s.Least)}%",
+        (null, _) => $"at most {Number(s, StepNumbers.Most, s.Most)}%",
+        _ => $"{Number(s, StepNumbers.Least, s.Least)} to {Number(s, StepNumbers.Most, s.Most)}%"
+    };
 
     /// <summary>What a step does, without the variables that come with it.</summary>
     public static string What(MacroStep s) => s.Kind switch
@@ -233,6 +241,9 @@ public static class MacroText
         StepKind.Wifi or StepKind.Bluetooth => $"Turn {(s.Kind == StepKind.Wifi ? "Wi-Fi" : "Bluetooth")} {s.Turn switch { Turn.On => "on", Turn.Off => "off", _ => "on or off" }}",
         StepKind.ConnectWifi => $"Connect to the Wi-Fi network {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
         StepKind.ConnectBluetooth => $"Connect the Bluetooth device {(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
+        StepKind.ReadSignal => "Read the signal strength of Wi-Fi",
+        StepKind.WaitSignal => $"Wait until the signal of Wi-Fi {(s.Not == true ? "is not" : "is")} {Limits(s)}",
+        StepKind.IfSignal => $"IF the signal of Wi-Fi {(s.Not == true ? "is not" : "is")} {Limits(s)}",
         StepKind.WakeComputer => $"Wake the computer {(!string.IsNullOrWhiteSpace(s.Title) ? s.Title.Trim() : string.IsNullOrWhiteSpace(s.Target) ? "(none given)" : s.Target.Trim())}",
         StepKind.IfAsk => $"IF the answer to {Question(s)} is {(s.Not == true ? "No" : "Yes")}",
         StepKind.IfVoice => $"IF the spoken answer to {Question(s)} is {(s.Not == true ? "No" : "Yes")}",

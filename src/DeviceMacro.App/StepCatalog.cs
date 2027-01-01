@@ -72,6 +72,10 @@ public static class StepCatalog
     static void Name(MacroStep from, MacroStep to) => (to.Variable, to.Text) = (from.Variable, from.Text);
     static void Battery(MacroStep from, MacroStep to) => to.Part = from.Part;
     static void Speech(MacroStep from, MacroStep to) => (to.Language, to.Device, to.Ms, to.PlainWords) = (from.Language, from.Device, from.Ms, from.PlainWords);
+    static void Signal(MacroStep from, MacroStep to)
+    {
+        if (to.Kind != StepKind.ReadSignal && from.Kind != StepKind.ReadSignal) (to.Least, to.Most) = (from.Least, from.Most);
+    }
     static void ProfileOf(MacroStep from, MacroStep to)
     {
         to.Profile = from.Profile;
@@ -101,6 +105,8 @@ public static class StepCatalog
         IfVoice = new("Ask Yes or No by voice", () => new() { Kind = StepKind.IfVoice, Text = "", TimeoutMs = 0 }),
         IfIdle = new("IF computer is idle", () => new() { Kind = StepKind.IfIdle, Ms = 300_000 }),
         IfBluetooth = new("IF Bluetooth is connected", () => new() { Kind = StepKind.IfBluetooth, Target = "" }),
+        WaitSignal = new("Wait for Wi-Fi signal strength", () => new() { Kind = StepKind.WaitSignal, Least = 50, TimeoutMs = 0 }),
+        IfSignal = new("IF Wi-Fi signal strength", () => new() { Kind = StepKind.IfSignal, Least = 50 }),
         IfVariable = new("IF variable", () => new() { Kind = StepKind.IfVariable, Variable = "", Test = TextTest.Equals, Text = "" }),
         IfDevice = new("IF device is connected", () => new() { Kind = StepKind.IfDevice, Part = "" }),
         IfProfile = new("IF device profile is active", () => new() { Kind = StepKind.IfProfile, Part = "" }),
@@ -201,6 +207,9 @@ public static class StepCatalog
             Join("Wi-Fi", null,
                 Way("On or off", new("Wi-Fi on or off", () => new() { Kind = StepKind.Wifi })),
                 Way("Connect", new("Connect to Wi-Fi", () => new() { Kind = StepKind.ConnectWifi, Target = "", TimeoutMs = NetworkSteps.UsualTime }))),
+            Join("Wi-Fi signal strength", Signal,
+                Way("Save to a variable", new("Save the Wi-Fi signal strength", () => new() { Kind = StepKind.ReadSignal })),
+                Way("Wait", WaitSignal), Way("IF", IfSignal)),
             Join("Bluetooth", (from, to) => to.Target ??= from.Target,
                 Way("On or off", new("Bluetooth on or off", () => new() { Kind = StepKind.Bluetooth })),
                 Way("Connect a device", new("Connect a Bluetooth device", () => new() { Kind = StepKind.ConnectBluetooth, Target = "", TimeoutMs = NetworkSteps.UsualTime })),
@@ -265,7 +274,7 @@ public static class StepCatalog
             Join("Wait for a time", null,
                 Way("Duration", new("Wait", () => new() { Kind = StepKind.Wait, Ms = 1000 })),
                 Way("Clock time", new("Wait for a clock time", () => new() { Kind = StepKind.WaitTime, Text = "12:00" }))),
-            WaitInput, WaitVoice, WaitSound, WaitWindow, WaitFile, WaitClipboard),
+            WaitInput, WaitVoice, WaitSound, WaitWindow, WaitFile, WaitClipboard, WaitSignal),
             new StepMenu("Screen", WaitPixel, WaitImage, WaitObject, WaitScreen)),
         Variables = new("Variables", "#38BDF8", "M8,4 q-3,0 -3,3 v2.5 q0,2.5 -2,2.5 q2,0 2,2.5 v2.5 q0,3 3,3 M16,4 q3,0 3,3 v2.5 q0,2.5 2,2.5 q-2,0 -2,2.5 v2.5 q0,3 -3,3 M9.5,9 l5,6 M14.5,9 l-5,6", Here(
             Join("Create or set a variable", Name,
@@ -279,7 +288,7 @@ public static class StepCatalog
             Plain("ELSE", StepKind.Else), Plain("END IF", StepKind.EndIf), IfVariable, new("IF user answers", IfAsk.Make)),
             new StepMenu("Screen", IfPixel, IfImage, IfText, IfCode, IfObject),
             new StepMenu("Programs and files", IfWindow, IfFile, IfClipboard),
-            new StepMenu("Computer and devices", IfLoad, IfBattery, IfIdle, IfDevice, IfProfile, IfNetwork, IfBluetooth)),
+            new StepMenu("Computer and devices", IfLoad, IfBattery, IfIdle, IfDevice, IfProfile, IfNetwork, IfSignal, IfBluetooth)),
         Repeat = new("Repeat", "#F05D5E", "M5,12 a7,7 0 0 1 12,-5 l2,2 M19,4.5 v4.5 h-4.5 M19,12 a7,7 0 0 1 -12,5 l-2,-2 M5,19.5 v-4.5 h4.5", Here(
             Join("REPEAT", null,
                 new("Times", new("REPEAT", () => new() { Kind = StepKind.Repeat, Count = 2 }), s => s is { Kind: StepKind.Repeat, If: null, Each: not true }),
@@ -313,7 +322,7 @@ public static class StepCatalog
 
     /// <summary>Every IF on its own, in the order of the IF menu. A REPEAT shows them in a list.</summary>
     public static IReadOnlyList<StepChoice> Conditions => field ??= [IfWindow.Ways[0].Choice, IfWindow.Ways[1].Choice, IfFile, IfClipboard, IfPixel, IfImage, IfText, IfCode, IfObject, IfVariable, IfAsk, IfVoice,
-        .. IfBattery.Ways.Select(w => w.Choice), IfLoad, IfIdle, IfDevice, IfProfile, .. IfNetwork.Ways.Select(w => w.Choice), IfBluetooth];
+        .. IfBattery.Ways.Select(w => w.Choice), IfLoad, IfIdle, IfDevice, IfProfile, .. IfNetwork.Ways.Select(w => w.Choice), IfSignal, IfBluetooth];
 
     /// <summary>The joined steps of all menus.</summary>
     static IReadOnlyList<StepChoice> Joined => field ??= [.. Groups.SelectMany(g => g.Choices).Where(c => c.Ways.Count > 0).Distinct()];

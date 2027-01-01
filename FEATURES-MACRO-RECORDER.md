@@ -158,6 +158,7 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 | Open a web address | Opens a page in your browser. |
 | IF network or server works | **Internet or network** plays the steps inside when the internet, any network or a network cable is connected. **Wi-Fi** tests whether any Wi-Fi network, or the one that you choose, is connected. **Ping server** asks a server whether it answers. **DNS check** tests whether DNS gives an IP address for a name, and saves the address. |
 | Wi-Fi | **On or off** turns it on, off or the other way, like the button in Windows. **Connect** connects to a network that Windows has saved. |
+| Wi-Fi signal strength | **Save to a variable** saves the strength of the Wi-Fi signal in percent. **Wait** waits until the signal is strong or weak enough. **IF** compares it. |
 | Bluetooth | **On or off** turns it on, off or the other way. **Connect a device** connects paired headphones, speakers and other sound devices, and waits for the others. **IF connected** tests whether any Bluetooth device, or the one that you choose, is connected. |
 | Wake another computer | Wakes a computer of your network with Wake-on-LAN. |
 
@@ -165,6 +166,7 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 - **IF network or server works > Ping server** asks a server, by its name or IP address, whether it answers. It adds an IF block: with **IF True** the steps inside are played when the server answers, with **IF False** when it does not, and with **ELSE** between them you have steps for both. **REPEAT IF** has it too, for example to wait until a server is back. You choose how long the answer is waited for, 4 seconds at first. The same server is pinged at most once a second. Some servers never answer a ping, although they work, so try yours with **Test**.
 - **IF network or server works > DNS check** tests whether DNS gives an IP address for a name, such as `google.com`. It is an IF block like **Ping server**: **IF True** when an address comes, **IF False** when it does not. It asks the DNS server of your network every time, so an old answer in the memory of Windows or a line in the hosts file does not count. **Test** shows the address. The step brings the variable `dns_ip` with it, and the address goes there, so the next steps can use it as `{dns_ip}`. You can change the name or leave it empty. When no address comes, the variable keeps what it had.
 - **Connect to Wi-Fi** needs no password, because it uses what Windows has saved. Connect to a new network once in Windows first. The next step begins when the network has given the computer an address.
+- **Wi-Fi signal strength**: the IF and the wait compare it with at least, at most or between the percents that you give. All three save the percent to the variable `wifi_signal`, or another one that you choose. It is 0 when Wi-Fi is off or not connected.
 - **Connect a Bluetooth device** works for devices that are paired with the computer. Windows lets programs connect only sound devices. Others, such as mice and controllers, connect by themselves when you turn them on, and the step waits for that.
 - Both are tried again until the time limit, 30 seconds at first, runs out. Then the macro stops, goes on or goes to a label.
 - **Choose** lists the saved networks and the paired devices. Turning Bluetooth off also cuts a Bluetooth mouse and keyboard.
@@ -274,6 +276,7 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 | Wait for a window or program | Waits until a window appears or is gone, or until a program is running or has closed. |
 | Wait for a file or folder | Waits until a file or folder changes, exists or is gone. |
 | Wait for a change on the clipboard | Waits until something is copied. |
+| Wait for Wi-Fi signal strength | Also in [Web and network](#web-and-network), which tells more. |
 | Screen > Wait for pixel color, Wait for an image, Wait for an object | The same steps as in [Screen](#screen), with **Wait** chosen. |
 | Screen > Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. |
 
