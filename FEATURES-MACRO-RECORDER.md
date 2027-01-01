@@ -90,6 +90,7 @@ The first two need a driver. See [Game controllers](FEATURES-DEVICEMACRO.md#game
 | Wait for a window | Waits until a window appears or is gone. |
 | Wait for user voice command | Waits until you say one of the words on your list. It is also in [User input](#user-input), which tells more. |
 | Wait for a program | Waits until a program is running or has closed. |
+| Wait for pixel color | Waits until one place on the screen gets a color, or changes to another. It is also in [Pixel color](#pixel-color), which tells more. |
 | Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. |
 | Wait for a change on the clipboard | Waits until something is copied. |
 | Wait for a file | Waits until a file or folder changes, exists or is gone. |

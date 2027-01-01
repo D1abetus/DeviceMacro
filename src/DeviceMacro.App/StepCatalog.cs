@@ -23,7 +23,8 @@ public static class StepCatalog
     static StepChoice Plain(string name, StepKind kind) => new(name, () => new() { Kind = kind }, false);
     static StepChoice Power(string name, PowerAction action) => new(name, () => new() { Kind = StepKind.Power, Power = action }, false);
 
-    /// <summary>It is both a wait and input from the user, so it is in both menus.</summary>
+    // These are in the Wait menu and in the menu of what they wait for.
+    static readonly StepChoice WaitPixel = new("Wait for pixel color", () => new() { Kind = StepKind.WaitPixel, Color = "#FF0000", X = 0, Y = 0, TimeoutMs = 0 });
     static readonly StepChoice WaitVoice = new("Wait for user voice command", () => new() { Kind = StepKind.WaitVoice, Texts = [], TimeoutMs = 0 });
 
     static readonly StepGroup
@@ -44,6 +45,7 @@ public static class StepCatalog
             new("Wait for a window", () => new() { Kind = StepKind.WaitWindow, Target = "", Title = "", TimeoutMs = 0 }),
             WaitVoice,
             new("Wait for a program", () => new() { Kind = StepKind.WaitProcess, Target = "", TimeoutMs = 0 }),
+            WaitPixel,
             new("Wait for a change on the screen", () => new() { Kind = StepKind.WaitScreen, Area = SearchArea.Region, Region = [0, 0, 400, 300], Tolerance = 0, TimeoutMs = 0 }),
             new("Wait for a change on the clipboard", () => new() { Kind = StepKind.WaitClipboard, TimeoutMs = 0 }),
             new("Wait for a file", () => new() { Kind = StepKind.WaitFile, Target = "", TimeoutMs = 0 }),
@@ -85,7 +87,7 @@ public static class StepCatalog
             new("Type date or time", () => new() { Kind = StepKind.TypeDate, Format = "yyyy-MM-dd HH:mm" })),
         Color = new("Pixel color", "#E879B9", "M4,20 l1,-4 l8,-8 l3,3 l-8,8 Z M12,6.5 l5.5,5.5 M14.5,8 l3,-3.5 q2,-1.5 3,0 q1,1.5 -.5,2.5 l-3.5,3",
             new("Find a pixel color", () => new() { Kind = StepKind.FindPixel, Color = "#FF0000", Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),
-            new("Wait for pixel color", () => new() { Kind = StepKind.WaitPixel, Color = "#FF0000", X = 0, Y = 0, TimeoutMs = 0 }),
+            WaitPixel,
             new("IF pixel has a color", () => new() { Kind = StepKind.IfPixel, Color = "#FF0000", X = 0, Y = 0 })),
         Image = new("Image", "#B48CF2", "M3,5 h18 v14 h-18 Z M3,16 l5,-5 l4,4 l3,-3 l6,5 M16,9 h.5",
             new("Find an image", () => new() { Kind = StepKind.FindImage, Tolerance = 0, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }),

@@ -278,6 +278,7 @@ public partial class UiTests
         Assert.Contains(StepCatalog.Conditions, c => c.Name == "Voice command Yes or No");
         // It is a wait too.
         Assert.Contains(Group("Wait").Choices, c => c.Name == "Wait for user voice command");
+        foreach (var menu in new[] { "Wait", "Pixel color" }) Assert.Contains(Group(menu).Choices, c => c.Name == "Wait for pixel color" && c.Make().Kind == StepKind.WaitPixel);
 
         var wait = WaitVoice("jump", "stop");
         (wait.Device, wait.TimeoutMs, wait.GoOn) = ("Headset", 5000, true);
