@@ -315,7 +315,6 @@ public sealed class MainWindow : Window
             _model.Say($"The file is not there any more: {item.Id}");
             return;
         }
-        bool Same(string? file) => string.Equals(file, item.Id, StringComparison.OrdinalIgnoreCase);
         if (item.Kind == RecentKind.Sound)
         {
             if (_clipWindows.FirstOrDefault(w => ((ClipPart)w.Part).ShowFile(item.Id)) is { } its) its.BringForward();

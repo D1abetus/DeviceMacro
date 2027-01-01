@@ -218,7 +218,8 @@ public class FolderViewTests
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && w.Keyboard.IsEffectivelyVisible; }, "keyboard");
             w.Keyboard.Show(KeyboardSection.Macro);
             w.Keyboard.Buttons.OpenMacros();
-            Draw(w);
+            // A keyboard that has just connected can still draw its page again.
+            await Wait.Until(() => { Draw(w); return w.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "Folder Games"); }, "the folders");
             UiTests.Press(NamedButton(w, "Folder Games"));
             UiTests.Press(CardOf(w, "Heal"));
             UiTests.Shot(w, "609-for-a-button");
