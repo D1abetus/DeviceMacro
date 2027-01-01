@@ -10,7 +10,7 @@ using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 
-public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Step, Bubble, Highlight, Hide, Clone, Heal }
+public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Figure, Step, Bubble, Highlight, Hide, Clone, Heal }
 
 /// <summary>How the size of a selection is decided while it is drawn.</summary>
 public enum SelectSize { Any, Fixed, Ratio }
@@ -45,6 +45,9 @@ public sealed class ImageSettings
     public Letters Letters { get; set; }
     /// <summary>What the next numbered steps look like.</summary>
     public StepShape Shape { get; set; }
+    /// <summary>What the Shapes tool draws, and how many quarters it is turned.</summary>
+    public Figure Figure { get; set; } = Figure.Triangle;
+    public int Quarters { get; set; }
     public bool Filled { get; set; }
     public int Strength { get; set; } = 12;
     /// <summary>Width divided by height for cropping. 0 is free.</summary>
@@ -984,7 +987,7 @@ public sealed class ImageView : Control
                 break;
             case ImageTool.Move when _old is { } mark:
                 mark = _side switch { (-1, _) => mark with { A = Straight(mark.B, new(mark.A.X + dx, mark.A.Y + dy), mark.Kind, shift) }, (1, _) => mark with { B = Straight(mark.A, new(mark.B.X + dx, mark.B.Y + dy), mark.Kind, shift) }, _ => mark.Moved(dx, dy) };
-                Pending(d.With(d.Layer with { Mark = mark }));
+                Pending(d.With(d.Layer with { Mark = mark.Looking(_old.B.X < _old.A.X) }));
                 break;
             case ImageTool.Move when _moving is { } f:
                 // Whole pixels, or moving would make the image softer.
@@ -1002,8 +1005,8 @@ public sealed class ImageView : Control
                 _box = SKRect.Intersect(Box(from, p, Settings.Ratio), new(0, 0, d.Width, d.Height));
                 CropChanged?.Invoke();
                 break;
-            case ImageTool.Arrow or ImageTool.Line or ImageTool.Rectangle or ImageTool.Ellipse or ImageTool.Highlight or ImageTool.Bubble:
-                Pending(With(d, NewMark(KindOf(_tool), from, Straight(from, p, KindOf(_tool), shift))));
+            case ImageTool.Arrow or ImageTool.Line or ImageTool.Rectangle or ImageTool.Ellipse or ImageTool.Figure or ImageTool.Highlight or ImageTool.Bubble:
+                Pending(With(d, NewMark(KindOf(_tool), from, Straight(from, p, KindOf(_tool), shift)).Looking(false)));
                 break;
         }
     }
@@ -1153,7 +1156,7 @@ public sealed class ImageView : Control
 
     Mark NewMark(MarkKind kind, SKPoint a, SKPoint b) => new()
     {
-        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Letters = Settings.Letters, Shape = Settings.Shape
+        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Letters = Settings.Letters, Shape = Settings.Shape, Figure = Settings.Figure, Quarters = Settings.Quarters
     };
 
     public static ImageDoc With(ImageDoc d, Mark m) => d.Add(new() { Name = m.Name, Mark = m, Blend = m.Kind == MarkKind.Highlight ? SKBlendMode.Multiply : SKBlendMode.SrcOver });

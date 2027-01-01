@@ -3,7 +3,7 @@ using SkiaSharp;
 namespace DeviceMacro.App.Images;
 
 /// <summary>What a numbered step looks like. The names are kept in the files of ImageMacro, so they must not change.</summary>
-public enum StepShape { Circle, Number, Box, Triangle, Hexagon, Star, Heart, Question, Exclamation, Up, UpRight, Right, DownRight, Down, DownLeft, Left, UpLeft }
+public enum StepShape { Circle, Number, Box, Triangle, Hexagon, Star, Heart, Question, Exclamation, Up, UpRight, Right, DownRight, Down, DownLeft, Left, UpLeft, Gear, Check, Cross }
 
 /// <summary>The shapes of numbered steps. The number is inside a shape that has room for it, and otherwise beside it. All of it together has its middle at A.</summary>
 public sealed partial record Mark
@@ -15,6 +15,7 @@ public sealed partial record Mark
         StepShape.Number => "Only the number",
         StepShape.Question => "Question mark",
         StepShape.Exclamation => "Exclamation mark",
+        StepShape.Check => "Check mark",
         StepShape.Up => "Arrow up",
         StepShape.UpRight => "Arrow up and right",
         StepShape.Right => "Arrow right",
@@ -42,6 +43,7 @@ public sealed partial record Mark
             case StepShape.Hexagon: return new(Around(-1.15f, -1, 1.15f, 1), A, r * 1.65f);
             case StepShape.Triangle: return new(Around(-1.5f, -1.35f, 1.5f, 1.15f), new(A.X, A.Y + r * 0.42f), r * 1.35f);
             case StepShape.Star: return new(Around(-1.6f, -1.55f, 1.6f, 1.5f), new(A.X, A.Y + r * 0.08f), r * 1.35f);
+            case StepShape.Gear: return new(Around(-1.4f, -1.4f, 1.4f, 1.4f), A, r * 1.6f);
             case StepShape.Heart: return new(Around(-1.3f, -1.1f, 1.3f, 1.25f), new(A.X, A.Y - r * 0.12f), r * 1.7f);
         }
         float wide = Math.Max(WidthOf(Text), FontSize * 0.3f), high = FontSize * 0.73f, gap = FontSize * 0.2f;
@@ -51,6 +53,12 @@ public sealed partial record Mark
             var box = Box(A);
             box.Inflate(gap / 2, gap / 2);
             return new(box, A, 0);
+        }
+        if (Shape is StepShape.Check or StepShape.Cross)
+        {
+            // The mark is where a list has it, before the number.
+            float mark = FontSize * 1.25f, half = (mark + gap + wide) / 2;
+            return new(new(A.X - half, A.Y - mark / 2, A.X + half, A.Y + mark / 2), new(A.X + half - wide / 2, A.Y), 0);
         }
         if (Shape is StepShape.Question or StepShape.Exclamation)
         {
@@ -94,20 +102,26 @@ public sealed partial record Mark
                 break;
             case StepShape.Star: Corners(10, r * 1.7f, r * 0.98f, 0, new(A.X, A.Y + r * 0.12f)); break;
             case StepShape.Heart:
-                float w = box.Width / 2, h = box.Height;
-                path.MoveTo(box.MidX, box.Bottom);
-                path.CubicTo(box.MidX - w * 0.55f, box.Top + h * 0.8f, box.Left, box.Top + h * 0.6f, box.Left, box.Top + h * 0.3f);
-                path.CubicTo(box.Left, box.Top - h * 0.06f, box.MidX - w * 0.28f, box.Top - h * 0.1f, box.MidX, box.Top + h * 0.17f);
-                path.CubicTo(box.MidX + w * 0.28f, box.Top - h * 0.1f, box.Right, box.Top - h * 0.06f, box.Right, box.Top + h * 0.3f);
-                path.CubicTo(box.Right, box.Top + h * 0.6f, box.MidX + w * 0.55f, box.Top + h * 0.8f, box.MidX, box.Bottom);
-                path.Close();
+                HeartIn(path, box);
                 canvas.DrawPath(path, full);
                 break;
+            case StepShape.Gear: InPlace(GearBody(box.Width, box.Height)); break;
+            case StepShape.Check: InPlace(PathOf(Figure.Check, box.Height, box.Height)); break;
+            case StepShape.Cross: InPlace(PathOf(Figure.Cross, box.Height, box.Height)); break;
             case StepShape.Number: break;
             case StepShape.Question or StepShape.Exclamation:
                 using (var sign = SignPen) canvas.DrawText(Sign, box.Left, box.Bottom, sign);
                 break;
             default: new Mark { Kind = MarkKind.Arrow, A = at.Tail, B = at.Tip, Color = Color, Size = FontSize * 0.17f }.Draw(canvas); break;
+        }
+
+        void InPlace(SKPath made)
+        {
+            using (made)
+            {
+                made.Offset(box.Left, box.Top);
+                canvas.DrawPath(made, full);
+            }
         }
 
         // Every other corner is at another distance.

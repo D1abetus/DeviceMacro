@@ -118,7 +118,7 @@ public static class ImageFiles
                     o["mark"] = new JsonObject
                     {
                         ["kind"] = m.Kind.ToString(), ["x1"] = m.A.X, ["y1"] = m.A.Y, ["x2"] = m.B.X, ["y2"] = m.B.Y, ["color"] = m.Color.ToString(), ["size"] = m.Size, ["filled"] = m.Filled,
-                        ["text"] = m.Text, ["fontSize"] = m.FontSize, ["font"] = m.Font, ["bold"] = m.Letters.HasFlag(Letters.Bold), ["italic"] = m.Letters.HasFlag(Letters.Italic), ["underline"] = m.Letters.HasFlag(Letters.Underline), ["strikethrough"] = m.Letters.HasFlag(Letters.Strikethrough), ["angle"] = m.Angle, ["wide"] = m.Wide, ["shape"] = m.Shape.ToString()
+                        ["text"] = m.Text, ["fontSize"] = m.FontSize, ["font"] = m.Font, ["bold"] = m.Letters.HasFlag(Letters.Bold), ["italic"] = m.Letters.HasFlag(Letters.Italic), ["underline"] = m.Letters.HasFlag(Letters.Underline), ["strikethrough"] = m.Letters.HasFlag(Letters.Strikethrough), ["angle"] = m.Angle, ["wide"] = m.Wide, ["shape"] = m.Shape.ToString(), ["figure"] = m.Figure.ToString(), ["quarters"] = m.Quarters, ["mirrored"] = m.Mirrored
                     };
                 layers.Add((JsonNode)o);
             }
@@ -180,7 +180,8 @@ public static class ImageFiles
                     Filled = (bool)m["filled"]!, Text = (string)m["text"]!, FontSize = (float)m["fontSize"]!, Font = (string)m["font"]!,
                     // Files from before 0.48.0 have only the first one.
                     Letters = ((bool)m["bold"]! ? Letters.Bold : 0) | ((bool?)m["italic"] == true ? Letters.Italic : 0) | ((bool?)m["underline"] == true ? Letters.Underline : 0) | ((bool?)m["strikethrough"] == true ? Letters.Strikethrough : 0),
-                    Angle = (float?)m["angle"] ?? 0, Wide = (float?)m["wide"] ?? 0, Shape = m["shape"] is { } shape ? Enum.Parse<StepShape>((string)shape!) : StepShape.Circle
+                    Angle = (float?)m["angle"] ?? 0, Wide = (float?)m["wide"] ?? 0, Shape = m["shape"] is { } shape ? Enum.Parse<StepShape>((string)shape!) : StepShape.Circle,
+                    Figure = m["figure"] is { } figure ? Enum.Parse<Figure>((string)figure!) : Figure.Square, Quarters = (((int?)m["quarters"] ?? 0) % 4 + 4) % 4, Mirrored = (bool?)m["mirrored"] == true
                 },
                 Pixels = l["mark"] == null ? Picture($"{i}.png") : null,
                 Mask = zip.GetEntry($"{i}-mask.png") != null ? ToMask(Picture($"{i}-mask.png")) : null

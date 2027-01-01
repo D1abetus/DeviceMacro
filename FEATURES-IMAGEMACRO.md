@@ -22,7 +22,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Brush (B), Eraser (E) | Paint and erase, with size, hardness and opacity. The eraser is round or a box. |
 | Fill (G) | Fills what has nearly the same color. |
 | Text (T) | Click the image and write straight on it. The frame moves the text, its squares change the width and the size, and the round handle turns it. Buttons for bold, italic, underline and strikethrough, and Ctrl+B, Ctrl+I and Ctrl+U while you write. |
-| Arrow (A), Line (K), Box (R), Ellipse (O), Numbered step (N), Speech bubble, Highlighter (Q) | Mark things on the image. Each mark is a layer, so it can be moved and changed later. A numbered step is a circle, box, triangle, hexagon, star, heart, question mark, exclamation mark, an arrow in one of eight directions, or only the number. |
+| Arrow (A), Line (K), Box (R), Ellipse (O), Numbered step (N), Speech bubble, Highlighter (Q) | Mark things on the image. Each mark is a layer, so it can be moved and changed later. A numbered step is a circle, box, triangle, hexagon, star, heart, gear, check mark, X, question mark, exclamation mark, an arrow in one of eight directions, or only the number. |
+| Shapes (U) | 29 shapes in five groups: basic shapes, polygons and stars, arrows, callouts and symbols such as a check mark, a gear and a heart. They are lines or filled, can be turned, and look to where they are dragged. |
 | Blur and pixelate (P) | Hides a part of the image for good. **Pen** draws over it, **Box** hides a box, and **Layer** changes the whole layer or the selected part, with a slider for the strength and a button to apply it. |
 | Clone stamp (S) | Copies one place over another. |
 | Repair brush (J) | Takes away spots, scratches and small things. |

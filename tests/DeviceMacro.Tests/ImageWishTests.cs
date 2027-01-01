@@ -701,7 +701,7 @@ public class ImageWishTests
         foreach (var (i, shape) in all.Index())
         {
             Choose(shape);
-            var at = Spot(w, 100 + i % 6 * 180, 110 + i / 6 * 200);
+            var at = Spot(w, 90 + i % 7 * 150, 110 + i / 7 * 200);
             Pull(w, at, at);
             var m = part.Image!.Layer.Mark!;
             Assert.Equal((shape, (i + 1).ToString()), (m.Shape, m.Text));
@@ -718,12 +718,87 @@ public class ImageWishTests
         // A ready one is changed with the same button, and a file keeps its shape.
         part.Use(ImageTool.Move);
         Choose(StepShape.Heart);
-        Assert.Equal((StepShape.Heart, "17"), (part.Image!.Layer.Mark!.Shape, part.Image.Layer.Mark.Text));
+        Assert.Equal((StepShape.Heart, "20"), (part.Image!.Layer.Mark!.Shape, part.Image.Layer.Mark.Text));
         UiTests.Shot(w, "wish-steps-change");
         string file = Path.Combine(Temp(), "steps" + ImageFiles.Own);
         ImageFiles.Save(part.Image, file);
         Assert.Equal(part.Image.Layers.Select(l => l.Mark), ImageFiles.Open(file).Layers.Select(l => l.Mark));
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_shapes_tool_draws_many_shapes()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.SetImage(ImageDoc.Empty(1100, 620, SKColors.White), "Shapes");
+        Jobs();
+        // It is right under the tools for an ellipse and a box.
+        int place = Array.FindIndex(ImageTools.All, t => t.Tool == ImageTool.Figure);
+        Assert.Equal(ImageTool.Ellipse, ImageTools.All[place - 2].Tool);
+        part.Use(ImageTool.Figure);
+        part.View.Settings.LineSize = 5;
+        void Choose(Figure f)
+        {
+            Press(part, "Shape");
+            if (f == Figure.Star5) UiTests.Shot(w, "wish-shapes-menu");
+            w.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == Mark.NameOf(f)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Jobs();
+        }
+        var all = Enum.GetValues<Figure>();
+        Assert.Equal(all.Order(), Mark.FigureGroups.SelectMany(g => g.Figures).Order());
+        foreach (var (i, figure) in all.Index())
+        {
+            Choose(figure);
+            part.View.Settings.Filled = i % 2 == 1;
+            float x = 30 + i % 8 * 133, y = 20 + i / 8 * 150;
+            Pull(w, Spot(w, x, y), Spot(w, x + 105, y + 105));
+            var m = part.Image!.Layer.Mark!;
+            Assert.Equal((MarkKind.Figure, figure, i % 2 == 1), (m.Kind, m.Figure, m.Filled));
+            // It fills the box that was dragged, and stays in its frame.
+            using var path = Mark.PathOf(figure, 200, 100);
+            var b = path.TightBounds;
+            Assert.InRange(Math.Abs(b.Left) + Math.Abs(b.Top) + Math.Abs(b.Right - 200) + Math.Abs(b.Bottom - 100), 0, 12);
+            // It turns and is mirrored with the image.
+            foreach (var turn in new[] { SKMatrix.CreateRotationDegrees(90, 60, 60), SKMatrix.CreateScale(-1, 1, 60, 60), SKMatrix.CreateScale(1, -1, 60, 60) })
+            {
+                var one = (m with { A = new(20, 30), B = new(100, 80), Filled = true }).Turned(1);
+                Assert.InRange(Differ(c => { c.SetMatrix(turn); one.Draw(c); }, c => one.Through(turn, 1).Draw(c)), 0, 40);
+            }
+        }
+        UiTests.Shot(w, "wish-shapes");
+
+        // An arrow looks to where it is dragged.
+        Choose(Figure.Arrow);
+        Pull(w, Spot(w, 980, 500), Spot(w, 860, 560));
+        Assert.True(part.Image!.Layer.Mark!.Mirrored);
+        // A ready one is changed and turned with the same buttons, and a file keeps it.
+        part.Use(ImageTool.Move);
+        Choose(Figure.Cloud);
+        Press(part, "Turn the shape");
+        var now = part.Image!.Layer.Mark!;
+        Assert.Equal((Figure.Cloud, 1, true), (now.Figure, now.Quarters, now.Mirrored));
+        UiTests.Shot(w, "wish-shapes-change");
+        string file = Path.Combine(Temp(), "shapes" + ImageFiles.Own);
+        ImageFiles.Save(part.Image, file);
+        Assert.Equal(part.Image.Layers.Select(l => l.Mark), ImageFiles.Open(file).Layers.Select(l => l.Mark));
+        w.Close();
+
+        // How many points of two pictures are clearly different.
+        static int Differ(Action<SKCanvas> a, Action<SKCanvas> b)
+        {
+            using var one = Draw(a);
+            using var two = Draw(b);
+            return Enumerable.Range(0, 120 * 120).Count(i => Math.Abs(one.GetPixel(i % 120, i / 120).Alpha - two.GetPixel(i % 120, i / 120).Alpha) > 128);
+        }
+        static SKBitmap Draw(Action<SKCanvas> draw)
+        {
+            var made = new SKBitmap(120, 120);
+            using var canvas = new SKCanvas(made);
+            canvas.Clear();
+            draw(canvas);
+            return made;
+        }
     }
 
     [AvaloniaFact]

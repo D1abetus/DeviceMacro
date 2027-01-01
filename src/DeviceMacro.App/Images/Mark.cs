@@ -5,7 +5,7 @@ using SkiaSharp;
 namespace DeviceMacro.App.Images;
 
 /// <summary>The names are kept in the files of ImageMacro, so they must not change.</summary>
-public enum MarkKind { Arrow, Line, Rectangle, Ellipse, Text, Step, Bubble, Highlight }
+public enum MarkKind { Arrow, Line, Rectangle, Ellipse, Text, Step, Bubble, Highlight, Figure }
 
 /// <summary>How the letters of a text look.</summary>
 [Flags]
@@ -40,6 +40,7 @@ public sealed partial record Mark
         MarkKind.Text => Text.Length > 0 ? Short(Text) : "Text",
         MarkKind.Step => $"Step {Text}",
         MarkKind.Bubble => Text.Length > 0 ? Short(Text) : "Speech bubble",
+        MarkKind.Figure => NameOf(Figure),
         _ => Kind.ToString()
     };
 
@@ -48,7 +49,7 @@ public sealed partial record Mark
     public Mark Moved(float x, float y) => this with { A = new(A.X + x, A.Y + y), B = new(B.X + x, B.Y + y) };
 
     /// <summary>The same mark after the image was turned or made bigger. Texts stay upright.</summary>
-    public Mark Through(SKMatrix m, float scale) => this with { A = m.MapPoint(A), B = m.MapPoint(B), Size = Size * scale, FontSize = FontSize * scale, Wide = Wide * scale };
+    public Mark Through(SKMatrix m, float scale) => (this with { A = m.MapPoint(A), B = m.MapPoint(B), Size = Size * scale, FontSize = FontSize * scale, Wide = Wide * scale }).TurnedBy(m);
 
     SKRect Box => new(Math.Min(A.X, B.X), Math.Min(A.Y, B.Y), Math.Max(A.X, B.X), Math.Max(A.Y, B.Y));
     float StepRadius => FontSize * 0.85f;
@@ -71,7 +72,7 @@ public sealed partial record Mark
                 MarkKind.Bubble => SKRect.Union(BubbleBox, new(B.X, B.Y, B.X + 1, B.Y + 1)),
                 _ => Box
             };
-            float more = Kind switch { MarkKind.Arrow => Size * 2, MarkKind.Line or MarkKind.Rectangle or MarkKind.Ellipse => Size / 2, _ => 0 };
+            float more = Kind switch { MarkKind.Arrow => Size * 2, MarkKind.Line or MarkKind.Rectangle or MarkKind.Ellipse or MarkKind.Figure => Size / 2, _ => 0 };
             r.Inflate(more, more);
             return r;
         }
@@ -249,6 +250,9 @@ public sealed partial record Mark
         {
             case MarkKind.Line: canvas.DrawLine(A, B, line); break;
             case MarkKind.Rectangle: canvas.DrawRoundRect(Box, Filled ? 0 : Size / 2, Filled ? 0 : Size / 2, Filled ? full : line); break;
+            case MarkKind.Figure:
+                using (var path = FigurePath()) canvas.DrawPath(path, Filled ? full : line);
+                break;
             case MarkKind.Ellipse: canvas.DrawOval(Box, Filled ? full : line); break;
             // Its layer multiplies, like a marker pen, so dark letters stay dark.
             case MarkKind.Highlight: canvas.DrawRect(Box, full); break;

@@ -173,6 +173,9 @@ public sealed partial class ImagePart
             case ImageTool.Step: Add([ShapeChoice(s.Shape, v => s.Shape = v), .. Writing()]); break;
             case ImageTool.Arrow or ImageTool.Line: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v, fine: true)); break;
             case ImageTool.Rectangle or ImageTool.Ellipse: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v, fine: true), Check("Filled", s.Filled, v => s.Filled = v)); break;
+            case ImageTool.Figure:
+                Add(FigureChoice(s.Figure, v => s.Figure = v), TurnButton(() => s.Quarters = (s.Quarters + 1) % 4, s.Quarters), Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v, fine: true), Check("Filled", s.Filled, v => s.Filled = v));
+                break;
             case ImageTool.Highlight: Add(Color()); break;
             case ImageTool.Hide:
                 Add(Group([Pick("Pixelate", "Big squares hide secrets better than blur", !s.Blurs, () => s.Blurs = false), Pick("Blur", "Makes it unclear", s.Blurs, () => s.Blurs = true)]),
@@ -242,32 +245,71 @@ public sealed partial class ImagePart
             }
             return new() { Source = ToBitmap(b), Width = side, Height = side };
         }
+        return PictureChoice("Shape of the step", "The shape of the numbered step", now, changed, s => Picture(s, 26), s => Picture(s, 38), 48, 3, Mark.NameOf, false,
+            ("Shapes", [StepShape.Number, StepShape.Circle, StepShape.Box, StepShape.Triangle, StepShape.Hexagon, StepShape.Star, StepShape.Heart, StepShape.Gear, StepShape.Check, StepShape.Cross, StepShape.Question, StepShape.Exclamation]),
+            ("Arrows", [StepShape.UpLeft, StepShape.Up, StepShape.UpRight, StepShape.Left, null, StepShape.Right, StepShape.DownLeft, StepShape.Down, StepShape.DownRight]));
+    }
+
+    /// <summary>The same for the Shapes tool.</summary>
+    Button FigureChoice(Figure now, Action<Figure> changed)
+    {
+        static Control Picture(Figure figure, double side)
+        {
+            using var path = Mark.PathOf(figure, (float)side, (float)side);
+            var drawn = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse((path.FillType == SKPathFillType.EvenOdd ? "F0 " : "F1 ") + path.ToSvgPathData()), Fill = Ui.Accent, Stroke = Ui.Outline, StrokeThickness = 1.3, StrokeJoin = PenLineJoin.Round };
+            var all = new Panel { Width = side, Height = side, Children = { drawn } };
+            // They look much like each other.
+            if (figure is >= Figure.Pentagon and <= Figure.Octagon) all.Children.Add(new TextBlock { Text = (figure - Figure.Pentagon + 5).ToString(CultureInfo.InvariantCulture), FontSize = side * 0.45, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            return all;
+        }
+        return PictureChoice("Shape", "What the tool draws", now, changed, f => Picture(f, 18), f => Picture(f, 24), 38, 8, Mark.NameOf, true, [.. Mark.FigureGroups.Select(g => (g.Name, g.Figures.Select(f => (Figure?)f).ToArray()))]);
+    }
+
+    /// <summary>Turns the shape by a quarter. Its arrow shows where the top of the shape is now.</summary>
+    static Button TurnButton(Action turn, int quarters)
+    {
+        Button? b = null;
+        b = ClipTools.Tool("Turn the shape", ImageTools.Up, "A quarter to the right. The arrow shows where its top is.", () =>
+        {
+            turn();
+            quarters = (quarters + 1) % 4;
+            Show();
+        });
+        void Show() => ((Control)b!.Content!).RenderTransform = new RotateTransform(quarters * 90);
+        Show();
+        return b;
+    }
+
+    /// <summary>A button with the picture of what is chosen. It opens the others in groups.</summary>
+    /// <param name="below">The groups are below each other, and not side by side.</param>
+    Button PictureChoice<T>(string name, string tip, T now, Action<T> changed, Func<T, Control> small, Func<T, Control> big, double side, int columns, Func<T, string> nameOf, bool below, params (string Name, T?[] Items)[] groups) where T : struct, Enum
+    {
         var open = new Button { Height = 31, Padding = new Thickness(6, 0), VerticalContentAlignment = VerticalAlignment.Center };
-        void Show() => open.Content = Ui.Row(Picture(now, 26), new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M0,0 L5,5 L10,0"), Stroke = Ui.Outline, StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center });
-        AutomationProperties.SetName(open, "Shape of the step");
-        ToolTip.SetTip(open, "The shape of the numbered step");
+        void Show() => open.Content = Ui.Row(small(now), new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M0,0 L5,5 L10,0"), Stroke = Ui.Outline, StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center });
+        AutomationProperties.SetName(open, name);
+        ToolTip.SetTip(open, tip);
         Show();
         open.Click += (_, _) =>
         {
             var fly = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
-            Control Table(params StepShape?[] shapes)
+            Control Table(T?[] items)
             {
-                var grid = new Avalonia.Controls.Primitives.UniformGrid { Columns = 3, ColumnSpacing = 4, RowSpacing = 4 };
-                foreach (var shape in shapes)
+                var grid = new Avalonia.Controls.Primitives.UniformGrid { Columns = columns, ColumnSpacing = 4, RowSpacing = 4, Width = columns * (side + 4) - 4, HorizontalAlignment = HorizontalAlignment.Left };
+                foreach (var item in items)
                 {
-                    if (shape is not { } s)
+                    if (item is not { } one)
                     {
                         grid.Children.Add(new Panel());
                         continue;
                     }
-                    var b = new Button { Width = 48, Height = 48, Padding = default, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Content = Picture(s, 38) };
-                    if (s == now) b.Background = Ui.Chosen;
-                    AutomationProperties.SetName(b, Mark.NameOf(s));
-                    ToolTip.SetTip(b, Mark.NameOf(s));
+                    var b = new Button { Width = side, Height = side, Padding = default, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Content = big(one) };
+                    if (one.Equals(now)) b.Background = Ui.Chosen;
+                    AutomationProperties.SetName(b, nameOf(one));
+                    ToolTip.SetTip(b, nameOf(one));
                     b.Click += (_, _) =>
                     {
                         fly.Hide();
-                        changed(now = s);
+                        changed(now = one);
                         Show();
                         _box?.Focus();
                     };
@@ -275,10 +317,8 @@ public sealed partial class ImagePart
                 }
                 return grid;
             }
-            var all = Ui.Row(Ui.Field("Shapes", Table(StepShape.Number, StepShape.Circle, StepShape.Box, StepShape.Triangle, StepShape.Hexagon, StepShape.Star, StepShape.Heart, StepShape.Question, StepShape.Exclamation)),
-                Ui.Field("Arrows", Table(StepShape.UpLeft, StepShape.Up, StepShape.UpRight, StepShape.Left, null, StepShape.Right, StepShape.DownLeft, StepShape.Down, StepShape.DownRight)));
-            all.Spacing = 20;
-            fly.Content = all;
+            fly.Content = new StackPanel { Orientation = below ? Orientation.Vertical : Orientation.Horizontal, Spacing = below ? 10 : 20 };
+            ((StackPanel)fly.Content).Children.AddRange(groups.Select(g => Ui.Field(g.Name, Table(g.Items))));
             fly.ShowAt(open);
         };
         return open;
@@ -359,6 +399,7 @@ public sealed partial class ImagePart
         }
         List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }))];
         if (m.Kind == MarkKind.Step) all.Insert(0, ShapeChoice(m.Shape, v => Set(x => x with { Shape = v })));
+        if (m.Kind == MarkKind.Figure) all.InsertRange(0, [FigureChoice(m.Figure, v => Set(x => x with { Figure = v })), TurnButton(() => Set(x => x.Turned(1)), m.Quarters)]);
         if (m.HasText)
         {
             all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 180, true));
@@ -368,7 +409,7 @@ public sealed partial class ImagePart
             else all.Add(Ui.Button(m.Kind == MarkKind.Step ? "Edit" : "Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, m.Kind == MarkKind.Step ? "Changes the number. Two clicks on it do the same." : "Two clicks on the text do the same"));
         }
         else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v }), fine: true));
-        if (m.Kind is MarkKind.Rectangle or MarkKind.Ellipse) all.Add(Check("Filled", m.Filled, v => Set(x => x with { Filled = v })));
+        if (m.Kind is MarkKind.Rectangle or MarkKind.Ellipse or MarkKind.Figure) all.Add(Check("Filled", m.Filled, v => Set(x => x with { Filled = v })));
         add([.. all]);
     }
     bool _keepOptions;
