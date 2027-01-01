@@ -33,7 +33,7 @@ public partial class UiTests
         var (_, problems) = await PlayCommand(desk, Command("one", true), Command("two", true, true));
         Assert.Equal(["powershell one", "admin powershell two"], desk.Done);
         Assert.Empty(problems);
-        Assert.Null(StepCatalog.Groups.SelectMany(g => g.Choices).Single(c => c.Name == "Run PowerShell command").Make().AsAdmin);
+        Assert.Null(Choice("Run PowerShell command").Make().AsAdmin);
         Assert.True(new Macro { Steps = [Command("one")] }.CanRepeat);
         Assert.False(new Macro { Steps = [Command("one", null, true)] }.CanRepeat);
     }
@@ -70,7 +70,7 @@ public partial class UiTests
     {
         var desk = new FakeDesktop();
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
-        var d = new StepDialog(model, StepCatalog.Groups.SelectMany(g => g.Choices).Single(c => c.Name == "Run PowerShell command").Make(), "Run PowerShell command", ["Failed"]);
+        var d = new StepDialog(model, Choice("Run PowerShell command").Make(), "Run PowerShell command", ["Failed"]);
         d.Show();
         Dispatcher.UIThread.RunJobs();
         CheckBox Box(string name) => d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == name);
@@ -115,7 +115,13 @@ public partial class UiTests
         using var stop = new CancellationTokenSource();
         var long_ = desk.PowerShell($"[IO.File]::WriteAllText('{file}', \"$PID\"); Start-Sleep 100", false, stop.Token);
         int id = 0;
-        await Wait.Until(() => { try { return int.TryParse(File.ReadAllText(file), out id); } catch (IOException) { return false; } }, "the command", 60);
+        // File.ReadAllText keeps others from writing meanwhile, so the command could fail when it writes just then.
+        string Written()
+        {
+            using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            return reader.ReadToEnd();
+        }
+        await Wait.Until(() => { try { return int.TryParse(Written(), out id); } catch (IOException) { return false; } }, "the command", 60);
         using var process = Process.GetProcessById(id);
         stop.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => long_.WaitAsync(TimeSpan.FromSeconds(10)));

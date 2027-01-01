@@ -151,7 +151,7 @@ public partial class UiTests
     public void Wait_for_sound_is_in_two_menus_and_tells_what_it_waits_for()
     {
         foreach (string group in new[] { "Wait", "Audio" }) Assert.Single(StepCatalog.Groups.Single(g => g.Name == group).Choices, c => c.Name == "Wait for sound");
-        var s = StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == "Wait for sound").Make();
+        var s = Choice("Wait for sound").Make();
         Assert.Equal("Audio", StepCatalog.GroupOf(s).Name);
         Assert.Equal("Wait for a sound (none given)", MacroText.Describe(s));
         Assert.Equal("computer sound, without a time limit", MacroText.Details(s));
@@ -174,7 +174,7 @@ public partial class UiTests
         string first, second;
         using (var model = new AppModel(new FakeKeyboard(), new FakeInput(), sounds: sounds, audio: audio))
         {
-            var d = new StepDialog(model, StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == "Wait for sound").Make(), "Wait for sound", ["Late"]);
+            var d = new StepDialog(model, Choice("Wait for sound").Make(), "Wait for sound", ["Late"]);
             d.Show();
             void Settle(Func<bool> done)
             {

@@ -49,7 +49,7 @@ public partial class UiTests
     }
 
     /// <summary>Last picks the button lowest in the window, when the profile row has one with the same text.</summary>
-    static void Click(Window w, string text, bool last = false)
+    internal static void Click(Window w, string text, bool last = false)
     {
         var all = w.GetVisualDescendants().OfType<Button>().Where(x => x.Content as string == text && x.IsEffectivelyVisible).ToList();
         Press(last ? all[^1] : all[0]);
@@ -101,13 +101,24 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    /// <summary>Picks a step from the left edge of the recorder, and says OK in its settings window.</summary>
+    /// <summary>A step by its name in the menus, or by the name of one way of a joined step.</summary>
+    internal static StepChoice Choice(string name) => StepCatalog.Groups.SelectMany(g => g.Choices).SelectMany(c => c.Ways.Select(w => w.Choice).Append(c)).First(c => c.Name == name);
+
+    /// <summary>Picks a step from the left edge of the recorder, and says OK in its settings window. A way of a joined step is chosen at the top of that window.</summary>
     static void AddStep(Window w, string group, string text, Action<StepDialog>? set = null)
     {
         var tool = w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.Flyout is MenuFlyout && Avalonia.Automation.AutomationProperties.GetName(b) == group);
-        ((MenuFlyout)tool.Flyout!).Items.OfType<MenuItem>().First(i => i.Header as string == text).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        var items = ((MenuFlyout)tool.Flyout!).Items.OfType<MenuItem>().SelectMany(i => i.ItemsSource?.OfType<MenuItem>() ?? [i]).ToList();
+        StepWay? way = null;
+        if (!items.Exists(i => i.Header as string == text))
+        {
+            var join = StepCatalog.Groups.Single(g => g.Name == group).Choices.First(c => c.Ways.Any(x => x.Choice.Name == text));
+            (way, text) = (join.Ways.First(x => x.Choice.Name == text), join.Name);
+        }
+        items.First(i => i.Header as string == text).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Dispatcher.UIThread.RunJobs();
         if (Asked<StepDialog>(w) is not { } d) return;
+        if (way?.Label is { } label) Click(d, label);
         set?.Invoke(d);
         Dispatcher.UIThread.RunJobs();
         Click(d, "OK");
@@ -294,7 +305,7 @@ public partial class UiTests
         var g3 = model.Config.FindMacro(Action("G3").MacroId)!;
         Assert.Equal(DeviceIds.K95, g3.Folder); // the device's own folder
         // A shortcut set by pressing it, in either order.
-        AddStep(w, "Keyboard", "Shortcut", d =>
+        AddStep(w, "Keyboard and text", "Press a shortcut", d =>
         {
             Click(d, "Set by pressing keys");
             d.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
@@ -303,11 +314,11 @@ public partial class UiTests
             d.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
         });
         Assert.Equal(["ControlLeft", "KeyA"], g3.Steps.Single().Shortcut!);
-        AddStep(w, "Text", "Type text", d => (d.Step.Text, d.Step.Ms) = ("Hello", 40));
-        AddStep(w, "Windows", "Activate or close a window", d => d.Step.Target = "notepad");
+        AddStep(w, "Keyboard and text", "Type text", d => (d.Step.Text, d.Step.Ms) = ("Hello", 40));
+        AddStep(w, "Programs and files", "Activate or close a window", d => d.Step.Target = "notepad");
         AddStep(w, "Mouse", "Mouse click");
         AddStep(w, "Wait", "Wait");
-        AddStep(w, "Web", "Open a web address", d => d.Step.Target = "youtube.com");
+        AddStep(w, "Web and network", "Open a web address", d => d.Step.Target = "youtube.com");
         AddStep(w, "Audio", "Stop sounds"); // nothing to ask
         Assert.Equal([StepKind.Shortcut, StepKind.Text, StepKind.Focus, StepKind.Click, StepKind.Wait, StepKind.Url, StepKind.StopSounds], g3.Steps.Select(s => s.Kind));
         Shot(w, "6-macro-tool");
@@ -451,7 +462,7 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Choose(w.Keyboard.Buttons, "Macro");
         Click(w, "Create");
-        AddStep(w, "Keyboard", "Press key");
+        AddStep(w, "Keyboard and text", "Press key");
         Click(w, "← Back");
         Click(w, "← Back");
         Assert.Equal(2, model.Config.Macros.Count);
@@ -658,7 +669,7 @@ public partial class UiTests
         Assert.False(w.Mouse.View.IsEffectivelyVisible);
         Assert.Equal(2, Tabs().Length); // the device tabs and profile row stay above the macro section
         Click(w, "Create");
-        AddStep(w, "Text", "Type text", d => d.Step.Text = "hi");
+        AddStep(w, "Keyboard and text", "Type text", d => d.Step.Text = "hi");
         var macro = model.Config.Macros[^1]; // other tests may have saved some
         macro.Name = "Greeting";
         model.Touch();
@@ -1646,7 +1657,7 @@ public partial class UiTests
         AddStep(w, "Audio", "Play a sound");
         AddStep(w, "Audio", "Stop sounds");
         AddStep(w, "Mouse", "Mouse wheel");
-        foreach (string step in new[] { "Go to page", "Stealth on or off", "Change pad color" }) AddStep(w, "Launchpad", step);
+        foreach (string step in new[] { "Change Launchpad page", "Launchpad stealth on or off", "Change Launchpad pad color" }) AddStep(w, "Devices", step);
         Assert.Equal([StepKind.Sound, StepKind.StopSounds, StepKind.Scroll, StepKind.PadPage, StepKind.PadStealth, StepKind.PadColor], macro.Steps.Select(s => s.Kind));
         Shot(w, "23-launchpad-macro");
         // A macro may open another page while this one is being edited.

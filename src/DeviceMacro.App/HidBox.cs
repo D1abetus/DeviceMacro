@@ -39,12 +39,12 @@ public abstract class HidBoxFinder(int vendor, Func<HidDevice, bool> isOurs, Fun
                 {
                     // Windows keeps ordinary keys to itself, so a part with those does not open here either.
                     bool opened = d.TryOpen(out HidStream plain);
-                    if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, without a description, in {d.GetMaxInputReportLength()}, {(opened ? "opened" : "did not open")}");
+                    if (_described.Add(d.DevicePath)) Log.Device($"Found {d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, without a description, in {d.GetMaxInputReportLength()}, {(opened ? "opened" : "did not open")}");
                     if (opened) parts.Add((plain, Told(raw, d.ProductID)));
                     continue;
                 }
                 uint usage = about.DeviceItems.SelectMany(i => i.Usages.GetAllValues()).FirstOrDefault();
-                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, usage {usage:X8}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}");
+                if (_described.Add(d.DevicePath)) Log.Device($"Found {d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, usage {usage:X8}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}");
                 if (isWanted(usage) && d.GetMaxInputReportLength() > 0 && d.TryOpen(out HidStream s)) parts.Add((s, new BoxReader(about).Read));
             }
             catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
@@ -63,7 +63,7 @@ public abstract class HidBoxFinder(int vendor, Func<HidDevice, bool> isOurs, Fun
             if (left > 0)
             {
                 left--;
-                Log.Write($"Report of {product:X4}: {Convert.ToHexString(report)}");
+                Log.Device($"Report of {product:X4}: {Convert.ToHexString(report)}");
             }
             return read(report);
         };
@@ -162,7 +162,7 @@ public sealed class HidStickFinder : IBoxFinder
             try
             {
                 var about = d.GetReportDescriptor();
-                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.VendorID:X4}:{d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, in {d.GetMaxInputReportLength()}");
+                if (_described.Add(d.DevicePath)) Log.Device($"Found {d.VendorID:X4}:{d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, in {d.GetMaxInputReportLength()}");
                 if (d.TryOpen(out HidStream s)) parts.Add((s, new OnlyChanges(new BoxReader(about).Read).Read));
             }
             catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }

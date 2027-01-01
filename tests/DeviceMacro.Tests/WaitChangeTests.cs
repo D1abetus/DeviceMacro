@@ -228,7 +228,7 @@ public class WaitChangeTests
         using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
         StepDialog Open(string name)
         {
-            var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Wait").Choices.Single(c => c.Name == name).Make(), name, []);
+            var d = new StepDialog(model, UiTests.Choice(name).Make(), name, []);
             d.Show();
             Dispatcher.UIThread.RunJobs();
             return d;
@@ -243,7 +243,7 @@ public class WaitChangeTests
         UiTests.Shot(screen, "240-wait-screen");
         screen.Close();
 
-        var file = Open("Wait for a file");
+        var file = Open("Wait for a file or folder");
         file.GetVisualDescendants().OfType<ComboBox>().First().SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(FileEvent.Appears, file.Step.Event);
@@ -259,7 +259,7 @@ public class WaitChangeTests
         box.Text = "noon";
         Assert.True(Says(time, "is not a clock time"));
         box.Text = "00:00";
-        time.GetVisualDescendants().OfType<ComboBox>().First().SelectedIndex = 1;
+        time.GetVisualDescendants().OfType<ComboBox>().Last().SelectedIndex = 1;
         Assert.True(Says(time, "at once"));
         box.Text = "08:30";
         UiTests.Shot(time, "242-wait-time");

@@ -58,7 +58,7 @@ public sealed class PlayingBar : Window
             var all = model.Running;
             timer.IsEnabled = all.Count > 0;
             long now = Environment.TickCount64;
-            List<RunningMacro> lasting = [.. all.Where(r => !model.HasWindow(r)).Where(r => now - r.Since >= Wait || model.Lasts(r))];
+            List<RunningMacro> lasting = [.. all.Where(r => !model.HasWindow(r)).Where(r => now - r.Since >= Wait || r.Doing != null || model.Lasts(r))];
             Tell(model, told, lasting);
             if (lasting.Count == 0)
             {
@@ -87,11 +87,11 @@ public sealed class PlayingBar : Window
     {
         foreach (var key in told.Keys.Except(lasting.Select(Key)).ToList())
         {
-            Log.Write($"Ended: {told[key]}");
+            Log.Macro($"Ended: {told[key]}");
             told.Remove(key);
         }
         foreach (var r in lasting)
-            if (!told.ContainsKey(Key(r))) Log.Write($"Running: {told[Key(r)] = model.RunTitle(r)}");
+            if (!told.ContainsKey(Key(r))) Log.Macro($"Running: {told[Key(r)] = model.RunTitle(r)}");
     }
 
     PlayingBar(IRunningMacros model)
@@ -121,7 +121,7 @@ public sealed class PlayingBar : Window
         {
             if (!_lines.TryGetValue(Key(r), out var line)) _list.Children.Add((_lines[Key(r)] = line = NewLine(r)).View);
             // In the recorder the number of rounds was chosen, also when it is one. Elsewhere a macro that plays once has none to count.
-            line.Count.Text = r.OnlySound ? "Sound" : r.Round == 0 || r.Rounds == 1 && !Recorder.IsSlot(r.Slot) ? "" : r.Rounds > 0 ? $"Round {r.Round}/{r.Rounds}" : $"Round {r.Round}";
+            line.Count.Text = r is { Doing: { } doing, Paused: false } ? doing : r.OnlySound ? "Sound" : r.Round == 0 || r.Rounds == 1 && !Recorder.IsSlot(r.Slot) ? "" : r.Rounds > 0 ? $"Round {r.Round}/{r.Rounds}" : $"Round {r.Round}";
             line.Count.IsVisible = line.Count.Text.Length > 0;
             line.Paused = r.Paused;
             line.Dot.Opacity = r.Paused ? 0.35 : 1;

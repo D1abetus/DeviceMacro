@@ -172,7 +172,7 @@ public class SizeSearchTests
         using var model = UiTests.Model(new FakeInput(), desk, new FakeWatcher());
         foreach (string name in new[] { "Find an image", "Wait for an image", "IF image is found" })
         {
-            var step = StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == name).Make();
+            var step = UiTests.Choice(name).Make();
             (step.Image, step.Area) = (Wanted.ToText(), SearchArea.Screen);
             var d = new StepDialog(model, step, name);
             d.Show();

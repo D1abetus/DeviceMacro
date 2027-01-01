@@ -131,7 +131,7 @@ public class ScreenCodeTests
         using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
         model.Config.Macros.Add(new() { Id = "m", Name = "m", Steps = [new() { Kind = StepKind.CreateVariable, Variable = "order" }, new() { Kind = StepKind.CreateVariable, Variable = "ticket" }] });
         const string name = "Find barcode / QR code";
-        var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Image").Choices.Single(c => c.Name == name).Make(), name);
+        var d = new StepDialog(model, UiTests.Choice(name).Make(), name);
         d.Show();
         void Choose(string what)
         {
@@ -220,9 +220,9 @@ public class ScreenCodeTests
     public void The_settings_of_the_IF()
     {
         using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
-        const string name = "IF barcode / QR code";
-        Assert.Contains(StepCatalog.Groups.Single(g => g.Name == "Image").Choices, c => c.Name == name);
-        var step = StepCatalog.Groups.Single(g => g.Name == "IF and ELSE").Choices.Single(c => c.Name == name).Make();
+        const string name = "IF barcode / QR code is found";
+        Assert.Contains(StepCatalog.Groups.Single(g => g.Name == "IF and ELSE").Choices, c => c.Name == name);
+        var step = UiTests.Choice(name).Make();
         MacroVariables.GiveNames(step, []);
         var d = new StepDialog(model, step, name);
         d.Show();
@@ -247,8 +247,8 @@ public class ScreenCodeTests
     public void Scanning_begins_with_user_capture()
     {
         using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
-        const string name = "Scan barcode / QR code";
-        var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Image").Choices.Single(c => c.Name == name).Make(), name, ["Not found"]);
+        const string name = "Read barcode / QR code from an area";
+        var d = new StepDialog(model, UiTests.Choice(name).Make(), name, ["Not found"]);
         d.Show();
         void Choose(string what)
         {

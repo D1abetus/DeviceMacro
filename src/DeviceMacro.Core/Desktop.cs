@@ -45,6 +45,13 @@ public interface IDesktop
     /// <summary>Gives the keyboard from this app to the window behind it, without hiding anything. False when it did not go.</summary>
     bool LeaveFront();
     bool IsRunning(string program);
+    /// <summary>The charge of the computer's own battery. Null when it has none.</summary>
+    BatteryLevel? ComputerBattery();
+    bool IsOnline(NetworkKind network);
+    /// <summary>How busy or how warm the computer is now, in percent or degrees Celsius. The first time waits about a second for the measuring. Null when Windows does not tell it.</summary>
+    Task<int?> Load(Load what, CancellationToken stop);
+    /// <summary>For how many milliseconds the person has not touched the keyboard or mouse. What macros of this app do is not counted.</summary>
+    long IdleTime();
     /// <summary>The programs that have a volume in Windows now, by name.</summary>
     IReadOnlyList<string> SoundPrograms();
     /// <summary>Sets the volume of a program, 0 to 100, and lets it be heard. Without a volume it is muted or unmuted: On is heard, like in OBS. False when Windows has no volume for it, because it is not open or has played nothing.</summary>
@@ -60,6 +67,12 @@ public interface IDesktop
     void Power(PowerAction action);
     /// <summary>Which virtual desktop is open, from 1, and how many there are. Null when Windows does not tell.</summary>
     (int Current, int Count)? VirtualDesktops();
+    /// <summary>Changes the background picture of the desktop.</summary>
+    /// <param name="fit">Windows has one way for all screens.</param>
+    /// <param name="screen">Counted from the left, from 1. Null is all screens.</param>
+    Task Wallpaper(string file, WallpaperFit fit, int? screen, CancellationToken stop);
+    /// <summary>Opens or closes the On-Screen Keyboard of Windows, and returns when it is so.</summary>
+    Task ScreenKeyboard(Turn turn, CancellationToken stop);
     /// <summary>The names of the printers in Windows.</summary>
     IReadOnlyList<string> Printers();
     /// <summary>Prints a file and returns when Windows has it all, or when another program has been asked to print it. Without a printer it goes to the default one.</summary>
@@ -76,6 +89,8 @@ public interface IDesktop
     Task<bool> Ping(string host, int timeout, CancellationToken stop);
     /// <summary>The first IP address that DNS gives for a name, asked anew every time. Null when it gives none in this many milliseconds.</summary>
     Task<IPAddress?> Lookup(string name, int timeout, CancellationToken stop);
+    /// <summary>Wi-Fi, Bluetooth and the other computers of the network.</summary>
+    INetworkControl Network { get; }
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
     /// <summary>Asks the person for a text, and returns when the program that was in front has the keyboard again. Null when they gave up.</summary>
@@ -84,6 +99,10 @@ public interface IDesktop
     /// <summary>Asks the person for a Yes or a No, and returns like <see cref="AskText"/>. Closing the window is a No.</summary>
     /// <param name="listening">Done when the answer can be said too. Null when it can only be pressed.</param>
     Task<bool> AskYesNo(string question, CancellationToken stop, Task? listening = null);
+    /// <summary>Lets the person choose what the step says, and returns like <see cref="AskText"/>. Null when they gave up.</summary>
+    Task<string?> Choose(MacroStep s, CancellationToken stop);
+    /// <summary>Shows a notification of Windows and returns at once. Null when Windows took it, and otherwise why it does not show.</summary>
+    string? Notify(string title, string text, bool silent);
 }
 
 public enum SeenKind { Key, Button, Move, Wheel }
@@ -207,7 +226,7 @@ public static class DesktopQuestions
         if (string.IsNullOrWhiteSpace(s.Target)) throw new InvalidOperationException("No name to ask from DNS is given.");
         string host = ServerPing.HostOf(s.Target);
         if (host.Length == 0) throw new InvalidOperationException($"{s.Target.Trim()} is not the name of a server.");
-        if (IPAddress.TryParse(host, out _)) throw new InvalidOperationException($"{host} is an IP address already. DNS check needs a name, such as google.com.");
+        if (IPAddress.TryParse(host, out _)) throw new InvalidOperationException($"{host} is an IP address already. This step needs a name, such as google.com.");
         return desk.Lookup(host, MacroRunner.Clamp(s.TimeoutMs) is > 0 and var ms ? ms : ServerPing.UsualTime, stop);
     }
 
@@ -272,6 +291,9 @@ public static class DesktopQuestions
         var spot = new Area(x, y, 1, 1).Within(desk.Screens());
         return spot.IsEmpty ? null : Picture.Near(desk.Look(spot)[0, 0], color, s.Tolerance ?? 0);
     }
+
+    public static bool ProgramRuns(this IDesktop desk, MacroStep s) =>
+        string.IsNullOrWhiteSpace(s.Target) ? throw new InvalidOperationException("No program is chosen.") : desk.IsRunning(s.Target);
 
     public static bool ClipboardMatches(this IDesktop desk, MacroStep s) => Same(desk.ClipboardText(), s);
 }

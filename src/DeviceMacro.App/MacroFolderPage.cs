@@ -93,7 +93,7 @@ public sealed class MacroFolderPage : UserControl
         var edit = Ui.Button("Edit", () => OpenRequested?.Invoke(Chosen[0], false), "Opens the macro for editing. A double click does the same.");
         var rename = new Button { Content = "Rename" };
         rename.Click += (_, _) => Ui.AskName(rename, Chosen[0].Name, name => { if (Chosen is [var m]) { m.Name = name; _model.Touch(); } });
-        var duplicate = Ui.Button("Duplicate", () => Duplicate(Chosen), "Makes a copy of the macro in the same folder, without its shortcut");
+        var duplicate = Ui.Button("Duplicate", () => Duplicate(Chosen), "Makes a copy of the macro in the same folder, without its shortcut and events");
         var delete = new Button { Content = "Delete" };
         delete.Click += (_, _) => ConfirmDelete(delete, Chosen);
         var move = new Button { Content = "Move to" };
@@ -181,6 +181,22 @@ public sealed class MacroFolderPage : UserControl
                 shortcut.Click += (_, _) => _ = new MacroShortcutWindow(_model, m).Open(shortcut);
                 DockPanel.SetDock(shortcut, Dock.Right);
                 line.Children.Add(shortcut);
+                if (_model.Events != null)
+                {
+                    bool any = m.Events?.Any(e => e.On) == true;
+                    string told = string.Join("\n", m.Events?.Select(e => $"When {MacroText.Event(e)}{(e.On ? "" : " (off)")}") ?? []);
+                    var start = new Button
+                    {
+                        Content = new TextBlock { Text = m.Events switch { null => "Add event", [var one] => any ? $"⚡ {MacroText.Event(one)}" : "Event off", var many => any ? $"⚡ {many.Count(e => e.On)} events" : "Events off" }, TextTrimming = TextTrimming.CharacterEllipsis },
+                        Width = 150, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0)
+                    };
+                    if (any) start.FontWeight = FontWeight.SemiBold;
+                    ToolTip.SetTip(start, m.Events == null ? "Choose what starts this macro by itself, such as a program that opens or a device that is connected" : told);
+                    Avalonia.Automation.AutomationProperties.SetName(start, $"Events for {m.Name}");
+                    start.Click += (_, _) => _ = new MacroEventsWindow(_model, m).Open(start);
+                    DockPanel.SetDock(start, Dock.Right);
+                    line.Children.Add(start);
+                }
             }
             line.Children.Add(row);
             line.ContextRequested += (_, e) =>

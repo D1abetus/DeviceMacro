@@ -328,7 +328,7 @@ public class ScreenTextTests
     {
         using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
         model.Config.Macros.Add(new() { Id = "m", Name = "m", Steps = [new() { Kind = StepKind.CreateVariable, Variable = "order" }, new() { Kind = StepKind.ReadText, SaveTo = SaveTo.Variable, Variable = "ocr_text" }] });
-        var d = new StepDialog(model, StepCatalog.Groups.Single(g => g.Name == "Image").Choices.Single(c => c.Name == "Scan text (OCR)").Make(), "Scan text (OCR)", ["Not found"]);
+        var d = new StepDialog(model, UiTests.Choice("Read all text (OCR)").Make(), "Read all text (OCR)", ["Not found"]);
         d.Show();
         void Choose(string what)
         {

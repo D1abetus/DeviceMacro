@@ -9,6 +9,7 @@ namespace DeviceMacro.App;
 /// <summary>Reads the screen, windows, programs and clipboard for macro steps.</summary>
 public sealed unsafe partial class WindowsDesktop : IDesktop
 {
+    public INetworkControl Network { get; } = new WindowsNetwork();
     public Task<bool> Ping(string host, int timeout, CancellationToken stop) => ServerPing.Answers(host, timeout, stop);
 
     [LibraryImport("user32.dll")]
@@ -245,7 +246,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     public void Power(PowerAction action)
     {
-        Log.Write($"A macro step: {action}");
+        Log.Macro($"A macro step: {action}");
         switch (action)
         {
             case PowerAction.Lock: LockWorkStation(); break;
@@ -286,6 +287,10 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         return null;
     }
 
+    public Task Wallpaper(string file, WallpaperFit fit, int? screen, CancellationToken stop) => Task.Run(() => WindowsWallpaper.Change(file, fit, screen), stop).WaitAsync(stop);
+
+    public Task ScreenKeyboard(Turn turn, CancellationToken stop) => WindowsScreenKeyboard.Change(turn, stop);
+
     public IReadOnlyList<string> Printers() => WindowsPrinter.Names();
     // The macro can stop while Windows asks something, such as where the printer of PDF files saves. Pages not sent yet are left out then.
     public Task Print(string file, string? printer, CancellationToken stop) => Task.Run(() => WindowsPrinter.Print(file, printer, stop), stop).WaitAsync(stop);
@@ -293,5 +298,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     public Task Message(string text, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => MessageWindow.Show(text, stop));
     public Task<string?> AskText(string question, string first, CancellationToken stop) => AskWindow.ForMacro(() => AskWindow.Text(question, first, stop));
+    public Task<string?> Choose(MacroStep s, CancellationToken stop) => AskWindow.ForMacro(() => ChooseWindow.Ask(s, stop));
+    public string? Notify(string title, string text, bool silent) => WindowsNotifier.Show(title, text, silent);
     public Task<bool> AskYesNo(string question, CancellationToken stop, Task? listening = null) => AskWindow.ForMacro(() => AskWindow.YesNo(question, stop, listening));
 }

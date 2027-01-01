@@ -23,12 +23,13 @@ public sealed class Screenshots(string home, Func<Picture, ShotFormat, int, byte
     public static string Extension(ShotFormat f) => "." + f.ToString().ToLowerInvariant();
 
     /// <summary>Takes the screenshot of a step, and returns the file it was saved to. No other file is ever replaced.</summary>
-    public string Take(IDesktop desk, MacroStep s)
+    /// <param name="drawn">What the person drew, if the step asks for that.</param>
+    public string Take(IDesktop desk, MacroStep s, Area? drawn = null)
     {
-        var area = s.Area == SearchArea.Window
+        var area = drawn ?? (s.Area == SearchArea.Window
             // Without the see-through edge that Windows has around every window.
             ? (desk.WindowArea("", "") ?? desk.FrontWindow() ?? throw new InvalidOperationException("No window is in front.")).Within(desk.Screens())
-            : desk.AreaOf(s);
+            : desk.AreaOf(s));
         if (area.IsEmpty) throw new InvalidOperationException(s.Area == SearchArea.Window ? "The window in front is not on the screen." : "The chosen area is not on the screen.");
         var now = DateTime.Now;
         var format = s.SaveAs ?? ShotFormat.Png;

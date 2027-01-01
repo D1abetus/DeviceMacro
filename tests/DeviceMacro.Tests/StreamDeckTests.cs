@@ -400,6 +400,12 @@ public class StreamDeckTests
         await Wait.Until(() => load.Value(Load.Cpu) != null && load.Value(Load.Ram) != null, "the counters of Windows");
         Assert.InRange(load.Value(Load.Cpu)!.Value, 0, 100);
         Assert.InRange(load.Value(Load.Ram)!.Value, 1, 100);
+        // A macro waits for the first numbers, and does not wait for what this computer has not.
+        using var other = new WindowsLoad();
+        Assert.InRange((await other.Ask(Load.Cpu, default))!.Value, 0, 100);
+        long start = Environment.TickCount64;
+        Assert.True(await other.Ask(Load.GpuTemperature, default) is null or (>= 1 and <= 150));
+        Assert.InRange(Environment.TickCount64 - start, 0, 2000);
         if (load.Value(Load.GpuTemperature) is { } degrees) Assert.InRange(degrees, 1, 150);
     }
 

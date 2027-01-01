@@ -526,6 +526,79 @@ public class RecorderTests
     }
 
     [Fact]
+    public async Task The_person_draws_the_area_of_a_screenshot()
+    {
+        async Task<(int Limit, List<(int, int)> Sizes, List<string> Log, List<string> Failed)> Play(Area? drawn, Action<MacroStep>? change = null, bool held = false)
+        {
+            string home = Directory.CreateTempSubdirectory().FullName;
+            var (limit, input, failed) = (0, new FakeInput(), new List<string>());
+            var step = new MacroStep { Kind = StepKind.Screenshot, Area = SearchArea.Drawn, TimeoutMs = 700 };
+            change?.Invoke(step);
+            using var player = new MacroPlayer(input) { Screenshots = new(home, PictureFile.Encode), Desktop = new FakeDesktop { Draws = (ms, _) => { limit = ms; return Task.FromResult(drawn); } } };
+            player.Failed += (_, why) => failed.Add(why);
+            var ended = new TaskCompletionSource();
+            player.Ended += _ => ended.TrySetResult();
+            player.Press("x", new Macro { Steps = [step, new() { Kind = StepKind.Text, Text = "next" }, new() { Kind = StepKind.Label, Label = "end" }, new() { Kind = StepKind.Text, Text = "end" }] });
+            await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            List<(int, int)> sizes = [.. Directory.GetFiles(home).Select(f => { using var b = SkiaSharp.SKBitmap.Decode(f); return (b.Width, b.Height); })];
+            return (limit, sizes, [.. input.Log], failed);
+        }
+        // What goes over the edge of the screen is left out.
+        var (limit, sizes, log, failed) = await Play(new(390, 10, 40, 30));
+        Assert.Empty(failed);
+        Assert.Equal((700, (10, 30)), (limit, Assert.Single(sizes)));
+        Assert.Equal(["text:next", "text:end"], log);
+        // Nobody drew, so there is no picture.
+        (_, sizes, log, failed) = await Play(null);
+        Assert.Equal("No area was drawn on the screen.", Assert.Single(failed));
+        Assert.Empty(sizes);
+        Assert.Empty(log);
+        (_, sizes, log, failed) = await Play(null, s => s.GoOn = true);
+        Assert.Empty(failed);
+        Assert.Empty(sizes);
+        Assert.Equal(["text:next", "text:end"], log);
+        (_, _, log, failed) = await Play(null, s => s.Label = "end");
+        Assert.Empty(failed);
+        Assert.Equal(["text:end"], log);
+    }
+
+    [AvaloniaFact]
+    public async Task User_capture_of_a_screenshot_has_a_time_limit()
+    {
+        string home = Directory.CreateTempSubdirectory().FullName;
+        var step = new MacroStep { Kind = StepKind.Screenshot, Area = SearchArea.Drawn, TimeoutMs = 30_000, Label = "end", To = home, SaveAs = ShotFormat.Png, Text = "Screenshot" };
+        Assert.Equal("Take a screenshot of the area you draw as PNG", MacroText.Describe(step));
+        Assert.Contains("at most 30 s", MacroText.Details(step));
+        var settle = ScreenPick.Settle;
+        ScreenPick.Settle = TimeSpan.Zero;
+        try
+        {
+            Area? drawn = null;
+            var desk = new FakeDesktop { Draws = (_, _) => Task.FromResult(drawn) };
+            using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
+            var d = new StepDialog(model, step, "Take a screenshot");
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            UiTests.Shot(d, "280-screenshot-user-capture");
+            bool Says(string start) { Dispatcher.UIThread.RunJobs(); return d.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text?.StartsWith(start) == true); }
+            UiTests.Click(d, "Test");
+            await Wait.Until(() => Says("No area was drawn."), "giving up");
+            Assert.Empty(Directory.GetFiles(home));
+            drawn = new(10, 10, 60, 40);
+            UiTests.Click(d, "Test");
+            await Wait.Until(() => Says("Saved "), "a screenshot");
+            Assert.Single(Directory.GetFiles(home));
+            // Another area has no limit and nothing to give up.
+            var area = d.GetVisualDescendants().OfType<ComboBox>().First();
+            area.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((SearchArea.Screen, null, null), (d.Step.Area, d.Step.TimeoutMs, d.Step.Label));
+            d.Close();
+        }
+        finally { ScreenPick.Settle = settle; }
+    }
+
+    [Fact]
     public void See_through_pixels_match_anything()
     {
         var desk = new FakeDesktop();
@@ -695,7 +768,7 @@ public partial class UiTests
 
         foreach (string name in new[] { "Find an image", "IF image is found" })
         {
-            var d = new StepDialog(model, StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == name).Make(), name);
+            var d = new StepDialog(model, Choice(name).Make(), name);
             d.Show();
             Dispatcher.UIThread.RunJobs();
             Assert.Contains(d.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Choose a file");
@@ -1009,11 +1082,11 @@ public partial class UiTests
             Assert.Equal([false, true], buttons.Select(b => b.Classes.Contains("accent")));
             d.Close();
         }
-        AddStep(w, "Text", "Type date or time", d => Shot(d, "44-date"));
+        AddStep(w, "Keyboard and text", "Type date or time", d => Shot(d, "44-date"));
         Assert.Equal([StepKind.IfPixel, StepKind.TypeDate, StepKind.EndIf], macro.Steps.TakeLast(3).Select(s => s.Kind)); // inside the IF
-        AddStep(w, "Image", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
+        AddStep(w, "Screen", "Find an image", d => { d.Step.Image = desk.Look(new(0, 0, 30, 20)).ToText(); Shot(d, "45-image"); });
         string shots = Directory.CreateTempSubdirectory().FullName;
-        AddStep(w, "Image", "Take a screenshot", d =>
+        AddStep(w, "Screen", "Take a screenshot", d =>
         {
             Assert.Equal("Take a screenshot of the whole screen as PNG", MacroText.Describe(d.Step));
             Shot(d, "150-screenshot");
@@ -1026,7 +1099,7 @@ public partial class UiTests
             Shot(d, "151-screenshot-area");
         });
         AddStep(w, "Repeat", "REPEAT");
-        AddStep(w, "Image", "Find a text (OCR)", d =>
+        AddStep(w, "Screen", "Find a text (OCR)", d =>
         {
             var list = d.GetVisualDescendants().OfType<TextList>().Single();
             void Now(params string[] texts)
@@ -1083,14 +1156,14 @@ public partial class UiTests
             Now("stop", "big fish", "up");
             Shot(d, "45-text");
         });
-        AddStep(w, "Labels", "Go to label", d =>
+        AddStep(w, "Macro", "Go to label", d =>
         {
             Assert.Equal("", d.Step.Label);
             Assert.Contains(d.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith("This macro has no labels yet") == true);
         });
-        AddStep(w, "Labels", "Label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "47-label"); });
-        AddStep(w, "Labels", "Label", d => d.Step.Label = "Not found");
-        AddStep(w, "Labels", "Go to label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "48-go-to-label"); });
+        AddStep(w, "Macro", "Label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "47-label"); });
+        AddStep(w, "Macro", "Label", d => d.Step.Label = "Not found");
+        AddStep(w, "Macro", "Go to label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "48-go-to-label"); });
         AddStep(w, "Wait", "Wait for a window", d =>
         {
             var then = d.GetVisualDescendants().OfType<ComboBox>().Last();
@@ -1126,7 +1199,7 @@ public partial class UiTests
             Choose("IF pixel has a color");
             d.Step.If!.X = 77;
             Shot(d, "52-repeat-if-pixel");
-            Choose("IF file exists");
+            Choose("IF file or folder exists");
             Choose("IF pixel has a color");
             Assert.Equal(77, d.Step.If!.X); // the settings are still there
             Click(d, "IF False");
@@ -1160,7 +1233,7 @@ public partial class UiTests
             Shot(d, "201-each-line");
         });
         Assert.Contains(macro.Steps.Index(), s => s.Item is { Each: true, Variable: "line", Target: @"C:\Lists\names.txt" } && macro.Steps[s.Index + 1].Kind == StepKind.EndRepeat);
-        AddStep(w, "Image", "Wait for an image", d =>
+        AddStep(w, "Screen", "Wait for an image", d =>
         {
             string? name = d.Step.SpotVariable;
             Assert.NotNull(name);
@@ -1189,7 +1262,7 @@ public partial class UiTests
             Click(d, "Release up");
             Assert.Equal((StepKind.MouseUp, null, MouseButton.Right), (d.Step.Kind, d.Step.Ms, d.Step.Button));
         });
-        AddStep(w, "Files", "Copy, move or delete a file", d =>
+        AddStep(w, "Programs and files", "Copy, move or delete a file", d =>
         {
             Click(d, "Delete");
             Assert.Equal((StepKind.DeleteFile, null), (d.Step.Kind, d.Step.To));
@@ -1200,7 +1273,7 @@ public partial class UiTests
         mouseMenu.Flyout!.ShowAt(mouseMenu);
         Shot(w, "54-mouse-menu");
         mouseMenu.Flyout.Hide();
-        AddStep(w, "Windows", "Move or resize a window", d =>
+        AddStep(w, "Programs and files", "Move or resize a window", d =>
         {
             Assert.Equal("Move the window in front to 0, 0 and resize it to 1280 x 720", MacroText.Describe(d.Step));
             d.Step.Target = "notepad";
@@ -1217,15 +1290,15 @@ public partial class UiTests
             Assert.Equal("place notepad 100,50 x", desk.Done[^1]);
             Assert.StartsWith("Move the window", MacroText.Describe(d.Step));
         });
-        AddStep(w, "Pixel color", "Find a pixel color", d => Shot(d, "47-pixel"));
-        AddStep(w, "Pixel color", "Wait for pixel color", d =>
+        AddStep(w, "Screen", "Find a pixel color", d => Shot(d, "47-pixel"));
+        AddStep(w, "Screen", "Wait for pixel color", d =>
         {
             Shot(d, "47-wait-pixel");
             Assert.Equal("Wait until the pixel at 0, 0 is #FF0000", MacroText.Describe(d.Step));
             Assert.Equal("without a time limit", MacroText.Details(d.Step));
         });
-        AddStep(w, "Keyboard", "Press key", d => Shot(d, "48-key"));
-        AddStep(w, "Files", "Open a file or program", d => Shot(d, "49-open"));
+        AddStep(w, "Keyboard and text", "Press key", d => Shot(d, "48-key"));
+        AddStep(w, "Programs and files", "Open a file or program", d => Shot(d, "49-open"));
         // Without settings to choose, the step goes to the macro at once.
         AddStep(w, "Computer", "Log out");
         Assert.Contains(macro.Steps, s => s is { Kind: StepKind.Power, Power: PowerAction.LogOut });

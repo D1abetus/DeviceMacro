@@ -40,7 +40,7 @@ The keyboard then goes back to the lights stored in its own memory.
 - When the battery of a wireless mouse, keyboard or headset goes down to 20%, a small window tells it in the corner of the screen, and once more at half of that. It shows also while DeviceMacro is hidden, but not on top of a game that uses exclusive full screen. **Disable battery warning**, beside the battery on each device's page, stops it for that device.
 - A game or program running as administrator only accepts macros if DeviceMacro also runs as administrator.
 - Some online games ban macros. Check the rules of the game.
-- Settings and the log are in `%APPDATA%\DeviceMacro`. Macro text is stored there as plain text.
+- Settings and the log are in `%APPDATA%\DeviceMacro`. **Settings > Log** on the home page opens that folder. Macro text is stored there as plain text.
 - The K95 Platinum **XT** uses a different protocol and is not supported yet.
 
 ## VoiceMacro

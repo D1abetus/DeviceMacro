@@ -60,7 +60,7 @@ public abstract class LightspeedFinder(Func<int, bool> isCable, string what, Fun
         foreach (var d in parts)
         {
             int page = HidKeyboardFinder.UsagePage(d), output = d.GetMaxOutputReportLength();
-            if (described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, page {page:X4}, in {d.GetMaxInputReportLength()}, out {output}");
+            if (described.Add(d.DevicePath)) Log.Device($"Found {d.ProductID:X4}, page {page:X4}, in {d.GetMaxInputReportLength()}, out {output}");
             if (!isChannel(page)) continue;
             seen = true;
             if (output == HidppChannel.ShortLength && brief == null && d.TryOpen(out HidStream a)) brief = a;

@@ -27,17 +27,27 @@ public sealed class MacroEditor : UserControl
     /// <param name="Point">Which point of a recorded mouse movement this is, from 1. 0 for a step.</param>
     sealed record Line(int Number, MacroStep Step, int Depth, int Last, bool? Folded = null, int Point = 0, TrailPoint At = default);
 
+    /// <summary>What undo brings back: the steps, and the place of the Start box in Block mode.</summary>
+    sealed record Before(MacroStep[] Steps, List<int>? Start);
+
     readonly AppModel _model;
     readonly ListBox _list;
-    readonly Stack<MacroStep[]> _undo = new(), _redo = new();
+    /// <summary>The same steps as boxes, in Block mode.</summary>
+    readonly BlockView _blocks = new() { IsVisible = false };
+    readonly Control _table;
+    readonly Stack<Before> _undo = new(), _redo = new();
     readonly Border _top = new();
     readonly BigButton _record, _play, _stop;
     /// <summary>Plays the macro one step at a time.</summary>
     readonly Button _debug = WithSign("Debug", Bug, BigButton.Orange);
     readonly Button _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all;
     readonly Grid _tools;
+    /// <summary>Finds a step from all the menus.</summary>
+    readonly Button _search = Tool("Search steps", Glass, Ui.Ink, "Search the steps of all the menus (Ctrl+F)");
     /// <summary>Shows all the mouse movements of the macro on the screen without playing it.</summary>
     readonly ToggleButton _paths = new() { Height = 46, Padding = new Thickness(14, 0), VerticalContentAlignment = VerticalAlignment.Center, Content = new TextBlock { Text = "Mouse Path\nOverlay All", FontSize = 13 }, Focusable = false };
+    /// <summary>Changes between the list and the boxes.</summary>
+    readonly ToggleButton _mode = new() { Height = 46, Padding = new Thickness(12, 0), VerticalContentAlignment = VerticalAlignment.Center, Focusable = false };
     readonly MousePathOverlay.Preview _preview;
     /// <summary>For the tests.</summary>
     internal static Action<MousePathOverlay>? PreviewShown { get; set; }
@@ -56,6 +66,7 @@ public sealed class MacroEditor : UserControl
     List<Line> _lines = [];
     /// <summary>The steps that the lines were made of.</summary>
     MacroStep[] _shown = [];
+    List<int>? _shownStart;
     int _pressed = -1, _dropAt = -1;
     bool _keepOnPress;
     Point _pressedAt;
@@ -99,6 +110,23 @@ public sealed class MacroEditor : UserControl
         ToolTip.SetTip(_paths, "Shows all the mouse movements of this macro on the screen without playing it. Press again to hide them.");
         _paths.IsCheckedChanged += (_, _) => { if (ShowPaths() is { Length: > 0 } problem) model.Say(problem); };
 
+        Avalonia.Automation.AutomationProperties.SetName(_mode, "Block mode");
+        ToolTip.SetTip(_mode, "Shows the steps as boxes that are joined with lines. Press again for the list.");
+        _mode.IsChecked = r.Settings.Blocks;
+        _mode.IsCheckedChanged += (_, _) =>
+        {
+            r.Settings.Blocks = InBlocks;
+            model.SaveSoon();
+            ShowMode();
+        };
+        _blocks.Menu = ContextMenuOf(true);
+        _blocks.SelectionChanged += ShowTools;
+        _blocks.Opened += _ => EditSelected();
+        _blocks.PortPressed += PortPressed;
+        _blocks.Joined += Join;
+        _blocks.Moved += MoveBlocks;
+        _blocks.ArrangePressed += ArrangeBlocks;
+
         _save = Ui.Button("Save", Save, "Saves the macro now (Ctrl+S). Changes are also saved by themselves.");
         (_save.Height, _save.MinWidth, _save.HorizontalContentAlignment, _save.VerticalContentAlignment) = (46, 84, HorizontalAlignment.Center, VerticalAlignment.Center);
         _savedShown.Tick += (_, _) => ShowUnsaved();
@@ -107,11 +135,20 @@ public sealed class MacroEditor : UserControl
         _paste = ClipTools.Tool("Paste", ClipTools.Paste, "Puts what was cut or copied below the selected steps, or at the end (Ctrl+V)", Paste);
         _cut = ClipTools.Tool("Cut", ClipTools.Cut, "Takes the selected steps away and keeps them for Paste (Ctrl+X)", Cut);
         _delete = ClipTools.Tool("Delete", ClipTools.Delete, "Takes the selected steps away (Delete)", DeleteSelected);
-        _edit = ClipTools.Tool("Edit", ClipTools.Edit, "Opens the settings of the selected step (Enter or a double click). With many steps selected, gives all their waits the same time.", () => { if (SelectedRows.Count > 1) EditDelays(); else EditSelected(); });
+        _edit = ClipTools.Tool("Edit", ClipTools.Edit, "Opens the settings of the selected step (Enter or a double click). With many steps selected, gives all their waits the same time.", () => { if (Selected.Count > 1 && One < 0) EditDelays(); else EditSelected(); });
         _undoButton = ClipTools.Tool("Undo", ClipTools.Undo, "Ctrl+Z", Undo);
         _redoButton = ClipTools.Tool("Redo", ClipTools.Redo, "Ctrl+Y", Redo);
         _all = ClipTools.Tool("Select all", ClipTools.SelectAll, "Ctrl+A", SelectAll);
         _tools = ClipTools.TwoRows(_copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all);
+        var found = new Flyout { Placement = PlacementMode.RightEdgeAlignedTop };
+        var search = new StepSearchBox(c =>
+        {
+            found.Hide();
+            _ = Add(c);
+        });
+        found.Content = search;
+        found.Opened += (_, _) => search.Start();
+        _search.Flyout = found;
         var tools = new StackPanel { Spacing = 3 };
         foreach (var g in StepCatalog.Groups)
         {
@@ -124,7 +161,7 @@ public sealed class MacroEditor : UserControl
         {
             SelectionMode = SelectionMode.Multiple, Background = Brushes.Transparent, Padding = new Thickness(0),
             ItemTemplate = new FuncDataTemplate<Line>((l, _) => l == null ? null : LineView(l)),
-            ItemContainerTheme = RowTheme(), ContextFlyout = ContextMenuOf()
+            ItemContainerTheme = RowTheme(), ContextFlyout = ContextMenuOf(false)
         };
         _paint = new PaintSelect(_list, () => _list.Scroll as ScrollViewer, () => _list.GetRealizedContainers().Select(r => (_list.IndexFromContainer(r), r)), () => _lines.Count, SelectRows);
         // The points of a movement are only there to be seen.
@@ -146,9 +183,13 @@ public sealed class MacroEditor : UserControl
         var table = new Border
         {
             Background = Ui.Well, CornerRadius = new CornerRadius(6), ClipToBounds = true,
-            Child = new DockPanel { Children = { Dock_(new Border { Background = Ui.Line, Child = header }, Dock.Top), new Panel { Children = { _empty, _list, _dropLine, _paint.Box } } } }
+            Child = new Panel { Children = { (_table = new DockPanel { Children = { Dock_(new Border { Background = Ui.Line, Child = header }, Dock.Top), new Panel { Children = { _empty, _list, _dropLine, _paint.Box } } } }), _blocks } }
         };
-        var side = new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new ScrollViewer { Content = tools } };
+        var side = new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Child = new DockPanel
+        {
+            // Above the menus, and always in sight.
+            Children = { Dock_(_search, Dock.Top), Dock_(new Border { Height = 1, Background = Ui.Muted, Opacity = 0.5, Margin = new Thickness(4) }, Dock.Top), new ScrollViewer { Content = tools } }
+        } };
         var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), ColumnDefinitions = new("Auto,*"), RowSpacing = 12, ColumnSpacing = 10, Children = { _top, side, table, _note } };
         Grid.SetColumnSpan(_top, 2);
         Grid.SetRow(side, 1);
@@ -231,7 +272,9 @@ public sealed class MacroEditor : UserControl
         return b;
     }
 
-    static readonly Geometry Bug = Geometry.Parse("M7,12 A5,5 0 0 1 17,12 L17,15.5 A5,5 0 0 1 7,15.5 Z M7.3,10.5 L16.7,10.5 M12,10.5 L12,20.5 M9,7.5 A3,3 0 0 1 15,7.5 M9.8,4.8 L8,2.5 M14.2,4.8 L16,2.5 M7,11 L3.5,8.5 M17,11 L20.5,8.5 M7,14 L2.8,14 M17,14 L21.2,14 M7.6,17.5 L4,20.5 M16.4,17.5 L20,20.5"),
+    static readonly Geometry Glass = Geometry.Parse("M17,10.5 A6.5,6.5 0 1 1 4,10.5 A6.5,6.5 0 1 1 17,10.5 Z M15.3,15.3 L21,21"),
+        Bug = Geometry.Parse("M7,12 A5,5 0 0 1 17,12 L17,15.5 A5,5 0 0 1 7,15.5 Z M7.3,10.5 L16.7,10.5 M12,10.5 L12,20.5 M9,7.5 A3,3 0 0 1 15,7.5 M9.8,4.8 L8,2.5 M14.2,4.8 L16,2.5 M7,11 L3.5,8.5 M17,11 L20.5,8.5 M7,14 L2.8,14 M17,14 L21.2,14 M7.6,17.5 L4,20.5 M16.4,17.5 L20,20.5"),
+        Boxes = Geometry.Parse("M3,3 h9 v6 h-9 Z M12,15 h9 v6 h-9 Z M7.5,9 v9 h4.5"),
         Gear = Geometry.Parse("M10.2,4.8 L10.4,1.9 L13.6,1.9 L13.8,4.8 L15.8,5.7 L18.0,3.7 L20.3,6.0 L18.3,8.2 L19.2,10.2 L22.1,10.4 L22.1,13.6 L19.2,13.8 L18.3,15.8 L20.3,18.0 L18.0,20.3 L15.8,18.3 L13.8,19.2 L13.6,22.1 L10.4,22.1 L10.2,19.2 L8.2,18.3 L6.0,20.3 L3.7,18.0 L5.7,15.8 L4.8,13.8 L1.9,13.6 L1.9,10.4 L4.8,10.2 L5.7,8.2 L3.7,6.0 L6.0,3.7 L8.2,5.7 Z M15.2,12 A3.2,3.2 0 1 1 8.8,12 A3.2,3.2 0 1 1 15.2,12 Z");
 
     /// <summary>A button as high as the big ones, with a sign before its text.</summary>
@@ -243,7 +286,7 @@ public sealed class MacroEditor : UserControl
         return b;
     }
 
-    sealed class Icon : Control
+    internal sealed class Icon : Control
     {
         readonly Geometry _shape;
         readonly IPen _pen;
@@ -267,10 +310,17 @@ public sealed class MacroEditor : UserControl
         return item;
     }
 
+    /// <summary>The steps of a group for any menu, with its submenus.</summary>
+    internal static IEnumerable<MenuItem> StepItems(StepGroup g, Action<StepChoice> picked) => g.Menus.SelectMany(part =>
+    {
+        var steps = part.Choices.Select(c => Item(c.Name, () => picked(c))).ToList();
+        return part.Name.Length == 0 ? steps : [new MenuItem { Header = part.Name, ItemsSource = steps }];
+    });
+
     MenuFlyout MenuOf(StepGroup g)
     {
         var menu = new MenuFlyout { Placement = PlacementMode.RightEdgeAlignedTop };
-        foreach (var c in g.Choices) menu.Items.Add(Item(c.Name, () => _ = Add(c)));
+        foreach (var i in StepItems(g, c => _ = Add(c))) menu.Items.Add(i);
         if (g.Name == "Wait")
         {
             menu.Items.Add(new Separator());
@@ -279,7 +329,7 @@ public sealed class MacroEditor : UserControl
         return menu;
     }
 
-    MenuFlyout ContextMenuOf()
+    MenuFlyout ContextMenuOf(bool blocks)
     {
         var menu = new MenuFlyout();
         foreach (var i in new object[]
@@ -288,10 +338,15 @@ public sealed class MacroEditor : UserControl
             Item("Paste", Paste, new KeyGesture(Key.V, KeyModifiers.Control)), Item("Delete", DeleteSelected, new KeyGesture(Key.Delete)), new Separator(),
             Item("Select all", SelectAll, new KeyGesture(Key.A, KeyModifiers.Control)), Item("Edit all selected waits", EditDelays)
         }) menu.Items.Add(i);
+        if (blocks)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item("Arrange all boxes", ArrangeBlocks));
+        }
         return menu;
     }
 
-    static Avalonia.Styling.ControlTheme RowTheme()
+    internal static Avalonia.Styling.ControlTheme RowTheme()
     {
         // Thinner than the theme's own rows, which are made for fingers.
         Application.Current!.TryGetResource(typeof(ListBoxItem), null, out var basis);
@@ -386,7 +441,7 @@ public sealed class MacroEditor : UserControl
         };
         var right = Ui.Row(new TextBlock { Text = "Name", Foreground = Ui.Muted }, name);
         (_record.Parent as Panel)?.Children.Clear();
-        var wrap = Ui.Wrap(Ui.Button("← Back", CloseEditor), _record, _play, _stop, _debug, settings, right, _save, _tools, _paths);
+        var wrap = Ui.Wrap(_mode, Ui.Button("← Back", CloseEditor), _record, _play, _stop, _debug, settings, right, _save, _tools, _paths);
         wrap.ItemSpacing = 10;
         foreach (var c in wrap.Children) c.VerticalAlignment = VerticalAlignment.Center;
         _top.Child = wrap;
@@ -426,7 +481,88 @@ public sealed class MacroEditor : UserControl
     public void Load()
     {
         LoadTop();
-        ShowLines(Selected);
+        ShowMode();
+    }
+
+    // --- Block mode --------------------------------------------------------------------
+
+    bool InBlocks => _mode.IsChecked == true;
+
+    void ShowMode()
+    {
+        // What is selected is still in the view that was there before.
+        var selected = _blocks.IsVisible ? _blocks.Selected : ListSelected;
+        EndDrag();
+        (_table.IsVisible, _blocks.IsVisible) = (!InBlocks, InBlocks);
+        // The button has the accent color when it is on.
+        _mode.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new Icon(Boxes, InBlocks ? Brushes.White : Ui.Outline, 20), new TextBlock { Text = "Block mode", VerticalAlignment = VerticalAlignment.Center } } };
+        ShowLines(selected, selected.Count > 0);
+    }
+
+    /// <summary>A click on a dot chooses the step that comes next there.</summary>
+    void PortPressed(int from, BlockPort port)
+    {
+        if (port is BlockPort.Jump or BlockPort.Fail)
+        {
+            _blocks.Select([from]);
+            EditSelected();
+            return;
+        }
+        // The macro can change while the settings of the new step are open.
+        var source = from >= 0 ? Macro.Steps[from] : null;
+        var menu = new MenuFlyout();
+        foreach (var g in StepCatalog.Groups)
+        {
+            var item = new MenuItem { Header = g.Name, Icon = new Icon(g.Shape, g.Brush, 16) };
+            foreach (var i in StepItems(g, c => _ = Add(c, (source, port)))) item.Items.Add(i);
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(_blocks, true);
+    }
+
+    void Join(int from, BlockPort port, int to)
+    {
+        var moved = to >= 0 && to < Macro.Steps.Count ? Macro.Steps[to] : null;
+        var next = _blocks.Map.Connect(from, port, to, out string? problem);
+        if (problem != null) _model.Say(problem);
+        if (next != null) Change(next, moved != null ? [next.IndexOf(moved)] : []);
+    }
+
+    void MoveBlocks(IReadOnlyDictionary<int, (int X, int Y)> places)
+    {
+        var selected = Selected;
+        var start = places.TryGetValue(MacroMap.Start, out var s) ? [s.X, s.Y] : Macro.StartBlockAt;
+        // Copies, so that undo still has the old places.
+        PlaceBlocks(Macro.Steps.Select((step, i) =>
+        {
+            if (!places.TryGetValue(i, out var to)) return step;
+            var moved = step.Copy();
+            moved.BlockAt = [to.X, to.Y];
+            return moved;
+        }), start, selected);
+    }
+
+    void ArrangeBlocks()
+    {
+        if (Macro.StartBlockAt == null && Macro.Steps.All(s => s.BlockAt == null)) return;
+        PlaceBlocks(Macro.Steps.Select(s =>
+        {
+            if (s.BlockAt == null) return s;
+            var back = s.Copy();
+            back.BlockAt = null;
+            return back;
+        }), null, Selected);
+    }
+
+    void PlaceBlocks(IEnumerable<MacroStep> steps, List<int>? start, List<int> selected)
+    {
+        List<MacroStep> now = [.. steps];
+        Keep(_undo);
+        _redo.Clear();
+        // The debugger knows the steps themselves, and they are the same ones in another place.
+        _debugged = [.. _debugged.Select(d => Macro.Steps.IndexOf(d) is >= 0 and var i ? now[i] : d)];
+        Macro.StartBlockAt = start;
+        Change(now, selected, false, false);
     }
 
     MacroTime _time;
@@ -434,7 +570,14 @@ public sealed class MacroEditor : UserControl
     List<int> SelectedRows => [.. _list.Selection.SelectedIndexes.Where(i => i >= 0 && i < _lines.Count && _lines[i].Point == 0).Order()];
 
     /// <summary>The steps of the selected lines, with those that a closed block hides.</summary>
-    List<int> Selected => [.. SelectedRows.SelectMany(i => Enumerable.Range(_lines[i].Number, _lines[i].Last - _lines[i].Number + 1)).Where(i => i < Macro.Steps.Count)];
+    List<int> Selected => InBlocks ? _blocks.Selected : ListSelected;
+    List<int> ListSelected => [.. SelectedRows.SelectMany(i => Enumerable.Range(_lines[i].Number, _lines[i].Last - _lines[i].Number + 1)).Where(i => i < Macro.Steps.Count)];
+
+    /// <summary>The selected steps for copying and deleting. In Block mode an IF or REPEAT goes with the steps inside it, because its ends have no boxes.</summary>
+    List<int> Taken => InBlocks ? _blocks.Whole : Selected;
+
+    /// <summary>The step that is selected alone, or -1.</summary>
+    int One => InBlocks ? _blocks.Selected is [var box] ? box : -1 : SelectedRows is [var row] ? _lines[row].Number : -1;
 
     /// <summary>The line that shows a step, or the closed block that hides it.</summary>
     int RowOf(int step) => _lines.FindIndex(l => l.Point == 0 && l.Number <= step && step <= l.Last);
@@ -462,6 +605,17 @@ public sealed class MacroEditor : UserControl
     {
         _lines = MakeLines();
         _shown = [.. Macro.Steps];
+        _shownStart = Macro.StartBlockAt;
+        if (InBlocks)
+        {
+            _blocks.Show(_shown, _shownStart);
+            _blocks.Select(selected);
+            if (scroll && selected.Count > 0) _blocks.ScrollTo(selected.Last());
+            CountTime();
+            if (_debugging is { } now) ShowMark(now.Debugger);
+            ShowTools();
+            return;
+        }
         var place = (_list.Scroll as ScrollViewer)?.Offset;
         _list.ItemsSource = _lines;
         Select(selected);
@@ -482,11 +636,20 @@ public sealed class MacroEditor : UserControl
 
     void Select(IReadOnlyCollection<int> steps)
     {
+        if (InBlocks)
+        {
+            _blocks.Select(steps);
+            return;
+        }
         var wanted = steps.ToHashSet();
         SelectRows([.. _lines.Index().Where(l => Enumerable.Range(l.Item.Number, l.Item.Last - l.Item.Number + 1).Any(wanted.Contains)).Select(l => l.Index)]);
     }
 
-    void SelectAll() => SelectRows([.. Enumerable.Range(0, _lines.Count)]);
+    void SelectAll()
+    {
+        if (InBlocks) _blocks.Select(Enumerable.Range(0, Macro.Steps.Count));
+        else SelectRows([.. Enumerable.Range(0, _lines.Count)]);
+    }
 
     void SelectRows(IReadOnlyCollection<int> rows)
     {
@@ -498,8 +661,8 @@ public sealed class MacroEditor : UserControl
 
     void ShowTools()
     {
-        var selected = Selected;
-        _edit.IsEnabled = SelectedRows is [var one] ? StepCatalog.HasSettings(_lines[one].Step) : selected.Any(i => Macro.Steps[i].Kind == StepKind.Wait);
+        var selected = Taken;
+        _edit.IsEnabled = One is >= 0 and var one ? one < Macro.Steps.Count && StepCatalog.HasSettings(Macro.Steps[one]) : Selected.Any(i => Macro.Steps[i].Kind == StepKind.Wait);
         _copy.IsEnabled = _cut.IsEnabled = _delete.IsEnabled = selected.Count > 0;
         _paste.IsEnabled = _copied.Count > 0;
         _undoButton.IsEnabled = _undo.Count > 0;
@@ -514,16 +677,16 @@ public sealed class MacroEditor : UserControl
     // --- changing the steps ------------------------------------------------------------
 
     /// <summary>Puts the steps of now on top, and forgets the oldest ones when there are too many.</summary>
-    void Keep(Stack<MacroStep[]> on)
+    void Keep(Stack<Before> on)
     {
-        on.Push([.. Macro.Steps]);
+        on.Push(new([.. Macro.Steps], Macro.StartBlockAt));
         if (on.Count <= MostUndo) return;
         var kept = on.Take(MostUndo).Reverse().ToList();
         on.Clear();
         foreach (var k in kept) on.Push(k);
     }
 
-    void Change(IEnumerable<MacroStep> next, IReadOnlyCollection<int> select, bool undoable = true)
+    void Change(IEnumerable<MacroStep> next, IReadOnlyCollection<int> select, bool undoable = true, bool scroll = true)
     {
         List<MacroStep> now = [.. next];
         if (undoable)
@@ -532,7 +695,7 @@ public sealed class MacroEditor : UserControl
             _redo.Clear();
         }
         Macro.Steps = now;
-        ShowLines(select, true);
+        ShowLines(select, scroll);
         _model.Touch();
     }
 
@@ -540,7 +703,7 @@ public sealed class MacroEditor : UserControl
     void OnChanged()
     {
         if (_model.Config.FindMacro(Macro.Id) == null) CloseEditor();
-        else if (!_shown.SequenceEqual(Macro.Steps)) ShowLines([]);
+        else if (_shownStart != Macro.StartBlockAt || !_shown.SequenceEqual(Macro.Steps)) ShowLines([]);
         else
         {
             // A macro that this one runs may have changed.
@@ -557,41 +720,56 @@ public sealed class MacroEditor : UserControl
     {
         if (steps.Count == 0) return;
         int at = Selected is [.., var last] ? last + 1 : Macro.Steps.Count;
+        if (InBlocks && Macro.Steps.Count > 0) _blocks.Map.PutNear(at - 1, Macro.Steps[at - 1].IsCondition ? BlockPort.Yes : BlockPort.Next, steps);
         Change([.. Macro.Steps.Take(at), .. steps, .. Macro.Steps.Skip(at)], select >= 0 ? [at + select] : [.. Enumerable.Range(at, steps.Count)]);
         FocusList();
     }
 
     void FocusList()
     {
-        if (SelectedRows is [.., var last] && _list.ContainerFromIndex(last) is { } row) row.Focus();
+        if (InBlocks) _blocks.TakeFocus();
+        else if (SelectedRows is [.., var last] && _list.ContainerFromIndex(last) is { } row) row.Focus();
         else _list.Focus();
     }
 
-    async Task Add(StepChoice c)
+    /// <param name="at">In Block mode, the dot that the step is joined to. The step is null for the Start box.</param>
+    async Task Add(StepChoice c, (MacroStep? From, BlockPort Port)? at = null)
     {
         var step = c.Make();
         MacroVariables.GiveNames(step, Macro.Steps.Concat(_model.Config.Macros.SelectMany(m => m.Steps)));
         var labels = MacroBlocks.Labels(Macro.Steps);
-        if (step.Kind == StepKind.Label) step.Label = Enumerable.Range(1, labels.Count + 1).Select(n => $"Label {n}").First(n => !labels.Contains(n, StringComparer.OrdinalIgnoreCase));
+        if (step.Kind == StepKind.Label) step.Label = MacroMap.FreeLabel(labels);
         if (c.HasSettings)
         {
-            var dialog = new StepDialog(_model, step, c.Name, labels, Macro.Steps);
+            var dialog = new StepDialog(_model, step, c.Name, labels, Macro.Steps, isNew: true);
             if (!await dialog.Open(this)) return;
             step = dialog.Step;
         }
         // The end comes along, and the next steps go between the two.
         MacroStep? end = step.IsCondition ? new() { Kind = StepKind.EndIf } : step.Kind == StepKind.Repeat ? new() { Kind = StepKind.EndRepeat } : null;
-        if (end == null) Insert([step]);
-        else Insert([step, end], 0);
+        List<MacroStep> added = end == null ? [step] : [step, end];
+        // It may be gone meanwhile.
+        if (at is not var (source, port) || source != null && !Macro.Steps.Contains(source))
+        {
+            Insert(added, 0);
+            return;
+        }
+        int from = source == null ? MacroMap.Start : Macro.Steps.IndexOf(source);
+        _blocks.Map.PutNear(from, port, added);
+        var next = MacroMap.Insert(Macro.Steps, from, port, added);
+        Change(next, [next.IndexOf(step)]);
+        FocusList();
     }
 
     async void EditSelected()
     {
-        if (SelectedRows is not [var row] || _lines[row] is not { Step: var old, Number: var i } || !StepCatalog.HasSettings(old)) return;
+        if (One is not (>= 0 and var i) || i >= Macro.Steps.Count || !StepCatalog.HasSettings(Macro.Steps[i])) return;
+        var old = Macro.Steps[i];
         var dialog = new StepDialog(_model, old, $"Step {i + 1}: {StepCatalog.GroupOf(old).Name}", MacroBlocks.Labels(Macro.Steps), Macro.Steps);
         if (!await dialog.Open(this)) return;
         // It may have moved meanwhile, when a recording ended.
         int at = Macro.Steps.IndexOf(old);
+        dialog.Step.BlockAt = old.BlockAt;
         if (at >= 0) Change(MacroBlocks.Replace(Macro.Steps, old, dialog.Step), [at]);
     }
 
@@ -602,12 +780,18 @@ public sealed class MacroEditor : UserControl
         var dialog = new StepDialog(_model, waits.First(), $"{waits.Count} selected {(waits.Count == 1 ? "wait" : "waits")}");
         if (!await dialog.Open(this)) return;
         var selected = Selected;
-        Change(Macro.Steps.Select(s => waits.Contains(s) ? dialog.Step.Copy() : s), selected);
+        Change(Macro.Steps.Select(s =>
+        {
+            if (!waits.Contains(s)) return s;
+            var now = dialog.Step.Copy();
+            now.BlockAt = s.BlockAt;
+            return now;
+        }), selected);
     }
 
     void DeleteSelected()
     {
-        var gone = Selected.ToHashSet();
+        var gone = Taken.ToHashSet();
         if (gone.Count == 0) return;
         int next = Math.Min(gone.Min(), Macro.Steps.Count - gone.Count - 1);
         Change(Macro.Steps.Where((_, i) => !gone.Contains(i)), next >= 0 ? [next] : []);
@@ -616,7 +800,7 @@ public sealed class MacroEditor : UserControl
 
     void Copy()
     {
-        if (Selected is not { Count: > 0 } s) return;
+        if (Taken is not { Count: > 0 } s) return;
         _copied = [.. s.Select(i => Macro.Steps[i])];
         CopiedChanged?.Invoke();
     }
@@ -624,6 +808,8 @@ public sealed class MacroEditor : UserControl
     void Paste()
     {
         List<MacroStep> steps = [.. _copied.Select(s => s.Copy())];
+        // In the place of the old box the new one would hide it.
+        foreach (var s in steps) s.BlockAt = null;
         // The saved form of this macro does not count: what was cut from it keeps its names.
         MacroVariables.Renew(steps, Macro.Steps.Concat(_model.Config.Macros.Where(m => m.Id != Macro.Id).SelectMany(m => m.Steps)));
         Insert(steps);
@@ -632,11 +818,12 @@ public sealed class MacroEditor : UserControl
     void Undo() => Step(_undo, _redo);
     void Redo() => Step(_redo, _undo);
 
-    void Step(Stack<MacroStep[]> from, Stack<MacroStep[]> to)
+    void Step(Stack<Before> from, Stack<Before> to)
     {
-        if (!from.TryPop(out var steps)) return;
+        if (!from.TryPop(out var before)) return;
         Keep(to);
-        Change(steps, [], false);
+        Macro.StartBlockAt = before.Start;
+        Change(before.Steps, [], false);
     }
 
     // --- dragging ----------------------------------------------------------------------
@@ -732,6 +919,7 @@ public sealed class MacroEditor : UserControl
         _paint.End();
         _dropLine.IsVisible = false;
         _dragScroll.Stop();
+        _blocks.Cancel();
     }
 
     void ShowDrop()
@@ -839,7 +1027,7 @@ public sealed class MacroEditor : UserControl
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
     static bool CanStay(Macro m) => m.Steps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
-        or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.Message or StepKind.Ask or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject));
+        or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.Message or StepKind.Ask or StepKind.Choose or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject));
 
     /// <summary>
     /// Plays with the window in sight, on top, so that Stop is in Play's place. The keys go to the program behind it. False when that did not work.
@@ -978,8 +1166,17 @@ public sealed class MacroEditor : UserControl
     void ShowMark(MacroDebugger? debug)
     {
         int old = _marked;
-        if (debug == null || debug.Now is { Ended: true, Error: null }) _marked = -1;
-        else if (debug.Now.At is { } at && at.Macro == Macro.Id && at.Index < _debugged.Length) _marked = RowOf(Macro.Steps.IndexOf(_debugged[at.Index]));
+        if (debug == null || debug.Now is { Ended: true, Error: null })
+        {
+            _marked = -1;
+            _blocks.Mark(null);
+        }
+        else if (debug.Now.At is { } at && at.Macro == Macro.Id && at.Index < _debugged.Length)
+        {
+            int step = Macro.Steps.IndexOf(_debugged[at.Index]);
+            if (InBlocks) _blocks.Mark(step);
+            else _marked = RowOf(step);
+        }
         if (_marked >= 0 && _marked != old) _list.ScrollIntoView(_marked);
         foreach (var row in _list.GetRealizedContainers()) MarkRow(row, _list.IndexFromContainer(row));
     }
@@ -1044,12 +1241,19 @@ public sealed class MacroEditor : UserControl
             Save();
             e.Handled = true;
         }
+        if (down && !e.Handled && (e.Key, e.KeyModifiers) == (Key.F, KeyModifiers.Control))
+        {
+            _search.Flyout!.ShowAt(_search);
+            e.Handled = true;
+        }
+        // The keys that the search leaves over are not for the steps behind it.
+        if (_search.Flyout!.IsOpen) return;
         if (!down || e.Handled || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox or SelectableTextBlock) return;
         Action? act = (e.Key, e.KeyModifiers) switch
         {
-            (Key.Escape, KeyModifiers.None) when _pressed >= 0 || _paint.Active => EndDrag,
+            (Key.Escape, KeyModifiers.None) when _pressed >= 0 || _paint.Active || _blocks.Busy => EndDrag,
             (Key.Delete, KeyModifiers.None) => DeleteSelected,
-            (Key.Enter, KeyModifiers.None) when _list.IsKeyboardFocusWithin => EditSelected,
+            (Key.Enter, KeyModifiers.None) when (InBlocks ? _blocks.HasFocus : _list.IsKeyboardFocusWithin) => EditSelected,
             (Key.A, KeyModifiers.Control) => SelectAll,
             (Key.C, KeyModifiers.Control) => Copy,
             (Key.X, KeyModifiers.Control) => Cut,

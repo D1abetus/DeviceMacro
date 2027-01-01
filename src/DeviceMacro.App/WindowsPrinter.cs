@@ -112,7 +112,7 @@ static unsafe partial class WindowsPrinter
     public static void Print(Picture picture, string name, string? printer, CancellationToken stop, string? output = null)
     {
         printer = Chosen(printer);
-        Log.Write("A macro step: print a window");
+        Log.Macro("A macro step: print a window");
         using var bitmap = new SKBitmap();
         fixed (byte* p = picture.Pixels)
         {
@@ -133,7 +133,7 @@ static unsafe partial class WindowsPrinter
     public static void Print(string file, string? printer, CancellationToken stop, string? output = null)
     {
         printer = Chosen(printer);
-        Log.Write($"A macro step: print a {Path.GetExtension(file)} file");
+        Log.Macro($"A macro step: print a {Path.GetExtension(file)} file");
         switch (WayOf(file))
         {
             case Way.Pdf:

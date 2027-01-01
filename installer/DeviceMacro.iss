@@ -59,12 +59,16 @@ Filename: "{app}\DeviceMacro.exe"; Description: "{cm:LaunchProgram,DeviceMacro}"
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "DeviceMacro"; Flags: uninsdeletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "DeviceMacro"; Flags: uninsdeletevalue dontcreatekey
 
+; The name and picture of its notifications, made when a macro shows one.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\DeviceMacro"; ValueType: none; Flags: uninsdeletekey dontcreatekey
+
 [UninstallDelete]
 ; Left by the program's own updates.
 Type: files; Name: "{app}\DeviceMacro.exe.old"
 Type: files; Name: "{app}\DeviceMacro.exe.new"
 ; The speech model, which the program downloads again when it is needed.
 Type: filesandordirs; Name: "{localappdata}\DeviceMacro\model"
+Type: files; Name: "{localappdata}\DeviceMacro\notification.png"
 Type: dirifempty; Name: "{localappdata}\DeviceMacro"
 
 [Code]

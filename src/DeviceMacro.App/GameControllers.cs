@@ -144,7 +144,7 @@ public sealed partial class ControllerFinder : IBoxFinder
             try
             {
                 int most = d.GetMaxInputReportLength();
-                if (_described.Add(d.DevicePath)) Log.Write($"Found {d.ProductID:X4}, in {most}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}, {d.DevicePath}");
+                if (_described.Add(d.DevicePath)) Log.Device($"Found {d.ProductID:X4}, in {most}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}, {d.DevicePath}");
                 // The mouse and the keyboard of the controller have short reports, and Windows keeps those to itself.
                 if (most >= 40 && d.TryOpen(out HidStream s)) open.Add(s);
             }
@@ -320,7 +320,7 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? cl
             if (IsSteam && down.Any(b => !_seen.Contains(b)))
             {
                 _seen.UnionWith(down);
-                Log.Write($"Steam Controller, {string.Join("+", down)}: {Convert.ToHexString(report.AsSpan(0, Math.Min(16, report.Length)))}");
+                Log.Device($"Steam Controller, {string.Join("+", down)}: {Convert.ToHexString(report.AsSpan(0, Math.Min(16, report.Length)))}");
             }
             try { Report?.Invoke(Controllers.Values(down)); }
             catch (Exception e) { Log.Write($"Controller report handling failed: {e}"); }
