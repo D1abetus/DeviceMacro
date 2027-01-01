@@ -531,9 +531,10 @@ public sealed class ImageView : Control
     Floating? _moving;
 
     /// <summary>Puts an image on a layer of its own, and it can be moved and made smaller without losing anything.</summary>
-    public ImageDoc Place(ImageDoc on, SKBitmap image, string name)
+    /// <param name="whole">It keeps its own size also when it is bigger than the canvas. What is over the edges is there when it is moved.</param>
+    public ImageDoc Place(ImageDoc on, SKBitmap image, string name, bool whole = false)
     {
-        float fits = Math.Min(1, Math.Min((float)on.Width / image.Width, (float)on.Height / image.Height)), w = image.Width * fits, h = image.Height * fits;
+        float fits = whole ? 1 : Math.Min(1, Math.Min((float)on.Width / image.Width, (float)on.Height / image.Height)), w = image.Width * fits, h = image.Height * fits;
         float left = MathF.Round((on.Width - w) / 2), top = MathF.Round((on.Height - h) / 2);
         var f = new Floating { Source = image, From = new(0, 0, image.Width, image.Height), To = new(left, top, left + w, top + h) };
         var doc = Made(on.Add(new() { Name = name, Pixels = image }) with { Selected = null }, f);

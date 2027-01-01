@@ -139,7 +139,7 @@ public sealed class AddImageWindow : Dialog
         ToolTip.SetTip(always, "You can change it in Edit > Settings and shortcuts");
         always.IsCheckedChanged += (_, _) => Always = always.IsChecked == true;
         var rows = Ui.Column(tab, Row("Expand canvas", fits ? "Adds it to this image as a layer. It fits, so the canvas stays as it is." : "Adds it to this image as a layer, and makes the canvas bigger so that all of it fits.", "M2,7 H13 V18 H2 Z M10,10 L18,2 M12.5,2 H18 V7.5", ImageAdd.Expand),
-            Row("Keep canvas size", fits ? "Adds it to this image as a layer." : "Adds it to this image as a layer, and makes it smaller so that it fits. You can make it bigger again.", "M2,2 H18 V18 H2 Z M6,6 H14 V14 H6 Z", ImageAdd.Keep),
+            Row("Keep canvas size", fits ? "Adds it to this image as a layer." : "Adds it to this image as a layer in its own size. Move it so that the part you want is on the canvas.", "M2,2 H18 V18 H2 Z M6,6 H14 V14 H6 Z", ImageAdd.Keep),
             Row("New window", "Opens it in an ImageMacro of its own.", ImageTools.Window, ImageAdd.Tab, true), always);
         rows.Spacing = 6;
         var picture = new Border { Width = 170, Height = 150, Background = Ui.Well, CornerRadius = new CornerRadius(6), Padding = new Thickness(8), Child = new Avalonia.Controls.Image { Source = first, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly } };

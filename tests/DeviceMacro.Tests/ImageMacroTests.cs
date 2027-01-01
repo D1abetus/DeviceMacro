@@ -16,7 +16,7 @@ namespace DeviceMacro.Tests;
 
 public class ImageMacroTests
 {
-    static readonly SKColor Red = new(220, 30, 30), Blue = new(20, 60, 200);
+    internal static readonly SKColor Red = new(220, 30, 30), Blue = new(20, 60, 200);
 
     /// <summary>Red on the left and blue on the right.</summary>
     internal static ImageDoc Two(int w = 40, int h = 20)

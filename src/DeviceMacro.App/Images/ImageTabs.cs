@@ -175,7 +175,7 @@ public sealed partial class ImagePart
 
     // --- more images -------------------------------------------------------------------
 
-    void AddLayer(ImageDoc doc, string name) => Do("Add a layer", d => _view.Place(d, Flat(doc), name));
+    void AddLayer(ImageDoc doc, string name, bool whole = false) => Do("Add a layer", d => _view.Place(d, Flat(doc), name, whole));
 
     static SKBitmap Flat(ImageDoc doc) => doc.Layers.Count == 1 && doc.Layer is { Pixels: { } b, Mask: null, Visible: true, Opacity: 100 } ? b : doc.Render();
 
@@ -216,7 +216,7 @@ public sealed partial class ImagePart
                 else if (file != null && HasFile(file)) ShowFile(file);
                 else AddTab(doc, name, file);
             }
-            else if (how == ImageAdd.Keep) AddLayer(doc, Path.GetFileNameWithoutExtension(name));
+            else if (how == ImageAdd.Keep) AddLayer(doc, Path.GetFileNameWithoutExtension(name), true);
             else
                 Do("Add a layer", d =>
                 {

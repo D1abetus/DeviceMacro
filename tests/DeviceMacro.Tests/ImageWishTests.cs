@@ -323,6 +323,12 @@ public class ImageWishTests
         next = ImageAdd.Keep;
         await part.Add([big]);
         Assert.Equal((40, 20, 2), (part.Image.Width, part.Image.Height, part.Image.Layers.Count));
+        // It has its own size, and what is over the edges comes in sight when it is moved.
+        Assert.Equal((Red, Blue), (At(part.Image, 0, 10), At(part.Image, 39, 10)));
+        Drag(w, 10, 5, 110, 5);
+        Assert.Equal((Red, Red), (At(part.Image, 0, 10), At(part.Image, 39, 10)));
+        Drag(w, 10, 5, -190, 5);
+        Assert.Equal((Blue, Blue), (At(part.Image, 0, 10), At(part.Image, 39, 10)));
         next = ImageAdd.Expand;
         await part.Add([big]);
         Assert.Equal((2000, 500, 3, 1), (part.Image.Width, part.Image.Height, part.Image.Layers.Count, part.Tabs));
