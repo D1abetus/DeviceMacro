@@ -9,6 +9,7 @@ namespace DeviceMacro.App;
 /// <summary>Reads the screen, windows, programs and clipboard for macro steps.</summary>
 public sealed unsafe partial class WindowsDesktop : IDesktop
 {
+    public INetworkControl Network { get; } = new WindowsNetwork();
     public Task<bool> Ping(string host, int timeout, CancellationToken stop) => ServerPing.Answers(host, timeout, stop);
 
     [LibraryImport("user32.dll")]

@@ -76,6 +76,8 @@ public interface IDesktop
     Task<bool> Ping(string host, int timeout, CancellationToken stop);
     /// <summary>The first IP address that DNS gives for a name, asked anew every time. Null when it gives none in this many milliseconds.</summary>
     Task<IPAddress?> Lookup(string name, int timeout, CancellationToken stop);
+    /// <summary>Wi-Fi, Bluetooth and the other computers of the network.</summary>
+    INetworkControl Network { get; }
     /// <summary>Shows a text and returns when the person has closed it.</summary>
     Task Message(string text, CancellationToken stop);
     /// <summary>Asks the person for a text, and returns when the program that was in front has the keyboard again. Null when they gave up.</summary>

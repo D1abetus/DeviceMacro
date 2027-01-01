@@ -636,6 +636,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfVariable: return player.Variables.Matches(s);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
+            case StepKind.IfWifi or StepKind.IfBluetooth: return await Desk.Network.IsConnected(NetworkSteps.Of(s), s.Target ?? "", stop);
             case StepKind.IfDns:
                 if (await Desk.AddressFromDns(s, stop) is not { } ip) return false;
                 if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, ip.ToString());
@@ -878,8 +879,35 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
             case StepKind.PrintWindow: await Desk.Print(Desk.LookAtFront(), "DeviceMacro page", s.Printer, stop); break;
             case StepKind.Print: await Desk.Print(MacroFiles.ToPrint(s.Target), s.Printer, stop); break;
+            case StepKind.Wifi or StepKind.Bluetooth: await Desk.Network.Switch(NetworkSteps.Of(s), s.Turn ?? Turn.Toggle, stop); break;
+            case StepKind.ConnectWifi or StepKind.ConnectBluetooth: await Connect(s); break;
+            case StepKind.WakeComputer:
+                var mac = NetworkSteps.MacToWake(s);
+                // A loop without waits must not fill the network.
+                await ServerPing.Pace("wake " + mac, stop);
+                await Desk.Network.Wake(mac, stop);
+                break;
             case StepKind.Power: Desk.Power(s.Power ?? PowerAction.Lock); break;
         }
+    }
+
+    /// <summary>Connects to a Wi-Fi network or a Bluetooth device in the time limit of the step, which stands still while the macro is paused.</summary>
+    async Task Connect(MacroStep s)
+    {
+        string name = NetworkSteps.NameToConnect(s), why = $"{name} did not connect in time.";
+        int timeout = Clamp(s.TimeoutMs);
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var work = Desk.Network.Connect(s, failed => Volatile.Write(ref why, failed), over.Token);
+        await Task.WhenAny(work, Rest(timeout > 0 ? timeout : Timeout.Infinite, over.Token));
+        over.Cancel();
+        try
+        {
+            await work;
+            return;
+        }
+        catch (OperationCanceledException) { stop.ThrowIfCancellationRequested(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { why = e.Message; }
+        TimeRanOut(s, why);
     }
 
     /// <summary>Uses the shortcuts of Windows, because programs have no lasting way to change the desktop.</summary>

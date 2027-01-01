@@ -10,7 +10,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
     CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow,
     WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject, WaitObject,
-    WaitVoice, IfVoice, Speak, WaitSound }
+    WaitVoice, IfVoice, Speak, WaitSound,
+    Wifi, IfWifi, ConnectWifi, Bluetooth, IfBluetooth, ConnectBluetooth, WakeComputer }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -44,7 +45,7 @@ public sealed class MacroStep
     public int? X { get; set; }
     public int? Y { get; set; }
     public MouseButton? Button { get; set; }
-    /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change, the server to ping, or the name to ask from DNS.</summary>
+    /// <summary>What to open or print, the sound file to play, or the program whose window to bring to the front or whose volume to change, the server to ping, the name to ask from DNS, the Wi-Fi network or Bluetooth device, or the MAC address of the computer to wake.</summary>
     public string? Target { get; set; }
     /// <summary>What a program is opened with. For a question, the answer that is in the field at first.</summary>
     public string? Arguments { get; set; }
@@ -229,7 +230,7 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject or StepKind.IfWifi or StepKind.IfBluetooth;
 
     public MacroStep Copy()
     {

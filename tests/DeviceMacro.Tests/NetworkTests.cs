@@ -1,0 +1,168 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeviceMacro.App;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.Tests;
+
+public partial class UiTests
+{
+    static MacroStep Say(string text) => new() { Kind = StepKind.Text, Text = text };
+    static MacroStep FromMenu(string menu, string name) => StepCatalog.Groups.Single(g => g.Name == menu).Choices.Single(c => c.Name == name).Make();
+
+    [Fact]
+    public async Task Macros_turn_Wifi_and_Bluetooth_on_and_off()
+    {
+        var desk = new FakeDesktop();
+        var got = await PlayCommand(desk, new() { Kind = StepKind.Wifi, Turn = Turn.Off }, new() { Kind = StepKind.Bluetooth, Turn = Turn.On }, new() { Kind = StepKind.Bluetooth });
+        Assert.Equal(["Wifi Off", "Bluetooth On", "Bluetooth Toggle"], desk.Net.Done);
+        Assert.Empty(got.Problems);
+    }
+
+    [Theory]
+    [InlineData(StepKind.IfWifi, "", null, "text:yes")]
+    [InlineData(StepKind.IfWifi, "Home", null, "text:yes")]
+    [InlineData(StepKind.IfBluetooth, "Other", null, "text:no")]
+    [InlineData(StepKind.IfBluetooth, "Other", true, "text:yes")]
+    public async Task An_IF_tells_whether_a_network_or_device_is_connected(StepKind kind, string name, bool? not, string typed)
+    {
+        var desk = new FakeDesktop { Net = { Connected = { "Home" } } };
+        var got = await PlayCommand(desk, new() { Kind = kind, Target = name, Not = not }, Say("yes"), new() { Kind = StepKind.Else }, Say("no"), new() { Kind = StepKind.EndIf });
+        Assert.Equal((typed, 0), (got.Typed, got.Problems.Count));
+    }
+
+    [Fact]
+    public async Task Connecting_is_tried_again_until_it_works_or_the_time_runs_out()
+    {
+        MacroStep To(string name, int ms, bool? on = null) => new() { Kind = StepKind.ConnectWifi, Target = name, TimeoutMs = ms, GoOn = on };
+        var desk = new FakeDesktop { Net = { Saved = { "Home" }, Fails = 1 } };
+        var got = await PlayCommand(desk, To(" Home ", 4000), Say("in"));
+        Assert.Equal(("text:in", 0, 2), (got.Typed, got.Problems.Count, desk.Net.Done.Count));
+
+        desk.Net.Fails = 100;
+        Assert.Equal(["Home is far away."], (await PlayCommand(desk, To("Home", 200), Say("in"))).Problems);
+        Assert.Equal("text:on", (await PlayCommand(desk, To("Home", 200, true), Say("on"))).Typed);
+        // Waiting would not help these.
+        Assert.Equal(["Gone is not known."], (await PlayCommand(desk, To("Gone", 0))).Problems);
+        Assert.Equal(["No Wi-Fi network is chosen."], (await PlayCommand(desk, To(" ", 0))).Problems);
+        Assert.Equal(["No Bluetooth device is chosen."], (await PlayCommand(desk, new MacroStep { Kind = StepKind.ConnectBluetooth })).Problems);
+    }
+
+    [Fact]
+    public async Task A_macro_wakes_a_computer_by_its_MAC_address()
+    {
+        var desk = new FakeDesktop();
+        var got = await PlayCommand(desk, new MacroStep { Kind = StepKind.WakeComputer, Target = "00:1a:2b:3c:4d:5e" }, new() { Kind = StepKind.WakeComputer, Target = "PC" });
+        Assert.Equal(["wake 001A2B3C4D5E"], desk.Net.Done);
+        Assert.Contains("PC is not a MAC address", Assert.Single(got.Problems));
+    }
+
+    [Theory]
+    [InlineData("00-1A-2B-3C-4D-5E", "00-1A-2B-3C-4D-5E")]
+    [InlineData(" 001a.2b3c.4d5e ", "00-1A-2B-3C-4D-5E")]
+    [InlineData("00-1A-2B-3C-4D", null)]
+    [InlineData("00-1A-2B-3C-4D-5G", null)]
+    [InlineData(null, null)]
+    public void A_MAC_address_is_read_in_every_usual_form(string? typed, string? mac) => Assert.Equal(mac, WakeOnLan.Read(typed) is { } m ? WakeOnLan.Text(m) : null);
+
+    [Fact]
+    public async Task The_waking_message_is_sent_to_the_own_network()
+    {
+        var mac = WakeOnLan.Read("00-1A-2B-3C-4D-5E")!;
+        byte[] packet = WakeOnLan.Packet(mac);
+        Assert.Equal(102, packet.Length);
+        Assert.True(packet.Take(6).All(b => b == 0xFF) && packet.Skip(6).Chunk(6).All(c => c.SequenceEqual(mac.GetAddressBytes())));
+        Assert.Equal("192.168.7.255", WakeOnLan.Everyone(IPAddress.Parse("192.168.4.20"), IPAddress.Parse("255.255.252.0")).ToString());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => WakeOnLan.Send(mac, new(true)));
+        await WakeOnLan.Send(mac, default);
+    }
+
+    [AvaloniaFact]
+    public void The_Wifi_and_Bluetooth_steps_have_their_settings()
+    {
+        var desk = new FakeDesktop { Net = { Saved = { "Home" }, Connected = { "Home" }, Macs = { ["OFFICE-PC"] = "001A2B3C4D5E" } } };
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
+        StepDialog Open(string menu, string name)
+        {
+            var d = new StepDialog(model, FromMenu(menu, name), name, []);
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            return d;
+        }
+        void Try(StepDialog d, string button, string says)
+        {
+            Click(d, button);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(says, d.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+        }
+        void Write(StepDialog d, string text) { d.GetVisualDescendants().OfType<TextBox>().First().Text = text; Dispatcher.UIThread.RunJobs(); }
+
+        const string menu = "Wi-Fi and Bluetooth";
+        var d = Open(menu, "Wi-Fi on or off");
+        Assert.Equal("Turn Wi-Fi on or off", MacroText.Describe(d.Step));
+        Shot(d, "270-wifi");
+        d.Close();
+
+        d = Open(menu, "IF Bluetooth is connected");
+        Assert.Equal("IF a Bluetooth device is connected", MacroText.Describe(d.Step));
+        Write(d, "Other");
+        Try(d, "Test", "No, it is not connected now.");
+        Assert.Equal("IF the Bluetooth device Other is connected", MacroText.Describe(d.Step));
+        d.Close();
+
+        d = Open(menu, "Connect to Wi-Fi");
+        Try(d, "Test", "No Wi-Fi network is chosen.");
+        Write(d, "Home");
+        Try(d, "Test", "It is connected.");
+        Assert.Equal(("Connect to the Wi-Fi network Home", 30_000), (MacroText.Describe(d.Step), d.Step.TimeoutMs));
+        Shot(d, "271-connect-wifi");
+        d.Close();
+
+        d = Open(menu, "Connect a Bluetooth device");
+        Shot(d, "272-connect-bluetooth");
+        d.Close();
+
+        d = Open("Computer", "Wake another computer");
+        Write(d, "OFFICE-PC");
+        Try(d, "Find the MAC address", "Found.");
+        Assert.Equal(("00-1A-2B-3C-4D-5E", "Wake the computer OFFICE-PC"), (d.Step.Target, MacroText.Describe(d.Step)));
+        Try(d, "Wake it now", "The message was sent.");
+        Shot(d, "273-wake");
+        d.Close();
+    }
+
+    /// <summary>Does nothing off Windows. The GitHub build runs it on Windows, which has no Wi-Fi or Bluetooth, so it tells only that Windows takes the questions.</summary>
+    [Fact]
+    public async Task Windows_answers_about_Wifi_and_Bluetooth()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var net = new WindowsNetwork();
+        foreach (var what in Enum.GetValues<Wireless>())
+        {
+            Assert.False(await net.IsConnected(what, "no such thing", default));
+            await Refuses(() => net.Switch(what, Turn.On, default), "This computer has no", "Windows does not let");
+            await Refuses(() => net.Connect(what, "no such thing", default), "This computer has no Wi-Fi.", "Windows has not saved", "No Bluetooth device called");
+        }
+        Assert.Empty(await net.Known(Wireless.Bluetooth, default));
+        await net.Wake(WakeOnLan.Read("02-00-00-00-00-01")!, default);
+        // The router of the network answers.
+        var router = NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().GatewayAddresses).Select(g => g.Address).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !a.Equals(IPAddress.Any));
+        if (router != null) Assert.NotNull(await net.FindMac(router.ToString(), default));
+
+        static async Task Refuses(Func<Task> work, params string[] texts)
+        {
+            var e = await Assert.ThrowsAsync<InvalidOperationException>(work);
+            Assert.True(texts.Any(e.Message.StartsWith), e.Message);
+        }
+    }
+
+    [Theory]
+    [InlineData("Bluetooth#Bluetooth00:11:22:33:44:55-66:77:88:99:aa:bb", "66778899AABB")]
+    [InlineData("something else", "")]
+    public void The_address_of_a_Bluetooth_device_is_in_its_id(string id, string address) => Assert.Equal(address, WindowsNetwork.AddressOf(id));
+}

@@ -174,6 +174,8 @@ sealed class FakeDesktop : IDesktop
     /// <summary>The servers that answer.</summary>
     public readonly HashSet<string> Servers = [];
     public Task<bool> Ping(string host, int timeout, CancellationToken stop) { Done.Add($"ping {host} {timeout}"); return Task.FromResult(Servers.Contains(host)); }
+    public readonly FakeNetwork Net = new();
+    public INetworkControl Network => Net;
     /// <summary>What DNS knows.</summary>
     public readonly Dictionary<string, string> Names = [];
     public Task<System.Net.IPAddress?> Lookup(string name, int timeout, CancellationToken stop) { Done.Add($"dns {name} {timeout}"); return Task.FromResult(Names.TryGetValue(name, out var ip) ? System.Net.IPAddress.Parse(ip) : null); }
@@ -182,6 +184,27 @@ sealed class FakeDesktop : IDesktop
     public Task<string?> AskText(string question, string first, CancellationToken stop) { lock (Done) Done.Add("ask " + question); return Answers(question, first, stop); }
     public async Task<bool> AskYesNo(string question, CancellationToken stop, Task? listening = null) { lock (Done) Done.Add("yes or no " + question); return await Answers(question, "", stop) == "yes"; }
     public Task Message(string text, CancellationToken stop) { Done.Add("message " + text); return Task.CompletedTask; }
+}
+
+sealed class FakeNetwork : INetworkControl
+{
+    public readonly List<string> Done = [];
+    /// <summary>What is saved or paired, and what of it is connected now.</summary>
+    public readonly HashSet<string> Saved = [], Connected = [];
+    /// <summary>How many tries fail before a saved one connects.</summary>
+    public int Fails;
+    public readonly Dictionary<string, string> Macs = [];
+    public Task Switch(Wireless what, Turn turn, CancellationToken stop) { Done.Add($"{what} {turn}"); return Task.CompletedTask; }
+    public Task<IReadOnlyList<string>> Known(Wireless what, CancellationToken stop) => Task.FromResult<IReadOnlyList<string>>([.. Saved.Order()]);
+    public Task<bool> IsConnected(Wireless what, string name, CancellationToken stop) => Task.FromResult(name.Length == 0 ? Connected.Count > 0 : Connected.Contains(name));
+    public Task<string?> Connect(Wireless what, string name, CancellationToken stop)
+    {
+        Done.Add($"connect {what} {name}");
+        if (!Saved.Contains(name)) throw new InvalidOperationException($"{name} is not known.");
+        return Task.FromResult(Fails-- > 0 ? $"{name} is far away." : null);
+    }
+    public Task<System.Net.NetworkInformation.PhysicalAddress?> FindMac(string host, CancellationToken stop) => Task.FromResult(WakeOnLan.Read(Macs.GetValueOrDefault(host)));
+    public Task Wake(System.Net.NetworkInformation.PhysicalAddress mac, CancellationToken stop) { Done.Add("wake " + mac); return Task.CompletedTask; }
 }
 
 sealed class FakeWatcher : IInputWatcher

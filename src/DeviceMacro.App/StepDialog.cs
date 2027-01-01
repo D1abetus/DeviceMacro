@@ -123,6 +123,8 @@ public sealed class StepDialog : Dialog
             Hint("The variable comes by itself with this step. In the steps after it, write its name in braces, such as {dns_ip}, or choose it with Insert a variable. Leave the name empty if you don't need it."),
             Hint("The DNS server of your network is asked every time, not the memory of Windows."),
             Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AddressFromDns(Now(s).Copy(), stop) is { } ip ? $"DNS gave {ip}." : "DNS gave no IP address."))],
+        StepKind.Wifi or StepKind.Bluetooth or StepKind.IfWifi or StepKind.IfBluetooth or StepKind.ConnectWifi or StepKind.ConnectBluetooth => WirelessParts(s),
+        StepKind.WakeComputer => WakeParts(s),
         StepKind.CopyFile or StepKind.MoveFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Field("To this folder or file name", Path(s.To, v => s.To = v, "Choose a folder", true)),
             Check("Wait until it is done", s.Finish, v => s.Finish = v), Hint("A file with the same name there is replaced.")],
         StepKind.DeleteFile => [FileWork(s), Field("File", Path(s.Target, v => s.Target = v, "Choose a file")), Hint("It goes to the Recycle Bin.")],
@@ -1135,6 +1137,89 @@ public sealed class StepDialog : Dialog
                 _ => "Nothing happens when there are no more desktops in that direction."
             }),
             Hint("Add a short Wait after this step if the next one uses a window there.")
+        ];
+    }
+
+    // --- Wi-Fi, Bluetooth and other computers ------------------------------------------
+
+    Control[] WirelessParts(MacroStep s)
+    {
+        bool wifi = NetworkSteps.Of(s) == Wireless.Wifi;
+        string what = wifi ? "Wi-Fi" : "Bluetooth";
+        switch (s.Kind)
+        {
+            case StepKind.Wifi or StepKind.Bluetooth:
+                return [TurnTo(s, ("On", "Off")),
+                    Hint(wifi ? "This is the same as the Wi-Fi button of Windows. Turning it off cuts the internet from a computer that has no cable." : "This is the same as the Bluetooth button of Windows. Turning it off also cuts a Bluetooth mouse, keyboard and headphones."),
+                    Hint("The macro stops at this step if the computer has none, or if Windows does not allow it. That is set in the settings of Windows, in Privacy & security > Radios.")];
+            case StepKind.IfWifi or StepKind.IfBluetooth:
+                return [NetworkName(s, wifi, wifi ? "Any network" : "Any device"),
+                    Hint(wifi ? "Leave the name empty if any Wi-Fi network will do." : "Leave the name empty if any Bluetooth device will do."),
+                    Test("Test", () => AskNow("Asking…", async (d, stop) => await d.Network.IsConnected(NetworkSteps.Of(s), Now(s).Target ?? "", stop) ? "Yes, it is connected now." : "No, it is not connected now."))];
+            default:
+                return [NetworkName(s, wifi, ""),
+                    Hint(wifi ? "Windows must have saved the network, so connect to it once in Windows first. The macro does not need the password." : "The device must be paired with this computer. Headphones, speakers and other sound devices are connected by the macro. Windows does not let programs connect others, such as mice and controllers, so turn them on and the macro waits for them."),
+                    Hint($"It is tried again until the time runs out. {what} must be on. If it can be off, put {what} on or off before this step."), Limit(s),
+                    Test("Test", () => AskNow("Connecting…", async (d, stop) =>
+                    {
+                        var now = Now(s);
+                        return await d.Network.Connect(NetworkSteps.Of(now), NetworkSteps.NameToConnect(now), stop) ?? "It is connected.";
+                    }))];
+        }
+    }
+
+    /// <summary>The name of a saved network or a paired device. It can be written, or chosen from a list.</summary>
+    Control NetworkName(MacroStep s, bool wifi, string watermark)
+    {
+        string label = wifi ? "Network" : "Device";
+        var box = Box(s.Target, watermark, v => s.Target = v, 240);
+        Avalonia.Automation.AutomationProperties.SetName(box, label);
+        var choose = new Button { Content = "Choose" };
+        choose.Click += async (_, _) =>
+        {
+            if (_model.Desktop is not { } d) return;
+            choose.IsEnabled = false;
+            _result.Text = "";
+            try
+            {
+                var names = await d.Network.Known(NetworkSteps.Of(s), _closed.Token);
+                var menu = new MenuFlyout();
+                foreach (string n in names)
+                {
+                    // A plain text block, because a menu header would swallow underscores.
+                    var item = new MenuItem { Header = new TextBlock { Text = n } };
+                    item.Click += (_, _) => box.Text = n;
+                    menu.Items.Add(item);
+                }
+                if (names.Count == 0) menu.Items.Add(new MenuItem { Header = wifi ? "Windows has saved no networks" : "No devices are paired", IsEnabled = false });
+                choose.IsEnabled = true;
+                menu.ShowAt(choose);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { _result.Text = e.Message; }
+            choose.IsEnabled = true;
+        };
+        return Field(label, Fillable(box, choose));
+    }
+
+    Control[] WakeParts(MacroStep s)
+    {
+        var mac = Box(s.Target, "Such as 00-1A-2B-3C-4D-5E", v => s.Target = v, 240);
+        return
+        [
+            Field("Name or IP address of the computer", Ui.Row(Box(s.Title, "Such as OFFICE-PC or 192.168.1.20", v => s.Title = v, 300), Ui.Button("Find the MAC address", () => AskNow("Asking…", async (d, stop) =>
+            {
+                string host = ServerPing.HostOf(Now(s).Title);
+                if (host.Length == 0) return "Write the name or IP address of the computer first.";
+                if (await d.Network.FindMac(host, stop) is not { } found) return "The computer does not answer. To find its address, it must be on and in the same network.";
+                mac.Text = WakeOnLan.Text(found);
+                return "Found.";
+            })))),
+            Field("MAC address", Fillable(mac)),
+            Hint("The computer is woken by its MAC address. Find it while the computer is on. The name is only for finding the address and for the line of this step."),
+            Hint("Both computers must be in the same network, and the other one best with a cable. Wake-on-LAN must be on in its BIOS and in the settings of its network card in Windows."),
+            Hint("The message goes only to your own network, and nobody answers it. To wait until the computer is on, add REPEAT UNTIL with Ping server."),
+            Test("Wake it now", () => AskNow("Sending…", async (d, stop) => { await d.Network.Wake(NetworkSteps.MacToWake(Now(s)), stop); return "The message was sent."; }))
         ];
     }
 

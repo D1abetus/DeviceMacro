@@ -156,12 +156,14 @@ All of them can have a time limit, and you choose what happens when it runs out.
 | --- | --- |
 | Shut down, Restart | Begin after 10 seconds. |
 | Sleep, Lock, Log out | Happen at once. |
+| Wake another computer | Wakes a computer of your network with Wake-on-LAN. |
 | Virtual desktop | Changes, makes or closes a virtual desktop of Windows, or opens Task View. |
 | Print a file | Prints a PDF, a picture, a text file or another document. |
 | Print page | Prints what shows in the active window on one page. |
 | Run PowerShell command | Runs one or many lines in Windows PowerShell without a window. |
 
-- **Computer** has **Shut down**, **Restart**, **Sleep**, **Lock**, **Log out**, **Virtual desktop**, **Print a file**, **Print page** and **Run PowerShell command**. Shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work. **Virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View. **Print a file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. **Print page** prints what shows in the active window on one page of the chosen printer. What must be scrolled to is left out, so print a whole web page or document with the program's own printing, such as with a **Shortcut** step of Ctrl + P. A button does not repeat a macro that prints.
+- **Computer** has **Shut down**, **Restart**, **Sleep**, **Lock**, **Log out**, **Wake another computer**, **Virtual desktop**, **Print a file**, **Print page** and **Run PowerShell command**. Shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work. **Virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View. **Print a file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. **Print page** prints what shows in the active window on one page of the chosen printer. What must be scrolled to is left out, so print a whole web page or document with the program's own printing, such as with a **Shortcut** step of Ctrl + P. A button does not repeat a macro that prints.
+- **Computer > Wake another computer** sends the Wake-on-LAN message to the MAC address of a computer. Write its name or IP address while it is on, and **Find the MAC address** gets the address. Both computers must be in the same network, and the other one best with a cable. Wake-on-LAN must be on in its BIOS and in the settings of its network card in Windows. The message goes only to your own network and nobody answers it, so use **REPEAT UNTIL** with **Ping server** to wait until the computer is on.
 - **Computer > Run PowerShell command** runs a command, or many lines of them, in Windows PowerShell without a window. **Run as administrator** is off until you turn it on, and then Windows asks for permission every time. With **Wait until it is done** the next step waits for the command, and you choose whether the macro stops, goes on or goes to a label if it fails. Stopping the macro also ends the command and the programs it has started, but not a command that runs as administrator. A button does not repeat a macro that has one of those.
 
 ### Office
@@ -244,6 +246,21 @@ All of them can have a time limit, and you choose what happens when it runs out.
 
 - **Web > Ping server** asks a server, by its name or IP address, whether it answers. It adds an IF block: with **IF True** the steps inside are played when the server answers, with **IF False** when it does not, and with **ELSE** between them you have steps for both. **REPEAT IF** has it too, for example to wait until a server is back. You choose how long the answer is waited for, 4 seconds at first. The same server is pinged at most once a second. Some servers never answer a ping, although they work, so try yours with **Test**.
 - **Web > DNS check** tests whether DNS gives an IP address for a name, such as `google.com`. It is an IF block like **Ping server**: **IF True** when an address comes, **IF False** when it does not. It asks the DNS server of your network every time, so an old answer in the memory of Windows or a line in the hosts file does not count. **Test** shows the address. The step brings the variable `dns_ip` with it, and the address goes there, so the next steps can use it as `{dns_ip}`. You can change the name or leave it empty. When no address comes, the variable keeps what it had.
+
+### Wi-Fi and Bluetooth
+
+| Step | What it does |
+| --- | --- |
+| Wi-Fi on or off, Bluetooth on or off | Turns it on, off or the other way, like the button in Windows. |
+| IF Wi-Fi is connected | An IF that tests whether any Wi-Fi network, or the one that you choose, is connected. |
+| Connect to Wi-Fi | Connects to a network that Windows has saved. |
+| IF Bluetooth is connected | An IF that tests whether any Bluetooth device, or the one that you choose, is connected. |
+| Connect a Bluetooth device | Connects paired headphones, speakers and other sound devices, and waits for the others. |
+
+- **Connect to Wi-Fi** needs no password, because it uses what Windows has saved. Connect to a new network once in Windows first. The next step begins when the network has given the computer an address.
+- **Connect a Bluetooth device** works for devices that are paired with the computer. Windows lets programs connect only sound devices. Others, such as mice and controllers, connect by themselves when you turn them on, and the step waits for that.
+- Both are tried again until the time limit, 30 seconds at first, runs out. Then the macro stops, goes on or goes to a label.
+- **Choose** lists the saved networks and the paired devices. Turning Bluetooth off also cuts a Bluetooth mouse and keyboard.
 
 ### Audio
 

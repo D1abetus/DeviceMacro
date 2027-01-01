@@ -81,6 +81,7 @@ public static class StepCatalog
             Power("Sleep", PowerAction.Sleep),
             Power("Lock", PowerAction.Lock),
             Power("Log out", PowerAction.LogOut),
+            new("Wake another computer", () => new() { Kind = StepKind.WakeComputer, Target = "", Title = "" }),
             new("Virtual desktop", () => new() { Kind = StepKind.VirtualDesktop, Desktop = DesktopAction.Next }),
             new("Print a file", () => new() { Kind = StepKind.Print, Target = "" }),
             new("Print page", () => new() { Kind = StepKind.PrintWindow }),
@@ -117,6 +118,13 @@ public static class StepCatalog
             new("Open a web address", () => new() { Kind = StepKind.Url, Target = "" }),
             new("Ping server", () => new() { Kind = StepKind.IfPing, Target = "", TimeoutMs = ServerPing.UsualTime }),
             new("DNS check", () => new() { Kind = StepKind.IfDns, Target = "", TimeoutMs = ServerPing.UsualTime })),
+        Radios = new("Wi-Fi and Bluetooth", "#4F9DDE", "M2.5,10 a13,13 0 0 1 19,0 M6,13.5 a8.5,8.5 0 0 1 12,0 M9.3,16.8 a4,4 0 0 1 5.4,0 M12,20 h.5",
+            new("Wi-Fi on or off", () => new() { Kind = StepKind.Wifi }),
+            new("IF Wi-Fi is connected", () => new() { Kind = StepKind.IfWifi, Target = "" }),
+            new("Connect to Wi-Fi", () => new() { Kind = StepKind.ConnectWifi, Target = "", TimeoutMs = NetworkSteps.UsualTime }),
+            new("Bluetooth on or off", () => new() { Kind = StepKind.Bluetooth }),
+            new("IF Bluetooth is connected", () => new() { Kind = StepKind.IfBluetooth, Target = "" }),
+            new("Connect a Bluetooth device", () => new() { Kind = StepKind.ConnectBluetooth, Target = "", TimeoutMs = NetworkSteps.UsualTime })),
         Sound = new("Audio", "#8B7CF6", "M4,9.5 h3.5 l5,-4.5 v14 l-5,-4.5 h-3.5 Z M16,9 q2.5,3 0,6 M18.5,6.5 q5,5.5 0,11",
             new("Play a sound", () => new() { Kind = StepKind.Sound, Target = "", Volume = 100 }),
             Plain("Stop sounds", StepKind.StopSounds),
@@ -171,7 +179,7 @@ public static class StepCatalog
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" }));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Input, Files, Window, Computer, Office, Clipboard, Text, Color, Image, Web, Sound, Clips, Pads, Deck, Headset, Obs, Discord, Variables, If, Repeat, Labels, Other];
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Controller, Wait, Input, Files, Window, Computer, Office, Clipboard, Text, Color, Image, Web, Radios, Sound, Clips, Pads, Deck, Headset, Obs, Discord, Variables, If, Repeat, Labels, Other];
 
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
     {
@@ -185,13 +193,14 @@ public static class StepCatalog
         [StepKind.Text] = Text, [StepKind.TypeDate] = Text, [StepKind.FindPixel] = Color, [StepKind.WaitPixel] = Color, [StepKind.FindImage] = Image, [StepKind.WaitImage] = Image, [StepKind.FindText] = Image, [StepKind.ScanCode] = Image, [StepKind.ReadText] = Image, [StepKind.ReadCode] = Image, [StepKind.FindObject] = Image, [StepKind.WaitObject] = Image, [StepKind.ScanObjects] = Image, [StepKind.Screenshot] = Image, [StepKind.Url] = Web,
         [StepKind.Sound] = Sound, [StepKind.StopSounds] = Sound, [StepKind.Speak] = Sound, [StepKind.WaitSound] = Sound, [StepKind.Record] = Clips, [StepKind.PlayClip] = Clips, [StepKind.Media] = Sound, [StepKind.AppVolume] = Sound, [StepKind.PadColor] = Pads, [StepKind.PadPage] = Pads, [StepKind.PadStealth] = Pads, [StepKind.DeckPage] = Deck, [StepKind.DeckStealth] = Deck, [StepKind.Headset] = Headset, [StepKind.Obs] = Obs, [StepKind.Discord] = Discord,
         [StepKind.Repeat] = Repeat, [StepKind.EndRepeat] = Repeat, [StepKind.LeaveRepeat] = Repeat,
+        [StepKind.Wifi] = Radios, [StepKind.ConnectWifi] = Radios, [StepKind.Bluetooth] = Radios, [StepKind.ConnectBluetooth] = Radios, [StepKind.WakeComputer] = Computer,
         [StepKind.Office] = Office,
         [StepKind.Label] = Labels, [StepKind.GoToLabel] = Labels,
         [StepKind.CreateVariable] = Variables, [StepKind.SetVariable] = Variables, [StepKind.Calculate] = Variables, [StepKind.SaveVariable] = Variables, [StepKind.DataList] = Variables
     };
 
     /// <summary>Every IF, in the order of the IF menu.</summary>
-    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Files, Clipboard, Color, Image, Web, Variables, Input }.SelectMany(g => g.Choices).Where(c => c.Make().IsCondition)];
+    public static IReadOnlyList<StepChoice> Conditions => field ??= [.. new[] { Window, Files, Clipboard, Color, Image, Web, Radios, Variables, Input }.SelectMany(g => g.Choices).Where(c => c.Make().IsCondition)];
 
     public static StepGroup GroupOf(MacroStep s) => ByKind.GetValueOrDefault(s.Kind) ?? (s.IsCondition || s.Kind is StepKind.Else or StepKind.EndIf ? If : Other);
 
