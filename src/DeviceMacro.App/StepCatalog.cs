@@ -104,6 +104,7 @@ public static class StepCatalog
         IfAsk = new("Ask Yes or No", () => new() { Kind = StepKind.IfAsk, Text = "", TimeoutMs = 0 }),
         IfVoice = new("Ask Yes or No by voice", () => new() { Kind = StepKind.IfVoice, Text = "", TimeoutMs = 0 }),
         IfIdle = new("IF computer is idle", () => new() { Kind = StepKind.IfIdle, Ms = 300_000 }),
+        IfTime = new("IF time or day", () => new() { Kind = StepKind.IfTime, Text = "08:00", To = "16:00" }),
         IfBluetooth = new("IF Bluetooth is connected", () => new() { Kind = StepKind.IfBluetooth, Target = "" }),
         WaitSignal = new("Wait for Wi-Fi signal strength", () => new() { Kind = StepKind.WaitSignal, Least = 50, TimeoutMs = 0 }),
         IfSignal = new("IF Wi-Fi signal strength", () => new() { Kind = StepKind.IfSignal, Least = 50 }),
@@ -131,6 +132,7 @@ public static class StepCatalog
         Chosen("List", Choose("Choose from a list", ChoiceOf.List), ChoiceOf.List),
         Chosen("File or folder", Choose("Choose a file or folder", ChoiceOf.File), ChoiceOf.File, ChoiceOf.Folder),
         Chosen("Date or time", Choose("Choose a date or time", ChoiceOf.Date, Choices.UsualDate), ChoiceOf.Date),
+        Chosen("Duration", new("Choose a duration", () => new() { Kind = StepKind.Choose, Choice = ChoiceOf.Duration, Text = "", Ms = Choices.UsualDurationMs, Format = Choices.Durations[0].Format, TimeoutMs = 0 }), ChoiceOf.Duration),
         Chosen("Color", Choose("Choose a color", ChoiceOf.Color), ChoiceOf.Color));
     static StepWay Chosen(string label, StepChoice c, params ChoiceOf[] what) => new(label, c, s => s.Kind == StepKind.Choose && what.Contains(s.Choice ?? ChoiceOf.List));
 
@@ -196,7 +198,8 @@ public static class StepCatalog
             new("Change virtual desktop", () => new() { Kind = StepKind.VirtualDesktop, Desktop = DesktopAction.Next }),
             new("Set wallpaper", () => new() { Kind = StepKind.Wallpaper, Target = "", Fit = WallpaperFit.Fill }),
             new("Run PowerShell command", () => new() { Kind = StepKind.PowerShell, Text = "" }),
-            IfBattery, IfIdle)),
+            IfBattery, IfIdle),
+            new StepMenu("Date and time", IfTime, new("Save the time zone", () => new() { Kind = StepKind.ReadZone, Format = ClockTime.ZoneValues[0].Value }))),
         Web = new("Web and network", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18", Here(
             new("Open a web address", () => new() { Kind = StepKind.Url, Target = "" }),
             IfNetwork,
@@ -284,7 +287,7 @@ public static class StepCatalog
             Plain("ELSE", StepKind.Else), Plain("END IF", StepKind.EndIf), IfVariable, new("IF user answers", IfAsk.Make)),
             new StepMenu("Screen", IfPixel, IfImage, IfText, IfCode, IfObject),
             new StepMenu("Programs and files", IfWindow, IfFile, IfClipboard),
-            new StepMenu("Computer and devices", IfBattery, IfIdle, IfDevice, IfProfile, IfNetwork, IfSignal, IfBluetooth)),
+            new StepMenu("Computer and devices", IfTime, IfBattery, IfIdle, IfDevice, IfProfile, IfNetwork, IfSignal, IfBluetooth)),
         Repeat = new("Repeat", "#F05D5E", "M5,12 a7,7 0 0 1 12,-5 l2,2 M19,4.5 v4.5 h-4.5 M19,12 a7,7 0 0 1 -12,5 l-2,-2 M5,19.5 v-4.5 h4.5", Here(
             Join("REPEAT", null,
                 new("Times", new("REPEAT", () => new() { Kind = StepKind.Repeat, Count = 2 }), s => s is { Kind: StepKind.Repeat, If: null, Each: not true }),
@@ -318,7 +321,7 @@ public static class StepCatalog
 
     /// <summary>Every IF on its own, in the order of the IF menu. A REPEAT shows them in a list.</summary>
     public static IReadOnlyList<StepChoice> Conditions => field ??= [IfWindow.Ways[0].Choice, IfWindow.Ways[1].Choice, IfFile, IfClipboard, IfPixel, IfImage, IfText, IfCode, IfObject, IfVariable, IfAsk, IfVoice,
-        .. IfBattery.Ways.Select(w => w.Choice), IfIdle, IfDevice, IfProfile, .. IfNetwork.Ways.Select(w => w.Choice), IfSignal, IfBluetooth];
+        .. IfBattery.Ways.Select(w => w.Choice), IfTime, IfIdle, IfDevice, IfProfile, .. IfNetwork.Ways.Select(w => w.Choice), IfSignal, IfBluetooth];
 
     /// <summary>The joined steps of all menus.</summary>
     static IReadOnlyList<StepChoice> Joined => field ??= [.. Groups.SelectMany(g => g.Choices).Where(c => c.Ways.Count > 0).Distinct()];

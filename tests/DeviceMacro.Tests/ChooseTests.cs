@@ -178,6 +178,7 @@ public partial class UiTests
     [InlineData("Choose from a list", "274-choose-list-settings")]
     [InlineData("Choose a file or folder", "275-choose-file-settings")]
     [InlineData("Choose a date or time", "276-choose-date-settings")]
+    [InlineData("Choose a duration", "310-choose-duration-settings")]
     [InlineData("Choose a color", "277-choose-color-settings")]
     public void The_choosing_steps_have_their_settings(string name, string shot)
     {

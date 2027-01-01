@@ -145,7 +145,7 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         List<string> names = MacroVariables.Spot(s) is var (x, y) ? [x, y] : [];
-        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
         return names.Count > 0 ? $" → {string.Join(", ", names)}" : "";
     }
 
@@ -181,7 +181,7 @@ public static class MacroText
         StepKind.WaitScreen => $"Wait until something changes in {ReadFrom(s)}",
         StepKind.WaitClipboard => "Wait until something is copied to the clipboard",
         StepKind.WaitFile => $"Wait until the file {FileName(s.Target)} {s.Event switch { FileEvent.Appears => "exists", FileEvent.Gone => "is gone", _ => "changes" }}",
-        StepKind.WaitTime => $"Wait until the time is {(string.IsNullOrWhiteSpace(s.Text) ? "(none given)" : s.Text.Trim())}",
+        StepKind.WaitTime => $"Wait until the time is {(string.IsNullOrWhiteSpace(s.Text) ? "(none given)" : s.Text.Trim())}{(DaysText(s) is { Length: > 0 } days ? $" on {days}" : "")}",
         StepKind.Click => $"{(s.Count == 2 ? "Double click" : "Click")} the {Name(s.Button)} mouse button{At(s)}",
         StepKind.MouseDown => (s.Ms > 0 ? $"Hold the {Name(s.Button)} mouse button for {Time(s, StepNumbers.Ms, s.Ms)}" : $"Press the {Name(s.Button)} mouse button down") + At(s),
         StepKind.MouseUp => $"Let the {Name(s.Button)} mouse button up{At(s)}",
@@ -229,6 +229,8 @@ public static class MacroText
         StepKind.IfBattery => $"IF {BatteryOf(s)} {(Tests[(int)(s.Test ?? TextTest.Less)] is var (so, not) && s.Not == true ? not : so)} {Number(s, StepNumbers.Count, s.Count ?? Conditions.UsualLow)}%",
         StepKind.IfCharging => $"IF {BatteryOf(s)} {(s.Not == true ? "is not" : "is")} charging",
         StepKind.IfNetwork => $"IF {Networks.First(n => n.Value == (s.Network ?? NetworkKind.Internet)).Name} {(s.Not == true ? "is not" : "is")} connected",
+        StepKind.IfTime => $"IF {IfTimeText(s)}",
+        StepKind.ReadZone => s.Format is "offset" or "min" ? "Save how far the time zone is from UTC" : "Save the time zone",
         StepKind.IfIdle => $"IF the computer {(s.Not == true ? "has not" : "has")} been idle for {Time(s, StepNumbers.Ms, s.Ms)}",
         StepKind.IfFile => $"IF the file {FileName(s.Target)} {(s.Not == true ? "does not exist" : "exists")}",
         StepKind.IfClipboard => $"IF the clipboard {(s.Test, s.Not == true) switch { (TextTest.Empty, false) => "is empty", (TextTest.Empty, true) => "is not empty", (TextTest.Contains, false) => $"contains \"{Short(s.Text)}\"", (TextTest.Contains, true) => $"does not contain \"{Short(s.Text)}\"", (_, false) => $"is \"{Short(s.Text)}\"", _ => $"is not \"{Short(s.Text)}\"" }}",
@@ -276,7 +278,7 @@ public static class MacroText
         StepKind.SaveVariable => s.To == null ? $"Put {VariableName(s)} on the clipboard" : $"Save {VariableName(s)} to {(string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To))}",
         StepKind.DataList => $"Next line of {ListName(s)} to {VariableName(s)}",
         StepKind.Ask => $"Ask {Question(s)}",
-        StepKind.Choose => $"Choose {s.Choice switch { ChoiceOf.File => "a file", ChoiceOf.Folder => "a folder", ChoiceOf.Color => "a color", ChoiceOf.Date => DateOrTime(s), _ => "from a list" }}: {Question(s)}",
+        StepKind.Choose => $"Choose {s.Choice switch { ChoiceOf.File => "a file", ChoiceOf.Folder => "a folder", ChoiceOf.Color => "a color", ChoiceOf.Duration => "a duration", ChoiceOf.Date => DateOrTime(s), _ => "from a list" }}: {Question(s)}",
         StepKind.Notify => $"Show the notification \"{Short(string.Join(": ", new[] { s.Title, s.Text }.Where(t => !string.IsNullOrWhiteSpace(t))))}\"",
         StepKind.Speak => string.IsNullOrWhiteSpace(s.Text) ? "Say a text (none given)" : $"Say \"{Short(s.Text)}\"",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
@@ -428,6 +430,26 @@ public static class MacroText
     static string Objects(MacroStep s) => s.Texts is { Count: > 0 } all ? string.Join(" or ", all.Take(4)) + (all.Count > 4 ? $" or {all.Count - 4} others" : "") : "any object";
     public static readonly (string Name, ObjectList Value)[] ObjectLists = [("the names and numbers", ObjectList.NamesAndNumbers), ("the names", ObjectList.Names), ("the number of all", ObjectList.Number)];
 
+    /// <summary>The days of a clock time in words, or nothing when it is for every day.</summary>
+    static string DaysText(MacroStep s) => s.On switch
+    {
+        null => "",
+        DaysOf.Weekdays => s.Weekdays is { Count: > 0 } days ? string.Join(", ", WeekdayNames.Where(w => days.Contains(w.Value)).Select(w => w.Name)) : "(no weekday chosen)",
+        DaysOf.MonthDay => $"day {s.Title?.Trim()} of the month",
+        _ => string.IsNullOrWhiteSpace(s.Title) ? "(no date given)" : s.Title.Trim()
+    };
+
+    public static readonly (string Name, DayOfWeek Value)[] WeekdayNames =
+        [("Mon", DayOfWeek.Monday), ("Tue", DayOfWeek.Tuesday), ("Wed", DayOfWeek.Wednesday), ("Thu", DayOfWeek.Thursday), ("Fri", DayOfWeek.Friday), ("Sat", DayOfWeek.Saturday), ("Sun", DayOfWeek.Sunday)];
+
+    static string IfTimeText(MacroStep s)
+    {
+        string days = DaysText(s), not = s.Not == true ? "is not" : "is";
+        bool start = !string.IsNullOrWhiteSpace(s.Text), end = !string.IsNullOrWhiteSpace(s.To);
+        if (!start && !end && days.Length > 0) return $"the day {not} {days}";
+        return $"the time {not} {(start ? s.Text!.Trim() : "00:00")} to {(end ? s.To!.Trim() : "24:00")}{(days.Length > 0 ? $" on {days}" : "")}";
+    }
+
     static string DateOrTime(MacroStep s) => Choices.FormatOf(s) is var f && !Choices.HasDate(f) ? "a time" : Choices.HasTime(f) ? "a date and time" : "a date";
     static string Question(MacroStep s) => string.IsNullOrWhiteSpace(s.Text) ? "(no question given)" : $"\"{Short(s.Text)}\"";
     static string SavedTo(MacroStep s) => s.SaveTo switch { SaveTo.Variable => VariableName(s), SaveTo.File => string.IsNullOrWhiteSpace(s.To) ? "a file (none chosen)" : FileName(s.To), _ => "the clipboard" };
@@ -472,6 +494,7 @@ public static class MacroText
         {
             if (s.Choice is null or ChoiceOf.List) all.Add(s.Texts is { Count: > 0 } lines ? Short(string.Join(" / ", lines)) : "the list is empty");
             Add(s is { Choice: ChoiceOf.File, Texts.Count: > 0 }, $"only {string.Join(", ", s.Texts ?? [])}");
+            Add(s.Choice == ChoiceOf.Duration, $"{Time(s, StepNumbers.Ms, s.Ms ?? Choices.UsualDurationMs)} at first, in {Choices.Durations.FirstOrDefault(d => d.Format == s.Format, Choices.Durations[0]).Name}");
             Add(s.Choice == ChoiceOf.Date, $"as {Choices.FormatOf(s)}");
         }
         Add(s.Silent == true, "without a sound");
@@ -483,7 +506,8 @@ public static class MacroText
         Add(s.Sentences == false, "not in sentences");
         Add(s.FindsSizes, $"in any size, {s.Alike ?? SizeSearch.UsualAlike} % alike");
         Add(s.Kind == StepKind.WaitScreen && (s.Count > 0 || StepNumbers.Any(s, StepNumbers.Count)), $"at least {Number(s, StepNumbers.Count, s.Count)}% of it");
-        Add(s is { Kind: StepKind.WaitTime, GoOn: true }, "goes on at once if it has passed today");
+        Add(s is { Kind: StepKind.WaitTime, GoOn: true }, s.On == DaysOf.Date ? "goes on at once if it has passed" : "goes on at once if it has passed today");
+        Add(s.Kind is StepKind.WaitTime or StepKind.IfTime && !string.IsNullOrWhiteSpace(s.Target), $"in the time zone {s.Target}");
         Add(s.Area == SearchArea.Window && s.Kind != StepKind.WaitScreen, "in the window in front");
         Add(s.Area == SearchArea.Region && s.Region is { Count: 4 }, s.Region is [var x, var y, var w, var h] ? $"area {Number(s, StepNumbers.Region[0], x)}, {Number(s, StepNumbers.Region[1], y)}, {Number(s, StepNumbers.Region[2], w)} x {Number(s, StepNumbers.Region[3], h)}" : "");
         Add(s.Area == SearchArea.Place, $"at {Spot(s)}");

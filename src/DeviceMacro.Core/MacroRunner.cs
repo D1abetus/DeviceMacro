@@ -111,7 +111,7 @@ public static class MacroBlocks
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.ReadSignal || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.ReadSignal or StepKind.ReadZone || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
             if ((steps[i].If ?? steps[i]).Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
@@ -646,6 +646,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.IfBattery or StepKind.IfCharging:
                 return Conditions.BatteryIs(s, s.Part == DeviceIds.Computer ? Desk.ComputerBattery() is { } own ? [own] : [] : await Devices.Batteries(s.Part, stop));
             case StepKind.IfNetwork: return Desk.IsOnline(s.Network ?? NetworkKind.Internet);
+            case StepKind.IfTime: return ClockTime.IsNow(s, DateTime.Now);
             case StepKind.IfIdle: return Desk.IdleTime() >= Clamp(s.Ms);
             case StepKind.IfClipboard: return Desk.ClipboardMatches(s);
             case StepKind.IfPing: return await Desk.ServerAnswers(s, stop);
@@ -884,6 +885,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (s.Choice is null or ChoiceOf.List && Choices.Lines(s).Count == 0) throw new InvalidOperationException("The list has nothing to choose from.");
                 await Ask(s, over => Desk.Choose(s, over));
                 break;
+            case StepKind.ReadZone: SetVariable(s.Variable, ClockTime.Zone(s.Format)); break;
             case StepKind.Notify:
                 // It is only news, so a macro that can't tell it goes on. The problem is told when the macro ends.
                 try { Desk.Notify(s.Title ?? "", s.Text ?? "", s.Silent == true); }
