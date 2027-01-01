@@ -44,6 +44,9 @@ public static class StepCatalog
     static StepChoice Discord(string name, DiscordAction action) => new(name, () => new() { Kind = StepKind.Discord, Discord = action }, action != DiscordAction.Leave);
     static StepMenu Here(params StepChoice[] choices) => new("", choices);
 
+    /// <summary>Types what the person says. Also on the buttons of devices.</summary>
+    public static MacroStep SpeechToText() => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 10_000, GoOn = true, SaveTo = SaveTo.Typed, SpaceAfter = true, Variable = "" };
+
     /// <summary>A way whose steps are known by their kind.</summary>
     static StepWay Way(string label, StepChoice c) => Way(label, c, c.Make().Kind);
     static StepWay Way(string label, StepChoice c, params StepKind[] kinds) => new(label, c, s => kinds.Contains(s.Kind));
@@ -214,10 +217,11 @@ public static class StepCatalog
             new("Change app volume", () => new() { Kind = StepKind.AppVolume, Target = "", Volume = 100 }))),
         Input = new("User input and messages", "#F2789F", "M9,4 a3.5,3.5 0 1 0 .01,0 Z M2.5,20 v-1.5 a5,5 0 0 1 5,-5 h3 a5,5 0 0 1 5,5 v1.5 M17,9 q2,2.5 0,5 M19.5,6.5 q4,5 0,10", Here(
             AskUser,
-            Join("Dictate a text", Speech,
-                new("To a variable", new("Dictate a text", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0 }), s => s.Kind == StepKind.Dictate && s.SaveTo != SaveTo.File),
+            Join("Speech to text", Speech,
+                new("Type it", new("Type what you say", SpeechToText), s => s is { Kind: StepKind.Dictate, SaveTo: SaveTo.Typed }),
+                new("Save to a variable", new("Save what you say to a variable", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0 }), s => s.Kind == StepKind.Dictate && s.SaveTo is not (SaveTo.File or SaveTo.Typed)),
                 // The empty name is so that no variable comes with it.
-                new("To a file", new("Speak to file", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0, SaveTo = SaveTo.File, To = "", Append = true, CreateMissing = true, Variable = "" }),
+                new("Save to a file", new("Save what you say to a file", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0, SaveTo = SaveTo.File, To = "", Append = true, CreateMissing = true, Variable = "" }),
                     s => s is { Kind: StepKind.Dictate, SaveTo: SaveTo.File })),
             WaitInput, WaitVoice,
             Join("Show a message", Words,

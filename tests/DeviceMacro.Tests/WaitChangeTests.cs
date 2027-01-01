@@ -259,7 +259,7 @@ public class WaitChangeTests
         box.Text = "noon";
         Assert.True(Says(time, "is not a clock time"));
         box.Text = "00:00";
-        time.GetVisualDescendants().OfType<ComboBox>().First().SelectedIndex = 1;
+        time.GetVisualDescendants().OfType<ComboBox>().Last().SelectedIndex = 1;
         Assert.True(Says(time, "at once"));
         box.Text = "08:30";
         UiTests.Shot(time, "242-wait-time");

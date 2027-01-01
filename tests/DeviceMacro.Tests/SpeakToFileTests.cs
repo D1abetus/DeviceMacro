@@ -9,7 +9,7 @@ public partial class UiTests
 {
     static MacroStep ToFile(string file, Action<MacroStep>? change = null)
     {
-        var s = Choice("Speak to file").Make();
+        var s = Choice("Save what you say to a file").Make();
         (s.Ms, s.To) = (1000, file);
         change?.Invoke(s);
         return s;

@@ -146,6 +146,8 @@ public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : ID
         finally { cutter.Dispose(); }
     }
 
+    /// <summary>The progress of a dictation when the microphone is open.</summary>
+    public const string SpeakNow = "Speak now";
     /// <summary>How long a silence ends a dictation, in milliseconds.</summary>
     public const int UsualSilence = 2000, LeastSilence = 500, MostSilence = 60_000;
     /// <summary>After this many seconds the next short pause is a place to cut, so that a long dictation is written in parts. Without a pause it is cut at the longest.</summary>
@@ -154,11 +156,12 @@ public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : ID
     /// <summary>Writes down what the person says until they are silent. Null when they did not begin in the time limit of the step.</summary>
     /// <param name="s">Has the microphone, the language, the silence that ends it and the time limit.</param>
     /// <param name="paused">While it is so, nothing is heard and the time stands still.</param>
-    /// <param name="progress">Tells how the loading of the model goes, as a text and a part from 0 to 1, and then when to speak.</param>
-    public Task<string?> Dictate(MacroStep s, CancellationToken stop, Func<bool>? paused = null, Action<string, double>? progress = null) =>
-        WithModel(progress, stop, engine => Task.FromResult(Write(engine, s, paused, progress, stop)));
+    /// <param name="progress">Tells how the loading of the model goes, as a text and a part from 0 to 1, and then <see cref="SpeakNow"/>.</param>
+    /// <param name="finished">When it is so, the dictation ends at once with what has been said.</param>
+    public Task<string?> Dictate(MacroStep s, CancellationToken stop, Func<bool>? paused = null, Action<string, double>? progress = null, Func<bool>? finished = null) =>
+        WithModel(progress, stop, engine => Task.FromResult(Write(engine, s, paused, progress, finished, stop)));
 
-    string? Write(ISpeechEngine engine, MacroStep s, Func<bool>? paused, Action<string, double>? progress, CancellationToken stop)
+    string? Write(ISpeechEngine engine, MacroStep s, Func<bool>? paused, Action<string, double>? progress, Func<bool>? finished, CancellationToken stop)
     {
         const double blockMs = 1000.0 * SpeechCutter.Block / ParakeetEngine.Rate;
         int timeout = MacroRunner.Clamp(s.TimeoutMs);
@@ -180,11 +183,13 @@ public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : ID
             end = 0;
         }
 
+        string Said() => s.PlainWords == true ? Words.Plain(string.Join(' ', texts)) : string.Join(' ', texts);
+
         using var input = audio.Open(new(s.Device ?? ""), ParakeetEngine.Rate);
         var cutter = new SpeechCutter();
         try
         {
-            progress?.Invoke("Speak now", 0);
+            progress?.Invoke(SpeakNow, 0);
             for (bool rested = false; ;)
             {
                 var block = new float[SpeechCutter.Block];
@@ -211,14 +216,21 @@ public sealed class VoiceCommands(IAudioFinder audio, ISpeechLoader loader) : ID
                     if (sound.Count * blockMs > LongestPart * 1000) WriteDown(end);
                 }
                 else if (!cutter.Speaking) quiet++;
+                if (finished?.Invoke() == true)
+                {
+                    progress?.Invoke("Writing", 0);
+                    // The last word may be still going on.
+                    if (end > 0 || cutter.Speaking) WriteDown(cutter.Speaking ? sound.Count : end);
+                    return texts.Count > 0 ? Said() : null;
+                }
                 if (cutter.Speaking) continue;
                 if (end > 0 && quiet > SpeechCutter.EndBlocks + 1 && sound.Count * blockMs > LongPart * 1000) WriteDown(end);
                 if (quiet >= silence && (end > 0 || texts.Count > 0))
                 {
                     progress?.Invoke("Writing", 0);
                     if (end > 0) WriteDown(end);
-                    if (texts.Count > 0) return s.PlainWords == true ? Words.Plain(string.Join(' ', texts)) : string.Join(' ', texts);
-                    progress?.Invoke("Speak now", 0);
+                    if (texts.Count > 0) return Said();
+                    progress?.Invoke(SpeakNow, 0);
                 }
                 if (end > 0 || texts.Count > 0) continue;
                 if (left <= 0) return null;
