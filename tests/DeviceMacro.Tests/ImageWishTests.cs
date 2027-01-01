@@ -681,6 +681,52 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
+    public void Numbered_steps_have_many_shapes()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.SetImage(ImageDoc.Empty(1100, 620, SKColors.White), "Steps");
+        Jobs();
+        part.Use(ImageTool.Step);
+        part.View.Settings.FontSize = 50;
+        var all = Enum.GetValues<StepShape>();
+        void Choose(StepShape s)
+        {
+            Press(part, "Shape of the step");
+            if (s == StepShape.Star) UiTests.Shot(w, "wish-steps-menu");
+            // The tool for boxes has the same name as one of them.
+            w.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == Mark.NameOf(s)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Jobs();
+        }
+        foreach (var (i, shape) in all.Index())
+        {
+            Choose(shape);
+            var at = Spot(w, 100 + i % 6 * 180, 110 + i / 6 * 200);
+            Pull(w, at, at);
+            var m = part.Image!.Layer.Mark!;
+            Assert.Equal((shape, (i + 1).ToString()), (m.Shape, m.Text));
+            // All of it is inside its frame, and the frame is around the place that was clicked.
+            var b = m.Bounds;
+            Assert.InRange(Math.Abs(b.MidX - m.A.X) + Math.Abs(b.MidY - m.A.Y), 0, 40);
+            using var drawn = part.Image.Layer.ToPixels(1100, 620).Copy();
+            b.Inflate(3, 3);
+            for (int y = 0; y < 620; y += 2)
+                for (int x = 0; x < 1100; x += 2)
+                    if (drawn.GetPixel(x, y).Alpha > 60) Assert.True(b.Contains(x, y), $"{shape} {x} {y}");
+        }
+        UiTests.Shot(w, "wish-steps");
+        // A ready one is changed with the same button, and a file keeps its shape.
+        part.Use(ImageTool.Move);
+        Choose(StepShape.Heart);
+        Assert.Equal((StepShape.Heart, "17"), (part.Image!.Layer.Mark!.Shape, part.Image.Layer.Mark.Text));
+        UiTests.Shot(w, "wish-steps-change");
+        string file = Path.Combine(Temp(), "steps" + ImageFiles.Own);
+        ImageFiles.Save(part.Image, file);
+        Assert.Equal(part.Image.Layers.Select(l => l.Mark), ImageFiles.Open(file).Layers.Select(l => l.Mark));
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Pan_moves_an_image_that_fits_in_the_view()
     {
         var (model, w, part) = OpenScene();

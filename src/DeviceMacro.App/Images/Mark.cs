@@ -12,7 +12,7 @@ public enum MarkKind { Arrow, Line, Rectangle, Ellipse, Text, Step, Bubble, High
 public enum Letters { Plain = 0, Bold = 1, Italic = 2, Underline = 4, Strikethrough = 8 }
 
 /// <summary>Something that was drawn on the image and can still be moved and changed.</summary>
-public sealed record Mark
+public sealed partial record Mark
 {
     public required MarkKind Kind { get; init; }
     /// <summary>The corners of a box, or the ends of a line. A text begins at A, a numbered step has its middle there, and a speech bubble points at B from a box at A.</summary>
@@ -67,7 +67,7 @@ public sealed record Mark
             {
                 // An empty one still shows where it is.
                 MarkKind.Text => TextSize() is var t ? new SKRect(A.X, A.Y, A.X + Math.Max(t.Width, FontSize * 0.3f), A.Y + t.Height) : default,
-                MarkKind.Step => new SKRect(A.X - StepRadius, A.Y - StepRadius, A.X + StepRadius, A.Y + StepRadius),
+                MarkKind.Step => Placed().All,
                 MarkKind.Bubble => SKRect.Union(BubbleBox, new(B.X, B.Y, B.X + 1, B.Y + 1)),
                 _ => Box
             };
@@ -122,7 +122,7 @@ public sealed record Mark
     }
 
     /// <summary>Where the first line of the text begins.</summary>
-    public SKPoint TextAt => Kind switch { MarkKind.Bubble => new(A.X + FontSize * 0.5f, A.Y + FontSize * 0.5f), MarkKind.Step => new(A.X - WidthOf(Text) / 2, A.Y - LineHeight / 2), _ => A };
+    public SKPoint TextAt => Kind switch { MarkKind.Bubble => new(A.X + FontSize * 0.5f, A.Y + FontSize * 0.5f), MarkKind.Step => Placed().Number is var n ? new(n.X - WidthOf(Text) / 2, n.Y - LineHeight / 2) : A, _ => A };
     /// <summary>How much room the text takes.</summary>
     public SKSize TextRoom => TextSize();
 
@@ -260,17 +260,7 @@ public sealed record Mark
                 canvas.Restore();
                 break;
             case MarkKind.Step:
-                canvas.DrawCircle(A, StepRadius, full);
-                using (var on = new SKPaint { Color = On(Color), IsAntialias = true })
-                {
-                    canvas.Save();
-                    // A long number still fits in the circle.
-                    float fits = Math.Min(1, StepRadius * 1.6f / Math.Max(1, WidthOf(Text)));
-                    canvas.Translate(A.X, A.Y);
-                    canvas.Scale(fits);
-                    Write(canvas, Text, -WidthOf(Text) / 2, 0, on);
-                    canvas.Restore();
-                }
+                DrawStep(canvas, full);
                 break;
             case MarkKind.Bubble: DrawBubble(canvas, full); break;
         }

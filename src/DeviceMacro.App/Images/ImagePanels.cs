@@ -169,7 +169,8 @@ public sealed partial class ImagePart
                 break;
             case ImageTool.Clone: Add(Brush(), Hard(), Opacity()); break;
             case ImageTool.Heal: Add(Brush()); break;
-            case ImageTool.Text or ImageTool.Step or ImageTool.Bubble: Add(Writing()); break;
+            case ImageTool.Text or ImageTool.Bubble: Add(Writing()); break;
+            case ImageTool.Step: Add([ShapeChoice(s.Shape, v => s.Shape = v), .. Writing()]); break;
             case ImageTool.Arrow or ImageTool.Line: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v, fine: true)); break;
             case ImageTool.Rectangle or ImageTool.Ellipse: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v, fine: true), Check("Filled", s.Filled, v => s.Filled = v)); break;
             case ImageTool.Highlight: Add(Color()); break;
@@ -219,6 +220,68 @@ public sealed partial class ImagePart
         Add(Letters.Underline, "U", "Underline. Ctrl+U while you write.", t => t.TextDecorations = TextDecorations.Underline);
         Add(Letters.Strikethrough, "abc", "Strikethrough", t => t.TextDecorations = TextDecorations.Strikethrough);
         return row;
+    }
+
+    /// <summary>A button with a picture of the shape of the steps. It opens the other ones, with the arrows in the directions where they point.</summary>
+    Button ShapeChoice(StepShape now, Action<StepShape> changed)
+    {
+        static Avalonia.Controls.Image Picture(StepShape shape, double side)
+        {
+            var color = Ui.Outline is ISolidColorBrush { Color: var c } ? new SKColor(c.R, c.G, c.B) : SKColors.Gray;
+            var m = new Mark { Kind = MarkKind.Step, Shape = shape, Text = "1", FontSize = 40, Color = color, Letters = Letters.Bold };
+            const int Pixels = 96;
+            using var b = new SKBitmap(Pixels, Pixels);
+            using (var canvas = new SKCanvas(b))
+            {
+                canvas.Clear();
+                var box = m.Bounds;
+                // All are drawn in the same size, when they have room.
+                canvas.Scale(Math.Min(1.15f, (Pixels - 4) / Math.Max(box.Width, box.Height)));
+                canvas.Translate(Pixels / 2f / canvas.TotalMatrix.ScaleX - box.MidX, Pixels / 2f / canvas.TotalMatrix.ScaleX - box.MidY);
+                m.Draw(canvas);
+            }
+            return new() { Source = ToBitmap(b), Width = side, Height = side };
+        }
+        var open = new Button { Height = 31, Padding = new Thickness(6, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        void Show() => open.Content = Ui.Row(Picture(now, 26), new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M0,0 L5,5 L10,0"), Stroke = Ui.Outline, StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center });
+        AutomationProperties.SetName(open, "Shape of the step");
+        ToolTip.SetTip(open, "The shape of the numbered step");
+        Show();
+        open.Click += (_, _) =>
+        {
+            var fly = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+            Control Table(params StepShape?[] shapes)
+            {
+                var grid = new Avalonia.Controls.Primitives.UniformGrid { Columns = 3, ColumnSpacing = 4, RowSpacing = 4 };
+                foreach (var shape in shapes)
+                {
+                    if (shape is not { } s)
+                    {
+                        grid.Children.Add(new Panel());
+                        continue;
+                    }
+                    var b = new Button { Width = 48, Height = 48, Padding = default, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Content = Picture(s, 38) };
+                    if (s == now) b.Background = Ui.Chosen;
+                    AutomationProperties.SetName(b, Mark.NameOf(s));
+                    ToolTip.SetTip(b, Mark.NameOf(s));
+                    b.Click += (_, _) =>
+                    {
+                        fly.Hide();
+                        changed(now = s);
+                        Show();
+                        _box?.Focus();
+                    };
+                    grid.Children.Add(b);
+                }
+                return grid;
+            }
+            var all = Ui.Row(Ui.Field("Shapes", Table(StepShape.Number, StepShape.Circle, StepShape.Box, StepShape.Triangle, StepShape.Hexagon, StepShape.Star, StepShape.Heart, StepShape.Question, StepShape.Exclamation)),
+                Ui.Field("Arrows", Table(StepShape.UpLeft, StepShape.Up, StepShape.UpRight, StepShape.Left, null, StepShape.Right, StepShape.DownLeft, StepShape.Down, StepShape.DownRight)));
+            all.Spacing = 20;
+            fly.Content = all;
+            fly.ShowAt(open);
+        };
+        return open;
     }
 
     static Control FontChoice(string now, Action<string> changed)
@@ -284,7 +347,7 @@ public sealed partial class ImagePart
             if (_written is { } text)
             {
                 var (next, s) = (change(text), _view.Settings);
-                (s.Color, s.Font, s.FontSize, s.Letters) = (next.Color, next.Font, (int)next.FontSize, next.Letters);
+                (s.Color, s.Font, s.FontSize, s.Letters, s.Shape) = (next.Color, next.Font, (int)next.FontSize, next.Letters, next.Kind == MarkKind.Step ? next.Shape : s.Shape);
                 SetWriting(next);
                 return;
             }
@@ -295,13 +358,14 @@ public sealed partial class ImagePart
             finally { _keepOptions = false; }
         }
         List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }))];
+        if (m.Kind == MarkKind.Step) all.Insert(0, ShapeChoice(m.Shape, v => Set(x => x with { Shape = v })));
         if (m.HasText)
         {
             all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 180, true));
             all.Add(FontChoice(m.Font, v => Set(x => x with { Font = v })));
             all.Add(LetterButtons(m.Letters, v => Set(x => x with { Letters = v })));
             if (_written != null) all.Add(Ui.Hint("Esc when ready"));
-            else all.Add(Ui.Button("Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, "Two clicks on the text do the same"));
+            else all.Add(Ui.Button(m.Kind == MarkKind.Step ? "Edit" : "Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, m.Kind == MarkKind.Step ? "Changes the number. Two clicks on it do the same." : "Two clicks on the text do the same"));
         }
         else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v }), fine: true));
         if (m.Kind is MarkKind.Rectangle or MarkKind.Ellipse) all.Add(Check("Filled", m.Filled, v => Set(x => x with { Filled = v })));

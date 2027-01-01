@@ -43,6 +43,8 @@ public sealed class ImageSettings
     public int FontSize { get; set; } = 32;
     public string Font { get; set; } = "";
     public Letters Letters { get; set; }
+    /// <summary>What the next numbered steps look like.</summary>
+    public StepShape Shape { get; set; }
     public bool Filled { get; set; }
     public int Strength { get; set; } = 12;
     /// <summary>Width divided by height for cropping. 0 is free.</summary>
@@ -482,7 +484,7 @@ public sealed class ImageView : Control
     {
         var at = ToView(m.A);
         double a = -m.Angle * Math.PI / 180, x = p.X - at.X, y = p.Y - at.Y;
-        return new Rect(0, 0, m.Frame.Width * _zoom, m.Frame.Height * _zoom).Inflate(TextEdge + 4).Contains(new Point(x * Math.Cos(a) - y * Math.Sin(a), x * Math.Sin(a) + y * Math.Cos(a)));
+        return new Rect((m.Frame.Left - m.A.X) * _zoom, (m.Frame.Top - m.A.Y) * _zoom, m.Frame.Width * _zoom, m.Frame.Height * _zoom).Inflate(TextEdge + 4).Contains(new Point(x * Math.Cos(a) - y * Math.Sin(a), x * Math.Sin(a) + y * Math.Cos(a)));
     }
 
     // --- the magic wand ----------------------------------------------------------------
@@ -1151,7 +1153,7 @@ public sealed class ImageView : Control
 
     Mark NewMark(MarkKind kind, SKPoint a, SKPoint b) => new()
     {
-        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Letters = Settings.Letters
+        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Letters = Settings.Letters, Shape = Settings.Shape
     };
 
     public static ImageDoc With(ImageDoc d, Mark m) => d.Add(new() { Name = m.Name, Mark = m, Blend = m.Kind == MarkKind.Highlight ? SKBlendMode.Multiply : SKBlendMode.SrcOver });
