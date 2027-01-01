@@ -176,7 +176,7 @@ public partial class UiTests
         Assert.Same(kept, third.Sound);
         // It can go on at the end, or in between at the cursor, which is then after the new part.
         Ask();
-        Click(three, "Add at the end");
+        Click(three, "Record to end");
         await Take(three);
         await Until(() => third.Sound!.Length > kept.Length, "the longer sound");
         var longer = third.Sound!;
@@ -184,7 +184,7 @@ public partial class UiTests
         Assert.Equal((longer.Length, longer.Length), (third.View.From, third.View.To));
         third.View.Select(100, 100);
         Ask();
-        Click(three, $"Add at the cursor, {WaveView.Time(100.0 / longer.Rate, 3)}");
+        Click(three, $"Record to selection, {WaveView.Time(100.0 / longer.Rate, 3)}");
         await Take(three);
         await Until(() => third.Sound!.Length > longer.Length, "the sound with a new part");
         int added = third.Sound!.Length - longer.Length;
@@ -192,7 +192,7 @@ public partial class UiTests
         Assert.Equal(longer.Channels[0], SoundEdit.Delete(third.Sound, 100, 100 + added).Channels[0]);
         var middle = third.Sound;
         Ask();
-        Click(three, "Add at the start");
+        Click(three, "Record to beginning");
         await Take(three);
         await Until(() => third.Sound!.Length > middle.Length, "the sound with a new start");
         added = third.Sound!.Length - middle.Length;
@@ -220,6 +220,55 @@ public partial class UiTests
         Click(three, "Close it");
         await Take(three);
         Assert.Null(third.OpenFile);
+        Ask();
+        Click(three, "Don't save");
+        await Take(three);
+
+        // The settings can choose one of them for good.
+        Assert.Equal(ClipOver.Ask, model.Config.ClipOver);
+        void Set(string what)
+        {
+            Click(three, "Settings");
+            Dispatcher.UIThread.RunJobs();
+            var settings = three.OwnedWindows.OfType<ClipSettingsWindow>().Single();
+            var list = settings.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record default");
+            Assert.Equal(["Ask", "Cancel", "Save", "Don't save", "Record to beginning", "Record to selection", "Record to end", "Record in a new window"], list.Items.OfType<string>());
+            list.SelectedItem = what;
+            Dispatcher.UIThread.RunJobs();
+            settings.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        async Task<(SoundData Before, SoundData After, int Added)> With(string what)
+        {
+            var old = third.Sound!;
+            Set(what);
+            Press(Find(three, "Record"));
+            await Take(three);
+            await Until(() => third.Sound != old, what);
+            return (old, third.Sound!, third.Sound!.Length - old.Length);
+        }
+        Set("Cancel");
+        Press(Find(three, "Record"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(model.Clips.Recording);
+        Assert.StartsWith("Nothing was recorded", third.Told);
+        var did = await With("Record to beginning");
+        Assert.Equal(did.Before.Channels[0], did.After.Channels[0][did.Added..]);
+        // A selection is not removed.
+        third.View.Select(200, 900);
+        did = await With("Record to selection");
+        Assert.Equal(did.Before.Channels[0], SoundEdit.Delete(did.After, 200, 200 + did.Added).Channels[0]);
+        did = await With("Record to end");
+        Assert.Equal(did.Before.Channels[0], did.After.Channels[0][..did.Before.Length]);
+        place = Path.Combine(folder, "Kept too.wav");
+        did = await With("Save");
+        Assert.Equal(did.Before.Length, SoundFiles.Load(place).Length);
+        did = await With("Don't save");
+        Press(Find(three, "Undo"));
+        Press(Find(three, "Undo"));
+        Assert.Same(did.Before, third.Sound);
+        Assert.Equal(ClipOver.DontSave, Config.Parse(model.Config.ToJson()).ClipOver);
+        model.Config.ClipOver = ClipOver.Ask;
         beside!.Close();
         Dispatcher.UIThread.RunJobs();
         Click(beside, "Don't save");

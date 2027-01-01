@@ -556,41 +556,56 @@ public sealed class ClipPart : AppPart
     {
         if (_recording) PauseRecording(false);
         // Another try for SoundMacro takes the place of the one before, which Undo brings back.
-        else if (_doc is { Sound.Length: > 0 } && _order == null) AskRecord();
+        else if (_doc is { Sound.Length: > 0 } && _order == null) RecordOver(_model.Config.ClipOver);
         else _ = Record();
     }
 
-    /// <summary>A sound is open already, so the person chooses what happens to it.</summary>
-    void AskRecord()
+    /// <summary>Records when a sound is open already.</summary>
+    void RecordOver(ClipOver how)
     {
-        if (_doc is not { } d || _busy || _model.Clips == null) return;
-        // The shortcut may have been pressed in another program.
-        if (TopLevel.GetTopLevel(this) is Window w) PartWindow.BringForward(w);
+        if (_doc is not { } d || _busy || _recording || _model.Clips == null) return;
+        // What asks something must be seen, and the shortcut may have been pressed in another program.
+        if ((how == ClipOver.Ask || how == ClipOver.Save && !Saved) && TopLevel.GetTopLevel(this) is Window w) PartWindow.BringForward(w);
+        void Close() { if (Clear()) _ = Record(); }
+        switch (how)
+        {
+            case ClipOver.Cancel: Tell("Nothing was recorded, because a sound is open. Settings > General > Record default changes what Record does then."); break;
+            case ClipOver.Save: IfSavedNow(Close); break;
+            case ClipOver.DontSave: Close(); break;
+            case ClipOver.NewWindow:
+                _playing?.Cancel();
+                RecordBeside?.Invoke();
+                break;
+            case ClipOver.Start: _ = Record((d.Sound, 0)); break;
+            case ClipOver.Cursor: _ = Record((d.Sound, _view.From)); break;
+            case ClipOver.End: _ = Record((d.Sound, d.Sound.Length)); break;
+            default: AskRecord(d); break;
+        }
+    }
+
+    void AskRecord(Doc d)
+    {
         if (_asking != null) return;
         var fly = _asking = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         fly.Closed += (_, _) => _asking = null;
-        Button Choice(string text, Action act, string? tip = null)
+        Button Choice(string text, ClipOver? how, string? tip = null)
         {
-            var b = Ui.Button(text, () => { fly.Hide(); act(); }, tip);
+            var b = Ui.Button(text, () => { fly.Hide(); if (how is { } h) RecordOver(h); }, tip);
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
             return b;
         }
-        void Into(int at) => _ = Record((d.Sound, at));
-        var close = Choice(d.Saved ? "Close it" : "Save and close", () => IfSavedNow(() => { if (Clear()) _ = Record(); }), "The new recording takes its place here");
+        var close = Choice(d.Saved ? "Close it" : "Save and close", ClipOver.Save, "The new recording takes its place here");
         close.Classes.Add("accent");
         var text = Ui.Hint($"\"{d.Name}\" is open. What do you want to do?");
         text.MaxWidth = 320;
-        int cursor = _view.From;
-        fly.Content = Ui.Column(text, close,
-            Choice("Record in a new window", () =>
-            {
-                _playing?.Cancel();
-                RecordBeside?.Invoke();
-            }, "This sound stays open here"),
-            Choice("Add at the start", () => Into(0), "The new recording goes before this sound"),
-            Choice($"Add at the cursor, {WaveView.Time((double)cursor / d.Sound.Rate, 3)}", () => Into(cursor), "The new recording goes in between, and what is after the cursor moves later"),
-            Choice("Add at the end", () => Into(d.Sound.Length), "The new recording goes after this sound"),
-            Choice("Cancel", () => { }));
+        var drop = Choice("Don't save", ClipOver.DontSave, "This sound is closed without saving. Undo brings it back.");
+        drop.IsVisible = !d.Saved;
+        fly.Content = Ui.Column(text, close, drop,
+            Choice("Record in a new window", ClipOver.NewWindow, "This sound stays open here"),
+            Choice("Record to beginning", ClipOver.Start, "The new recording goes before this sound"),
+            Choice($"Record to selection, {WaveView.Time((double)_view.From / d.Sound.Rate, 3)}", ClipOver.Cursor, "The new recording goes to the cursor, or where the selection starts. What is after that place moves later."),
+            Choice("Record to end", ClipOver.End, "The new recording goes after this sound"),
+            Choice("Cancel", null));
         fly.ShowAt(_record);
     }
 

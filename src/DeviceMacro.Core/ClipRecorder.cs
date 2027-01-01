@@ -386,6 +386,9 @@ public sealed class ClipKeys
     }
 }
 
+/// <summary>What Record in ClipMacro does when a sound is open already.</summary>
+public enum ClipOver { Ask, Cancel, Save, DontSave, NewWindow, Start, Cursor, End }
+
 public sealed partial class Config
 {
     public ClipKeys ClipKeys { get; set; } = new();
@@ -395,6 +398,8 @@ public sealed partial class Config
     public bool ClipPlaying { get; set; }
     /// <summary>Where the clips go. Null is a folder in the person's music.</summary>
     public string? ClipFolder { get; set; }
+
+    public ClipOver ClipOver { get; set; }
 
     /// <summary>A clip ends by itself after <see cref="ClipSeconds"/>. Otherwise it goes on until it is stopped.</summary>
     public bool ClipTimed { get; set; }
