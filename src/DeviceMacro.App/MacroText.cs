@@ -155,7 +155,7 @@ public static class MacroText
         StepKind.WaitProcess => $"Wait until the program {FileName(s.Target)} {(s.Not == true ? "has closed" : "is running")}",
         StepKind.WaitInput => s.Key != null ? $"Wait until you press {KeyLabels.InMacro(s.Key)}" : s.Button != null ? $"Wait until you press the {Name(s.Button)} mouse button" : "Wait until you press any key or mouse button",
         StepKind.WaitVoice => $"Wait until you say {(s.Texts is { Count: > 0 } words ? string.Join(" or ", words.Take(4).Select(w => $"\"{w}\"")) + (words.Count > 4 ? $" or {words.Count - 4} others" : "") : "a word (none given)")}",
-        StepKind.Dictate => "Write down what you say",
+        StepKind.Dictate => s.SaveTo == SaveTo.File ? $"Write what you say to {SavedTo(s)}" : "Write down what you say",
         StepKind.WaitSound => s.Hear is { Clips: { Count: > 0 } clips } ? $"Wait until the sound {string.Join(" or ", clips.Take(4).Select(c => $"\"{c.Name}\""))}{(clips.Count > 4 ? $" or {clips.Count - 4} others" : "")} is heard" : "Wait for a sound (none given)",
         StepKind.WaitScreen => $"Wait until something changes in {ReadFrom(s)}",
         StepKind.WaitClipboard => "Wait until something is copied to the clipboard",
@@ -467,7 +467,7 @@ public static class MacroText
         Add(s.Kind == StepKind.AppVolume && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && (s.GoOn == true || s.Label != null), $"{Otherwise(s)} if the command fails");
         Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
-        Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
+        Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects or StepKind.Dictate, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
         Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");
         Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && (v != 100 || StepNumbers.Any(s, StepNumbers.Volume)), $"volume {Number(s, StepNumbers.Volume, s.Volume)}%");

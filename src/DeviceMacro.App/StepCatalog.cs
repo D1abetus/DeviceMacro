@@ -63,6 +63,8 @@ public static class StepCatalog
             WaitVoice,
             new("Ask for a text", () => new() { Kind = StepKind.Ask, Text = "", TimeoutMs = 0 }),
             new("Dictate a text", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0 }),
+            // The empty name is so that no variable comes with it.
+            new("Speak to file", () => new() { Kind = StepKind.Dictate, Ms = VoiceCommands.UsualSilence, TimeoutMs = 0, SaveTo = SaveTo.File, To = "", Append = true, CreateMissing = true, Variable = "" }),
             new("Ask Yes or No", () => new() { Kind = StepKind.IfAsk, Text = "", TimeoutMs = 0 }),
             new("Voice command Yes or No", () => new() { Kind = StepKind.IfVoice, Text = "", TimeoutMs = 0 })),
         Files = new("Files", "#E0A030", "M3,6 h6 l2,2.5 h10 v10.5 h-18 Z",

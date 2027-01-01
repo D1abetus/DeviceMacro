@@ -161,7 +161,7 @@ public sealed class MacroStep
     public ShotName? Naming { get; set; }
     /// <summary>Extra spaces, stray marks and broken lines are taken out of the text that was read, see <see cref="ScreenText.Of"/>.</summary>
     public bool? CleanText { get; set; }
-    /// <summary>Where the content of a scanned code or the text that was read goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>.</summary>
+    /// <summary>Where the content of a scanned code or the text that was read goes. Null is the clipboard, and for a variable and a file see the settings of <see cref="StepKind.SaveVariable"/>. For dictation, a file is written beside the variable, and null writes none.</summary>
     public SaveTo? SaveTo { get; set; }
 
     // For recording sound. To is the folder that the recording is saved to.

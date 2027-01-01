@@ -183,7 +183,39 @@ public sealed partial class MacroVariables
 
     // --- files -------------------------------------------------------------------------
 
-    /// <summary>Writes a value to a file.</summary>
+    /// <summary>Throws when a value could not be saved to the file, for a step that takes long before it saves.</summary>
+    internal static void Check(string path, bool append, bool create)
+    {
+        if (path.Length == 0) throw new InvalidOperationException("Choose the file that the text is saved to.");
+        if (!File.Exists(path))
+        {
+            if (!create) throw new InvalidOperationException($"The file {path} does not exist.");
+            return;
+        }
+        try { using var file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw NotWritten(path, e); }
+        if (append && (OfficeFiles.IsWord(path) || OfficeFiles.IsExcel(path))) OfficeFiles.With(path, File.ReadAllBytes(path), "");
+    }
+
+    /// <summary>These files are read and written whole, so two macros that add to the same one must take turns.</summary>
+    static readonly Lock OfficeLock = new();
+
+    static InvalidOperationException NotWritten(string path, Exception e) => new($"{path} can't be written to. If it is open in another program, such as Word or Excel, close it there. ({e.Message})", e);
+
+    static void SaveOffice(string value, string path, bool append)
+    {
+        // Only a whole file takes the place of the old one.
+        string half = $"{path}.{Guid.NewGuid():N}.part";
+        try
+        {
+            File.WriteAllBytes(half, OfficeFiles.With(path, append && File.Exists(path) ? File.ReadAllBytes(path) : null, value));
+            File.Move(half, path, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw NotWritten(path, e); }
+        finally { File.Delete(half); }
+    }
+
+    /// <summary>Writes a value to a file: to a Word or an Excel file when its name ends in .docx or .xlsx, and otherwise to a text file.</summary>
     /// <param name="append">Adds it to the end, on a line of its own, instead of replacing what is there.</param>
     /// <param name="create">Makes the file and its folder when they do not exist.</param>
     internal static void Save(string value, string path, bool append, bool create)
@@ -194,6 +226,11 @@ public sealed partial class MacroVariables
         {
             if (!create) throw new InvalidOperationException($"The file {path} does not exist.");
             if (Path.GetDirectoryName(Path.GetFullPath(path)) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
+        }
+        if (OfficeFiles.IsWord(path) || OfficeFiles.IsExcel(path))
+        {
+            lock (OfficeLock) SaveOffice(value, path, append);
+            return;
         }
         if (!append)
         {
