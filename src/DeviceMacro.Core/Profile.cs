@@ -197,6 +197,8 @@ public sealed class MacroStep
     public VoiceLanguage? Language { get; set; }
     /// <summary>What was dictated is saved in small letters without punctuation, see <see cref="Words.Plain"/>. For dictation, Ms is how long a silence ends it, and TimeoutMs is the time for beginning to speak.</summary>
     public bool? PlainWords { get; set; }
+    /// <summary>A space is typed after the dictated text, so that the next one does not join it.</summary>
+    public bool? SpaceAfter { get; set; }
     /// <summary>The question is read aloud instead of shown in a window.</summary>
     public bool? Aloud { get; set; }
     /// <summary>The name of the voice that reads a text aloud. Null is the one Windows uses.</summary>

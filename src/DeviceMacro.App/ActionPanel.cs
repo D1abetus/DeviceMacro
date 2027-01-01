@@ -254,6 +254,9 @@ public sealed class ActionPanel : UserControl
                 && (s.Kind is not (StepKind.Record or StepKind.SteamMouse) || (s.Turn ?? Turn.Toggle, s.Pauses == true) == (step.Turn ?? Turn.Toggle, step.Pauses == true));
             return Item(asks ? $"{name}…" : MacroText.LinkText(now ? a!.Step! : step), now, () => _ = SetStep(now ? a!.Step! : step, name, asks));
         }
+        var speech = Do("Speech to text", StepCatalog.SpeechToText(), true);
+        speech.IsEnabled = !_button.Locked;
+        menu.Items.Add(speech);
         menu.Items.Add(Sub("OBS", a?.Step?.Kind == StepKind.Obs, MacroText.ObsActions.Select(o => Do(o.Name, new() { Kind = StepKind.Obs, Obs = o.Value }, o.Value is ObsAction.Scene or ObsAction.Sound or ObsAction.Source))));
         menu.Items.Add(Sub("Discord", a?.Step?.Kind == StepKind.Discord, MacroText.DiscordActions.Select(d => Do(d.Name, new() { Kind = StepKind.Discord, Discord = d.Value }, false))));
         menu.Items.Add(Sub("ClipMacro", a?.Step?.Kind is StepKind.Record or StepKind.PlayClip,
