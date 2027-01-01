@@ -239,7 +239,7 @@ sealed class MacroCard : Button
                 DockPanel.SetDock(c, Dock.Right);
                 c.Margin = new(10, 0, 0, 0);
             }
-            line.Children.AddRange([Check, _play, _star, side, badges, new Rest { Children = { name } }]);
+            line.Children.AddRange([Check, _play, _star, side, badges, new Rest { Children = { name }, Margin = new(0, 0, 10, 0) }]);
             return line;
         }
     }
