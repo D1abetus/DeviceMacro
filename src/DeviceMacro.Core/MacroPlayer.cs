@@ -53,6 +53,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         public bool Pad, HoldsKeys;
         /// <summary>It was stopped because the computer was locked. Windows takes no input then, and that is not worth telling.</summary>
         public volatile bool LockedOut;
+        /// <summary>How many times a lock has paused or stopped it.</summary>
+        public volatile int Locks;
         public required RepeatMode Mode;
         public required string Slot, Macro, Name;
         public required IReadOnlyList<MacroStep> Steps;
@@ -227,6 +229,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             run.LockedOut = true;
             StopWhere(r => r == run);
         }
+        Interlocked.Increment(ref run.Locks);
         LockActed?.Invoke(run.Name, what);
     }
 
@@ -237,6 +240,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     async Task<bool> StoppedByLock(Run run)
     {
         if (!MindsLock(run)) return false;
+        int locks = run.Locks;
         // Windows closes the desktop a moment before it tells that it is locked.
         for (int i = 0; ; i++)
         {
@@ -245,6 +249,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 ActOnLock(run);
                 return true;
             }
+            // The watch saw it first, and it may be open again already.
+            if (run.Locks != locks) return true;
             if (i == 10) return false;
             await Task.Delay(50);
         }
