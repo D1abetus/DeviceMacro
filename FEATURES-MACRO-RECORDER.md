@@ -36,7 +36,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
 - **The folders are on the left** with the number of their macros, and All macros is above them. The **⋯** button of the open folder, or the right mouse button, renames it, deletes it or changes its **color and icon**.
-- **A macro is a card** with its name, a picture for each kind of step, its number of steps, how long it takes and when it was last edited. Badges tell what starts it: a shortcut, an event, a device's button, a word, a sound, or the start of Windows. The two small buttons at the top right change between **cards and rows**.
+- **A macro is a card** with its name, a picture for each kind of step, its number of steps, how long it takes and when it was last edited. Badges tell what starts it: a shortcut, an event, a device's button, VoiceMacro, SoundMacro, or the start of Windows. Keep the mouse over a badge to see which words or sounds. The two small buttons at the top right change between **cards and rows**.
 - **Play** on the card plays the macro without opening it, in the same way as Play in the editor. The card of a macro that runs glows, whatever started it, and its Play is Stop.
 - **Search** finds macros by name in every folder. **The star** makes a macro a favourite, and favourites are always first.
 - **Drag a macro** to another folder on the left, or to another place among the macros. The order is then **My own order**. Checked macros are dragged together. Drawing a box that begins beside the macros checks them, and so does a click with Ctrl.

@@ -61,6 +61,13 @@ public class FolderViewTests
         c.Current.ButtonsOf(DeviceIds.K95)["G2"] = new() { Kind = ActionKind.Macro, MacroId = "Heal" };
         c.Current.ButtonsOf(DeviceIds.K95)["G3"] = new() { Kind = ActionKind.Macro, MacroId = "Morning routine" };
         c.StartMacro = "Morning routine";
+        foreach (string fish in new[] { "fish1", "fish2", "fish3" })
+        {
+            c.Current.Sound.Clips.Add(new() { Id = fish, Name = fish });
+            c.Current.ButtonsOf(DeviceIds.Sound)[fish] = new() { Kind = ActionKind.Macro, MacroId = "Open chest" };
+        }
+        c.Current.Voice.Words.Add(new() { Id = "w", Text = "chest" });
+        c.Current.ButtonsOf(DeviceIds.Voice)["w"] = new() { Kind = ActionKind.Macro, MacroId = "Open chest" };
         model.Touch();
         var w = new MainWindow(model) { Width = 1280, Height = 760 };
         w.Show();
@@ -90,6 +97,11 @@ public class FolderViewTests
             var texts = CardOf(w, "Collect ore").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
             Assert.Contains("G1", texts);
             Assert.Contains(texts, t => t!.StartsWith("7 steps · 1.6 s"));
+            // The app is told once, however many sounds play the macro, and the tip names them.
+            var chest = CardOf(w, "Open chest").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Equal((1, 1), (chest.Count(t => t == "SoundMacro"), chest.Count(t => t == "VoiceMacro")));
+            Assert.DoesNotContain(chest, t => t!.Contains("fish"));
+            Assert.Contains(CardOf(w, "Open chest").GetVisualDescendants().OfType<Border>(), b => ToolTip.GetTip(b) is string tip && tip.Contains("\"fish1\"") && tip.Contains("\"fish3\""));
             UiTests.Press(CardOf(w, "Heal"));
             UiTests.Shot(w, "601-card-chosen");
             Assert.Contains(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Rename");
