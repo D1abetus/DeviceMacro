@@ -29,6 +29,33 @@ static class Ui
         return b;
     }
 
+    /// <summary>A button with three dots that opens a menu, which is made again each time. Null is a line between two parts of it.</summary>
+    public static Button More(string name, Func<IEnumerable<(string Text, Action Act, bool On, string? Tip)?>> items)
+    {
+        var b = new Button { Content = "⋯", Padding = new(12, 5), FontWeight = FontWeight.Bold };
+        Avalonia.Automation.AutomationProperties.SetName(b, name);
+        ToolTip.SetTip(b, name);
+        b.Click += (_, _) =>
+        {
+            var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+            foreach (var item in items())
+            {
+                if (item is not var (text, act, on, tip))
+                {
+                    menu.Items.Add(new Separator());
+                    continue;
+                }
+                var line = new MenuItem { Header = text, IsEnabled = on };
+                if (tip != null) ToolTip.SetTip(line, tip);
+                // After the menu has closed, or its closing would close also what this opens.
+                line.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(act, Avalonia.Threading.DispatcherPriority.Background);
+                menu.Items.Add(line);
+            }
+            menu.ShowAt(b);
+        };
+        return b;
+    }
+
     public static StackPanel Row(params Control[] items) => Stack(Orientation.Horizontal, 8, items);
     public static StackPanel Column(params Control[] items) => Stack(Orientation.Vertical, 10, items);
 
@@ -55,6 +82,20 @@ static class Ui
 
     public static Control Field(string label, Control input) =>
         new StackPanel { Spacing = 4, Children = { new TextBlock { Text = label, Foreground = Muted, FontSize = 12 }, input } };
+
+    /// <summary>A thin frame around settings that belong together, with their name on its upper edge.</summary>
+    public static Control Frame(string title, params Control[] parts)
+    {
+        var name = new TextBlock { Text = title, FontWeight = FontWeight.SemiBold };
+        return new Panel
+        {
+            Children =
+            {
+                new Border { BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 9, 0, 0), Padding = new Thickness(14, 16, 14, 14), Child = Column(parts) },
+                new Border { Background = Back, Padding = new Thickness(6, 0), Margin = new Thickness(10, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Child = name }
+            }
+        };
+    }
 
     public static Border Card(Control child) => new() { Background = Panel, CornerRadius = new CornerRadius(8), Padding = new Thickness(16), Child = child };
 

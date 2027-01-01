@@ -28,6 +28,11 @@ public sealed class StreamDeckPage : DevicePage
     readonly WrapPanel _pages = new() { ItemSpacing = 6, LineSpacing = 6 };
     readonly ContentControl _key = new();
     readonly Button _deletePage, _addPage;
+    readonly SetList _list;
+
+    /// <summary>The color that most of the colored keys on this page have.</summary>
+    public override Color? LightNow(double seconds) =>
+        _session.Stealth || !View.Model.HasImages ? null : LightGlow.Of(Page.Keys.Values.Select(l => l.Color).Where(c => c != DeckLook.FirstColor));
     readonly Slider _brightness = new() { Minimum = 5, Maximum = 100, Width = 130 };
     readonly Control _brightnessField;
 
@@ -64,6 +69,8 @@ public sealed class StreamDeckPage : DevicePage
             IsUsed = key => new DeckPlace(session.Page, key) is var p && (ActionOf(p) != null || Profile.DeckLookOf(p) != null)
         };
         View.Show(session.Model);
+        var life = View.Life = new ButtonLife(model, session.Device);
+        View.IdOf = key => new DeckPlace(session.Page, key).Id;
         Buttons = new ActionPanel(model, session.Device, id => DeckPlace.Parse(id) is { } p ? new(id, p.Name, p.Default) : new(id, id, "Nothing"), Place.Id)
         {
             IsVisible = false,
@@ -100,7 +107,10 @@ public sealed class StreamDeckPage : DevicePage
 
         var side = Ui.Card(new ScrollViewer { Content = _key });
         side.Width = 380;
-        var body = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 14, Children = { View, side } };
+        _list = new(model, life, "this page", "key", id => DeckPlace.Parse(id) is { } p && p.Page == session.Page && View.Has(p.Key) ? new(p.Name, null, p.Cell is var (x, y) ? y * 100 + x : 10_000) : null,
+            id => { if (DeckPlace.Parse(id) is { } p) View.Select(p.Key); });
+        _ = new HoverCard(model, life, View, id => DeckPlace.Parse(id)?.Name ?? id, () => !Buttons.IsOpen && !Buttons.MenuShows && !_menu!.Shows);
+        var body = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 14, Children = { new PicturePanel(View, _list), side } };
         Grid.SetColumn(side, 1);
         var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { top, body } };
         Grid.SetRow(body, 1);
@@ -145,8 +155,10 @@ public sealed class StreamDeckPage : DevicePage
             shown = session.Page;
             View.Show(_session.Model);
             ShowPages();
+            _list.Load();
             Follow();
         });
+        session.KeyPressed += p => life.Press(p.Id);
         session.KeyPressed += p => Dispatcher.UIThread.Post(() =>
         {
             // Pressing a real key jumps to it.

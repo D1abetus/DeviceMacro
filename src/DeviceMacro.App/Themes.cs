@@ -129,8 +129,14 @@ sealed class ThemeSettings : ContentControl
             list.Children.Add(new StackPanel { Spacing = 6, Children = { picture, choice } });
         }
         var card = Ui.Card(Ui.Column(Ui.Heading("Theme"), Ui.Hint("Changes the colors of every window at once. The pictures of your devices and sounds stay dark."), list));
-        (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
-        Content = card;
+        var moving = new CheckBox { Content = "Moving colors behind the home page", IsChecked = !model.Config.PlainHome };
+        moving.IsCheckedChanged += (_, _) =>
+        {
+            model.Config.PlainHome = moving.IsChecked != true;
+            model.Touch();
+        };
+        var home = Ui.Card(Ui.Column(Ui.Heading("Home page"), moving, Ui.Hint("The colors of the theme move slowly. They rest while another program or window is in use.")));
+        Content = new StackPanel { Spacing = 14, Width = 760, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Children = { card, home } };
     }
 
     /// <summary>The main window in small, in the colors of the theme.</summary>

@@ -153,6 +153,14 @@ public class ProfileSwitchTests
 
 public partial class UiTests
 {
+    /// <summary>The cards on the home page that have a profile, with its name.</summary>
+    static string[] Cards(Window w)
+    {
+        Dispatcher.UIThread.RunJobs();
+        return [.. w.GetVisualDescendants().OfType<HomeCard>().Select(c => (Name: Avalonia.Automation.AutomationProperties.GetName(c)![5..], Profile: c.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Text?.StartsWith("Profile: ") == true)?.Text![9..]))
+            .Where(c => c.Profile != null).Select(c => $"{c.Name}: {c.Profile}")];
+    }
+
     [AvaloniaFact]
     public async Task Home_page_changes_every_profile_and_a_part_only_its_own()
     {
@@ -164,11 +172,7 @@ public partial class UiTests
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Session.Status.Connected && model.Launchpad!.Status.Connected; }, "connect");
         Dispatcher.UIThread.RunJobs();
         // The page hears of a device a moment after its status has changed.
-        Task Listed(params string[] lines) => Wait.Until(() =>
-        {
-            Dispatcher.UIThread.RunJobs();
-            return w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == string.Join("\n", lines));
-        }, string.Join(", ", lines));
+        Task Listed(params string[] lines) => Wait.Until(() => Cards(w).SequenceEqual(lines), string.Join(", ", lines));
         // Also while all have the same one.
         await Listed("K95 RGB Platinum: Default", "Launchpad: Default", "SoundMacro: Default", "VoiceMacro: Default");
         ComboBox Chooser() => w.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible && (ToolTip.GetTip(c) as string)?.StartsWith("Changes the profile ") == true);
@@ -254,7 +258,7 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(0, model.Config.Active);
 
-        Click(w, "Automatic");
+        More(w, "profile", "Automatic");
         var d = Asked<ProgramsWindow>(w)!;
         Shot(d, "31-programs-empty");
         T[] All<T>() where T : Control => [.. d.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible)];
@@ -319,7 +323,7 @@ public partial class UiTests
         Assert.Equal(1, Shown().SelectedIndex);
         OpenPart(w, "Home");
         Assert.Equal(-1, Shown().SelectedIndex);
-        Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "K95 RGB Platinum: Game\nSoundMacro: Default\nVoiceMacro: Default");
+        Assert.Equal(["K95 RGB Platinum: Game"], Cards(w));
         Shot(w, "37-home-several");
         Shown().SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();

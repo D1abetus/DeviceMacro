@@ -300,7 +300,7 @@ public sealed class MacroEditor : UserControl
     void LoadTop()
     {
         var m = Macro;
-        var name = Ui.Input(m.Name, "Name", v => { m.Name = v; _model.Touch(); });
+        var name = Ui.Input(m.Name, "Name", v => { m.Name = v; Changed(); });
         name.Width = 155;
         // An empty name would leave a blank line in the macro list.
         name.LostFocus += (_, _) => NeedName();
@@ -466,7 +466,7 @@ public sealed class MacroEditor : UserControl
         change();
         if (Macro.Branches is { Count: 0 }) Macro.Branches = null;
         ShowAll();
-        _model.Touch();
+        Changed();
     }
 
     /// <summary>Shows what was changed outside the list that is in use.</summary>
@@ -514,9 +514,11 @@ public sealed class MacroEditor : UserControl
         string old = branch.Name;
         List<MacroStep> Follow(List<MacroStep> steps) => [.. steps.Select(s =>
         {
-            if (s.Branch == null || !MacroBlocks.SameLabel(s.Branch, old)) return s;
+            bool Is(string? branch) => branch != null && MacroBlocks.SameLabel(branch, old);
+            if (!Is(s.Branch) && !Is((s.If ?? s).LateBranch)) return s;
             var now = s.Copy();
-            now.Branch = name;
+            if (Is(now.Branch)) now.Branch = name;
+            if (Is((now.If ?? now).LateBranch)) (now.If ?? now).LateBranch = name;
             return now;
         })];
         ChangeBranches(() =>
@@ -529,8 +531,8 @@ public sealed class MacroEditor : UserControl
 
     MacroBranches BranchesFor(StepsPane pane) => new([.. Macro.Lists.Select(l => l.Name)], pane.BranchName, Macro.FreeBranchName());
 
-    /// <summary>The name of the branch that a Fork step was just given and that is still to be made, or null.</summary>
-    string? ToMake(MacroStep step) => step.Kind == StepKind.Fork && !string.IsNullOrWhiteSpace(step.Branch) && !Macro.Lists.Any(l => MacroBlocks.SameLabel(l.Name, step.Branch)) ? step.Branch.Trim() : null;
+    /// <summary>The name of the branch that a step was just given to start and that is still to be made, or null.</summary>
+    string? ToMake(MacroStep step) => step.Starts is { } name && !string.IsNullOrWhiteSpace(name) && !Macro.Lists.Any(l => MacroBlocks.SameLabel(l.Name, name)) ? name.Trim() : null;
 
     /// <summary>A click on a dot chooses the step that comes next there.</summary>
     void PortPressed(int from, BlockPort port)
@@ -683,7 +685,9 @@ public sealed class MacroEditor : UserControl
         _pane.Show(select, scroll);
         ShowMark();
         ShowTools();
-        _model.Touch();
+        // Folding a block is no change of the macro.
+        if (undoable) Changed();
+        else _model.Touch();
     }
 
     /// <summary>The same macro can be changed or deleted in another window.</summary>
@@ -813,7 +817,13 @@ public sealed class MacroEditor : UserControl
         (Macro.Steps, Macro.StartBlockAt) = ([.. before.Steps], before.Start);
         Macro.Branches = before.Branches.Length == 0 ? null : [.. before.Branches.Select(Same)];
         ShowAll();
-        _model.Touch();
+        Changed();
+    }
+
+    void Changed()
+    {
+        _model.Remember(RecentKind.Macro, Macro.Id);
+        _model.Edited(Macro);
     }
 
     // --- recording and playing ---------------------------------------------------------
@@ -890,7 +900,7 @@ public sealed class MacroEditor : UserControl
     long _playPressed = long.MinValue / 2;
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
-    static bool CanStay(Macro m) => m.AllSteps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
+    internal static bool CanStay(Macro m) => m.AllSteps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
         or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.StartMacro or StepKind.Message or StepKind.Ask or StepKind.Choose or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject));
 
     /// <summary>

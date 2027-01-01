@@ -84,14 +84,15 @@ public partial class UiTests
         using var model = new AppModel(kb, input, mouse: mouse, headset: headset);
         var w = new MainWindow(model);
         w.Show();
-        var row = w.GetVisualDescendants().OfType<StatusRow>().Single();
+        var row = w.GetVisualDescendants().OfType<HomePage>().Single();
         string[] Texts()
         {
             Dispatcher.UIThread.RunJobs();
             w.UpdateLayout();
             return [.. row.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")];
         }
-        Assert.Equal(["No macro is running", "No device is connected"], Texts());
+        Assert.Contains("No macro is running", Texts());
+        Assert.Contains("No device is connected", Texts());
 
         model.Start();
         mouse.Charge(64, 8, 0, 0);
@@ -102,7 +103,7 @@ public partial class UiTests
         await Wait.Until(() => Texts().Contains("41%"), "new charge");
 
         model.Test(new Macro { Id = "a", Name = "Collect ore", Steps = [new() { Kind = StepKind.KeyDown, Key = "KeyA" }, new() { Kind = StepKind.MouseDown, Button = MouseButton.Left }, new() { Kind = StepKind.Wait, Ms = 60_000 }] });
-        await Wait.Until(() => Texts().Contains("Running: Collect ore"), "running macro");
+        await Wait.Until(() => Texts() is var t && t.Contains("Collect ore") && t.Contains("0:01"), "running macro");
         Shot(w, "110-home-status");
         (w.Width, w.Height) = (1090, 640);
         Shot(w, "111-home-status-small");
@@ -159,18 +160,18 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         w.UpdateLayout();
         Shot(w, "97-warning-disabled");
-        Click(w, "Enable battery warning");
+        More(w, "device", "Enable battery warning");
         Dispatcher.UIThread.RunJobs();
         Assert.NotNull(shown); // still low
         Assert.Empty(model.Config.BatteryWarningsOff);
         Click(shown!, "Close");
-        Click(w, "Disable battery warning");
+        More(w, "device", "Disable battery warning");
         Assert.Equal([DeviceIds.G502X], model.Config.BatteryWarningsOff);
         Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Arctis Nova Pro Wireless"));
         Dispatcher.UIThread.RunJobs();
         w.UpdateLayout();
         Shot(w, "98-headset-battery");
-        Click(w, "Disable battery warning");
+        More(w, "device", "Disable battery warning");
         Assert.Equal([DeviceIds.G502X, DeviceIds.Headset], model.Config.BatteryWarningsOff);
 
         OpenPart(w, "Home");

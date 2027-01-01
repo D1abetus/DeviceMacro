@@ -68,7 +68,7 @@ public sealed partial class Config
     public Macro Duplicate(Macro macro)
     {
         var m = macro.Copy();
-        (m.Id, m.Name, m.HotKey, m.Events) = (Macro.NewId(), FreeMacroName($"{macro.Name} copy"), null, null);
+        (m.Id, m.Name, m.HotKey, m.Events, m.Starred, m.Edited) = (Macro.NewId(), FreeMacroName($"{macro.Name} copy"), null, null, null, DateTime.UtcNow);
         Macros.Add(m);
         return m;
     }
@@ -77,6 +77,7 @@ public sealed partial class Config
     public void DeleteMacro(Macro macro)
     {
         Macros.Remove(macro);
+        MacroOrder.Remove(macro.Id);
         if (StartMacro == macro.Id) StartMacro = null;
         foreach (var p in Profiles)
             foreach (var (_, buttons) in p.AllButtons)

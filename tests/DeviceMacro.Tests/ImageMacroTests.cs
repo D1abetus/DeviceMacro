@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeviceMacro.App;
@@ -273,6 +274,50 @@ public class ImageMacroTests
     }
 
     [AvaloniaFact]
+    public async Task Saving_as_JPG_asks_for_the_background()
+    {
+        var (model, w, part) = Open();
+        using var _ = model;
+        string folder = Temp(), file = Path.Combine(folder, "a.jpg");
+        part.AskPlace = o => Task.FromResult<string?>(file);
+        bool Asks() => part.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains("JPG can't have them") == true);
+        // Without see-through parts there is nothing to ask.
+        part.SetImage(ImageDoc.Of(Scene()), "House.png");
+        Press(part, "Save");
+        await Until(() => part.Saved && !part.Busy, "the save");
+        await part.RemoveBackground(new Halver());
+        UiTests.Shot(w, "back-0-squares");
+        Press(part, "Save");
+        await Until(Asks, "the question");
+        UiTests.Shot(w, "back-1-auto");
+        part.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && b.Content as string == "Cancel").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Until(() => !Asks() && !part.Busy, "the end");
+        Assert.False(part.Saved);
+        Press(part, "Save");
+        await Until(Asks, "the question again");
+        part.GetVisualDescendants().OfType<ComboBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Background").SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        Press(part, "#3CCB7F");
+        UiTests.Shot(w, "back-2-own");
+        part.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content as string == "Save").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Until(() => part.Saved && !part.Busy, "the save with a color");
+        var c = ImageFiles.Open(file).Render().GetPixel(800, 300);
+        Assert.True(Math.Abs(c.Red - 0x3C) < 5 && Math.Abs(c.Green - 0xCB) < 5 && Math.Abs(c.Blue - 0x7F) < 5, $"{c}");
+        // The editor still has it see-through, and the same file is not asked about again.
+        Assert.Equal(0, part.Image!.Render().GetPixel(800, 300).Alpha);
+        Press(part, "New layer");
+        Press(part, "Save");
+        await Until(() => part.Saved && !part.Busy, "the second save");
+
+        Menu(part, "Export…");
+        part.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible && c.ItemCount == 4).SelectedIndex = 1;
+        await Until(() => part.GetVisualDescendants().OfType<ComboBox>().Any(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Background"), "the choice in Export");
+        await Task.Delay(300);
+        UiTests.Shot(w, "back-3-export");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task An_image_goes_to_macros_keys_and_other_formats()
     {
         var (model, w, part) = Open();
@@ -331,6 +376,33 @@ public class ImageMacroTests
         await Task.Delay(400);
         await Until(() => Says("The code can be read.") != null, "the logo");
         UiTests.Shot(w, "qr-4-logo");
+        // The button, and Ctrl+C with the cursor in a text or elsewhere.
+        async Task Copied(Action copy, bool image)
+        {
+            var board = TopLevel.GetTopLevel(w)!.Clipboard!;
+            await board.ClearAsync();
+            copy();
+            for (int i = 0; i < 20; i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(10); }
+            Assert.Equal(image, await board.TryGetBitmapAsync() != null);
+            if (image) Assert.Equal("Copied 1000 x 1000 pixels.", part.Told);
+        }
+        void CtrlC()
+        {
+            w.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+            w.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+            Dispatcher.UIThread.RunJobs();
+        }
+        // The editor's own Copy is above it, and waits.
+        await Copied(() => part.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Copy").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)), true);
+        Press(part, "Content");
+        Box("Address").Focus();
+        Box("Address").ClearSelection();
+        await Copied(CtrlC, true);
+        Box("Address").SelectAll();
+        await Copied(CtrlC, false);
+        Named(part, "Logo").Focus();
+        await Copied(CtrlC, true);
+        UiTests.Shot(w, "qr-8-copy");
         string folder = Temp();
         part.AskPlace = o => Task.FromResult<string?>(Path.Combine(folder, "code"));
         foreach (string kind in new[] { "PNG", "SVG", "PDF" })
@@ -371,6 +443,46 @@ public class ImageMacroTests
 
 public class BackgroundTests
 {
+    static readonly SKColor Cream = new(240, 230, 200);
+
+    /// <param name="draw">On a see-through image of 100 x 80.</param>
+    static SKColor Back(Action<SKCanvas, SKPaint> draw)
+    {
+        using var b = Pixel.New(100, 80);
+        using var c = new SKCanvas(b);
+        using var p = new SKPaint { IsAntialias = true };
+        draw(c, p);
+        return BackColor.For(b);
+    }
+
+    [Fact]
+    public void The_background_is_chosen_from_the_image()
+    {
+        SKColor With(SKColor around, Action<SKCanvas, SKPaint> cut) => Back((c, p) => { c.Clear(around); (p.Color, p.BlendMode) = (SKColors.Transparent, SKBlendMode.Src); cut(c, p); });
+        // A hole in the middle, and one that reaches an edge.
+        Assert.Equal(Cream, With(Cream, (c, p) => c.DrawCircle(50, 40, 20, p)));
+        Assert.Equal(Cream, With(Cream, (c, p) => c.DrawRect(50, 20, 50, 30, p)));
+        Assert.Equal(SKColors.White, With(new(253, 252, 254), (c, p) => c.DrawCircle(50, 40, 20, p)));
+        // A person whose shirt is at the bottom has no background left.
+        Assert.Equal(SKColors.White, Back((c, p) => { p.Color = new(30, 60, 160); c.DrawRect(0, 62, 100, 18, p); p.Color = new(180, 130, 100); c.DrawCircle(50, 40, 20, p); }));
+        // White would hide a white logo.
+        Assert.Equal(SKColors.Black, Back((c, p) => { p.Color = SKColors.White; c.DrawCircle(50, 40, 20, p); }));
+        Assert.Equal(SKColors.White, Back((_, _) => { }));
+    }
+
+    [Fact]
+    public void A_file_gets_the_background()
+    {
+        using var b = Pixel.New(40, 40);
+        b.SetPixel(20, 20, SKColors.Red);
+        foreach (string ending in new[] { ".jpg", ".bmp" })
+        {
+            var c = ImageFiles.Read(new MemoryStream(ImageFiles.Encode(b, ending, 92, new(30, 90, 200))), "x").GetPixel(2, 2);
+            Assert.True(Math.Abs(c.Red - 30) < 4 && Math.Abs(c.Green - 90) < 4 && Math.Abs(c.Blue - 200) < 4, ending);
+        }
+        Assert.Equal(0, ImageFiles.Read(new MemoryStream(ImageFiles.Encode(b, ".png", 92, SKColors.Blue)), "x").GetPixel(2, 2).Alpha);
+    }
+
     [Fact]
     public void A_picture_is_shrunk_and_the_answer_is_grown_back()
     {

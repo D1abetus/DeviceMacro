@@ -62,18 +62,25 @@ public abstract class PartIcon : Control
     protected static IPen Line(string color, double width) => new Pen(new SolidColorBrush(Color.Parse(color)), width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 }
 
-/// <summary>A keyboard with a mouse in front of it.</summary>
+/// <summary>A blue keyboard with a white mouse in front of it.</summary>
 public sealed class DevicesIcon : PartIcon
 {
-    static readonly IBrush Light = Ui.Ink, Dark = Ui.Back;
+    static readonly IBrush Blue = new SolidColorBrush(Color.Parse("#3D9BE9")), Board = new SolidColorBrush(Color.Parse("#16324A")), Body = Themes.Brush(t => t.Light ? "#FFFFFF" : "#2B3037");
+    static readonly IPen Edge = Line("#3D9BE9", 3), Apart = new Pen(Ui.Panel, 7), Mouse = new Pen(Ui.Ink, 3), Wheel = new Pen(Ui.Ink, 3, lineCap: PenLineCap.Round);
 
     public override void Render(DrawingContext dc)
     {
-        dc.DrawRectangle(Light, null, new Rect(0, 6, 38, 22), 3, 3);
-        for (int row = 0; row < 3; row++)
-            for (int i = 0; i < 6; i++) dc.DrawRectangle(Dark, null, new Rect(3.5 + i * 5.4, 9.5 + row * 5.6, 3.6, 3.6), 0.8, 0.8);
-        dc.DrawRectangle(Light, new Pen(Dark, 2.5), new Rect(27, 13, 15, 21), 7.5, 7.5);
-        dc.DrawLine(new Pen(Dark, 1.6), new Point(34.5, 16), new Point(34.5, 21));
+        // Drawn on a canvas of 56 by 48.
+        using var _ = dc.PushTransform(Matrix.CreateScale(44 / 56.0, 44 / 56.0) * Matrix.CreateTranslation(0, -2));
+        dc.DrawRectangle(Board, Edge, new Rect(3, 8, 40, 27), 5, 5);
+        for (int row = 0; row < 2; row++)
+            for (int i = 0; i < 5; i++) dc.DrawRectangle(Blue, null, new Rect(8.5 + i * 6.4, 13.5 + row * 6.3, 4, 4), 1, 1);
+        dc.DrawRectangle(Blue, null, new Rect(13, 27, 15, 3.6), 1.5, 1.5);
+        var mouse = new Rect(35, 17, 18, 27);
+        // The edge in the color of the card keeps the mouse apart from the keyboard.
+        dc.DrawRectangle(null, Apart, mouse, 9, 9);
+        dc.DrawRectangle(Body, Mouse, mouse, 9, 9);
+        dc.DrawLine(Wheel, new(44, 23), new(44, 28));
     }
 }
 

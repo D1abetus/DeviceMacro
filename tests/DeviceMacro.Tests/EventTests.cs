@@ -11,7 +11,7 @@ namespace DeviceMacro.Tests;
 /// <summary>Macros that start by themselves when something happens.</summary>
 public class EventTests
 {
-    sealed class FakeEvents : IEventSource
+    internal sealed class FakeEvents : IEventSource
     {
         public HashSet<string> Open = new(StringComparer.OrdinalIgnoreCase) { "explorer" }, Usb = [];
         public bool? IsLocked = false;
@@ -189,9 +189,10 @@ public class EventTests
                 b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
             }
-            string Text(string name) => ((TextBlock)Of(name).Content!).Text!;
-            Assert.Equal("Add event", Text("Hello"));
-            Press(Of("Hello"));
+            string Text(string name) => Of(name).GetVisualDescendants().OfType<TextBlock>().Single().Text!;
+            Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "Events for Hello");
+            Press(w.GetVisualDescendants().OfType<MacroCard>().Single(c => c.Macro == m));
+            Press(w.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Events"));
             var d = w.OwnedWindows.OfType<MacroEventsWindow>().Single();
             Button In(string text) => d.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text);
             Press(In("Program"));
@@ -214,7 +215,7 @@ public class EventTests
             Assert.Null(m.Events);
             Press(In("OK"));
             Assert.Equal(["game.exe", "usb:VID_0781&PID_5581", @"C:\Downloads\list.txt", ""], m.Events!.Select(e => e.Target));
-            Assert.Equal("⚡ 4 events", Text("Hello"));
+            Assert.Equal("4 events", Text("Hello"));
             UiTests.Shot(w, "261-macro-event-buttons");
 
             long now = Environment.TickCount64;

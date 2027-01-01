@@ -10,14 +10,25 @@ using DeviceMacro.Core;
 namespace DeviceMacro.App;
 
 /// <summary>Draws the keyboard with its live lights. Click or drag to select keys.</summary>
-public sealed class KeyboardView : Control, IButtonPicture
+public sealed class KeyboardView : Control, IButtonPicture, ILivePicture
 {
-    static readonly IBrush Case = new SolidColorBrush(Color.Parse("#0E1012"));
-    static readonly IBrush Cap = new SolidColorBrush(Color.Parse("#22262B"));
+    static readonly IBrush Cap = Shade("#333941", "#1F2328"), Plain = Shade("#2C3138", "#1B1E23"), Under = new SolidColorBrush(Color.Parse("#90000000")).ToImmutable(), Quiet = new SolidColorBrush(Color.Parse("#A3ABB5")).ToImmutable();
+    static readonly IPen PlainEdge = new Pen(new SolidColorBrush(Color.Parse("#3C434C")), 1).ToImmutable();
     static readonly IPen SelectedPen = new Pen(Brushes.White, 2);
     static readonly IPen MarqueePen = new Pen(new SolidColorBrush(Color.Parse("#AAFFFFFF")), 1, DashStyle.Dash);
     static readonly IBrush MarqueeFill = new SolidColorBrush(Color.Parse("#22FFFFFF"));
     static readonly Typeface Face = new("Inter");
+
+    /// <summary>A little lighter at the top, like something that the light falls on.</summary>
+    internal static IBrush Shade(string top, string bottom) => new LinearGradientBrush
+    {
+        StartPoint = new(0, 0, RelativeUnit.Relative), EndPoint = new(0, 1, RelativeUnit.Relative), GradientStops = { new(Color.Parse(top), 0), new(Color.Parse(bottom), 1) }
+    }.ToImmutable();
+
+    static readonly IBrush BackShade = Shade("#22262C", "#121417");
+    static readonly IPen BackEdge = new Pen(new SolidColorBrush(Color.Parse("#3A4048")), 1.5).ToImmutable();
+    /// <summary>The dark base under the picture of any device.</summary>
+    internal static void DrawBase(DrawingContext dc, Rect area) => dc.DrawRectangle(BackShade, BackEdge, area.Deflate(0.75), 14, 14);
 
     readonly Rgb[] _leds = new Rgb[Protocol.LedCount];
     readonly DispatcherTimer _timer;
@@ -30,7 +41,7 @@ public sealed class KeyboardView : Control, IButtonPicture
 
     public HashSet<string> Selected { get; } = [];
     /// <summary>The keys chosen to be set, which can be all of them.</summary>
-    public IReadOnlyList<string> Group => OneKey && !Locked ? [.. _keys.Where(k => !k.IsLightBar && Selected.Contains(k.Id)).Select(k => k.Id)] : [];
+    public IReadOnlyList<string> Group => OneKey ? [.. _keys.Where(k => !k.IsLightBar && Selected.Contains(k.Id)).Select(k => k.Id)] : [];
     public void SelectAll() => SelectWhere(k => !k.IsLightBar);
     public event Action<Point>? MenuAsked;
     public Func<Lighting>? Lighting { get; set; }
@@ -39,23 +50,33 @@ public sealed class KeyboardView : Control, IButtonPicture
     /// <summary>Which keys the keyboard has, when it is not a K95 Platinum.</summary>
     public Func<KeyInfo, bool> Shows { get => _shows; init { _shows = value; SetLayout(true); } }
     readonly Func<KeyInfo, bool> _shows = _ => true;
-    /// <summary>Only a picture: nothing can be picked.</summary>
-    public bool Locked { get; set; }
     /// <summary>The rings of the ripple effect, which the keyboard shows too.</summary>
     public Ripples? Ripples { get; set; }
     public event Action? SelectionChanged;
     /// <summary>A key was clicked to choose what it does, also when it was chosen already. Carries the point beside it.</summary>
     public event Action<string, Point>? KeyClicked;
-    /// <summary>What to show when the mouse rests on a key.</summary>
+    /// <summary>What to show when the mouse rests on a key with nothing set.</summary>
     Func<string, string>? _describe;
-    Func<string, bool>? _isSet;
+    public event Action<string?, Rect>? Hovered;
+    string? _hovered;
+
+    public ButtonLife? Life
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value != null) value.Changed += InvalidateVisual;
+        }
+    }
 
     /// <summary>Shows what the keys of a device do.</summary>
-    public void Follow(AppModel model, string device)
+    public void Follow(AppModel model, ButtonLife life)
     {
+        string device = life.Device;
+        Life = life;
         _describe = id => KeyMap.IsKey(id) ? OrdinaryKeys.Button(id) is var k && MacroText.Describe(model.Config, device, id, k.Default) is var does && does != k.Name ? $"{k.Name}: {does}" : k.Name
             : $"{id}: {MacroText.Describe(model.Config, device, id, "Nothing set")}";
-        _isSet = id => model.ProfileOf(device).ActionOf(device, id) != null;
         model.Changed += InvalidateVisual;
         model.Reloaded += InvalidateVisual;
     }
@@ -93,7 +114,7 @@ public sealed class KeyboardView : Control, IButtonPicture
 
     public void SelectWhere(Func<KeyInfo, bool> which) => Select(_keys.Where(which).Select(k => k.Id));
 
-    const double Pad = 12;
+    const double Pad = 18;
 
     protected override Size MeasureOverride(Size available)
     {
@@ -119,7 +140,7 @@ public sealed class KeyboardView : Control, IButtonPicture
     public override void Render(DrawingContext dc)
     {
         double u = Scale;
-        dc.DrawRectangle(Case, null, new Rect(Left - Pad, 0, u * KeyMap.Width + 2 * Pad, u * KeyMap.Height + 2 * Pad), 10, 10);
+        DrawBase(dc, new Rect(Left - Pad, 0, u * KeyMap.Width + 2 * Pad, u * KeyMap.Height + 2 * Pad));
         if (Lighting == null) return;
         LightRenderer.Render(Lighting(), _clock.Elapsed.TotalSeconds, _leds, Ripples);
 
@@ -130,24 +151,53 @@ public sealed class KeyboardView : Control, IButtonPicture
             var r = KeyRect(k);
             if (k.IsLightBar)
             {
-                dc.DrawRectangle(new ImmutableSolidColorBrush(color), Selected.Contains(k.Id) ? SelectedPen : null, r.Deflate(new Thickness(0.5, 1)));
+                bool lit = Math.Max(c.R, Math.Max(c.G, c.B)) > 20;
+                dc.DrawRectangle(new ImmutableSolidColorBrush(color), Selected.Contains(k.Id) ? SelectedPen : null, r.Deflate(new Thickness(0, 1)), 0, 0,
+                    lit ? new BoxShadows(new BoxShadow { Blur = 12, Color = Color.FromArgb(0x70, c.R, c.G, c.B) }) : default);
                 continue;
             }
-            bool dim = OneKey && k.GNumber == 0 && _isSet?.Invoke(k.Id) != true;
-            double corner = u * 0.1;
-            dc.DrawRectangle(new ImmutableSolidColorBrush(color, dim ? 0.3 : 0.9), null, r, corner, corner);
-            dc.DrawRectangle(Cap, null, r.Deflate(u * 0.05), corner * 0.8, corner * 0.8);
-
-            string label = _labels.GetValueOrDefault(k.Id, k.Label);
-            double size = Math.Max(7, u * (label.Length == 1 ? 0.36 : k.GNumber > 0 ? 0.32 : 0.23));
-            // Legends stay readable when a light is dark, off or deep blue.
-            double seen = (0.3 * c.R + 0.59 * c.G + 0.11 * c.B) / 255, lift = Math.Max(0, 0.42 - seen);
-            byte Lift(byte v) => (byte)(v + (255 - v) * lift);
-            var ink = Color.FromRgb(Lift(c.R), Lift(c.G), Lift(c.B));
-            DrawLabel(dc, label, size, r.Center, new ImmutableSolidColorBrush(ink, dim ? 0.6 : 1));
+            double corner = u * 0.13;
+            dc.DrawRectangle(Under, null, r.Translate(new(0, u * 0.045)), corner, corner);
+            if (OneKey) DrawSetKey(dc, k, r, corner, u);
+            else DrawLitKey(dc, k, r, corner, u, c, color);
             if (Selected.Contains(k.Id)) dc.DrawRectangle(null, SelectedPen, r, corner, corner);
         }
         if (_dragStart is { } s && !OneKey) dc.DrawRectangle(MarqueeFill, MarqueePen, new Rect(s, _dragNow).Normalize());
+    }
+
+    string LabelOf(KeyInfo k) => _labels.GetValueOrDefault(k.Id, k.Label);
+    static double SizeOf(string label, KeyInfo k, double u) => Math.Max(7, u * (label.Length == 1 ? 0.36 : k.GNumber > 0 ? 0.32 : 0.23));
+
+    /// <summary>A key in the color of its light.</summary>
+    void DrawLitKey(DrawingContext dc, KeyInfo k, Rect r, double corner, double u, Rgb c, Color color)
+    {
+        dc.DrawRectangle(new ImmutableSolidColorBrush(color, 0.9), null, r, corner, corner);
+        dc.DrawRectangle(Cap, null, r.Deflate(u * 0.05), corner * 0.8, corner * 0.8);
+        // Legends stay readable when a light is dark, off or deep blue.
+        double seen = (0.3 * c.R + 0.59 * c.G + 0.11 * c.B) / 255, lift = Math.Max(0, 0.42 - seen);
+        byte Lift(byte v) => (byte)(v + (255 - v) * lift);
+        string label = LabelOf(k);
+        DrawLabel(dc, label, SizeOf(label, k, u), r.Center, new ImmutableSolidColorBrush(Color.FromRgb(Lift(c.R), Lift(c.G), Lift(c.B))));
+    }
+
+    /// <summary>A key in the color of what it does.</summary>
+    void DrawSetKey(DrawingContext dc, KeyInfo k, Rect r, double corner, double u)
+    {
+        var look = Life?.LookOf(k.Id);
+        if (Life?.Runs(k.Id) == true) SortLook.Glow(dc, r, corner, ButtonLife.Green, 1);
+        dc.DrawRectangle(look == null ? Plain : Cap, look == null ? PlainEdge : null, r, corner, corner);
+        if (look != null) dc.DrawRectangle(look.Tint, look.DarkEdge, r.Deflate(1), corner, corner);
+        string label = LabelOf(k);
+        double size = SizeOf(label, k, u);
+        // On a small picture there is no room for both, and the color tells enough.
+        bool both = look != null && u > 26;
+        DrawLabel(dc, label, both ? Math.Min(size, u * 0.28) : size, both ? r.Center + new Point(0, u * 0.18) : r.Center, look?.DarkInk ?? Quiet);
+        if (both) look!.DrawShape(dc, r.Center - new Point(0, u * 0.18), u * 0.34);
+        if (Life?.Flash(k.Id) is > 0 and var flash)
+        {
+            SortLook.Glow(dc, r, corner, Colors.White, flash);
+            dc.DrawRectangle(new ImmutableSolidColorBrush(Colors.White, flash * 0.6), null, r, corner, corner);
+        }
     }
 
     /// <summary>A moving effect draws every key 25 times a second. Only the colors change, so the letters are formed once for each size.</summary>
@@ -176,7 +226,6 @@ public sealed class KeyboardView : Control, IButtonPicture
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (Locked) return;
         var p = e.GetPosition(this);
         if (OneKey)
         {
@@ -192,7 +241,10 @@ public sealed class KeyboardView : Control, IButtonPicture
     {
         if (_dragStart == null)
         {
-            string? tip = KeyUnder(e.GetPosition(this)) is { } over ? _describe?.Invoke(over.Id) : null;
+            var over = KeyUnder(e.GetPosition(this));
+            if (_hovered != over?.Id) Hovered?.Invoke(_hovered = over?.Id, over == null ? default : KeyRect(over));
+            // A key with something set has a card instead.
+            string? tip = over != null && Life?.SortOf(over.Id) == null ? _describe?.Invoke(over.Id) : null;
             if (ToolTip.GetTip(this) as string != tip) ToolTip.SetTip(this, tip);
             return;
         }
@@ -200,9 +252,15 @@ public sealed class KeyboardView : Control, IButtonPicture
         InvalidateVisual();
     }
 
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (_hovered != null) Hovered?.Invoke(_hovered = null, default);
+    }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (!Locked && OneKey && KeyUnder(e.GetPosition(this)) is { } one && Selected.Contains(one.Id))
+        if (OneKey && KeyUnder(e.GetPosition(this)) is { } one && Selected.Contains(one.Id))
         {
             if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Right) MenuAsked?.Invoke(e.GetPosition(this));
             else KeyClicked?.Invoke(one.Id, KeyRect(one).TopRight + new Point(6, 0));

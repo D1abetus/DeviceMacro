@@ -99,6 +99,12 @@ public sealed class MainWindow : Window
         ImageMacro = new ImagePart(model);
         model.TitleOf = id => _pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
         _home = new HomePage(model, [.. _pages]);
+        _home.PartChosen += Open;
+        _home.DeviceChosen += page =>
+        {
+            if (_deviceParts[0].Show(page)) Open("DeviceMacro");
+        };
+        _home.RecentChosen += item => _ = OpenRecent(item);
 
         _shrink = new Button { Width = 32, Height = 32, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         _shrink.Click += (_, _) =>
@@ -278,6 +284,56 @@ public sealed class MainWindow : Window
         // Macros are shared, so another part may have changed them.
         if (_main.Child != Shown) Shown.Refresh();
         _main.Child = Shown;
+    }
+
+    /// <summary>Opens what was open before. Something else that is open stays open, and then this gets a window of its own.</summary>
+    async Task OpenRecent(RecentItem item)
+    {
+        if (item.Kind == RecentKind.Macro)
+        {
+            if (_model.Config.FindMacro(item.Id) is not { } m) return;
+            if (Recorder.Editor?.Macro != m)
+            {
+                // An open macro is saved all the time, but closing it would stop it.
+                var at = Recorder;
+                if (_model.Recorder.EditorOf(m) == null && Recorder.Editor is { } other)
+                {
+                    if (_model.Recorder.Plays(other.Macro.Id) || _model.Recorder.RecordsFor(other)) at = (RecorderPart)PopOut("Macro Recorder").Part;
+                    else other.Close();
+                }
+                at.Edit(m, false);
+                if (at.Editor?.Macro != m || at != Recorder) return;
+            }
+            Open("Macro Recorder");
+            return;
+        }
+        // A drive of the network can take long to answer.
+        if (!await Task.Run(() => File.Exists(item.Id)))
+        {
+            _model.Forget(item);
+            _model.Say($"The file is not there any more: {item.Id}");
+            return;
+        }
+        bool Same(string? file) => string.Equals(file, item.Id, StringComparison.OrdinalIgnoreCase);
+        if (item.Kind == RecentKind.Sound)
+        {
+            if (_clipWindows.FirstOrDefault(w => Same(((ClipPart)w.Part).OpenFile)) is { } its) its.BringForward();
+            else if (Same(ClipMacro.OpenFile)) Open("ClipMacro");
+            else if (!ClipMacro.Free) await ((ClipPart)NewClipWindow().Part).OpenSound(item.Id);
+            else
+            {
+                Open("ClipMacro");
+                await ClipMacro.OpenSound(item.Id);
+            }
+        }
+        else if (_imageWindows.FirstOrDefault(w => Same(((ImagePart)w.Part).OpenFile)) is { } its) its.BringForward();
+        else if (Same(ImageMacro.OpenFile)) Open("ImageMacro");
+        else if (!ImageMacro.Empty) await ((ImagePart)NewImageWindow().Part).OpenImage(item.Id);
+        else
+        {
+            Open("ImageMacro");
+            await ImageMacro.OpenImage(item.Id);
+        }
     }
 
     /// <summary>Opens one more window with a part. The main window keeps its own.</summary>

@@ -43,6 +43,8 @@ sealed class KeyMenu(Action copy, Action cut, Action paste, Action undo, Action 
         menu.ShowAt(view);
     }
 
+    public bool Shows => _open?.IsOpen == true;
+
     public void Close()
     {
         _open?.Hide();

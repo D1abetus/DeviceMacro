@@ -63,13 +63,22 @@ public abstract class Dialog : Window
 /// <summary>The settings of DeviceMacro: what is printed on the keyboard.</summary>
 public sealed class LayoutWindow : Dialog
 {
-    public LayoutWindow(AppModel model) : base("DeviceMacro settings", false, "Close")
+    /// <param name="keyboard">The layout is only for the keyboard with a picture.</param>
+    public LayoutWindow(AppModel model, bool keyboard = true) : base("DeviceMacro settings", false, "Close")
     {
         var box = Ui.Choice(KeyLabels.Layouts, model.Config.KeyboardNow, model.SetLayout);
         box.Width = 300;
         var hint = Ui.Hint("The keyboard picture and the names of keys in macros follow this. American keyboards have a flat Enter, and the others a tall one.");
         hint.MaxWidth = 380;
-        SetBody(Ui.Column(Ui.Field("Keyboard layout", box), hint));
+        var glow = new CheckBox { Content = "Glow behind the page in the color of the device's lights", IsChecked = !model.Config.PlainDevices };
+        glow.IsCheckedChanged += (_, _) =>
+        {
+            model.Config.PlainDevices = glow.IsChecked != true;
+            model.Touch();
+        };
+        var body = Ui.Column(ShortcutRow.StopAll(model), glow);
+        if (keyboard) body.Children.InsertRange(0, [Ui.Field("Keyboard layout", box), hint]);
+        SetBody(body);
     }
 }
 

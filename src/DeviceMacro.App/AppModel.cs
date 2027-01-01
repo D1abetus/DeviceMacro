@@ -115,7 +115,10 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         Vocals = vocals;
         Updater = updater;
         _input = input;
+        bool first = !File.Exists(Paths.Config);
         Config = Config.Load(Paths.Config, out var problem);
+        // Nothing is new to someone who has just begun.
+        if (first) Config.NewsSeen = Updater.CurrentVersion.ToString();
         Log.Use(Config.Log);
         Notice = problem;
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, Speaker = Speaker = speaker };
@@ -768,6 +771,13 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _saveTimer.Start();
     }
 
+    /// <summary>Call after changing the name or the steps of a macro.</summary>
+    public void Edited(Macro macro)
+    {
+        macro.Edited = DateTime.UtcNow;
+        Touch();
+    }
+
     /// <summary>Call after changing any setting.</summary>
     public void Touch()
     {
@@ -783,6 +793,24 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         WatchPrograms();
         WatchEvents();
         Changed?.Invoke();
+    }
+
+    /// <summary>The list of what was opened last has changed.</summary>
+    public event Action? RecentChanged;
+
+    /// <summary>Puts a macro, a sound file or an image file first in the list of the home page.</summary>
+    public void Remember(RecentKind kind, string id)
+    {
+        Config.Remember(kind, id);
+        SaveSoon();
+        RecentChanged?.Invoke();
+    }
+
+    public void Forget(RecentItem item)
+    {
+        Config.Forget(item.Kind, item.Id);
+        SaveSoon();
+        RecentChanged?.Invoke();
     }
 
     /// <summary>A disabled device is left alone, also after a restart, until it is enabled again.</summary>

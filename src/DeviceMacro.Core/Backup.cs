@@ -172,7 +172,7 @@ public static class Backup
         static string Content(Macro m)
         {
             var copy = m.Copy();
-            (copy.Id, copy.Folder, copy.HotKey, copy.Events) = ("", null, null, null); // the shortcut may have been left out, and the events turned off
+            (copy.Id, copy.Folder, copy.HotKey, copy.Events, copy.Starred, copy.Edited) = ("", null, null, null, null, null); // the shortcut may have been left out, and the events turned off
             return JsonSerializer.Serialize(copy, ConfigJson.Default.Macro);
         }
         var added = new List<Macro>();

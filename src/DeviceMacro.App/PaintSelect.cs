@@ -14,8 +14,9 @@ namespace DeviceMacro.App;
 /// <param name="scroll">What scrolls the rows.</param>
 /// <param name="rows">The rows that are on the screen now, with their numbers.</param>
 /// <param name="count">How many rows there are.</param>
+/// <param name="cards">There are many in a row, so the box takes only those that it touches.</param>
 /// <param name="show">Gets the rows that are selected, each time they change.</param>
-public sealed class PaintSelect(Control area, Func<ScrollViewer?> scroll, Func<IEnumerable<(int Index, Control Row)>> rows, Func<int> count, Action<IReadOnlyCollection<int>> show)
+public sealed class PaintSelect(Control area, Func<ScrollViewer?> scroll, Func<IEnumerable<(int Index, Control Row)>> rows, Func<int> count, Action<IReadOnlyCollection<int>> show, bool cards = false)
 {
     const double Shake = 8, Edge = 30;
 
@@ -99,7 +100,9 @@ public sealed class PaintSelect(Control area, Func<ScrollViewer?> scroll, Func<I
         (Box.Margin, Box.Width, Box.Height, Box.IsVisible) = (new Thickness(x1, y1, 0, 0), Math.Max(1, x2 - x1), Math.Max(1, y2 - y1), true);
 
         int to = RowAt(Math.Clamp(_now.Y, 0, size.Height)), first = Math.Min(_from, to), last = Math.Min(Math.Max(_from, to), count() - 1);
-        int[] now = [.. _kept.Union(Enumerable.Range(first, Math.Max(0, last - first + 1))).Where(i => i < count()).Order()];
+        var box = new Rect(x1, y1, Box.Width, Box.Height);
+        var inside = cards ? rows().Where(r => r.Row.TranslatePoint(default, area) is { } corner && new Rect(corner, r.Row.Bounds.Size).Intersects(box)).Select(r => r.Index) : Enumerable.Range(first, Math.Max(0, last - first + 1));
+        int[] now = [.. _kept.Union(inside).Where(i => i < count()).Order()];
         if (now.SequenceEqual(_shown)) return;
         _shown = now;
         show(now);

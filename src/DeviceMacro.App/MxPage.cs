@@ -19,7 +19,7 @@ public sealed class MxPage : PicturePage
     protected override bool Picking => Section == MxSection.Macro;
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; } = new(MxLook.Look);
-    public BatteryView Battery { get; } = new();
+    public override Control Sections => _sections;
 
     public override string Title => _model.TitleFor(_session.Device, _session.Model.Name);
     public override DeviceIcon Icon { get; } = new MouseIcon(MxLook.Look);
@@ -32,16 +32,14 @@ public sealed class MxPage : PicturePage
         Buttons = new ActionPanel(model, session.Device, MxLook.Look.Buttons) { IsVisible = false };
         _feel = new MxFeelPanel(model, session);
         _sections = new(Show, ("Macro", MxSection.Macro), ("Sensitivity", MxSection.Sensitivity));
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, session.Device, Battery), _place } };
-        Grid.SetRow(_place, 1);
-        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
-        Fill(model, grid);
+        Fill(model, _place);
         View.Show(MxLook.Of(session.Model));
         session.StatusChanged += _ => Dispatcher.UIThread.Post(() =>
         {
             View.Show(MxLook.Of(session.Model));
             _feel.Load();
         });
+        session.ButtonPressed += Life.Press;
         session.ButtonPressed += JumpTo;
         Show(MxSection.Macro);
     }
@@ -52,6 +50,7 @@ public sealed class MxPage : PicturePage
         Section = section;
         _sections.Mark(section);
         _place.Child = section == MxSection.Sensitivity ? _feel : View;
+        ShowList();
     }
 
     public override void Reload()

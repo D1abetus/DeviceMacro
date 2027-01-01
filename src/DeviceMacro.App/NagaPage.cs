@@ -29,7 +29,8 @@ public sealed class NagaPage : PicturePage
     protected override bool Picking => Section == MouseSection.Macro;
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; } = new(NagaLook.Look);
-    public BatteryView Battery { get; } = new();
+    public override Control Sections => _sections;
+    public override Avalonia.Media.Color? LightNow(double seconds) => LightGlow.Of(Profile.NagaLight, seconds);
 
     public override string Title => Naga.Name;
     public override DeviceIcon Icon { get; } = new MouseIcon(NagaLook.Look);
@@ -51,12 +52,10 @@ public sealed class NagaPage : PicturePage
         _macro = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { info, View } };
         Grid.SetRow(View, 1);
         _sections = new(Show, ("Macro", MouseSection.Macro), ("Sensitivity", MouseSection.Sensitivity), ("Lights", MouseSection.Lights));
-        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { _sections, new BatteryCorner(model, DeviceIds.Naga, Battery), _place } };
-        Grid.SetRow(_place, 1);
-        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
-        Fill(model, grid);
+        Fill(model, _place);
         session.StatusChanged += _ => Dispatcher.UIThread.Post(() => { ShowButtons(); if (Section == MouseSection.Sensitivity) Show(Section); });
         session.Changed += () => Dispatcher.UIThread.Post(ShowButtons);
+        session.ButtonPressed += Life.Press;
         session.ButtonPressed += JumpTo;
         Show(MouseSection.Macro);
         ShowButtons();
@@ -83,6 +82,7 @@ public sealed class NagaPage : PicturePage
         Section = section;
         _sections.Mark(section);
         _place.Child = section switch { MouseSection.Sensitivity => Speed(), MouseSection.Lights => Lights(), _ => _macro };
+        ShowList();
     }
 
     Profile Profile => _model.ProfileOf(DeviceIds.Naga);

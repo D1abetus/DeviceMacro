@@ -19,6 +19,9 @@ public static class ImageFiles
     public static bool CanWrite(string file) => Path.GetExtension(file).ToLowerInvariant() is var e && (e == ".jpeg" || Writes.Any(w => w.Ending == e));
     public static bool KeepsLayers(string file) => Path.GetExtension(file).Equals(Own, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Whether the format can have see-through parts.</summary>
+    public static bool CanSeeThrough(string file) => Path.GetExtension(file).ToLowerInvariant() is not (".jpg" or ".jpeg" or ".bmp");
+
     public static ImageDoc Open(string file) => KeepsLayers(file) ? ReadOwn(file) : ImageDoc.Of(Read(file));
 
     public static SKBitmap Read(string file)
@@ -54,7 +57,8 @@ public static class ImageFiles
         }).Layer.Pixels!;
     }
 
-    public static byte[] Encode(SKBitmap image, string ending, int quality = UsualQuality)
+    /// <param name="back">What comes behind the see-through parts when the format can't have them. Null chooses it from the image.</param>
+    public static byte[] Encode(SKBitmap image, string ending, int quality = UsualQuality, SKColor? back = null)
     {
         ending = ending.ToLowerInvariant();
         if (ending is ".png" or ".webp")
@@ -62,11 +66,10 @@ public static class ImageFiles
             using var data = image.Encode(ending == ".png" ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Webp, quality);
             return data?.ToArray() ?? throw new InvalidOperationException($"The image is too big for {ending[1..].ToUpperInvariant()}. Choose PNG.");
         }
-        // These have nothing see-through, so white comes behind.
         using var flat = new SKBitmap(new SKImageInfo(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
         using (var canvas = new SKCanvas(flat))
         {
-            canvas.Clear(SKColors.White);
+            canvas.Clear(back ?? BackColor.For(image));
             canvas.DrawBitmap(image, 0, 0);
         }
         if (ending == ".bmp") return DeckPainter.Bitmap(flat);
@@ -74,14 +77,14 @@ public static class ImageFiles
         return jpg?.ToArray() ?? throw new InvalidOperationException("The image is too big for JPG. Choose PNG.");
     }
 
-    public static void Save(ImageDoc doc, string file, int quality = UsualQuality)
+    public static void Save(ImageDoc doc, string file, int quality = UsualQuality, SKColor? back = null)
     {
         byte[] all;
         if (KeepsLayers(file)) all = WriteOwn(doc);
         else
         {
             using var flat = doc.Render();
-            all = Encode(flat, Path.GetExtension(file), quality);
+            all = Encode(flat, Path.GetExtension(file), quality, back);
         }
         // First beside it, so that the old file is not lost if something goes wrong.
         string half = file + ".part";

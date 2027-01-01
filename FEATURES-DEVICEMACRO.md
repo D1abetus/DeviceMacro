@@ -6,19 +6,33 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 
 **On this page**
 
-- **General:** [The parts of the app](#the-parts-of-the-app) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Backup](#backup)
+- **General:** [The parts of the app](#the-parts-of-the-app) · [Home page](#home-page) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Backup](#backup)
 - **Devices:** [Devices](#devices) · [Many devices at once](#many-devices-at-once) · [Lights of the K95 Platinum](#lights-of-the-k95-platinum) · [Lights in the keyboard's memory](#lights-in-the-keyboards-memory) · [Older K95 RGB](#older-k95-rgb) · [K100, K55 RGB PRO and Vanguard Air 99](#k100-k55-rgb-pro-and-vanguard-air-99) · [G915, G913 and G815](#g915-g913-and-g815) · [G915 X](#g915-x) · [BlackWidow V4 Pro](#blackwidow-v4-pro) · [Keychron, Lemokey and GMMK Numpad](#keychron-lemokey-and-gmmk-numpad) · [SideWinder X4](#sidewinder-x4) · [G502 X PLUS](#g502-x-plus) · [Other G502 mice, G203, G305, G402, G403, G900 and G PRO Wireless](#other-g502-mice-g203-g305-g402-g403-g900-and-g-pro-wireless) · [MX Master](#mx-master) · [M705](#m705) · [Scimitar](#scimitar) · [Razer Naga Epic Chroma](#razer-naga-epic-chroma) · [Razer, SteelSeries and ASUS mice](#razer-steelseries-and-asus-mice) · [Powerplay](#powerplay) · [Launchpad](#launchpad) · [Stream Deck](#stream-deck) · [Game controllers](#game-controllers) · [G27](#g27) · [Other wheels and flight sticks](#other-wheels-and-flight-sticks) · [Arctis Nova Pro Wireless](#arctis-nova-pro-wireless)
 
 ## The parts of the app
 
 | Part | What it does |
 | --- | --- |
-| Home | Shows which macros are running and which devices are connected, with their batteries and profiles. Has the settings of the whole app. |
+| [Home](#home-page) | Cards for your devices and the parts of the app, what you opened last, and the macros that run now. Has the settings of the whole app. |
 | DeviceMacro | Sets what the buttons of your devices do, and their lights, speeds and other settings. Each device has its own tab. |
 | [Macro Recorder](FEATURES-MACRO-RECORDER.md) | Records what you do with the keyboard and mouse, or builds a macro step by step, and plays it. |
 | [SoundMacro](README.md#soundmacro) | Runs a macro when it hears a sound that you have recorded. |
 | [VoiceMacro](README.md#voicemacro) | Runs a macro when you say a word. |
 | [ClipMacro](FEATURES-CLIPMACRO.md) | Records, edits and converts sound clips. |
+
+## Home page
+
+| Place | What it does |
+| --- | --- |
+| Profile | Gives one profile to every device, SoundMacro and VoiceMacro at once. |
+| Devices | A card for each connected device, with its picture, battery and profile. A click opens the device. |
+| Apps | A card for each part of the app. Those of SoundMacro and VoiceMacro show their profile. |
+| Recent | The six macros, sounds and images that you opened or changed last. A click opens one for editing, and does not play it. When something else is open and would be lost or stopped, it opens in a window of its own. |
+| Stop all macros | The big red button stops every macro and sound at once. It is in the same card with the macros that run now. Its shortcut is shown inside it, and a right-click changes it. **Add a shortcut** is below it when there is none. It is one shortcut for the whole app: it comes first in **Settings > Shortcuts** on the home page, and it can also be changed in **Settings** of DeviceMacro, the Macro Recorder and ClipMacro, and under **Shortcut** in SoundMacro and VoiceMacro. |
+| Running now | The macros that run now and for how long, with **Stop** for each. |
+| What's new | After an update, tells what it brought. Close it when you have read it. The **What's new** button brings it back. |
+
+Colors of the theme move slowly behind the page. They rest while another program or window is in use. Turn them off in **Settings > Theme**.
 
 ## Many windows
 
@@ -74,9 +88,19 @@ These work in the picture of every device that has buttons. The right mouse butt
 - The left mouse button and ordinary keys ask before a paste changes them, as they do in the menu.
 - The [Launchpad](#launchpad) and the [Stream Deck](#stream-deck) also copy colors, texts and pictures, so they have their own copies.
 
+### The page of a device
+
+- **Tabs:** each connected device has one with its picture. The dot is green when the device works, and the battery is in the corner. Hold the mouse on a tab to see the name.
+- **The bar:** the profile, then the sections of the device, such as Macro, Sensitivity and Lights. **⋯** beside the profile has New, Copy, Rename, Delete and Automatic. **⋯** at the right has Reconnect, Disable, the battery warning and Devices.
+- **Colors:** a button with something set has a color and a small picture: purple for a macro, orange for a sound, blue for a key or a shortcut, turquoise for other actions and grey for a disabled one.
+- **Card under the mouse:** hold the mouse on a button that has something set to see what it does and the first steps of its macro. **Play** on the card plays the macro.
+- **List:** every button that has something set is under the picture, and on the Launchpad beside it. A click shows the button in the picture.
+- **Live:** a button that you press on the device flashes in the picture, and it glows green while its macro runs.
+- **Glow:** the color of the device's lights shines behind the page. Turn it off in **Settings** on the page.
+
 ## Ordinary keys
 
-Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB, SideWinder X4, G915 and the other keyboards with macro keys, any key can have a macro or be disabled: letters, Enter, Ctrl, the numpad and the media keys. Keys with something set are bright.
+Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB, SideWinder X4, G915 and the other keyboards with macro keys, any key can have a macro or be disabled: letters, Enter, Ctrl, the numpad and the media keys. Keys with something set have a color.
 
 - DeviceMacro warns before a key loses its own work. After you accept the warning, it stays away for 10 minutes. **Default** in the key's menu brings the key back, and needs only the mouse.
 - On a K95, only that keyboard's key changes. On the others the key changes on every keyboard you type with, because Windows does not tell which one a key came from.
@@ -102,7 +126,7 @@ waits for a key, pauses or blocks input is playing. Only a recording keeps the k
 
 ## Automatic profiles
 
-Press **Automatic** on the profile row, add a program and choose its profile. When its window comes to the front, the profile changes in about half a second.
+Press **⋯** beside the profile and choose **Automatic**, add a program and choose its profile. When its window comes to the front, the profile changes in about half a second.
 
 - **Choose an open window** lists what is running. **Choose a file** takes a program that is closed, and **Write the name** works for both.
 - With **Title contains**, only windows with that text in their title count. If two lines fit, the one with the longer text is used.
@@ -139,7 +163,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 | Log | Chooses whether the log tells when macros start and end and the details of devices, and how much space it takes: 2, 10 or 50 MB. **Open the log folder** shows `log.txt` in File Explorer. Crashes, faults and messages are always written. |
 | Windows | Opens DeviceMacro when Windows starts. It is off until you turn it on. When it is on, you can also choose a macro that plays once right after that. |
 
-**Settings** on the profile row, when the keyboard is chosen, chooses the keyboard layout of the picture.
+**Settings** on the profile row of the devices has the shortcut of **Stop all macros** and, when the keyboard is chosen, the keyboard layout of the picture.
 
 ## Backup
 
@@ -221,7 +245,7 @@ Under **Lights**, press **Save to keyboard** and choose a keyboard profile. The 
 - The six G-keys or S-keys can be set, on the Vanguard also the Stream Deck key, and on the K100 and the Vanguard the dial: turning left, turning right and pressing.
 - All lights have one color: Static, Breathing, Color cycle or Off, with a brightness. Single keys have no colors of their own.
 - While DeviceMacro runs, the keyboard does not use the lights and macros that are stored in it. The dial of the Vanguard changes the volume until you set something else, and the dial of the K100 does nothing. Quitting the app gives the keyboard back to its own settings, and nothing is stored in it.
-- If an ordinary key stops typing, press **Disable** at the top right and tell which key it was. The extra keys of European Vanguards are the least certain.
+- If an ordinary key stops typing, press **⋯** at the top right, choose **Disable** and tell which key it was. The extra keys of European Vanguards are the least certain.
 - Quit iCUE, because it uses the same commands.
 
 The **Galleon 100 SD** has no G-keys. Its twelve display keys, two dials and big display work as a [Stream Deck](#stream-deck), and the rest is an ordinary keyboard. Quit iCUE and the Stream Deck app.
@@ -264,7 +288,7 @@ These have no macro keys of their own, so you pick up to twelve keys that start 
 Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G502 X LIGHTSPEED use the same commands and are accepted too.
 
 - **Sensitivity** has the speeds, DPI shift and the report rate, on the cable and wireless. **Lights** has the effect, color and brightness.
-- The battery's charge shows on the right, beside **Macro**, **Sensitivity** and **Lights**.
+- The battery's charge shows in the corner of its tab.
 - Nothing is written to the mouse's memory until you press **Save to mouse**. The old settings are copied to `%APPDATA%\DeviceMacro\mouse-backup` first. Without saving, quitting the app, or switching the mouse off and on, gives it back its own settings.
 - Until you set a button, the mouse is left as it is. After that, buttons on **Default** have their factory function, also if G HUB stored something else on the mouse.
 - G9 on its default switches that mouse to the next profile while any button is set.

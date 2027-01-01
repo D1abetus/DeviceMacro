@@ -76,12 +76,35 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    static void Press(Button b)
+    internal static void Press(Button b)
     {
         Assert.True(b.IsEffectivelyEnabled);
         b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
     }
+
+    /// <summary>Chooses a line of a menu that opens from three dots: of the "profile" or of the "device".</summary>
+    internal static void More(Window w, string about, string line)
+    {
+        var item = Lines(w, about).Single(i => i.Header as string == line);
+        w.UpdateLayout();
+        // A real click, which also closes the menu.
+        var at = item.TranslatePoint(new(item.Bounds.Width / 2, item.Bounds.Height / 2), w)!.Value;
+        w.MouseMove(at);
+        w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+        w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    internal static List<MenuItem> Lines(Window w, string about)
+    {
+        Press(w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == $"More about the {about}"));
+        return [.. w.GetVisualDescendants().OfType<MenuItem>().Where(i => i.IsEffectivelyVisible)];
+    }
+
+    /// <summary>The charge on the tab of a device, or null when it shows none.</summary>
+    internal static string? Charge(Window w, string device) =>
+        w.GetVisualDescendants().OfType<DeviceCard>().Single(c => c.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(c) == device).Battery;
 
     /// <summary>The keyboard's page opens a moment after it connects, when the window hears of it.</summary>
     static bool Showing(MainWindow w)
@@ -200,34 +223,6 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
-    public void Home_logo_stays_in_the_middle_of_the_window()
-    {
-        File.Delete(Paths.Config);
-        using var model = new AppModel(new FakeKeyboard(), new FakeInput());
-        var w = new MainWindow(model);
-        w.Show();
-        var logo = w.GetVisualDescendants().OfType<StackPanel>().Single(p => Avalonia.Automation.AutomationProperties.GetAutomationId(p) == "HomeLogo");
-        void Middle(string shot)
-        {
-            Shot(w, shot);
-            var at = logo.TranslatePoint(new Point(logo.Bounds.Width / 2, logo.Bounds.Height / 2), w)!.Value;
-            Assert.Equal(w.Bounds.Width / 2, at.X, 1.0);
-            Assert.Equal(w.Bounds.Height / 2, at.Y, 1.0);
-        }
-        Middle("70-home");
-        Press(w.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "«"));
-        Middle("71-home-small-edge");
-        model.Say("A notice");
-        Middle("72-home-notice");
-        (w.Width, w.Height) = (1090, 640);
-        Middle("73-home-small");
-        (w.Width, w.Height) = (1900, 1000);
-        Middle("74-home-wide");
-        w.Close();
-        File.Delete(Paths.Config);
-    }
-
-    [AvaloniaFact]
     public async Task Person_can_color_keys_and_record_macros()
     {
         File.Delete(Paths.Config); // the test before may have left its settings
@@ -240,10 +235,7 @@ public partial class UiTests
         OpenPart(w, "DeviceMacro");
         await Wait.Until(() => model.Session.Status.Connected && Showing(w), "connect");
         Shot(w, "1-keyboard");
-        // Without an open section the keyboard is only a picture.
-        w.MouseDown(Center(w, "KeyA"), Avalonia.Input.MouseButton.Left);
-        w.MouseUp(Center(w, "KeyA"), Avalonia.Input.MouseButton.Left);
-        Assert.Empty(w.Keyboard.View.Selected);
+        Assert.Equal(KeyboardSection.Macro, w.Keyboard.Section);
         Click(w, "Lights");
         Shot(w, "1-lights");
 
@@ -530,7 +522,7 @@ public partial class UiTests
         model.Mouse!.Reconnect();
         await Wait.Until(() => model.Mouse.Status.Connected && Tabs().Length == 1, "mouse");
         Assert.Equal(["G502 X PLUS"], Tabs());
-        Assert.Equal("77%", w.Mouse!.Battery.Text);
+        Assert.Equal("77%", Charge(w, "G502 X PLUS"));
         kb.Present = true;
         await Wait.Until(() => model.Session.Status.Connected && Tabs().Length == 2, "keyboard");
         Assert.Equal(["K95 RGB Platinum", "G502 X PLUS"], Tabs());
@@ -705,7 +697,7 @@ public partial class UiTests
         mouse.Hold();
         await Wait.Until(() => input.Log.Contains("text:hi"), "macro from the mouse");
 
-        Click(w, "Devices");
+        More(w, "device", "Devices");
         TextBlock[] Headings() => [.. w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is "Everything Windows sees" or "Supported devices")];
         // Windows takes its time to list the real devices.
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Headings().Length == 2; }, "the list of devices", 20);
@@ -794,7 +786,7 @@ public partial class UiTests
         Tab("M705");
         ClickAll(w, w.Marathon!.View, w.Marathon.Buttons, Marathon.OfOld.Select(c => c.Id));
         Shot(w, "94-m705");
-        Click(w, "Devices");
+        More(w, "device", "Devices");
         TextBlock[] Texts(string text) => [.. w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text == text)];
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Texts("Logitech M705 (M-R0009)").Length == 1; }, "the list of devices", 20);
         Assert.Equal([("Supported, tested", true), ("Supported, not tested", false)], w.Marathon.Models.Select(m => (m.Support, m.Here)));
@@ -824,7 +816,7 @@ public partial class UiTests
         model.Start();
         OpenPart(w, "DeviceMacro");
         List<Button> Tabs() => [.. w.GetVisualDescendants().OfType<Button>().Where(b => b is { Height: 80, IsEffectivelyVisible: true })];
-        SelectableTextBlock Status() => w.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.IsEffectivelyVisible && t.Text?.StartsWith("Connected: ") == true);
+        SelectableTextBlock Status() => w.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.IsEffectivelyVisible && t.Text?.Contains(" connected") == true);
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Tabs().Count == 10; }, "ten tabs");
         Rect In(Visual v) => new(v.TranslatePoint(default, w)!.Value, v.Bounds.Size);
         foreach (int width in new[] { 1390, 1090 })
@@ -833,15 +825,11 @@ public partial class UiTests
             Dispatcher.UIThread.RunJobs();
             w.UpdateLayout();
             var shown = Tabs().Append<Control>(Status()).Concat(w.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible
-                && b.Content as string is "Disable" or "Reconnect" or "Devices" or "New" or "Automatic" or "Settings" or "Stop all macros")).Select(In).ToList();
+                && b.Content as string is "⋯" or "Settings" or "Stop all macros")).Select(In).ToList();
             Assert.All(shown, r => Assert.True(r.Width > 20 && r.Right <= width, $"{r} in {width}"));
             for (int a = 0; a < shown.Count; a++)
                 for (int b = a + 1; b < shown.Count; b++) Assert.False(shown[a].Intersects(shown[b]), $"{shown[a]} and {shown[b]} in {width}");
             Assert.True(Tabs().Select(t => In(t).Y).Distinct().Count() > 1);
-            // Between the buttons of the device and those of the profile row.
-            double Edge(string name, Func<Rect, double> of) => of(In(w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content as string == name)));
-            Assert.True(In(Status()).Y > Edge("Reconnect", b => b.Bottom) && In(Status()).Bottom < Edge("Stop all macros", b => b.Y));
-            Assert.Equal(Edge("Devices", b => b.Right), In(Status()).Right, 1.0);
             Shot(w, $"100-many-devices-{width}");
         }
         w.Close();
@@ -1198,7 +1186,7 @@ public partial class UiTests
         OpenPart(w, "DeviceMacro");
         var page = w.Mx!;
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Mx!.Status.Connected && TopLevel.GetTopLevel(page) == w && page.IsEffectivelyVisible; }, "mouse");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return page.Battery.Text == "45%"; }, "battery"); // it can come to the page a moment after the connection
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return Charge(w, page.Title) == "45%"; }, "battery"); // it can come a moment after the connection
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Folders.Any(f => f.Name == "MX Master"); }, "folder");
         Shot(w, "70-mx-master");
         foreach (var c in MxMaster4.Controls)

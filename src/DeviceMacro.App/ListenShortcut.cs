@@ -64,12 +64,8 @@ public sealed class ShortcutRow : UserControl
     {
         var now = new TextBlock { MinWidth = 90, FontWeight = FontWeight.SemiBold };
         var clash = Clash();
-        bool clips = Shortcuts.OfClips.Contains(use);
-        var change = new Button { Content = "Change" };
-        Avalonia.Automation.AutomationProperties.SetName(change, $"Change the shortcut: {(clips ? Shortcuts.FullName(use) : Shortcuts.NameOf(use))}");
-        change.Click += (_, _) => _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys), $"{Shortcuts.About(use)} " + (use == HotKeys.Use.StopAll
-            ? "The key does not reach other programs."
-            : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : null).Open(change);
+        var change = ChangeButton(model, use);
+        change.Content = "Change";
         Content = Ui.Row(now, change, clash);
         void Show()
         {
@@ -82,6 +78,28 @@ public sealed class ShortcutRow : UserControl
         DetachedFromVisualTree += (_, _) => model.Changed -= Show;
     }
 
+    /// <summary>A button that opens the window where the shortcut is changed.</summary>
+    public static Button ChangeButton(AppModel model, HotKeys.Use use)
+    {
+        var change = new Button();
+        bool clips = Shortcuts.OfClips.Contains(use);
+        Avalonia.Automation.AutomationProperties.SetName(change, $"Change the shortcut: {(clips ? Shortcuts.FullName(use) : Shortcuts.NameOf(use))}");
+        change.Click += (_, _) => Change(model, use, change);
+        return change;
+    }
+
+    /// <summary>Opens the window where the shortcut is changed.</summary>
+    public static void Change(AppModel model, HotKeys.Use use, Control from)
+    {
+        bool clips = Shortcuts.OfClips.Contains(use);
+        _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys), $"{Shortcuts.About(use)} " + (use == HotKeys.Use.StopAll
+            ? "The same shortcut is used in every part of the app. The key does not reach other programs."
+            : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : use == HotKeys.Use.StopAll ? "Stop all macros" : null).Open(from);
+    }
+
+    /// <summary>The shortcut of Stop all macros, for the settings of each part. It is the same one everywhere.</summary>
+    public static Control StopAll(AppModel model) => Ui.Field("Stop all macros, in every part of the app", new ShortcutRow(model, HotKeys.Use.StopAll));
+
     internal static TextBlock Clash() => new() { Foreground = new SolidColorBrush(Color.Parse("#E0A030")), TextWrapping = TextWrapping.Wrap, MaxWidth = 430 };
 }
 
@@ -91,7 +109,7 @@ public class ShortcutWindow : Dialog
     readonly ShortcutPicker _picker;
 
     /// <param name="set">Takes the new keys, and answers what else changed because of them, or nothing.</param>
-    public ShortcutWindow(AppModel model, string label, Func<List<string>> now, Func<List<string>, string> set, string about, string? title = null) : base(title ?? "Macro Recorder shortcut", false, "Close")
+    public ShortcutWindow(AppModel model, string label, Func<List<string>> now, Func<List<string>, string> set, string about, string? title = null, Control? more = null) : base(title ?? "Macro Recorder shortcut", false, "Close")
     {
         var problem = Ui.Hint("");
         Action? room = null;
@@ -103,7 +121,9 @@ public class ShortcutWindow : Dialog
         }, async keys => (room = await Shortcuts.MakeRoom(model.Config, this, keys, now())) != null);
         var hint = Ui.Hint(about);
         (hint.Width, problem.Width) = (530, 530);
-        SetBody(Ui.Column(Ui.Field(label, _picker), problem, hint));
+        var body = Ui.Column(Ui.Field(label, _picker), problem, hint);
+        if (more != null) body.Children.Add(more);
+        SetBody(body);
         // The shortcut that is chosen here must not start anything yet.
         var aside = model.Recorder.StepAside();
         Closed += (_, _) =>
@@ -124,4 +144,4 @@ public sealed class ListenShortcutWindow(AppModel model, bool voice) : ShortcutW
     if (voice) (c.VoiceKeys, c.VoiceKey) = (keys, c.VoiceKey || keys.Count > 0);
     else (c.SoundKeys, c.SoundKey) = (keys, c.SoundKey || keys.Count > 0);
     return "";
-}, "Starts and stops listening, also inside a game. The key does not reach other programs while there is something to listen for.", $"{ListenShortcut.PartName(voice)} shortcut");
+}, "Starts and stops listening, also inside a game. The key does not reach other programs while there is something to listen for.", $"{ListenShortcut.PartName(voice)} shortcut", ShortcutRow.StopAll(model));

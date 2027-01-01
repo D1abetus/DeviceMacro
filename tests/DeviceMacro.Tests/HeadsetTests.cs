@@ -203,13 +203,13 @@ public partial class UiTests
         await Wait.Until(() => h.Sent.LastOrDefault() == "331C1914141414141414" + "14", "bands");
         Shot(w, "80-headset");
 
-        Click(w, "Disable");
+        More(w, "device", "Disable");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return h.Opened == 0; }, "let go");
         Assert.Equal(["novapro"], model.Config.DevicesOff);
         Assert.True(page.IsEffectivelyVisible);
         Shot(w, "81-disabled");
         Assert.True(model.Session.Status.Connected);
-        Click(w, "Enable");
+        More(w, "device", "Enable");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Headset!.Status.Connected; }, "back");
         Assert.Empty(model.Config.DevicesOff);
         w.Close();

@@ -186,4 +186,56 @@ public class BranchTests
         m.Branches[1].Steps[1].Branch = "Long";
         Assert.Contains("waits for the end of its own branch", MacroBlocks.Problem(m));
     }
+
+    static MacroStep Late(bool? goOn = null, string? label = null, StepKind kind = StepKind.WaitWindow) => new() { Kind = kind, Target = "nothing", Text = "?", TimeoutMs = 50, GoOn = goOn, Label = label, LateBranch = "Late" };
+
+    [Fact]
+    public async Task A_time_that_runs_out_starts_a_branch_and_the_list_goes_on_stops_or_goes_to_a_label()
+    {
+        (string, MacroStep[]) late = ("Late", [Wait(150), Type("late")]), other = ("Other", [Wait(400), Type("other")]);
+        async Task<string> Log(MacroStep step, params MacroStep[] before)
+        {
+            var m = With([.. before, step, Type("next"), Wait(5), Label("There"), Type("there")], late, other);
+            Assert.Null(MacroBlocks.Problem(m));
+            Assert.Equal((true, false), (m.StartsByFork(m.Branches![0]), m.StartsByFork(m.Branches[1])));
+            var (log, failed) = await Play(m, (p, _) => p.Desktop = new FakeDesktop());
+            Assert.Null(failed);
+            return string.Join(' ', log.Select(l => l[5..]));
+        }
+        Assert.Equal("next there late other", await Log(Late(goOn: true)));
+        Assert.Equal("there late other", await Log(Late(label: "There")));
+        // Only the list of the step ends, and that is not a failure.
+        Assert.Equal("late other", await Log(Late()));
+        Assert.Equal("late other", await Log(Late(), Catch("There")));
+        // In time nothing is started.
+        Assert.Equal("next there other", await Log(new() { Kind = StepKind.WaitWindow, Target = "nothing", Not = true, TimeoutMs = 50, LateBranch = "Late" }));
+    }
+
+    [Fact]
+    public async Task A_question_without_an_answer_starts_a_branch()
+    {
+        async Task<string> Log(MacroStep step)
+        {
+            var (log, failed) = await Play(With([step, Type("yes"), new() { Kind = StepKind.Else }, Type("no"), new() { Kind = StepKind.EndIf }, Label("There"), Type("there")], ("Late", [Wait(100), Type("late")])),
+                (p, _) => p.Desktop = new FakeDesktop { Answers = async (_, _, over) => { await Task.Delay(-1, over); return null; } });
+            Assert.Null(failed);
+            return string.Join(' ', log.Select(l => l[5..]));
+        }
+        Assert.Equal("no there late", await Log(Late(kind: StepKind.IfAsk)));
+        Assert.Equal("late", await Log(Late(goOn: false, kind: StepKind.IfAsk)));
+        Assert.Equal("there late", await Log(Late(label: "There", kind: StepKind.IfAsk)));
+    }
+
+    [Fact]
+    public void A_branch_for_a_time_that_ran_out_is_checked_and_told()
+    {
+        var m = With([new() { Kind = StepKind.Repeat, If = Late(kind: StepKind.IfAsk) }, new() { Kind = StepKind.EndRepeat }], ("Late", []));
+        Assert.True(m.StartsByFork(m.Branches![0]));
+        Assert.Null(MacroBlocks.Problem(m));
+        m.Branches[0].Name = "Else";
+        Assert.Equal("Main: Line 1 needs the branch \"Late\", which is not in this macro.", MacroBlocks.Problem(m));
+        Assert.Contains("then starts \"Late\" and goes on", DeviceMacro.App.MacroText.Details(Late(goOn: true)));
+        Assert.Contains("then starts \"Late\" and stops this branch", DeviceMacro.App.MacroText.Details(Late()));
+        Assert.Contains("then starts \"Late\" and No", DeviceMacro.App.MacroText.Details(Late(kind: StepKind.IfAsk)));
+    }
 }

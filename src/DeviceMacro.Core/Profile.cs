@@ -237,6 +237,10 @@ public sealed class MacroStep
 
     /// <summary>The name of the branch that a fork starts, or that is waited for or stopped. Null stops the one that the step is in.</summary>
     public string? Branch { get; set; }
+    /// <summary>The name of the branch that starts when the time of this step runs out, or what it does fails. Then <see cref="GoOn"/> and <see cref="Label"/> tell about the list that the step is in, and without them only that list ends. Null starts nothing.</summary>
+    public string? LateBranch { get; set; }
+    /// <summary>The name of the branch that this step can start, or null.</summary>
+    [JsonIgnore] public string? Starts => Kind == StepKind.Fork ? Branch : (If ?? this).LateBranch;
 
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
     /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, and for an IF with a barcode or QR code, the one that gets its content, or null or empty for none. For a question, the one that gets the answer.</summary>
@@ -352,6 +356,10 @@ public sealed class Macro
     public string Name { get; set; } = "";
     /// <summary>Id of the folder it is in. Null until one is chosen for it.</summary>
     public string? Folder { get; set; }
+    /// <summary>A favourite, which is before the others in its folder.</summary>
+    public bool? Starred { get; set; }
+    /// <summary>When its name or steps were changed last, in UTC. Null for a macro that has not been changed since version 0.45.</summary>
+    public DateTime? Edited { get; set; }
     public List<MacroStep> Steps { get; set; } = [];
     /// <summary>More lists of steps, which play at the same time as Steps. Null when there are none.</summary>
     public List<MacroBranch>? Branches { get; set; }
@@ -407,8 +415,8 @@ public sealed class Macro
         for (int i = 1; ; i++) if ($"Branch {i}" is var name && !Lists.Any(l => MacroBlocks.SameLabel(l.Name, name))) return name;
     }
 
-    /// <summary>Whether a branch waits for a Fork step. Without one it starts together with the macro.</summary>
-    public bool StartsByFork(MacroBranch b) => Lists.Any(l => l.Steps != b.Steps && l.Steps.Any(s => s.Kind == StepKind.Fork && MacroBlocks.SameLabel(s.Branch, b.Name)));
+    /// <summary>Whether a branch waits for a Fork step, or for the time of a step to run out. Without one it starts together with the macro.</summary>
+    public bool StartsByFork(MacroBranch b) => Lists.Any(l => l.Steps != b.Steps && l.Steps.Any(s => s.Starts != null && MacroBlocks.SameLabel(s.Starts, b.Name)));
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
@@ -663,6 +671,7 @@ public sealed partial class Config
         c.ClipKeys.Repair();
         (c.VoiceKeys, c.SoundKeys) = (RecorderSettings.Known(c.VoiceKeys), RecorderSettings.Known(c.SoundKeys));
         c.RepairFolders();
+        c.RepairRecent();
         c.RepairTallies();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);
         c.RepairActive();

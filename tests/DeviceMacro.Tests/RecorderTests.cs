@@ -940,7 +940,7 @@ public partial class UiTests
         void Right(string name)
         {
             Draw();
-            var at = WithText(w, name).TranslatePoint(new Point(250, 20), w)!.Value;
+            var at = WithText(w, name).TranslatePoint(new Point(200, 20), w)!.Value;
             w.MouseDown(at, Avalonia.Input.MouseButton.Right);
             w.MouseUp(at, Avalonia.Input.MouseButton.Right);
             Draw();
@@ -956,9 +956,9 @@ public partial class UiTests
         string[] Names() => [.. model.Config.Macros.Select(m => m.Name)];
 
         Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Open");
-        Assert.False(Tool("Duplicate").IsEnabled);
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Duplicate"); // nothing is chosen
         Right("One");
-        Assert.Equal(["Edit", "Rename", "Duplicate", "Delete", "Move to", "Select all", "Export", "Compile macro to exe"], Lines().Select(i => i.Header as string));
+        Assert.Equal(["Edit", "Rename", "Duplicate", "Shortcut", "Delete", "Move to", "Add to favourites", "Select all", "Export", "Compile macro to exe"], Lines().Select(i => i.Header as string));
         Assert.All(Lines(), i => Assert.True(i.IsEnabled));
         Shot(w, "43-compile-macro");
         Pick("Move to");
@@ -1025,7 +1025,7 @@ public partial class UiTests
         Assert.DoesNotContain(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && (b.Content as string ?? AutomationProperties.GetName(b)) is "Settings" or "Stop all macros");
 
         bool On(string name) => w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == "Check " + name).IsChecked == true;
-        Point At(string name) => WithText(w, name).TranslatePoint(new Point(250, 20), w)!.Value;
+        Point At(string name) => WithText(w, name).TranslatePoint(new Point(-4, 20), w)!.Value;
         void Paint(Point from, Point to, string? shot = null)
         {
             w.MouseDown(from, Avalonia.Input.MouseButton.Left);
@@ -1036,9 +1036,9 @@ public partial class UiTests
             w.MouseUp(to, Avalonia.Input.MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
         }
-        Paint(At("Three") + new Point(300, 90), At("Two"));
+        Paint(At("Three") + new Point(60, 200), At("Two") + new Point(20, 0));
         Assert.Equal((false, true, true), (On("One"), On("Two"), On("Three")));
-        Paint(At("One"), At("Two") + new Point(200, 0), "57-paint-macros");
+        Paint(At("One"), At("Two") + new Point(100, 0), "57-paint-macros");
         Assert.Equal((true, true, false), (On("One"), On("Two"), On("Three")));
         Assert.Null(Asked<StepDialog>(w));
         Shot(w, "41-checked");
@@ -1166,6 +1166,8 @@ public partial class UiTests
         AddStep(w, "Macro", "Go to label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "48-go-to-label"); });
         AddStep(w, "Wait", "Wait for a window", d =>
         {
+            // What happens when the time runs out shows only when there is a limit.
+            d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Time limit").IsChecked = true;
             var then = d.GetVisualDescendants().OfType<ComboBox>().Last();
             then.SelectedItem = "go to label";
             Dispatcher.UIThread.RunJobs();
@@ -1548,10 +1550,10 @@ public partial class UiTests
 
             // None by default.
             Assert.Null(one.HotKey);
-            Assert.Equal("Add shortcut", Of("One").Content);
             Assert.DoesNotContain("HotKey", model.Config.ToJson());
 
-            Press(Of("One"));
+            Press(WithText(w, "One"));
+            Click(w, "Shortcut");
             var d = Asked<MacroShortcutWindow>(w)!;
             Hit(d, PhysicalKey.F9);
             var clash = d.OwnedWindows.OfType<ShortcutClashWindow>().Single();
@@ -1566,11 +1568,12 @@ public partial class UiTests
             Click(d, "OK");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(["ControlLeft", "KeyM"], Config.Parse(model.Config.ToJson()).Macros.Single(m => m.Id == "one").HotKey!.Keys);
-            Assert.Equal(MacroText.Keys(["ControlLeft", "KeyM"]), Of("One").Content);
+            Assert.Equal(MacroText.Keys(["ControlLeft", "KeyM"]), Of("One").GetVisualDescendants().OfType<TextBlock>().Single().Text);
             Shot(w, "61-macro-shortcuts");
 
             // The same keys can't be for two macros, and Cancel changes nothing.
-            Press(Of("Two"));
+            Press(WithText(w, "Two"));
+            Click(w, "Shortcut");
             d = Asked<MacroShortcutWindow>(w)!;
             Hit(d, PhysicalKey.M, RawInputModifiers.Control);
             clash = d.OwnedWindows.OfType<ShortcutClashWindow>().Single();
@@ -2043,10 +2046,10 @@ public partial class UiTests
         OpenPart(w, "Home");
         Press(own.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "G502 X PLUS"));
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("77%", w.Mouse!.Battery.Text);
+        Assert.Equal("77%", Charge(own, "G502 X PLUS"));
         mouse.Charge(15, 2, 0, 0);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("15%", w.Mouse.Battery.Text);
+        Assert.Equal("15%", Charge(own, "G502 X PLUS"));
         Shot(own, "66-battery-low");
         mouse.Charge(80, 4, 1, 1);
         Click(own, "Sensitivity");
@@ -2068,11 +2071,19 @@ public partial class UiTests
         Press(Named(w, "Show only the logos"));
         Assert.True(model.Config.SmallEdge);
         Shot(w, "64-small-edge");
-        // Only the keyboard has these settings.
-        bool HasSettings() => w.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Settings" && b.IsEffectivelyVisible);
-        Assert.False(HasSettings());
+        // Only the keyboard has a layout there.
+        bool HasLayout()
+        {
+            Click(w, "Settings");
+            var settings = Asked<LayoutWindow>(w)!;
+            Dispatcher.UIThread.RunJobs();
+            bool has = settings.GetVisualDescendants().OfType<ComboBox>().Any();
+            Click(settings, "Close");
+            return has;
+        }
+        Assert.False(HasLayout());
         Press(w.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "K95 RGB Platinum"));
-        Assert.True(HasSettings());
+        Assert.True(HasLayout());
         Click(w, "Settings");
         Shot(Asked<LayoutWindow>(w)!, "65-layout");
         Click(Asked<LayoutWindow>(w)!, "Close");

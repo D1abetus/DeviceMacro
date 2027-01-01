@@ -86,7 +86,6 @@ public sealed class KeyMousePage : PicturePage
 
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; }
-    public BatteryView Battery { get; } = new();
     public override string Title => _session.Model.Name;
     public override DeviceIcon Icon { get; }
     public override IDeviceSession Session => _session;
@@ -105,13 +104,12 @@ public sealed class KeyMousePage : PicturePage
             "Store", session.Store));
         _hint.MaxWidth = 760;
         var top = Ui.Row(_store, _hint);
-        var grid = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10, Children = { new BatteryCorner(model, DeviceIds.KeyMouse, Battery), top, View } };
-        Grid.SetRow(top, 1);
-        Grid.SetRow(View, 2);
-        Battery.Follow(() => session.Battery, h => session.BatteryChanged += h);
+        var grid = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Children = { top, View } };
+        Grid.SetRow(View, 1);
         Fill(model, grid);
         session.StatusChanged += _ => Dispatcher.UIThread.Post(Load);
         session.Changed += () => Dispatcher.UIThread.Post(ShowState);
+        session.ButtonPressed += Life.Press;
         session.ButtonPressed += JumpTo;
         Load();
     }

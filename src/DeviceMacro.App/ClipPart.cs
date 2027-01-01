@@ -98,6 +98,8 @@ public sealed class ClipPart : AppPart
     public IReadOnlyList<SoundLabel> Labels => _doc?.Labels ?? [];
     public bool Saved => _doc?.Saved ?? true;
     public bool Busy => _busy;
+    /// <summary>A file can be opened without taking the place of anything.</summary>
+    public bool Free => !_busy && !_recording && _doc is not { Sound.Length: > 0 };
     public string Told => _tell.Text ?? "";
 
     /// <summary>Another window was asked for.</summary>
@@ -1544,6 +1546,7 @@ public sealed class ClipPart : AppPart
         _separated = null;
         Set(new(sound, peaks, Path.GetFileNameWithoutExtension(file), own ? file : null, own) { Tags = tags, Labels = labels, InFile = own ? new(sound) : null });
         ShowDoc(true);
+        if (own) _model.Remember(RecentKind.Sound, file);
         if (fixes is { Count: > 0 } && _doc is { } opened)
         {
             await Change(opened, await Task.Run(() => SoundFixes.Apply(sound, fixes)));
@@ -1675,6 +1678,7 @@ public sealed class ClipPart : AppPart
                 for (int i = 0; i < list.Count; i++)
                     if (string.Equals(list[i].File, file, StringComparison.OrdinalIgnoreCase)) list[i] = list[i] with { Saved = list[i].Sound == d.Sound && list[i].Tags == d.Tags && list[i].Labels.SequenceEqual(d.Labels), InFile = new(d.Sound) };
             _doc = d with { File = file, Name = Path.GetFileNameWithoutExtension(file), Saved = true, InFile = new(d.Sound) };
+            _model.Remember(RecentKind.Sound, file);
             ShowDoc(false, _view.From, _view.To);
             Tell($"Saved: {file}" + (d.Labels.Count > 0 ? $". The labels are beside it in {Path.GetFileName(SoundLabels.FileOf(file))}, which Audacity can open too." : ""));
         });

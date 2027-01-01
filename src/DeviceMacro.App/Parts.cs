@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -55,6 +57,9 @@ class EndsPanel : Panel
     protected override Size MeasureOverride(Size space)
     {
         foreach (var c in Children) c.Measure(Size.Infinity);
+        // A left one that is too wide can go on to more rows.
+        double most = Math.Max(0, space.Width - Gap - Children[1].DesiredSize.Width);
+        if (Children[0].DesiredSize.Width > most) Children[0].Measure(new(most, double.PositiveInfinity));
         double ends = Children[0].DesiredSize.Width + Gap + Children[1].DesiredSize.Width;
         double height = Math.Max(Children[0].DesiredSize.Height, Children[1].DesiredSize.Height);
         _below = false;
@@ -89,7 +94,7 @@ sealed class ProfileChooser : StackPanel
 {
     readonly AppModel _model;
     readonly ComboBox _profiles = new() { MinWidth = 180 };
-    readonly Button _delete;
+    readonly Button? _delete;
     bool _loading;
 
     readonly Func<string?> _part;
@@ -97,25 +102,25 @@ sealed class ProfileChooser : StackPanel
 
     /// <param name="part">Whose profile shows and changes. Null is everything.</param>
     /// <param name="small">Leaves out what changes the profile itself.</param>
-    public ProfileChooser(AppModel model, Func<string?> part, bool small = false)
+    /// <param name="menu">Everything but the list is in a menu behind one button.</param>
+    public ProfileChooser(AppModel model, Func<string?> part, bool small = false, bool menu = false)
     {
         (_model, _part) = (model, part);
         (Orientation, Spacing) = (Orientation.Horizontal, 8);
-        _delete = new Button { Content = "Delete" };
-        _delete.Click += (_, _) =>
+        const string autoTip = "Choose which programs and games bring which profile into use";
+        void Delete(Control from)
         {
             var profile = Shown;
-            Ui.Confirm(_delete, $"Delete \"{profile.Name}\"? Its buttons, lights, words and sounds go from every device, SoundMacro and VoiceMacro. Macros stay in the macro list.", "Delete", () => model.DeleteProfile(profile));
-        };
-        var rename = new Button { Content = "Rename" };
-        rename.Click += (_, _) =>
+            Ui.Confirm(from, $"Delete \"{profile.Name}\"? Its buttons, lights, words and sounds go from every device, SoundMacro and VoiceMacro. Macros stay in the macro list.", "Delete", () => model.DeleteProfile(profile));
+        }
+        void Rename(Control from)
         {
             var profile = Shown;
-            Ui.AskName(rename, profile.Name, name => model.RenameProfile(profile, name));
-        };
-        var auto = new Button { Content = "Automatic" };
-        ToolTip.SetTip(auto, "Choose which programs and games bring which profile into use");
-        auto.Click += (_, _) => _ = new ProgramsWindow(model, Shown).Open(auto);
+            Ui.AskName(from, profile.Name, name => model.RenameProfile(profile, name));
+        }
+        void Auto(Control from) => _ = new ProgramsWindow(model, Shown).Open(from);
+        void New() => model.AddProfile(null, part());
+        void Copy() => model.AddProfile(Shown, part());
         ToolTip.SetTip(_profiles, part() switch
         {
             null when small => "Changes the profile on all devices, in SoundMacro and in VoiceMacro at once",
@@ -124,10 +129,39 @@ sealed class ProfileChooser : StackPanel
             _ => "Changes the profile of this device only. The home page changes it everywhere."
         });
         _profiles.SelectionChanged += (_, _) => { if (!_loading && _profiles.SelectedIndex >= 0) model.Select(_profiles.SelectedIndex, part()); };
-        var add = Ui.Button("New", () => model.AddProfile(null, part()));
-        Children.AddRange([new TextBlock { Text = "Profile" }, _profiles, add]);
-        if (!small) Children.AddRange([Ui.Button("Copy", () => model.AddProfile(Shown, part())), rename, _delete]);
-        Children.Add(auto);
+        Avalonia.Automation.AutomationProperties.SetName(_profiles, "Profile");
+        if (menu)
+        {
+            _profiles.SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
+            {
+                MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis,
+                Inlines = [new Run("Profile: ") { Foreground = Ui.Muted }, new Run(name) { FontWeight = FontWeight.SemiBold }]
+            });
+            Button more = null!;
+            more = Ui.More("More about the profile", () =>
+            [
+                ("New", New, true, "Makes an empty profile and takes it into use on this device"), ("Copy", Copy, true, "Makes a new profile that is like this one"),
+                ("Rename", () => Rename(more), true, null), ("Delete", () => Delete(more), model.Config.Profiles.Count > 1, null),
+                null, ("Automatic", () => Auto(more), true, autoTip)
+            ]);
+            Children.AddRange([_profiles, more]);
+        }
+        else
+        {
+            Children.AddRange([new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", New)]);
+            if (!small)
+            {
+                var rename = new Button { Content = "Rename" };
+                rename.Click += (_, _) => Rename(rename);
+                _delete = new Button { Content = "Delete" };
+                _delete.Click += (_, _) => Delete(_delete);
+                Children.AddRange([Ui.Button("Copy", Copy), rename, _delete]);
+            }
+            var auto = new Button { Content = "Automatic" };
+            auto.Click += (_, _) => Auto(auto);
+            ToolTip.SetTip(auto, autoTip);
+            Children.Add(auto);
+        }
         foreach (var c in Children) c.VerticalAlignment = VerticalAlignment.Center;
     }
 
@@ -139,29 +173,82 @@ sealed class ProfileChooser : StackPanel
         bool several = _part() == null && _model.CommonProfile == null;
         _profiles.PlaceholderText = "Several profiles";
         _profiles.SelectedIndex = several ? -1 : _model.Config.Profiles.IndexOf(Shown);
-        _delete.IsEnabled = _model.Config.Profiles.Count > 1;
+        _delete?.IsEnabled = _model.Config.Profiles.Count > 1;
         _loading = false;
     }
 }
 
-/// <summary>The row with the profile on the devices, SoundMacro and VoiceMacro.</summary>
+/// <summary>The row with the profile on SoundMacro and VoiceMacro.</summary>
 sealed class ProfileBar : DockPanel
 {
     readonly ProfileChooser _profiles;
 
     /// <param name="part">Whose profile shows.</param>
-    public ProfileBar(AppModel model, Func<string?> part, params Control[] right)
+    public ProfileBar(AppModel model, Func<string?> part)
     {
         LastChildFill = false;
-        var end = Ui.Row([.. right, Ui.Button("Stop all macros", model.StopMacros, "Stops running macros and lets go of their keys")]);
-        SetDock(end, Dock.Right);
-        Children.AddRange([end, _profiles = new ProfileChooser(model, part)]);
+        var stop = StopAll(model);
+        SetDock(stop, Dock.Right);
+        Children.AddRange([stop, _profiles = new ProfileChooser(model, part)]);
+    }
+
+    /// <summary>The button that stops every macro, with its shortcut in view.</summary>
+    public static Button StopAll(AppModel model)
+    {
+        var stop = Ui.Button("", model.StopMacros, "Stops running macros and lets go of their keys");
+        void Show() => stop.Content = Shortcuts.With("Stop all macros", Shortcuts.Keys(model.Config, HotKeys.Use.StopAll));
+        Show();
+        stop.AttachedToVisualTree += (_, _) => { model.Changed += Show; Show(); };
+        stop.DetachedFromVisualTree += (_, _) => model.Changed -= Show;
+        return stop;
     }
 
     public void Reload() => _profiles.Reload();
+}
 
-    /// <summary>There is nothing to choose a profile for while no device is connected.</summary>
-    public bool CanChoose { set => _profiles.IsVisible = value; }
+/// <summary>The tab of a device: its picture, a light that tells whether it is connected, and its battery. The name is in the tip.</summary>
+sealed class DeviceCard : Button
+{
+    public const double Tall = 80;
+    protected override Type StyleKeyOverride => typeof(Button);
+    static readonly IBrush On = Of("#3CCB7F"), Waiting = Of("#E0A030"), Resting = Of("#7A828C");
+    static readonly IBrush Low = Themes.Tone("#F59E42"), Empty = Themes.Tone("#EF5350");
+    static IBrush Of(string color) => new SolidColorBrush(Color.Parse(color)).ToImmutable();
+    internal static IBrush Light(SessionStatus s, bool off) => off ? Resting : s.Connected ? On : Waiting;
+
+    readonly IconCopy _icon;
+    readonly Ellipse _dot = new() { Width = 9, Height = 9, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new(1, 2, 0, 0) };
+    readonly TextBlock _battery = new() { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+    public DevicePage Page { get; }
+    internal string? Battery => _battery.IsVisible ? _battery.Text : null;
+
+    public DeviceCard(DevicePage page)
+    {
+        Page = page;
+        _icon = new(page.Icon);
+        (Height, Width, Padding, Background, BorderThickness, CornerRadius) = (Tall, 136, new(8, 6), Ui.Panel, new(2), new(10));
+        (HorizontalContentAlignment, VerticalContentAlignment) = (HorizontalAlignment.Stretch, VerticalAlignment.Stretch);
+        // Beside the picture there is room for the texts of the corners.
+        Content = new Panel { Children = { new Viewbox { Child = _icon, StretchDirection = StretchDirection.DownOnly, Margin = new(18, 2) }, _dot, _battery } };
+    }
+
+    /// <param name="open">Its page is open in this window.</param>
+    /// <param name="away">Its page is open in another window.</param>
+    public void Show(bool open, bool away, BatteryLevel? battery)
+    {
+        bool off = Page.Session.Off;
+        BorderBrush = open ? Ui.Accent : Ui.Line;
+        // Another model of the same family can come in its place.
+        ToolTip.SetTip(this, away ? $"{Page.Title} is open in another window. A click brings it to the front." : Page.Title);
+        Avalonia.Automation.AutomationProperties.SetName(this, Page.Title);
+        _icon.Show();
+        _icon.Opacity = off ? 0.4 : 1;
+        _dot.Fill = Light(Page.Status, off);
+        _battery.IsVisible = battery != null && !off;
+        if (battery == null) return;
+        _battery.Text = $"{battery.Percent}%";
+        _battery.Foreground = battery.Charging || battery.Percent > 20 ? Ui.Muted : battery.Percent > 10 ? Low : Empty;
+    }
 }
 
 /// <summary>
@@ -171,22 +258,25 @@ sealed class ProfileBar : DockPanel
 public sealed class DevicesPart : AppPart
 {
     readonly List<DevicePage> _pages;
-    readonly List<(DevicePage Page, Button Tab, IconCopy Icon)> _tabs;
+    readonly List<DeviceCard> _tabs;
     /// <summary>This one and those in the other windows. The first is the one of the main window.</summary>
     readonly List<DevicesPart> _all;
     /// <summary>The extra window is closed.</summary>
     bool _resting;
     // Goes on to a new row when there are more devices than fit in one.
-    readonly WrapPanel _deviceTabs = new() { ItemSpacing = 6, LineSpacing = 6, MinHeight = 80 };
+    readonly WrapPanel _deviceTabs = new() { ItemSpacing = 10, LineSpacing = 8, MinHeight = DeviceCard.Tall };
     readonly TabDrag _drag;
     readonly AppModel _model;
     readonly Border _main = new();
     readonly Control _nothing, _elsewhere = Ui.Card(Ui.Column(Ui.Heading("Every connected device is open in another window"), Ui.Hint("Press a tab to bring the window of that device to the front.")));
-    readonly Button _reconnect, _off, _keyboard = new() { Content = "Settings" };
-    readonly ProfileBar _bar;
+    readonly ProfileChooser _profiles;
+    /// <summary>The sections of the open page and the settings, in one row.</summary>
+    readonly Border _pill;
+    readonly ContentControl _sections = new();
+    readonly LightGlow _glow;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
     // Selectable, so that the text of an error can be copied.
-    readonly SelectableTextBlock _status = new() { MaxWidth = 300, MaxLines = 2, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly SelectableTextBlock _status = new() { MaxWidth = 300, MaxLines = 2, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
     /// <summary>The device whose tab is open, or null when none is connected.</summary>
     DevicePage? _page;
     /// <summary>The device whose tab closed because the device went away, and when.</summary>
@@ -204,38 +294,63 @@ public sealed class DevicesPart : AppPart
         (_model, _all, _pages) = (model, all, [.. pages]);
         _resting = all.Count > 0;
         all.Add(this);
-        _tabs = [.. _pages.Select(DeviceTab)];
-        _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
-            Ui.Hint("Connect a Corsair K95 RGB, K100, K55 PRO, Vanguard Air 99, Galleon 100 SD or Scimitar, a Logitech G203, G305, G402, G403, G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Razer Naga, Basilisk, Cobra, DeathAdder, Viper or BlackWidow V4 Pro, a SteelSeries Aerox 5 or Rival 5, an ASUS ROG Spatha X, a Keychron or Lemokey keyboard with VIA, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, a game controller, a steering wheel or flight stick from Logitech, Thrustmaster or Moza, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees.")));
+        _tabs = [.. _pages.Select(NewCard)];
         var devices = new Button { Content = "Devices" };
-        ToolTip.SetTip(devices, "Checks which devices are connected to this computer");
+        ToolTip.SetTip(devices, DevicesTip);
         devices.Click += (_, _) => ShowDevices(devices);
-        _reconnect = Ui.Button("Reconnect", () => _page?.Session.Reconnect(), "Sets the device up again");
-        _off = Ui.Button("", () =>
+        _nothing = Ui.Card(Ui.Column(Ui.Heading("No supported device is connected"),
+            Ui.Hint("Connect a Corsair K95 RGB, K100, K55 PRO, Vanguard Air 99, Galleon 100 SD or Scimitar, a Logitech G203, G305, G402, G403, G502, G900, G PRO Wireless, M705, MX Master, G915, G27 or Powerplay mat, a Razer Naga, Basilisk, Cobra, DeathAdder, Viper or BlackWidow V4 Pro, a SteelSeries Aerox 5 or Rival 5, an ASUS ROG Spatha X, a Keychron or Lemokey keyboard with VIA, a Microsoft SideWinder X4, a Novation Launchpad, an Elgato Stream Deck, a game controller, a steering wheel or flight stick from Logitech, Thrustmaster or Moza, or a SteelSeries Arctis Nova Pro Wireless, and its tab appears here by itself. The Devices button shows what Windows sees."), devices));
+        Button more = null!;
+        more = Ui.More("More about the device", () =>
         {
-            if (_page is not { } p) return;
-            model.SetOff(p.Session, !p.Session.Off);
-            ShowDeviceTabs();
+            List<(string, Action, bool, string?)?> items = [];
+            if (_page is { } p)
+            {
+                bool off = p.Session.Off;
+                string id = p.Session.Device;
+                if (!off) items.Add(("Reconnect", p.Session.Reconnect, true, "Sets the device up again"));
+                items.Add((off ? "Enable" : "Disable", () => { model.SetOff(p.Session, !off); ShowDeviceTabs(); }, true, off ? "DeviceMacro takes the device into use again" : "DeviceMacro lets go of this device, so that another program can use it"));
+                if (model.Batteries.LevelOf(id) != null)
+                {
+                    bool quiet = model.Batteries.IsOff(id);
+                    items.Add((quiet ? "Enable battery warning" : "Disable battery warning", () => model.Batteries.SetOff(id, !quiet), true,
+                        quiet ? "You are not told when this battery is low" : $"You are told when this battery is at {model.Batteries.WarnAt}%. The level is in Settings on the home page."));
+                }
+                items.Add(null);
+            }
+            items.Add(("Devices", () => ShowDevices(more), true, DevicesTip));
+            return items;
         });
-        var buttons = Ui.Row(_off, _reconnect, devices);
-        buttons.HorizontalAlignment = HorizontalAlignment.Right;
-        // Room for two lines, for what is wrong when a device does not connect.
-        (_dot.Margin, _dot.VerticalAlignment) = (new(0, 4, 8, 0), VerticalAlignment.Top);
-        var status = new Grid { ColumnDefinitions = new("Auto,Auto"), HorizontalAlignment = HorizontalAlignment.Right, Children = { _dot, _status } };
-        Grid.SetColumn(_status, 1);
-        var right = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Children = { buttons, status } };
-        ToolTip.SetTip(_keyboard, "The layout of your keyboard");
-        _keyboard.Click += (_, _) => _ = new LayoutWindow(model).Open(_keyboard);
-        _bar = new ProfileBar(model, () => _page?.Session.Device, _keyboard);
+        var status = Ui.Row(_dot, _status);
+        var settings = SectionBar<int>.NewButton("Settings", () => { });
+        ToolTip.SetTip(settings, "The shortcut of Stop all macros, the color behind the page, and the layout of your keyboard");
+        settings.Click += (_, _) => _ = new LayoutWindow(model, _page is KeyboardPage).Open(settings);
+        settings.VerticalAlignment = VerticalAlignment.Top;
+        DockPanel.SetDock(settings, Dock.Right);
+        _pill = new Border
+        {
+            Background = Ui.Panel, BorderBrush = Ui.Line, BorderThickness = new(1), CornerRadius = new(9), Padding = new(3), Margin = new(12, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = new DockPanel { Children = { settings, _sections } }
+        };
+        _profiles = new ProfileChooser(model, () => _page?.Session.Device, menu: true) { VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 3, 0, 0) };
+        var middle = Ui.Row(status, ProfileBar.StopAll(model));
+        middle.Spacing = 14;
+        var bar = new EndsPanel { Children = { new DockPanel { Children = { _profiles, _pill } }, more, middle } };
         _drag = new TabDrag(_deviceTabs);
         _drag.Dropped += (tab, before) =>
         {
-            string Id(Control c) => _tabs.First(t => t.Tab == c).Page.Session.Device;
+            string Id(Control c) => ((DeviceCard)c).Page.Session.Device;
             model.Config.MoveDevice(_pages.Select(p => p.Session.Device), [.. _deviceTabs.Children.Select(Id)], Id(tab), before == null ? null : Id(before));
             model.Touch();
             foreach (var part in _all) part.ShowDeviceTabs();
         };
-        Content = Frame(_drag, right, _bar, _main);
+        var rows = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 12, Children = { _drag, bar, _main } };
+        Grid.SetRow(bar, 1);
+        Grid.SetRow(_main, 2);
+        // The color goes to the edges of the window, past the empty space around every page.
+        ClipToBounds = false;
+        Content = new Panel { ClipToBounds = false, Children = { (_glow = new LightGlow(model) { Margin = new(-16, -10, -16, -16) }), rows } };
+        model.Batteries.Changed += MarkTabs;
 
         foreach (var p in _pages) Follow(p);
         // Another window may have taken the device while this one was out of sight.
@@ -276,6 +391,14 @@ public sealed class DevicesPart : AppPart
     DevicesPart? HolderOf(DevicePage page) => _all.FirstOrDefault(p => p != this && p._page == page);
     bool CanTake(DevicePage page) => HolderOf(page) is not { } other || InSight && !other.InSight;
 
+    /// <summary>Opens a device from the home page. True when it came into this window, and not to the front in another one.</summary>
+    public bool Show(DevicePage page)
+    {
+        bool here = HolderOf(page) is not { InSight: true };
+        Choose(page);
+        return here;
+    }
+
     /// <summary>Opens the device here, or brings the window that has it open to the front.</summary>
     void Choose(DevicePage page)
     {
@@ -285,25 +408,28 @@ public sealed class DevicesPart : AppPart
         ShowDeviceTabs();
     }
 
-    void Follow(DevicePage p) => p.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
+    const string DevicesTip = "Checks which devices are connected to this computer";
+
+    void Follow(DevicePage p)
+    {
+        p.Session.StatusChanged += _ => Dispatcher.UIThread.Post(ShowDeviceTabs);
+        p.SectionsChanged += () => { if (p == _page) _sections.Content = p.Sections; };
+    }
 
     /// <summary>One more device, after the one that is before it in the tabs.</summary>
     public void Add(DevicePage page, DevicePage after)
     {
         _pages.Insert(_pages.IndexOf(after) + 1, page);
-        _tabs.Add(DeviceTab(page));
+        _tabs.Add(NewCard(page));
         Follow(page);
         ShowDeviceTabs();
     }
 
-    (DevicePage, Button, IconCopy) DeviceTab(DevicePage p)
+    DeviceCard NewCard(DevicePage p)
     {
-        var icon = new IconCopy(p.Icon);
-        var tab = new Button { Height = 80, VerticalContentAlignment = VerticalAlignment.Stretch, Content = new Viewbox { Child = icon, StretchDirection = StretchDirection.DownOnly }, Padding = new Thickness(8, 6), Background = Ui.Panel, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8) };
-        tab.Click += (_, _) => Choose(p);
-        ToolTip.SetTip(tab, p.Title);
-        Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
-        return (p, tab, icon);
+        var card = new DeviceCard(p);
+        card.Click += (_, _) => Choose(p);
+        return card;
     }
 
     /// <summary>One tab for each connected device that is supported. They come and go with the devices.</summary>
@@ -324,7 +450,7 @@ public sealed class DevicesPart : AppPart
         }
         if (_page == null) _main.Child = here.Count > 0 ? _elsewhere : _nothing;
         MarkTabs();
-        var tabs = here.Select(p => _tabs.First(t => t.Page == p).Tab).ToList();
+        var tabs = here.Select(p => _tabs.First(t => t.Page == p)).ToList();
         // Taking a tab away and putting it back would end a click or a drag that is going on.
         if (!_deviceTabs.Children.SequenceEqual(tabs))
         {
@@ -338,16 +464,7 @@ public sealed class DevicesPart : AppPart
 
     void MarkTabs()
     {
-        foreach (var (p, tab, icon) in _tabs)
-        {
-            bool away = HolderOf(p) is { InSight: true };
-            tab.BorderBrush = p == _page ? Ui.Accent : Brushes.Transparent;
-            // Another model of the same family can come in its place.
-            ToolTip.SetTip(tab, away ? $"{p.Title} is open in another window. A click brings it to the front." : p.Title);
-            Avalonia.Automation.AutomationProperties.SetName(tab, p.Title);
-            icon.Show();
-            icon.Opacity = p.Session.Off ? 0.4 : 1;
-        }
+        foreach (var t in _tabs) t.Show(t.Page == _page, HolderOf(t.Page) is { InSight: true }, _model.Batteries.LevelOf(t.Page.Session.Device));
     }
 
     void OpenPage(DevicePage? page)
@@ -361,9 +478,12 @@ public sealed class DevicesPart : AppPart
             other.UpdateLayout();
         }
         _page = page;
+        // They can be in one window at a time, like the page.
+        _sections.Content = page?.Sections;
+        _glow.Follow(page == null ? null : page.LightNow);
         // Macros are shared, so another device may have changed them.
         page?.Refresh();
-        _bar.Reload();
+        _profiles.Reload();
         ShowPage();
         TellTitle();
         MarkOthers();
@@ -377,8 +497,8 @@ public sealed class DevicesPart : AppPart
     void ShowPage()
     {
         _main.Child = _page ?? _nothing;
-        _bar.CanChoose = _page != null;
-        _keyboard.IsVisible = _page is KeyboardPage;
+        // There is nothing to choose for while no device is connected.
+        _profiles.IsVisible = _pill.IsVisible = _page != null;
     }
 
     void ShowStatus()
@@ -387,13 +507,10 @@ public sealed class DevicesPart : AppPart
         bool off = _page?.Session.Off == true;
         // A device takes a moment to be let go of, and it says so only then.
         if (off) s = new(false, SessionStatus.OffText, true);
-        _off.IsVisible = _page != null;
-        _reconnect.IsVisible = _page != null && !off;
-        _off.Content = off ? "Enable" : "Disable";
-        ToolTip.SetTip(_off, off ? "DeviceMacro takes the device into use again" : "DeviceMacro lets go of this device, so that another program can use it");
-        _dot.Fill = new SolidColorBrush(Color.Parse(off ? "#7A828C" : s.Connected ? "#3CCB7F" : "#E0A030"));
+        _dot.Fill = DeviceCard.Light(s, off);
         ToolTip.SetTip(_status, s.Text);
-        _status.Text = s.Connected ? $"Connected: {s.Text}" : s.Text;
+        // What comes after the name tells more, such as "G27, simple mode".
+        _status.Text = s.Connected ? s.Text.Split(", ", 2) is [var name, var how] ? $"{name} connected, {how}" : $"{s.Text} connected" : s.Text;
     }
 
     /// <summary>Lists what is connected to the computer, and looks for supported devices again.</summary>
@@ -438,7 +555,7 @@ public sealed class DevicesPart : AppPart
 
     public override void Reload()
     {
-        _bar.Reload();
+        _profiles.Reload();
         // The pages are the same in every window.
         if (_all[0] != this) return;
         foreach (var p in _pages) p.Reload();
