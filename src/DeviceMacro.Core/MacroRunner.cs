@@ -455,28 +455,42 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         await Task.Delay(MacroPlayer.Settle, stop);
     }
 
-    async Task GoToFound(MacroStep s, Area found)
+    /// <param name="saved">What is saved to the variables, when it can be another one of many.</param>
+    async Task GoToFound(MacroStep s, Area found, Area? saved = null)
     {
         bool move = s.MoveThere == true;
         var spot = move && s.AnySpot == true ? (found.X + Random.Shared.Next(found.Width), found.Y + Random.Shared.Next(found.Height)) : found.Middle;
-        SaveSpot(s, spot);
+        SavePlace(s, saved ?? found, saved == null || saved == found ? spot : null);
         if (move) await Go(spot, s.Wander);
     }
 
     /// <param name="places">All the places where the text or object of the step is.</param>
     async Task GoToOne(MacroStep s, IReadOnlyList<Area> places)
     {
-        if (ScreenText.Choose(places, s.Which ?? WhichPlace.Top, Desk.AreaOf(s), Desk.MousePosition()) is { } place) await GoToFound(s, place);
+        if (places.Count == 0) return;
+        var (searched, mouse) = (Desk.AreaOf(s), Desk.MousePosition());
+        Area? saved = s.SavedWhich is { } which ? ScreenText.Choose(places, which, searched, mouse) : null;
+        if (ScreenText.Choose(places, s.Which ?? WhichPlace.Top, searched, mouse) is { } place) await GoToFound(s, place, saved);
         // The mouse stays when no place is wanted for it, but something was found all the same.
-        else if (places is [var first, ..]) SaveSpot(s, first.Middle);
+        else SavePlace(s, saved ?? places[0]);
     }
 
     /// <summary>Puts the place of what was found in the variables of the step.</summary>
-    void SaveSpot(MacroStep s, (int X, int Y) spot)
+    /// <param name="mouse">Where the mouse goes in it.</param>
+    void SavePlace(MacroStep s, Area found, (int X, int Y)? mouse = null)
     {
-        if (MacroVariables.Spot(s) is not var (x, y)) return;
-        SetVariable(x, spot.X.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        SetVariable(y, spot.Y.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        void Set(string name, int value) => SetVariable(name, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (MacroVariables.Spot(s) is var (x, y))
+        {
+            var spot = s.SavedSpot is { } on ? found.At(on) : mouse ?? found.Middle;
+            Set(x, spot.X);
+            Set(y, spot.Y);
+        }
+        if (MacroVariables.AreaOf(s) is not var (left, top, width, height)) return;
+        Set(left, found.X);
+        Set(top, found.Y);
+        Set(width, found.Width);
+        Set(height, found.Height);
     }
 
     // --- keys --------------------------------------------------------------------------

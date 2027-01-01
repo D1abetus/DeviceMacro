@@ -5,6 +5,9 @@ namespace DeviceMacro.Core;
 /// <summary>A word that was read from the screen, and where it is.</summary>
 public readonly record struct ScreenWord(string Text, Area Area);
 
+/// <summary>A spot of something that was found on the screen.</summary>
+public enum SpotOn { Middle, TopLeft, Top, TopRight, Left, Right, BottomLeft, Bottom, BottomRight, Any }
+
 /// <summary>Which one the mouse goes to when the same text is in many places.</summary>
 public enum WhichPlace { Top, Bottom, Left, Right, Center, Mouse, Any, None }
 

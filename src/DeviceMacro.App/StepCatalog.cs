@@ -65,7 +65,13 @@ public static class StepCatalog
         if (from.Texts is { Count: > 0 }) (to.Texts, to.WholeWords) = (from.Texts, from.WholeWords);
         if (from.Tolerance != null) to.Tolerance = from.Tolerance;
         if (from.Sure != null) to.Sure = from.Sure;
-        if (from.Area is SearchArea.Window or SearchArea.Region && to.Area != null) (to.Area, to.Region) = (from.Area, from.Region);
+        if (from.Kind is StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject && to.Kind is StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject)
+            (to.SpotVariable, to.Variable, to.SavesSpot, to.SavesArea, to.SavedSpot, to.SavedWhich) = (from.SpotVariable, from.Variable, from.SavesSpot, from.SavesArea, from.SavedSpot, from.SavedWhich);
+        if (from.Area is SearchArea.Window or SearchArea.Region && to.Area != null) 
+        {
+            (to.Area, to.Region) = (from.Area, from.Region);
+            foreach (string side in StepNumbers.Region) StepNumbers.Set(to, side, StepNumbers.Of(from, side));
+        }
     }
     static void Same(MacroStep from, MacroStep to) => (to.Target, to.Title) = (from.Target, from.Title);
     static void Words(MacroStep from, MacroStep to) => to.Text = from.Text;

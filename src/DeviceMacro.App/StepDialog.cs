@@ -1983,6 +1983,14 @@ public sealed class StepDialog : Dialog
         if (now == SearchArea.Drawn) return [list, Hint("When the macro comes to this step, the screen goes darker and you drag over the area with the left mouse button held down. Esc or a right click gives up.")];
         if (now != SearchArea.Region) return [list];
         var r = s.Region ??= [0, 0, 400, 300];
+        bool variables = _areaVariables ?? StepNumbers.Any(s, StepNumbers.Region);
+        var way = Pick<bool>([("Manual", false), ("Variable", true)], variables, v => Redraw(() =>
+        {
+            _areaVariables = v;
+            Plain(s, StepNumbers.Region);
+            if (v && AreasInVariables() is [.., var last]) TakeArea(s, last);
+        }));
+        if (variables) return [list, way, .. VariableArea(s, r)];
         var row = Ui.Row();
         foreach (var (i, name) in new[] { "Left", "Top", "Width", "Height" }.Index())
         {
@@ -1995,7 +2003,55 @@ public sealed class StepDialog : Dialog
             s.Region = [a.X, a.Y, a.Width, a.Height];
             Plain(s, StepNumbers.Region);
         }); }, "Drag over the area on the screen");
-        return [list, row, capture];
+        return [list, way, row, capture];
+    }
+
+    /// <summary>The person chose that the area comes from variables, or that it does not. Null is as the step has it.</summary>
+    bool? _areaVariables;
+
+    static readonly string[] _sides = ["_left", "_top", "_width", "_height"];
+
+    /// <summary>The names in front of variables that have a whole area, such as "object" for {object_left} and the other three.</summary>
+    List<string> AreasInVariables() =>
+        [.. _variables.Where(v => v.Name.EndsWith("_left", StringComparison.OrdinalIgnoreCase)).Select(v => v.Name[..^5]).Where(n => _sides.All(e => _variables.Any(v => string.Equals(v.Name, n + e, StringComparison.OrdinalIgnoreCase))))];
+
+    static void TakeArea(MacroStep s, string name)
+    {
+        for (int i = 0; i < 4; i++) StepNumbers.Set(s, StepNumbers.Region[i], $"{{{name}{_sides[i]}}}");
+    }
+
+    /// <summary>A variable for each side of the area. One without a variable keeps its number.</summary>
+    Control[] VariableArea(MacroStep s, List<int> numbers)
+    {
+        if (_variables.Count == 0 && !StepNumbers.Any(s, StepNumbers.Region))
+            return [Hint("There are no variables yet. Add a step such as Find an object with Save variable and Object area, or Variables > Create or set a variable, and choose them here after that.")];
+        List<Control> all = [];
+        if (AreasInVariables() is { Count: > 0 } areas)
+        {
+            string? now = areas.Find(a => _sides.Index().All(e => string.Equals(StepNumbers.Of(s, StepNumbers.Region[e.Index]), $"{{{a}{e.Item}}}", StringComparison.OrdinalIgnoreCase)));
+            all.Add(Field("Take all from", Ui.Choice([.. now == null ? new[] { ("Chosen one by one", (string?)null) } : [], .. areas.Select(a => ($"{a}_left, _top, _width and _height", (string?)a))], now, v => { if (v != null) Redraw(() => TakeArea(s, v)); })));
+        }
+        var row = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 12, RowSpacing = 8, RowDefinitions = new("Auto,Auto"), HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (var (i, name) in new[] { "Left", "Top", "Width", "Height" }.Index())
+        {
+            string? now = StepNumbers.Of(s, StepNumbers.Region[i]);
+            List<(string, string?)> choices = [($"{numbers[i]} (a number)", null), .. _variables.Select(v => (v.ToString(), (string?)$"{{{v.Name}}}"))];
+            // A calculation, or a variable whose step has been deleted, stays in sight.
+            if (now != null)
+            {
+                string? known = choices.Select(c => c.Item2).FirstOrDefault(c => string.Equals(c, now, StringComparison.OrdinalIgnoreCase));
+                if (known == null) choices.Add((now, now));
+                else now = known;
+            }
+            var list = Ui.Choice(choices, now, v => Redraw(() => StepNumbers.Set(s, StepNumbers.Region[i], v)));
+            list.Width = 230;
+            Avalonia.Automation.AutomationProperties.SetName(list, name);
+            var field = Field(name, list);
+            (field[Grid.RowProperty], field[Grid.ColumnProperty]) = (i / 2, i % 2);
+            row.Children.Add(field);
+        }
+        all.AddRange([row, Hint("The area is read from the variables when the macro comes to this step.")]);
+        return [.. all];
     }
 
     Control ImageChoice(MacroStep s)
@@ -2121,9 +2177,73 @@ public sealed class StepDialog : Dialog
 
     Control[] FindObjectParts(MacroStep s) =>
     [
-        .. ObjectsToFind(s), ToImage(s, "object", "If there are many, go to", NumberVariable(s)),
+        .. ObjectsToFind(s), ObjectFound(s),
         .. s.IsCondition ? Array.Empty<Control>() : [s.Kind == StepKind.WaitObject ? Limit(s, "If it does not happen") : Limit(s, "If it is not found")], .. FirstTime(), Test("Test", FindObjectsNow)
     ];
+
+    /// <summary>What the mouse does and what is saved, each with the choice of its own about which one of many it is.</summary>
+    Control ObjectFound(MacroStep s)
+    {
+        var move = Check("Move the mouse", s.MoveThere, v => Redraw(() => s.MoveThere = v));
+        List<Control> all = [move];
+        if (s.MoveThere == true)
+            all.Add(Inside("Move the mouse",
+                Ui.Choice<bool>([("to the middle of the object", false), ("to a random spot on the object", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null),
+                OneOfMany(s, "If there are many, go to"), Wander(s)));
+        bool saves = s.SpotVariable != null || s.Variable != null;
+        all.Add(Check("Save variable", saves, v => Redraw(() =>
+        {
+            (s.SpotVariable, s.Variable, s.SavesSpot) = (null, null, null);
+            if (v == true) MacroVariables.GiveNames(s, _steps, true);
+        })));
+        if (saves)
+        {
+            // Older macros can have only the number.
+            if (s.SpotVariable == null)
+            {
+                MacroVariables.GiveNames(s, _steps, true);
+                (s.SavesSpot, s.SavesArea) = (false, null);
+            }
+            all.Add(Inside("Save variable", [.. ObjectPlace(s), NumberVariable(s)]));
+        }
+        return Frame("When the object is found", [.. all]);
+
+        static Control Inside(string title, params Control[] parts)
+        {
+            var frame = Frame(title, parts);
+            frame.Margin = new Thickness(28, 0, 0, 0);
+            return frame;
+        }
+    }
+
+    Control[] ObjectPlace(MacroStep s)
+    {
+        bool moves = s.MoveThere == true;
+        TextBlock spot = Hint(""), area = Hint("");
+        void Show()
+        {
+            string name = MacroVariables.Clean(s.SpotVariable);
+            spot.Text = name.Length == 0 ? "Write a name for the variables." : $"{{{name}_x}}, {{{name}_y}}";
+            area.Text = name.Length == 0 ? "" : $"{{{name}_left}}, {{{name}_top}}, {{{name}_width}}, {{{name}_height}}";
+        }
+        var box = Box(s.SpotVariable, "Such as object", v => { s.SpotVariable = MacroVariables.Clean(v); Show(); }, 160);
+        Avalonia.Automation.AutomationProperties.SetName(box, "Name of the variables");
+        Show();
+        // The mouse stays when it has no place among many, but something is always saved.
+        List<(string, WhichPlace?)> many = [.. moves ? new[] { ("the one that the mouse goes to", (WhichPlace?)null) } : [], .. MacroText.Places.Where(p => p.Value != WhichPlace.None).Select(p => (p.Name, (WhichPlace?)p.Value))];
+        var usual = s.Which is null or WhichPlace.None ? WhichPlace.Top : s.Which;
+        var which = Ui.Row(new TextBlock { Text = "If there are many, save" }, Ui.Choice(many, s.SavedWhich ?? (moves ? null : usual), v => s.SavedWhich = v));
+        void Needed() => which.IsVisible = s.SavesSpot != false || s.SavesArea == true;
+        Needed();
+        return
+        [
+            Field("Name", box),
+            Unfold(Check("X and Y", s.SavesSpot != false, v => { s.SavesSpot = v == true ? null : false; Needed(); }), spot,
+                new SpotPicker(s.SavedSpot ?? (moves ? null : SpotOn.Middle), moves, v => s.SavedSpot = v)),
+            Unfold(Check("Object area", s.SavesArea, v => { s.SavesArea = v; Needed(); }), area, Hint("The left and top edges, the width and the height in pixels.")),
+            which
+        ];
+    }
 
     Control[] ObjectsToFind(MacroStep s, string? hint = null) =>
     [
@@ -2137,7 +2257,6 @@ public sealed class StepDialog : Dialog
         {
             // What has gone has no place and no number.
             (s.Not, s.MoveThere, s.SpotVariable, s.Variable) = (v ? true : null, null, null, null);
-            if (!v) MacroVariables.GiveNames(s, _steps);
         })));
         if (s.Not != true) return [until, .. FindObjectParts(s)];
         return [until, .. ObjectsToFind(s, "If you tick many, the macro goes on when none of them is there."), Limit(s, "If it does not happen"), .. FirstTime(), Test("Test", FindObjectsNow)];
@@ -2630,8 +2749,9 @@ public sealed class StepDialog : Dialog
         var places = ScreenObjects.Wanted(all, s);
         if (places.Count > 0)
         {
-            var place = ScreenText.Choose(places, s.Which ?? WhichPlace.Top, area, d.MousePosition()) ?? places[0];
-            return $"Found {places.Count}{(places.Count > 1 ? $". {(s.Which == WhichPlace.None ? "One of them" : "The chosen one")} is" : "")} at {place.Middle.X}, {place.Middle.Y}.";
+            var which = s.MoveThere == true ? s.Which : s.SavedWhich ?? s.Which;
+            var place = ScreenText.Choose(places, which ?? WhichPlace.Top, area, d.MousePosition()) ?? places[0];
+            return $"Found {places.Count}{(places.Count > 1 ? $". {(which == WhichPlace.None ? "One of them" : "The chosen one")} is" : "")} at {place.Middle.X}, {place.Middle.Y}. Its area: left {place.X}, top {place.Y}, width {place.Width}, height {place.Height}.";
         }
         // Tells whether it was taken for something else.
         return all.Count == 0 ? "Not found. Nothing was recognized there." : $"Not found. This was recognized there: {Surest(all)}";

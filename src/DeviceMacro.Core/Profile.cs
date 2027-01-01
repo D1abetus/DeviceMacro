@@ -251,6 +251,14 @@ public sealed class MacroStep
     public string? Variable { get; set; }
     /// <summary>Steps that find something on the screen put its place in two variables, which are this name with _x and _y after it. Null does not save the place.</summary>
     public string? SpotVariable { get; set; }
+    /// <summary>False does not save X and Y, for a step that saves only the area.</summary>
+    public bool? SavesSpot { get; set; }
+    /// <summary>Saves the area of an object too: the same name with _left, _top, _width and _height after it.</summary>
+    public bool? SavesArea { get; set; }
+    /// <summary>Which spot of an object X and Y are. Null is where the mouse goes, or the middle when it does not go there.</summary>
+    public SpotOn? SavedSpot { get; set; }
+    /// <summary>Which one of many objects is saved. Null is the one that <see cref="Which"/> tells.</summary>
+    public WhichPlace? SavedWhich { get; set; }
     /// <summary>Calculations with variables that take the place of numbers when the step is played, by the name of the property, such as X. See <see cref="StepNumbers"/>.</summary>
     public Dictionary<string, string>? Numbers { get; set; }
     /// <summary>The strength of Wi-Fi that is waited for or compared, in percent. Null is without a limit.</summary>

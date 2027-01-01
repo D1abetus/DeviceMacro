@@ -178,6 +178,35 @@ public class ObjectTests
     }
 
     [Fact]
+    public async Task The_area_and_a_chosen_spot_go_to_variables()
+    {
+        var place = Say("{object_x}, {object_y} | {object_left}, {object_top}, {object_width}, {object_height}");
+        MacroStep Dog(Action<MacroStep> change) => With(With(Find("person", "dog"), s => (s.SpotVariable, s.SavesArea) = ("object", true)), change);
+        // The dog is found alone. The horses are many: the mouse goes to the lowest one and the topmost is saved.
+        var (_, log, failed) = await Play(new(),
+            Dog(s => s.SavedSpot = SpotOn.TopLeft), place, Dog(s => s.SavedSpot = SpotOn.BottomRight), Say("{object_x}, {object_y}"),
+            With(Find("horse"), s => (s.SpotVariable, s.Which, s.SavedWhich) = ("object", WhichPlace.Bottom, WhichPlace.Top)), Say("{object_x}, {object_y}"),
+            With(Find("horse"), s => (s.SpotVariable, s.Which, s.SavedWhich) = ("object", WhichPlace.None, WhichPlace.Right)), Say("{object_x}, {object_y}"),
+            With(Find("horse"), s => (s.SpotVariable, s.SavesSpot, s.SavesArea) = ("only", false, true)), Say("{only_x} {only_left}"));
+        Assert.Empty(failed);
+        Assert.Equal(5, log.Count(l => l.StartsWith("text:")));
+        var said = log.Where(l => l.StartsWith("text:")).ToList();
+        var numbers = System.Text.RegularExpressions.Regex.Matches(said[0], @"\d+").Select(m => int.Parse(m.Value)).ToArray();
+        Assert.Equal((numbers[2], numbers[3]), (numbers[0], numbers[1]));
+        Assert.Equal((205, 120), (numbers[2] + numbers[4] / 2, numbers[3] + numbers[5] / 2));
+        Assert.Equal($"text:{numbers[2] + numbers[4] - 1}, {numbers[3] + numbers[5] - 1}", said[1]);
+        Assert.Equal(["text:160, 20", "text:310, 110"], said[2..4]);
+        Assert.StartsWith("text:{only_x} 1", said[4]);
+        Assert.Contains("move:130,280", log);
+
+        // Pasted steps get new names for all of them.
+        MacroStep mine = new() { Kind = StepKind.FindObject, SpotVariable = "object", SavesSpot = false, SavesArea = true };
+        MacroStep[] pasted = [mine.Copy(), Say("{object_left} {object_height}")];
+        MacroVariables.Renew(pasted, [mine]);
+        Assert.Equal(("object2", "{object2_left} {object2_height}"), (pasted[0].SpotVariable, pasted[1].Text));
+    }
+
+    [Fact]
     public async Task An_IF_looks_for_objects()
     {
         MacroStep If(Action<MacroStep>? change = null) => With(new() { Kind = StepKind.IfObject, Texts = ["horse"] }, change ?? (_ => { }));
@@ -252,6 +281,52 @@ public class ObjectTests
         Assert.Contains("No variable is chosen on line 1", MacroBlocks.Problem([Scan(s => s.SaveTo = SaveTo.Variable)]));
     }
 
+    [Fact]
+    public async Task An_area_comes_from_the_variables_of_an_object()
+    {
+        var inside = With(Find(), s => (s.Area, s.Region, s.Variable, s.MoveThere) = (SearchArea.Region, [0, 0, 1, 1], "count", null));
+        foreach (var (i, side) in new[] { "left", "top", "width", "height" }.Index()) StepNumbers.Set(inside, StepNumbers.Region[i], $"{{object_{side}}}");
+        var (_, log, failed) = await Play(new(), With(Find("dog", "person"), s => (s.SpotVariable, s.SavesArea) = ("object", true)), inside, Say("{count}"));
+        Assert.Empty(failed);
+        Assert.Equal("text:1", log[^1]);
+    }
+
+    [AvaloniaFact]
+    public void A_chosen_area_is_set_by_hand_or_from_variables()
+    {
+        using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        MacroStep[] mine = [new() { Kind = StepKind.FindObject, SpotVariable = "object", SavesArea = true }, new() { Kind = StepKind.CreateVariable, Variable = "wide" }];
+        foreach (string name in new[] { "Find a pixel color", "Find an image", "Wait for an image", "IF image is found", "Find a text (OCR)", "IF text is found (OCR)", "Read all text (OCR)", "Find barcode / QR code", "Find an object", "Wait for an object", "IF object is found", "Object recognition", "Wait for a change on the screen", "Take a screenshot" })
+        {
+            var step = UiTests.Choice(name).Make();
+            (step.Area, step.Region) = (SearchArea.Region, [1, 2, 30, 40]);
+            var d = new StepDialog(model, step, name, [], mine);
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            ComboBox? List(string label) => d.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => Avalonia.Automation.AutomationProperties.GetName(c) == label);
+            void Press(string text)
+            {
+                d.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.Null(List("Left"));
+            Press("Variable");
+            // The area of the object is offered at once, and each side can be changed.
+            Assert.Equal(["{object_left}", "{object_top}", "{object_width}", "{object_height}"], StepNumbers.Region.Select(r => StepNumbers.Of(d.Step, r)));
+            var width = List("Width")!;
+            width.SelectedItem = width.Items.First(i => (i as string)!.StartsWith("wide"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("{wide}", StepNumbers.Of(d.Step, StepNumbers.Region[2]));
+            Assert.Contains("area {object_left}, {object_top}, {wide} x {object_height}", MacroText.Details(d.Step).Replace("\u2060", ""));
+            if (name is "Find a text (OCR)" or "Take a screenshot") UiTests.Shot(d, name == "Take a screenshot" ? "228-area-screenshot" : "227-area-variables");
+            Press("Manual");
+            Assert.False(StepNumbers.Any(d.Step, StepNumbers.Region));
+            Assert.Equal([1, 2, 30, 40], d.Step.Region!);
+            Assert.Null(List("Left"));
+            d.Close();
+        }
+    }
+
     [AvaloniaFact]
     public void The_settings_of_both_steps()
     {
@@ -276,23 +351,57 @@ public class ObjectTests
         }
 
         var find = Open("Find an object");
-        Assert.Equal("Find any object on the screen and move the mouse there → object_x, object_y", MacroText.Describe(find.Step));
+        Assert.Equal("Find any object on the screen and move the mouse there", MacroText.Describe(find.Step));
         Box(find, "horse").IsChecked = true;
         Choose(find, "the one nearest to the center");
+        Assert.DoesNotContain(find.GetVisualDescendants().OfType<CheckBox>(), b => b.Content as string is "X and Y" or "Save how many there are to a variable");
+        Box(find, "Save variable").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
         Box(find, "Save how many there are to a variable").IsChecked = true;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(["horse"], find.Step.Texts);
         Assert.Equal((WhichPlace.Center, "object_count"), (find.Step.Which, find.Step.Variable));
         Assert.Equal("Find horse on the screen and move the mouse there → object_x, object_y, object_count", MacroText.Describe(find.Step));
         UiTests.Shot(find, "220-find-object");
+        Box(find, "Object area").IsChecked = true;
+        find.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "The top left corner").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((true, SpotOn.TopLeft), (find.Step.SavesArea, find.Step.SavedSpot));
+        Assert.Equal("Find horse on the screen and move the mouse there → object_x, object_y, object_left, object_top, object_width, object_height, object_count", MacroText.Describe(find.Step));
+        Assert.Contains("X and Y from the top left corner", MacroText.Details(find.Step));
+        find.GetVisualDescendants().OfType<ScrollViewer>().MaxBy(v => v.Extent.Height)!.Offset = new(0, 480);
+        Dispatcher.UIThread.RunJobs();
+        UiTests.Shot(find, "225-object-variables");
+        Box(find, "Move the mouse").IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain(find.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "If there are many, go to");
+        UiTests.Shot(find, "226-object-no-mouse");
+        // Which one is saved is asked only when its place or area is.
+        bool Asked() => find.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "If there are many, save").IsEffectivelyVisible;
+        Assert.True(Asked());
+        Box(find, "X and Y").IsChecked = false;
+        Assert.True(Asked());
+        Box(find, "Object area").IsChecked = false;
+        Assert.False(Asked());
+        Box(find, "Object area").IsChecked = true;
+        Assert.True(Asked());
+        Box(find, "Save variable").IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(find.Step.SpotVariable);
         var search = find.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.StartsWith("Search") == true);
         search.Text = "do";
         Dispatcher.UIThread.RunJobs();
         Assert.True(Box(find, "dog").IsVisible);
         Assert.False(Box(find, "horse").IsVisible);
-        Box(find, "Save how many there are to a variable").IsChecked = false;
         Assert.Null(find.Step.Variable);
         find.Close();
+        // An older macro that saves only the number still does only that.
+        var old = new StepDialog(model, new() { Kind = StepKind.FindObject, Texts = [], Variable = "count" }, "Find an object", []);
+        old.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(Box(old, "Save variable").IsChecked == true && Box(old, "X and Y").IsChecked == false);
+        Assert.Equal("Find any object on the screen → count", MacroText.Describe(old.Step));
+        old.Close();
 
         var scan = Open("Object recognition");
         Assert.Equal("Recognize the objects in the area you draw, and save the names and numbers to the clipboard", MacroText.Describe(scan.Step));
@@ -307,21 +416,30 @@ public class ObjectTests
         Assert.Contains(StepCatalog.Conditions, c => c.Name == "IF object is found");
         Box(check, "dog").IsChecked = true;
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("IF dog is on the screen → object_x, object_y", MacroText.Describe(check.Step));
+        Assert.Equal("IF dog is on the screen", MacroText.Describe(check.Step));
+        Box(check, "Save variable").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Box(check, "Object area").IsChecked = true;
+        Assert.Equal("IF dog is on the screen → object_x, object_y, object_left, object_top, object_width, object_height", MacroText.Describe(check.Step));
         UiTests.Shot(check, "222-if-object");
         check.Close();
         var wait = Open("Wait for an object");
         Assert.Contains(StepCatalog.Groups.Single(g => g.Name == "Wait").Choices, c => c.Name == "Wait for an object");
         Box(wait, "dog").IsChecked = true;
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("Wait until dog is on the screen → object_x, object_y", MacroText.Describe(wait.Step));
+        Assert.Equal("Wait until dog is on the screen", MacroText.Describe(wait.Step));
+        Box(wait, "Save variable").IsChecked = true;
+        Box(wait, "Move the mouse").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Choose(wait, "the one that the mouse goes to");
+        Assert.Equal("Wait until dog is on the screen and move the mouse there → object_x, object_y", MacroText.Describe(wait.Step));
         Assert.Contains("without a time limit", MacroText.Details(wait.Step));
         UiTests.Shot(wait, "223-wait-object");
         Choose(wait, "The object is gone");
         Assert.Equal("Wait until dog is gone from the screen", MacroText.Describe(wait.Step));
         UiTests.Shot(wait, "224-wait-object-gone");
         Choose(wait, "The object appears");
-        Assert.Equal("object", wait.Step.SpotVariable);
+        Assert.Null(wait.Step.SpotVariable);
         wait.Close();
         // Kept in the settings file.
         Assert.Equal(ObjectList.Number, scan.Step.Copy().Objects);

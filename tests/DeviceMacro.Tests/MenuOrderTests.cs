@@ -90,11 +90,11 @@ public partial class UiTests
         d.Close();
 
         var find = Choice("Find an object").Make();
-        find.Texts = ["dog"];
+        (find.Texts, find.SpotVariable, find.SavesArea, find.SavedSpot) = (["dog"], "object", true, SpotOn.Top);
         d = Settings(model, find, true);
         Click(d, "IF");
         Assert.Equal((StepKind.IfObject, "dog"), (d.Step.Kind, d.Step.Texts!.Single()));
-        Assert.Equal("object_x", $"{d.Step.SpotVariable}_x");
+        Assert.Equal(("object", true, SpotOn.Top), (d.Step.SpotVariable, d.Step.SavesArea, d.Step.SavedSpot));
         Click(d, "Wait");
         Assert.Equal((StepKind.WaitObject, "dog"), (d.Step.Kind, d.Step.Texts!.Single()));
         d.Close();
