@@ -1,0 +1,190 @@
+using System.Collections.Immutable;
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using SkiaSharp;
+
+namespace DeviceMacro.App.Images;
+
+/// <summary>Opens and saves images. The messages of the exceptions are for the person.</summary>
+public static class ImageFiles
+{
+    /// <summary>The file that keeps the layers.</summary>
+    public const string Own = ".imagemacro";
+    public static readonly string[] Reads = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif", "*.ico", "*" + Own];
+    public static readonly (string Name, string Ending)[] Writes = [("PNG (exact, can be see-through)", ".png"), ("JPG (small, for photos)", ".jpg"), ("WebP (small, can be see-through)", ".webp"), ("BMP (exact, large)", ".bmp"), ("ImageMacro (keeps the layers)", Own)];
+    public const int UsualQuality = 92;
+
+    public static bool CanRead(string file) => Reads.Contains("*" + Path.GetExtension(file).ToLowerInvariant());
+    public static bool CanWrite(string file) => Path.GetExtension(file).ToLowerInvariant() is var e && (e == ".jpeg" || Writes.Any(w => w.Ending == e));
+    public static bool KeepsLayers(string file) => Path.GetExtension(file).Equals(Own, StringComparison.OrdinalIgnoreCase);
+
+    public static ImageDoc Open(string file) => KeepsLayers(file) ? ReadOwn(file) : ImageDoc.Of(Read(file));
+
+    public static SKBitmap Read(string file)
+    {
+        using var s = File.OpenRead(file);
+        return Read(s, Path.GetFileName(file));
+    }
+
+    public static SKBitmap Read(Stream from, string name)
+    {
+        using var codec = SKCodec.Create(from) ?? throw new InvalidOperationException($"{name} can't be read as an image.");
+        // Told before the pixels are read, because a small file can hold a huge image.
+        ImageDoc.Check(codec.Info.Width, codec.Info.Height);
+        var b = Pixel.New(codec.Info.Width, codec.Info.Height);
+        if (codec.GetPixels(b.Info, b.GetPixels()) is not (SKCodecResult.Success or SKCodecResult.IncompleteInput)) throw new InvalidOperationException($"{name} can't be read as an image.");
+        return Upright(b, codec.EncodedOrigin);
+    }
+
+    /// <summary>Phones save a photo as the camera was held, and tell beside it how to turn it.</summary>
+    static SKBitmap Upright(SKBitmap b, SKEncodedOrigin how)
+    {
+        var doc = ImageDoc.Of(b);
+        return (how switch
+        {
+            SKEncodedOrigin.TopRight => ImageEdit.Flip(doc, true),
+            SKEncodedOrigin.BottomRight => ImageEdit.Flip(ImageEdit.Flip(doc, true), false),
+            SKEncodedOrigin.BottomLeft => ImageEdit.Flip(doc, false),
+            SKEncodedOrigin.LeftTop => ImageEdit.Flip(ImageEdit.Turn(doc, true), true),
+            SKEncodedOrigin.RightTop => ImageEdit.Turn(doc, true),
+            SKEncodedOrigin.RightBottom => ImageEdit.Flip(ImageEdit.Turn(doc, false), true),
+            SKEncodedOrigin.LeftBottom => ImageEdit.Turn(doc, false),
+            _ => doc
+        }).Layer.Pixels!;
+    }
+
+    public static byte[] Encode(SKBitmap image, string ending, int quality = UsualQuality)
+    {
+        ending = ending.ToLowerInvariant();
+        if (ending is ".png" or ".webp")
+        {
+            using var data = image.Encode(ending == ".png" ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Webp, quality);
+            return data?.ToArray() ?? throw new InvalidOperationException($"The image is too big for {ending[1..].ToUpperInvariant()}. Choose PNG.");
+        }
+        // These have nothing see-through, so white comes behind.
+        using var flat = new SKBitmap(new SKImageInfo(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using (var canvas = new SKCanvas(flat))
+        {
+            canvas.Clear(SKColors.White);
+            canvas.DrawBitmap(image, 0, 0);
+        }
+        if (ending == ".bmp") return DeckPainter.Bitmap(flat);
+        using var jpg = flat.Encode(SKEncodedImageFormat.Jpeg, quality);
+        return jpg?.ToArray() ?? throw new InvalidOperationException("The image is too big for JPG. Choose PNG.");
+    }
+
+    public static void Save(ImageDoc doc, string file, int quality = UsualQuality)
+    {
+        byte[] all;
+        if (KeepsLayers(file)) all = WriteOwn(doc);
+        else
+        {
+            using var flat = doc.Render();
+            all = Encode(flat, Path.GetExtension(file), quality);
+        }
+        // First beside it, so that the old file is not lost if something goes wrong.
+        string half = file + ".part";
+        try
+        {
+            File.WriteAllBytes(half, all);
+            File.Move(half, file, true);
+        }
+        finally { File.Delete(half); }
+    }
+
+    // --- with the layers ---------------------------------------------------------------
+
+    static byte[] WriteOwn(ImageDoc doc)
+    {
+        var to = new MemoryStream();
+        using (var zip = new ZipArchive(to, ZipArchiveMode.Create, true))
+        {
+            void Add(string name, byte[] data)
+            {
+                using var s = zip.CreateEntry(name, CompressionLevel.Fastest).Open();
+                s.Write(data);
+            }
+            var layers = new JsonArray();
+            foreach (var (i, l) in doc.Layers.Index())
+            {
+                var o = new JsonObject { ["name"] = l.Name, ["visible"] = l.Visible, ["opacity"] = l.Opacity, ["blend"] = l.Blend.ToString() };
+                if (l.Pixels != null) Add($"{i}.png", Encode(l.Pixels, ".png"));
+                if (l.Mask != null) Add($"{i}-mask.png", Encode(FromMask(l.Mask), ".png"));
+                if (l.Mark is { } m)
+                    o["mark"] = new JsonObject
+                    {
+                        ["kind"] = m.Kind.ToString(), ["x1"] = m.A.X, ["y1"] = m.A.Y, ["x2"] = m.B.X, ["y2"] = m.B.Y, ["color"] = m.Color.ToString(), ["size"] = m.Size, ["filled"] = m.Filled,
+                        ["text"] = m.Text, ["fontSize"] = m.FontSize, ["font"] = m.Font, ["bold"] = m.Bold
+                    };
+                layers.Add((JsonNode)o);
+            }
+            Add("image.json", System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["version"] = 1, ["width"] = doc.Width, ["height"] = doc.Height, ["active"] = doc.Active, ["layers"] = layers }.ToJsonString()));
+        }
+        return to.ToArray();
+    }
+
+    static unsafe SKBitmap FromMask(SKBitmap mask)
+    {
+        var b = Pixel.New(mask.Width, mask.Height);
+        for (int y = 0; y < b.Height; y++)
+        {
+            byte* m = Pixel.Row(mask, y), p = Pixel.Row(b, y);
+            for (int x = 0; x < b.Width; x++) (p[x * 4], p[x * 4 + 1], p[x * 4 + 2], p[x * 4 + 3]) = (m[x], m[x], m[x], 255);
+        }
+        return b;
+    }
+
+    /// <summary>The brightness of an image as a mask: white shows and black hides.</summary>
+    public static unsafe SKBitmap ToMask(SKBitmap from)
+    {
+        var mask = Pixel.NewMask(from.Width, from.Height);
+        for (int y = 0; y < mask.Height; y++)
+        {
+            byte* m = Pixel.Row(mask, y), p = Pixel.Row(from, y);
+            for (int x = 0; x < mask.Width; x++) m[x] = p[x * 4 + 1];
+        }
+        return mask;
+    }
+
+    static ImageDoc ReadOwn(string file)
+    {
+        string title = Path.GetFileName(file);
+        try
+        {
+            using var zip = ZipFile.OpenRead(file);
+            byte[] Entry(string name)
+            {
+                using var s = (zip.GetEntry(name) ?? throw new InvalidDataException(name)).Open();
+                var all = new MemoryStream();
+                s.CopyTo(all);
+                return all.ToArray();
+            }
+            var o = JsonNode.Parse(Entry("image.json"))!;
+            int width = (int)o["width"]!, height = (int)o["height"]!;
+            ImageDoc.Check(width, height);
+            SKBitmap Picture(string name)
+            {
+                var b = Read(new MemoryStream(Entry(name)), title);
+                return (b.Width, b.Height) == (width, height) ? b : throw new InvalidDataException(name);
+            }
+            var layers = o["layers"]!.AsArray().Select((l, i) => new ImageLayer
+            {
+                Name = (string)l!["name"]!, Visible = (bool)l["visible"]!, Opacity = Math.Clamp((int)l["opacity"]!, 0, 100), Blend = Enum.Parse<SKBlendMode>((string)l["blend"]!),
+                Mark = l["mark"] is not { } m ? null : new Mark
+                {
+                    Kind = Enum.Parse<MarkKind>((string)m["kind"]!), A = new((float)m["x1"]!, (float)m["y1"]!), B = new((float)m["x2"]!, (float)m["y2"]!), Color = SKColor.Parse((string)m["color"]!), Size = (float)m["size"]!,
+                    Filled = (bool)m["filled"]!, Text = (string)m["text"]!, FontSize = (float)m["fontSize"]!, Font = (string)m["font"]!, Bold = (bool)m["bold"]!
+                },
+                Pixels = l["mark"] == null ? Picture($"{i}.png") : null,
+                Mask = zip.GetEntry($"{i}-mask.png") != null ? ToMask(Picture($"{i}-mask.png")) : null
+            }).ToImmutableList();
+            if (layers.Count == 0) throw new InvalidDataException("no layers");
+            return new(width, height, layers, Math.Clamp((int)o["active"]!, 0, layers.Count - 1));
+        }
+        catch (Exception e) when (e is InvalidDataException or JsonException or NullReferenceException or FormatException or ArgumentException or InvalidCastException)
+        {
+            throw new InvalidOperationException($"{title} is damaged, or it is from a newer version.", e);
+        }
+    }
+}

@@ -2,7 +2,7 @@
 
 What [DeviceMacro](README.md) does with your devices, and what each function does.
 
-Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
+Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [ImageMacro](FEATURES-IMAGEMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
 
 **On this page**
 

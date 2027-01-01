@@ -15,6 +15,7 @@ The lists of features tell every function and what it does:
 - **[DeviceMacro](FEATURES-DEVICEMACRO.md):** what the buttons of your devices can do, lights and speeds, profiles that change by the program in front, OBS and Discord, settings, backup, and the pages of the devices.
 - **[Macro Recorder](FEATURES-MACRO-RECORDER.md):** recording and playing macros, and every step that a macro can have, from keys and clicks to finding images and texts on the screen.
 - **[ClipMacro](FEATURES-CLIPMACRO.md):** recording, editing and converting sound clips.
+- **[ImageMacro](FEATURES-IMAGEMACRO.md):** editing images and screenshots, and making QR codes.
 - **[VoiceMacro](#voicemacro)** and **[SoundMacro](#soundmacro)** run a macro when you say a word or when a sound plays. They are below.
 
 ## Install it
@@ -22,7 +23,7 @@ The lists of features tell every function and what it does:
 1. Quit iCUE, Razer Synapse, G HUB, Logi Options+, the Stream Deck app, Launchpad Macro, Ableton Live and other software that uses the devices.
 2. Download [DeviceMacro-Setup.exe](https://github.com/D1abetus/DeviceMacro/releases/latest/download/DeviceMacro-Setup.exe) and run it. The file is not signed, so Windows may warn: choose **More info**, then **Run anyway**.
    DeviceMacro is then in the Start menu. It is installed for your user only and needs no administrator rights.
-3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds, **VoiceMacro** for spoken words and **[ClipMacro](FEATURES-CLIPMACRO.md)** for making sound clips. The arrow on top shrinks it to pictures.
+3. The left edge has **Home**, **DeviceMacro** for the devices, **Macro Recorder** for making macros, **SoundMacro** for recorded sounds, **VoiceMacro** for spoken words, **[ClipMacro](FEATURES-CLIPMACRO.md)** for making sound clips and **[ImageMacro](FEATURES-IMAGEMACRO.md)** for images. The arrow on top shrinks it to pictures.
    The row at the bottom of **Home** shows which macros are running and which devices are connected, with the battery of the wireless ones. The big red emergency button beside the logo stops every running macro and sound at once, and lets go of their keys and mouse buttons. The macros can be started again right after.
    The small button on each opens that part in a window of its own, and each press opens one more. The part stays in the main window too. See [Many windows](FEATURES-DEVICEMACRO.md#many-windows).
 4. Each connected device that is supported gets its own tab at the top, with a picture of the device. Drag the tabs with the mouse to put them in the order you like. Its line turns green when it is connected. **Devices** lists everything that Windows sees, and below that the supported devices. It has the same marks as the [list of supported devices](SUPPORTED-DEVICES.md).

@@ -133,6 +133,25 @@ public sealed class ClipIcon : PartIcon
     }
 }
 
+/// <summary>A turquoise picture of mountains that a pencil draws.</summary>
+public sealed class ImageIcon : PartIcon
+{
+    static readonly IBrush Sky = new SolidColorBrush(Color.Parse("#15474F")), Hills = new SolidColorBrush(Color.Parse("#2EC4D6")), Sun = new SolidColorBrush(Color.Parse("#FFCF4A"));
+    static readonly IPen Frame = Line("#2EC4D6", 2.6);
+    static readonly Geometry Mountains = Geometry.Parse("M4,29 L4,27.5 L12.5,16.5 L18,23 L22.5,18.5 L31,27.5 L34,29 Z"), Pencil = Geometry.Parse("M23.5,31.5 L25.2,25.2 L37.2,13.2 A2.3,2.3 0 0 1 40.4,13.2 L41.8,14.6 A2.3,2.3 0 0 1 41.8,17.8 L29.8,29.8 Z");
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.DrawRectangle(Sky, Frame, new Rect(3, 4, 32, 26), 4.5, 4.5);
+        dc.DrawGeometry(Hills, null, Mountains);
+        dc.DrawEllipse(Sun, null, new Point(24.5, 11.5), 3.3, 3.3);
+        // The dark edge keeps the pencil apart from the picture behind it.
+        dc.DrawGeometry(Ui.Ink, new Pen(Ui.Panel, 3.4, lineJoin: PenLineJoin.Round), Pencil);
+        dc.DrawGeometry(Ui.Ink, null, Pencil);
+        dc.DrawLine(new Pen(Ui.Panel, 1.5), new(34.6, 15.8), new(39.2, 20.4));
+    }
+}
+
 /// <summary>A plain keyboard: its outline, a few keys and the space bar.</summary>
 public sealed class KeyboardIcon : DeviceIcon
 {

@@ -1,0 +1,898 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using DeviceMacro.Core;
+using SkiaSharp;
+
+namespace DeviceMacro.App.Images;
+
+/// <summary>The row above the image, the layers, and the small windows that take their place.</summary>
+public sealed partial class ImagePart
+{
+    static string Hex(SKColor c) => $"#{c.Red:X2}{c.Green:X2}{c.Blue:X2}";
+
+    // --- what the tool uses ------------------------------------------------------------
+
+    static readonly string[] Palette = ["#000000", "#FFFFFF", "#EF5350", "#F59E42", "#FFE93B", "#3CCB7F", "#2EC4D6", "#3D9BE9", "#8B7CF6", "#F472B6"];
+
+    Control ColorChoice(SKColor now, Action<SKColor> changed)
+    {
+        void Set(string hex) => changed(SKColor.Parse(hex));
+        var pick = Ui.PickColor(Hex(now), Set);
+        AutomationProperties.SetName(pick, "Color");
+        var row = Ui.Row(pick);
+        row.Spacing = 3;
+        foreach (string hex in Palette)
+        {
+            var b = new Button { Width = 20, Height = 20, Padding = new Thickness(0), Background = new SolidColorBrush(Color.Parse(hex)), BorderBrush = Ui.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4) };
+            AutomationProperties.SetName(b, hex);
+            b.Click += (_, _) => pick.Color = Color.Parse(hex);
+            row.Children.Add(b);
+        }
+        return row;
+    }
+
+    /// <summary>A name, a number and a slider in one row.</summary>
+    static Control Number(string name, string unit, int now, int least, int most, Action<int> changed, double wide = 110)
+    {
+        var bar = new Slider { Minimum = least, Maximum = most, Value = now, Width = wide, VerticalAlignment = VerticalAlignment.Center };
+        var box = new NumericUpDown { Value = now, Minimum = least, Maximum = most, Increment = 1, FormatString = "0", Width = 74, ShowButtonSpinner = false };
+        AutomationProperties.SetName(box, name);
+        AutomationProperties.SetName(bar, name + " slider");
+        box.ValueChanged += (_, e) =>
+        {
+            if (e.NewValue is not { } v || (int)v == now) return;
+            bar.Value = now = (int)v;
+            changed(now);
+        };
+        bar.ValueChanged += (_, e) => { if ((int)Math.Round(e.NewValue) != now) box.Value = (int)Math.Round(e.NewValue); };
+        return Ui.Row(Ui.Hint(name), box, Ui.Hint(unit), bar);
+    }
+
+    static CheckBox Check(string text, bool now, Action<bool> changed, string? tip = null)
+    {
+        var c = new CheckBox { Content = text, IsChecked = now };
+        c.IsCheckedChanged += (_, _) => changed(c.IsChecked == true);
+        if (tip != null) ToolTip.SetTip(c, tip);
+        return c;
+    }
+
+    static Lazy<(string, string)[]> Fonts { get; } = new(() => [("Inter", ""), .. SKFontManager.Default.FontFamilies.Where(f => f.Length > 0 && f != "Inter" && f[0] != '@').Distinct().Order(StringComparer.CurrentCultureIgnoreCase).Select(f => (f, f))]);
+
+    void ShowOptions()
+    {
+        var s = _view.Settings;
+        _options.Children.Clear();
+        void Add(params Control[] all) => _options.Children.AddRange(all.Select(c => { c.VerticalAlignment = VerticalAlignment.Center; return c; }));
+        var tool = _view.Tool;
+        // With the move tool the row is for the mark that is chosen.
+        if (tool == ImageTool.Move)
+        {
+            if (Image?.Layer.Mark is { } m) ShowMark(m, Add);
+            else Add(Ui.Hint(Image == null ? "" : "Drag to move the layer. The small squares change the size, and Shift lets the corners change the shape."));
+            return;
+        }
+        Control Color() => ColorChoice(tool == ImageTool.Highlight ? s.MarkerColor : s.Color, c => { if (tool == ImageTool.Highlight) s.MarkerColor = c; else s.Color = c; });
+        Control Brush() => Number("Size", "", s.BrushSize, 1, 500, v => { s.BrushSize = v; _view.InvalidateVisual(); });
+        Control Opacity() => Number("Opacity", "%", s.Opacity, 1, 100, v => s.Opacity = v, 80);
+        Control Hard() => Number("Hardness", "%", s.Hardness, 0, 100, v => s.Hardness = v, 80);
+        Control How() => Ui.Choice([("New selection", SelectHow.New), ("Add to it", SelectHow.Add), ("Take away from it", SelectHow.Subtract)], s.How, v => s.How = v);
+        Control[] Near() => [Number("Tolerance", "%", s.Tolerance, 0, 100, v => s.Tolerance = v), Check("Only what touches", s.Touching, v => s.Touching = v, "Off takes the color from the whole image")];
+        Control[] Writing() => [Color(), Number("Text size", "", s.FontSize, 6, 400, v => s.FontSize = v, 80), FontChoice(s.Font, v => s.Font = v), Check("Bold", s.Bold, v => s.Bold = v)];
+        switch (tool)
+        {
+            case ImageTool.SelectBox or ImageTool.SelectEllipse or ImageTool.Lasso: Add(How(), Ui.Hint("Shift adds and Alt takes away. A click outside clears the selection.")); break;
+            case ImageTool.Wand: Add([How(), .. Near()]); break;
+            case ImageTool.Fill: Add([Color(), .. Near(), Opacity()]); break;
+            case ImageTool.Crop: ShowCrop(); break;
+            case ImageTool.Picker: Add(Color()); break;
+            case ImageTool.Brush: Add(Color(), Brush(), Hard(), Opacity()); break;
+            case ImageTool.Eraser or ImageTool.Clone: Add(Brush(), Hard(), Opacity()); break;
+            case ImageTool.Heal: Add(Brush()); break;
+            case ImageTool.Text or ImageTool.Step or ImageTool.Bubble: Add(Writing()); break;
+            case ImageTool.Arrow or ImageTool.Line: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v)); break;
+            case ImageTool.Rectangle or ImageTool.Ellipse: Add(Color(), Number("Thickness", "", s.LineSize, 1, 100, v => s.LineSize = v), Check("Filled", s.Filled, v => s.Filled = v)); break;
+            case ImageTool.Highlight: Add(Color()); break;
+            case ImageTool.Blur: Add(Number("Strength", "pixels", s.Strength, 2, 100, v => s.Strength = v)); break;
+            case ImageTool.Pixelate: Add(Number("Squares", "pixels", s.Strength, 2, 100, v => s.Strength = v)); break;
+        }
+    }
+
+    static Control FontChoice(string now, Action<string> changed)
+    {
+        var box = Ui.Choice(Fonts.Value, now, changed);
+        box.MaxDropDownHeight = 360;
+        AutomationProperties.SetName(box, "Font");
+        return box;
+    }
+
+    void ShowCrop()
+    {
+        var s = _view.Settings;
+        _options.Children.Clear();
+        var crop = Ui.Button("Crop", Crop, "Keeps only what is inside the box (Enter)");
+        crop.Classes.Add("accent");
+        crop.IsEnabled = _view.CropBox != null;
+        var all = Ui.Row(Ui.Hint("Shape"), Ui.Choice([("Free", 0.0), ("1 : 1", 1.0), ("16 : 9", 16 / 9.0), ("4 : 3", 4 / 3.0), ("3 : 2", 1.5), ("9 : 16", 9 / 16.0)], s.Ratio, v => s.Ratio = v), crop,
+            Ui.Hint(_view.CropBox is { } b ? $"{b.Width} x {b.Height}" : "Drag over what you want to keep"));
+        _options.Children.Add(all);
+    }
+
+    void ShowMark(Mark m, Action<Control[]> add)
+    {
+        // Follows the newest version, because the row is not made again while a slider in it moves.
+        void Set(Func<Mark, Mark> change)
+        {
+            if (Image is not { Layer.Mark: { } now } d) return;
+            var mark = change(now);
+            _keepOptions = true;
+            try { Push(d.With(d.Layer with { Mark = mark, Name = d.Layer.Name == now.Name ? mark.Name : d.Layer.Name }), "Change the mark", true); }
+            finally { _keepOptions = false; }
+        }
+        if (_keepOptions) return;
+        List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }))];
+        if (m.HasText)
+        {
+            all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 80));
+            all.Add(FontChoice(m.Font, v => Set(x => x with { Font = v })));
+            all.Add(Check("Bold", m.Bold, v => Set(x => x with { Bold = v })));
+            all.Add(Ui.Button("Change the text", () => { if (Image?.Layer.Mark is { } now) AskText(now, false); }, "Two clicks on the text do the same"));
+        }
+        else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v })));
+        if (m.Kind is MarkKind.Rectangle or MarkKind.Ellipse) all.Add(Check("Filled", m.Filled, v => Set(x => x with { Filled = v })));
+        add([.. all]);
+    }
+    bool _keepOptions;
+
+    /// <summary>Asks for the text of a mark at its place.</summary>
+    void AskText(Mark mark, bool isNew)
+    {
+        var box = new TextBox { Text = mark.Text, AcceptsReturn = true, MinWidth = 260, MaxWidth = 420, MinHeight = 64, MaxHeight = 240, TextWrapping = TextWrapping.NoWrap };
+        AutomationProperties.SetName(box, "Text");
+        var fly = new Flyout { Placement = PlacementMode.Pointer };
+        void Ready()
+        {
+            fly.Hide();
+            string text = (box.Text ?? "").TrimEnd();
+            if (Image is not { } d) return;
+            if (isNew)
+            {
+                if (text.Length == 0) return;
+                _view.AddMark(d, mark with { Text = text });
+            }
+            else if (d.Layer.Mark is { } now && text != now.Text)
+            {
+                if (text.Length == 0) Delete();
+                else Do("Change the text", x => x.With(x.Layer with { Mark = now with { Text = text }, Name = (now with { Text = text }).Name }));
+            }
+        }
+        box.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.Control) return;
+            e.Handled = true;
+            Ready();
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        var ok = Ui.Button("OK", Ready, "Ctrl+Enter");
+        ok.Classes.Add("accent");
+        fly.Content = Ui.Column(box, Ui.Row(ok, Ui.Button("Cancel", fly.Hide), Ui.Hint("Ctrl+Enter is OK")));
+        // The mouse button that opened it is still down, and its release would close it.
+        Dispatcher.UIThread.Post(() =>
+        {
+            fly.ShowAt(_view);
+            box.Focus();
+            box.SelectAll();
+        }, DispatcherPriority.Background);
+    }
+
+    // --- layers ------------------------------------------------------------------------
+
+    static readonly (string, SKBlendMode)[] Modes =
+    [
+        ("Normal", SKBlendMode.SrcOver), ("Multiply (darker)", SKBlendMode.Multiply), ("Screen (lighter)", SKBlendMode.Screen), ("Overlay (stronger)", SKBlendMode.Overlay), ("Soft light", SKBlendMode.SoftLight),
+        ("Darken", SKBlendMode.Darken), ("Lighten", SKBlendMode.Lighten), ("Add", SKBlendMode.Plus), ("Difference", SKBlendMode.Difference), ("Color", SKBlendMode.Color), ("Hue", SKBlendMode.Hue)
+    ];
+
+    Control LayerPanel()
+    {
+        Button Tool(string name, string shape, string tip, Action act)
+        {
+            var b = ClipTools.Tool(name, shape, tip, act);
+            _needImage.Add(b);
+            return b;
+        }
+        var buttons = Ui.Row(
+            Tool("New layer", ImageTools.Plus, "An empty layer on top of the chosen one", () => Do("New layer", d => d.Add(new() { Name = $"Layer {d.Layers.Count + 1}", Pixels = Pixel.New(d.Width, d.Height) }))),
+            Tool("Copy the layer", ClipTools.Copy, "Makes another one like it", () => Do("Copy the layer", d => d.Add(d.Layer with { Name = d.Layer.Name + " copy" }))),
+            Tool("Layer up", ImageTools.Up, "Over the next one", () => Do("Move the layer", d => d.Move(1))), Tool("Layer down", ImageTools.Down, "Under the next one", () => Do("Move the layer", d => d.Move(-1))),
+            Tool("Join with the one below", ImageTools.Merge, "Makes one layer of the two", () => Do("Join layers", d => d.MergeDown())), Tool("Delete the layer", ClipTools.Delete, "Ctrl+Z brings it back", () => Do("Delete the layer", d => d.Delete())));
+        buttons.Spacing = 4;
+        var list = new Border { Background = Ui.Well, CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Child = new ScrollViewer { Content = _layers } };
+        var all = new Grid { RowDefinitions = new("Auto,*,Auto,Auto"), RowSpacing = 8, Children = { Ui.Heading("Layers"), list, buttons, _layerSettings } };
+        foreach (var (i, c) in all.Children.Index()) Grid.SetRow(c, i);
+        return all;
+    }
+
+    void Choose(int layer)
+    {
+        if (_history == null || Image is not { } d || layer == d.Active || _busy || _inPanel) return;
+        _history.Replace(d with { Active = layer });
+        // The saved version is the same image.
+        SetOnMask(false);
+        ShowAll();
+    }
+
+    void SetOnMask(bool on)
+    {
+        _view.OnMask = on && Image?.Layer.Mask != null;
+        ShowLayers();
+    }
+
+    void ShowLayers()
+    {
+        _layers.Children.Clear();
+        if (Image is not { } d)
+        {
+            _layerSettings.Content = null;
+            return;
+        }
+        if (d.Layer.Mask == null) _view.OnMask = false;
+        for (int i = d.Layers.Count - 1; i >= 0; i--) _layers.Children.Add(LayerRow(d, i));
+        if (!_keepOptions) ShowLayerSettings(d);
+    }
+
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Bitmap> _small = [];
+
+    /// <summary>A small picture of a layer. It is made again only when the layer has changed.</summary>
+    Bitmap Small(object of, Func<SKBitmap> pixels)
+    {
+        if (_small.TryGetValue(of, out var known)) return known;
+        var from = pixels();
+        float scale = Math.Min(40f / from.Width, 30f / from.Height);
+        var b = Pixel.New(40, 30);
+        using (var canvas = new SKCanvas(b))
+        {
+            canvas.Clear(new SKColor(0xB8, 0xBE, 0xC6));
+            canvas.Translate((40 - from.Width * scale) / 2, (30 - from.Height * scale) / 2);
+            canvas.Scale(scale);
+            using var paint = new SKPaint { FilterQuality = SKFilterQuality.Medium, Color = SKColors.White };
+            if (from.ColorType == SKColorType.Alpha8) canvas.DrawRect(0, 0, from.Width, from.Height, new SKPaint { Color = SKColors.Black });
+            canvas.DrawBitmap(from, 0, 0, paint);
+        }
+        var made = new Bitmap(new MemoryStream(ImageFiles.Encode(b, ".png")));
+        _small.Add(of, made);
+        return made;
+    }
+
+    Control LayerRow(ImageDoc d, int i)
+    {
+        var l = d.Layers[i];
+        bool chosen = i == d.Active;
+        var eye = ClipTools.Tool(l.Visible ? "Hide the layer" : "Show the layer", l.Visible ? ImageTools.Eye : ImageTools.NoEye, l.Name, () => Do(l.Visible ? "Hide a layer" : "Show a layer", x => x with { Layers = x.Layers.SetItem(i, x.Layers[i] with { Visible = !l.Visible }) }));
+        (eye.Width, eye.Height, eye.Background, eye.VerticalAlignment, eye.Margin) = (28, 28, Brushes.Transparent, VerticalAlignment.Center, default);
+        Border Picture(Bitmap b, bool edge) => new() { BorderBrush = edge ? Ui.Accent : Ui.Edge, BorderThickness = new Thickness(edge ? 2 : 1), Child = new Avalonia.Controls.Image { Source = b, Width = 40, Height = 30 } };
+        var row = Ui.Row(eye, Picture(Small((object?)l.Pixels ?? l.Mark!, () => l.ToPixels(d.Width, d.Height)), chosen && !_view.OnMask && l.Mask != null));
+        row.Spacing = 6;
+        if (l.Mask != null)
+        {
+            var mask = Picture(Small(l.Mask, () => l.Mask), chosen && _view.OnMask);
+            ToolTip.SetTip(mask, "The mask. Click it, and the brush shows and the eraser hides parts of the layer.");
+            mask.PointerPressed += (_, e) =>
+            {
+                e.Handled = true;
+                Choose(i);
+                SetOnMask(true);
+                if (_view.Tool is not (ImageTool.Brush or ImageTool.Eraser)) Use(ImageTool.Brush);
+                Tell("The brush shows and the eraser hides parts of the layer now. Click the picture of the layer to paint on the image again.");
+            };
+            row.Children.Add(mask);
+        }
+        row.Children.Add(new TextBlock { Text = l.Name, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = l.Mask != null ? 86 : 132, VerticalAlignment = VerticalAlignment.Center, Opacity = l.Visible ? 1 : 0.5 });
+        var all = new Border { Background = chosen ? Ui.Chosen : Brushes.Transparent, CornerRadius = new CornerRadius(5), Padding = new Thickness(4, 3), Child = row };
+        AutomationProperties.SetName(all, "Layer " + l.Name);
+        all.PointerPressed += (_, e) =>
+        {
+            if (e.Handled || _busy || _inPanel) return;
+            if (e.ClickCount == 2)
+            {
+                Ui.AskName(all, l.Name, name => Do("Rename the layer", x => x.With(x.Layer with { Name = name })));
+                return;
+            }
+            if (i == Image?.Active) SetOnMask(false);
+            else Choose(i);
+        };
+        return all;
+    }
+
+    void ShowLayerSettings(ImageDoc d)
+    {
+        void Set(string what, Func<ImageLayer, ImageLayer> change)
+        {
+            if (Image is not { } now) return;
+            _keepOptions = true;
+            try { Push(now.With(change(now.Layer)), what, true); }
+            finally { _keepOptions = false; }
+        }
+        var mode = Ui.Choice(Modes, d.Layer.Blend, v => Set("Change how layers mix", l => l with { Blend = v }));
+        mode.HorizontalAlignment = HorizontalAlignment.Stretch;
+        ToolTip.SetTip(mode, "How the layer mixes with the ones below it");
+        AutomationProperties.SetName(mode, "Mix");
+        var all = Ui.Column(Number("Opacity", "%", d.Layer.Opacity, 0, 100, v => Set("Change the opacity", l => l with { Opacity = v }), 88), mode);
+        all.IsEnabled = !_inPanel;
+        _layerSettings.Content = all;
+    }
+
+    // --- small windows in the place of the layers --------------------------------------
+
+    Action? _cancelPanel;
+
+    /// <summary>Opens settings beside the image, so that the image can be seen meanwhile.</summary>
+    /// <param name="ok">Returns whether the panel closes.</param>
+    void Panel(string title, string okText, Func<bool> ok, params Control[] body)
+    {
+        if (_busy || _inPanel || _view.Busy) return;
+        _view.Cancel();
+        _inPanel = true;
+        void Leave()
+        {
+            _inPanel = false;
+            _cancelPanel = null;
+            (_side.Content, _side.Width, _cover.IsVisible, _cover.Child) = (_layerPanel, 272, false, null);
+            _closed?.Invoke();
+            _closed = null;
+            _view.Locked = false;
+            _view.Preview(null);
+            ShowButtons();
+            ShowLayers();
+            _view.Focus();
+        }
+        _cancelPanel = Leave;
+        var yes = Ui.Button(okText, () =>
+        {
+            if (_busy) return;
+            bool done;
+            // The edit comes after the panel has closed.
+            try { done = ok(); }
+            catch (InvalidOperationException e)
+            {
+                Tell(e.Message, true);
+                return;
+            }
+            if (done && _inPanel) Leave();
+        });
+        yes.Classes.Add("accent");
+        var all = Ui.Column([Ui.Heading(title), .. body]);
+        // Room for the bar that scrolls it.
+        all.Margin = new Thickness(0, 0, 14, 0);
+        _side.Content = new DockPanel { Children = { Docked(okText == "Close" ? Ui.Row(yes) : Ui.Row(yes, Ui.Button("Cancel", Leave)), Dock.Bottom), new ScrollViewer { Content = all, Margin = new Thickness(0, 0, 0, 10) } } };
+        ShowButtons();
+    }
+
+    void ClosePanel() => _cancelPanel?.Invoke();
+
+    static Control Under(string name, string unit, int now, int least, int most, Action<int> changed)
+    {
+        var row = (StackPanel)Number(name, unit, now, least, most, changed, 130);
+        var label = row.Children[0];
+        row.Children.RemoveAt(0);
+        return new StackPanel { Spacing = 2, Children = { label, row } };
+    }
+
+    /// <summary>Settings that show on the image at once. Only the newest is worked out when they change fast.</summary>
+    /// <returns>What to call when a setting has changed.</returns>
+    Action Live(string title, Func<Func<SKBitmap, SKBitmap>?> make, params Control[] body)
+    {
+        if (Image is not { } d || _busy || _inPanel || _view.Busy) return () => { };
+        try { PixelsOf(d); }
+        catch (InvalidOperationException e)
+        {
+            Tell(e.Message, true);
+            return () => { };
+        }
+        bool again = false, runs = false, open = true;
+        ImageDoc? made = null;
+        Func<SKBitmap, SKBitmap>? madeWith = null;
+        async void Show()
+        {
+            again = true;
+            if (runs) return;
+            runs = true;
+            while (again && open)
+            {
+                again = false;
+                var change = make();
+                var now = change == null ? null : await Task.Run(() => Changed(d, change));
+                (made, madeWith) = (now, change);
+                if (open && _inPanel) _view.Preview(now);
+            }
+            runs = false;
+        }
+        Panel(title, "OK", () =>
+        {
+            open = false;
+            var change = make();
+            ClosePanel();
+            if (change == null) return true;
+            if (made != null && !again && !runs) Push(made, title);
+            else Change(title, change);
+            return true;
+        }, body);
+        Show();
+        return Show;
+    }
+
+    void AskOne(string title, string name, string unit, int now, int least, int most, Func<SKBitmap, int, SKBitmap> change)
+    {
+        Action show = () => { };
+        show = Live(title, () => { int v = now; return b => change(b, v); }, Under(name, unit, now, least, most, v => { now = v; show(); }));
+    }
+
+    void AskLight()
+    {
+        int bright = 0, contrast = 0;
+        Action show = () => { };
+        show = Live("Brightness and contrast", () => { var c = Adjust.Light(bright, contrast); return (bright, contrast) == (0, 0) ? null : b => Pixel.Each(b, c); },
+            Under("Brightness", "", 0, -100, 100, v => { bright = v; show(); }), Under("Contrast", "", 0, -100, 100, v => { contrast = v; show(); }));
+    }
+
+    void AskColor()
+    {
+        int hue = 0, strong = 0, light = 0;
+        Action show = () => { };
+        show = Live("Colors", () => { var c = Adjust.Color(hue, strong, light); return (hue, strong, light) == (0, 0, 0) ? null : b => Pixel.Each(b, c); },
+            Under("Hue", "°", 0, -180, 180, v => { hue = v; show(); }), Under("How strong", "", 0, -100, 100, v => { strong = v; show(); }), Under("Lightness", "", 0, -100, 100, v => { light = v; show(); }));
+    }
+
+    void AskLevels()
+    {
+        if (Image is not { Layer.Pixels: { } pixels } d)
+        {
+            Live("Levels", () => null);
+            return;
+        }
+        int black = 0, white = 255, middle = 100;
+        int[] histogram = Pixel.Histogram(pixels, d.Selected);
+        var picture = new HistogramView(histogram);
+        Action show = () => { };
+        void Set()
+        {
+            picture.Ends = (black, white);
+            show();
+        }
+        var body = new ContentControl();
+        void Fill() => body.Content = Ui.Column(Under("Black begins at", "", black, 0, 254, v => { black = v; Set(); }), Under("White begins at", "", white, 1, 255, v => { white = v; Set(); }), Under("Middle", "%", middle, 20, 400, v => { middle = v; Set(); }));
+        Fill();
+        show = Live("Levels", () =>
+        {
+            if (white <= black) return null;
+            var c = Adjust.Levels(black, white, middle / 100.0);
+            return (black, white, middle) == (0, 255, 100) ? null : b => Pixel.Each(b, c);
+        }, picture, body, Ui.Button("Automatic", () =>
+        {
+            (black, white) = Adjust.AutoLevels(histogram);
+            Fill();
+            Set();
+        }, "Spreads the light from black to white"));
+    }
+
+    void AskCurves()
+    {
+        if (Image is not { Layer.Pixels: { } pixels } d)
+        {
+            Live("Curves", () => null);
+            return;
+        }
+        var curve = new CurveView(Pixel.Histogram(pixels, d.Selected));
+        var show = Live("Curves", () => { if (curve.Plain) return null; var c = curve.Change; return b => Pixel.Each(b, c); },
+            Ui.Choice([("Light", 0), ("Red", 1), ("Green", 2), ("Blue", 3)], 0, v => curve.Channel = v), curve, Ui.Hint("Click the line to add a point and drag it. Drag a point out of the box to delete it."), Ui.Button("Straight again", curve.Reset));
+        curve.Changed += show;
+    }
+
+    void AskFeather()
+    {
+        int soft = 10;
+        Panel("Soft edge", "OK", () => { ClosePanel(); Do("Soft edge", d => d with { Selected = d.Selected?.Feather(soft) }); return true; }, Under("Width", "pixels", soft, 1, 200, v => soft = v), Ui.Hint("What you then delete, move or change fades out at the edge."));
+    }
+
+    static NumericUpDown Size(string name, int now, Action<int> changed)
+    {
+        var n = Ui.Number(now, 1, ImageDoc.MostSide, 1, changed);
+        AutomationProperties.SetName(n, name);
+        n.HorizontalAlignment = HorizontalAlignment.Left;
+        return n;
+    }
+
+    void AskNew()
+    {
+        int w = 1280, h = 720;
+        string back = "white";
+        NumericUpDown wide = Size("Width", w, v => w = v), high = Size("Height", h, v => h = v);
+        var ready = Ui.Choice([("Choose a size", (0, 0)), ("1920 x 1080 (screen)", (1920, 1080)), ("1280 x 720", (1280, 720)), ("1080 x 1080 (square)", (1080, 1080)), ("512 x 512 (icon)", (512, 512)), ("288 x 288 (Stream Deck key)", (288, 288))], (0, 0), v => { if (v.Item1 > 0) (wide.Value, high.Value) = (v.Item1, v.Item2); });
+        Panel("New image", "Make", () =>
+        {
+            var doc = ImageDoc.Empty(w, h, back switch { "white" => SKColors.White, "black" => SKColors.Black, "color" => _view.Settings.Color, _ => SKColors.Transparent });
+            ClosePanel();
+            Take(doc, "New image", null);
+            return true;
+        }, ready, Ui.Field("Width in pixels", wide), Ui.Field("Height in pixels", high), Ui.Field("Background", Ui.Choice([("White", "white"), ("See-through", "none"), ("Black", "black"), ("The chosen color", "color")], back, v => back = v)));
+    }
+
+    void AskResize()
+    {
+        if (Image is not { } d) return;
+        int w = d.Width, h = d.Height;
+        bool same = true, smooth = true, mine = false;
+        NumericUpDown wide = null!, high = null!;
+        void Set(bool first, int v)
+        {
+            if (first) w = v; else h = v;
+            if (!same || mine) return;
+            mine = true;
+            if (first) high.Value = h = Math.Clamp((int)Math.Round((double)v * d.Height / d.Width), 1, ImageDoc.MostSide);
+            else wide.Value = w = Math.Clamp((int)Math.Round((double)v * d.Width / d.Height), 1, ImageDoc.MostSide);
+            mine = false;
+        }
+        wide = Size("Width", w, v => Set(true, v));
+        high = Size("Height", h, v => Set(false, v));
+        var half = Ui.Row([.. new[] { 25, 50, 200 }.Select(p => Ui.Button($"{p} %", () =>
+        {
+            mine = true;
+            (wide.Value, high.Value) = (Math.Clamp(d.Width * p / 100, 1, ImageDoc.MostSide), Math.Clamp(d.Height * p / 100, 1, ImageDoc.MostSide));
+            mine = false;
+        }))]);
+        Panel("Change the size", "OK", () =>
+        {
+            ImageDoc.Check(w, h);
+            ClosePanel();
+            if ((w, h) != (d.Width, d.Height)) Whole("Change the size", x => ImageEdit.Resize(x, w, h, smooth));
+            return true;
+        }, Ui.Field("Width in pixels", wide), Ui.Field("Height in pixels", high), Check("Keep the shape", same, v => same = v), half, Check("Smooth", smooth, v => smooth = v, "Off keeps hard pixels, for pixel art"));
+    }
+
+    void AskCanvas()
+    {
+        if (Image is not { } d) return;
+        int w = d.Width, h = d.Height;
+        double x = 0.5, y = 0.5;
+        var places = new UniformGridOf9((a, b) => (x, y) = (a, b));
+        Panel("Room around the image", "OK", () =>
+        {
+            ImageDoc.Check(w, h);
+            ClosePanel();
+            if ((w, h) != (d.Width, d.Height)) Whole("Room around the image", i => ImageEdit.Canvas(i, w, h, x, y));
+            return true;
+        }, Ui.Field("Width in pixels", Size("Width", w, v => w = v)), Ui.Field("Height in pixels", Size("Height", h, v => h = v)), Ui.Field("Where the image goes", places));
+    }
+
+    void AskRotate()
+    {
+        if (Image is not { } d) return;
+        int angle = 0, asked = 0;
+        async void Show()
+        {
+            int mine = ++asked;
+            await Task.Delay(60);
+            if (mine != asked || !_inPanel) return;
+            int a = angle;
+            // A small copy is enough to see the angle.
+            var doc = a == 0 ? d : await Task.Run(() => ImageEdit.Rotate(ImageDoc.Of(d.Render()), a / 10.0));
+            if (mine == asked && _inPanel) _view.Preview(ImageEdit.Canvas(doc, d.Width, d.Height));
+        }
+        var number = new NumericUpDown { Value = 0, Minimum = -180, Maximum = 180, Increment = 1, FormatString = "0.0", Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
+        AutomationProperties.SetName(number, "Angle");
+        var bar = new Slider { Minimum = -45, Maximum = 45, Value = 0, Width = 236 };
+        number.ValueChanged += (_, e) =>
+        {
+            if (e.NewValue is not { } v) return;
+            angle = (int)Math.Round(v * 10);
+            bar.Value = (double)v;
+            Show();
+        };
+        bar.ValueChanged += (_, e) => { if (Math.Abs(e.NewValue - Math.Clamp(angle / 10.0, -45, 45)) > 0.06) number.Value = (decimal)Math.Round(e.NewValue, 1); };
+        Panel("Turn by an angle", "OK", () =>
+        {
+            ClosePanel();
+            if (angle != 0) Whole("Turn", x => ImageEdit.Rotate(x, angle / 10.0));
+            return true;
+        }, Ui.Field("Degrees to the right", number), bar, Ui.Hint("The image grows so that its corners fit. Crop it afterwards if you want straight edges."));
+    }
+
+    void AskBackground()
+    {
+        if (Image is not { } d || _model.Backgrounds is not { } remover)
+        {
+            Tell("Backgrounds can't be removed here.", true);
+            return;
+        }
+        Panel("Remove the background", "Remove", () =>
+        {
+            ClosePanel();
+            _ = RemoveBackground(remover);
+            return true;
+        }, Ui.Hint("Finds the main thing in the layer, such as a person, an animal or a product, and hides everything else with a mask. Nothing is deleted: paint on the mask to bring parts back. The image does not leave this computer."
+            + (remover.Ready ? "" : $" The first time, the network that does it is downloaded from GitHub ({BackgroundRemover.Megabytes} MB).")));
+    }
+
+    public async Task RemoveBackground(IBackgroundRemover remover)
+    {
+        if (Image is not { } d) return;
+        using var job = _job = new();
+        await Work("Removing the background", async () =>
+        {
+            var pixels = PixelsOf(d);
+            int shown = -1;
+            await Task.Run(() => remover.Prepare(part =>
+            {
+                int percent = (int)(part * 100);
+                if (Interlocked.Exchange(ref shown, percent) != percent) Dispatcher.UIThread.Post(() => { if (_busy) Tell($"Downloading what is needed for it: {percent} %"); });
+            }, job.Token));
+            Tell("Removing the background…");
+            var mask = await Task.Run(() => MaskOf(remover.Look(ToPicture(pixels), job.Token), d));
+            Push(d.With(d.Layer with { Mask = mask }), "Remove the background");
+            SetOnMask(true);
+            Tell("The background is hidden. If something is missing, paint it back with the brush, or hide more with the eraser.");
+        });
+        _job = null;
+    }
+
+    static unsafe SKBitmap MaskOf(byte[] main, ImageDoc d)
+    {
+        var mask = Pixel.NewMask(d.Width, d.Height);
+        for (int y = 0; y < d.Height; y++) main.AsSpan(y * d.Width, d.Width).CopyTo(new Span<byte>(Pixel.Row(mask, y), d.Width));
+        // What a mask hid before stays hidden.
+        if (d.Layer.Mask is { } old)
+            for (int y = 0; y < d.Height; y++)
+            {
+                byte* a = Pixel.Row(mask, y), b = Pixel.Row(old, y);
+                for (int x = 0; x < d.Width; x++) a[x] = Math.Min(a[x], b[x]);
+            }
+        return mask;
+    }
+
+    /// <summary>For the parts of the app that do not know layers. White comes behind what is see-through, or its place is marked as a hole.</summary>
+    static unsafe Picture ToPicture(SKBitmap b, bool holes = false)
+    {
+        var all = new byte[b.Width * b.Height * 4];
+        bool any = false;
+        for (int y = 0; y < b.Height; y++)
+        {
+            byte* p = Pixel.Row(b, y);
+            for (int x = 0, i = y * b.Width * 4; x < b.Width; x++, i += 4, p += 4)
+            {
+                if (holes && p[3] != 255)
+                {
+                    any = true;
+                    continue;
+                }
+                int white = 255 - p[3];
+                (all[i], all[i + 1], all[i + 2], all[i + 3]) = ((byte)(p[0] + white), (byte)(p[1] + white), (byte)(p[2] + white), 255);
+            }
+        }
+        return new(b.Width, b.Height, all, any);
+    }
+
+    // --- out of here -------------------------------------------------------------------
+
+    void AskExport()
+    {
+        if (Image is not { } d) return;
+        string ending = ".png";
+        int quality = ImageFiles.UsualQuality, longest = Math.Max(d.Width, d.Height), asked = 0;
+        var about = Ui.Hint("");
+        byte[] Make(string kind, int q, int side)
+        {
+            using var all = d.Render();
+            var (w, h) = Fitted(all.Width, all.Height, side);
+            if ((w, h) == (all.Width, all.Height)) return ImageFiles.Encode(all, kind, q);
+            using var small = ImageEdit.Scaled(all, w, h);
+            return ImageFiles.Encode(small, kind, q);
+        }
+        Control level = null!;
+        level = Under("Quality", "%", quality, 1, 100, v => { quality = v; Show(); });
+        async void Show()
+        {
+            level.IsVisible = ending is ".jpg" or ".webp";
+            int mine = ++asked;
+            about.Text = "";
+            await Task.Delay(250);
+            if (mine != asked) return;
+            try
+            {
+                long size = (await Task.Run(() => Make(ending, quality, longest))).Length;
+                if (mine != asked) return;
+                var (w, h) = Fitted(d.Width, d.Height, longest);
+                about.Text = $"{w} x {h} pixels, {(size < 1_000_000 ? $"{Math.Max(1, size / 1000)} kB" : string.Create(CultureInfo.InvariantCulture, $"{size / 1e6:0.0} MB"))}";
+            }
+            catch (InvalidOperationException e) { about.Text = e.Message; }
+        }
+        Panel("Export", "Save…", () =>
+        {
+            asked++;
+            ClosePanel();
+            _ = Export();
+            return true;
+        }, Ui.Field("Format", Ui.Choice(ImageFiles.Writes.Where(w => w.Ending != ImageFiles.Own), ending, v => { ending = v; Show(); })), level, Ui.Field("Longest side in pixels", Size("Longest side", longest, v => { longest = Math.Min(v, Math.Max(d.Width, d.Height)); Show(); })), about);
+        Show();
+
+        async Task Export()
+        {
+            if (await PickPlace(ending) is not { } path) return;
+            await Work("Saving", async () =>
+            {
+                await Task.Run(() => File.WriteAllBytes(path, Make(Path.GetExtension(path), quality, longest)));
+                Tell($"Saved: {path}");
+            });
+        }
+    }
+
+    internal static (int Width, int Height) Fitted(int width, int height, int longest)
+    {
+        double scale = Math.Min(1, (double)longest / Math.Max(width, height));
+        return (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
+    }
+
+    async Task AskConvert()
+    {
+        if (_busy || _inPanel || TopLevel.GetTopLevel(this) is not { } top) return;
+        var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose the images to convert", AllowMultiple = true, FileTypeFilter = [new("Images") { Patterns = ImageFiles.Reads }] });
+        string[] files = [.. picked.Select(f => f.TryGetLocalPath()).OfType<string>()];
+        if (files.Length == 0) return;
+        string ending = ".jpg";
+        int quality = ImageFiles.UsualQuality, longest = ImageDoc.MostSide;
+        bool smaller = false;
+        var side = Size("Longest side", 1920, v => longest = v);
+        side.IsEnabled = false;
+        Panel("Convert files", "Convert", () =>
+        {
+            int most = smaller ? longest == ImageDoc.MostSide ? 1920 : longest : ImageDoc.MostSide;
+            ClosePanel();
+            _ = Convert(files, ending, quality, most);
+            return true;
+        }, Ui.Hint(files.Length == 1 ? "1 image" : $"{files.Length} images"), Ui.Field("Format", Ui.Choice(ImageFiles.Writes.Where(w => w.Ending != ImageFiles.Own), ending, v => ending = v)), Under("Quality of JPG and WebP", "%", quality, 1, 100, v => quality = v),
+            Check("Make big ones smaller", smaller, v => side.IsEnabled = smaller = v), Ui.Field("Longest side in pixels", side), Ui.Hint("The copies go beside the originals, which stay as they are."));
+    }
+
+    public Task Convert(IReadOnlyList<string> files, string ending, int quality, int longest) => Work("Converting", async () =>
+    {
+        int done = 0;
+        List<string> bad = [];
+        foreach (string file in files)
+        {
+            Tell($"Converting {done + bad.Count + 1} of {files.Count}");
+            try
+            {
+                await Task.Run(() =>
+                {
+                    using var all = ImageFiles.Open(file).Render();
+                    var (w, h) = Fitted(all.Width, all.Height, longest);
+                    byte[] data;
+                    if ((w, h) == (all.Width, all.Height)) data = ImageFiles.Encode(all, ending, quality);
+                    else
+                    {
+                        using var small = ImageEdit.Scaled(all, w, h);
+                        data = ImageFiles.Encode(small, ending, quality);
+                    }
+                    string start = Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file)), to = start + ending;
+                    for (int n = 2; File.Exists(to); n++) to = $"{start} {n}{ending}";
+                    File.WriteAllBytes(to, data);
+                });
+                done++;
+            }
+            catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                bad.Add(Path.GetFileName(file));
+                Log.Write($"ImageMacro could not convert an image: {e.Message}");
+            }
+        }
+        Tell((done == 1 ? "1 image was converted." : $"{done} images were converted.") + (bad.Count > 0 ? $" These could not be: {string.Join(", ", bad)}." : ""), bad.Count > 0);
+    });
+
+    /// <summary>All layers together, or the selected part of them.</summary>
+    SKBitmap? Chosen() => Image is { } d ? PartOf(d.Render(), d.Selected ?? Selection.All(d.Width, d.Height)) : null;
+
+    void MakeMacro()
+    {
+        if (Chosen() is not { } b) return;
+        if (Math.Max(b.Width, b.Height) > Picture.MostSide)
+        {
+            Tell($"A macro can look for an image of at most {Picture.MostSide} x {Picture.MostSide} pixels, and this is {b.Width} x {b.Height}. Select only the part to look for.", true);
+            return;
+        }
+        var picture = ToPicture(b, true);
+        if (Pixel.Bounds(b).IsEmpty || picture.HasHoles && Enumerable.Range(0, b.Width * b.Height).All(i => picture.Pixels[i * 4 + 3] == 0))
+        {
+            Tell("It is see-through all over, so there is nothing to look for.", true);
+            return;
+        }
+        var c = _model.Config;
+        var macro = new Macro { Id = Macro.NewId(), Name = c.FreeMacroName($"Find {Path.GetFileNameWithoutExtension(_title)}"), Folder = Config.General, Steps = [new() { Kind = StepKind.FindImage, Image = picture.ToText(), Tolerance = 0, Area = SearchArea.Screen, MoveThere = true, TimeoutMs = 5000 }] };
+        c.Macros.Add(macro);
+        _model.Touch();
+        Tell($"The macro \"{macro.Name}\" finds this on the screen and moves the mouse there. It is in the folder General of the Macro Recorder.");
+    }
+
+    void AskDeck()
+    {
+        var decks = _model.Devices.OfType<DeckSession>().ToList();
+        if (decks.Count == 0 || Chosen() is not { } image) return;
+        var deck = decks.FirstOrDefault(x => x.Status.Present) ?? decks[0];
+        string page = deck.Page;
+        var keys = new ContentControl();
+        void Show()
+        {
+            var profile = _model.ProfileOf(deck.Device);
+            if (profile.DeckPages.All(p => p.Id != page)) page = profile.DeckPages[0].Id;
+            var grid = new Avalonia.Controls.Primitives.UniformGrid { Columns = deck.Model.Columns, Rows = deck.Model.Rows, ColumnSpacing = 4, RowSpacing = 4, HorizontalAlignment = HorizontalAlignment.Left };
+            double side = Math.Min(44, 236.0 / deck.Model.Columns - 4);
+            for (int y = 0; y < deck.Model.Rows; y++)
+                for (int x = 0; x < deck.Model.Columns; x++)
+                {
+                    var place = new DeckPlace(page, $"{x},{y}");
+                    bool used = profile.DeckLookOf(place)?.Image != null;
+                    var b = new Button { Width = side, Height = side, Padding = new Thickness(0), BorderBrush = used ? Ui.Accent : Ui.Edge, BorderThickness = new Thickness(1) };
+                    AutomationProperties.SetName(b, place.Name);
+                    ToolTip.SetTip(b, used ? $"{place.Name}. It has a picture already, and the new one takes its place." : place.Name);
+                    b.Click += (_, _) =>
+                    {
+                        ClosePanel();
+                        ToDeck(deck, place, image);
+                    };
+                    grid.Children.Add(b);
+                }
+            List<Control> all = [];
+            if (decks.Count > 1) all.Add(Ui.Field("Device", Ui.Choice(decks.Select(x => (_model.TitleOf(x.Device), x)), deck, v => { deck = v; page = v.Page; Show(); })));
+            if (profile.DeckPages.Count > 1) all.Add(Ui.Field("Page", Ui.Choice(profile.DeckPages.Select(p => (p.Name, p.Id)), page, v => { page = v; Show(); })));
+            all.Add(grid);
+            keys.Content = Ui.Column([.. all]);
+        }
+        Show();
+        Panel("To a Stream Deck key", "Close", () => true, Ui.Hint(image.Width == image.Height ? "Click the key." : "Click the key. Keys are square, so a square image fills them best."), keys);
+    }
+
+    public void ToDeck(DeckSession deck, DeckPlace place, SKBitmap image)
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"ImageMacro-{Guid.NewGuid():N}.png");
+        try
+        {
+            File.WriteAllBytes(file, ImageFiles.Encode(image, ".png"));
+            if (DeckPainter.Keep(file) is not { } name) return;
+            var profile = _model.ProfileOf(deck.Device);
+            profile.SetDeckLook(place, (profile.DeckLookOf(place) ?? new DeckLook()) with { Image = name });
+            _model.Touch();
+            Tell($"The image is on the Stream Deck: {place.Name}.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Tell($"The image could not be put on the key: {e.Message}", true); }
+        finally { File.Delete(file); }
+    }
+}
+
+/// <summary>Chooses one of nine places.</summary>
+sealed class UniformGridOf9 : Avalonia.Controls.Primitives.UniformGrid
+{
+    static readonly string[] Names = ["Top left", "Top", "Top right", "Left", "Middle", "Right", "Bottom left", "Bottom", "Bottom right"];
+
+    public UniformGridOf9(Action<double, double> chosen)
+    {
+        (Columns, Rows, ColumnSpacing, RowSpacing, HorizontalAlignment) = (3, 3, 4, 4, HorizontalAlignment.Left);
+        for (int i = 0; i < 9; i++)
+        {
+            int at = i;
+            var b = new Button { Width = 34, Height = 28, Background = i == 4 ? Ui.Chosen : Ui.Line };
+            AutomationProperties.SetName(b, Names[i]);
+            ToolTip.SetTip(b, Names[i]);
+            b.Click += (_, _) =>
+            {
+                foreach (var c in Children.OfType<Button>()) c.Background = c == b ? Ui.Chosen : Ui.Line;
+                chosen(at % 3 / 2.0, at / 3 / 2.0);
+            };
+            Children.Add(b);
+        }
+    }
+}

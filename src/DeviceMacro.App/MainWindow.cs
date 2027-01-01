@@ -5,6 +5,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using DeviceMacro.App.Images;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -79,6 +80,7 @@ public sealed class MainWindow : Window
     public SoundPage? Sound { get; }
     public RecorderPart Recorder { get; }
     public ClipPart ClipMacro { get; }
+    public ImagePart ImageMacro { get; }
     Page Shown => (Page?)_open.Part ?? _home;
 
     public MainWindow(AppModel model)
@@ -94,6 +96,7 @@ public sealed class MainWindow : Window
         Sound = model.Sound != null ? new SoundPage(model) : null;
         Recorder = new RecorderPart(model);
         ClipMacro = new ClipPart(model);
+        ImageMacro = new ImagePart(model);
         model.TitleOf = id => _pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
         _home = new HomePage(model, [.. _pages]);
 
@@ -122,6 +125,8 @@ public sealed class MainWindow : Window
         ClipMacro.NewWindow += () => NewClipWindow();
         ClipMacro.OpenBeside += (file, note) => _ = ShowClip(file, note, new(ClipAfter.Open));
         ClipMacro.RecordBeside += () => ((ClipPart)NewClipWindow().Part).StartRecording();
+        Add(list, ImageMacro);
+        ImageMacro.NewWindow += with => NewImageWindow(with);
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
@@ -281,6 +286,7 @@ public sealed class MainWindow : Window
     PartWindow PopOut(Entry entry)
     {
         if (entry.Part == ClipMacro) return NewClipWindow();
+        if (entry.Part == ImageMacro) return NewImageWindow();
         var last = entry.More.LastOrDefault(m => m.Window != null)?.Window ?? (Window)this;
         var extra = entry.More.FirstOrDefault(m => m.Window == null);
         if (extra == null)
@@ -357,6 +363,38 @@ public sealed class MainWindow : Window
         _clipWindows.Add(w);
         w.Show();
         ClipWindowOpened?.Invoke(w);
+        return w;
+    }
+
+    readonly List<PartWindow> _imageWindows = [];
+
+    /// <summary>One more ImageMacro, with an image of its own.</summary>
+    /// <param name="with">What is open there at first.</param>
+    public PartWindow NewImageWindow((ImageDoc Doc, string Name, string? File)? with = null)
+    {
+        var part = new ImagePart(_model);
+        var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon, WindowStartupLocation = WindowStartupLocation.Manual, Position = Below(_imageWindows.LastOrDefault() ?? (Window)this) };
+        part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
+        part.NewWindow += more => NewImageWindow(more);
+        bool sure = false;
+        w.Closing += (_, e) =>
+        {
+            if (sure || part.Saved || e.CloseReason != WindowCloseReason.WindowClosing) return;
+            e.Cancel = true;
+            part.IfSaved(part.View, () =>
+            {
+                sure = true;
+                w.Close();
+            });
+        };
+        w.Closed += (_, _) =>
+        {
+            _imageWindows.Remove(w);
+            part.Leave();
+        };
+        _imageWindows.Add(w);
+        w.Show();
+        if (with is var (doc, title, file)) part.SetImage(doc, title, file);
         return w;
     }
 

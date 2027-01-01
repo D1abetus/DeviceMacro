@@ -21,9 +21,12 @@ lpx64             Copyright (c) 2026 ben van 't ende. The colors and much of wha
                   https://github.com/benvantende/lpx64
 Object model      YOLOX-m. Copyright (c) 2021-2022 Megvii Inc. Recognizes objects. Apache License 2.0. Not a part of the program:
                   it is downloaded from https://github.com/Megvii-BaseDetection/YOLOX when it is first needed.
+Background model  U2-Net. By Xuebin Qin and others. Finds the main thing in an image. Apache License 2.0. Not a part of the
+                  program: it is downloaded from https://github.com/danielgatis/rembg when it is first needed.
+                  https://github.com/xuebinqin/U-2-Net
 prompt_fi.wav     Made with the Piper voice fi_FI-harri-medium, whose recordings are CC0.
 ZXing-C++         Copyright 2016 Nu-book Inc. and 2020 onwards Axel Waggershauser, from ZXing by the ZXing authors. Reads barcodes
-                  and QR codes. Apache License 2.0. https://github.com/zxing-cpp/zxing-cpp
+                  and QR codes, and makes QR codes. Apache License 2.0. https://github.com/zxing-cpp/zxing-cpp
 Zint              Copyright (C) 2008-2026 Robin Stuart. A part of ZXing-C++ that makes barcodes. BSD 3-Clause License.
                   https://github.com/zint/zint
 Visual C++ runtime  Copyright (c) Microsoft Corporation. Distributed under the terms of Microsoft Visual Studio.
