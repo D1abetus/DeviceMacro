@@ -4,7 +4,7 @@ using DeviceMacro.Core;
 namespace DeviceMacro.App;
 
 /// <summary>Holds the settings, saves them, and passes changes to the devices. Used from the UI thread.</summary>
-public sealed partial class AppModel : IRunningMacros, IDisposable
+public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposable
 {
     readonly MacroPlayer _player;
     readonly DispatcherTimer _saveTimer, _frontTimer, _lockTimer;
@@ -32,6 +32,9 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         [.. Devices.Where(d => d.Status.Present || d.Off || Config.FoldersMade.Contains(d.Device) || InRules(d.Device)).Select(d => (d.Device, TitleOf(d.Device))),
             (DeviceIds.Sound, "SoundMacro"), (DeviceIds.Voice, "VoiceMacro")];
 
+    /// <summary>The name of one of <see cref="ProfileParts"/>, also when the device is not here now.</summary>
+    public string PartName(string part) => ProfileParts.FirstOrDefault(p => p.Part == part).Name ?? Config.KnownAs(part)?.Name ?? TitleOf(part);
+
     /// <summary>The profile of all connected devices, SoundMacro and VoiceMacro, or null while they have different ones.</summary>
     public Profile? CommonProfile => Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.Sound).Append(DeviceIds.Voice)
         .Select(ProfileOf).Distinct().ToList() is [var one] ? one : null;
@@ -50,7 +53,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     /// <summary>Records clips for the "Record sound" step.</summary>
     public ClipRecorder? Clips { get; }
     readonly HotKeys _keys = new();
-    readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? new() : null;
+    readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? WindowsLoad.Shared : null;
     readonly IInputWatcher? _watcher;
     readonly IInputSender _input;
     IDisposable? _ripple;
@@ -105,19 +108,23 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null, IEventSource? events = null)
     {
         Vocals = vocals;
         Updater = updater;
         _input = input;
         Config = Config.Load(Paths.Config, out var problem);
+        Log.Use(Config.Log);
         Notice = problem;
-        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Screenshots = Screenshots, Speaker = Speaker = speaker };
+        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
+        _player.Devices = this;
         _player.Obs = Obs = new ObsLink(Connections);
         _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
         _player.Gamepad = Gamepad = new(gamepad ?? VigemGamepad.Open) { Look = Config.GamepadLook };
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
+        MacroText.ProfileName = id => Config.FindProfile(id)?.Name;
+        MacroText.PartName = PartName;
         Recorder = new(this, _player, _keys, watcher);
         ClipParts = new(SetHotKeys);
         _keys.Pressed += use => Post(() => OnHotKey(use));
@@ -129,6 +136,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         _player.Ended += _ => MacrosRunningChanged?.Invoke();
         _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
         _player.PauseChanged += () => MacrosRunningChanged?.Invoke();
+        _player.LockActed += (name, what) => Post(() => Say($"{(name.Length > 0 ? $"\"{name}\"" : "The macro")} was {(what == LockAction.Pause ? "paused" : "stopped")}, because the computer was locked."));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via);
         Batteries = new(this);
@@ -165,6 +173,10 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         _saveTimer.Tick += (_, _) => Save();
         _frontTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _frontTimer.Tick += (_, _) => FollowProgram();
+        Events = events;
+        if (events != null) _events = new(events);
+        _eventTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _eventTimer.Tick += (_, _) => _ = LookAtEvents();
     }
 
     /// <summary>Read by the recorder on its own thread, so replaced as a whole.</summary>
@@ -330,15 +342,19 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     {
         if (Config.FindMacro(Config.StartMacro) is not { } macro) return;
         // Right after the start the devices are still being connected, and a step that needs one would stop the macro.
-        var kinds = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.Steps : []).Select(s => s.Kind).ToHashSet();
-        bool Ready() => (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
+        var steps = _player.Library.Values.Append(macro).SelectMany(m => m == macro || Runs(macro, m.Id) ? m.Steps : []).ToList();
+        var kinds = steps.Select(s => s.Kind).ToHashSet();
+        // A device that is asked about may be on its way too.
+        var asked = steps.Select(s => s.If ?? s).Where(s => s.Kind == StepKind.IfDevice && !string.IsNullOrEmpty(s.Part)).Select(s => s.Part).ToHashSet();
+        var charges = steps.Select(s => s.If ?? s).Where(s => s is { Kind: StepKind.IfBattery or StepKind.IfCharging, Part: not (DeviceIds.Computer or "") }).Select(s => s.Part).ToHashSet();
+        bool Ready() => asked.All(IsConnected) && charges.All(c => BatteriesOf(c).Count > 0) && (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
             && (!kinds.Contains(StepKind.Headset) || Headset?.Status.Connected == true)
             && (!kinds.Contains(StepKind.SteamMouse) || Devices.Any(d => d is ControllerSession && d.Status.Connected))
             && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth]) || Devices.Any(d => d is LaunchpadSession && d.Status.Connected))
             && (!kinds.Overlaps([StepKind.DeckPage, StepKind.DeckStealth]) || Devices.Any(d => d is DeckSession && d.Status.Connected));
         for (var since = System.Diagnostics.Stopwatch.StartNew(); !Ready() && since.Elapsed < StartWait;) await Task.Delay(50);
         if (_disposed) return;
-        Log.Write($"Playing \"{macro.Name}\", because Windows started");
+        Log.Macro($"Playing \"{macro.Name}\", because Windows started");
         var copy = macro.Copy();
         copy.Repeat = RepeatMode.Once;
         _player.Press(MacroPlayer.Slot(StartSlot, macro.Id), copy);
@@ -392,7 +408,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     {
         if (Recorder.IsSlot(slot)) return "Macro stopped";
         var parts = slot.Split(':', 2);
-        if (parts is [ShortcutSlot or StartSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
+        if (parts is [ShortcutSlot or StartSlot or EventSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
         return parts.Length == 2 ? ButtonTitle(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
     }
 
@@ -407,6 +423,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         return from switch
         {
             StartSlot => "Windows start",
+            EventSlot => _eventTexts.TryGetValue(id, out string? what) ? $"Event {what}" : "Event",
             ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
             DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
             DeviceIds.Sound => $"SoundMacro Sound {Config.Profiles.SelectMany(p => p.Sound.Clips).FirstOrDefault(c => c.Id == id)?.Name}".TrimEnd(),
@@ -659,6 +676,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         LendMacros();
         (Startup as WindowsStartup)?.Repair();
         WatchPrograms();
+        WatchEvents();
         if (Notice == null && !Session.Off && OtherSoftware.ICueRunning()) Say("iCUE is running and will fight over the lights. Close it.");
         if (Updater != null) _ = CleanUpLater(Updater);
     }
@@ -727,6 +745,17 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         NoticeChanged?.Invoke(text);
     }
 
+    /// <summary>The settings are in the same folder.</summary>
+    public void OpenLogFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(Paths.Folder);
+            _input.Launch(Paths.Folder, "");
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { Say($"The folder {Paths.Folder} could not be opened: {e.Message}"); }
+    }
+
     internal void SaveSoon()
     {
         _dirty = true;
@@ -747,6 +776,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         SetHotKeys();
         SetRipple();
         WatchPrograms();
+        WatchEvents();
         Changed?.Invoke();
     }
 
@@ -767,6 +797,44 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         var profile = Config.Profiles[index];
         Change(() => part == null ? Config.Use(profile) : Config.UseIn(part, profile));
     }
+
+    Task<bool> IDeviceControl.IsActive(string? part, string? profile, CancellationToken stop) =>
+        Dispatcher.UIThread.InvokeAsync(() => IsActive(part, profile), DispatcherPriority.Normal, stop).GetTask();
+
+    /// <summary>Like a change by hand, it stays until another program with a profile comes to the front.</summary>
+    Task IDeviceControl.Change(string? part, string? profile, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() =>
+    {
+        var wanted = Wanted(part, profile);
+        if (!_disposed) Select(Config.Profiles.IndexOf(wanted), part);
+    }, DispatcherPriority.Normal, stop).GetTask();
+
+    Task<bool> IDeviceControl.IsConnected(string? device, CancellationToken stop) =>
+        Dispatcher.UIThread.InvokeAsync(() => IsConnected(device), DispatcherPriority.Normal, stop).GetTask();
+
+    /// <summary>As the home page shows it. A device that is disabled in the app is not connected.</summary>
+    public bool IsConnected(string? device) => string.IsNullOrEmpty(device) ? throw new InvalidOperationException("No device is chosen.")
+        : Devices.Any(d => d.Device == device && d.Status.Connected);
+
+    Task<IReadOnlyList<BatteryLevel>> IDeviceControl.Batteries(string? device, CancellationToken stop) =>
+        Dispatcher.UIThread.InvokeAsync<IReadOnlyList<BatteryLevel>>(() => [.. BatteriesOf(device).Select(b => b.Level)], DispatcherPriority.Normal, stop).GetTask();
+
+    /// <summary>The devices that may have a battery.</summary>
+    public IReadOnlyList<(string Part, string Name)> BatteryParts => [.. ProfileParts.Where(p => Batteries.CanTell(p.Part))];
+
+    /// <summary>The charge of a device, or of every device for null. Those whose charge is not known now are left out.</summary>
+    public IReadOnlyList<(string Name, BatteryLevel Level)> BatteriesOf(string? device) => device == "" ? throw new InvalidOperationException("No device is chosen.")
+        : [.. Devices.Where(d => (device == null || d.Device == device) && d.Status.Connected).Select(d => (PartName(d.Device), Level: Batteries.LevelOf(d.Device)!)).Where(b => b.Level != null)];
+
+    /// <summary>Whether a device, SoundMacro or VoiceMacro uses the profile now. For everything, whether all of them do.</summary>
+    public bool IsActive(string? part, string? profile)
+    {
+        var wanted = Wanted(part, profile);
+        return (part == null ? CommonProfile : ProfileOf(part)) == wanted;
+    }
+
+    Profile Wanted(string? part, string? profile) =>
+        part == "" ? throw new InvalidOperationException("No device is chosen for the profile.")
+        : Config.FindProfile(profile) ?? throw new InvalidOperationException(profile == null ? "No profile is chosen." : "The profile of this step has been deleted. Choose another one in its settings.");
 
     /// <summary>Changes which profiles are in use. Pages of a device start over only when its own profile is another one.</summary>
     /// <param name="change">Tells whether something changed.</param>
@@ -1042,7 +1110,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
     public async Task ImportMacros(string file)
     {
         if (await OpenBackup(file) is not { } backup) return;
-        int found = backup.Config.Macros.Count, added, without = 0;
+        int found = backup.Config.Macros.Count, added, without = 0, before = Config.Macros.Count;
         try
         {
             // The sounds of the other parts and the pictures of keys are not needed.
@@ -1064,7 +1132,8 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         Reloaded?.Invoke();
         Say(found == 0 ? "The file has no macros." : $"{Count(added, "macro")} {(added == 1 ? "was" : "were")} brought in."
             + (added < found ? $" {found - added} {(found - added == 1 ? "was" : "were")} here already." : "")
-            + (without > 0 ? $" {Count(without, "shortcut")} {(without == 1 ? "was" : "were")} left out, because the keys are in use here." : ""));
+            + (without > 0 ? $" {Count(without, "shortcut")} {(without == 1 ? "was" : "were")} left out, because the keys are in use here." : "")
+            + (Config.Macros.Skip(before).Any(m => m.Events != null) ? " Events that start the new macros are turned off. Turn them on with the event button of the macro." : ""));
     }
 
     /// <summary>Writes the settings and macros now instead of in a moment. False when it did not work, which the person has then been told.</summary>
@@ -1091,6 +1160,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         if (Save() && !_replaced) DropRecordings(_stepRecordings);
         _disposed = true;
         _frontTimer.Stop();
+        _eventTimer.Stop();
         _lockTimer.Stop();
         _taken.Dispose();
         _ripple?.Dispose();
@@ -1106,7 +1176,6 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         (_watcher as IDisposable)?.Dispose();
         foreach (var k in _kinds) k.Hub?.Dispose();
         foreach (var d in Devices) d.Dispose();
-        _load?.Dispose();
         (_sounds as IDisposable)?.Dispose();
     }
 }

@@ -72,6 +72,60 @@ public partial class UiTests
         }
     }
 
+    /// <summary>In 0.36.0 to 0.42.0 the app crashed when a part that was opened before the theme changed was opened again.</summary>
+    [AvaloniaTheory]
+    [InlineData("Macro Recorder")]
+    [InlineData("Macro Recorder", true)]
+    [InlineData("SoundMacro")]
+    [InlineData("VoiceMacro")]
+    [InlineData("ClipMacro")]
+    public void Theme_can_change_while_an_opened_part_is_not_on_the_screen(string part, bool blocks = false)
+    {
+        File.Delete(Paths.Config);
+        try
+        {
+            using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+            model.Config.Recorder.Blocks = blocks;
+            var w = new MainWindow(model);
+            w.Show();
+            OpenPart(w, part);
+            // An open macro has the most to draw again.
+            if (part == "Macro Recorder") Click(w, "Create");
+            w.UpdateLayout();
+            if (part == "Macro Recorder")
+            {
+                Assert.Equal(blocks, w.GetVisualDescendants().OfType<BlockView>().Single().IsVisible);
+                // The search of the steps has been open too.
+                var search = w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Search steps");
+                search.Flyout!.ShowAt(search);
+                Dispatcher.UIThread.RunJobs();
+                search.Flyout.Hide();
+                Dispatcher.UIThread.RunJobs();
+            }
+            foreach (var t in Themes.All.Skip(1).Append(Themes.All[0]))
+            {
+                OpenPart(w, "Home");
+                w.UpdateLayout();
+                Themes.Use(t);
+                Dispatcher.UIThread.RunJobs();
+                OpenPart(w, part);
+                w.UpdateLayout();
+                if (part != "Macro Recorder") continue;
+                var again = w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Search steps");
+                again.Flyout!.ShowAt(again);
+                Dispatcher.UIThread.RunJobs();
+                again.Flyout.Hide();
+                Dispatcher.UIThread.RunJobs();
+            }
+            w.Close();
+        }
+        finally
+        {
+            Themes.Use(Themes.All[0]);
+            File.Delete(Paths.Config);
+        }
+    }
+
     [Fact]
     public void Theme_that_this_version_does_not_know_is_the_dark_one()
     {

@@ -58,7 +58,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 var s = steps[i];
                 int end = Math.Min(partner[i], to);
                 // Nobody knows how soon a server, DNS or the person answers.
-                if ((s.If ?? s).Kind is StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice) sum += new Part(0, 0, Open: true, MayStop: (s.If ?? s).Label != null);
+                if ((s.If ?? s).Kind is StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfNearWifi or StepKind.IfNearBluetooth) sum += new Part(0, 0, Open: true, MayStop: (s.If ?? s).Label != null);
                 if (s.IsCondition)
                 {
                     var yes = Steps(steps, partner, i + 1, end, inRepeat);
@@ -77,12 +77,13 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                     var round = Steps(steps, partner, i + 1, end, true);
                     // Without an end the block is played once.
                     if (StepNumbers.Any(s, StepNumbers.Count)) round = Longer(round, new Part()) with { Open = true };
-                    // Only the file knows how many lines it has.
+                    // Only the file or the variable knows how many lines it has.
                     int count = s.Count is > 0 and var n ? n : 0;
                     if (s.Each == true)
                     {
-                        count = s.Target == null ? MacroVariables.Lines(s, null).Count : 1;
-                        if (count == 0 || s.Target != null) round = count == 0 ? new Part() : Longer(round, new Part()) with { Open = true };
+                        bool unknown = s.Target != null || MacroVariables.IsOneVariable(s.Text);
+                        count = unknown ? 1 : MacroVariables.Lines(s, null).Count;
+                        if (count == 0 || unknown) round = count == 0 ? new Part() : Longer(round, new Part()) with { Open = true };
                         count = Math.Max(1, count);
                     }
                     // Nobody knows after which round it is so.
@@ -162,10 +163,12 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.Text when ms > 0:
                     double typing = (double)ms * (s.Text ?? "").ReplaceLineEndings("\n").EnumerateRunes().Count();
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
-                case StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitVoice or StepKind.WaitSound or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.ScanWifi or StepKind.ScanBluetooth: return new(0, 0, Open: true);
+                case StepKind.WaitSignal or StepKind.ConnectWifi or StepKind.ConnectBluetooth or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.Screenshot when s.Area == SearchArea.Drawn: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.WaitTime or StepKind.Speak: return new(0, 0, Open: true);
                 // Giving up can stop the macro or go to a label.
-                case StepKind.Ask: return new(0, 0, Open: true, MayStop: s.GoOn != true);
+                case StepKind.Ask or StepKind.Choose: return new(0, 0, Open: true, MayStop: s.GoOn != true);
                 case StepKind.AppVolume when s.Label != null: return new(0, 0, Open: true, MayStop: true);
                 // Nobody knows in which round the list ends.
                 case StepKind.DataList when s.StartOver != true && s.GoOn != true: return new(0, 0, Open: s.Label != null, MayStop: true);

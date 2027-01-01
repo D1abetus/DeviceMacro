@@ -14,8 +14,9 @@ public static class MacroExe
 
     /// <summary>The steps, also of the macros that it runs, that need a device or a connection of DeviceMacro.</summary>
     public static List<MacroStep> Unfit(Config config, Macro macro) =>
-        [.. Backup.WithRun(config, [macro]).SelectMany(m => m.Steps).Where(s => s.Kind is StepKind.MouseDpi or StepKind.SteamMouse or StepKind.PadColor or StepKind.PadPage or StepKind.PadStealth
-            or StepKind.DeckPage or StepKind.DeckStealth or StepKind.Headset or StepKind.Obs or StepKind.Discord or StepKind.Record or StepKind.PlayClip)];
+        [.. Backup.WithRun(config, [macro]).SelectMany(m => m.Steps).Where(s => (s.If ?? s).Kind is StepKind.MouseDpi or StepKind.SteamMouse or StepKind.PadColor or StepKind.PadPage or StepKind.PadStealth
+            or StepKind.DeckPage or StepKind.DeckStealth or StepKind.Headset or StepKind.Obs or StepKind.Discord or StepKind.Record or StepKind.PlayClip or StepKind.ChangeProfile or StepKind.IfProfile or StepKind.IfDevice
+            || (s.If ?? s) is { Kind: StepKind.IfBattery or StepKind.IfCharging, Part: not DeviceIds.Computer })];
 
     /// <summary>Takes a copy of the macro at once, and returns the work that makes the file. That can run on any thread.</summary>
     /// <param name="program">The finished DeviceMacro.exe.</param>
@@ -23,7 +24,7 @@ public static class MacroExe
     public static Action Prepare(string file, string program, Config config, Macro macro, string home, Version version)
     {
         var macros = Backup.WithRun(config, [macro]).Select(m => m.Copy()).ToList();
-        foreach (var m in macros) (m.Folder, m.HotKey) = (null, null);
+        foreach (var m in macros) (m.Folder, m.HotKey, m.Events) = (null, null, null);
         string settings = new Config { Macros = macros, StartMacro = macro.Id, Recorder = config.Recorder, GamepadLook = config.GamepadLook }.ToJson();
         return () =>
         {

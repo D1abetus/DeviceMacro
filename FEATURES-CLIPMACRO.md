@@ -95,7 +95,7 @@ The menu of every button has these under **ClipMacro**:
 - **Start / pause recording**: the first press starts, the next one pauses, and the one after that goes on with the same recording.
 - **Start recording**, **Pause recording** and **Stop recording** do only the one, for buttons of their own. Start goes on with a paused recording, and Pause and Stop are for one device, or for every recording that is running.
 
-Choosing one opens its settings: the device, and for the ones that stop a recording, what happens to it then. In a macro, **ClipMacro > Record sound** has the same settings in each step:
+Choosing one opens its settings: the device, and for the ones that stop a recording, what happens to it then. In a macro, **Audio > Record sound** has the same settings in each step:
 
 - In a macro, **Start**, **Pause** or **Stop**. **Start** goes on with a paused recording in the same file, and **Stop** also ends a paused one. Steps with **Start / Stop** or **Start / Pause** from an older version still work.
 - **Record from** chooses the device: a microphone, or what an output plays. Many devices can be recorded at the same time, each with a button or a step of its own. **Pause** and **Stop** are for the recording of one device, or for every recording that is running.
@@ -105,7 +105,7 @@ Choosing one opens its settings: the device, and for the ones that stop a record
 
 A clip of a button that was set in version 0.38 or older is saved in the folder of the clips as WAV or MP3, and is open in ClipMacro when you go there, ready to be edited, unless a sound with unsaved edits is open. While it is recorded, a sound that is open in ClipMacro stays in sight.
 
-- **Settings > Audio** in ClipMacro, and **Settings > Sounds** on the home page, choose what is recorded: the same device as the audio input, another microphone, or what an output plays. Mono or stereo and the quality (sample rate, 16000 to 96000 Hz) are there too. The length, the file format and the save location of the clips are in **Settings > General** in ClipMacro, and in the same place on the home page. Without a choice it is `DeviceMacro clips` in your Music folder.
+- **Settings > Audio**, both in ClipMacro and on the home page, chooses what is recorded: the same device as the audio input, another microphone, or what an output plays. Mono or stereo and the quality (sample rate, 16000 to 96000 Hz) are there too. The length, the file format and the save location of the clips are in **Settings > General** in ClipMacro, and in the same place on the home page. Without a choice it is `DeviceMacro clips` in your Music folder.
 - **Play the latest clip**, in the same places, plays the newest clip in that folder on the outputs that other sounds use.
 - **Sound activated** records only while it is louder than the level you set, from -60 to 0 dB, and leaves the quiet moments out. A little is kept before and after each sound, so that words are not cut. A set length counts only what is recorded.
 - **Volume boost** records the sound louder, from 0 to +40 dB, in ClipMacro and from buttons and macros. Quiet sound, such as music in the background, rises by all of it. Loud sounds are held back so that they do not break up, and the music gets quieter for a moment after them. Noise gets louder too. The level of **Sound activated** is measured before the boost. A new value is used from the next recording on.

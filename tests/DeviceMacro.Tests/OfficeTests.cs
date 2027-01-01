@@ -9,7 +9,7 @@ namespace DeviceMacro.Tests;
 
 public partial class UiTests
 {
-    static StepChoice OfficeChoice(string app) => StepCatalog.Groups.Single(g => g.Name == "Office").Choices.Single(c => c.Name == app);
+    static StepChoice OfficeChoice(string app) => Choice($"{app} command");
 
     [AvaloniaFact]
     public void Every_Office_shortcut_has_keys_on_every_keyboard()

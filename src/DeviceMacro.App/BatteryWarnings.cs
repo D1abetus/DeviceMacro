@@ -60,6 +60,9 @@ public sealed class BatteryWarnings
     /// <summary>The device's charge, or null when it is not known or the device has no battery.</summary>
     public BatteryLevel? LevelOf(string device) => _all.FirstOrDefault(a => a.Device == device).Level?.Invoke();
 
+    /// <summary>The app can ask this device for its charge, if it has a battery.</summary>
+    public bool CanTell(string device) => _all.Any(a => a.Device == device);
+
     void Look(string device, Func<string> name, Func<BatteryLevel?> level)
     {
         var now = level();

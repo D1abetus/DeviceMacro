@@ -16,21 +16,26 @@ public partial class UiTests
     [AvaloniaFact]
     public async Task The_Computer_menu_has_every_step_and_macros_do_them()
     {
-        Assert.Equal(["Shut down", "Restart", "Sleep", "Lock", "Log out", "Virtual desktop", "Print a file", "Print page", "Run PowerShell command"], ComputerGroup.Choices.Select(c => c.Name));
-        var steps = ComputerGroup.Choices.Select(c => c.Make()).ToArray();
-        Assert.All(steps, s => Assert.Same(ComputerGroup, StepCatalog.GroupOf(s)));
-        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Go to the next virtual desktop", "Print (none chosen)", "Print the active window", "Run a PowerShell command (none given)"], steps.Select(MacroText.Describe));
+        Assert.Equal(["Shut down, sleep or lock", "Print", "Change virtual desktop", "Set wallpaper", "On-Screen Keyboard on or off", "Run PowerShell command", "CPU, GPU and RAM", "IF battery", "IF computer is idle", "IF time or day", "Save the time zone"], ComputerGroup.Choices.Select(c => c.Name));
+        var steps = new[] { "Shut down", "Restart", "Sleep", "Lock", "Log out", "Wake another computer", "Change virtual desktop", "Set wallpaper", "Print a file", "Print page", "Run PowerShell command" }.Select(n => Choice(n).Make()).ToArray();
+        Assert.All(steps, s => Assert.Equal(s.Kind == StepKind.WakeComputer ? "Web and network" : "Computer", StepCatalog.GroupOf(s).Name));
+        Assert.Equal(["Shut the computer down", "Restart the computer", "Put the computer to sleep", "Lock the computer", "Log out of Windows", "Wake the computer (none given)", "Go to the next virtual desktop", "Set the wallpaper (none chosen)", "Print (none chosen)", "Print the active window", "Run a PowerShell command (none given)"], steps.Select(MacroText.Describe));
 
         string file = Path.Combine(Directory.CreateTempSubdirectory().FullName, "bill.pdf");
         File.WriteAllText(file, "");
-        (steps[6].Target, steps[6].Printer) = (file, "HP LaserJet");
-        (steps[8].Text, steps[8].Finish) = ("Get-Date", true);
+        (steps[8].Target, steps[8].Printer) = (file, "HP LaserJet");
+        (steps[10].Text, steps[10].Finish) = ("Get-Date", true);
+        steps[5].Target = "001A2B3C4D5E";
+        string picture = Path.Combine(Path.GetDirectoryName(file)!, "sea.png");
+        File.WriteAllText(picture, "");
+        steps[7].Target = picture;
         var desk = new FakeDesktop();
         var (_, problems) = await PlayCommand(desk, [.. steps, new() { Kind = StepKind.Print, Target = $"\"{file}\"" }]);
         Assert.Empty(problems);
-        Assert.Equal(["ShutDown", "Restart", "Sleep", "Lock", "LogOut", "print bill.pdf on HP LaserJet", "print 200x200 on the default", "powershell Get-Date", "print bill.pdf on the default"], desk.Done);
-        Assert.Equal("on HP LaserJet", MacroText.Details(steps[6]));
-        Assert.False(new Macro { Steps = [steps[6]] }.CanRepeat);
+        Assert.Equal(["ShutDown", "Restart", "Sleep", "Lock", "LogOut", "wallpaper sea.png Fill on all", "print bill.pdf on HP LaserJet", "print 200x200 on the default", "powershell Get-Date", "print bill.pdf on the default"], desk.Done);
+        Assert.Equal(["wake 001A2B3C4D5E"], desk.Net.Done);
+        Assert.Equal("on HP LaserJet", MacroText.Details(steps[8]));
+        Assert.False(new Macro { Steps = [steps[8]] }.CanRepeat);
     }
 
     [Theory]
@@ -81,7 +86,7 @@ public partial class UiTests
     public void The_virtual_desktop_step_has_its_choices()
     {
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: new FakeDesktop());
-        var d = new StepDialog(model, ComputerGroup.Choices.Single(c => c.Name == "Virtual desktop").Make(), "Virtual desktop", []);
+        var d = new StepDialog(model, Choice("Change virtual desktop").Make(), "Change virtual desktop", []);
         d.Show();
         Dispatcher.UIThread.RunJobs();
         ComboBox What() => d.GetVisualDescendants().OfType<ComboBox>().Single();
@@ -95,6 +100,41 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal((DesktopAction.New, null), (d.Step.Desktop, d.Step.Count));
         d.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_On_Screen_Keyboard_goes_on_and_off()
+    {
+        var desk = new FakeDesktop();
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
+        var made = Choice("On-Screen Keyboard on or off").Make();
+        Assert.Equal(("Computer", "Turn the On-Screen Keyboard on or off"), (StepCatalog.GroupOf(made).Name, MacroText.Describe(made)));
+        Assert.Equal("On-Screen Keyboard on or off", StepSearch.Find("osk")[0].Choice.Name);
+        var d = new StepDialog(model, made, "On-Screen Keyboard on or off", []);
+        d.Show();
+        Dispatcher.UIThread.RunJobs();
+        Click(d, "Try it now");
+        Click(d, "On");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((Turn.On, "Turn the On-Screen Keyboard on"), (d.Step.Turn, MacroText.Describe(d.Step)));
+        Shot(d, "310-on-screen-keyboard");
+        Assert.Empty((await PlayCommand(desk, d.Step, new() { Kind = StepKind.ScreenKeyboard, Turn = Turn.Off })).Problems);
+        Assert.Equal(["on-screen keyboard Toggle", "on-screen keyboard On", "on-screen keyboard Off"], desk.Done);
+        d.Close();
+    }
+
+    /// <summary>Opens and closes the real one. Only on GitHub's Windows, so that it never appears on anyone's own screen.</summary>
+    [Fact]
+    public async Task Windows_opens_and_closes_the_On_Screen_Keyboard()
+    {
+        if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") return;
+        var desk = new WindowsDesktop();
+        Assert.False(WindowsScreenKeyboard.IsOpen);
+        foreach (var (turn, open) in new[] { (Turn.On, true), (Turn.On, true), (Turn.Off, false), (Turn.Off, false), (Turn.Toggle, true), (Turn.Toggle, false) })
+        {
+            await desk.ScreenKeyboard(turn, default);
+            Assert.Equal(open, WindowsScreenKeyboard.IsOpen);
+        }
     }
 
     [Theory]
@@ -115,7 +155,7 @@ public partial class UiTests
     {
         var desk = new FakeDesktop();
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
-        var step = ComputerGroup.Choices.Single(c => c.Name == "Print a file").Make();
+        var step = Choice("Print a file").Make();
         step.Printer = "Old printer";
         var d = new StepDialog(model, step, "Print a file", []);
         d.Show();
@@ -148,7 +188,7 @@ public partial class UiTests
     {
         // Only the part that is on the screen.
         var desk = new FakeDesktop { Front = new Area(-50, 200, 200, 200) };
-        var step = ComputerGroup.Choices.Single(c => c.Name == "Print page").Make();
+        var step = Choice("Print page").Make();
         Assert.False(new Macro { Steps = [step] }.CanRepeat);
         using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk);
         var d = new StepDialog(model, step, "Print page", []);

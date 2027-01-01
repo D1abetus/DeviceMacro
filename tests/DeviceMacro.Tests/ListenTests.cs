@@ -333,7 +333,7 @@ public partial class UiTests
         Assert.Equal(DeviceIds.Voice, model.Config.Macros.Single(m => m.Name == "kartta").Folder);
         var at = used.TranslatePoint(new Point(5, 5), w)!.Value;
         for (int i = 0; i < 2; i++) { w.MouseDown(at, Avalonia.Input.MouseButton.Left); w.MouseUp(at, Avalonia.Input.MouseButton.Left); Dispatcher.UIThread.RunJobs(); }
-        AddStep(w, "Text", "Type text");
+        AddStep(w, "Keyboard and text", "Type text");
         Click(w, "← Back");
         Click(w, "← Back");
         Assert.True(Shows("4   Type \"\""));
@@ -406,12 +406,12 @@ public partial class UiTests
         Assert.True(model.Profile.Sound.OneWindow);
         Assert.True(Shows("Choose an open window"));
         Shot(w, "37-sound-settings-window");
-        var tabs = w.GetVisualDescendants().OfType<TabControl>().Single(c => c.Items.OfType<TabItem>().Any(i => i.Header as string == "Sounds"));
-        Assert.Equal(["Sounds", "Shortcuts", "Connections", "Battery", "Theme", "Backup", "Windows"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
+        var tabs = w.GetVisualDescendants().OfType<TabControl>().Single(c => c.Items.OfType<TabItem>().Any(i => i.Header as string == "Audio"));
+        Assert.Equal(["Audio", "Shortcuts", "Connections", "Battery", "Theme", "Backup", "Log", "Windows"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
         tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(2, w.GetVisualDescendants().OfType<ListenShortcut>().Count());
-        tabs.SelectedIndex = 6;
+        tabs.SelectedIndex = 7;
         Dispatcher.UIThread.RunJobs();
         var open = w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Open DeviceMacro when Windows starts");
         Assert.False(open.IsChecked);

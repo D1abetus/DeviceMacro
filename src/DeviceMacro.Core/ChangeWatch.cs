@@ -88,22 +88,24 @@ public sealed class ChangeWatch
         return so && !(_step.Finish == true && now != null && IsWritten(Path));
     }
 
-    /// <summary>Changes whenever the file, or something that is right in the folder, does. Null when it does not exist.</summary>
     string? State()
     {
-        static string Of(FileSystemInfo i) => $"{i.LastWriteTimeUtc.Ticks} {(i as FileInfo)?.Length}";
-        try
-        {
-            if (new FileInfo(Path) is { Exists: true } file) return Of(file);
-            if (new DirectoryInfo(Path) is not { Exists: true } folder) return null;
-            return string.Join('\n', folder.EnumerateFileSystemInfos().Select(i => $"{i.Name} {Of(i)}").Order(StringComparer.Ordinal));
-        }
+        try { return StateOf(Path); }
         // Something went away while it was looked at. The next look tells.
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return _file; }
     }
 
+    /// <summary>Changes whenever the file, or something that is right in the folder, does. Null when it does not exist.</summary>
+    internal static string? StateOf(string path)
+    {
+        static string Of(FileSystemInfo i) => $"{i.LastWriteTimeUtc.Ticks} {(i as FileInfo)?.Length}";
+        if (new FileInfo(path) is { Exists: true } file) return Of(file);
+        if (new DirectoryInfo(path) is not { Exists: true } folder) return null;
+        return string.Join('\n', folder.EnumerateFileSystemInfos().Select(i => $"{i.Name} {Of(i)}").Order(StringComparer.Ordinal));
+    }
+
     /// <summary>Whether a program has the file open for writing.</summary>
-    static bool IsWritten(string path)
+    internal static bool IsWritten(string path)
     {
         if (!File.Exists(path)) return false;
         try

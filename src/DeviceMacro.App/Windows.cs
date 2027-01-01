@@ -363,6 +363,16 @@ public static unsafe partial class Windows
 
     public static nint Front() => OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;
 
+    [LibraryImport("user32.dll", EntryPoint = "GetWindow")]
+    private static partial nint WindowBeside(nint window, uint which);
+
+    /// <summary>Cancels a window of Windows itself that is open over ours, such as the one that chooses a file.</summary>
+    public static void CancelOver(nint window)
+    {
+        const uint topmostOver = 6, close = 0x10;
+        if (OperatingSystem.IsWindows() && window != 0 && WindowBeside(window, topmostOver) is var over && over != 0 && over != window) PostMessage(over, close, 0, 0);
+    }
+
     /// <summary>Gives the keyboard to a window, if it is still there.</summary>
     public static void GiveFront(nint window)
     {
