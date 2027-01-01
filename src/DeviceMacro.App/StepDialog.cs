@@ -62,7 +62,7 @@ public sealed class StepDialog : Dialog
         {
             StepKind.IfPing => "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both.",
             StepKind.IfDns => "IF True plays the steps inside when DNS gives an IP address for the name, IF False when it does not. Put ELSE between them to have steps for both.",
-            StepKind.IfAsk => "IF True plays the steps inside when the answer is Yes, IF False when it is No. Put ELSE between them to have steps for both.",
+            StepKind.IfAsk or StepKind.IfVoice => "IF True plays the steps inside when the answer is Yes, IF False when it is No. Put ELSE between them to have steps for both.",
             _ => null
         }), .. Parts(Step)] : Parts(Step));
         body.Spacing = 14;
@@ -202,8 +202,16 @@ public sealed class StepDialog : Dialog
         StepKind.IfAsk =>
         [
             Field("Question", Fillable(Lines(s.Text, v => s.Text = v))), Hint("The question has the buttons Yes and No. Closing it is the same as No."),
-            Ui.Row(new TextBlock { Text = "Time limit" }, Num(s, StepNumbers.TimeoutMs, s.TimeoutMs ?? 0, 0, 86_400_000, 1000, v => s.TimeoutMs = v), Ui.Hint("ms (0 = no limit). Then the answer is No.")),
+            Limit(s),
             Test("Test", () => AskNow("Asking…", async (d, stop) => await d.AskYesNo(Now(s).Text ?? "", stop) ? "The answer was Yes." : "The answer was No."))
+        ],
+        StepKind.WaitVoice => WaitVoiceParts(s),
+        StepKind.IfVoice => IfVoiceParts(s),
+        StepKind.Speak =>
+        [
+            Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), .. VoiceAndOutput(s),
+            Check("Wait until all is said", s.Finish, v => s.Finish = v),
+            Test("Test", () => AskNow("Speaking…", async (_, stop) => { await _model.SayText(Now(s), stop); return ""; }))
         ],
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
         StepKind.Power => [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v),
@@ -395,10 +403,14 @@ public sealed class StepDialog : Dialog
     {
         var where = new ContentControl();
         void ShowLabels() => where.Content = s.Label != null ? LabelChoice(s) : null;
-        var then = Ui.Choice([("stop the macro", AfterTime.Stop), ("go on with the next step", AfterTime.GoOn), ("go to label", AfterTime.Label)],
-            s.Label != null ? AfterTime.Label : s.GoOn == true ? AfterTime.GoOn : AfterTime.Stop, v =>
+        // A question with Yes and No goes on with a No, and that is the usual way.
+        bool question = s.Kind is StepKind.IfAsk or StepKind.IfVoice;
+        (string, AfterTime)[] ways = question ? [("the answer is No", AfterTime.GoOn), ("stop the macro", AfterTime.Stop)] : [("stop the macro", AfterTime.Stop), ("go on with the next step", AfterTime.GoOn)];
+        var then = Ui.Choice([.. ways, ("go to label", AfterTime.Label)],
+            s.Label != null ? AfterTime.Label : (question ? s.GoOn != false : s.GoOn == true) ? AfterTime.GoOn : AfterTime.Stop, v =>
             {
-                (s.GoOn, s.Label) = (v == AfterTime.GoOn ? true : null, v == AfterTime.Label ? "" : null);
+                s.GoOn = question ? v == AfterTime.Stop ? false : null : v == AfterTime.GoOn ? true : null;
+                s.Label = v == AfterTime.Label ? "" : null;
                 ShowLabels();
             });
         ShowLabels();
@@ -685,6 +697,149 @@ public sealed class StepDialog : Dialog
         };
         return [.. what, .. on == null ? Array.Empty<Control>() : [TurnTo(s, (on, off))], _result];
     }
+
+    // --- speech ------------------------------------------------------------------------
+
+    /// <summary>The voices of the computer, once Windows has told them.</summary>
+    IReadOnlyList<SpeakerVoice>? _voices;
+
+    /// <summary>A choice that is filled in when Windows has told what there is. Only it is drawn again, so that the focus stays in what is being written.</summary>
+    static ContentControl Later(bool known, Func<Task> find, Func<Control> make)
+    {
+        var place = new ContentControl { Content = make() };
+        async void Load()
+        {
+            await find();
+            place.Content = make();
+        }
+        if (!known) Load();
+        return place;
+    }
+
+    async Task FindVoices()
+    {
+        try { _voices = await Task.Run(() => _model.Speaker?.Voices() ?? []); }
+        catch (Exception e)
+        {
+            _voices = [];
+            Log.Write($"The voices could not be read: {e.Message}");
+        }
+    }
+
+    Control MicrophoneChoice(MacroStep s) => Field("Microphone", Later(_sounds != null, FindSounds, () => AudioSettings.StepMicrophone(_sounds?.Inputs ?? [], s.Device, v => s.Device = v)));
+
+    Control[] VoiceAndOutput(MacroStep s) =>
+    [
+        Field("Voice", Later(_voices != null, FindVoices, () =>
+        {
+            List<(string, string?)> all = [("Windows default", null), .. (_voices ?? []).Select(v => ($"{v.Name} ({v.Language})", (string?)v.Name))];
+            // One that is not on this computer stays chosen.
+            if (!all.Any(v => v.Item2 == s.Voice)) all.Add((_voices == null ? s.Voice! : $"{s.Voice} (not in Windows)", s.Voice));
+            var box = Ui.Choice(all, s.Voice, v => s.Voice = v);
+            Avalonia.Automation.AutomationProperties.SetName(box, "Voice");
+            return box;
+        })),
+        Field("Play on", Later(_sounds != null, FindSounds, () => AudioSettings.StepOutput(_sounds?.Outputs ?? [], s.Output, v => s.Output = v))),
+        Hint("The voices are those of Windows, and each reads its own language. Add more in the settings of Windows, in Time & language > Speech.")
+    ];
+
+    /// <summary>The language that VoiceMacro listens to is offered first.</summary>
+    Control SpokenLanguage(MacroStep s, Action? after = null) => Field("Language that you speak",
+        Ui.Choice<VoiceLanguage>([("English", VoiceLanguage.English), ("Finnish", VoiceLanguage.Finnish)], s.Language ??= _model.Config.CurrentOf(DeviceIds.Voice).Voice.Language, v => { s.Language = v; after?.Invoke(); }));
+
+    /// <summary>How exactly the words must match, on the same scale as in VoiceMacro.</summary>
+    static Control[] VoiceAccuracy(MacroStep s)
+    {
+        double now = s.Accuracy ?? VoiceCommands.UsualAccuracy;
+        var value = new TextBlock { Text = VoiceListener.Score(now), Width = 34 };
+        var slider = new Slider { Minimum = VoiceCommands.LeastAccuracy, Maximum = 1, Value = now, Width = 260, SmallChange = 0.01, LargeChange = 0.05 };
+        Avalonia.Automation.AutomationProperties.SetName(slider, "Accuracy");
+        slider.ValueChanged += (_, e) =>
+        {
+            double v = Math.Round(e.NewValue, 2);
+            s.Accuracy = v == VoiceCommands.UsualAccuracy ? null : v;
+            value.Text = VoiceListener.Score(v);
+        };
+        return [Ui.Row(new TextBlock { Text = "Accuracy" }, slider, value), Hint("Higher needs a more exact match. Lower reacts more easily, also to other words.")];
+    }
+
+    static TextBlock SpeechHint() => Hint("Your speech is recognized on this computer and is not sent anywhere. The microphone is open only while this step listens. The first use downloads the speech model from GitHub (490 MB), unless VoiceMacro has it already, and Test does that too.");
+
+    Control[] WaitVoiceParts(MacroStep s) =>
+    [
+        SpokenLanguage(s),
+        Field("Words to wait for", new TextList(s.Texts, v => s.Texts = v)),
+        Hint("One of them is enough, and each can also be a short phrase. Forms that mean the same go together with a comma, for example: jump, jumping"),
+        MicrophoneChoice(s), .. VoiceAccuracy(s),
+        Field("Save the word that was said to the variable", Box(s.Variable, "Not saved", v => s.Variable = MacroVariables.Clean(v), 220)),
+        Hint("The variable comes by itself with this step. IF variable can compare it, to do different things for different words. Leave the name empty if you don't need it."),
+        Limit(s), SpeechHint(), Test("Test for 10 s", HearNow)
+    ];
+
+    Control[] IfVoiceParts(MacroStep s)
+    {
+        var counts = Hint("");
+        void ShowWords()
+        {
+            var words = Talking.YesAndNo(s.Language ?? VoiceLanguage.English);
+            counts.Text = $"Yes: {words[0]}. No: {words[1]}.";
+        }
+        Control language = SpokenLanguage(s, ShowWords);
+        ShowWords();
+        return
+        [
+            Field("Ask with", Pick<bool>([("Message box", false), ("Text to speech", true)], s.Aloud == true, v => Redraw(() => s.Aloud = v ? true : null))),
+            Field("Question", Fillable(Lines(s.Text, v => s.Text = v))),
+            .. s.Aloud == true ? VoiceAndOutput(s) : [Hint("The window has the buttons Yes and No too. Closing it is the same as No.")],
+            MicrophoneChoice(s), language, counts, .. VoiceAccuracy(s), Limit(s), SpeechHint(),
+            Test("Test", () => AskSpoken(s))
+        ];
+    }
+
+    /// <summary>Shows how the download of the speech model goes, if there is one.</summary>
+    Action<string, double> ShowLoading(CancellationTokenSource mine) => (text, part) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_command == mine && !_spoken) _result.Text = part > 0 ? $"{text}: {part * 100:0} %" : $"{text}…"; });
+
+    /// <summary>The test listens or has ended, so what is still on its way about the loading is not shown any more.</summary>
+    bool _spoken;
+
+    /// <summary>Tries a step that listens. It needs no Windows functions of its own, apart from those that the question uses.</summary>
+    async void Listen(Func<VoiceCommands, Action<string, double>, CancellationToken, Task<string>> test)
+    {
+        if (_model.Commands is not { } voice) return;
+        _command?.Cancel();
+        var mine = _command = new();
+        (_spoken, _result.Text) = (false, "Getting ready to listen…");
+        string said;
+        try { said = await test(voice, ShowLoading(mine), mine.Token); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) { said = e.Message; }
+        if (_command == mine) (_spoken, _result.Text) = (true, said);
+    }
+
+    /// <summary>Now the microphone hears.</summary>
+    Task ShowListening() => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => (_spoken, _result.Text) = (true, "Listening…")).GetTask();
+
+    void HearNow() => Listen(async (voice, progress, stop) =>
+    {
+        var s = Now(Step).Copy();
+        s.TimeoutMs = WatchTime;
+        string? other = null;
+        int heard = await voice.Listen(s, s.Texts ?? [], stop, ShowListening, progress: progress, other: (text, i, score) => other = $"\"{text}\". The nearest was \"{s.Texts![i]}\" with {VoiceListener.Score(score)}");
+        return heard >= 0 ? $"Heard \"{s.Texts![heard]}\"." : other != null ? $"None of the words was heard. This was: {other}." : "Nothing was heard in 10 seconds.";
+    });
+
+    void AskSpoken(MacroStep step) => Listen(async (voice, progress, stop) =>
+    {
+        if (_model.Desktop is not { } d) return "";
+        var s = Now(step).Copy();
+        return await Talking.Ask(s, voice, d, async until => { await _model.SayText(s, until); await ShowListening(); }, null, progress, stop) switch
+        {
+            true => "The answer was Yes.",
+            false => "The answer was No.",
+            _ => "No answer came in time."
+        };
+    });
 
     // --- the volume of a program -------------------------------------------------------
 

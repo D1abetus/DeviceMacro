@@ -7,7 +7,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 **On this page**
 
 - [The recorder](#the-recorder) · [Steps of macros](#steps-of-macros) · [A macro as a program](#a-macro-as-a-program)
-- **Steps:** [Mouse](#mouse) · [Keyboard](#keyboard) · [Game controller](#game-controller) · [Wait](#wait) · [Files](#files) · [Windows](#windows) · [Computer](#computer) · [Office](#office) · [Clipboard](#clipboard) · [Text](#text) · [Variables](#variables) · [Pixel color](#pixel-color) · [Image](#image) · [Web](#web) · [Sounds and media](#sounds-and-media) · [ClipMacro steps](#clipmacro-steps) · [Launchpad and Stream Deck steps](#launchpad-and-stream-deck-steps) · [Headset](#headset) · [OBS](#obs) · [Discord](#discord) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Labels](#labels) · [Other](#other)
+- **Steps:** [Mouse](#mouse) · [Keyboard](#keyboard) · [Game controller](#game-controller) · [Wait](#wait) · [User input](#user-input) · [Files](#files) · [Windows](#windows) · [Computer](#computer) · [Office](#office) · [Clipboard](#clipboard) · [Text](#text) · [Variables](#variables) · [Pixel color](#pixel-color) · [Image](#image) · [Web](#web) · [Audio](#audio) · [ClipMacro steps](#clipmacro-steps) · [Launchpad and Stream Deck steps](#launchpad-and-stream-deck-steps) · [Headset](#headset) · [OBS](#obs) · [Discord](#discord) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Labels](#labels) · [Other](#other)
 
 ## The recorder
 
@@ -88,7 +88,7 @@ The first two need a driver. See [Game controllers](FEATURES-DEVICEMACRO.md#game
 | --- | --- |
 | Wait | Waits for a time. A random time can be added. |
 | Wait for a window | Waits until a window appears or is gone. |
-| Wait for user input | Waits until you press any key or mouse button, or the one that you choose. |
+| Wait for user voice command | Waits until you say one of the words on your list. It is also in [User input](#user-input), which tells more. |
 | Wait for a program | Waits until a program is running or has closed. |
 | Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. |
 | Wait for a change on the clipboard | Waits until something is copied. |
@@ -102,6 +102,26 @@ All but the first and the last can have a time limit, and you choose what happen
 - **Wait > Wait for a change on the clipboard** goes on for anything that is copied: texts, pictures, files, and also the same text again. What you copy while the macro is paused does not count.
 - **Wait > Wait for a file** can also wait until no program writes to the file any more, such as for a big file that is still being copied. A folder changes when a file right in it does.
 - **Wait > Wait for a clock time** takes times like 08:30, 08:30:15 and 8:30 PM, and the time can come from a variable. If the time has passed today, the macro waits until tomorrow or goes on at once, as you choose. The speed of the macro does not change it. The computer must be awake.
+
+### User input
+
+| Step | What it does |
+| --- | --- |
+| Wait for user input | Waits until you press any key or mouse button, or the one that you choose. |
+| Wait for user voice command | Waits until you say one of the words on your list. |
+| Ask for a text | Shows a question with a text field, and saves your answer to a variable. |
+| Ask Yes or No | An IF that shows a question with the buttons Yes and No, and plays the steps by your answer. |
+| Voice command Yes or No | An IF that asks in a window or aloud, listens to your answer and plays the steps by it. |
+
+All of them can have a time limit, and you choose what happens when it runs out.
+
+- **User input > Wait for user voice command** listens to the microphone that you choose until you say one of your words. A word can also be a short phrase, and forms that mean the same go together with a comma, such as `stop, halt`. What you said goes to the variable `command`, or another one that you choose, as the first form of that word, so **IF variable** can do different things for different words. When the time limit runs out, the macro stops, goes on or goes to a label.
+- **User input > Ask for a text** stops the macro at a question until you write an answer and press OK. The answer goes to the variable `answer`, or another one that you choose, and the next steps can use it as `{answer}`, for example to type it, to open a web address with it or to compare it with **IF variable**. You can give an answer that is in the field at first. If you press Cancel or the time limit runs out, the macro stops, goes on or goes to a label, as you choose.
+- **User input > Ask Yes or No** adds an IF block: with **IF True** the steps inside are played when you answer Yes, with **IF False** when you answer No, and with **ELSE** between them you have steps for both. It is also in the IF menu, and in **REPEAT IF** and **REPEAT UNTIL**, for example to ask after every round whether to go on. Closing the question is a No. When a time limit runs out, the answer is No, the macro stops or it goes to a label, as you choose.
+- **User input > Voice command Yes or No** is the same kind of IF block, but you say the answer. The question comes in a window, which also has the buttons Yes and No, or is read aloud with a voice of Windows. In English yes, yeah, yep, sure and okay are a Yes, and no, nope, nah and no thanks a No. In Finnish they are kyllä, joo, juu and jep, and ei, en and ei kiitos. An answer that has both is a No. When the time limit runs out, the answer is No, the macro stops or it goes to a label.
+- **Accuracy**, in both voice steps, sets how exact the match must be, in the same way as in VoiceMacro. Make it higher if the step reacts to other words, and lower if it does not hear yours. When none of your words is heard, **Test** in **Wait for user voice command** tells which one was nearest and how well it matched. A word that is written in a longer sentence counts whatever the accuracy is.
+- The two voice steps recognize speech on your computer and send it nowhere, in the same way as [VoiceMacro](README.md#voicemacro). The first use downloads the speech model (490 MB) from GitHub, unless VoiceMacro has it already, so press **Test** in the step once before you need it. The microphone is open only while the step listens, and the time limit begins when it starts to listen. What you say while the macro is paused does not count.
+- After the answer, the keyboard goes back to the program that had it before the question. The keyboard and mouse are not blocked while a question waits.
 
 ### Files
 
@@ -234,7 +254,7 @@ All but the first and the last can have a time limit, and you choose what happen
 - **Web > Ping server** asks a server, by its name or IP address, whether it answers. It adds an IF block: with **IF True** the steps inside are played when the server answers, with **IF False** when it does not, and with **ELSE** between them you have steps for both. **REPEAT IF** has it too, for example to wait until a server is back. You choose how long the answer is waited for, 4 seconds at first. The same server is pinged at most once a second. Some servers never answer a ping, although they work, so try yours with **Test**.
 - **Web > DNS check** tests whether DNS gives an IP address for a name, such as `google.com`. It is an IF block like **Ping server**: **IF True** when an address comes, **IF False** when it does not. It asks the DNS server of your network every time, so an old answer in the memory of Windows or a line in the hosts file does not count. **Test** shows the address. The step brings the variable `dns_ip` with it, and the address goes there, so the next steps can use it as `{dns_ip}`. You can change the name or leave it empty. When no address comes, the variable keeps what it had.
 
-### Sounds and media
+### Audio
 
 | Step | What it does |
 | --- | --- |
@@ -242,6 +262,9 @@ All but the first and the last can have a time limit, and you choose what happen
 | Stop sounds | Stops the sounds that macros play. |
 | Media button | Play or pause, next track, previous track, stop, mute, volume up or volume down. |
 | App volume | Sets or mutes the volume of one app only. See [Buttons](FEATURES-DEVICEMACRO.md#buttons). |
+| Text to speech | Reads a text aloud with the voice and on the sound device that you choose. |
+
+- **Audio > Text to speech** uses the voices of Windows, and each of them reads its own language. Add more in the settings of Windows, in **Time & language > Speech**. The text can have variables, such as `{answer}`. The macro goes on when all is said, or at once without **Wait until all is said**. Your text is not sent anywhere.
 
 ### ClipMacro steps
 
@@ -331,22 +354,17 @@ See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting it
 | Run another macro | Plays another macro, and goes on when it has ended. |
 | Stop this macro | Ends the macro. |
 | Show a message | Shows a text in a window, and goes on when you close it. |
-| Ask for a text | Shows a question with a text field, and saves your answer to a variable. |
-| Ask Yes or No | An IF that shows a question with the buttons Yes and No, and plays the steps by your answer. |
 | Comment | A note for yourself. It does nothing. |
-
-- **Other > Ask for a text** stops the macro at a question until you write an answer and press OK. The answer goes to the variable `answer`, or another one that you choose, and the next steps can use it as `{answer}`, for example to type it, to open a web address with it or to compare it with **IF variable**. You can give an answer that is in the field at first. If you press Cancel or the time limit runs out, the macro stops, goes on or goes to a label, as you choose.
-- **Other > Ask Yes or No** adds an IF block: with **IF True** the steps inside are played when you answer Yes, with **IF False** when you answer No, and with **ELSE** between them you have steps for both. It is also in the IF menu, and in **REPEAT IF** and **REPEAT UNTIL**, for example to ask after every round whether to go on. Closing the question is a No, and so is a time limit that runs out.
-- After the answer, the keyboard goes back to the program that had it before the question. The keyboard and mouse are not blocked while a question waits.
 
 ## A macro as a program
 
 Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. It makes one exe file that plays the macro when you open it and then closes itself. It works on other Windows computers too, also without DeviceMacro.
 
 - It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play / Stop, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. The shortcuts of Pause and Stop work too, if you have set them. If it can't go on, it tells why.
-- The macros that it runs and the sounds that it plays come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses.
+- The macros that it runs and the sounds that it plays come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses, unless a **Text to speech** or **Voice command Yes or No** step has its own.
 - The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Activate or close a window** or **Open a file or program** if it types something.
 - Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the Steam Controller's mouse and keyboard, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
+- Steps that listen to you download the speech model (490 MB) on a computer that does not have it. A voice, microphone or sound device that you chose must be on that computer too.
 - The file is about 32 MB, because all of DeviceMacro is in it. It does not follow later changes of the macro: compile it again.
 - It is not signed, so Windows may warn on another computer: choose **More info**, then **Run anyway**. Some antivirus programs may stop it.
 - Anyone who has the file can find out what the macro does and types, so do not share one that has a password in it.

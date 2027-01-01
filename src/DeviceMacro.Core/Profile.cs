@@ -9,7 +9,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     MousePath, MouseDpi, WaitWindow, WaitInput, WaitProcess, CopyFile, MoveFile, DeleteFile, CloseWindow, ClearClipboard, SetClipboard, PasteClipboard, TypeDate,
     FindPixel, FindImage, IfWindow, IfWindowActive, IfFile, IfClipboard, IfPixel, IfImage, Else, EndIf, Repeat, EndRepeat, LeaveRepeat, StopMacro, RunMacro, Message, Power, Comment, Headset, Obs, Discord, PlaceWindow, Record, PlayClip, GamepadPress, GamepadDown, GamepadUp, GamepadStick, SteamMouse, FindText, IfText, Label, GoToLabel, AppVolume, Screenshot, WaitPixel, PowerShell,
     CreateVariable, SetVariable, Calculate, SaveVariable, DataList, ScanCode, Print, VirtualDesktop, Office, IfPing, PrintWindow, IfVariable, IfDns, ReadText, ReadCode, FindObject, ScanObjects, WaitImage, ChangeWindow,
-    WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject }
+    WaitScreen, WaitClipboard, WaitFile, WaitTime, Ask, IfAsk, IfCode, IfObject,
+    WaitVoice, IfVoice, Speak }
 /// <summary>Where a color or an image is looked for. Place is the spot it was captured from, and Drawn is what the person draws while the macro plays.</summary>
 public enum SearchArea { Screen, Window, Region, Place, Drawn }
 /// <summary>The last four compare numbers and are only for variables.</summary>
@@ -77,7 +78,8 @@ public sealed class MacroStep
     public bool? Not { get; set; }
     /// <summary>How long to wait or look. 0 is without an end.</summary>
     public int? TimeoutMs { get; set; }
-    /// <summary>The macro goes on when the time runs out, nothing is found, the app is not open or the command failed. Otherwise it stops. For a clock time that has passed today: it is not waited for until tomorrow.</summary>
+    /// <summary>The macro goes on when the time runs out, nothing is found, the app is not open or the command failed. Otherwise it stops. For a clock time that has passed today: it is not waited for until tomorrow.
+    /// For a question with Yes and No, null is that no answer in time is a No, and false is that the macro stops.</summary>
     public bool? GoOn { get; set; }
     /// <summary>The name of a <see cref="StepKind.Label"/> step, or the label to go to. For steps with a time limit, where the macro goes on when the time runs out, for the volume of an app that is not open and for a command that failed, and null when it does not go to a label.</summary>
     public string? Label { get; set; }
@@ -100,6 +102,8 @@ public sealed class MacroStep
     public bool? AnySize { get; set; }
     /// <summary>How much, in percent, an image of another size must look like the wanted one. Null is <see cref="SizeSearch.UsualAlike"/>.</summary>
     public int? Alike { get; set; }
+    /// <summary>How exactly a spoken word must match, 0 to 1. Null is <see cref="VoiceCommands.UsualAccuracy"/>.</summary>
+    public double? Accuracy { get; set; }
     /// <summary>A place is for an image of one size only, because everything moves when the sizes change.</summary>
     [JsonIgnore] public bool FindsSizes => AnySize == true && Area != SearchArea.Place;
     public SearchArea? Area { get; set; }
@@ -159,7 +163,7 @@ public sealed class MacroStep
     public SaveTo? SaveTo { get; set; }
 
     // For recording sound. To is the folder that the recording is saved to.
-    /// <summary>The device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping and pausing, every recording.</summary>
+    /// <summary>For a voice command, the microphone, which is the one Windows uses when this is null or empty. For recording, the device that is recorded, or whose recording is stopped or paused. Empty is the one Windows uses. Null is what the settings of ClipMacro say, and for stopping and pausing, every recording.</summary>
     public string? Device { get; set; }
     /// <summary>The device is an output, and what it plays is recorded.</summary>
     public bool? Playing { get; set; }
@@ -174,6 +178,16 @@ public sealed class MacroStep
     public List<SoundFix>? Fixes { get; set; }
     /// <summary>The step can stop a recording, so it matters what is done with it.</summary>
     [JsonIgnore] public bool EndsRecording => Kind == StepKind.Record && Pauses != true && Turn != Core.Turn.On;
+
+    // Speech, see Talking. Texts are the words to wait for, and Text is what is said aloud or asked.
+    /// <summary>The language that the person speaks. Null is English.</summary>
+    public VoiceLanguage? Language { get; set; }
+    /// <summary>The question is read aloud instead of shown in a window.</summary>
+    public bool? Aloud { get; set; }
+    /// <summary>The name of the voice that reads a text aloud. Null is the one Windows uses.</summary>
+    public string? Voice { get; set; }
+    /// <summary>The output where a text is read aloud, or empty for the one Windows uses. Null is the outputs of all sounds.</summary>
+    public string? Output { get; set; }
 
     // Recognizing objects, see ScreenObjects. Texts are the names of the objects to look for, and without them any object will do.
     // Variable gets the number of the objects that were found.
@@ -210,7 +224,7 @@ public sealed class MacroStep
     [JsonIgnore] public bool IsFolded => Folded ?? Kind == StepKind.MousePath;
 
     /// <summary>These start a block that ends with an <see cref="StepKind.EndIf"/> step.</summary>
-    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfCode or StepKind.IfObject;
+    [JsonIgnore] public bool IsCondition => Kind is StepKind.IfWindow or StepKind.IfWindowActive or StepKind.IfFile or StepKind.IfClipboard or StepKind.IfPixel or StepKind.IfImage or StepKind.IfVariable or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject;
 
     public MacroStep Copy()
     {

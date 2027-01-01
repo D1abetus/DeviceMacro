@@ -20,7 +20,8 @@ public interface ISoundPlayer
 {
     /// <summary>The task is ready when the sound has ended or was stopped.</summary>
     /// <param name="pause">While it is on, the sound stands still.</param>
-    Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null);
+    /// <param name="only">The name of the one output where it is heard, or empty for the one Windows uses. Null is the outputs of the settings.</param>
+    Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null);
     /// <summary>Lets the person at this computer hear a file. Others in a call don't, because the second output stays out of it.</summary>
     Task Preview(string file, string? output = null, CancellationToken stop = default) => Play(file, 100, stop);
     void Stop();
@@ -90,6 +91,9 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
     public Screenshots? Screenshots { get; set; }
+    /// <summary>Hears the answers of the person.</summary>
+    public VoiceCommands? Voice { get; set; }
+    public ISpeaker? Speaker { get; set; }
     public MacroVariables Variables { get; } = new();
     /// <summary>The game controller that macros press.</summary>
     public Gamepad? Gamepad { get; set; }
@@ -326,7 +330,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
                 bool quick = m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
-                    or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.WaitTime or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.Ask or StepKind.IfAsk or StepKind.IfCode or StepKind.IfObject or StepKind.Repeat or StepKind.RunMacro or StepKind.Message or StepKind.Print or StepKind.PrintWindow) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
+                    or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.WaitTime or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.Ask or StepKind.IfAsk or StepKind.WaitVoice or StepKind.IfVoice or StepKind.Speak or StepKind.IfCode or StepKind.IfObject or StepKind.Repeat or StepKind.RunMacro or StepKind.Message or StepKind.Print or StepKind.PrintWindow) && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
                 if (quick && options?.Debug == null) await new MacroRunner(this, send, slot, down, options, new(), CancellationToken.None).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);

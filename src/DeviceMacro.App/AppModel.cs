@@ -105,14 +105,14 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null)
     {
         Vocals = vocals;
         Updater = updater;
         _input = input;
         Config = Config.Load(Paths.Config, out var problem);
         Notice = problem;
-        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Screenshots = Screenshots };
+        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
         _player.Obs = Obs = new ObsLink(Connections);
         _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
@@ -144,6 +144,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         if (audio != null && speech != null)
         {
             var shared = new SharedSpeech(speech);
+            _player.Voice = Commands = new(audio, shared);
             HeardLately words = new(), clips = new();
             _newVoice = n => new VoiceListener(audio, shared, _player, Config.VoiceSetup(n), words);
             _newSound = n => new SoundListener(audio, _player, Paths.Recordings, Config.SoundSetup(n), clips);
@@ -172,6 +173,13 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
 
     /// <summary>Plays a file for the person at this computer only.</summary>
     public Task Preview(string file, CancellationToken stop) => _sounds?.Preview(file, Config.ClipOutput, stop) ?? Task.CompletedTask;
+
+    /// <summary>Hears the voice commands that macros wait for.</summary>
+    public VoiceCommands? Commands { get; }
+    /// <summary>The voices that read texts aloud.</summary>
+    public ISpeaker? Speaker { get; }
+    /// <summary>Says the text of a step, as a macro would.</summary>
+    public Task SayText(MacroStep s, CancellationToken stop) => Talking.Say(Speaker, _sounds, s, null, stop);
 
     void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
         { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Boost = Config.ClipBoost, Finish = SoundFiles.Finish };
@@ -1064,6 +1072,7 @@ public sealed partial class AppModel : IRunningMacros, IDisposable
         foreach (var v in _voices) v.Dispose();
         foreach (var s in _soundListeners) s.Dispose();
         _player.Dispose();
+        Commands?.Dispose();
         Clips?.Dispose();
         Obs.Dispose();
         Discord.Dispose();

@@ -41,6 +41,17 @@ static class AudioSettings
     public static ComboBox Microphone(AppModel model, IReadOnlyList<string> inputs, object from, int window = 1) =>
         Devices(WithDefault(inputs), model.Config.VoiceInputOf(window), "Microphone", v => { model.Config.SetVoiceInput(window, v); model.SoundsChosen(from); });
 
+    /// <summary>The microphone that one step of a macro listens to.</summary>
+    public static ComboBox StepMicrophone(IReadOnlyList<string> inputs, string? now, Action<string?> set) =>
+        Devices(WithDefault(inputs), now ?? "", "Microphone", v => set(v.Length > 0 ? v : null));
+
+    /// <summary>The output of one step of a macro. Null is the outputs of all sounds.</summary>
+    public static ComboBox StepOutput(IReadOnlyList<string> outputs, string? now, Action<string?> set)
+    {
+        const string shared = "\u0002";
+        return Devices([("Same as other sounds", shared), .. WithDefault(outputs)], now ?? shared, "Play on", v => set(v == shared ? null : v));
+    }
+
     /// <summary>In front of a microphone's name, because a name alone does not tell the kind of the device.</summary>
     const string Mic = "\u0001";
 

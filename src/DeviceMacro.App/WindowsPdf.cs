@@ -13,7 +13,9 @@ sealed unsafe partial class WindowsPdf : IDisposable
     private static partial int CreateStreamOverRandomAccessStream(nint from, in Guid what, out nint stream);
 
     static readonly Guid Statics = new("433a0b5f-c007-4788-90f2-08143d922599"), RenderOptions = new("3c98056f-b7cf-4c29-9a04-52d90267f425"),
-        RandomAccess = new("905a0fe1-bc53-11df-8c49-001e4fc686da"), OldStream = new("0000000c-0000-0000-c000-000000000046");
+        OldStream = new("0000000c-0000-0000-c000-000000000046");
+
+    internal static readonly Guid RandomAccess = new("905a0fe1-bc53-11df-8c49-001e4fc686da");
 
     readonly Things _things = new();
     readonly nint _document;
@@ -62,7 +64,8 @@ sealed unsafe partial class WindowsPdf : IDisposable
         return (SKBitmap.Decode(Bytes(into, things)) ?? throw new InvalidOperationException($"Page {index + 1} of the PDF file could not be drawn."), inches);
     }
 
-    static byte[] Bytes(nint from, Things things)
+    /// <summary>All that is in a stream of Windows.</summary>
+    internal static byte[] Bytes(nint from, Things things)
     {
         ulong size;
         Try(((delegate* unmanaged<nint, ulong*, int>)Function(from, 6))(from, &size));

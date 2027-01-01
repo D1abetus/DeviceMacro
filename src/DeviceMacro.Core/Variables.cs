@@ -123,6 +123,7 @@ public sealed partial class MacroVariables
         if (s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
         if (s.Kind == StepKind.IfCode) s.Variable ??= Free("code_text", "");
         if (s.Kind == StepKind.Ask) s.Variable ??= Free("answer", "");
+        if (s.Kind == StepKind.WaitVoice) s.Variable ??= Free("command", "");
         if (s.Each == true) s.Variable ??= Free("line", "");
     }
 
@@ -137,7 +138,7 @@ public sealed partial class MacroVariables
         var taken = Of(all).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var s in pasted.Select(p => p.If ?? p))
         {
-            if ((s.Kind is StepKind.IfDns or StepKind.IfCode or StepKind.Ask || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
+            if ((s.Kind is StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.WaitVoice || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
             {
                 s.Variable = null;
                 GiveNames(s, all.Concat(pasted));

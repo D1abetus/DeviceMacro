@@ -84,9 +84,9 @@ public static class MacroBlocks
         if (old.Kind != StepKind.Label || string.IsNullOrWhiteSpace(old.Label) || string.IsNullOrWhiteSpace(now.Label) || SameLabel(old.Label, now.Label) || FindLabel(next, old.Label) >= 0) return next;
         for (int i = 0; i < next.Count; i++)
         {
-            if (next[i].Kind == StepKind.Label || !SameLabel(next[i].Label, old.Label)) continue;
+            if (next[i].Kind == StepKind.Label || !SameLabel((next[i].If ?? next[i]).Label, old.Label)) continue;
             next[i] = next[i].Copy();
-            next[i].Label = now.Label;
+            (next[i].If ?? next[i]).Label = now.Label;
         }
         return next;
     }
@@ -112,7 +112,7 @@ public static class MacroBlocks
         for (int i = 0; i < steps.Count; i++)
         {
             if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
-            if (steps[i].Label is not { } name) continue;
+            if ((steps[i].If ?? steps[i]).Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
             {
@@ -143,6 +143,11 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 {
     /// <summary>A "Stop macro" step was reached.</summary>
     public sealed class EndException : Exception;
+    /// <summary>The question of an IF was not answered in time, and then the macro goes to a label.</summary>
+    sealed class GoToException(string label) : Exception
+    {
+        public string Label => label;
+    }
 
     const int Look = 100, MostDepth = 10, OpenTime = 30_000;
     /// <summary>In letters. This takes about a tenth of a second.</summary>
@@ -504,6 +509,16 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             // While a macro is debugged, it is paused before every step.
             if (await Halt() > 0 && options?.Debug == null) _before = null;
             debug?.Begin(player.Variables.All());
+            try { i = await Do(i, s); }
+            catch (GoToException e)
+            {
+                _before = null;
+                i = await GoTo(e.Label);
+            }
+        }
+        // Answers the line after which the macro goes on.
+        async Task<int> Do(int i, MacroStep s)
+        {
             switch (s.Kind)
             {
                 case StepKind.Else when partner[i] > i: i = partner[i]; break;
@@ -512,12 +527,17 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     if (!Enter(i)) i = partner[i];
                     break;
                 case StepKind.EndRepeat when loops.TryPeek(out var loop) && loop.Start == partner[i]:
-                    loops.Pop();
                     // Also after the last round, because looking can save the place of what it finds.
-                    if (steps[loop.Start] is { If: { } wanted, Until: true } && await IsSo(wanted) || loop.Left == 1) break;
-                    // A loop without any waits must not take all of the processor.
-                    await Task.Delay(1, stop);
-                    if (steps[loop.Start] is { If: { } asLongAs, IfOnce: not true, Until: not true } && !await IsSo(asLongAs)) break;
+                    bool over = steps[loop.Start] is { If: { } wanted, Until: true } && await IsSo(wanted) || loop.Left == 1;
+                    if (!over)
+                    {
+                        // A loop without any waits must not take all of the processor.
+                        await Task.Delay(1, stop);
+                        over = steps[loop.Start] is { If: { } asLongAs, IfOnce: not true, Until: not true } && !await IsSo(asLongAs);
+                    }
+                    // Only now, because an IF can go to a label inside the loop instead of answering.
+                    loops.Pop();
+                    if (over) break;
                     loops.Push(loop with { Left = loop.Left < 0 ? -1 : loop.Left - 1 });
                     TakeLine();
                     i = loop.Start;
@@ -548,6 +568,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     else if (!await IsSo(s)) i = partner[i];
                     break;
             }
+            return i;
         }
     }
 
@@ -619,8 +640,11 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (await Desk.AddressFromDns(s, stop) is not { } ip) return false;
                 if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, ip.ToString());
                 return true;
-            // No answer in time is a No, like closing the window.
-            case StepKind.IfAsk: return (await Answered(s, over => Desk.AskYesNo(s.Text ?? "", over))).Answer;
+            case StepKind.IfAsk: return await Answered(s, over => Desk.AskYesNo(s.Text ?? "", over)) is (true, var answer) ? answer : NotAnswered(s);
+            case StepKind.IfVoice:
+                _answering = s.Aloud != true;
+                try { return await Talking.Ask(s, Voice, Desk, until => Talking.Say(player.Speaker, player.Sounds, s, gate, until), () => gate.On, null, stop) ?? NotAnswered(s); }
+                finally { _answering = false; }
             case StepKind.IfPixel:
                 if (!Desk.PixelMatches(s)) return false;
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
@@ -647,6 +671,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 return true;
         }
     }
+
+    /// <summary>No answer in time is a No, like closing the window, unless the step says something else.</summary>
+    static bool NotAnswered(MacroStep s) => s.Label != null ? throw new GoToException(s.Label) : s.GoOn == false ? throw new InvalidOperationException("The question was not answered in time.") : false;
 
     public static bool FileExists(string? path) => FilePath(path) is { Length: > 0 } p && (File.Exists(p) || Directory.Exists(p));
 
@@ -836,6 +863,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.SaveVariable: SaveToFile(s, ValueOf(s.Variable)); break;
             case StepKind.DataList: NextLine(s); break;
             case StepKind.Ask: await Ask(s); break;
+            case StepKind.WaitVoice: await WaitVoice(s); break;
+            // Like a text that is typed, it would stand still whenever a debugged macro waits for the next step.
+            case StepKind.Speak when s.Finish == true || options?.Debug != null: await Talking.Say(player.Speaker, player.Sounds, s, gate, stop); break;
+            case StepKind.Speak: await Beside(s, () => Talking.Say(player.Speaker, player.Sounds, s, gate, stop)); break;
             case StepKind.Message: await Desk.Message(s.Text ?? "", stop); break;
             case StepKind.VirtualDesktop: await ChangeDesktop(s); break;
             case StepKind.PrintWindow: await Desk.Print(Desk.LookAtFront(), "DeviceMacro page", s.Printer, stop); break;
@@ -991,6 +1022,17 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         finally { _answering = false; }
         stop.ThrowIfCancellationRequested();
         return (false, default);
+    }
+
+    VoiceCommands Voice => player.Voice ?? throw new InvalidOperationException("Voice commands can't be heard here.");
+
+    /// <summary>Saves which one of the words was said. Of many forms of a word it is the first one.</summary>
+    async Task WaitVoice(MacroStep s)
+    {
+        List<string> words = [.. (s.Texts ?? []).Where(t => !string.IsNullOrWhiteSpace(t))];
+        int heard = await Voice.Listen(s, words, stop, paused: () => gate.On);
+        if (heard < 0) TimeRanOut(s, "No voice command was heard in time.");
+        else if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, words[heard].Split(',').First(w => w.Trim().Length > 0).Trim());
     }
 
     async Task WaitInput(MacroStep s)

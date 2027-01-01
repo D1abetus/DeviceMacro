@@ -67,11 +67,12 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return names;
     }
 
-    public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null)
+    public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null)
     {
         if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
         file = Environment.ExpandEnvironmentVariables(file.Trim().Trim('"'));
         if (!File.Exists(file)) throw new FileNotFoundException($"The sound file {file} was not found.");
+        if (only != null) return Start(file, volume, only, stop, pause);
         string output = _output;
         var first = Start(file, volume, output, stop, pause);
         return _second is { } second && second != output ? Task.WhenAll(first, Start(file, volume, second, stop, pause)) : first;

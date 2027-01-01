@@ -72,6 +72,17 @@ static class Program
             foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
                 if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");
             Log.Write("Check: speech library works");
+            var speaker = new WindowsSpeaker();
+            var voices = speaker.Voices();
+            Log.Write($"Check: voices {string.Join(", ", voices)}");
+            foreach (string? voice in voices.Take(1).Select(v => v.Name).Prepend(null).Take(voices.Count + 1))
+            {
+                if (voices.Count == 0) break;
+                speaker.Make("Yes or no? Åäö.", voice, made, default).Wait();
+                Log.Write($"Check: {voice ?? "the voice of Windows"} spoke {Sounds.Measure(made)} samples");
+                if (Sounds.Measure(made) < 8000) throw new InvalidOperationException("The voice said nothing");
+                File.Delete(made);
+            }
             DeviceMacro.Core.CodeReader.Read(new(8, 8, new byte[8 * 8 * 4]));
             Log.Write("Check: barcode library works");
             string secrets = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}.dat");
@@ -211,7 +222,7 @@ public sealed class App : Application
                 new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
                 new WindowsDesktop { Objects = new DeviceMacro.Core.ObjectFinder(Updater.CreateHttp(), Paths.ObjectModel) }, OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder(),
                 new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), new HidNagaFinder(), new HidKeyMouseFinder(), controller: new ControllerFinder(), stick: new HidStickFinder(), nameless: OperatingSystem.IsWindows() ? new NamelessButtons() : null,
-                bragi: new HidBragiFinder(), blackWidow: new HidBlackWidowFinder(), via: new HidViaFinder());
+                bragi: new HidBragiFinder(), blackWidow: new HidBlackWidowFinder(), via: new HidViaFinder(), speaker: new WindowsSpeaker());
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);

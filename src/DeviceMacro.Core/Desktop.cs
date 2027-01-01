@@ -82,7 +82,8 @@ public interface IDesktop
     /// <param name="first">The answer that is in the field at first.</param>
     Task<string?> AskText(string question, string first, CancellationToken stop);
     /// <summary>Asks the person for a Yes or a No, and returns like <see cref="AskText"/>. Closing the window is a No.</summary>
-    Task<bool> AskYesNo(string question, CancellationToken stop);
+    /// <param name="listening">Done when the answer can be said too. Null when it can only be pressed.</param>
+    Task<bool> AskYesNo(string question, CancellationToken stop, Task? listening = null);
 }
 
 public enum SeenKind { Key, Button, Move, Wheel }

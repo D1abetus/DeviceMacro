@@ -129,7 +129,7 @@ public class DebugTests
     sealed class Gates : ISoundPlayer
     {
         public PauseGate? Gate;
-        public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null)
+        public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null)
         {
             Gate = pause;
             return Task.Delay(Timeout.Infinite, stop);

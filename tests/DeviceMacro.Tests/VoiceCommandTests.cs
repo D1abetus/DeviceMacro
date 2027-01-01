@@ -1,0 +1,360 @@
+using System.Collections.Concurrent;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeviceMacro.App;
+using DeviceMacro.Core;
+
+namespace DeviceMacro.Tests;
+
+/// <summary>Writes the text to the file instead of a sound.</summary>
+sealed class FakeSpeaker : ISpeaker
+{
+    public readonly ConcurrentQueue<string> Said = new();
+    public IReadOnlyList<SpeakerVoice> Voices() => [new("Microsoft Heidi", "fi-FI"), new("Microsoft Zira", "en-US")];
+    public Task Make(string text, string? voice, string file, CancellationToken stop)
+    {
+        Said.Enqueue($"{voice ?? "default"}: {text}");
+        return File.WriteAllTextAsync(file, text, stop);
+    }
+}
+
+public partial class UiTests
+{
+    /// <summary>A computer where somebody can speak.</summary>
+    sealed class Room : IDisposable
+    {
+        public readonly FakeAudio Audio = new();
+        public readonly FakeSpeech Speech = new();
+        public readonly FakeSounds Sounds = new();
+        public readonly FakeSpeaker Speaker = new();
+        public readonly FakeDesktop Desk = new() { Answers = async (_, _, stop) => { await Task.Delay(Timeout.Infinite, stop); return null; } };
+        public readonly FakeInput Input = new();
+        public readonly List<string> Problems = [];
+        public readonly MacroPlayer Player;
+        readonly VoiceCommands _voice;
+
+        public Room()
+        {
+            _voice = new(Audio, Speech);
+            Player = new(Input) { Desktop = Desk, Sounds = Sounds, Speaker = Speaker, Voice = _voice };
+            Player.Failed += (_, e) => Problems.Add(e);
+        }
+
+        public void Say(string word)
+        {
+            Speech.Says = word;
+            Audio.Play(FakeSpeech.Speech());
+        }
+
+        public async Task<string> Play(params MacroStep[] steps)
+        {
+            lock (Input.Log) Input.Log.Clear();
+            Problems.Clear();
+            Player.Press("x", new Macro { Steps = [.. steps] });
+            await Wait.Until(() => Player.Running.Count == 0, "the end of the macro");
+            return string.Join(" ", Input.Log);
+        }
+
+        public void Dispose()
+        {
+            Player.Dispose();
+            _voice.Dispose();
+        }
+    }
+
+    static MacroStep WaitVoice(params string[] words) => new() { Kind = StepKind.WaitVoice, Texts = [.. words], Variable = "command" };
+    static MacroStep[] YesNo(MacroStep question) => [question, Typed("yes"), new() { Kind = StepKind.Else }, Typed("no"), new() { Kind = StepKind.EndIf }, Typed("after"), new() { Kind = StepKind.StopMacro },
+        new() { Kind = StepKind.Label, Label = "Late" }, Typed("late")];
+
+    [Theory]
+    [InlineData(StepKind.WaitVoice, null, "text:after")]
+    [InlineData(StepKind.WaitVoice, 0.96, "text:late")]
+    [InlineData(StepKind.IfVoice, null, "text:yes text:after")]
+    [InlineData(StepKind.IfVoice, 0.96, "text:late")]
+    public async Task A_word_must_match_as_exactly_as_the_step_says(StepKind kind, double? accuracy, string typed)
+    {
+        using var room = new Room();
+        var step = kind == StepKind.WaitVoice ? WaitVoice("yes") : new MacroStep { Kind = kind, Text = "Go on?", Aloud = true };
+        (step.Accuracy, step.TimeoutMs, step.Label) = (accuracy, 20000, "Late");
+        var steps = YesNo(step);
+        // The word matches with 0.95. What comes after it is silence, until the time runs out.
+        var play = room.Play(kind == StepKind.WaitVoice ? [step, .. steps[5..]] : steps);
+        room.Say("yes");
+        for (int i = 0; i < 20 && accuracy != null; i++) room.Audio.Play(new float[16000]);
+        Assert.Equal(typed, await play);
+        Assert.Empty(room.Problems);
+    }
+
+    [Fact]
+    public async Task A_macro_waits_for_one_of_the_words_and_tells_which()
+    {
+        using var room = new Room();
+        room.Say("hopping");
+        var step = WaitVoice("stop", "jump, hopping");
+        step.Device = "Headset";
+        Assert.Equal("text:[jump]", await room.Play(step, Typed("[{command}]")));
+        Assert.Empty(room.Problems);
+        Assert.Equal(new AudioSource("Headset"), room.Audio.Opened.Single());
+        // The word can also be in a sentence. Other words do not count.
+        room.Audio.Clear();
+        room.Say("please stop now");
+        Assert.Equal("text:[stop]", await room.Play(step, Typed("[{command}]")));
+    }
+
+    [Fact]
+    public async Task Waiting_for_a_word_stops_goes_on_or_goes_to_a_label_when_the_time_runs_out()
+    {
+        using var room = new Room();
+        MacroStep Step(Action<MacroStep>? change = null)
+        {
+            var s = WaitVoice("jump");
+            s.TimeoutMs = 300;
+            change?.Invoke(s);
+            return s;
+        }
+        MacroStep[] rest = [Typed("next"), new() { Kind = StepKind.StopMacro }, new() { Kind = StepKind.Label, Label = "Late" }, Typed("late")];
+        Assert.Equal("", await room.Play([Step(), .. rest]));
+        Assert.Equal(["No voice command was heard in time."], room.Problems);
+        Assert.Equal("text:next", await room.Play([Step(s => s.GoOn = true), .. rest]));
+        Assert.Equal("text:late", await room.Play([Step(s => s.Label = "Late"), .. rest]));
+        Assert.Empty(room.Problems);
+        // What was begun in time counts, also when it ends later. The sound begins with half a second of silence.
+        room.Say("jump");
+        Assert.Equal("text:next", await room.Play([Step(s => s.TimeoutMs = 1200), .. rest]));
+        // Another word does not.
+        room.Audio.Clear();
+        room.Say("walk");
+        Assert.Equal("", await room.Play([Step(s => s.TimeoutMs = 1200), .. rest]));
+        Assert.Equal("", await room.Play(WaitVoice("r2d7")));
+        Assert.Equal(["The speech model can't spell \"r2d7\", so it can't be heard. Use only letters."], room.Problems);
+        await room.Play(WaitVoice());
+        Assert.Equal(["There are no words to listen for."], room.Problems);
+    }
+
+    [Fact]
+    public async Task A_paused_macro_hears_nothing_and_a_stopped_one_lets_the_microphone_go()
+    {
+        using var room = new Room();
+        room.Player.Press("x", new Macro { Steps = [WaitVoice("jump"), Typed("heard")] });
+        await Wait.Until(() => !room.Audio.Opened.IsEmpty, "the microphone");
+        room.Player.Pause("x", true);
+        room.Say("jump");
+        await Wait.Until(() => room.Audio.Left == 0, "the sound");
+        room.Player.Pause("x", false);
+        await Task.Delay(50);
+        Assert.Empty(room.Input.Log);
+        room.Say("jump");
+        await Wait.Until(() => room.Player.Running.Count == 0, "the word");
+        Assert.Equal(["text:heard"], room.Input.Log);
+        room.Player.Press("x", new Macro { Steps = [WaitVoice("jump")] });
+        await Wait.Until(() => room.Audio.Opened.Count == 2, "the microphone again");
+        room.Player.StopSlot("x");
+        await Wait.Until(() => room.Player.Running.Count == 0, "the end");
+        Assert.Empty(room.Problems);
+    }
+
+    [Theory]
+    [InlineData(VoiceLanguage.English, "Yeah", "text:yes text:after")]
+    [InlineData(VoiceLanguage.English, "no", "text:no text:after")]
+    [InlineData(VoiceLanguage.Finnish, "Kyllä", "text:yes text:after")]
+    [InlineData(VoiceLanguage.Finnish, "ei kyllä", "text:no text:after")]
+    public async Task A_question_is_answered_by_voice(VoiceLanguage language, string answer, string typed)
+    {
+        using var room = new Room();
+        foreach (bool aloud in new[] { false, true })
+        {
+            room.Audio.Clear();
+            room.Say(answer);
+            Assert.Equal(typed, await room.Play(YesNo(new() { Kind = StepKind.IfVoice, Text = "Go on?", Language = language, Aloud = aloud, Voice = "Microsoft Zira", Output = "Speakers" })));
+            Assert.Empty(room.Problems);
+        }
+        Assert.Equal(["yes or no Go on?"], room.Desk.Done);
+        Assert.Equal(["Microsoft Zira: Go on?"], room.Speaker.Said);
+        Assert.Equal("Speakers", room.Sounds.Output);
+    }
+
+    [Fact]
+    public async Task The_buttons_of_a_spoken_question_work_too()
+    {
+        using var room = new Room();
+        room.Desk.Answers = (_, _, _) => Task.FromResult<string?>("yes");
+        Assert.Equal("text:yes text:after", await room.Play(YesNo(new() { Kind = StepKind.IfVoice, Text = "?" })));
+        // Without a microphone nobody can answer aloud, and that is told.
+        room.Desk.Answers = async (_, _, stop) => { await Task.Delay(Timeout.Infinite, stop); return null; };
+        room.Audio.Problem = "The sound device is not connected.";
+        Assert.Equal("", await room.Play(YesNo(new() { Kind = StepKind.IfVoice, Text = "?" })));
+        Assert.Equal(["The sound device is not connected."], room.Problems);
+    }
+
+    [Theory]
+    [InlineData(StepKind.IfAsk)]
+    [InlineData(StepKind.IfVoice)]
+    public async Task No_answer_in_time_is_a_No_or_stops_or_goes_to_a_label(StepKind kind)
+    {
+        using var room = new Room();
+        MacroStep Question(bool? goOn = null, string? label = null) => new() { Kind = kind, Text = "?", TimeoutMs = 100, GoOn = goOn, Label = label };
+        Assert.Equal("text:no text:after", await room.Play(YesNo(Question())));
+        Assert.Empty(room.Problems);
+        Assert.Equal("", await room.Play(YesNo(Question(goOn: false))));
+        Assert.Equal(["The question was not answered in time."], room.Problems);
+        Assert.Equal("text:late", await room.Play(YesNo(Question(label: "Late"))));
+        Assert.Empty(room.Problems);
+        // In the conditions of a REPEAT as well. The loop around the label goes on with the rounds that it has left.
+        foreach (bool until in new[] { false, true })
+            Assert.Equal(until ? "text:a text:late" : "text:late", await room.Play(new() { Kind = StepKind.Repeat, Count = 3, Until = until ? true : null, If = Question(label: "Late") }, Typed("a"), new() { Kind = StepKind.EndRepeat }, Typed("b"),
+                new() { Kind = StepKind.StopMacro }, new() { Kind = StepKind.Label, Label = "Late" }, Typed("late")));
+        int asked = 0;
+        room.Desk.Answers = async (_, _, stop) => { if (++asked == 2) return "yes"; await Task.Delay(Timeout.Infinite, stop); return null; };
+        Assert.Equal("text:a text:b text:b", await room.Play(new() { Kind = StepKind.Repeat, Count = 5, Until = true, If = Question(label: "In") }, Typed("a"), new() { Kind = StepKind.Label, Label = "In" }, Typed("b"), new() { Kind = StepKind.EndRepeat }));
+    }
+
+    [Fact]
+    public void A_label_of_a_question_follows_its_new_name_and_is_missed()
+    {
+        MacroStep label = new() { Kind = StepKind.Label, Label = "Old" }, question = new() { Kind = StepKind.Repeat, If = new() { Kind = StepKind.IfVoice, Label = "Old" } };
+        var next = MacroBlocks.Replace([label, question], label, new() { Kind = StepKind.Label, Label = "New" });
+        Assert.Equal("New", next[1].If!.Label);
+        Assert.Equal("Line 1 goes to the label \"Old\", which is not in this macro.", MacroBlocks.Problem([question, new() { Kind = StepKind.EndRepeat }]));
+    }
+
+    [Fact]
+    public async Task A_text_is_said_and_its_file_goes_away()
+    {
+        using var room = new Room();
+        room.Player.Variables.Set("who", "Ada");
+        MacroStep Speak(bool? finish) => new() { Kind = StepKind.Speak, Text = "Hi {who}", Finish = finish };
+        room.Sounds.Long = true;
+        room.Player.Press("x", new Macro { Steps = [Speak(true), Typed("next")] });
+        await Wait.Until(() => !room.Sounds.Log.IsEmpty, "the sound");
+        string file = room.Sounds.Log.Single()[..^" 100".Length];
+        Assert.True(File.Exists(file));
+        Assert.Empty(room.Input.Log);
+        room.Sounds.End();
+        await Wait.Until(() => room.Player.Running.Count == 0, "the end");
+        Assert.Equal(["text:next"], room.Input.Log);
+        Assert.False(File.Exists(file));
+        Assert.Equal(["default: Hi Ada"], room.Speaker.Said);
+        Assert.Null(room.Sounds.Output);
+        // Beside the next steps, and stopped with the macro.
+        room.Player.Press("x", new Macro { Steps = [Speak(null), Typed("beside")] });
+        await Wait.Until(() => room.Input.Log.Count == 2 && room.Sounds.Log.Count == 2, "both");
+        room.Player.StopSlot("x");
+        await Wait.Until(() => room.Player.Running.Count == 0, "the end again");
+        Assert.Contains("one stopped", room.Sounds.Log);
+        Assert.Empty(room.Problems);
+    }
+
+    [Fact]
+    public async Task The_model_is_let_go_a_while_after_the_last_use()
+    {
+        var (audio, speech) = (new FakeAudio(), new FakeSpeech());
+        using var voice = new VoiceCommands(audio, new SharedSpeech(speech)) { KeepModel = TimeSpan.FromMilliseconds(300) };
+        var step = new MacroStep { TimeoutMs = 32 };
+        await voice.Listen(step, ["jump"], default);
+        await voice.Listen(step, ["jump"], default);
+        Assert.Equal((1, 0), (speech.Loads, speech.Disposed));
+        await Wait.Until(() => speech.Disposed == 1, "the model to go");
+    }
+
+    [Fact]
+    public void The_menus_and_lines_of_the_new_steps()
+    {
+        StepGroup Group(string name) => StepCatalog.Groups.Single(g => g.Name == name);
+        Assert.Equal(["Wait for user input", "Wait for user voice command", "Ask for a text", "Ask Yes or No", "Voice command Yes or No"], Group("User input").Choices.Select(c => c.Name));
+        Assert.All(Group("User input").Choices.Where(c => !c.Make().IsCondition), c => Assert.Equal("User input", StepCatalog.GroupOf(c.Make()).Name));
+        Assert.DoesNotContain(Group("Wait").Choices.Concat(Group("Other").Choices), c => c.Name.StartsWith("Ask") || c.Name == "Wait for user input");
+        Assert.Equal("Audio", StepCatalog.GroupOf(new() { Kind = StepKind.Speak }).Name);
+        Assert.Contains(Group("Audio").Choices, c => c.Name == "Text to speech");
+        Assert.Contains(StepCatalog.Conditions, c => c.Name == "Voice command Yes or No");
+        // It is a wait too.
+        Assert.Contains(Group("Wait").Choices, c => c.Name == "Wait for user voice command");
+
+        var wait = WaitVoice("jump", "stop");
+        (wait.Device, wait.TimeoutMs, wait.GoOn) = ("Headset", 5000, true);
+        Assert.DoesNotContain("accuracy", MacroText.Details(wait));
+        Assert.Contains("accuracy 0.80", MacroText.Details(new() { Kind = StepKind.WaitVoice, Accuracy = 0.8 }));
+        Assert.Equal("Wait until you say \"jump\" or \"stop\" → command", MacroText.Describe(wait));
+        Assert.Equal("microphone: Headset, at most 5 s, then goes on", MacroText.Details(wait));
+        var ask = new MacroStep { Kind = StepKind.IfVoice, Text = "Go on?", TimeoutMs = 5000, Aloud = true, Voice = "Microsoft Heidi", Output = "" };
+        Assert.Equal("IF the spoken answer to \"Go on?\" is Yes", MacroText.Describe(ask));
+        Assert.Equal("asked aloud, Microsoft Heidi, on the output of Windows, at most 5 s, then No", MacroText.Details(ask));
+        Assert.Equal("at most 5 s, then stops", MacroText.Details(new() { Kind = StepKind.IfAsk, TimeoutMs = 5000, GoOn = false }));
+        Assert.Equal("Say \"Hello\"", MacroText.Describe(new MacroStep { Kind = StepKind.Speak, Text = "Hello" }));
+    }
+
+    [AvaloniaFact]
+    public void The_question_window_tells_when_it_listens()
+    {
+        List<Window> seen = [];
+        using var _ = Window.WindowOpenedEvent.AddClassHandler<AskWindow>((w, _) => seen.Add(w));
+        var ready = new TaskCompletionSource();
+        using var stop = new CancellationTokenSource();
+        var answer = AskWindow.YesNo("Delete the old files?", stop.Token, ready.Task);
+        Dispatcher.UIThread.RunJobs();
+        bool Shows(string text) => seen[^1].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(text) == true);
+        Assert.True(Shows("Getting ready"));
+        ready.SetResult();
+        for (int i = 0; i < 100 && !Shows("Say your answer"); i++) { Thread.Sleep(10); Dispatcher.UIThread.RunJobs(); }
+        Assert.True(Shows("Say your answer"));
+        Shot(seen[^1], "260-voice-yes-no");
+        stop.Cancel();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(answer.IsCanceled);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Wait for user voice command", false, "jump", "Heard \"jump\".", "261-wait-voice")]
+    [InlineData("Voice command Yes or No", false, "no", "The answer was No.", "262-voice-question-window")]
+    [InlineData("Voice command Yes or No", true, "yes", "The answer was Yes.", "263-voice-question-aloud")]
+    [InlineData("Text to speech", false, "", "", "264-text-to-speech")]
+    public void The_speech_steps_have_their_settings_and_a_test(string name, bool aloud, string word, string says, string shot)
+    {
+        var (audio, speech, speaker) = (new FakeAudio(), new FakeSpeech { Says = word }, new FakeSpeaker());
+        var desk = new FakeDesktop { Answers = async (_, _, stop) => { await Task.Delay(Timeout.Infinite, stop); return null; } };
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: desk, sounds: new FakeSounds(), audio: audio, speech: speech, speaker: speaker);
+        var step = StepCatalog.Groups.SelectMany(g => g.Choices).First(c => c.Name == name).Make();
+        MacroVariables.GiveNames(step, []);
+        if (step.Kind == StepKind.WaitVoice) step.Texts = ["jump", "stop, halt"];
+        else step.Text = "Start the next level?";
+        var d = new StepDialog(model, step, name, ["Late"]);
+        d.Show();
+        void Settle(Func<bool> done)
+        {
+            for (int i = 0; i < 500 && !done(); i++) { Thread.Sleep(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.True(done());
+        }
+        if (aloud) Click(d, "Text to speech");
+        bool speaks = aloud || step.Kind == StepKind.Speak;
+        List<ComboBox> Boxes() => [.. d.GetVisualDescendants().OfType<ComboBox>()];
+        if (speaks) Settle(() => Boxes().Any(b => b.Items.Contains("Microsoft Heidi (fi-FI)")));
+        audio.Play(FakeSpeech.Speech());
+        Click(d, step.Kind == StepKind.WaitVoice ? "Test for 10 s" : "Test");
+        Settle(() => speaks && says.Length == 0 ? speaker.Said.Count > 0 : d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == says));
+        if (speaks) Assert.Equal(["default: Start the next level?"], speaker.Said);
+        if (step.Kind != StepKind.Speak)
+        {
+            var accuracy = d.GetVisualDescendants().OfType<Slider>().Single();
+            accuracy.Value = 0.8;
+            Assert.Equal(0.8, d.Step.Accuracy);
+            accuracy.Value = 0.6;
+            Assert.Null(d.Step.Accuracy);
+        }
+        if (step.Kind == StepKind.IfVoice)
+        {
+            // What happens when nobody answers.
+            var then = Boxes().Single(b => b.Items.Contains("the answer is No"));
+            then.SelectedItem = "stop the macro";
+            Assert.False(d.Step.GoOn);
+            then.SelectedItem = "go to label";
+            Assert.Equal((null, "Late"), (d.Step.GoOn, d.Step.Label));
+            then.SelectedItem = "the answer is No";
+            Assert.Equal((null, null), (d.Step.GoOn, d.Step.Label));
+        }
+        Dispatcher.UIThread.RunJobs();
+        Shot(d, shot);
+        d.Close();
+    }
+}

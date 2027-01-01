@@ -53,7 +53,7 @@ Click a button or key on the picture of a device, and a menu opens next to it. T
 | MIDI | Launchpad: sends a note, a control change, a program change or a fader to music programs, from the memory of the Launchpad. |
 | Steam Controller | Turns the mouse and keyboard of a Steam Controller on or off. |
 
-- **App volume**, under **Media buttons** in that menu and under **Sounds and media** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
+- **App volume**, under **Media buttons** in that menu and under **Audio** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
 - What a device can do beyond this is under [Devices](#devices).
 
 ### Copy, paste and undo

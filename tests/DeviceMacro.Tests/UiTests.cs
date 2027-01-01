@@ -308,7 +308,7 @@ public partial class UiTests
         AddStep(w, "Mouse", "Mouse click");
         AddStep(w, "Wait", "Wait");
         AddStep(w, "Web", "Open a web address", d => d.Step.Target = "youtube.com");
-        AddStep(w, "Sounds and media", "Stop sounds"); // nothing to ask
+        AddStep(w, "Audio", "Stop sounds"); // nothing to ask
         Assert.Equal([StepKind.Shortcut, StepKind.Text, StepKind.Focus, StepKind.Click, StepKind.Wait, StepKind.Url, StepKind.StopSounds], g3.Steps.Select(s => s.Kind));
         Shot(w, "6-macro-tool");
 
@@ -1452,7 +1452,7 @@ public partial class UiTests
         Click(w, "← Back");
         Assert.Equal((actions, looks), (Actions(), Looks()));
         Click(w, "Create");
-        AddStep(w, "Sounds and media", "Stop sounds");
+        AddStep(w, "Audio", "Stop sounds");
         var shared = model.Config.Macros[^1];
         Click(w, "← Back");
         Click(w, "← Back");
@@ -1643,8 +1643,8 @@ public partial class UiTests
         Choose(page.Buttons, "Macro");
         Click(w, "Create");
         var macro = model.Config.Macros[^1];
-        AddStep(w, "Sounds and media", "Play a sound");
-        AddStep(w, "Sounds and media", "Stop sounds");
+        AddStep(w, "Audio", "Play a sound");
+        AddStep(w, "Audio", "Stop sounds");
         AddStep(w, "Mouse", "Mouse wheel");
         foreach (string step in new[] { "Go to page", "Stealth on or off", "Change pad color" }) AddStep(w, "Launchpad", step);
         Assert.Equal([StepKind.Sound, StepKind.StopSounds, StepKind.Scroll, StepKind.PadPage, StepKind.PadStealth, StepKind.PadColor], macro.Steps.Select(s => s.Kind));
