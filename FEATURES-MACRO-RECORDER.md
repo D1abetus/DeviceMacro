@@ -22,6 +22,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 | Right-click menu | Renames, duplicates, deletes, moves or exports a macro, or makes a program of it. |
 | Add shortcut | Gives the macro keys that play it in any program. |
 | Edit buttons | Copy, paste, cut, delete, edit, undo, redo and select all for the steps. |
+| Search (Ctrl+F) | Finds a step from all the menus by its name or another word for it, and adds it to the macro. |
 | Run time | Tells how long one round of the macro takes. |
 | Settings > Playback | Repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse, keeping the window in sight and the Mouse Path Overlay. |
 | Mouse Path Overlay | Draws the mouse movements of the macro on the screen. |
@@ -53,6 +54,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 ## Steps of macros
 
 The pictures on the left of the Macro Recorder add these steps. They are here in the same order.
+
+**Search**, the magnifying glass above the pictures, or Ctrl+F, finds a step from all the menus. Write a part of its name, its menu or another word for it, such as **loop** for REPEAT. Beside each step is the menu it is in. Click a step to add it, or choose it with the arrow keys and press Enter.
 
 An **IF** step plays the steps between it and END IF only when something is so. With **IF True** that is when it is so, and with **IF False** when it is not.
 
