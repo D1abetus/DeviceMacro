@@ -29,7 +29,10 @@ public abstract class ListenPage : Page
     readonly StackPanel _rows = new() { Spacing = 3 };
     readonly TextBlock _state = new() { FontSize = 17, FontWeight = FontWeight.SemiBold };
     readonly TextBlock _detail = new() { Foreground = Ui.Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 330 };
-    readonly Button _listen = new() { Width = 170, Height = 48, FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+    readonly Button _listen = new() { MinWidth = 170, Height = 48, FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+    // As wide for both texts, so that the button keeps its size when it is pressed.
+    readonly TextBlock _listenText = new() { MinWidth = 66, VerticalAlignment = VerticalAlignment.Center }, _listenKeys = new() { FontSize = 12, FontWeight = FontWeight.Normal };
+    readonly Border _listenCap;
     readonly ContentControl _macro = new(), _tuning = new();
     readonly TextBlock _macroTitle = Ui.Heading("");
     readonly SelectableTextBlock _notes = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Inlines = [] };
@@ -49,6 +52,8 @@ public abstract class ListenPage : Page
     /// <summary>"voice" or "sound".</summary>
     public string Part => _device;
     public int Number { get; }
+    /// <summary>The shortcut that the Listen button shows, or nothing.</summary>
+    internal string ListenKeys => _listenCap.IsVisible ? _listenKeys.Text ?? "" : "";
     protected Profile Profile => Model.ProfileOf(_device);
     protected abstract IReadOnlyList<Trigger> Items { get; }
     protected Trigger? Chosen => Items.FirstOrDefault(t => t.Id == Selected);
@@ -63,6 +68,9 @@ public abstract class ListenPage : Page
 
         // Never takes the keyboard, so that a Space in a macro can't press it.
         _listen.Focusable = false;
+        // The shortcut is on the button, as on the big buttons of the Macro Recorder.
+        _listenCap = new Border { BorderBrush = Brushes.White, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1), VerticalAlignment = VerticalAlignment.Center, Child = _listenKeys };
+        _listen.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _listenText, _listenCap } };
         _listen.Click += (_, _) => Listener.Toggle();
         Head = Ui.Row(_listen, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), Children = { _state, _detail } });
         var config = model.Config;
@@ -183,13 +191,15 @@ public abstract class ListenPage : Page
     void ShowState()
     {
         bool off = Listener.State == ListenState.Off;
-        _listen.Content = off ? "▶ Listen" : "■ Stop";
+        _listenText.Text = off ? "▶ Listen" : "■ Stop";
+        Avalonia.Automation.AutomationProperties.SetName(_listen, off ? "Listen" : "Stop");
         // The theme's own colors for a mouse on the button would hide these.
         foreach (string color in new[] { "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) _listen.Resources[color] = Brushes.White;
         foreach (string color in new[] { "ButtonBackground", "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) _listen.Resources[color] = off ? Go : End;
         _listen.IsEnabled = Listener.State != ListenState.Stopping;
         _state.Text = Listener.State switch { ListenState.Off => "Ready", ListenState.On => "Listening", ListenState.Starting => "Starting", _ => "Stopping" };
         string? key = ListenShortcut.InUse(Model.Config, _device == DeviceIds.Voice);
+        (_listenKeys.Text, _listenCap.IsVisible) = (key ?? "", key != null);
         _detail.Text = Listener.State switch
         {
             ListenState.Starting => Listener.Detail,

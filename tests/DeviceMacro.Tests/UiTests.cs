@@ -55,6 +55,10 @@ public partial class UiTests
         Press(last ? all[^1] : all[0]);
     }
 
+    /// <summary>Presses the big button of VoiceMacro or SoundMacro, "Listen" or "Stop".</summary>
+    static void PressListen(Window w, string name) =>
+        Press(w.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == name));
+
     static string HeaderOf(MenuItem i) => i.Header as string ?? ((TextBlock)i.Header!).Text!;
 
     /// <summary>Picks a line in the menu of the chosen button, through its submenus.</summary>

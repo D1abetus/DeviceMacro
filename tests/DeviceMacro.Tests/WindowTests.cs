@@ -153,7 +153,7 @@ public partial class UiTests
         (model.Config.SoundSourceOf(2).Device, model.Config.SoundSourceOf(2).Microphone) = ("Line", true);
         model.SoundsChosen(null);
         Assert.Equal("Speakers", model.Profile.Sound.Device);
-        Click(more, "▶ Listen");
+        PressListen(more, "Listen");
         await Until(() => model.SoundOf(2).State == ListenState.On, "the second SoundMacro");
         Assert.Equal((ListenState.Off, new AudioSource("Line", false)), (model.SoundOf(1).State, audio.Opened.Single()));
         Shot(more, "200-soundmacro-2");
