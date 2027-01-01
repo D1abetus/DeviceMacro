@@ -520,7 +520,8 @@ public static class MacroText
         Add(s is { Kind: StepKind.Obs, Obs: ObsAction.Source } && !string.IsNullOrWhiteSpace(s.Title), $"in the scene {s.Title}");
         Add(s.InWindow == true, "in the window in front");
         Add(s.RandomPixels > 0, $"± {s.RandomPixels} px");
-        Add(s.Wander != null, $"wandering {s.Wander}%");
+        bool stays = s.MoveThere != true && s.Kind is StepKind.FindPixel or StepKind.WaitPixel or StepKind.IfPixel or StepKind.FindImage or StepKind.WaitImage or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.IfCode or StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject;
+        Add(s.Wander != null && !stays, $"wandering {s.Wander}%");
         Add(s.Kind == StepKind.Text && s.Ms > 0 || s.Kind == StepKind.Text && StepNumbers.Any(s, StepNumbers.Ms), $"{Number(s, StepNumbers.Ms, s.Ms)} ms per letter");
         Add(s.Kind is StepKind.Focus or StepKind.CloseWindow or StepKind.PlaceWindow or StepKind.ChangeWindow or StepKind.WaitWindow or StepKind.IfWindow or StepKind.IfWindowActive && !string.IsNullOrEmpty(s.Target) && !string.IsNullOrEmpty(s.Title), $"title contains \"{s.Title}\"");
         Add(!string.IsNullOrWhiteSpace(s.Arguments), s.Kind == StepKind.Ask ? $"suggests \"{Short(s.Arguments)}\"" : s.Kind == StepKind.Choose ? $"opens in {Short(s.Arguments)}" : s.Arguments ?? "");
@@ -557,7 +558,7 @@ public static class MacroText
             }
             if (s.EndsRecording && s.After != null) all.AddRange(SoundFixNames.Where(f => s.Fixes?.Contains(f.Value) == true).Select(f => Lower(f.Name)));
         }
-        Add(s.AnySpot == true, "random spot");
+        Add(s.AnySpot == true && !stays, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
         Add(s is { Kind: StepKind.IfVoice, Aloud: true }, "asked aloud");
         Add(s.Kind == StepKind.Dictate, $"ends after {Time(s, StepNumbers.Ms, s.Ms ?? VoiceCommands.UsualSilence)} of silence");

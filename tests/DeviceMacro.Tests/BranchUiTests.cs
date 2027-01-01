@@ -28,10 +28,13 @@ public partial class UiTests
         try
         {
             static CheckBox Tick(Window d) => d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Start a branch then");
-            static string[] Stops(Window d) => [.. d.GetVisualDescendants().OfType<ComboBox>().SelectMany(c => c.ItemsSource!.OfType<string>()).Where(t => t.StartsWith("stop "))];
+            static string[] Stops(Window d) => [.. d.GetVisualDescendants().OfType<ComboBox>().Where(c => c.IsEffectivelyVisible).SelectMany(c => c.ItemsSource!.OfType<string>()).Where(t => t.StartsWith("stop "))];
             for (int i = 0; i < 2; i++)
                 AddStep(w, "Wait", "Wait for a window", d =>
                 {
+                    Assert.Empty(Stops(d));
+                    d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Time limit").IsChecked = true;
+                    Dispatcher.UIThread.RunJobs();
                     Assert.Equal(["stop the macro"], Stops(d));
                     Tick(d).IsChecked = true;
                     Dispatcher.UIThread.RunJobs();

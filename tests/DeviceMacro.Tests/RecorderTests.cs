@@ -1166,6 +1166,8 @@ public partial class UiTests
         AddStep(w, "Macro", "Go to label", d => { Assert.Equal("Label 1", d.Step.Label); Shot(d, "48-go-to-label"); });
         AddStep(w, "Wait", "Wait for a window", d =>
         {
+            // What happens when the time runs out shows only when there is a limit.
+            d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Time limit").IsChecked = true;
             var then = d.GetVisualDescendants().OfType<ComboBox>().Last();
             then.SelectedItem = "go to label";
             Dispatcher.UIThread.RunJobs();
