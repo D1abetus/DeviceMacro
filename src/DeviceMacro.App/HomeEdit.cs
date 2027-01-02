@@ -21,6 +21,9 @@ sealed class CardSet : UserControl
     public event Action<string, string?>? Moved;
     /// <summary>A card was hidden, brought back or changed its size.</summary>
     public event Action? Changed;
+    /// <summary>The mouse holds a card. When it lets go, the cards are asked for again.</summary>
+    public bool Busy => _drag.Busy;
+    public event Action? Freed;
 
     public CardSet(AppModel model, string section, double narrowest)
     {
@@ -28,6 +31,7 @@ sealed class CardSet : UserControl
         _grid = new(narrowest);
         _drag = new(_grid, CardGrid.Gap) { Able = false };
         _drag.Dropped += (card, before) => Moved?.Invoke(((Slot)card).Id, (before as Slot)?.Id);
+        _drag.Ended += () => Freed?.Invoke();
         Content = new StackPanel { Children = { _drag, _none } };
     }
 
