@@ -202,6 +202,7 @@ public class VideoIdeasTests
         Choose(part, "Save the captions…");
         await Until(() => File.Exists(srt) && !part.Busy, "the file");
         Assert.Contains("Hei kaikki!", File.ReadAllText(srt));
+        await ScreenRecordingTests.Left(w);
     }
 
     [AvaloniaFact]
@@ -241,6 +242,7 @@ public class VideoIdeasTests
         await w.ImageMacro.SaveTo(png);
         await Until(() => part.Doc.Find(image)!.File == png, "the image in the video");
         Assert.True(File.Exists(picture));
+        await ScreenRecordingTests.Left(w);
     }
 
     [AvaloniaFact]
@@ -314,5 +316,6 @@ public class VideoIdeasTests
             Press(ask, "My own choices");
             ask.Close();
         }
+        await ScreenRecordingTests.Left(w);
     }
 }

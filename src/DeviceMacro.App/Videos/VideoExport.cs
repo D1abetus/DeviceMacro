@@ -125,8 +125,13 @@ public static class VideoExport
                 Write(format);
                 long made = new FileInfo(half).Length;
                 if (how.Most <= 0 || made <= how.Most) return;
-                if (i == 4) throw new InvalidOperationException($"The video could not be made smaller than {VideoPart.Size(made)}. Make it shorter, or allow a bigger file.");
+                if (i == 5) throw new InvalidOperationException($"The video could not be made smaller than {VideoPart.Size(made)}. Make it shorter, or allow a bigger file.");
                 format = format with { BitRate = Math.Max(50_000, (int)(format.BitRate * (double)how.Most / made * 0.93)) };
+                if (i == 0) continue;
+                // Windows does not go under what it thinks that a picture of this size needs, so the picture gets smaller too.
+                double scale = Math.Max(Math.Sqrt((double)how.Most / made) * 0.95, 96.0 / Math.Min(size.Width, size.Height));
+                if (scale < 1) size = new(VideoProjects.Even((int)(size.Width * scale)), VideoProjects.Even((int)(size.Height * scale)));
+                format = format with { Width = size.Width, Height = size.Height };
             }
         }
 

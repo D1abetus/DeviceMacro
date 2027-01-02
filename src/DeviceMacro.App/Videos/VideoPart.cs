@@ -35,6 +35,8 @@ public sealed partial class VideoPart : AppPart
     readonly MenuItem _menuUndo, _menuRedo;
     /// <summary>What can be used only when a project is open, something is on the timeline, or something of a kind is chosen.</summary>
     readonly List<(Control What, Func<bool> On)> _needs = [];
+    /// <summary>Kept, because other threads must not ask for it after the app has ended.</summary>
+    readonly Dispatcher _ui = Dispatcher.UIThread;
     bool _busy, _keepSide;
     CancellationTokenSource? _job;
     static List<TimeClip> _copied = [];
@@ -170,8 +172,8 @@ public sealed partial class VideoPart : AppPart
         Content = new Grid { RowDefinitions = new("Auto,Auto,*"), Children = { head, _left, main } };
 
         (_line.Shelf, _line.Thumbs, _line.Snaps, _line.Together) = (_shelf, _thumbs, !model.Config.VideoLoose, !model.Config.VideoApart);
-        _shelf.Changed += () => Dispatcher.UIThread.Post(_line.InvalidateVisual, DispatcherPriority.Background);
-        _thumbs.Changed += () => Dispatcher.UIThread.Post(_line.InvalidateVisual, DispatcherPriority.Background);
+        _shelf.Changed += () => _ui.Post(_line.InvalidateVisual, DispatcherPriority.Background);
+        _thumbs.Changed += () => _ui.Post(_line.InvalidateVisual, DispatcherPriority.Background);
         _line.Sought += t => Go(t);
         _line.Edited += (d, what) => Push(d, what);
         _line.Previewed += Preview;
@@ -303,13 +305,13 @@ public sealed partial class VideoPart : AppPart
     {
         if (_player != null) return _player;
         _player = new(_shelf, () => MakeSpeaker != null ? MakeSpeaker() : OperatingSystem.IsWindows() ? new WindowsVideoSpeaker(_model.Config.ClipOutput ?? _model.Config.SoundOutput) : null);
-        _player.Shown += (b, t) => Dispatcher.UIThread.Post(() => _view.Show(b));
-        _player.Ended += why => Dispatcher.UIThread.Post(() =>
+        _player.Shown += (b, t) => _ui.Post(() => _view.Show(b));
+        _player.Ended += why => _ui.Post(() =>
         {
             Stop();
             if (why != null) Tell($"The video could not be played: {why}", true);
         });
-        _player.Failed += (file, why) => Dispatcher.UIThread.Post(() => Tell(file.Length > 0 ? $"{Path.GetFileName(file)} can't be shown: {why}" : why, true));
+        _player.Failed += (file, why) => _ui.Post(() => Tell(file.Length > 0 ? $"{Path.GetFileName(file)} can't be shown: {why}" : why, true));
         return _player;
     }
     /// <summary>Takes the place of the sound device. Used by tests.</summary>

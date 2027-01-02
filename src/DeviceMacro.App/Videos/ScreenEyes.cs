@@ -102,6 +102,7 @@ sealed unsafe partial class ScreenCopy : IScreenGrab
 
     nint _dc, _bitmap, _old;
     SKBitmap? _picture;
+    internal ScreenFast Fast { get; } = new();
     (nint Cursor, int X, int Y) _tip;
 
     void Make(int width, int height)
@@ -122,10 +123,15 @@ sealed unsafe partial class ScreenCopy : IScreenGrab
     {
         const uint copy = 0x00CC0020;
         if (_picture == null || _picture.Width != a.Width || _picture.Height != a.Height) Make(a.Width, a.Height);
-        nint screen = GetDC(0);
-        if (screen == 0) return null;
-        try { if (!BitBlt(_dc, 0, 0, a.Width, a.Height, screen, a.X, a.Y, copy)) return null; }
-        finally { ReleaseDC(0, screen); }
+        // What was drawn last must be there before the picture is written over.
+        GdiFlush();
+        if (!Fast.Read(a, (byte*)_picture!.GetPixels(), _picture.RowBytes))
+        {
+            nint screen = GetDC(0);
+            if (screen == 0) return null;
+            try { if (!BitBlt(_dc, 0, 0, a.Width, a.Height, screen, a.X, a.Y, copy)) return null; }
+            finally { ReleaseDC(0, screen); }
+        }
         if (cursor) DrawCursor(a);
         GdiFlush();
         return _picture;
@@ -156,5 +162,9 @@ sealed unsafe partial class ScreenCopy : IScreenGrab
         (_dc, _bitmap, _old) = (0, 0, 0);
     }
 
-    public void Dispose() => Drop();
+    public void Dispose()
+    {
+        Drop();
+        Fast.Dispose();
+    }
 }

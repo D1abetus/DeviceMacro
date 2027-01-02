@@ -111,7 +111,8 @@ sealed class ScreenBar : Window
     {
         if (recorder == null) return;
         ScreenBar? open = null;
-        recorder.Started += take => Dispatcher.UIThread.Post(() =>
+        var ui = Dispatcher.UIThread;
+        recorder.Started += take => ui.Post(() =>
         {
             open?.Close();
             if (recorder.Now != take) return;
@@ -119,7 +120,7 @@ sealed class ScreenBar : Window
             open.Show();
             shown?.Invoke(open);
         });
-        recorder.Ended += _ => Dispatcher.UIThread.Post(() =>
+        recorder.Ended += _ => ui.Post(() =>
         {
             open?.Close();
             open = null;

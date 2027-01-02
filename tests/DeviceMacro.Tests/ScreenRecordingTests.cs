@@ -53,9 +53,9 @@ sealed class SteadyTone : IAudioFinder
     {
         if (Missing == source.Device) throw new InvalidOperationException($"{source.Device} is not connected.");
         lock (Opened) Opened.Add(source);
-        return new Stream(rate, channels);
+        return new Stream(rate, channels, source.Playing ? 500 : 700);
     }
-    sealed class Stream(int rate, int channels) : IAudioStream
+    sealed class Stream(int rate, int channels, int tone) : IAudioStream
     {
         readonly Stopwatch _since = Stopwatch.StartNew();
         long _n;
@@ -64,7 +64,7 @@ sealed class SteadyTone : IAudioFinder
         {
             long end = _n + block.Length / channels;
             while (_since.Elapsed.TotalSeconds * rate < end) { stop.ThrowIfCancellationRequested(); Thread.Sleep(2); }
-            for (int i = 0; i < block.Length; i++) block[i] = 0.25f * MathF.Sin(2 * MathF.PI * 500 * ((_n + i / channels) % rate) / rate);
+            for (int i = 0; i < block.Length; i++) block[i] = 0.25f * MathF.Sin(2 * MathF.PI * tone * ((_n + i / channels) % rate) / rate);
             _n = end;
         }
         public void Dispose() { }
@@ -92,7 +92,7 @@ public class ScreenRecordingTests(Xunit.Abstractions.ITestOutputHelper output)
             Assert.True(alike > all * 0.95, $"{alike} of {all} spots are alike");
             var since = Stopwatch.StartNew();
             for (int i = 0; i < 30; i++) Assert.NotNull(grab.Take(screen, true));
-            output.WriteLine($"{screen.Width} x {screen.Height}: {since.Elapsed.TotalMilliseconds / 30:0.0} ms a picture");
+            output.WriteLine($"{screen.Width} x {screen.Height}: {since.Elapsed.TotalMilliseconds / 30:0.0} ms a picture, from the graphics card: {((ScreenCopy)grab).Fast.Works}");
         }
         foreach (int fps in new[] { 30, 60 })
         {
@@ -106,6 +106,16 @@ public class ScreenRecordingTests(Xunit.Abstractions.ITestOutputHelper output)
             Assert.InRange(info.Length / 1e7, 2.8, 3.6);
             Assert.True(all.Count > 30, $"{all.Count} pictures");
         }
+    }
+
+    /// <summary>The small pictures of the timeline are made on threads of their own, which must not go on in the next test.</summary>
+    internal static async Task Left(MainWindow w)
+    {
+        w.Hide();
+        foreach (var v in w.VideoWindows) v.Hide();
+        foreach (var part in w.VideoWindows.Select(v => (VideoPart)v.Part).Append(w.VideoMacro)) part.Leave();
+        await Task.Delay(200);
+        Dispatcher.UIThread.RunJobs();
     }
 
     static Task Until(Func<bool> ready, string what) => Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what, 10);
@@ -272,6 +282,7 @@ public class ScreenRecordingTests(Xunit.Abstractions.ITestOutputHelper output)
         await Until(() => part.Doc is { IsEmpty: false } && !part.Busy, "the video");
         Assert.NotEqual(WindowState.Minimized, w.WindowState);
         Assert.Equal((640, 360), (part.Doc!.Width, part.Doc.Height));
+        await Task.Delay(700);
         Shot(w, "322-screen-recorded");
 
         // A button that opens it.
@@ -279,6 +290,7 @@ public class ScreenRecordingTests(Xunit.Abstractions.ITestOutputHelper output)
         await Task.Delay(300);
         await recorder.Do(new() { Kind = StepKind.RecordScreen, Shot = ShotAfter.SaveAndOpen }, null, default);
         await Until(() => w.VideoWindows is [{ Part: VideoPart { Doc.IsEmpty: false, Busy: false } }], "a window of its own");
+        await Left(w);
     }
 
     [AvaloniaFact]

@@ -184,6 +184,7 @@ public sealed partial class ScreenRecorder : IScreenRecorder, IDisposable
             try { await ready.Task; }
             catch
             {
+                await take.Work;
                 _now = null;
                 throw;
             }

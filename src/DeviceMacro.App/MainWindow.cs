@@ -147,8 +147,9 @@ public sealed class MainWindow : Window
             };
         if (model.ScreenRecorder is { } films)
         {
-            films.Ended += take => Dispatcher.UIThread.Post(() => { if (take.By is VideoPart part && TopLevel.GetTopLevel(part) is Window w) PartWindow.BringForward(w); });
-            films.Saved += take => { if (take.Opens) Dispatcher.UIThread.Post(() => ShowFilm(take)); };
+            var ui = Dispatcher.UIThread;
+            films.Ended += take => ui.Post(() => { if (take.By is VideoPart part && TopLevel.GetTopLevel(part) is Window w) PartWindow.BringForward(w); });
+            films.Saved += take => { if (take.Opens) ui.Post(() => ShowFilm(take)); };
         }
         model.Screenshots.Open = (picture, file, minimized, tab) => Dispatcher.UIThread.Post(() => ShowShot(picture, file, minimized, tab));
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
