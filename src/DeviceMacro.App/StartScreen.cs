@@ -127,7 +127,8 @@ static class SmallPictures
     /// <summary>Null when the file can't be read.</summary>
     public static async Task<Bitmap?> Of(RecentKind kind, string file)
     {
-        await One.WaitAsync();
+        // Not through the window: if it is gone before this ends, the next pictures would wait for ever.
+        await One.WaitAsync().ConfigureAwait(false);
         try
         {
             return await Task.Run(() =>
@@ -145,7 +146,7 @@ static class SmallPictures
                 if (Made.Count > 100) Made.Clear();
                 Made[file] = (changed, made);
                 return made;
-            });
+            }).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
         finally { One.Release(); }
