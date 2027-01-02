@@ -59,6 +59,7 @@ public sealed class ClipPart : AppPart
     readonly WaveView _view = new();
     readonly ScrollBar _scroll = new() { Orientation = Orientation.Horizontal, AllowAutoHide = false, Minimum = 0 };
     readonly ContentControl _source = new();
+    readonly StartScreen _begin;
     readonly TextBlock _about = Ui.Hint(""), _now = new() { FontSize = 26, Text = "0:00.000", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }, _length = Ui.Hint("");
     readonly TextBox _from = new() { Width = 104 }, _to = new() { Width = 104 };
     readonly LevelMeter _heard = new(false), _played = new(false);
@@ -280,6 +281,7 @@ public sealed class ClipPart : AppPart
         _settings = new Button { Content = "Settings", FontSize = 11, Padding = new Thickness(8, 3), Width = 156, HorizontalContentAlignment = HorizontalAlignment.Center };
         ToolTip.SetTip(_settings, "The input, channels, quality and sound activation of recordings, where they go, the output that ClipMacro plays on, and the shortcuts");
         _settings.Click += (_, _) => ShowSettings();
+        _begin = NewStart();
         var from = new StackPanel { Spacing = 6, Children = { _source, _settings } };
         var tools = Ui.Row(Ui.Row(_play, _playPart, _pause, _stop, _start, _end, _record), ClipTools.TwoRows(_selectTool, _envelopeTool, _stretchTool, removeSilence, level, addLabel), ClipTools.TwoRows(cut, copy, _paste, delete, keep, silence, _undo, _redo), ClipTools.TwoRows(zoomIn, zoomOut, _zoomPart, _all), from);
         tools.Spacing = 10;
@@ -314,7 +316,7 @@ public sealed class ClipPart : AppPart
         var grid = new Grid
         {
             RowDefinitions = new("Auto,*,Auto,Auto,Auto"), RowSpacing = 10,
-            Children = { tools, _view, _scroll, bottom, _tell }
+            Children = { tools, new Panel { Children = { _view, _begin } }, _scroll, bottom, _tell }
         };
         foreach (var (i, c) in grid.Children.Index()) Grid.SetRow(c, i);
 
@@ -862,8 +864,15 @@ public sealed class ClipPart : AppPart
         if (_playing == null) _view.Playing = null;
     }
 
+    StartScreen NewStart() => new(_model, RecentKind.Sound, new ClipIcon(), "Record or edit a sound", "Record, open, paste or drop a sound here",
+    [
+        new("Record", ClipTools.Record, "Records a new clip", StartRecording, new SolidColorBrush(Color.Parse("#EF5350")), true), new("Open", Images.ImageTools.Open, "Opens a sound, or takes the sound of a video such as MP4 (Ctrl+O)", () => _ = PickAndOpen()),
+        new("Paste", ClipTools.Paste, "Makes a new sound of what was copied in ClipMacro (Ctrl+V)", () => { if (_model.CopiedSound != null) Paste(); else Tell("No sound has been copied in ClipMacro.", true); })
+    ], file => OpenTab(file), text => Tell(text, true));
+
     void ShowButtons()
     {
+        _begin.IsVisible = Free && _tab.Empty;
         bool free = !_busy && !_recording, sound = free && _doc is { Sound.Length: > 0 };
         foreach (var b in _needSound) b.IsEnabled = sound;
         foreach (var b in _needSelection) b.IsEnabled = sound && _view.HasSelection;

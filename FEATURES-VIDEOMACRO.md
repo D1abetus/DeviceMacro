@@ -45,6 +45,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 ## How they work
 
+- **With no video open**, big buttons add files, open a project or begin a new one, and the projects that you had open before are below them as small pictures.
 - **The timeline** has one main row, where videos and images come one after another without gaps. Layers such as texts and small pictures are above it, and music and other sounds below it. A higher layer is in front.
 - **Texts and sounds follow** the piece that they are over when something before them is cut or moved. What begins at the very start, such as music, stays there. Choose nothing on the timeline to find the setting that turns this off.
 - **Moved ends stick** to the ends of other pieces and to the line. Hold Alt while you drag to move freely.

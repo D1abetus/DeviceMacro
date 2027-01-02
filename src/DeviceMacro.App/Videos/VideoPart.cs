@@ -27,6 +27,7 @@ public sealed partial class VideoPart : AppPart
     readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(33) }, _keep = new() { Interval = TimeSpan.FromSeconds(3) };
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel _nothing = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly StartScreen _begin;
     readonly TextBlock _tell = Ui.Hint(""), _about = Ui.Hint(""), _time = new() { VerticalAlignment = VerticalAlignment.Center, FontFeatures = [FontFeature.Parse("tnum")], MinWidth = 130 };
     readonly Border _middle = new() { CornerRadius = new CornerRadius(6), ClipToBounds = true }, _cover = new() { IsVisible = false, Background = Ui.Well };
     readonly Border _left = new() { IsVisible = false, Background = Ui.Notice, CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 8), Margin = new Thickness(0, 0, 0, 10) };
@@ -140,7 +141,12 @@ public sealed partial class VideoPart : AppPart
         foreach (var (i, c) in bar.Children.Index()) Grid.SetColumn(c, i);
         bar.Children[2].HorizontalAlignment = HorizontalAlignment.Right;
 
-        _middle.Child = new Panel { Children = { _view, _cover } };
+        _begin = new StartScreen(model, RecentKind.Video, new VideoIcon(), "Make a video", "Add or drop videos, images and music here",
+        [
+            new("Add files", ImageTools.Plus, "Videos, images and sounds for a new video", () => _ = PickFiles()), new("Open a project", ImageTools.Open, "Opens a VideoMacro project, or makes a new one of videos (Ctrl+O)", () => _ = PickAndOpen()),
+            new("New project", ImageTools.New, "An empty project in the shape that you choose (Ctrl+N)", AskNew), new("Paste", ClipTools.Paste, "Takes the files that were copied (Ctrl+V)", () => _ = Paste())
+        ], OpenProject, text => Tell(text, true));
+        _middle.Child = new Panel { Children = { _view, _begin, _cover } };
         var upper = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12, Children = { _middle, _side } };
         Grid.SetColumn(_side, 1);
         var between = new GridSplitter { Height = 8, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Rows };
@@ -266,7 +272,7 @@ public sealed partial class VideoPart : AppPart
 
     void ShowAll()
     {
-        _nothing.IsVisible = _tab == null;
+        _nothing.IsVisible = _begin.IsVisible = _tab == null;
         NameChanged?.Invoke(_tab == null ? "" : _tab.Saved ? _tab.Title : _tab.Title + " *");
         ShowTabs();
         ShowPicture();

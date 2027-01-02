@@ -8,7 +8,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 **On this page**
 
-- [Tools](#tools) · [Menus](#menus) · [QR codes](#qr-codes) · [Barcodes](#barcodes) · [How they work](#how-they-work)
+- [Start](#start) · [Tools](#tools) · [Menus](#menus) · [QR codes](#qr-codes) · [Barcodes](#barcodes) · [How they work](#how-they-work)
 
 ## Tools
 
@@ -29,6 +29,10 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Blur and pixelate (P) | Hides a part of the image for good. **Pen** draws over it, **Box** hides a box, and **Layer** changes the whole layer or the selected part, with a slider for the strength and a button to apply it. |
 | Clone stamp (S) | Copies one place over another. |
 | Repair brush (J) | Takes away spots, scratches and small things. |
+
+## Start
+
+When no image is open, big buttons open, make, paste or capture one, and the images that you had open before are below them as small pictures.
 
 ## Menus
 

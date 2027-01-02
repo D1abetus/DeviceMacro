@@ -25,7 +25,7 @@ public class HomeTests
         c.Remember(RecentKind.Sound, @"c:\horn.wav");
         Assert.Equal([@"c:\horn.wav", "a"], c.Recent.Select(r => r.Id));
         for (int i = 0; i < 50; i++) c.Remember(RecentKind.Image, $"{i}.png");
-        Assert.Equal((20, "49.png"), (c.Recent.Count, c.Recent[0].Id));
+        Assert.Equal((22, "49.png"), (c.Recent.Count, c.Recent[0].Id)); // 20 of each kind
         Assert.Equal(c.Recent, Config.Parse(c.ToJson()).Recent);
         Assert.Empty(Config.Parse("""{"Recent":[null,{"Kind":"Macro","Id":""}]}""").Recent);
         Assert.Empty(Config.Parse("""{"Recent":null}""").Recent);

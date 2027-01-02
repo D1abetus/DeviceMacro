@@ -21,6 +21,7 @@ public sealed partial class ImagePart : AppPart
     readonly ImageView _view = new();
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel _nothing = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly StartScreen _begin;
     readonly TextBlock _tell = Ui.Hint(""), _place = Ui.Hint("");
     readonly Dictionary<ImageTool, Button> _tools = [];
     readonly StackPanel _options = new() { Orientation = Orientation.Horizontal, Spacing = 12, MinHeight = 34 };
@@ -153,7 +154,13 @@ public sealed partial class ImagePart : AppPart
         foreach (var (i, c) in beside.Children.Index()) Grid.SetRow(c, i);
         _layerPanel = beside;
         _side.Content = _layerPanel;
-        _middle.Child = new Panel { Children = { _view, _writes, _cover, _alert } };
+        _begin = new StartScreen(model, RecentKind.Image, new ImageIcon(), "Edit an image", "Open, paste, capture or drop an image here",
+        [
+            new("Open", ImageTools.Open, "Opens an image from a file (Ctrl+O)", () => Run(() => _ = PickAndOpen())), new("New", ImageTools.New, "An empty image in the size that you choose (Ctrl+N)", () => Run(AskNew)),
+            new("Paste", ClipTools.Paste, "Opens the image that was copied (Ctrl+V)", () => Run(() => _ = Paste())), new("Part of screen", ImageTools.Capture, "Draw the part of the screen to capture (Ctrl+Shift+C)", () => Run(() => _ = Capture(false))),
+            new("Whole screen", "M2,3 H18 V14 H2 Z M10,14 V17 M6,17.5 H14", "Takes a picture of the whole screen", () => Run(() => _ = Capture(true))), new("QR code", ImageTools.Qr, "Makes a QR code or a barcode", () => Run(AskQr))
+        ], OpenImage, text => Tell(text, true));
+        _middle.Child = new Panel { Children = { _view, _begin, _writes, _cover, _alert } };
         var middle = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10, Children = { new ScrollViewer { Content = tools, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, _middle, _side } };
         Grid.SetColumn(_middle, 1);
         Grid.SetColumn(_side, 2);
@@ -282,7 +289,7 @@ public sealed partial class ImagePart : AppPart
         if (Image is { } d)
             _about = $"{d.Width} x {d.Height}  ·  {(d.Layers.Count == 1 ? "1 layer" : $"{d.Layers.Count} layers")}  ·  {(Saved ? "saved" : "not saved")}";
         else _about = "";
-        _nothing.IsVisible = Image == null;
+        _nothing.IsVisible = _begin.IsVisible = Image == null;
         NameChanged?.Invoke(Image == null ? "" : Saved ? _title : _title + " *");
         ShowPlace();
     }
