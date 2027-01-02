@@ -11,7 +11,7 @@ public static class Powerplay
     /// <summary>What a mouse is called by its id on the radio, from the Solaar and libratbag projects.</summary>
     public static string NameOf(int model) => G502X.ByProduct(model)?.Name ?? model switch
     {
-        0x4070 => "G703", 0x4086 => "G703 HERO", 0x4067 => "G903", 0x4087 => "G903 HERO", 0x4079 => "G PRO Wireless", 0x4093 => "PRO X SUPERLIGHT", 0x40A9 => "PRO X SUPERLIGHT 2",
+        0x4093 => "PRO X SUPERLIGHT", 0x40A9 => "PRO X SUPERLIGHT 2",
         _ => $"a mouse ({model:X4})"
     };
 }

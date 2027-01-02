@@ -32,7 +32,7 @@ public sealed class FakeStick(int buttons, uint[] axes, byte usage = 4, bool sig
 
 public class StickTests
 {
-    const uint X = 0x30, Y = 0x31, Z = 0x32, Rz = 0x35, Slider = 0x36;
+    const uint X = 0x30, Y = 0x31, Z = 0x32, Rx = 0x33, Ry = 0x34, Rz = 0x35, Slider = 0x36;
     static Macro Text(string t) => new() { Steps = [new() { Kind = StepKind.Text, Text = t }] };
 
     /// <summary>Every device of the list, every button, the arrows and the pedals, all the way to a macro.</summary>
@@ -47,6 +47,18 @@ public class StickTests
     [InlineData(0x044F, 0xB108, "Thrustmaster T.Flight Hotas X", 12, new[] { X, Y, Z, Rz, Slider }, "")]
     [InlineData(0x044F, 0x0422, "Thrustmaster Sol-R stick", 44, new[] { X, Y, Z, Rz }, "")]
     [InlineData(0x346E, 0x0004, "Moza R5", 128, new[] { X, Z, Rz, Slider }, "Throttle=Z Brake=Rz Clutch=Slider")]
+    [InlineData(0x346E, 0x0012, "Moza R9", 128, new[] { X, Z, Rz, Slider }, "Throttle=Z Brake=Rz Clutch=Slider", true)]
+    [InlineData(0x046D, 0xC299, "Logitech G25", 19, new[] { X, Z, Rz, Y }, "Clutch=Y Throttle=Z Brake=Rz")]
+    [InlineData(0x046D, 0xC29A, "Logitech Driving Force GT", 21, new[] { X, Y, Z }, "Throttle=Y Brake=Z")]
+    [InlineData(0x046D, 0xC268, "Logitech G PRO or RS50", 32, new[] { X, Rx, Ry, Rz, Slider }, "Throttle=Rx Brake=Ry Clutch=Rz")]
+    [InlineData(0x046D, 0xC26E, "Logitech G923 (Xbox)", 18, new[] { X, Y, Z, Rz }, "")]
+    [InlineData(0x046D, 0xC215, "Logitech Extreme 3D PRO", 12, new[] { X, Y, Rz, Slider }, "")]
+    [InlineData(0x044F, 0xB66E, "Thrustmaster T300RS", 16, new[] { X, Y, Rz, Slider }, "Brake=Y Throttle=Rz Clutch=Slider")]
+    [InlineData(0x044F, 0x0404, "Thrustmaster Warthog throttle", 32, new[] { X, Y, Z, Rz, Slider }, "")]
+    [InlineData(0x06A3, 0x0762, "Saitek X52 Pro", 39, new[] { X, Y, Z, Rx, Ry, Rz, Slider }, "")]
+    [InlineData(0x0EB7, 0x0006, "Fanatec Podium DD1 or DD2", 108, new[] { X, Y, Z, Rz }, "")]
+    [InlineData(0x36E6, 0x400F, "PXN VD6", 32, new[] { X, Z, Rz, Slider }, "Throttle=Z Brake=Rz Clutch=Slider")]
+    [InlineData(0x10F5, 0x7077, "Turtle Beach VelocityOne Race", 32, new[] { X, Rx, Ry, Rz }, "Throttle=Rx Brake=Ry Clutch=Rz")]
     [InlineData(0x346E, 0x0014, "Moza R5", 128, new[] { X, Z, Rz, Slider }, "Throttle=Z Brake=Rz Clutch=Slider", true)]
     public async Task Every_button_and_pedal_runs_its_macro(int vendor, int product, string name, int buttons, uint[] axes, string pedals, bool signed = false)
     {
@@ -77,7 +89,7 @@ public class StickTests
         for (int i = 0; i < 4; i++) await Try(arrows[i], fake.Report([], i * 2, rest));
         foreach (string[] pedal in pedals.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=')))
         {
-            uint axis = pedal[1] switch { "Y" => Y, "Z" => Z, "Rz" => Rz, _ => Slider };
+            uint axis = pedal[1] switch { "Y" => Y, "Z" => Z, "Rx" => Rx, "Ry" => Ry, "Rz" => Rz, _ => Slider };
             box.Say(fake.Report([], rest: rest, at: (axis, model.RestsLow ? 0.3 : 0.7)));
             await Try(pedal[0], fake.Report([], rest: rest, at: (axis, model.RestsLow ? 0.9 : 0.1)));
         }
@@ -102,6 +114,12 @@ public class StickTests
         Assert.Equal("Button 8, reverse", Sticks.Find(0x044F, 0xB660)!.NameOf("B8"));
         Assert.Equal("Button 40", Sticks.NameOf("B40"));
         Assert.All(Sticks.Models, m => Assert.Equal(m, Sticks.Of(m.Name)));
+        // No device has two kinds of tabs.
+        var all = Sticks.Products.ToList();
+        Assert.Equal(all.Count, all.Distinct().Count());
+        Assert.All(all, p => Assert.Null(Controllers.KindOf(p.Vendor, p.Product)));
+        Assert.All(all, p => Assert.Null(Panels.Find(p.Vendor, p.Product)));
+        Assert.All(all, p => Assert.True(DeviceScan.IsSupported(p.Vendor, p.Product) && !DeviceScan.IsTested(p.Vendor, p.Product)));
     }
 
     [Theory]

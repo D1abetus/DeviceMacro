@@ -186,7 +186,7 @@ public static class DeviceScan
         || DeckModel.Find(vendor, product) != null
         || vendor == G27.Vendor && product == G27.Full || vendor == SideWinder.Vendor && product == SideWinder.X4
         || Controllers.KindOf(vendor, product) != null || vendor == Controllers.Microsoft && XboxControllers.Contains(product) || LikeXbox.Contains((vendor, product))
-        || Sticks.Find(vendor, product) != null
+        || Sticks.Find(vendor, product) != null || Panels.Find(vendor, product) != null
         || vendor == NovaPro.VendorId && NovaPro.Is(product);
 
     /// <summary>Xbox 360, One, Elite and Series controllers, on the cable, with an adapter and over Bluetooth. Others that work like them are found through Windows, whatever their number is.</summary>

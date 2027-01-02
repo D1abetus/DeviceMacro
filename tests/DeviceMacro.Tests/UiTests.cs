@@ -740,7 +740,7 @@ public partial class UiTests
     }
 
     [AvaloniaTheory, InlineData("G900 Chaos Spectrum", 0x4053, 11, "90-g900"), InlineData("G Pro Wireless Gaming Mouse", 0x4079, 8, "91-g-pro-wireless"), InlineData("G502 HERO", 0x407F, 11, "92-g502-hero"),
-        InlineData("G305 Lightspeed", 0x4074, 6, "93-g305"), InlineData("Gaming Mouse G402", 0x4079, 8, "94-g402")]
+        InlineData("G305 Lightspeed", 0x4074, 6, "93-g305"), InlineData("G903 LIGHTSPEED", 0x4067, 11, "90-g903"), InlineData("G703 LIGHTSPEED w/ HERO", 0x4086, 6, "93-g703"), InlineData("Gaming Mouse G402", 0x4079, 8, "94-g402")]
     public async Task Other_gaming_mice_show_their_own_picture(string name, int id, int count, string shot)
     {
         File.Delete(Paths.Config);
@@ -1136,7 +1136,7 @@ public partial class UiTests
         File.Delete(Paths.NagaBackup);
     }
 
-    [AvaloniaTheory, InlineData("Naga V2 HyperSpeed", true), InlineData("Basilisk V3 Pro 35K", false), InlineData("Cobra Pro", false), InlineData("Viper V3 HyperSpeed", false), InlineData("Aerox 5 Wireless", false), InlineData("Rival 5", false), InlineData("ROG Spatha X", false)]
+    [AvaloniaTheory, InlineData("Naga V2 HyperSpeed", true), InlineData("Naga X", false), InlineData("Basilisk V3", false), InlineData("Basilisk V3 X HyperSpeed", false), InlineData("Orochi V2", false), InlineData("Viper V3 Pro", false), InlineData("Basilisk V3 Pro 35K", false), InlineData("Cobra Pro", false), InlineData("Viper V3 HyperSpeed", false), InlineData("Aerox 5 Wireless", false), InlineData("Rival 5", false), InlineData("ROG Spatha X", false)]
     public async Task Mice_that_send_keys_have_their_own_picture_and_ask_before_they_store(string name, bool store)
     {
         File.Delete(Paths.Config);

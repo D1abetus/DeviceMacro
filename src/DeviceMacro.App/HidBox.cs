@@ -74,6 +74,7 @@ public class HidBoxLink(int product, List<(HidStream Stream, Func<byte[], IReadO
 {
     volatile bool _closed;
 
+    protected IEnumerable<HidStream> Streams => parts.Select(p => p.Stream);
     public int Product => product;
     public event Action<IReadOnlyList<BoxValue>>? Report;
     public event Action? Lost;
@@ -107,7 +108,7 @@ public class HidBoxLink(int product, List<(HidStream Stream, Func<byte[], IReadO
         }
     }
 
-    public void Write(byte[] report)
+    public virtual void Write(byte[] report)
     {
         var (stream, _) = parts.First(p => p.Stream.Device.GetMaxOutputReportLength() >= report.Length);
         stream.Write([.. report, .. new byte[stream.Device.GetMaxOutputReportLength() - report.Length]]);
@@ -175,6 +176,77 @@ public sealed class HidStickFinder : IBoxFinder
 sealed class HidStickLink(StickModel model, int product, List<(HidStream, Func<byte[], IReadOnlyList<BoxValue>>)> parts) : HidBoxLink(product, parts), IStickLink
 {
     public StickModel Model => model;
+}
+
+/// <summary>Finds the keypads, dials, pedals and older gaming keyboards in <see cref="Panels"/>.</summary>
+public sealed class HidPanelFinder : IBoxFinder
+{
+    readonly Seen _described = new();
+
+    static IEnumerable<(HidDevice Device, PanelModel Model)> Mine() =>
+        DeviceList.Local.GetHidDevices().Select(d => (Device: d, Model: Panels.Find(d.VendorID, d.ProductID))).Where(d => d.Model != null).Select(d => (d.Device, d.Model!));
+
+    public IReadOnlyList<Unit> Units() => [.. Mine().Select(m => new Unit(Containers.KeyOf(m.Device.DevicePath), m.Model.Name)).DistinctBy(u => u.Key)];
+    public IBoxLink? Open(out string problem)
+    {
+        problem = "";
+        return null;
+    }
+
+    /// <summary>Ordinary keys and mice belong to Windows. The keys of X-keys are in the part that is called a consumer control, and their other parts only send what a program tells them to.</summary>
+    internal static bool IsWanted(PanelModel model, uint usage) => usage is not (0x0001_0006 or 0x0001_0002) && (model.MostKind == 0 || usage == 0x000C_0001);
+
+    public IBoxLink? Open(string key, out string problem)
+    {
+        problem = "";
+        var mine = Mine().Where(m => Containers.KeyOf(m.Device.DevicePath) == key).ToList();
+        if (mine.Count == 0) return null;
+        var model = mine[0].Model;
+        var parts = new List<(HidStream, Func<byte[], IReadOnlyList<BoxValue>>)>();
+        foreach (var (d, _) in mine)
+            try
+            {
+                ReportDescriptor? about = null;
+                // Some descriptions can't be put together from what Windows tells. The places of the keys are known without them.
+                try { about = d.GetReportDescriptor(); }
+                catch (NotSupportedException) when (model.Way == PanelWay.Bits) { }
+                uint? usage = about?.DeviceItems.SelectMany(i => i.Usages.GetAllValues()).FirstOrDefault();
+                if (_described.Add(d.DevicePath)) Log.Device($"Found {d.VendorID:X4}:{d.ProductID:X4}, version {d.ReleaseNumberBcd:X4}, usage {usage:X8}, in {d.GetMaxInputReportLength()}, out {d.GetMaxOutputReportLength()}, feature {d.GetMaxFeatureReportLength()}");
+                if (usage is { } u && !IsWanted(model, u) || d.GetMaxInputReportLength() < model.Length || !d.TryOpen(out HidStream s)) continue;
+                parts.Add((s, model.Way == PanelWay.Described ? new BoxReader(about!).Read : new PanelReader(model).Read));
+            }
+            catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
+        if (parts.Count > 0) return new HidPanelLink(Sticks.Code(model.Vendor, mine[0].Device.ProductID), parts);
+        problem = $"The {model.Name} is there, but it can't be opened. Quit its own software, unplug it and plug it back in.";
+        return null;
+    }
+}
+
+/// <summary>A command goes only to the part of the device that has a report with its number.</summary>
+sealed class HidPanelLink(int product, List<(HidStream, Func<byte[], IReadOnlyList<BoxValue>>)> parts) : HidBoxLink(product, parts), IPanelLink
+{
+    HidStream For(ReportType type, byte number) => Streams.FirstOrDefault(s => Has(s.Device, type, number)) ?? throw new IOException($"It has no report {number} for this.");
+
+    /// <summary>A part that can't tell its reports gets no commands.</summary>
+    static bool Has(HidDevice d, ReportType type, byte number)
+    {
+        try { return d.GetReportDescriptor().TryGetReport(type, number, out _); }
+        catch (NotSupportedException) { return false; }
+    }
+
+    static byte[] Full(byte[] report, int length) => report.Length < length ? [.. report, .. new byte[length - report.Length]] : report;
+
+    public override void Write(byte[] report)
+    {
+        var s = For(ReportType.Output, report[0]);
+        s.Write(Full(report, s.Device.GetMaxOutputReportLength()));
+    }
+
+    public void SetFeature(byte[] report)
+    {
+        var s = For(ReportType.Feature, report[0]);
+        s.SetFeature(Full(report, s.Device.GetMaxFeatureReportLength()));
+    }
 }
 
 /// <summary>What a part of a device is by its own description, such as a joystick or a keyboard.</summary>

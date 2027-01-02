@@ -63,6 +63,7 @@ public sealed class MainWindow : Window
     public ScimitarPage? Scimitar => First<ScimitarPage>();
     public G27Page? Wheel => First<G27Page>();
     public StickPage? Stick => First<StickPage>();
+    public PanelPage? Panel => First<PanelPage>();
     public SideWinderPage? SideWinder => First<SideWinderPage>();
     public BragiPage? Bragi => First<BragiPage>();
     public BlackWidowPage? BlackWidow => First<BlackWidowPage>();
@@ -182,6 +183,7 @@ public sealed class MainWindow : Window
         PowerplaySession mat => new PowerplayPage(_model, mat),
         G27Session wheel => new G27Page(_model, wheel),
         StickSession stick => new StickPage(_model, stick),
+        PanelSession panel => new PanelPage(_model, panel),
         ControllerSession pad => new ControllerPage(_model, pad),
         LaunchpadSession launchpad => new LaunchpadPage(_model, launchpad),
         DeckSession deck => new StreamDeckPage(_model, deck),

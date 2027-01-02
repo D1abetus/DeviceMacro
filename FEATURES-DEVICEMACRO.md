@@ -7,7 +7,7 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 **On this page**
 
 - **General:** [The parts of the app](#the-parts-of-the-app) · [Home page](#home-page) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Backup](#backup)
-- **Devices:** [Devices](#devices) · [Many devices at once](#many-devices-at-once) · [Lights of the K95 Platinum](#lights-of-the-k95-platinum) · [Lights in the keyboard's memory](#lights-in-the-keyboards-memory) · [Older K95 RGB](#older-k95-rgb) · [K100, K55 RGB PRO and Vanguard Air 99](#k100-k55-rgb-pro-and-vanguard-air-99) · [G915, G913 and G815](#g915-g913-and-g815) · [G915 X](#g915-x) · [BlackWidow V4 Pro](#blackwidow-v4-pro) · [Keychron, Lemokey and GMMK Numpad](#keychron-lemokey-and-gmmk-numpad) · [SideWinder X4](#sidewinder-x4) · [G502 X PLUS](#g502-x-plus) · [Other G502 mice, G203, G305, G402, G403, G900 and G PRO Wireless](#other-g502-mice-g203-g305-g402-g403-g900-and-g-pro-wireless) · [MX Master](#mx-master) · [M705](#m705) · [Scimitar](#scimitar) · [Razer Naga Epic Chroma](#razer-naga-epic-chroma) · [Razer, SteelSeries and ASUS mice](#razer-steelseries-and-asus-mice) · [Powerplay](#powerplay) · [Launchpad](#launchpad) · [Stream Deck](#stream-deck) · [Game controllers](#game-controllers) · [G27](#g27) · [Other wheels and flight sticks](#other-wheels-and-flight-sticks) · [Arctis Nova Pro Wireless](#arctis-nova-pro-wireless)
+- **Devices:** [Devices](#devices) · [Many devices at once](#many-devices-at-once) · [Lights of the K95 Platinum](#lights-of-the-k95-platinum) · [Lights in the keyboard's memory](#lights-in-the-keyboards-memory) · [Older K95 RGB](#older-k95-rgb) · [K100, K55 RGB PRO and Vanguard Air 99](#k100-k55-rgb-pro-and-vanguard-air-99) · [G915, G913 and G815](#g915-g913-and-g815) · [G915 X](#g915-x) · [BlackWidow V4 Pro](#blackwidow-v4-pro) · [Keychron, Lemokey and GMMK Numpad](#keychron-lemokey-and-gmmk-numpad) · [SideWinder X4](#sidewinder-x4) · [G502 X PLUS](#g502-x-plus) · [Other G502 mice, G203, G305, G402, G403, G703, G900, G903 and G PRO Wireless](#other-g502-mice-g203-g305-g402-g403-g703-g900-g903-and-g-pro-wireless) · [MX Master](#mx-master) · [M705](#m705) · [Scimitar](#scimitar) · [Razer Naga Epic Chroma](#razer-naga-epic-chroma) · [Razer, SteelSeries and ASUS mice](#razer-steelseries-and-asus-mice) · [Powerplay](#powerplay) · [Launchpad](#launchpad) · [Stream Deck](#stream-deck) · [Game controllers](#game-controllers) · [G27](#g27) · [Other wheels and flight sticks](#other-wheels-and-flight-sticks) · [Keypads, dials and pedals](#keypads-dials-and-pedals) · [Arctis Nova Pro Wireless](#arctis-nova-pro-wireless)
 
 ## The parts of the app
 
@@ -190,7 +190,7 @@ What can be set on each device. The exact models are in the [list of supported d
 | [BlackWidow V4 Pro](#blackwidow-v4-pro) | M-keys, side buttons, pressing the dial, ordinary keys |
 | [Keychron, Lemokey, GMMK Numpad](#keychron-lemokey-and-gmmk-numpad) | Up to twelve keys that you pick |
 | [SideWinder X4](#sidewinder-x4) | S-keys, bank key, record key, ordinary keys |
-| [G502 X PLUS](#g502-x-plus) and [other Logitech gaming mice](#other-g502-mice-g203-g305-g402-g403-g900-and-g-pro-wireless) | Buttons, speeds, DPI shift, report rate, lights |
+| [G502 X PLUS](#g502-x-plus) and [other Logitech gaming mice](#other-g502-mice-g203-g305-g402-g403-g703-g900-g903-and-g-pro-wireless) | Buttons, speeds, DPI shift, report rate, lights |
 | [MX Master](#mx-master) | Buttons, wheels, haptic panel, scrolling, pointer speed |
 | [M705](#m705) | Thumb button and sides of the wheel, or on the newer one the middle, back and forward buttons |
 | [Scimitar](#scimitar) | Twelve side buttons and the two behind the wheel |
@@ -202,12 +202,13 @@ What can be set on each device. The exact models are in the [list of supported d
 | [Game controllers](#game-controllers) | Buttons, arrows and triggers |
 | [G27](#g27) | Buttons, paddles, gears and pedals, forces of the wheel |
 | [Other wheels and flight sticks](#other-wheels-and-flight-sticks) | Buttons, D-pad and pedals |
+| [Keypads, dials and pedals](#keypads-dials-and-pedals) | Keys, dials, rings, sticks and foot pedals, and the G-keys of older Logitech keyboards |
 | [Arctis Nova Pro Wireless](#arctis-nova-pro-wireless) | Noise control, equalizer, microphone, your own voice |
 
 ## Many devices at once
 
 You can use many devices at the same time, also of the same make and the same model. Each has its own tab, buttons and settings, and the macros are shared. Hold the mouse pointer on a tab to see the name of the model. The second one of the same model is called "2".
-A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. A wheel or a flight stick copies only from one of the same model. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
+A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. A wheel, a flight stick or a [keypad, dial or pedal](#keypads-dials-and-pedals) copies only from one of the same model. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
 
 Some devices don't tell a number of their own, or can't be used many at once:
 
@@ -295,13 +296,13 @@ Works on the cable and with the LIGHTSPEED receiver. The wired G502 X and the G5
 - The left button can be changed too, but DeviceMacro warns first, because the mouse then no longer clicks. After you accept the warning, it stays away for 10 minutes. To change it back without a left click, right-click the left button in the picture and press Delete, which chooses **Default**.
 - If the app is ended by force, set buttons stay silent until you start it again or switch the mouse off and on.
 
-## Other G502 mice, G203, G305, G402, G403, G900 and G PRO Wireless
+## Other G502 mice, G203, G305, G402, G403, G703, G900, G903 and G PRO Wireless
 
 They work like the G502 X PLUS above, with these differences:
 
 - Their settings can't be saved in the mouse. DeviceMacro uses them while it runs.
 - The turning of the wheel can be set only on the G502 X models and the G502 LIGHTSPEED.
-- The two buttons on the right side of the G900 and the G PRO Wireless do what is stored in the mouse until you set them. The button under the G PRO Wireless goes to the next speed.
+- The two buttons on the right side of the G900, the G903 and the G PRO Wireless do what is stored in the mouse until you set them. The button under the G PRO Wireless goes to the next speed.
 - Several of these gaming mice work at the same time, also two of the same model. Each has its own tab, buttons, speeds and lights, and is known again by a number of its own, whichever receiver or cable it is on. A new one starts with a copy of the first one's settings. Two of the same model that don't tell their number are told apart by the USB port, so keep those in their ports. The macro list is shared by all devices.
 
 ## MX Master
@@ -401,6 +402,7 @@ Novation has not published how this memory works. The format comes from [lpx64](
 
 Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, Studio and Pedal. Many can be used at once, each with [settings of its own](#many-devices-at-once).
 
+- The Ajazz AKP153 and Mirabox HSV293S (Stream Dock) work the same way. They tell only when a key is pressed and not when it comes up, so holding a key does not repeat a macro or start a counter over. Quit the Stream Dock app first.
 - Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does. A key is black until you choose a color.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
 - **Page indicator**, also in **Pages**, makes the key show the number and name of the open page. Pressing it does nothing.
@@ -471,8 +473,19 @@ The wheels, shifters and flight sticks of the [list](SUPPORTED-DEVICES.md) share
 - **Logitech G920 and G923** start in a console mode, and G HUB switches them to the PC mode that DeviceMacro reads. Set the switch of a G29 to PS3.
 - **Thrustmaster** wheels must be in their PC mode, not PlayStation or Xbox. The TH8S needs a USB cable of its own. The pedals of the T98 are left out, because it is not known how it tells about them.
 - **Sol-R** sticks and throttles are also known by the name that they tell.
-- A **Moza R5** has room for 128 buttons, and which of them do something depends on the rim.
+- **Logitech G25, Driving Force GT and Driving Force Pro** start as a simpler wheel, and Logitech Gaming Software switches them to the mode that DeviceMacro reads.
+- The pedals are left out where it is not known for sure how the wheel tells about them, such as on Fanatec, Simagic and Simucube. Their buttons work.
+- A **Moza** wheel has room for 128 buttons, and which of them do something depends on the rim.
 - If a name is on the wrong button, go by the number. `log.txt` tells what the device has.
+
+## Keypads, dials and pedals
+
+The Logitech G13, older Logitech gaming keyboards (G11, G15, G510 and G710+), X-keys, Contour Shuttle, Griffin PowerMate and foot pedals of the [list](SUPPORTED-DEVICES.md) share a kind of tab. Press a key on the device, and it is chosen in the app.
+
+- Each step of a dial starts its macro once. A ring that springs back, or the stick of a G13, starts its macro when it leaves the middle and lets it go when it comes back.
+- DeviceMacro only listens to these devices. The older Logitech keyboards are the exception: they get one command that makes their G-keys stop typing F1, F2 and so on. The keyboard forgets it when it is unplugged.
+- Quit Logitech Gaming Software, MacroWorks or Contour's own program, because they use the same keys.
+- The displays and lights of these devices are not changed. T-bars and the stick of an X-keys Joystick can't start macros, but their buttons can.
 
 ## Arctis Nova Pro Wireless
 

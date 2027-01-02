@@ -336,6 +336,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 Model = model;
                 ViewChanged?.Invoke();
             }
+            if (model.IsDock) foreach (var m in DeckModel.DockStart()) link.Write(m);
             SetStatus(true, model.Name, true);
             var shown = new Dictionary<string, object>();
             long seen = Environment.TickCount64, pinged = 0;
@@ -353,7 +354,8 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 // Macros of this app report when they end, so this only has to be quick enough for their start.
                 _wake.WaitOne(_moving ? 20 : 50);
             }
-            if (model.HasImages) link.SetFeature(model.Logo());
+            if (model.HasImages) Command(link, model.Logo());
+            if (model.IsDock) link.Write(DeckModel.DockShow());
         }
         finally { link.Report -= Keep; }
     }
@@ -362,8 +364,15 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     {
         long now = Environment.TickCount64;
         if (link.Model.PingMs == 0 || now - pinged < link.Model.PingMs - 100) return;
-        link.SetFeature(DeckModel.Ping());
+        Command(link, link.Model.Ping());
         pinged = now;
+    }
+
+    /// <summary>A Stream Dock takes its commands the same way as its images.</summary>
+    static void Command(IDeckLink link, byte[] message)
+    {
+        if (link.Model.IsDock) link.Write(message);
+        else link.SetFeature(message);
     }
 
     // --- showing -----------------------------------------------------------------------
@@ -385,13 +394,14 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         }
         _moving = false;
         if (dark) brightness = 0;
-        if (New("brightness", brightness)) link.SetFeature(model.Brightness(brightness));
+        if (New("brightness", brightness)) Command(link, model.Brightness(brightness));
         for (int i = 0; i < model.KeyCount; i++)
         {
             var face = dark ? DeckFace.Empty : FaceOf(new(page, $"{i % model.Columns},{i / model.Columns}"));
             _moving |= face.Frame != null;
             if (!New($"key {i}", face)) continue;
             foreach (var message in model.KeyImage(i, Image(face, () => _painter.Key(model, face)))) link.Write(message);
+            if (model.IsDock) link.Write(DeckModel.DockShow());
             Listen(model);
             Ping(link, ref pinged);
             if (_quit || page != Page || dark != _stealth) return; // the next round draws the new page
@@ -425,6 +435,14 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             if (model.Decode(raw) is not { } r) continue;
             if (r.Keys != null)
                 Follow(_keys, r.Keys, i => i < model.KeyCount ? $"{i % model.Columns},{i / model.Columns}" : $"n{i - model.KeyCount + 1}");
+            if (r.Tapped is { } tapped)
+            {
+                string Name(int i) => $"{i % model.Columns},{i / model.Columns}";
+                var down = new bool[_keys.Length];
+                down[tapped] = true;
+                Follow(_keys, down, Name);
+                Follow(_keys, new bool[_keys.Length], Name);
+            }
             if (r.Dials != null) Follow(_dials, r.Dials, i => $"d{i + 1}");
             if (r.Turns != null)
                 for (int i = 0; i < r.Turns.Length; i++)

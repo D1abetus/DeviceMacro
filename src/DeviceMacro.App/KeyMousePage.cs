@@ -74,7 +74,7 @@ public static class PlainLook
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, MouseLook> Made = new();
 
     public static MouseLook Of(G502Model model) => Made.GetOrAdd(model.Name, _ => Make([.. model.Controls.Select(c => (new DeviceButton(c.Id, c.Name, c.Default), c.Id))]));
-    public static MouseLook Of(KeyMouseModel model) => Made.GetOrAdd(model.Name, _ => model == KeyMouse.NagaV2 ? Twelve(model) : Make([.. model.Buttons.Select(b => (ButtonOf(b), b.Place))]));
+    public static MouseLook Of(KeyMouseModel model) => Made.GetOrAdd(model.Name, _ => model.Buttons.Any(b => b.Place == "Side1") ? Twelve(model) : Make([.. model.Buttons.Select(b => (ButtonOf(b), b.Place))]));
 }
 
 /// <summary>The tab of a Razer, SteelSeries or ASUS mouse whose buttons send keys to this app.</summary>
