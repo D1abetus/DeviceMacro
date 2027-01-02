@@ -211,14 +211,19 @@ public partial class UiTests
         Press(ByName(w, "Make VideoMacro bigger"));
         Press(ByName(w, "Move Recent up"));
         Press(ByName(w, "Hide Devices"));
+        Jobs(w);
         // The order of the devices is the one of the tabs.
         var mouse = CardOf(w, "Open G502 X PLUS").TranslatePoint(new(30, 60), w)!.Value;
         var far = CardOf(w, before[0]).TranslatePoint(new(8, 60), w)!.Value;
         w.MouseDown(mouse, MouseButton.Left);
         w.MouseMove(mouse + new Point(-15, 0), RawInputModifiers.LeftMouseButton);
+        // Something about a device changes in the middle of it, and the card stays with the mouse.
+        model.RenameProfile("Renamed");
+        Jobs(w);
         w.MouseMove(far, RawInputModifiers.LeftMouseButton);
         w.MouseUp(far, MouseButton.Left);
         Jobs(w);
+        Assert.Contains(CardOf(w, "Open G502 X PLUS").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Profile: Renamed");
         Assert.Equal(model.Mouse!.Device, model.Config.DeviceOrder[0]);
         Click(w, "Done");
         Jobs(w);
@@ -471,7 +476,7 @@ public partial class UiTests
             var line = w.GetVisualDescendants().OfType<ComboBoxItem>().First();
             Assert.Equal(1.5, (line.TranslatePoint(new(0, 20), w)!.Value.Y - line.TranslatePoint(default, w)!.Value.Y) / 20, 2);
             profiles.IsDropDownOpen = false;
-            var check = w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.Content as string == "New");
+            var check = w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.Content as string == "Customize");
             var menu = new MenuFlyout { Items = { new MenuItem { Header = "One" } } };
             menu.ShowAt(check);
             Jobs(w);

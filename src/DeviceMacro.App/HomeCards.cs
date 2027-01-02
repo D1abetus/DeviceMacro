@@ -123,6 +123,7 @@ sealed class DeviceCards : UserControl
         (_model, _pages, _open) = (model, [.. pages], open);
         Content = _cards = new(model, HomeLayout.Devices, 220);
         _cards.Changed += Load;
+        _cards.Freed += Load;
         // The tabs in DeviceMacro have the same order.
         _cards.Moved += (device, before) =>
         {
@@ -147,6 +148,8 @@ sealed class DeviceCards : UserControl
 
     public void Load()
     {
+        // A battery or a device that changes now would take the card from the mouse.
+        if (_cards.Busy) return;
         (DevicePage, string, SessionStatus, BatteryLevel?, string)[] now =
             [.. _model.Config.InOrder(_pages, p => p.Session.Device).Where(p => p.Status.Present && !p.Session.Off).Select(p => (p, p.Title, p.Status, _model.Batteries.LevelOf(p.Session.Device), _model.ProfileOf(p.Session.Device).Name))];
         // A card that is the same stays, so that a click on it is not lost.
