@@ -479,7 +479,7 @@ public class ImageWishTests
     }
 
     [AvaloniaFact]
-    public void A_new_image_has_ready_sizes()
+    public async Task A_new_image_has_ready_sizes()
     {
         var (model, w, part) = OpenScene();
         using var _ = model;
@@ -516,7 +516,51 @@ public class ImageWishTests
             return Task.FromResult(true);
         };
         Menu(part, "New…");
+        await Until(() => part.Tabs == 2, "the new image");
         Assert.Equal((2, 1080, 333), (part.Tabs, part.Image!.Width, part.Image.Height));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_new_image_has_the_size_of_the_copied_one()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        var sizes = new List<(int, int)>();
+        bool told = false;
+        part.AskSize = ask =>
+        {
+            ask.Show();
+            Jobs();
+            sizes.Add(ask.Size);
+            told = Says(ask, "The size of the copied image");
+            if (told) UiTests.Shot(ask, "wish-new-copied");
+            if (sizes.Count == 1) One<NumericUpDown>(ask, "Height").Value = 444;
+            Jobs();
+            Press(ask, "Make");
+            return Task.FromResult(true);
+        };
+        async Task New(int nth)
+        {
+            Menu(part, "New…");
+            await Until(() => sizes.Count == nth && part.Tabs == nth + 1, "the new image");
+        }
+        var board = TopLevel.GetTopLevel(w)!.Clipboard!;
+        await board.ClearAsync();
+        await New(1);
+        Assert.False(told);
+        var small = new SKBitmap(321, 123);
+        small.Erase(SKColors.Teal);
+        part.SetImage(ImageDoc.Of(small), "Small");
+        Menu(part, "Copy everything");
+        await Until(() => part.Told.StartsWith("Copied"), "the copy");
+        await New(2);
+        Assert.Equal(((321, 123), true), (sizes[1], told));
+        Assert.Equal((321, 123), (part.Image!.Width, part.Image.Height));
+        // A text in its place: the size that was chosen by hand is there again.
+        await board.SetTextAsync("a text");
+        await New(3);
+        Assert.Equal((444, false), (sizes[2].Item2, told));
         w.Close();
     }
 
@@ -594,6 +638,403 @@ public class ImageWishTests
         main.KeyPress(Key.J, RawInputModifiers.Control, PhysicalKey.None, null);
         Assert.DoesNotContain("Ctrl+J", model.Config.ImageKeys.Values);
         main.Close();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_frame_of_a_text_shows_that_it_moves()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        string On(Point p)
+        {
+            w.MouseMove(p);
+            Jobs();
+            var at = w.InputHitTest(p) as InputElement;
+            while (at is { Cursor: null }) at = at.GetVisualParent<InputElement>();
+            return at?.Cursor?.ToString() ?? "";
+        }
+        part.Use(ImageTool.Text);
+        part.View.Settings.FontSize = 60;
+        Drag(w, 200, 200, 200, 200);
+        Jobs();
+        w.KeyTextInput("Hello you");
+        Jobs();
+        var b = part.View.Writing!.Bounds;
+        Point Left() => Spot(w, b.Left, b.Top + b.Height / 4) - new Point(8, 0);
+        Point Right() => Spot(w, b.Right, b.Top + b.Height / 4) + new Point(8, 0);
+        Point Above() => Spot(w, b.Left + b.Width / 4, b.Top) - new Point(0, 8);
+        foreach (var p in new[] { Left(), Right(), Above() }) Assert.Equal("SizeAll", On(p));
+        Assert.Equal("Ibeam", On(Spot(w, b.MidX + 20, b.MidY)));
+        Assert.Equal("SizeWestEast", On(Spot(w, b.Right, b.MidY) + new Point(8, 0)));
+        // It moves from there, and the writing goes on.
+        Pull(w, Right(), Right() + new Point(40, 30));
+        var now = part.View.Writing!.Bounds;
+        Assert.InRange(now.Left - b.Left, 30, 80);
+        Assert.Equal("Hello you", part.View.Writing.Text);
+        b = now;
+        Push(w, Key.Escape);
+        part.Use(ImageTool.Move);
+        Assert.Equal("SizeAll", On(Above()));
+        Assert.Equal("Arrow", On(Spot(w, 700, 500)));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Numbered_steps_have_many_shapes()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.SetImage(ImageDoc.Empty(1100, 620, SKColors.White), "Steps");
+        Jobs();
+        part.Use(ImageTool.Step);
+        part.View.Settings.FontSize = 50;
+        var all = Enum.GetValues<StepShape>();
+        void Choose(StepShape s)
+        {
+            Press(part, "Shape of the step");
+            if (s == StepShape.Star) UiTests.Shot(w, "wish-steps-menu");
+            // The tool for boxes has the same name as one of them.
+            w.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == Mark.NameOf(s)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Jobs();
+        }
+        foreach (var (i, shape) in all.Index())
+        {
+            Choose(shape);
+            var at = Spot(w, 90 + i % 7 * 150, 110 + i / 7 * 200);
+            Pull(w, at, at);
+            var m = part.Image!.Layer.Mark!;
+            Assert.Equal((shape, (i + 1).ToString()), (m.Shape, m.Text));
+            // All of it is inside its frame, and the frame is around the place that was clicked.
+            var b = m.Bounds;
+            Assert.InRange(Math.Abs(b.MidX - m.A.X) + Math.Abs(b.MidY - m.A.Y), 0, 40);
+            using var drawn = part.Image.Layer.ToPixels(1100, 620).Copy();
+            b.Inflate(3, 3);
+            for (int y = 0; y < 620; y += 2)
+                for (int x = 0; x < 1100; x += 2)
+                    if (drawn.GetPixel(x, y).Alpha > 60) Assert.True(b.Contains(x, y), $"{shape} {x} {y}");
+        }
+        UiTests.Shot(w, "wish-steps");
+        // A ready one is changed with the same button, and a file keeps its shape.
+        part.Use(ImageTool.Move);
+        Choose(StepShape.Heart);
+        Assert.Equal((StepShape.Heart, "20"), (part.Image!.Layer.Mark!.Shape, part.Image.Layer.Mark.Text));
+        UiTests.Shot(w, "wish-steps-change");
+        string file = Path.Combine(Temp(), "steps" + ImageFiles.Own);
+        ImageFiles.Save(part.Image, file);
+        Assert.Equal(part.Image.Layers.Select(l => l.Mark), ImageFiles.Open(file).Layers.Select(l => l.Mark));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_shapes_tool_draws_many_shapes()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.SetImage(ImageDoc.Empty(1100, 620, SKColors.White), "Shapes");
+        Jobs();
+        // It is right under the tools for an ellipse and a box.
+        int place = Array.FindIndex(ImageTools.All, t => t.Tool == ImageTool.Figure);
+        Assert.Equal(ImageTool.Ellipse, ImageTools.All[place - 2].Tool);
+        part.Use(ImageTool.Figure);
+        part.View.Settings.LineSize = 5;
+        void Choose(Figure f)
+        {
+            Press(part, "Shape");
+            if (f == Figure.Star5) UiTests.Shot(w, "wish-shapes-menu");
+            w.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == Mark.NameOf(f)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Jobs();
+        }
+        var all = Enum.GetValues<Figure>();
+        Assert.Equal(all.Order(), Mark.FigureGroups.SelectMany(g => g.Figures).Order());
+        foreach (var (i, figure) in all.Index())
+        {
+            Choose(figure);
+            part.View.Settings.Filled = i % 2 == 1;
+            float x = 30 + i % 8 * 133, y = 20 + i / 8 * 150;
+            Pull(w, Spot(w, x, y), Spot(w, x + 105, y + 105));
+            var m = part.Image!.Layer.Mark!;
+            Assert.Equal((MarkKind.Figure, figure, i % 2 == 1), (m.Kind, m.Figure, m.Filled));
+            // It fills the box that was dragged, and stays in its frame.
+            using var path = Mark.PathOf(figure, 200, 100);
+            var b = path.TightBounds;
+            Assert.InRange(Math.Abs(b.Left) + Math.Abs(b.Top) + Math.Abs(b.Right - 200) + Math.Abs(b.Bottom - 100), 0, 12);
+            // It turns and is mirrored with the image.
+            foreach (var turn in new[] { SKMatrix.CreateRotationDegrees(90, 60, 60), SKMatrix.CreateScale(-1, 1, 60, 60), SKMatrix.CreateScale(1, -1, 60, 60) })
+            {
+                var one = (m with { A = new(20, 30), B = new(100, 80), Filled = true }).Turned(1);
+                Assert.InRange(Differ(c => { c.SetMatrix(turn); one.Draw(c); }, c => one.Through(turn, 1).Draw(c)), 0, 40);
+            }
+        }
+        UiTests.Shot(w, "wish-shapes");
+
+        // An arrow looks to where it is dragged.
+        Choose(Figure.Arrow);
+        Pull(w, Spot(w, 980, 500), Spot(w, 860, 560));
+        Assert.True(part.Image!.Layer.Mark!.Mirrored);
+        // A ready one is changed and turned with the same buttons, and a file keeps it.
+        part.Use(ImageTool.Move);
+        Choose(Figure.Cloud);
+        Press(part, "Turn the shape");
+        var now = part.Image!.Layer.Mark!;
+        Assert.Equal((Figure.Cloud, 1, true), (now.Figure, now.Quarters, now.Mirrored));
+        UiTests.Shot(w, "wish-shapes-change");
+        string file = Path.Combine(Temp(), "shapes" + ImageFiles.Own);
+        ImageFiles.Save(part.Image, file);
+        Assert.Equal(part.Image.Layers.Select(l => l.Mark), ImageFiles.Open(file).Layers.Select(l => l.Mark));
+        w.Close();
+
+        // How many points of two pictures are clearly different.
+        static int Differ(Action<SKCanvas> a, Action<SKCanvas> b)
+        {
+            using var one = Draw(a);
+            using var two = Draw(b);
+            return Enumerable.Range(0, 120 * 120).Count(i => Math.Abs(one.GetPixel(i % 120, i / 120).Alpha - two.GetPixel(i % 120, i / 120).Alpha) > 128);
+        }
+        static SKBitmap Draw(Action<SKCanvas> draw)
+        {
+            var made = new SKBitmap(120, 120);
+            using var canvas = new SKCanvas(made);
+            canvas.Clear();
+            draw(canvas);
+            return made;
+        }
+    }
+
+    [AvaloniaFact]
+    public void Many_layers_are_chosen_and_changed_together()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.SetImage(ImageDoc.Empty(1100, 620, SKColors.White), "Many");
+        Jobs();
+        void Draw(ImageTool tool, int x)
+        {
+            part.Use(tool);
+            Pull(w, Spot(w, x, 100), Spot(w, x + 100, 200));
+        }
+        Draw(ImageTool.Rectangle, 100);
+        Draw(ImageTool.Ellipse, 300);
+        Press(part, "New layer");
+        part.View.Settings.BrushSize = 40;
+        Draw(ImageTool.Brush, 500);
+        Draw(ImageTool.Arrow, 700);
+        part.Use(ImageTool.Move);
+        Jobs();
+        string[] Names() => [.. part.Image!.Layers.Select(l => l.Name)];
+        string Chosen() => string.Join(",", part.Image!.Chosen);
+        Point On(string name)
+        {
+            var c = One<Control>(part, "Layer " + name);
+            return c.TranslatePoint(new(c.Bounds.Width - 20, c.Bounds.Height / 2), w)!.Value;
+        }
+        void Click(string name, RawInputModifiers with = RawInputModifiers.None)
+        {
+            w.MouseDown(On(name), Avalonia.Input.MouseButton.Left, with);
+            w.MouseUp(On(name), Avalonia.Input.MouseButton.Left, with);
+            Jobs();
+        }
+        void Tick(string name)
+        {
+            var c = One<CheckBox>(part, "Choose " + name);
+            var at = c.TranslatePoint(new(c.Bounds.Width / 2, c.Bounds.Height / 2), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Jobs();
+        }
+        SKRect Box(int i) => part.Image!.Layers[i] is var l && l.Mark is { } m ? m.Bounds : Pixel.Bounds(l.Pixels!);
+        void Moved(SKRect was, SKRect now, float x, float y) => Assert.InRange(Math.Abs(now.Left - was.Left - x) + Math.Abs(now.Top - was.Top - y), 0, 2);
+        Assert.Equal(["Background", "Rectangle", "Ellipse", "Layer 4", "Arrow"], Names());
+
+        // The check marks, one click, Ctrl and Shift.
+        Assert.Equal("4", Chosen());
+        Tick("Rectangle");
+        Assert.Equal("1,4", Chosen());
+        Tick("Arrow");
+        Assert.Equal("1", Chosen());
+        Tick("Rectangle");
+        Assert.Equal("1", Chosen());
+        Click("Arrow", RawInputModifiers.Control);
+        Assert.Equal("1,4", Chosen());
+        Click("Rectangle");
+        Assert.Equal("1", Chosen());
+        Click("Arrow", RawInputModifiers.Shift);
+        Assert.Equal("1,2,3,4", Chosen());
+        UiTests.Shot(w, "wish-many");
+
+        // All of them are moved with the mouse and the arrow keys, and Undo takes them back together.
+        var was = Enumerable.Range(0, 5).Select(Box).ToList();
+        Pull(w, Spot(w, 350, 100), Spot(w, 410, 300), shot: "wish-many-drag");
+        Assert.Equal("1,2,3,4", Chosen());
+        for (int i = 1; i < 5; i++) Moved(was[i], Box(i), 60, 200);
+        Push(w, Key.Right, RawInputModifiers.Shift);
+        for (int i = 1; i < 5; i++) Moved(was[i], Box(i), 70, 200);
+        Moved(was[0], Box(0), 0, 0);
+        // What goes over the edge comes back.
+        for (int i = 0; i < 40; i++) Push(w, Key.Down, RawInputModifiers.Shift);
+        for (int i = 0; i < 40; i++) Push(w, Key.Up, RawInputModifiers.Shift);
+        Moved(was[3], Box(3), 70, 200);
+        Assert.Equal(was[3].Height, Box(3).Height);
+        while (part.Image!.Layers[1].Mark!.Bounds != was[1]) Push(w, Key.Z, RawInputModifiers.Control);
+        for (int i = 0; i < 5; i++) Moved(was[i], Box(i), 0, 0);
+
+        // The color is for all marks, as all of them are chosen.
+        One<Button>(part, "#3CCB7F").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Jobs();
+        Assert.All(new[] { 1, 2, 4 }, i => Assert.Equal(SKColor.Parse("#3CCB7F"), part.Image!.Layers[i].Mark!.Color));
+        // The order, copies, hiding, joining and deleting.
+        Click("Ellipse");
+        Click("Arrow", RawInputModifiers.Control);
+        Press(part, "Layer down");
+        Assert.Equal(["Background", "Ellipse", "Rectangle", "Arrow", "Layer 4"], Names());
+        Assert.Equal("1,3", Chosen());
+        Press(part, "Copy the layer");
+        Assert.Equal(["Background", "Ellipse", "Rectangle", "Arrow", "Ellipse copy", "Arrow copy", "Layer 4"], Names());
+        Assert.Equal("4,5", Chosen());
+        Press(part, "Join with the one below");
+        Assert.Equal(["Background", "Ellipse", "Rectangle", "Arrow", "Ellipse copy", "Layer 4"], Names());
+        Assert.NotNull(part.Image!.Layer.Pixels);
+        Click("Rectangle", RawInputModifiers.Shift);
+        Assert.Equal("2,3,4", Chosen());
+        Pull(w, On("Arrow"), On("Background") + new Point(0, 15));
+        Assert.Equal(["Rectangle", "Arrow", "Ellipse copy", "Background", "Ellipse", "Layer 4"], Names());
+        Assert.Equal("0,1,2", Chosen());
+        part.View.Focus();
+        Push(w, Key.Delete);
+        Assert.Equal(["Background", "Ellipse", "Layer 4"], Names());
+
+        // Ctrl+A is for the layers after a click on them, and for the whole image after a click on that.
+        Click("Ellipse");
+        Push(w, Key.A, RawInputModifiers.Control);
+        Assert.Equal("0,1,2", Chosen());
+        Assert.Null(part.Image!.Selected);
+        UiTests.Shot(w, "wish-many-all");
+        var step = part.GetVisualDescendants().OfType<Border>().Last(b => AutomationProperties.GetName(b)?.StartsWith("Step ") == true);
+        var seen = step.FindAncestorOfType<ScrollViewer>()!;
+        Assert.InRange(step.TranslatePoint(new(0, step.Bounds.Height), seen)!.Value.Y, 0, seen.Bounds.Height + 1);
+        Push(w, Key.Delete);
+        Assert.True(Says(w, "at least one layer"));
+        Click("Ellipse");
+        Pull(w, Spot(w, 1000, 550), Spot(w, 1000, 550));
+        Push(w, Key.A, RawInputModifiers.Control);
+        Assert.Equal(new SKRectI(0, 0, 1100, 620), part.Image!.Selected!.Bounds);
+        Assert.False(part.Image.Many);
+        // All layers can move with the whole image selected too.
+        Push(w, Key.A, RawInputModifiers.Control | RawInputModifiers.Shift);
+        was = [.. Enumerable.Range(0, 3).Select(Box)];
+        Push(w, Key.Right, RawInputModifiers.Shift);
+        for (int i = 0; i < 3; i++) Moved(was[i], Box(i), 10, 0);
+        // The keys with Ctrl work after a slider was moved too.
+        Push(w, Key.D, RawInputModifiers.Control);
+        Assert.Null(part.Image!.Selected);
+        One<Slider>(part, "Opacity slider").Focus();
+        Push(w, Key.A, RawInputModifiers.Control);
+        Assert.NotNull(part.Image!.Selected);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_history_shows_what_was_done()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.SetImage(ImageDoc.Empty(1100, 620, SKColors.White), "History");
+        Jobs();
+        List<Border> Rows() => [.. part.GetVisualDescendants().OfType<Border>().Where(b => AutomationProperties.GetName(b)?.StartsWith("Step ") == true)];
+        void Lists(params string[] names) => Assert.Equal(names, Rows().Select(r => AutomationProperties.GetName(r)![5..]));
+        void Click(int i)
+        {
+            var r = Rows()[i];
+            var at = r.TranslatePoint(new(20, 8), w)!.Value;
+            w.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, Avalonia.Input.MouseButton.Left);
+            Jobs();
+        }
+        Button Below(string name) => part.GetVisualDescendants().OfType<Button>().Where(b => AutomationProperties.GetName(b) == name).MaxBy(b => b.TranslatePoint(default, w)!.Value.Y)!;
+        void Draw(ImageTool tool, int x)
+        {
+            part.Use(tool);
+            Pull(w, Spot(w, x, 100), Spot(w, x + 100, 200));
+        }
+        Lists("New image");
+        Assert.False(Below("Undo").IsEffectivelyEnabled);
+        Draw(ImageTool.Rectangle, 50);
+        Draw(ImageTool.Figure, 200);
+        Draw(ImageTool.SelectBox, 400);
+        part.View.Focus();
+        w.KeyPress(Key.D, RawInputModifiers.Control, PhysicalKey.D, "d");
+        w.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, "a");
+        Jobs();
+        Draw(ImageTool.Arrow, 600);
+        string[] all = ["New image", "Rectangle", "Triangle", "Select", "Deselect", "Select all", "Arrow"];
+        Lists(all);
+        UiTests.Shot(w, "wish-history");
+        // A click goes to a step, back and forth, and what was taken back stays in the list.
+        var last = part.Image;
+        Click(1);
+        Assert.Equal(2, part.Image!.Layers.Count);
+        Lists(all);
+        Assert.True(Rows()[1].Opacity == 1 && Rows()[2].Opacity < 1);
+        UiTests.Shot(w, "wish-history-back");
+        Below("Redo").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Jobs();
+        Assert.Equal(3, part.Image!.Layers.Count);
+        Click(6);
+        Assert.Same(last, part.Image);
+        Assert.False(Below("Redo").IsEffectivelyEnabled);
+        Below("Undo").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Click(2);
+        // Something new takes the place of what was taken back.
+        Draw(ImageTool.Line, 400);
+        Lists("New image", "Rectangle", "Triangle", "Line");
+        // Each image has a history of its own, and the newest step is in sight.
+        part.AddTab(ImageDoc.Empty(300, 200, SKColors.White), "Other");
+        Jobs();
+        Lists("New image");
+        for (int i = 0; i < 30; i++) Draw(i % 2 == 0 ? ImageTool.Ellipse : ImageTool.Line, 20 + i * 5);
+        Assert.Equal(31, Rows().Count);
+        var list = Rows()[0].FindAncestorOfType<ScrollViewer>()!;
+        Assert.InRange(list.Offset.Y + list.Viewport.Height, list.Extent.Height - 1, list.Extent.Height + 1);
+        UiTests.Shot(w, "wish-history-long");
+        w.Width = 1090;
+        w.Height = 640;
+        Jobs();
+        UiTests.Shot(w, "wish-history-small");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Pan_moves_an_image_that_fits_in_the_view()
+    {
+        var (model, w, part) = OpenScene();
+        using var _ = model;
+        part.Use(ImageTool.Pan);
+        Jobs();
+        Press(part, "Show all");
+        var start = Spot(w, 0, 0);
+        void Moves(double x, double y, Action drag)
+        {
+            var was = Spot(w, 0, 0);
+            drag();
+            var by = Spot(w, 0, 0) - was;
+            Assert.InRange(Math.Abs(by.X - x) + Math.Abs(by.Y - y), 0, 2);
+        }
+        var from = Spot(w, 400, 300);
+        Moves(60, 45, () => Pull(w, from, from + new Point(60, 45)));
+        UiTests.Shot(w, "wish-pan");
+        // The space bar does the same with another tool, and the image itself stays as it was.
+        part.Use(ImageTool.Brush);
+        part.View.Focus();
+        w.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        Moves(-90, 20, () => Pull(w, from, from + new Point(-90, 20)));
+        w.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        Assert.True(part.Image!.Layers.Count == 1 && !part.View.Busy);
+        Assert.False(One<Button>(part, "Undo").IsEffectivelyEnabled);
+        // The row above the image is as high as at first only with the same tool.
+        part.Use(ImageTool.Pan);
+        Jobs();
+        Press(part, "Show all");
+        Assert.InRange(Math.Abs(Spot(w, 0, 0).X - start.X) + Math.Abs(Spot(w, 0, 0).Y - start.Y), 0, 2);
         w.Close();
     }
 

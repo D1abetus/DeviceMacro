@@ -177,6 +177,14 @@ public static unsafe partial class Windows
 
     public static bool IsInFront(string program, string title) => GetForegroundWindow() is var front && Match(List().Where(w => w.Handle == front), program, title) != null;
 
+    /// <summary>The title of an open window, and its place unless it is minimized.</summary>
+    public static (string Title, DeviceMacro.Core.Area? Area)? See(string program, string title, bool front)
+    {
+        var all = List();
+        if (front) all.RemoveAll(w => w.Handle != GetForegroundWindow());
+        return Match(all, program, title) is { } w ? (w.Title, IsIconic(w.Handle) ? null : Measure(w.Handle)?.Seen) : null;
+    }
+
     /// <summary>Asks the window to close, like its X button does.</summary>
     public static void Close(string program, string title)
     {

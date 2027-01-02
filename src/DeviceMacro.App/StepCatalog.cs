@@ -63,14 +63,31 @@ public static class StepCatalog
         // An IF and a wait look at one pixel, and finding looks for any of them.
         if (from.Kind is StepKind.WaitPixel or StepKind.IfPixel && to.Kind is StepKind.WaitPixel or StepKind.IfPixel) (to.X, to.Y) = (from.X, from.Y);
         if (from.Texts is { Count: > 0 }) (to.Texts, to.WholeWords) = (from.Texts, from.WholeWords);
+        foreach (string n in new[] { StepNumbers.Tolerance, StepNumbers.Sure, StepNumbers.Alike }) StepNumbers.Set(to, n, StepNumbers.Of(from, n));
+        foreach (string w in new[] { StepWords.Color, StepWords.Image }) StepWords.Set(to, w, StepWords.Of(from, w));
         if (from.Tolerance != null) to.Tolerance = from.Tolerance;
         if (from.Sure != null) to.Sure = from.Sure;
-        if (from.Area is SearchArea.Window or SearchArea.Region && to.Area != null) (to.Area, to.Region) = (from.Area, from.Region);
+        if (Finds(from) && Finds(to))
+        {
+            to.FoundVariable = from.FoundVariable;
+            (to.SpotVariable, to.SavesSpot, to.SavesArea, to.SavedSpot, to.SavedWhich) = (from.SpotVariable, from.SavesSpot, from.SavesArea, from.SavedSpot, from.SavedWhich);
+            // Finding a code saves its content another way than an IF.
+            if (to.Kind is not (StepKind.ScanCode or StepKind.IfCode)) to.Variable = from.Variable;
+        }
+        if (from.Area is SearchArea.Window or SearchArea.Region && to.Area != null) 
+        {
+            (to.Area, to.Region) = (from.Area, from.Region);
+            foreach (string side in StepNumbers.Region) StepNumbers.Set(to, side, StepNumbers.Of(from, side));
+        }
     }
+    /// <summary>The step can save the place of what it finds.</summary>
+    static bool Finds(MacroStep s) => s.Kind is StepKind.FindPixel or StepKind.FindImage or StepKind.WaitImage or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.IfCode
+        or StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject;
+
     static void Same(MacroStep from, MacroStep to) => (to.Target, to.Title) = (from.Target, from.Title);
     static void Words(MacroStep from, MacroStep to) => to.Text = from.Text;
     static void Name(MacroStep from, MacroStep to) => (to.Variable, to.Text) = (from.Variable, from.Text);
-    static void Battery(MacroStep from, MacroStep to) => to.Part = from.Part;
+    static void Battery(MacroStep from, MacroStep to) => (to.Part, to.Variable) = (from.Part, from.Variable);
     static void Speech(MacroStep from, MacroStep to) => (to.Language, to.Device, to.Ms, to.PlainWords) = (from.Language, from.Device, from.Ms, from.PlainWords);
     static void Signal(MacroStep from, MacroStep to)
     {
@@ -314,7 +331,7 @@ public static class StepCatalog
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" }),
             new("Catch failures", () => new() { Kind = StepKind.CatchFailure, Label = "", Variable = "" }),
-            Join("Run another macro", (from, to) => to.MacroId = from.MacroId,
+            Join("Run another macro", (from, to) => { to.MacroId = from.MacroId; StepWords.Set(to, StepWords.Macro, StepWords.Of(from, StepWords.Macro)); },
                 Way("Wait for its end", new("Run another macro and wait", () => new() { Kind = StepKind.RunMacro })),
                 Way("Beside this one", new("Start another macro beside this one", () => new() { Kind = StepKind.StartMacro }))),
             new("Stop another macro", () => new() { Kind = StepKind.StopOtherMacro }),
@@ -326,7 +343,11 @@ public static class StepCatalog
                 WaitBranch,
                 new("Stop a branch", () => new() { Kind = StepKind.StopBranch })));
 
-    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Screen, Programs, Computer, Web, Sound, Input, Devices, Apps, Wait, Variables, If, Repeat, Flow];
+    /// <summary>A step that is in many menus belongs to the first of these, and has its color. Wait comes after the menus of what is waited for.</summary>
+    internal static readonly IReadOnlyList<StepGroup> Subjects = [Mouse, Keyboard, Screen, Programs, Computer, Web, Sound, Input, Devices, Apps, Wait, Variables, If, Repeat, Flow];
+
+    /// <summary>The menus in the order of the screen.</summary>
+    public static readonly IReadOnlyList<StepGroup> Groups = [Mouse, Keyboard, Wait, .. Subjects.Where(g => g != Mouse && g != Keyboard && g != Wait)];
 
     /// <summary>Recorded movements and the second half of a press are made by the recorder or in the settings window, so no menu has them.</summary>
     static readonly Dictionary<StepKind, StepGroup> ByKind = new()
@@ -337,8 +358,7 @@ public static class StepCatalog
 
     static StepCatalog()
     {
-        // The first menu that has a step is the menu of what it is about, because Wait comes after those.
-        foreach (var g in Groups)
+        foreach (var g in Subjects)
             foreach (var c in g.Choices.SelectMany(c => c.Ways.Count > 0 ? c.Ways.Select(w => w.Choice) : [c]))
                 if (c.Make().Kind is var kind && !ByKind.ContainsKey(kind)) ByKind[kind] = g;
     }

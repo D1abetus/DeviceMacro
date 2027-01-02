@@ -7,7 +7,8 @@ public static class StepNumbers
 {
     public const string X = nameof(MacroStep.X), Y = nameof(MacroStep.Y), Ms = nameof(MacroStep.Ms), RandomMinMs = nameof(MacroStep.RandomMinMs), RandomMs = nameof(MacroStep.RandomMs),
         TimeoutMs = nameof(MacroStep.TimeoutMs), Count = nameof(MacroStep.Count), Volume = nameof(MacroStep.Volume), Width = nameof(MacroStep.Width), Height = nameof(MacroStep.Height),
-        Least = nameof(MacroStep.Least), Most = nameof(MacroStep.Most);
+        Least = nameof(MacroStep.Least), Most = nameof(MacroStep.Most),
+        Tolerance = nameof(MacroStep.Tolerance), RandomPixels = nameof(MacroStep.RandomPixels), Alike = nameof(MacroStep.Alike), Sure = nameof(MacroStep.Sure);
     /// <summary>Left, top, width and height of the area that is searched.</summary>
     public static readonly string[] Region = ["Left", "Top", "AreaWidth", "AreaHeight"];
 
@@ -51,6 +52,10 @@ public static class StepNumbers
                 case Most when s.Most != null: s.Most = Answer(0, 100); break;
                 case Width when s.Width != null: s.Width = Answer(50, far); break;
                 case Height when s.Height != null: s.Height = Answer(50, far); break;
+                case Tolerance: s.Tolerance = Answer(0, 255); break;
+                case RandomPixels: s.RandomPixels = Answer(0, 1000); break;
+                case Alike: s.Alike = Answer(SizeSearch.LeastAlike, 99); break;
+                case Sure: s.Sure = Answer(ScreenObjects.LeastSure, 95); break;
                 case Count when s.Count != null:
                     s.Count = s.Kind switch
                     {

@@ -80,6 +80,19 @@ public class ScreenTextTests
     static MacroStep Say(string text) => new() { Kind = StepKind.Text, Text = text };
 
     [Fact]
+    public async Task The_place_the_area_and_the_number_of_a_text_go_to_variables()
+    {
+        var (log, failed) = await Play(
+            With(Look("play"), s => (s.SpotVariable, s.SavesArea, s.SavedSpot, s.SavedWhich, s.Variable) = ("text", true, SpotOn.TopLeft, WhichPlace.Bottom, "n")),
+            Say("{text_x} {text_y} {n}"), new() { Kind = StepKind.MouseMove, X = 0, Y = 0, Numbers = new() { ["X"] = "{text_x} - {text_left}", ["Y"] = "{text_y} - {text_top}" } },
+            new() { Kind = StepKind.IfText, Texts = ["Gone"], Variable = "n" }, new() { Kind = StepKind.EndIf }, Say("{n}"));
+        Assert.Empty(failed);
+        Assert.Equal("move:30,16", log[0]);
+        Assert.Matches(@"^text:1\d\d \d\d 2$", log[1]);
+        Assert.Equal(["move:0,0", "text:0"], log[2..]);
+    }
+
+    [Fact]
     public async Task Macros_find_texts_and_move_the_mouse()
     {
         var (log, failed) = await Play(

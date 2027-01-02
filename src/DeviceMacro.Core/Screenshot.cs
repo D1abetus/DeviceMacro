@@ -4,6 +4,8 @@ namespace DeviceMacro.Core;
 
 /// <summary>The kinds of file a screenshot can be saved as.</summary>
 public enum ShotFormat { Png, Jpg, WebP, Bmp }
+/// <summary>What happens to a screenshot. Opened without saving it is only in ImageMacro until the person saves it.</summary>
+public enum ShotAfter { Save, Open, SaveAndOpen }
 /// <summary>What comes after the name in the files of screenshots, such as Screenshot_1.</summary>
 public enum ShotName { DateTime, Time, Number, Letters, Random }
 
@@ -17,23 +19,36 @@ public sealed class Screenshots(string home, Func<Picture, ShotFormat, int, byte
 
     public string Home => home;
 
+    /// <summary>Opens a picture in ImageMacro: the picture, the file it was saved to or null, whether the window waits on the taskbar, and whether it is a tab in a window that is open. Null where there is no ImageMacro.</summary>
+    public Action<Picture, string?, bool, bool>? Open { get; set; }
+
     /// <summary>Only JPG and WebP leave something out to make the file smaller.</summary>
     public static bool HasQuality(ShotFormat f) => f is ShotFormat.Jpg or ShotFormat.WebP;
 
     public static string Extension(ShotFormat f) => "." + f.ToString().ToLowerInvariant();
 
-    /// <summary>Takes the screenshot of a step, and returns the file it was saved to. No other file is ever replaced.</summary>
+    /// <summary>Takes the screenshot of a step, and returns the file it was saved to, or null when it only opens in ImageMacro. No other file is ever replaced.</summary>
     /// <param name="drawn">What the person drew, if the step asks for that.</param>
-    public string Take(IDesktop desk, MacroStep s, Area? drawn = null)
+    public string? Take(IDesktop desk, MacroStep s, Area? drawn = null)
     {
+        bool opens = s.Shot is ShotAfter.Open or ShotAfter.SaveAndOpen;
+        if (opens && Open == null) throw new InvalidOperationException("There is no ImageMacro here to open the screenshot in.");
         var area = drawn ?? (s.Area == SearchArea.Window
             // Without the see-through edge that Windows has around every window.
             ? (desk.WindowArea("", "") ?? desk.FrontWindow() ?? throw new InvalidOperationException("No window is in front.")).Within(desk.Screens())
             : desk.AreaOf(s));
         if (area.IsEmpty) throw new InvalidOperationException(s.Area == SearchArea.Window ? "The window in front is not on the screen." : "The chosen area is not on the screen.");
+        var picture = desk.Look(area);
+        string? file = s.Shot == ShotAfter.Open ? null : Save(picture, s);
+        if (opens) Open!(picture, file, s.OpensMinimized == true, s.OpenIn != OpenIn.Window);
+        return file;
+    }
+
+    string Save(Picture picture, MacroStep s)
+    {
         var now = DateTime.Now;
         var format = s.SaveAs ?? ShotFormat.Png;
-        var data = encode(desk.Look(area), format, Math.Clamp(s.Count ?? Quality, 1, 100));
+        var data = encode(picture, format, Math.Clamp(s.Count ?? Quality, 1, 100));
         // A folder that is not a full path is counted from the usual one.
         string folder = Path.Combine(home, Environment.ExpandEnvironmentVariables((s.To ?? "").Trim().Trim('"')));
         Directory.CreateDirectory(folder);

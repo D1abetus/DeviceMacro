@@ -8,6 +8,15 @@ public readonly record struct Area(int X, int Y, int Width, int Height)
     public (int X, int Y) Middle => (X + Width / 2, Y + Height / 2);
     public bool IsEmpty => Width <= 0 || Height <= 0;
 
+    /// <summary>A spot of it. The edges are the last pixels that are still in it.</summary>
+    public (int X, int Y) At(SpotOn spot)
+    {
+        int right = X + Math.Max(0, Width - 1), bottom = Y + Math.Max(0, Height - 1);
+        int x = spot is SpotOn.TopLeft or SpotOn.Left or SpotOn.BottomLeft ? X : spot is SpotOn.TopRight or SpotOn.Right or SpotOn.BottomRight ? right : Middle.X;
+        int y = spot is SpotOn.TopLeft or SpotOn.Top or SpotOn.TopRight ? Y : spot is SpotOn.BottomLeft or SpotOn.Bottom or SpotOn.BottomRight ? bottom : Middle.Y;
+        return (x, y);
+    }
+
     public Area Within(Area other)
     {
         int x = Math.Max(X, other.X), y = Math.Max(Y, other.Y);

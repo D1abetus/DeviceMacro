@@ -137,8 +137,9 @@ public sealed class MainWindow : Window
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
-                if (take.By == null && take.End?.After == ClipAfter.Open) Dispatcher.UIThread.Post(() => _ = ShowClip(file, why, take.End));
+                if (take is { By: null, End.After: ClipAfter.Open or ClipAfter.SaveAndOpen }) Dispatcher.UIThread.Post(() => ShowClip(file, why, take.End));
             };
+        model.Screenshots.Open = (picture, file, minimized, tab) => Dispatcher.UIThread.Post(() => ShowShot(picture, file, minimized, tab));
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
 
@@ -430,13 +431,16 @@ public sealed class MainWindow : Window
     }
 
     readonly List<PartWindow> _imageWindows = [];
+    internal IReadOnlyList<PartWindow> ImageWindows => _imageWindows;
 
     /// <summary>One more ImageMacro, with an image of its own.</summary>
     /// <param name="with">What is open there at first.</param>
-    public PartWindow NewImageWindow((ImageDoc Doc, string Name, string? File)? with = null)
+    /// <param name="minimized">It waits on the taskbar, and the program in front stays in front.</param>
+    public PartWindow NewImageWindow((ImageDoc Doc, string Name, string? File)? with = null, bool minimized = false)
     {
         var part = new ImagePart(_model);
         var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon, WindowStartupLocation = WindowStartupLocation.Manual, Position = Below(_imageWindows.LastOrDefault() ?? (Window)this) };
+        if (minimized) (w.ShowActivated, w.WindowState) = (false, WindowState.Minimized);
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         part.NewWindow += more => NewImageWindow(more);
         part.MovedOut += tab => ((ImagePart)NewImageWindow().Part).TakeTab(tab);
@@ -462,13 +466,42 @@ public sealed class MainWindow : Window
         return w;
     }
 
-    /// <summary>A recording that a macro made gets a ClipMacro window of its own, so what was open before stays open.</summary>
-    async Task ShowClip(string file, string? note, ClipEnd how)
+    /// <summary>A screenshot of a macro comes to ImageMacro: a tab in the window that was opened last, or a window of its own.</summary>
+    void ShowShot(Picture picture, string? file, bool minimized, bool tab)
+    {
+        // The main window is left alone, because the macro may be open there.
+        var w = (tab ? _imageWindows.LastOrDefault(w => ((ImagePart)w.Part).CanTake) : null) ?? NewImageWindow(minimized: minimized);
+        ((ImagePart)w.Part).TakeShot(picture, file);
+        if (!minimized) w.BringForward();
+    }
+
+    /// <summary>The recordings that are being opened. One that comes to a tab waits for them, because a window opens only one at a time.</summary>
+    Task _opening = Task.CompletedTask;
+
+    void ShowClip(string file, string? note, ClipEnd how)
+    {
+        var before = _opening;
+        _opening = Task.WhenAll(before, Show());
+        async Task Show()
+        {
+            if (how.Tab) await before;
+            try { await OpenClip(file, note, how); }
+            catch (Exception e) { Log.Write($"The recording {file} could not be opened: {e}"); }
+        }
+    }
+
+    /// <summary>A recording that a macro made gets a ClipMacro window of its own, or a tab in the window that was opened last. What was open before stays open.</summary>
+    async Task OpenClip(string file, string? note, ClipEnd how)
     {
         if (!File.Exists(file)) return;
-        var w = NewClipWindow(how.Minimized);
-        if (!how.Minimized) w.Activate();
-        await ((ClipPart)w.Part).OpenRecording(file, note, how.Fixes);
+        var open = how.Tab ? _clipWindows.LastOrDefault(w => ((ClipPart)w.Part).Free) : null;
+        var w = open ?? NewClipWindow(how.Minimized);
+        if (!how.Minimized) w.BringForward();
+        var part = (ClipPart)w.Part;
+        // A saved one is an ordinary file. It was cleaned before it was saved.
+        if (how.After == ClipAfter.SaveAndOpen) await part.OpenTab(file, note);
+        else if (open != null) await part.RecordingInTab(file, note, how.Fixes);
+        else await part.OpenRecording(file, note, how.Fixes);
     }
 
     async Task UpdateNow()

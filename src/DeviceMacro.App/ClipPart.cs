@@ -643,7 +643,7 @@ public sealed class ClipPart : AppPart
     public bool ShowFile(string file) => _tabs.FirstOrDefault(t => string.Equals(t.Doc?.File, file, StringComparison.OrdinalIgnoreCase)) is { } open && Go(open);
 
     /// <summary>Opens a file beside the other sounds. One that is open already only comes in sight.</summary>
-    public async Task<bool> OpenTab(string file, string? note = null, bool unsaved = false)
+    public async Task<bool> OpenTab(string file, string? note = null, bool unsaved = false, IReadOnlyList<SoundFix>? fixes = null)
     {
         if (_busy || _recording) return false;
         // A sound for another part is made in the tab that shows.
@@ -652,7 +652,7 @@ public sealed class ClipPart : AppPart
         var was = _tab;
         if (!_tab.Empty) NewTab();
         var tab = _tab;
-        if (await OpenSound(file, note, null, unsaved)) return true;
+        if (await OpenSound(file, note, fixes, unsaved)) return true;
         if (tab == was) return false;
         // Nothing came into the new tab, so the old one shows again with the reason.
         string why = Told;
@@ -1551,9 +1551,9 @@ public sealed class ClipPart : AppPart
         Remove(file);
     }
 
-    async Task RecordingInTab(string file, string? note)
+    internal async Task RecordingInTab(string file, string? note, IReadOnlyList<SoundFix>? fixes = null)
     {
-        if (await OpenTab(file, note, true)) Remove(file);
+        if (await OpenTab(file, note, true, fixes)) Remove(file);
     }
 
     void EndRecording()

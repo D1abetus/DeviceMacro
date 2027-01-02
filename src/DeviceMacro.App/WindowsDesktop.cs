@@ -10,7 +10,7 @@ namespace DeviceMacro.App;
 public sealed unsafe partial class WindowsDesktop : IDesktop
 {
     public INetworkControl Network { get; } = new WindowsNetwork();
-    public Task<bool> Ping(string host, int timeout, CancellationToken stop) => ServerPing.Answers(host, timeout, stop);
+    public Task<int?> Ping(string host, int timeout, CancellationToken stop) => ServerPing.Answers(host, timeout, stop);
 
     [LibraryImport("user32.dll")]
     private static partial int GetSystemMetrics(int what);
@@ -170,6 +170,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     public bool IsWindowOpen(string program, string title) => Windows.Match(Windows.List(), program, title) != null;
     public bool IsWindowInFront(string program, string title) => Windows.IsInFront(program, title);
+    public (string Title, Area? Area)? SeeWindow(string program, string title, bool front) => Windows.See(program, title, front);
     public Area? WindowArea(string program, string title) => Windows.AreaOf(program, title);
     public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Windows.Place(program, title, x, y, width, height);
     public void ChangeWindow(string program, string title, WindowChange change, Turn turn, int seeThrough) => Windows.Change(program, title, change, turn, seeThrough);

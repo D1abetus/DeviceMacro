@@ -1237,14 +1237,16 @@ public partial class UiTests
         Assert.Contains(macro.Steps.Index(), s => s.Item is { Each: true, Variable: "line", Target: @"C:\Lists\names.txt" } && macro.Steps[s.Index + 1].Kind == StepKind.EndRepeat);
         AddStep(w, "Screen", "Wait for an image", d =>
         {
-            string? name = d.Step.SpotVariable;
-            Assert.NotNull(name);
+            Assert.Null(d.Step.SpotVariable);
+            d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Save variable").IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(d.Step.SpotVariable);
             d.GetVisualDescendants().OfType<ComboBox>().First().SelectedItem = "The image is gone";
             Dispatcher.UIThread.RunJobs();
             Assert.Equal((true, null), (d.Step.Not, d.Step.SpotVariable));
             d.GetVisualDescendants().OfType<ComboBox>().First().SelectedItem = "The image appears";
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal((null, name), (d.Step.Not, d.Step.SpotVariable));
+            Assert.Equal((null, null), (d.Step.Not, d.Step.SpotVariable));
             Shot(d, "202-wait-image");
         });
         Shot(w, "203-new-repeats");
@@ -1312,6 +1314,24 @@ public partial class UiTests
         computer.Flyout.Hide();
         Shot(w, "42-editor");
 
+        var open = new StepDialog(model, new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen }, "Take a screenshot");
+        open.Show();
+        Shot(open, "62-screenshot-save");
+        Assert.DoesNotContain(open.GetVisualDescendants().OfType<CheckBox>(), c => c.Content as string == "Open as minimized");
+        Click(open, "Save file and open ImageMacro");
+        Dispatcher.UIThread.RunJobs();
+        open.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Open as minimized").IsChecked = true;
+        Shot(open, "63-screenshot-both");
+        Click(open, "Open ImageMacro");
+        Dispatcher.UIThread.RunJobs();
+        Shot(open, "64-screenshot-open");
+        Assert.Equal((ShotAfter.Open, true), (open.Step.Shot, open.Step.OpensMinimized));
+        Assert.DoesNotContain(open.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "File name");
+        Click(open, "New window");
+        Assert.Equal("opens ImageMacro in a new window minimized", MacroText.Details(open.Step));
+        Click(open, "Tab");
+        Assert.Equal(("Take a screenshot of the whole screen", "opens ImageMacro minimized"), (MacroText.Describe(open.Step), MacroText.Details(open.Step)));
+        open.Close();
         var shoot = new StepDialog(model, macro.Steps.Single(s => s.Kind == StepKind.Screenshot), "Take a screenshot");
         shoot.Show();
         Dispatcher.UIThread.RunJobs();

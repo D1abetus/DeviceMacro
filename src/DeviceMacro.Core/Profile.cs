@@ -144,6 +144,8 @@ public sealed class MacroStep
     public WhichPlace? Which { get; set; }
     /// <summary>Goes to any spot of the image or text instead of its middle.</summary>
     public bool? AnySpot { get; set; }
+    /// <summary>The spot of it that the mouse goes to, when that is not any spot. Null is the middle.</summary>
+    public SpotOn? MouseSpot { get; set; }
     /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click. For a change on the screen, how many percent of the area must change, or null for any change.</summary>
     public int? Count { get; set; }
     /// <summary>How many notches a wheel step turns: up and right are positive. Up to version 0.36 they were in Y, also when that was the place where the mouse goes first.</summary>
@@ -196,8 +198,12 @@ public sealed class MacroStep
     public bool? Pauses { get; set; }
     /// <summary>What happens to the recording that the step stops. Null, as in the steps of version 0.36 and older, keeps it in the folder of the clips, and it is open in ClipMacro when the person goes there.</summary>
     public ClipAfter? After { get; set; }
-    /// <summary>The ClipMacro window that opens waits on the taskbar, so that it does not come in front of a game.</summary>
+    /// <summary>What happens to a screenshot. Null saves it, as in the steps of version 0.48 and older.</summary>
+    public ShotAfter? Shot { get; set; }
+    /// <summary>The ClipMacro or ImageMacro window that opens waits on the taskbar, so that it does not come in front of a game.</summary>
     public bool? OpensMinimized { get; set; }
+    /// <summary>Null is a new window for a recording and a tab for a screenshot.</summary>
+    public OpenIn? OpenIn { get; set; }
     public SoundFormat? SoundAs { get; set; }
     /// <summary>What is cleaned before the recording is saved, or when it opens in ClipMacro.</summary>
     public List<SoundFix>? Fixes { get; set; }
@@ -243,12 +249,24 @@ public sealed class MacroStep
     [JsonIgnore] public string? Starts => Kind == StepKind.Fork ? Branch : (If ?? this).LateBranch;
 
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
-    /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, and for an IF with a barcode or QR code, the one that gets its content, or null or empty for none. For a question, the one that gets the answer.</summary>
+    /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, and for an IF with a barcode or QR code, the one that gets its content, or null or empty for none. A battery and a window fill many, which are this name with an ending, see <see cref="MacroVariables.Ends"/>. For a question, the one that gets the answer.</summary>
     public string? Variable { get; set; }
+    /// <summary>The name of the variable that gets which of the texts or objects of the step was found, or null for none.</summary>
+    public string? FoundVariable { get; set; }
     /// <summary>Steps that find something on the screen put its place in two variables, which are this name with _x and _y after it. Null does not save the place.</summary>
     public string? SpotVariable { get; set; }
+    /// <summary>False does not save X and Y, for a step that saves only the area.</summary>
+    public bool? SavesSpot { get; set; }
+    /// <summary>Saves the area of an object too: the same name with _left, _top, _width and _height after it.</summary>
+    public bool? SavesArea { get; set; }
+    /// <summary>Which spot of an object X and Y are. Null is where the mouse goes, or the middle when it does not go there.</summary>
+    public SpotOn? SavedSpot { get; set; }
+    /// <summary>Which one of many objects is saved. Null is the one that <see cref="Which"/> tells.</summary>
+    public WhichPlace? SavedWhich { get; set; }
     /// <summary>Calculations with variables that take the place of numbers when the step is played, by the name of the property, such as X. See <see cref="StepNumbers"/>.</summary>
     public Dictionary<string, string>? Numbers { get; set; }
+    /// <summary>The same for what is not a number, such as Key or Color. What was chosen by hand stays beside it. See <see cref="StepWords"/>.</summary>
+    public Dictionary<string, string>? Words { get; set; }
     /// <summary>The strength of Wi-Fi that is waited for or compared, in percent. Null is without a limit.</summary>
     public int? Least { get; set; }
     public int? Most { get; set; }
@@ -311,6 +329,7 @@ public sealed class MacroStep
         if (Weekdays != null) s.Weekdays = [.. Weekdays];
         if (Fixes != null) s.Fixes = [.. Fixes];
         if (Numbers != null) s.Numbers = new(Numbers);
+        if (Words != null) s.Words = new(Words);
         s.If = If?.Copy();
         s.Hear = Hear?.Copy();
         if (Frame != null) s.Frame = [.. Frame];

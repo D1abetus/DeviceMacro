@@ -34,6 +34,9 @@ public interface IDesktop
     void CloseWindow(string program, string title);
     /// <summary>The place and size of a window as the person sees them. Without a program and a title it is the window in front. Null when there is none.</summary>
     Area? WindowArea(string program, string title);
+    /// <summary>The title of an open window, and its place unless it is minimized. Null when there is no such window.</summary>
+    /// <param name="front">Only the window in front will do.</param>
+    (string Title, Area? Area)? SeeWindow(string program, string title, bool front);
     /// <summary>Moves a window, changes its size, or both. What is null stays as it is.</summary>
     void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height);
     /// <summary>The usual and the greatest see-through of a window, in percent. A window that does not show at all could not be found again.</summary>
@@ -84,9 +87,10 @@ public interface IDesktop
     /// Runs a PowerShell command without a window and returns when it has ended. Null when it went well, and otherwise what went wrong.
     /// Stopping ends the command too, unless it runs as administrator: this app has no right to end that.
     /// </summary>
-    Task<string?> PowerShell(string command, bool admin, CancellationToken stop);
-    /// <summary>Whether a server, by its name or IP address, answers a ping in this many milliseconds.</summary>
-    Task<bool> Ping(string host, int timeout, CancellationToken stop);
+    /// <param name="output">Gets what the command wrote, before this returns. Windows does not give it from a command that runs as administrator.</param>
+    Task<string?> PowerShell(string command, bool admin, CancellationToken stop, Action<string>? output = null);
+    /// <summary>How many milliseconds a server, by its name or IP address, takes to answer a ping. Null when it does not in the time that is given.</summary>
+    Task<int?> Ping(string host, int timeout, CancellationToken stop);
     /// <summary>The first IP address that DNS gives for a name, asked anew every time. Null when it gives none in this many milliseconds.</summary>
     Task<IPAddress?> Lookup(string name, int timeout, CancellationToken stop);
     /// <summary>Wi-Fi, Bluetooth and the other computers of the network.</summary>
@@ -211,8 +215,8 @@ public static class DesktopQuestions
     /// <summary>Whether an image that must go away can't be seen any more. Where nothing can be looked at now, such as when no window is in front, it has not gone.</summary>
     public static bool ImageGone(this IDesktop desk, MacroStep s, CancellationToken stop = default) => !desk.AreaOf(s).IsEmpty && desk.FindImage(s, stop) == null;
 
-    /// <summary>Whether the step's server answers.</summary>
-    public static Task<bool> ServerAnswers(this IDesktop desk, MacroStep s, CancellationToken stop)
+    /// <summary>How many milliseconds the answer of the step's server takes, or null when it does not answer.</summary>
+    public static Task<int?> ServerAnswers(this IDesktop desk, MacroStep s, CancellationToken stop)
     {
         if (string.IsNullOrWhiteSpace(s.Target)) throw new InvalidOperationException("No server to ping is given.");
         string host = ServerPing.HostOf(s.Target);
@@ -255,8 +259,8 @@ public static class DesktopQuestions
         return desk.CodeIn(area, WhichPlace.Top);
     }
 
-    /// <summary>The places of all the objects that the step looks for.</summary>
-    public static List<Area> FindObjects(this IDesktop desk, MacroStep s, CancellationToken stop = default)
+    /// <summary>All the objects that the step looks for.</summary>
+    public static List<ScreenObject> FindObjects(this IDesktop desk, MacroStep s, CancellationToken stop = default)
     {
         var area = desk.AreaOf(s);
         return area.IsEmpty ? [] : ScreenObjects.Wanted(desk.FindObjects(area, stop), s);

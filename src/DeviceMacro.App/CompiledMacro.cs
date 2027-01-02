@@ -44,6 +44,7 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
             Sounds = sounds, Desktop = desktop, Watcher = watcher, Locked = locked, Voice = voice, Speaker = speaker, Hearing = hearing, Gamepad = gamepad, Screenshots = new(Paths.Screenshots, PictureFile.Encode),
             Library = config.Macros.ToDictionary(m => m.Id), Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}")
         };
+        (_player.Variables.KeyName, _player.Variables.ReadImage) = (KeyLabels.InMacro, ImageFile.Read);
         _parts.AddRange([_player, gamepad, _keys, .. new object?[] { sounds, watcher, voice }.OfType<IDisposable>()]);
         void Changed()
         {

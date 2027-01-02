@@ -37,6 +37,27 @@ public sealed partial class MacroVariables
         lock (_lock) _values[clean] = value;
     }
 
+    /// <summary>What a key is called, in a variable that gets what was pressed and in one that tells what to press.</summary>
+    public Func<string, string> KeyName { get; set; } = InputKeys.Label;
+    /// <summary>The id of the macro with this name or id, or null.</summary>
+    internal Func<string, string?> MacroNamed { get; set; } = _ => null;
+    /// <summary>Reads an image to look for from a file.</summary>
+    public Func<string, Picture>? ReadImage { get; set; }
+
+    (string Path, DateTime Written, long Length, string Image)? _image;
+
+    /// <summary>The image in a file, as <see cref="MacroStep.Image"/> has it. The last one is kept, for a step that is played over and over.</summary>
+    internal string ImageOf(string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists) throw new InvalidOperationException($"The image file {path} was not found.");
+        var (written, length) = (file.LastWriteTimeUtc, file.Length);
+        lock (_lock) if (_image is var (p, w, l, kept) && (p, w, l) == (path, written, length)) return kept;
+        string image = (ReadImage ?? throw new InvalidOperationException("Image files can't be read here."))(path).ToText();
+        lock (_lock) _image = (path, written, length, image);
+        return image;
+    }
+
     /// <summary>A name as it is kept: without the braces that mark it in a text.</summary>
     public static string Clean(string? name) => string.Concat((name ?? "").Where(c => c is not ('{' or '}') && !char.IsControl(c))).Trim();
 
@@ -54,13 +75,14 @@ public sealed partial class MacroVariables
         // A value that came from outside, such as from the clipboard, must never become a part of a command.
         bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell) && (s.Each != true || IsOneVariable(s.Text));
         static bool Has(string? t) => t?.Contains('{') == true;
-        if (s.Numbers == null && !(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
+        if (s.Numbers == null && s.Words == null && !(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
         string? Put(string? t) => t == null ? null : Fill(t);
         s = s.Copy();
         if (text) s.Text = Put(s.Text);
         (s.Target, s.Arguments, s.Title, s.To) = (Put(s.Target), Put(s.Arguments), Put(s.Title), Put(s.To));
         s.Texts = s.Texts?.Select(t => Fill(t)).ToList();
         StepNumbers.Work(s, this);
+        StepWords.Work(s, this);
         return s;
     }
 
@@ -92,29 +114,46 @@ public sealed partial class MacroVariables
     /// <summary>The names of the variables that a step makes or changes.</summary>
     public static IEnumerable<string> MadeBy(MacroStep s)
     {
-        if (s.Kind is not (StepKind.SaveVariable or StepKind.IfVariable) && Clean(s.Variable) is { Length: > 0 } name) yield return name;
-        if (Spot(s) is var (x, y))
-        {
-            yield return x;
-            yield return y;
-        }
+        if (s.Kind is not (StepKind.SaveVariable or StepKind.IfVariable) && Clean(s.Variable) is { Length: > 0 }) foreach (string own in Own(s)) yield return own;
+        if (Clean(s.FoundVariable) is { Length: > 0 } found) yield return found;
+        foreach (string place in Place(s)) yield return place;
         if (s.If != null) foreach (string made in MadeBy(s.If)) yield return made;
     }
 
+    /// <summary>What comes after the name of <see cref="MacroStep.Variable"/> in the variables that a step fills.</summary>
+    public static IReadOnlyList<string> Ends(StepKind kind) => kind switch
+    {
+        StepKind.IfBattery or StepKind.IfCharging => ["_percent", "_charging"],
+        StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow => ["_title", "_left", "_top", "_width", "_height"],
+        _ => [""]
+    };
+
+    /// <summary>All the variables that come from the name in <see cref="MacroStep.Variable"/>.</summary>
+    public static List<string> Own(MacroStep s) => Clean(s.Variable) is { Length: > 0 } name ? [.. Ends(s.Kind).Select(e => name + e)] : [];
+
     /// <summary>The names of the variables that get the place of what a step finds, or null when it is not saved.</summary>
-    public static (string X, string Y)? Spot(MacroStep s) => Clean(s.SpotVariable) is { Length: > 0 } name ? ($"{name}_x", $"{name}_y") : null;
+    public static (string X, string Y)? Spot(MacroStep s) => s.SavesSpot != false && Clean(s.SpotVariable) is { Length: > 0 } name ? ($"{name}_x", $"{name}_y") : null;
+
+    /// <summary>The same for the area of an object.</summary>
+    public static (string Left, string Top, string Width, string Height)? AreaOf(MacroStep s) =>
+        s.SavesArea == true && Clean(s.SpotVariable) is { Length: > 0 } name ? ($"{name}_left", $"{name}_top", $"{name}_width", $"{name}_height") : null;
+
+    /// <summary>All the variables that get the place of what a step finds.</summary>
+    public static List<string> Place(MacroStep s) =>
+        [.. Spot(s) is var (x, y) ? new[] { x, y } : [], .. AreaOf(s) is var (left, top, width, height) ? new[] { left, top, width, height } : []];
 
     /// <summary>
     /// Gives a new step the variables that come with it, under names that no macro has yet: pixel, pixel2 and so on.
     /// Every macro shares the variables, so the same name would change what another one found.
     /// </summary>
     /// <param name="steps">The steps of all macros.</param>
-    public static void GiveNames(MacroStep s, IEnumerable<MacroStep> steps)
+    /// <param name="place">Also what the step can do without, such as the place of what it finds. A new step does not save that until the person chooses so.</param>
+    public static void GiveNames(MacroStep s, IEnumerable<MacroStep> steps, bool place = false)
     {
         var taken = Of(steps).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string Free(string wish, params string[] ends) =>
             Enumerable.Range(1, taken.Count + 1).Select(n => n == 1 ? wish : $"{wish}{n}").First(name => !ends.Any(e => taken.Contains(name + e)));
-        string? place = s.Kind switch
+        string? spot = !place ? null : s.Kind switch
         {
             StepKind.FindPixel => "pixel",
             StepKind.FindImage or StepKind.IfImage or StepKind.WaitImage => "image",
@@ -123,21 +162,35 @@ public sealed partial class MacroVariables
             StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject => "object",
             _ => null
         };
-        if (place != null) s.SpotVariable ??= Free(place, "_x", "_y");
-        if (s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
-        if (s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal) s.Variable ??= Free("wifi_signal", "");
+        if (spot != null) s.SpotVariable ??= Free(spot, "_x", "_y", "_left", "_top", "_width", "_height");
+        if (place && s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
+        if (s.Kind == StepKind.ReadSignal || place && s.Kind is StepKind.WaitSignal or StepKind.IfSignal) s.Variable ??= Free("wifi_signal", "");
         if (s.Kind == StepKind.ScanWifi) s.Variable ??= Free("wifi_networks", "");
-        if (s.Kind == StepKind.IfNearWifi) s.Variable ??= Free("network_signal", "");
+        if (place && s.Kind == StepKind.IfNearWifi) s.Variable ??= Free("network_signal", "");
         if (s.Kind == StepKind.ScanBluetooth) s.Variable ??= Free("bluetooth_devices", "");
-        if (s.Kind == StepKind.IfCode) s.Variable ??= Free("code_text", "");
+        if (s.Kind == StepKind.IfCode && place) s.Variable ??= Free("code_text", "");
         if (s.Kind == StepKind.Ask) s.Variable ??= Free("answer", "");
         if (s.Kind == StepKind.Choose) s.Variable ??= Free(s.Choice switch { ChoiceOf.File => "file", ChoiceOf.Folder => "folder", ChoiceOf.Date => "date", ChoiceOf.Color => "color", ChoiceOf.Duration => "duration", _ => "choice" }, "");
         if (s.Kind == StepKind.ReadZone) s.Variable ??= Free("time_zone", "");
-        if (s.Kind == StepKind.WaitVoice) s.Variable ??= Free("command", "");
+        if (place && s.Kind == StepKind.WaitVoice) s.Variable ??= Free("command", "");
         if (s.Kind == StepKind.Dictate) s.Variable ??= Free("dictation", "");
-        if (s.Kind == StepKind.WaitSound) s.Variable ??= Free("sound", "");
+        if (place && s.Kind == StepKind.WaitSound) s.Variable ??= Free("sound", "");
         if (s.Kind == StepKind.SaveLoad) s.Variable ??= Free((s.Load ?? Load.Cpu).Variable(), "");
         if (s.Each == true) s.Variable ??= Free("line", "");
+        string? told = !place ? null : s.Kind switch
+        {
+            StepKind.IfBattery or StepKind.IfCharging => "battery",
+            StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow => "window",
+            StepKind.IfLoad => (s.Load ?? Load.Cpu).Variable(),
+            StepKind.IfPing => "ping_ms",
+            StepKind.IfIdle => "idle_seconds",
+            StepKind.Screenshot => "screenshot_file",
+            StepKind.Record => "recording_file",
+            StepKind.PowerShell => "command_output",
+            StepKind.WaitInput => "pressed",
+            _ => null
+        };
+        if (told != null) s.Variable ??= Free(told, [.. Ends(s.Kind)]);
     }
 
     /// <summary>
@@ -151,22 +204,26 @@ public sealed partial class MacroVariables
         var taken = Of(all).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var s in pasted.Select(p => p.If ?? p))
         {
-            if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone or StepKind.SaveLoad || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
+            if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone or StepKind.SaveLoad
+                or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.PowerShell or StepKind.WaitInput
+                || s.Each == true) && Own(s) is { Count: > 0 } old && old.Any(taken.Contains))
             {
+                string? spot = s.SpotVariable;
                 s.Variable = null;
-                GiveNames(s, all.Concat(pasted));
-                foreach (var p in pasted) Follow(p, old, s.Variable!);
+                GiveNames(s, all.Concat(pasted), true);
+                // A step that does not save the place does not begin to.
+                s.SpotVariable = spot;
+                foreach (var (from, to) in old.Zip(Own(s)))
+                    foreach (var p in pasted) Follow(p, from, to);
             }
-            if (s.SpotVariable == null || Spot(s) is not var (oldX, oldY) || !taken.Contains(oldX) && !taken.Contains(oldY)) continue;
+            var before = Place(s);
+            if (!before.Any(taken.Contains)) continue;
             string was = s.SpotVariable;
             s.SpotVariable = null;
-            GiveNames(s, all.Concat(pasted));
-            if (Spot(s) is not var (x, y)) s.SpotVariable = was;
-            else foreach (var p in pasted)
-            {
-                Follow(p, oldX, x);
-                Follow(p, oldY, y);
-            }
+            GiveNames(s, all.Concat(pasted), true);
+            if (s.SpotVariable == null) s.SpotVariable = was;
+            else foreach (var (from, to) in before.Zip(Place(s)))
+                foreach (var p in pasted) Follow(p, from, to);
         }
     }
 
@@ -178,6 +235,7 @@ public sealed partial class MacroVariables
         (s.Text, s.Target, s.Arguments, s.Title, s.To) = (In(s.Text), In(s.Target), In(s.Arguments), In(s.Title), In(s.To));
         s.Texts = s.Texts?.Select(t => In(t)!).ToList();
         s.Numbers = s.Numbers?.ToDictionary(n => n.Key, n => In(n.Value)!);
+        s.Words = s.Words?.ToDictionary(w => w.Key, w => In(w.Value)!);
         if (s.If != null) Follow(s.If, old, now);
     }
 

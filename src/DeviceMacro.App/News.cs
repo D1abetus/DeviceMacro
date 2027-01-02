@@ -6,6 +6,18 @@ public sealed record News(Version Version, params string[] Lines)
     /// <summary>The newest first. Every release adds its own, and the home page shows it after the update.</summary>
     public static readonly IReadOnlyList<News> All =
     [
+        new(new(0, 49, 0),
+            "Steps that find something can save it to variables: a spot, the area of an object, or how many there are. Save variable is off until you turn it on.",
+            "Many more steps can save what they see, such as the charge of the battery, the load of the computer, the answer of a server, a window, a key, or the path of a screenshot or recording.",
+            "Variables can be used in more places: X and Y, a chosen area, file paths, colors, images, keys, macros, profiles and printers.",
+            "Arrows choose where the mouse goes in what was found, with a Random spot button below them.",
+            "A screenshot can open in ImageMacro and a recording in ClipMacro, in a new window or in a tab.",
+            "The Wait menu of the Macro Recorder is right below Keyboard and text.",
+            "ImageMacro has a Shapes tool with 29 shapes, and numbered steps have shapes of their own.",
+            "ImageMacro lists what you have done above the layers. A click goes back to it.",
+            "Many layers of ImageMacro can be chosen at once and moved, copied, hidden, joined or deleted together.",
+            "Pan in ImageMacro also moves an image that fits in the view, and a new image takes the size of the copied one.",
+            "The On-Screen Keyboard step opens the keyboard more surely, also right after it was closed."),
         new(new(0, 48, 0),
             "ClipMacro's tabs are on one row beside the menus, and + is right after the last one.",
             "The Rec and Play meters of ClipMacro are at the bottom, with the length and the other details of the sound beside them.",

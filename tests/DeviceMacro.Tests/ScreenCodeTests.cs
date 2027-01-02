@@ -227,6 +227,9 @@ public class ScreenCodeTests
         var d = new StepDialog(model, step, name);
         d.Show();
         Dispatcher.UIThread.RunJobs();
+        Assert.Equal("IF a barcode or QR code is on the screen", MacroText.Describe(d.Step));
+        d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Save variable").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
         Assert.Equal("IF a barcode or QR code is on the screen → code_x, code_y, code_text", MacroText.Describe(d.Step));
         d.GetVisualDescendants().OfType<ComboBox>().First(c => c.Items.Contains("A code that contains")).SelectedItem = "A code that contains";
         Dispatcher.UIThread.RunJobs();
@@ -241,6 +244,11 @@ public class ScreenCodeTests
         MacroStep[] pasted = [d.Step.Copy(), new() { Kind = StepKind.Text, Text = "{code_text} {code_x}" }];
         MacroVariables.Renew(pasted, [d.Step]);
         Assert.Equal(("code_text2", "code2", "{code_text2} {code2_x}"), (pasted[0].Variable, pasted[0].SpotVariable, pasted[1].Text));
+        // One that saves only the content does not begin to save the place.
+        var content = new MacroStep { Kind = StepKind.IfCode, Variable = "code_text" };
+        pasted = [content.Copy()];
+        MacroVariables.Renew(pasted, [content]);
+        Assert.Equal(("code_text2", null), (pasted[0].Variable, pasted[0].SpotVariable));
     }
 
     [AvaloniaFact]

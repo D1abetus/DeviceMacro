@@ -3,6 +3,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeviceMacro.App;
+using DeviceMacro.App.Images;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.Tests;
@@ -486,17 +487,17 @@ public partial class UiTests
         var d = new StepDialog(model, Choice("Record sound").Make(), "Record sound", []);
         d.Show();
         void Go(string text) { Click(d, text); Dispatcher.UIThread.RunJobs(); }
-        IEnumerable<CheckBox> Fixes() => d.GetVisualDescendants().OfType<CheckBox>();
+        IEnumerable<CheckBox> Fixes() => d.GetVisualDescendants().OfType<CheckBox>().Where(c => c.Content as string != "Save variable");
         bool Has(string text) => d.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == text);
         ComboBox Device() => d.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record from");
         string[] Ways() => [.. d.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string ?? "").Where(t => t is "Start" or "Pause" or "Stop" || t.StartsWith("Start /"))];
         Assert.Equal(["Start", "Pause", "Stop"], Ways());
         Assert.True(d.Step is { Turn: Turn.On, Pauses: null, After: null });
-        Assert.False(Has("Save") || Has("Open ClipMacro"));
+        Assert.False(Has("Save file") || Has("Open ClipMacro"));
         Device().SelectedIndex = 2;
         Shot(d, "202-record-start");
         Go("Pause");
-        Assert.False(Has("Save") || Has("Open ClipMacro"));
+        Assert.False(Has("Save file") || Has("Open ClipMacro"));
         Assert.True(d.Step is { Turn: Turn.On, Pauses: true });
         Shot(d, "203-record-pause");
         Go("Stop");
@@ -506,9 +507,14 @@ public partial class UiTests
         Assert.Equal("Open as minimized", Fixes().First().Content);
         Fixes().First().IsChecked = true;
         Assert.True(d.Step.OpensMinimized);
+        Assert.Null(d.Step.OpenIn);
+        Go("Tab");
+        Assert.Equal((OpenIn.Tab, true), (d.Step.OpenIn, d.Step.OpensMinimized));
+        Assert.Contains("opens ClipMacro in a tab minimized", MacroText.Details(d.Step));
+        Shot(d, "204-record-tab");
         // What is chosen stays when the other way is looked at.
         Fixes().Last().IsChecked = true;
-        Go("Save");
+        Go("Save file");
         Assert.Equal([SoundFix.Clicks], d.Step.Fixes);
         Fixes().Last().IsChecked = false;
         Assert.Equal(["Normalize", "Remove hum", "Remove breaths", "Remove silence", "Remove clicks and crackles"], Fixes().Select(c => c.Content));
@@ -516,6 +522,10 @@ public partial class UiTests
         Fixes().First().IsChecked = false;
         Go("MP3");
         Shot(d, "201-record-save");
+        Go("Save file and open ClipMacro");
+        Shot(d, "205-record-both");
+        Assert.Equal(ClipAfter.SaveAndOpen, d.Step.After);
+        Go("Save file");
         Assert.True(d.Step is { Turn: Turn.Off, Pauses: null, Device: "", Playing: true, After: ClipAfter.Save, SoundAs: SoundFormat.Mp3, Fixes: [SoundFix.Hum] });
         d.Close();
 
@@ -583,6 +593,88 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public async Task Screenshots_of_a_macro_open_as_tabs_in_one_ImageMacro_window()
+    {
+        File.Delete(Paths.Config);
+        using var model = Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+        async Task Shoot(ShotAfter after, bool minimized, Func<bool> ready)
+        {
+            model.Test(new() { Steps = [new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, To = folder, Shot = after, OpensMinimized = minimized }] });
+            await Until(ready, $"{after}");
+        }
+        // Without saving, on the taskbar.
+        await Shoot(ShotAfter.Open, true, () => w.ImageWindows.Count == 1 && ((ImagePart)w.ImageWindows[0].Part).Tabs == 1);
+        var its = w.ImageWindows[0];
+        var part = (ImagePart)its.Part;
+        Assert.Equal((WindowState.Minimized, false, false), (its.WindowState, its.ShowActivated, part.AllSaved));
+        Assert.Empty(Directory.GetFiles(folder));
+        // The next one is saved, and comes to the same window. It comes to the front only when that is asked for.
+        await Shoot(ShotAfter.SaveAndOpen, true, () => part.Tabs == 2);
+        Assert.True(part.HasFile(Assert.Single(Directory.GetFiles(folder))));
+        Assert.Equal(WindowState.Minimized, its.WindowState);
+        await Shoot(ShotAfter.Open, false, () => part.Tabs == 3);
+        Assert.Equal((WindowState.Normal, 1), (its.WindowState, w.ImageWindows.Count));
+        // A window of its own.
+        model.Test(new() { Steps = [new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, Shot = ShotAfter.Open, OpenIn = OpenIn.Window }] });
+        await Until(() => w.ImageWindows.Count == 2 && ((ImagePart)w.ImageWindows[1].Part).Tabs == 1, "the other window");
+        // Only saved, as before.
+        await Shoot(ShotAfter.Save, false, () => Directory.GetFiles(folder).Length == 2);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(3, part.Tabs);
+
+        // A program made of a macro has no ImageMacro.
+        var macro = new Macro { Id = "x", Steps = [new() { Kind = StepKind.Screenshot, Shot = ShotAfter.Open }, new() { Kind = StepKind.Screenshot }] };
+        Assert.Same(macro.Steps[0], Assert.Single(MacroExe.Unfit(new Config { Macros = [macro] }, macro)));
+        Assert.Throws<InvalidOperationException>(() => new Screenshots(folder, PictureFile.Encode).Take(new FakeDesktop(), macro.Steps[0]));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Recordings_of_steps_open_as_tabs_in_one_window()
+    {
+        File.Delete(Paths.Config);
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: new FakeAudio());
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        var made = new List<PartWindow>();
+        w.ClipWindowOpened += made.Add;
+        async Task Until(Func<bool> ready, string what) => await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return ready(); }, what);
+        // One step stops them all, so that they come at the same time.
+        for (int i = 0; i < 3; i++)
+        {
+            model.Test(new() { Steps = [new() { Kind = StepKind.Record, Turn = Turn.On, Device = $"Microphone {i}" }] });
+            await Until(() => model.Clips!.Takes.Count == i + 1 && model.Running.Count == 0, "the start");
+        }
+        await Task.Delay(100);
+        model.Test(new() { Steps = [new() { Kind = StepKind.Record, Turn = Turn.Off, After = ClipAfter.Open, OpenIn = OpenIn.Tab, Fixes = [SoundFix.Normalize] }] });
+        await Until(() => made.Count > 0 && made[0].Part is ClipPart { Free: true, TabCount: 3, Sound: not null }, "three tabs");
+        Assert.Single(made);
+        Assert.Empty(model.Clips!.Takes);
+        Assert.Null(w.ClipMacro.Sound);
+
+        // Saved and opened: the file stays, and the tab has nothing to save.
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        var both = new MacroStep { Kind = StepKind.Record, Turn = Turn.Off, After = ClipAfter.SaveAndOpen, OpenIn = OpenIn.Tab, To = folder, SoundAs = SoundFormat.Wav };
+        Assert.Contains("opens ClipMacro in a tab, saves as WAV", MacroText.Details(both));
+        model.Test(new() { Steps = [new() { Kind = StepKind.Record, Turn = Turn.On, Device = "Microphone" }] });
+        await Until(() => model.Clips.Takes.Count == 1 && model.Running.Count == 0, "the start");
+        await Task.Delay(100);
+        model.Test(new() { Steps = [both] });
+        var part = (ClipPart)made[0].Part;
+        await Until(() => part is { Free: true, TabCount: 4 }, "the saved one");
+        Assert.EndsWith(".wav", Assert.Single(Directory.GetFiles(folder)));
+        Assert.True(part.ShowFile(Directory.GetFiles(folder)[0]));
+        Assert.Single(made);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task A_recording_opens_cleaned_and_Undo_brings_it_back()
     {
         File.Delete(Paths.Config);
@@ -646,7 +738,7 @@ public partial class UiTests
             bool Has(string t) => d.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == t);
             // The way was chosen in the menu, so only the device and what happens at the end are asked.
             Assert.False(Has("Start") || Has("Pause") || Has("Stop"));
-            Assert.Equal(turn != Turn.On && pauses != true, Has("Open ClipMacro") && Has("Save"));
+            Assert.Equal(turn != Turn.On && pauses != true, Has("Open ClipMacro") && Has("Save file"));
             Shot(d, $"205-quick-{text.Replace(" / ", "-").Replace(' ', '-').ToLowerInvariant()}");
             Click(d, "OK");
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return !d.IsVisible; }, "the button");

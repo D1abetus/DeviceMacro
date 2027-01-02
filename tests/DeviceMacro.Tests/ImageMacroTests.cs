@@ -373,7 +373,8 @@ public class ImageMacroTests
         Press(part, "Colors");
         UiTests.Shot(w, "qr-2-colors");
         Press(part, "Look Ocean");
-        Press(part, "Shapes");
+        // A tool on the left has the same name as this page.
+        part.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && b.Content as string == "Shapes").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Press(part, "Squares of the code: Dots");
         await Until(() => Says("The code can be read.") != null, "the look");
         UiTests.Shot(w, "qr-3-shapes");

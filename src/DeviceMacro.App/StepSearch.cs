@@ -136,7 +136,7 @@ public static class StepSearch
 
     /// <summary>The steps of all menus, each once. With the ways of joined steps, a way can be found on its own, such as Restart.</summary>
     static IReadOnlyList<FoundStep> All(bool ways) =>
-        [.. StepCatalog.Groups.SelectMany(g => g.Choices.SelectMany(c => ways ? [c, .. c.Ways.Select(w => w.Choice)] : new[] { c }), (g, c) => (Group: g, Choice: c)).GroupBy(p => p.Choice.Name)
+        [.. StepCatalog.Subjects.SelectMany(g => g.Choices.SelectMany(c => ways ? [c, .. c.Ways.Select(w => w.Choice)] : new[] { c }), (g, c) => (Group: g, Choice: c)).GroupBy(p => p.Choice.Name)
             // What is in a menu as it is comes before a way that has the same name, because it opens all the ways.
             .Select(p => new FoundStep(p.First().Choice, [.. p.Select(x => x.Group).Distinct()]))];
     static IReadOnlyList<FoundStep> Menus => field ??= All(false);

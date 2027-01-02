@@ -156,6 +156,8 @@ public partial class UiTests
         Assert.Equal("Wait for a sound (none given)", MacroText.Describe(s));
         Assert.Equal("computer sound, without a time limit", MacroText.Details(s));
         MacroVariables.GiveNames(s, [new() { Kind = StepKind.WaitSound, Variable = "sound" }]);
+        Assert.Null(s.Variable);
+        MacroVariables.GiveNames(s, [new() { Kind = StepKind.WaitSound, Variable = "sound" }], true);
         Assert.Equal("sound2", s.Variable);
         s.Hear!.Clips = [new() { Name = "Bell" }, new() { Name = "Horn" }];
         (s.Hear.Microphone, s.Hear.Device, s.TimeoutMs, s.GoOn) = (true, "Headset", 5000, true);

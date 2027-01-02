@@ -53,7 +53,7 @@ public partial class UiTests
     [Fact]
     public void A_DNS_check_gets_a_name_that_no_macro_has()
     {
-        string? Named(MacroStep s, params MacroStep[] others) { MacroVariables.GiveNames(s, others); return s.Variable; }
+        string? Named(MacroStep s, params MacroStep[] others) { MacroVariables.GiveNames(s, others, true); return s.Variable; }
         MacroStep Made(string variable) => new() { Kind = StepKind.SetVariable, Variable = variable };
         MacroStep New() => StepCatalog.Conditions.Single(c => c.Name == "IF DNS gives an address").Make();
         Assert.Equal("dns_ip", Named(New()));
@@ -79,7 +79,12 @@ public partial class UiTests
         var w = new Window { Width = 1390, Height = 760, Content = new MacroEditor(model, macro) };
         w.Show();
         Dispatcher.UIThread.RunJobs();
-        for (int i = 0; i < 2; i++) AddStep(w, "Web and network", "IF DNS gives an address", d => d.Step.Target = "google.com");
+        for (int i = 0; i < 2; i++) AddStep(w, "Web and network", "IF DNS gives an address", d =>
+        {
+            d.Step.Target = "google.com";
+            Assert.Null(d.Step.Variable);
+            d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Save the IP address to a variable").IsChecked = true;
+        });
         Assert.Equal(["dns_ip", "dns_ip2"], MacroVariables.Of(macro.Steps).Order());
         Assert.Equal(2, macro.Steps.Count(s => s.Kind == StepKind.EndIf));
         w.Close();
@@ -106,6 +111,8 @@ public partial class UiTests
         Try("gone.example", "DNS gave no IP address.");
         Try("google.com", "DNS gave 142.250.74.46.");
         Shot(d, "201-dns");
+        Assert.Null(d.Step.Variable);
+        d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Save the IP address to a variable").IsChecked = true;
         Assert.Equal("dns_ip", d.Step.Variable);
         Assert.Equal("IF DNS gives an IP address for google.com → dns_ip", MacroText.Describe(d.Step));
         Click(d, "IF False");

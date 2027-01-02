@@ -127,6 +127,8 @@ sealed class FakeDesktop : IDesktop
     public bool IsWindowOpen(string program, string title) => Open.Contains(program);
     public bool IsWindowInFront(string program, string title) => InFront == program;
     public Area? WindowArea(string program, string title) => Open.Contains(program) ? Front : null;
+    public string Title = "";
+    public (string Title, Area? Area)? SeeWindow(string program, string title, bool front) => (front ? InFront == program : Open.Contains(program)) ? (Title, Front) : null;
     public void PlaceWindow(string program, string title, int? x, int? y, int? width, int? height) => Done.Add($"place {program} {x},{y} {width}x{height}");
     public void ChangeWindow(string program, string title, WindowChange change, Turn turn, int seeThrough) =>
         Done.Add($"{change} {program}{(change == WindowChange.OnTop ? $" {turn}" : change == WindowChange.SeeThrough ? $" {turn} {seeThrough}" : "")}");
@@ -178,16 +180,18 @@ sealed class FakeDesktop : IDesktop
         Done.Add($"print {picture.Width}x{picture.Height} on {printer ?? "the default"}");
         return Task.CompletedTask;
     }
+    public string Output = "";
     /// <summary>What a PowerShell command does. Null is that it goes well.</summary>
     public Func<CancellationToken, Task<string?>>? Command;
-    public Task<string?> PowerShell(string command, bool admin, CancellationToken stop)
+    public Task<string?> PowerShell(string command, bool admin, CancellationToken stop, Action<string>? output = null)
     {
+        output?.Invoke(Output);
         Done.Add((admin ? "admin powershell " : "powershell ") + command);
         return Command?.Invoke(stop) ?? Task.FromResult<string?>(null);
     }
     /// <summary>The servers that answer.</summary>
     public readonly HashSet<string> Servers = [];
-    public Task<bool> Ping(string host, int timeout, CancellationToken stop) { Done.Add($"ping {host} {timeout}"); return Task.FromResult(Servers.Contains(host)); }
+    public Task<int?> Ping(string host, int timeout, CancellationToken stop) { Done.Add($"ping {host} {timeout}"); return Task.FromResult<int?>(Servers.Contains(host) ? 23 : null); }
     public readonly FakeNetwork Net = new();
     public INetworkControl Network => Net;
     /// <summary>What DNS knows.</summary>

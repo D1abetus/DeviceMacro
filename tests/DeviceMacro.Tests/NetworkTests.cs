@@ -82,6 +82,8 @@ public partial class UiTests
         MacroStep first = FromMenu("Wi-Fi and Bluetooth", "Wi-Fi signal strength"), second = FromMenu("Wi-Fi and Bluetooth", "IF Wi-Fi signal strength");
         MacroVariables.GiveNames(first, []);
         MacroVariables.GiveNames(second, [first]);
+        Assert.Null(second.Variable);
+        MacroVariables.GiveNames(second, [first], true);
         Assert.Equal(("Read the signal strength of Wi-Fi → wifi_signal", "wifi_signal2"), (MacroText.Describe(first), second.Variable));
         Assert.Contains("No variable is chosen", MacroBlocks.Problem([new() { Kind = StepKind.ReadSignal }]));
     }
