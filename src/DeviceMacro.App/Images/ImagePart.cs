@@ -526,6 +526,12 @@ public sealed partial class ImagePart : AppPart
             // A save that failed or was cancelled keeps the image open.
             if (await save()) then();
         }
+        switch (_model.Config.ImageClose)
+        {
+            case ImageClose.Save: _ = First(SaveAlone); return;
+            case ImageClose.SaveAs: _ = First(SaveAs); return;
+            case ImageClose.Discard: then(); return;
+        }
         AskToSave($"Do you want to save the changes to \"{_title}\"?", ("Save", () => _ = First(Save)), ("Save as…", () => _ = First(SaveAs)), ("Don't save", then));
     }
 
@@ -573,7 +579,7 @@ public sealed partial class ImagePart : AppPart
         try
         {
             var picture = all ? await ScreenPick.Behind(this, () => Task.Run(() => (Picture?)desk.Look(desk.Screens()))) : await ScreenPick.Area(this, _model) is var (_, p) ? p : null;
-            if (picture != null) TakeCapture(picture);
+            if (picture != null) await Captured(picture);
         }
         catch (InvalidOperationException e) { Tell(e.Message, true); }
     }
@@ -589,8 +595,8 @@ public sealed partial class ImagePart : AppPart
         try
         {
             if (await ScreenPick.Scrolling(this, _model) is not var (picture, why)) return;
-            TakeCapture(picture);
-            Tell(AfterScroll(picture, why), why == ScrollCapture.End.Lost);
+            await Captured(picture);
+            Tell($"{AfterScroll(picture, why)} {(_model.Config.ShotAfter == ShotAfter.Save ? _tell.Text : "")}".Trim(), why == ScrollCapture.End.Lost);
         }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.ExternalException) { Tell(e.Message, true); }
     }
@@ -603,15 +609,31 @@ public sealed partial class ImagePart : AppPart
         _ => $"The image is {p.Width} x {p.Height} pixels. If the page did not scroll, draw the area over the part that does."
     };
 
-    internal void TakeCapture(Picture picture) => AddTab(ImageDoc.Of(FromScreen(picture)), $"Screenshot {DateTime.Now:yyyy-MM-dd HH.mm.ss}", null);
+    /// <summary>Saves and opens a capture that was made from here, as the settings tell.</summary>
+    internal async Task Captured(Picture picture)
+    {
+        string? file = null;
+        if (_model.Config.ShotAfter != ShotAfter.Open)
+        {
+            await Work("Saving", async () => file = await Task.Run(() => ImagePlaces.SaveShot(_model.Config, picture)));
+            if (file != null) _model.Remember(RecentKind.Image, file);
+        }
+        string told = _tell.Text ?? "";
+        // One that could not be saved is opened, so that it is not lost.
+        if (file == null || _model.Config.ShotAfter != ShotAfter.Save) TakeShot(picture, file);
+        if (file != null) Tell($"Saved: {file}");
+        else if (_model.Config.ShotAfter != ShotAfter.Open) Tell(told, true);
+    }
+
+    internal void TakeCapture(Picture picture) => AddTab(ImageDoc.Of(FromScreen(picture)), ImagePlaces.ShotName(), null);
 
     /// <summary>It can be pasted to another program at once, as after Windows' own tool.</summary>
     /// <param name="tells">Something that the person should know about it, or nothing.</param>
-    internal async Task TakeAndCopy(Picture picture, string tells)
+    internal async Task TakeAndCopy(Picture picture, string? file, string tells)
     {
-        var image = FromScreen(picture);
-        AddTab(ImageDoc.Of(image), $"Screenshot {DateTime.Now:yyyy-MM-dd HH.mm.ss}", null);
-        if (await Put(image)) Tell($"The capture is copied too, so you can paste it in another program. {tells}".Trim());
+        TakeShot(picture, file);
+        if (file != null) tells = $"Saved: {file}. {tells}";
+        if (await Put(FromScreen(picture))) Tell($"The capture is copied too, so you can paste it in another program. {tells}".Trim());
     }
 
     /// <summary>A screenshot of a macro comes to a tab of its own.</summary>
@@ -645,6 +667,16 @@ public sealed partial class ImagePart : AppPart
 
     Task<bool> Save() => _file != null && ImageFiles.CanWrite(_file) ? SaveTo(_file) : SaveAs();
 
+    /// <summary>Saves without asking anything. A new image goes to the usual folder, and one with layers keeps them.</summary>
+    async Task<bool> SaveAlone()
+    {
+        if (Image is not { } d) return false;
+        if (_file != null && ImageFiles.CanWrite(_file)) return await SaveTo(_file, false);
+        string? file = null;
+        await Work("Saving", async () => file = await Task.Run(() => ImagePlaces.Free(ImagePlaces.Folder(_model.Config), Path.GetFileNameWithoutExtension(ImageFiles.CanRead(_title) ? _title : _title + ".png"), d.Layers.Count > 1 ? ImageFiles.Own : ImagePlaces.Ending(_model.Config))));
+        return file != null && await SaveTo(file, false);
+    }
+
     async Task<bool> SaveAs()
     {
         if (await PickPlace(null) is not { } path) return false;
@@ -657,10 +689,14 @@ public sealed partial class ImagePart : AppPart
     async Task<string?> PickPlace(string? ending)
     {
         if (_busy || _inPanel || Image is not { } d || TopLevel.GetTopLevel(this) is not { } top) return null;
-        string first = ending ?? (d.Layers.Count > 1 ? ImageFiles.Own : _file != null && ImageFiles.CanWrite(_file) ? Path.GetExtension(_file).ToLowerInvariant().Replace(".jpeg", ".jpg") : ".png");
-        string folder = Path.GetDirectoryName(_file) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify);
+        string first = ending ?? (d.Layers.Count > 1 ? ImageFiles.Own : _file != null && ImageFiles.CanWrite(_file) ? Path.GetExtension(_file).ToLowerInvariant().Replace(".jpeg", ".jpg") : ImagePlaces.Ending(_model.Config));
+        string folder = Path.GetDirectoryName(_file) ?? ImagePlaces.Folder(_model.Config);
         IStorageFolder? start = null;
-        try { start = await top.StorageProvider.TryGetFolderFromPathAsync(folder); }
+        try
+        {
+            if (_file == null) Directory.CreateDirectory(folder);
+            start = await top.StorageProvider.TryGetFolderFromPathAsync(folder);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { } // The dialog then opens where Windows wants.
         var kinds = ending == null ? ImageFiles.Writes.OrderByDescending(w => w.Ending == first).ToArray() : [.. ImageFiles.Writes.Where(w => w.Ending == ending)];
         var options = new FilePickerSaveOptions
@@ -673,10 +709,11 @@ public sealed partial class ImagePart : AppPart
         return path == null ? null : ImageFiles.CanWrite(path) ? path : path + first;
     }
 
-    public async Task<bool> SaveTo(string file)
+    /// <param name="asks">Otherwise the background of a see-through image is chosen from the image.</param>
+    public async Task<bool> SaveTo(string file, bool asks = true)
     {
         if (Image is not { } d) return false;
-        if (!ImageFiles.CanSeeThrough(file) && !_backChosen)
+        if (asks && !ImageFiles.CanSeeThrough(file) && !_backChosen)
         {
             SKBitmap? open = null;
             await Work("Saving", async () => open = await Task.Run(() => { var b = d.Render(); return BackColor.IsNeeded(b) ? b : null; }));

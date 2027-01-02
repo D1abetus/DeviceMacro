@@ -20,7 +20,8 @@ public sealed class GifWindow : Dialog
     /// <summary>The person wants it on a key. The window has closed then.</summary>
     public bool ToDeck { get; private set; }
 
-    readonly ImageDoc? _open;
+    /// <summary>Where saving begins.</summary>
+    readonly string? _folder;
     readonly Image _picture = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
     readonly TextBlock _about = new() { TextWrapping = TextWrapping.Wrap };
     readonly StackPanel _source = Ui.Column(), _look = Ui.Column();
@@ -32,9 +33,10 @@ public sealed class GifWindow : Dialog
     int _frame;
 
     /// <param name="open">The image in the editor, or null.</param>
-    public GifWindow(ImageDoc? open, bool hasDeck) : base("Make a GIF", false, "Close")
+    /// <param name="folder">Where saving begins.</param>
+    public GifWindow(ImageDoc? open, bool hasDeck, string? folder = null) : base("Make a GIF", false, "Close")
     {
-        _open = open;
+        _folder = folder;
         OkButton.IsDefault = false;
         OkButton.Classes.Remove("accent");
         _save = Ui.Button("Save…", () => _ = Save());
@@ -229,7 +231,10 @@ public sealed class GifWindow : Dialog
     {
         if (Made is not { } made) return;
         string name = Plan.Video ?? Plan.Files.FirstOrDefault() ?? "Animation";
-        var to = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Save the GIF", SuggestedFileName = Path.GetFileNameWithoutExtension(name), DefaultExtension = "gif", FileTypeChoices = [new("GIF") { Patterns = ["*.gif"] }] });
+        IStorageFolder? start = null;
+        try { if (_folder != null) start = await StorageProvider.TryGetFolderFromPathAsync(Directory.CreateDirectory(_folder).FullName); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { } // The dialog then opens where Windows wants.
+        var to = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Save the GIF", SuggestedFileName = Path.GetFileNameWithoutExtension(name), DefaultExtension = "gif", SuggestedStartLocation = start, FileTypeChoices = [new("GIF") { Patterns = ["*.gif"] }] });
         if (to?.TryGetLocalPath() is not { } file) return;
         try
         {

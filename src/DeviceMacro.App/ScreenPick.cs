@@ -58,8 +58,9 @@ static class ScreenPick
     const string ScrollText = "Drag over the part that scrolls. Then leave the mouse alone until the image is ready.\nEsc or moving the mouse stops it and keeps what was captured.";
 
     /// <summary>For a shortcut that was pressed in any program. Nothing is moved out of the way: what is on the screen is what the person wants.</summary>
+    /// <param name="stays">The program in front stays there also after a capture.</param>
     /// <returns>The picture, and what the person should know about it. Null when they gave up.</returns>
-    public static async Task<(Picture Picture, string Tells)?> Anywhere(AppModel model, HotKeys.Use use)
+    public static async Task<(Picture Picture, string Tells)?> Anywhere(AppModel model, HotKeys.Use use, bool stays)
     {
         if (model.Desktop is not { } desk) return null;
         var all = desk.Screens();
@@ -70,8 +71,12 @@ static class ScreenPick
         nint before = Windows.Front();
         if (await AreaCover.Draw(desk, 0, CancellationToken.None, scrolls ? ScrollText : "Drag over the area. Esc cancels.") is { } drawn && drawn.Within(all) is { IsEmpty: false } area)
         {
-            if (!scrolls) return (picture.Cut(area with { X = area.X - all.X, Y = area.Y - all.Y }), "");
-            if (area.Width >= 20 && area.Height >= 60) return await Scroll(model, desk, area) is var (p, why) ? (p, Images.ImagePart.AfterScroll(p, why)) : null;
+            (Picture, string)? taken = null;
+            if (!scrolls) taken = (picture.Cut(area with { X = area.X - all.X, Y = area.Y - all.Y }), "");
+            else if (area.Width >= 20 && area.Height >= 60 && await Scroll(model, desk, area) is var (p, why)) taken = (p, Images.ImagePart.AfterScroll(p, why));
+            if (taken != null && !stays) return taken;
+            await Task.Run(() => Windows.GiveFront(before));
+            return taken;
         }
         await Task.Run(() => Windows.GiveFront(before));
         return null;

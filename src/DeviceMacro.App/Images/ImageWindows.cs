@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App.Images;
@@ -388,7 +389,7 @@ public sealed class ScreenKeys : UserControl
 {
     public ScreenKeys(AppModel model)
     {
-        var rows = Ui.Column(Ui.Hint("These work in every program and game while DeviceMacro is running. The picture opens in ImageMacro and is copied too."));
+        var rows = Ui.Column(Ui.Hint("These work in every program and game while DeviceMacro is running. The picture is copied too, so you can paste it at once. What else is done with it is chosen in the settings of ImageMacro."));
         foreach (var use in Shortcuts.OfScreen) rows.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(model, use)));
         var snipping = Ui.Button("Use Win + Shift + S for a part of the screen", () => _ = Take(), "ImageMacro opens instead of Windows' Snipping Tool, as long as DeviceMacro is running");
         rows.Children.Add(snipping);
@@ -420,9 +421,71 @@ public sealed class ImageSettingsWindow : Dialog
         var adds = Ui.Choice([("Ask each time", ImageAdd.Ask), ("Open in a new tab", ImageAdd.Tab), ("Add, and expand the canvas", ImageAdd.Expand), ("Add, and keep the canvas size", ImageAdd.Keep)], model.Config.ImageAdd, v => { model.Config.ImageAdd = v; model.Touch(); });
         adds.MinWidth = 300;
         AutomationProperties.SetName(adds, "When an image is pasted or dropped");
-        var general = Ui.Column(Ui.Field("When an image is pasted or dropped and another one is open", adds), Ui.Hint("When nothing is open, it always opens by itself."));
+        var closes = Ui.Choice([("Ask each time", ImageClose.Ask), ("Save", ImageClose.Save), ("Save as", ImageClose.SaveAs), ("Don't save", ImageClose.Discard)], model.Config.ImageClose, v => { model.Config.ImageClose = v; model.Touch(); });
+        closes.MinWidth = 300;
+        AutomationProperties.SetName(closes, "When an image that is not saved is closed");
+        var general = Ui.Column(Folder(model, "Save in this folder", () => ImagePlaces.Folder(model.Config), v => model.Config.ImageFolder = v),
+            Ui.Field("File type", Kind(model, "File type", ImagePlaces.Ending(model.Config), v => model.Config.ImageEnding = v!, null)), Ui.Hint("Save as begins with these. An image with many layers is still offered as an ImageMacro file, which keeps the layers."),
+            Ui.Field("When an image that is not saved is closed", closes), Ui.Hint("Save uses the image's own file. A new image goes to the folder above without a question."),
+            Ui.Field("When an image is pasted or dropped and another one is open", adds), Ui.Hint("When nothing is open, it always opens by itself."));
         static TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 16, Content = new ContentControl { Content = body, FontSize = 14 } };
-        SetBody(new TabControl { Width = 600, Height = 560, Padding = new Thickness(0, 14, 0, 0), Items = { Tab("Shortcuts", _keys), Tab("Everywhere", new ScreenKeys(model)), Tab("General", general) } });
+        SetBody(new TabControl { Width = 600, Height = 560, Padding = new Thickness(0, 14, 0, 0), Items = { Tab("Shortcuts", _keys), Tab("Screenshots", Shots(model)), Tab("General", general) } });
+    }
+
+    /// <summary>What a capture of the screen does, and its shortcuts.</summary>
+    static ScrollViewer Shots(AppModel model)
+    {
+        var c = model.Config;
+        var parts = new ContentControl();
+        void Show()
+        {
+            var after = Ui.Choice([("Save file", ShotAfter.Save), ("Open ImageMacro", ShotAfter.Open), ("Save file and open ImageMacro", ShotAfter.SaveAndOpen)], c.ShotAfter, v => { c.ShotAfter = v; model.Touch(); Show(); });
+            after.MinWidth = 300;
+            AutomationProperties.SetName(after, "After a screenshot");
+            var all = Ui.Column(Ui.Field("After a screenshot", after));
+            if (c.ShotAfter != ShotAfter.Open)
+                all.Children.AddRange([Folder(model, "Save screenshots in this folder", () => ImagePlaces.ShotFolder(c), v => c.ShotFolder = v), Ui.Field("File type", Kind(model, "File type of screenshots", c.ShotEnding, v => c.ShotEnding = v, "Same as in General"))]);
+            if (c.ShotAfter != ShotAfter.Save)
+            {
+                var small = new CheckBox { Content = "Open as minimized", IsChecked = c.ShotMinimized };
+                small.IsCheckedChanged += (_, _) => { c.ShotMinimized = small.IsChecked == true; model.Touch(); };
+                all.Children.AddRange([small, Ui.Hint("After a shortcut, the window waits on the taskbar and does not come in front of a game.")]);
+            }
+            all.Children.Add(Ui.Hint("This is for the shortcuts below and for the File menu. A screenshot step of a macro has settings of its own."));
+            parts.Content = all;
+        }
+        Show();
+        return new() { Content = new Border { Padding = new Thickness(0, 0, 16, 0), Child = Ui.Column(parts, Ui.Heading("Shortcuts"), new ScreenKeys(model)) } };
+    }
+
+    static ComboBox Kind(AppModel model, string name, string? now, Action<string?> set, string? same)
+    {
+        IEnumerable<(string, string?)> all = ImageFiles.Writes.Select(w => (w.Name, (string?)w.Ending));
+        var box = Ui.Choice(same == null ? all : all.Prepend((same, null)), now, v => { set(v); model.Touch(); });
+        box.MinWidth = 300;
+        AutomationProperties.SetName(box, name);
+        return box;
+    }
+
+    /// <summary>Shows a folder and lets the person choose another. Null given to <paramref name="set"/> is the usual one again.</summary>
+    static Control Folder(AppModel model, string name, Func<string> now, Action<string?> set)
+    {
+        var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 340 };
+        void Show() { text.Text = now(); ToolTip.SetTip(text, now()); }
+        void Set(string? folder)
+        {
+            set(folder);
+            model.Touch();
+            Show();
+        }
+        var choose = Ui.Button("Choose…", async () =>
+        {
+            if (TopLevel.GetTopLevel(text) is { } top && await top.StorageProvider.OpenFolderPickerAsync(new() { Title = name }) is [var f, ..] && f.TryGetLocalPath() is { } path) Set(path);
+        });
+        // The folder of screenshots follows the other one until it is chosen.
+        text.AttachedToVisualTree += (_, _) => Show();
+        Show();
+        return Ui.Field(name, Ui.Row(choose, Ui.Button("Usual folder", () => Set(null)), text));
     }
 
     protected override void OnKey(KeyEventArgs e, bool down) => _keys.OnKey(e, down);

@@ -81,7 +81,7 @@ public sealed partial record Mark
     }
 
     string Sign => Shape == StepShape.Question ? "?" : "!";
-    SKPaint SignPen => new() { Typeface = Strong.Value, TextSize = FontSize * 2.1f, Color = Color, IsAntialias = true };
+    SKPaint SignPen => new() { Typeface = Strong, TextSize = FontSize * 2.1f, Color = Color, IsAntialias = true };
 
     void DrawStep(SKCanvas canvas, SKPaint full)
     {

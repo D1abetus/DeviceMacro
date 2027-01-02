@@ -556,10 +556,28 @@ public sealed class MainWindow : Window
         _captures = true;
         try
         {
-            if (await ScreenPick.Anywhere(_model, use) is not var (picture, tells)) return;
-            var w = _imageWindows.LastOrDefault(w => ((ImagePart)w.Part).CanTake) ?? NewImageWindow();
-            w.BringForward();
-            await ((ImagePart)w.Part).TakeAndCopy(picture, tells);
+            var after = _model.Config.ShotAfter;
+            bool minimized = _model.Config.ShotMinimized;
+            if (await ScreenPick.Anywhere(_model, use, after == ShotAfter.Save || minimized) is not var (picture, tells)) return;
+            string? file = null;
+            if (after != ShotAfter.Open)
+                try { file = await Task.Run(() => ImagePlaces.SaveShot(_model.Config, picture)); }
+                catch (Exception e)
+                {
+                    // It is opened then, so that the picture is not lost.
+                    Log.Write($"The screenshot could not be saved: {e}");
+                    (after, tells) = (ShotAfter.Open, $"It could not be saved: {e.Message} {tells}");
+                }
+            if (file != null) _model.Remember(RecentKind.Image, file);
+            if (after == ShotAfter.Save)
+            {
+                _model.Say($"The screenshot was saved: {file}");
+                if (Clipboard is { } board) await ImageMacro.PutImage(board, new(new MemoryStream(ImageFiles.Encode(ImagePart.FromScreen(picture), ".png"))));
+                return;
+            }
+            var w = _imageWindows.LastOrDefault(w => ((ImagePart)w.Part).CanTake) ?? NewImageWindow(minimized: minimized);
+            if (!minimized) w.BringForward();
+            await ((ImagePart)w.Part).TakeAndCopy(picture, file, tells);
         }
         catch (Exception e)
         {

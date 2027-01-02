@@ -651,4 +651,91 @@ public class ImageIdeaTests
         w.Close();
         Directory.Delete(folder, true);
     }
+
+    [AvaloniaFact]
+    public async Task Closing_follows_the_settings()
+    {
+        var (model, w, part) = OpenScene();
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        Assert.Equal((".png", ImageClose.Ask, ShotAfter.Open), (ImagePlaces.Ending(model.Config), model.Config.ImageClose, model.Config.ShotAfter));
+        Assert.Equal("Screenshots", Path.GetFileName(ImagePlaces.Folder(model.Config)));
+        (model.Config.ImageFolder, model.Config.ImageEnding, model.Config.ImageClose) = (folder, ".webp", ImageClose.Save);
+        // A new image goes to the folder without a question, and a file that is there is not touched.
+        File.WriteAllText(Path.Combine(folder, "House.webp"), "old");
+        part.AskPlace = _ => throw new InvalidOperationException("Nothing is asked");
+        Menu(part, "Close");
+        await Until(() => part.Image == null, "the image closes");
+        Assert.Equal("old", File.ReadAllText(Path.Combine(folder, "House.webp")));
+        Assert.Equal(900, ImageFiles.Read(Path.Combine(folder, "House (2).webp")).Width);
+        // Layers are not lost.
+        part.SetImage(BoxOn(), "Box.png");
+        Menu(part, "Close");
+        await Until(() => part.Image == null, "the layers close");
+        Assert.Equal(2, ImageFiles.Open(Path.Combine(folder, "Box" + ImageFiles.Own)).Layers.Count);
+        // A place that can't be used keeps the image open.
+        model.Config.ImageFolder = Path.Combine(folder, "House.webp");
+        part.SetImage(BoxOn(), "Box.png");
+        Menu(part, "Close");
+        await Until(() => !part.AllSaved && part.Image != null, "it stays");
+        model.Config.ImageClose = ImageClose.SaveAs;
+        int asked = 0;
+        part.AskPlace = o => { asked++; return Task.FromResult<string?>(null); };
+        await Task.Delay(300);
+        Jobs();
+        Menu(part, "Close");
+        await Until(() => asked == 1, "the question of the place");
+        Assert.NotNull(part.Image);
+        model.Config.ImageClose = ImageClose.Discard;
+        Menu(part, "Close");
+        await Until(() => part.Image == null, "gone");
+        w.Close();
+        Directory.Delete(folder, true);
+    }
+
+    [AvaloniaFact]
+    public async Task A_screenshot_does_what_the_settings_tell()
+    {
+        File.Delete(Paths.Config);
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), deck: new FakeDeck(), desktop: new FakeDesktop());
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        Jobs();
+        var c = model.Config;
+        (c.ImageFolder, c.ShotEnding, c.ShotAfter) = (folder, ".jpg", ShotAfter.Save);
+        int Files() => Directory.GetFiles(folder, "Screenshot*.jpg").Length;
+        model.OnHotKey(HotKeys.Use.ScreenAll);
+        await Until(() => Files() == 1, "the file");
+        await Task.Delay(300);
+        Jobs();
+        Assert.Empty(w.ImageWindows);
+        (c.ShotAfter, c.ShotMinimized) = (ShotAfter.SaveAndOpen, true);
+        model.OnHotKey(HotKeys.Use.ScreenAll);
+        await Until(() => w.ImageWindows.Count == 1 && ((ImagePart)w.ImageWindows[0].Part).Image != null, "the window");
+        Assert.Equal((2, WindowState.Minimized, true), (Files(), w.ImageWindows[0].WindowState, ((ImagePart)w.ImageWindows[0].Part).AllSaved));
+        // One that can't be saved is opened and not lost.
+        (c.ShotAfter, c.ShotFolder) = (ShotAfter.Save, Directory.GetFiles(folder)[0]);
+        await Task.Delay(300);
+        Jobs();
+        model.OnHotKey(HotKeys.Use.ScreenAll);
+        await Until(() => !((ImagePart)w.ImageWindows[0].Part).AllSaved, "the one that was not saved");
+
+        var ask = new ImageSettingsWindow(model, []);
+        c.ShotAfter = ShotAfter.SaveAndOpen;
+        ask.Close();
+        ask = new ImageSettingsWindow(model, []);
+        ask.Show();
+        var tabs = ask.GetVisualDescendants().OfType<TabControl>().First();
+        tabs.SelectedIndex = 1;
+        Jobs();
+        UiTests.Shot(ask, "settings-shots");
+        tabs.SelectedIndex = 2;
+        Jobs();
+        UiTests.Shot(ask, "settings-general");
+        ask.Close();
+        c.ImageClose = ImageClose.Discard;
+        w.ImageWindows[0].Close();
+        w.Close();
+        Directory.Delete(folder, true);
+    }
 }

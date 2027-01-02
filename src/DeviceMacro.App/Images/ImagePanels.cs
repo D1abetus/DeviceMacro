@@ -1334,7 +1334,7 @@ public sealed partial class ImagePart
     {
         if (_busy || _inPanel || _view.Busy) return;
         FinishText();
-        var w = new GifWindow(Image, _model.Devices.OfType<DeckSession>().Any());
+        var w = new GifWindow(Image, _model.Devices.OfType<DeckSession>().Any(), ImagePlaces.Folder(_model.Config));
         await w.Open(this);
         if (w is { ToDeck: true, Made: { } made }) AskDeck(made.Frames[0].Picture is var p && p.Width == p.Height, (deck, place) => ToDeck(deck, place, made.File, ".gif"));
     }

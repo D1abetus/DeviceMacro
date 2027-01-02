@@ -140,24 +140,27 @@ public sealed partial record Mark
         return r.Contains(p);
     }
 
-    static readonly Lazy<SKTypeface> Regular = new(() => Own("Inter-Regular")), Strong = new(() => Own("Inter-Bold"));
+    static SKTypeface? _regular, _strong;
+    /// <summary>Another font is used when it can't be read, and it is tried again the next time.</summary>
+    static SKTypeface Regular => (_regular ??= Own("Inter-Regular")) ?? SKTypeface.Default;
+    static SKTypeface Strong => (_strong ??= Own("Inter-Bold")) ?? SKTypeface.Default;
 
-    static SKTypeface Own(string name)
+    static SKTypeface? Own(string name)
     {
         try
         {
             using var s = AssetLoader.Open(new Uri($"avares://Avalonia.Fonts.Inter/Assets/{name}.ttf"));
-            return SKTypeface.FromStream(s) ?? SKTypeface.Default;
+            return SKTypeface.FromStream(s);
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException) { return SKTypeface.Default; }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { return null; }
     }
 
     /// <summary>The font of the app.</summary>
-    public static SKTypeface UsualFace => Regular.Value;
+    public static SKTypeface UsualFace => Regular;
 
     /// <param name="font">Empty is the font of the app.</param>
-    internal static SKTypeface FaceOf(string font, bool bold, bool italic) => font.Length == 0 ? (bold ? Strong : Regular).Value
-        : SKTypeface.FromFamilyName(font, (bold, italic) switch { (true, true) => SKFontStyle.BoldItalic, (true, false) => SKFontStyle.Bold, (false, true) => SKFontStyle.Italic, _ => SKFontStyle.Normal }) ?? Regular.Value;
+    internal static SKTypeface FaceOf(string font, bool bold, bool italic) => font.Length == 0 ? (bold ? Strong : Regular)
+        : SKTypeface.FromFamilyName(font, (bold, italic) switch { (true, true) => SKFontStyle.BoldItalic, (true, false) => SKFontStyle.Bold, (false, true) => SKFontStyle.Italic, _ => SKFontStyle.Normal }) ?? Regular;
 
     /// <summary>Pieces that one font can write. Letters that the chosen font does not have come from another one on the computer.</summary>
     internal static List<(string Text, SKTypeface Face)> Pieces(string line, SKTypeface face)
