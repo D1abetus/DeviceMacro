@@ -324,9 +324,6 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         }
     });
 
-    /// <summary>The speech model that VoiceMacro uses. Null when it can't be used here.</summary>
-    public ISpeechLoader? Speech { get; }
-
     DeckSetup DeckSetup(string device) => Config.DeckSetup(id => MacroText.Describe(Config, device, id, ""), device);
 
     public bool MouseConnected => Devices.Any(d => d is MouseSession or MxSession && d.Status.Connected);

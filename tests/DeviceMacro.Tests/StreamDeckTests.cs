@@ -690,6 +690,8 @@ public partial class UiTests
         Avalonia.Point At(string key) => page.View.TranslatePoint(page.View.PointOf(key), w)!.Value;
         void ClickKey(string key)
         {
+            // A choice closes the menu. Choose leaves it open, and it can be over the small keys of the XL.
+            page.Buttons.CloseMenu();
             w.MouseDown(At(key), Avalonia.Input.MouseButton.Left);
             w.MouseUp(At(key), Avalonia.Input.MouseButton.Left);
             Dispatcher.UIThread.RunJobs();

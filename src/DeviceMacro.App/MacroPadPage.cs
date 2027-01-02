@@ -14,7 +14,7 @@ namespace DeviceMacro.App;
 public sealed class PadPart : AppPart
 {
     readonly MacroPadPage _page;
-    readonly ProfileBar _bar;
+    readonly ProfileChooser _profiles;
 
     public override string Title => "MacroPad";
     public override PartIcon NewIcon() => new PadIcon();
@@ -24,7 +24,11 @@ public sealed class PadPart : AppPart
     public PadPart(AppModel model)
     {
         _page = new(model);
-        Content = Frame(_page.Head, _page.Options, _bar = new ProfileBar(model, () => DeviceIds.MacroPad), _page);
+        _profiles = new ProfileChooser(model, () => DeviceIds.MacroPad);
+        var rows = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 12, Children = { new EndsPanel { Children = { _profiles, ProfileBar.StopAll(model), _page.Options } }, _page.Head, _page } };
+        Grid.SetRow(_page.Head, 1);
+        Grid.SetRow(_page, 2);
+        Content = rows;
     }
 
     /// <summary>Opens the settings of a key.</summary>
@@ -32,7 +36,7 @@ public sealed class PadPart : AppPart
 
     public override void Reload()
     {
-        _bar.Reload();
+        _profiles.Reload();
         _page.Reload();
     }
 

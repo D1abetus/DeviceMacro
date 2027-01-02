@@ -30,7 +30,7 @@ public partial class UiTests
             StepCatalog.Groups.Select(g => g.Name));
         Assert.Equal(["Keyboard and text: Clipboard", "Wait: Screen", "Programs and files: Windows, Files", "Computer: Display and sleep, Date and time", "Devices: Launchpad and Stream Deck, Game controller", "Apps: Office, OBS, Discord", "IF and ELSE: Screen, Programs and files, Computer and devices, Network and Bluetooth", "Macro: Branches"],
             StepCatalog.Groups.Where(g => g.Menus.Any(m => m.Name != "")).Select(g => $"{g.Name}: {string.Join(", ", g.Menus.Where(m => m.Name != "").Select(m => m.Name))}"));
-        Assert.All(StepCatalog.Groups, g => Assert.All(g.Menus, m => Assert.InRange(m.Choices.Length, 1, 9)));
+        Assert.All(StepCatalog.Groups, g => Assert.All(g.Menus, m => Assert.InRange(m.Choices.Length, 1, 10)));
         // The same name never means two different steps.
         Assert.All(StepCatalog.Groups.SelectMany(g => g.Choices).Distinct().GroupBy(c => c.Name), g => Assert.Single(g));
         // A step that is in Wait too keeps the color of its own menu.

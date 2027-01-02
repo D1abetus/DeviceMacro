@@ -25,7 +25,7 @@ public sealed class ExamplesWindow : Dialog
             var steps = Chosen.Steps();
             var depths = MacroBlocks.Depths(steps);
             right.Children.Clear();
-            right.Children.AddRange([new TextBlock { Text = Chosen.About, TextWrapping = TextWrapping.Wrap }, Title("What to change"), new TextBlock { Text = Chosen.Change, TextWrapping = TextWrapping.Wrap }, Title("Steps")]);
+            right.Children.AddRange([new TextBlock { Text = Chosen.About, TextWrapping = TextWrapping.Wrap }, Part("What to change"), new TextBlock { Text = Chosen.Change, TextWrapping = TextWrapping.Wrap }, Part("Steps")]);
             foreach (var (i, s) in steps.Index())
                 right.Children.Add(new TextBlock { Text = $"{i + 1}  {MacroText.Describe(s)}", TextWrapping = TextWrapping.Wrap, Margin = new(depths[i] * 16, 0, 0, 0), Opacity = s.Kind == StepKind.Comment ? 0.7 : 1 });
         };
@@ -35,5 +35,5 @@ public sealed class ExamplesWindow : Dialog
         list.SelectedIndex = 0;
     }
 
-    static TextBlock Title(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold, Margin = new(0, 8, 0, 0) };
+    static TextBlock Part(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold, Margin = new(0, 8, 0, 0) };
 }

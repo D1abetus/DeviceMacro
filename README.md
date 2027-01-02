@@ -29,8 +29,8 @@
 | **[SoundMacro](#soundmacro)** | Runs a macro when it hears a sound that you have recorded. |
 | **[VoiceMacro](#voicemacro)** | Runs a macro when you say a word. |
 | **[ClipMacro](FEATURES-CLIPMACRO.md)** | Records, edits and converts sound clips. |
-| **[ImageMacro](FEATURES-IMAGEMACRO.md)** | Edits images and screenshots, and makes and reads QR codes and barcodes. |
-| **[VideoMacro](FEATURES-VIDEOMACRO.md)** | Cuts and joins videos, with texts, images, music and transitions. |
+| **[ImageMacro](FEATURES-IMAGEMACRO.md)** | Edits images and screenshots, makes GIFs, and makes and reads QR codes and barcodes. |
+| **[VideoMacro](FEATURES-VIDEOMACRO.md)** | Records the screen, and cuts and joins videos, with captions, texts, images, music and transitions. |
 
 The links open lists that tell every function and what it does.
 
