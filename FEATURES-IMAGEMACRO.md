@@ -4,6 +4,8 @@ Every function of **ImageMacro** in [DeviceMacro](README.md), and what each does
 
 Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
 
+![An image open in ImageMacro with the curves tool](docs/images/imagemacro.png)
+
 **On this page**
 
 - [Tools](#tools) · [Menus](#menus) · [QR codes](#qr-codes) · [Barcodes](#barcodes) · [How they work](#how-they-work)
