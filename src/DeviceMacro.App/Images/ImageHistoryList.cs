@@ -117,6 +117,8 @@ public sealed partial class ImagePart
             "Paint" => Tool(ImageTool.Brush),
             "Erase" => Tool(ImageTool.Eraser),
             "Fill" => Tool(ImageTool.Fill),
+            "Gradient" => Tool(ImageTool.Gradient),
+            "Shadow, glow and border" => "M2,2 H13 V13 H2 Z M15.5,6 V15.5 H6 M18,8.5 V18 H8.5",
             "Clone" => Tool(ImageTool.Clone),
             "Repair" => Tool(ImageTool.Heal),
             "Blur" or "Pixelate" => Tool(ImageTool.Hide),

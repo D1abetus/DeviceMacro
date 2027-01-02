@@ -29,6 +29,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Blur and pixelate (P) | Hides a part of the image for good. **Pen** draws over it, **Box** hides a box, and **Layer** changes the whole layer or the selected part, with a slider for the strength and a button to apply it. |
 | Clone stamp (S) | Copies one place over another. |
 | Repair brush (J) | Takes away spots, scratches and small things. |
+| Gradient (F) | Drag from one color to another, along a line or in a circle from the middle. It can also fade out, so that what is below shows, and on a mask it hides the layer little by little. |
 
 ## Start
 
@@ -57,6 +58,7 @@ When no image is open, big buttons open, make, paste or capture one, and the ima
 | Select | Everything, nothing, the other parts, or a soft edge for the selection. |
 | Image | Crop, trim, size, room around the image, turning, mirroring and joining all layers. |
 | Adjust | Brightness, contrast, colors, automatic light, black and white, sepia, inverting, sharpening, blurring, pixelating and round corners. |
+| Adjust > Shadow, glow and border | Puts them around the chosen layer, text or mark. They show at once, follow what is on the layer, and can be changed or turned off later. The same button is below the layers. |
 | Advanced > Curves, Levels | Change the light and the colors exactly, and show it on the image at once. |
 | Advanced > Remove the background | Finds the main thing in the image and hides the rest with a mask. |
 | Advanced > Add a mask | Hides parts of a layer without deleting them. |

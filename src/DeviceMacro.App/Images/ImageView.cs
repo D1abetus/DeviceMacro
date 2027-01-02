@@ -10,7 +10,7 @@ using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 
-public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Figure, Step, Bubble, Highlight, Hide, Clone, Heal }
+public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Figure, Step, Bubble, Highlight, Hide, Clone, Heal, Gradient }
 
 /// <summary>How the size of a selection is decided while it is drawn.</summary>
 public enum SelectSize { Any, Fixed, Ratio }
@@ -49,6 +49,12 @@ public sealed class ImageSettings
     public Figure Figure { get; set; } = Figure.Triangle;
     public int Quarters { get; set; }
     public bool Filled { get; set; }
+    /// <summary>Where a gradient ends.</summary>
+    public SKColor SecondColor { get; set; } = new(0x3D, 0x9B, 0xE9);
+    /// <summary>The gradient ends in nothing instead of the second color.</summary>
+    public bool Fades { get; set; }
+    /// <summary>The gradient goes around its beginning instead of along a line.</summary>
+    public bool Round { get; set; }
     public int Strength { get; set; } = 12;
     /// <summary>Width divided by height for cropping. 0 is free.</summary>
     public double Ratio { get; set; }
@@ -178,7 +184,8 @@ public sealed partial class ImageView : Control
         surface.Canvas.Flush();
     }
 
-    SKColor ColorAt(int x, int y)
+    /// <summary>The color that shows at a pixel of the image now.</summary>
+    internal SKColor ColorAt(int x, int y)
     {
         using var f = _frame!.Lock();
         using var b = new SKBitmap();
@@ -324,6 +331,13 @@ public sealed partial class ImageView : Control
                 dc.DrawEllipse(null, WhiteLine, m, radius, radius);
                 dc.DrawEllipse(null, BlackLine, m, radius + 1, radius + 1);
             }
+        }
+        if (_tool == ImageTool.Gradient && _down is { } begins && _pending != null)
+        {
+            Point a = ToView(begins), b = ToView(_last);
+            dc.DrawLine(new Pen(Brushes.Black, 3), a, b);
+            dc.DrawLine(WhiteLine, a, b);
+            foreach (var p in new[] { a, b }) dc.DrawEllipse(Brushes.White, Accent, p, 5.5, 5.5);
         }
         if (_tool == ImageTool.Clone && CloneFrom() is { } from)
         {
@@ -1129,6 +1143,10 @@ public sealed partial class ImageView : Control
                 _box = SKRect.Intersect(Box(from, p, Settings.Ratio), new(0, 0, d.Width, d.Height));
                 CropChanged?.Invoke();
                 break;
+            case ImageTool.Gradient:
+                _last = shift ? Straight(from, p, MarkKind.Line, true) : Stuck(d, p, [], keys, true);
+                if (from != _last) Pending(Graded(d, from, _last));
+                break;
             case ImageTool.Arrow or ImageTool.Line or ImageTool.Rectangle or ImageTool.Ellipse or ImageTool.Figure or ImageTool.Highlight or ImageTool.Bubble:
                 if (!shift && _tool != ImageTool.Bubble) p = Stuck(d, p, [], keys, true);
                 Pending(With(d, NewMark(KindOf(_tool), from, Straight(from, p, KindOf(_tool), shift)).Looking(false)));
@@ -1265,7 +1283,8 @@ public sealed partial class ImageView : Control
                 break;
             default:
                 if (_pending == null || far < 3) break;
-                if (_tool == ImageTool.Bubble) TextAsked?.Invoke(NewMark(MarkKind.Bubble, from, _last) is var m ? m with { A = _last, B = from } : m, true);
+                if (_tool == ImageTool.Gradient) Edited?.Invoke(_pending, _pending.Layer.Mask != d.Layer.Mask ? "Change the mask" : "Gradient");
+                else if (_tool == ImageTool.Bubble) TextAsked?.Invoke(NewMark(MarkKind.Bubble, from, _last) is var m ? m with { A = _last, B = from } : m, true);
                 else Edited?.Invoke(_pending, _pending.Layer.Name);
                 break;
         }
@@ -1302,6 +1321,28 @@ public sealed partial class ImageView : Control
     {
         if (!d.Layer.Visible) throw new InvalidOperationException("The layer is hidden. Show it first with the eye in the list of layers.");
         return d.Layer.Pixels != null ? d : d.Add(new() { Name = "Paint", Pixels = Pixel.New(d.Width, d.Height) });
+    }
+
+    /// <summary>A gradient over the layer, or over the selected part of it. On a mask the layer shows where it begins and is hidden where it ends.</summary>
+    ImageDoc Graded(ImageDoc d, SKPoint from, SKPoint to)
+    {
+        var s = Settings;
+        bool mask = OnMask && d.Layer.Mask != null;
+        d = mask ? d : Paintable(d);
+        if (mask && !d.Layer.Visible) throw new InvalidOperationException("The layer is hidden. Show it first with the eye in the list of layers.");
+        // The same color without opacity, or the middle would be gray.
+        SKColor[] colors = mask ? [SKColors.White, SKColors.Transparent] : [s.Color, s.Fades ? s.Color.WithAlpha(0) : s.SecondColor];
+        var old = mask ? d.Layer.Mask! : d.Layer.Pixels!;
+        var now = mask ? Pixel.NewMask(d.Width, d.Height) : Pixel.Copy(old);
+        using (var canvas = new SKCanvas(now))
+        using (var shader = s.Round ? SKShader.CreateRadialGradient(from, Math.Max(1, SKPoint.Distance(from, to)), colors, null, SKShaderTileMode.Clamp) : SKShader.CreateLinearGradient(from, to, colors, null, SKShaderTileMode.Clamp))
+        using (var paint = new SKPaint { Shader = shader, IsDither = true, Color = SKColors.White.WithAlpha((byte)(mask ? 255 : s.Opacity * 255 / 100)) })
+        {
+            if (d.Selected is { } only) canvas.ClipRect(only.Bounds);
+            canvas.DrawPaint(paint);
+        }
+        if (mask) return d.With(d.Layer with { Mask = d.Selected is { } part ? Pixel.MaskWithin(old, now, part) : now });
+        return d.With(d.Layer with { Pixels = Pixel.Within(old, now, d.Selected) });
     }
 
     /// <summary>The pixels as they are when they are hidden.</summary>
@@ -1392,7 +1433,12 @@ public sealed partial class ImageView : Control
             }
         }
         _work.NotifyPixelsChanged();
-        Paint(d, area);
+        if (d.Layer.Effects.Any)
+        {
+            LayerEffects.Forget(_work);
+            Paint(d);
+        }
+        else Paint(d, area);
     }
 
     void EndStroke(ImageDoc d)

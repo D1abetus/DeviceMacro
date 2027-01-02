@@ -184,4 +184,111 @@ public class ImageIdeaTests
         Assert.NotEqual(200, part.Image.Layer.Mark!.A.X);
         w.Close();
     }
+
+    [AvaloniaFact]
+    public async Task A_layer_gets_a_shadow_a_glow_and_a_border()
+    {
+        var (model, w, part) = Open();
+        using var _ = model;
+        part.SetImage(BoxOn(), "Box.png");
+        part.Use(ImageTool.Move);
+        Jobs();
+        Press(w, "Shadow, glow and border…");
+        foreach (string name in new[] { "Shadow", "Border" }) part.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content as string == name).IsChecked = true;
+        One<NumericUpDown>(part, "Width of the border").Value = 10;
+        One<NumericUpDown>(part, "To the right").Value = 30;
+        One<NumericUpDown>(part, "Down").Value = 30;
+        await Until(() => part.View.ColorAt(145, 130) is { Red: < 250 }, "the shadow shows");
+        UiTests.Shot(w, "effects-1");
+        Press(w, "OK");
+        Jobs();
+        var l = part.Image!.Layer;
+        Assert.Equal((10, 30, false), (l.Effects.Border!.Width, l.Effects.Shadow!.X, l.Effects.Glow != null));
+        // What is on the layer is as it was.
+        Assert.Equal(new SKRectI(50, 50, 150, 110), Red(part));
+        using (var all = part.Image.Render())
+        {
+            Assert.Equal(SKColors.Red, all.GetPixel(51, 51));
+            Assert.True(all.GetPixel(100, 125) is { Red: < 200 } gray && gray.Red == gray.Blue);
+            Assert.Equal(SKColors.White, all.GetPixel(300, 300));
+        }
+        Push(w, Key.Z, RawInputModifiers.Control);
+        Assert.False(part.Image!.Layer.Effects.Any);
+        Push(w, Key.Y, RawInputModifiers.Control);
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ImageFiles.Own);
+        ImageFiles.Save(part.Image, file);
+        Assert.Equal(part.Image.Layer.Effects, ImageFiles.Open(file).Layer.Effects);
+        File.Delete(file);
+        // Joined with the one below, they are in its pixels.
+        Assert.False(part.Image.MergeDown().Layer.Effects.Any);
+        Assert.Equal(20, ImageEdit.Resize(part.Image, 1600, 1200).Layer.Effects.Border!.Width);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void A_border_has_round_corners_and_the_same_width_everywhere()
+    {
+        var doc = BoxOn(200, 200);
+        doc = doc.With(doc.Layer with { Effects = new(Border: new(SKColors.Blue, 20)) });
+        using var all = doc.Render();
+        Assert.Equal((SKColors.Blue, SKColors.White), (all.GetPixel(100, 31), all.GetPixel(100, 28)));
+        // 20 pixels from the corner at 50, 50 is not 20 to the left and 20 up.
+        Assert.Equal((SKColors.White, SKColors.Blue), (all.GetPixel(32, 32), all.GetPixel(37, 37)));
+        var text = new Mark { Kind = MarkKind.Text, Text = "Glow", FontSize = 90, A = new(20, 40), Color = SKColors.White, Letters = Letters.Bold };
+        var back = ImageDoc.Empty(600, 200, new SKColor(0x20, 0x24, 0x40));
+        ImageDoc Look(ImageDoc d, float x, LayerEffects e) => d.Add(new() { Name = "Text", Mark = text.Moved(x, 0), Effects = e });
+        back = Look(Look(back, 0, new(Glow: new(new(0x2E, 0xC4, 0xD6), 24, 100))), 280, new(Shadow: new(SKColors.Black, 8, 8, 10, 80), Border: new(SKColors.OrangeRed, 8)));
+        using var shown = back.Render();
+        // The glow has its own color beside the letters.
+        Assert.True(shown.GetPixel(16, 95) is { Green: > 100, Red: < 60 });
+        File.WriteAllBytes("/tmp/shots/effects-2.png", ImageFiles.Encode(shown, ".png"));
+    }
+
+    [AvaloniaFact]
+    public void A_gradient_goes_from_one_color_to_the_other()
+    {
+        var (model, w, part) = Open();
+        using var _ = model;
+        part.Use(ImageTool.Gradient);
+        (part.View.Settings.Color, part.View.Settings.SecondColor) = (SKColors.Red, SKColors.Blue);
+        Jobs();
+        part.SetImage(ImageDoc.Empty(800, 600, SKColors.White) with { Selected = Selection.Of(Box(100, 100, 700, 500), 800, 600) }, "White.png");
+        Jobs();
+        w.MouseDown(Spot(w, 100, 300), MouseButton.Left);
+        w.MouseMove(Spot(w, 700, 302), RawInputModifiers.Shift);
+        Jobs();
+        UiTests.Shot(w, "gradient-1");
+        w.MouseUp(Spot(w, 700, 302), MouseButton.Left, RawInputModifiers.Shift);
+        Jobs();
+        var b = part.Image!.Layer.Pixels!;
+        Assert.Equal(SKColors.White, b.GetPixel(50, 300));
+        Assert.True(b.GetPixel(104, 300).Red > 248 && b.GetPixel(695, 300).Blue > 248);
+        Assert.InRange(b.GetPixel(400, 150).Red, 120, 135);
+        // Round, and out to nothing.
+        part.Use(ImageTool.Gradient);
+        part.SetImage(ImageDoc.Empty(800, 600, SKColors.White), "White.png");
+        Jobs();
+        (part.View.Settings.Round, part.View.Settings.Fades, part.View.Settings.Color) = (true, true, SKColors.Lime);
+        Drag(w, 400, 300, 400, 500);
+        b = part.Image.Layer.Pixels!;
+        Assert.True(b.GetPixel(400, 302).Green > 245);
+        Assert.Equal(SKColors.White, b.GetPixel(20, 20));
+        // On a mask it hides little by little.
+        part.SetImage(BoxOn(), "Box.png");
+        Press(w, "Gradient");
+        Menu(part, "Add a mask");
+        Jobs();
+        Drag(w, 50, 80, 150, 80);
+        var l = part.Image.Layer;
+        Assert.Equal(new SKRectI(50, 50, 150, 110), Red(part));
+        Assert.InRange(l.Mask!.GetPixel(100, 80).Alpha, 120, 135);
+        UiTests.Shot(w, "gradient-2");
+        w.Close();
+    }
+    static SKPath Box(float left, float top, float right, float bottom)
+    {
+        var p = new SKPath();
+        p.AddRect(new(left, top, right, bottom));
+        return p;
+    }
 }

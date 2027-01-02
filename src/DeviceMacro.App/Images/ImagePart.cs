@@ -105,7 +105,7 @@ public sealed partial class ImagePart : AppPart
                 Needs(Item("Change the size…", AskResize, "Ctrl+R")), Needs(Item("Room around the image…", AskCanvas, null, "Makes the canvas bigger or smaller without changing what is on it")), new Separator(),
                 Needs(Item("Turn right", () => Whole("Turn right", d => ImageEdit.Turn(d, true)))), Needs(Item("Turn left", () => Whole("Turn left", d => ImageEdit.Turn(d, false)))), Needs(Item("Turn by an angle…", AskRotate)),
                 Needs(Item("Mirror sideways", () => Whole("Mirror", d => ImageEdit.Flip(d, true)))), Needs(Item("Mirror upside down", () => Whole("Mirror", d => ImageEdit.Flip(d, false)))), new Separator(), Needs(Item("Join all layers", () => Whole("Join all layers", d => d.Flatten(), true)))),
-            Sub("Adjust", Needs(Item("Brightness and contrast…", AskLight)), Needs(Item("Colors…", AskColor, "Ctrl+U")), Needs(Item("Automatic light", AutoLight, null, "Spreads the light from black to white")), new Separator(),
+            Sub("Adjust", Needs(Item("Brightness and contrast…", AskLight)), Needs(Item("Colors…", AskColor, "Ctrl+U")), Needs(Item("Automatic light", AutoLight, null, "Spreads the light from black to white")), new Separator(), Needs(Item("Shadow, glow and border…", AskEffects, null, "What is around the chosen layer or text. It can be changed later.")), new Separator(),
                 Needs(Item("Black and white", () => Change("Black and white", b => Pixel.Each(b, Adjust.Gray)))), Needs(Item("Sepia", () => Change("Sepia", b => Pixel.Each(b, Adjust.Sepia)))), Needs(Item("Invert the colors", () => Change("Invert the colors", b => Pixel.Each(b, Adjust.Invert)))), new Separator(),
                 Needs(Item("Sharpen…", () => AskOne("Sharpen", "Strength", "%", 50, 1, 300, (b, v) => Pixel.Sharpen(b, v)))), Needs(Item("Blur…", () => AskOne("Blur", "Strength", "pixels", 6, 1, 100, (b, v) => Pixel.Blur(b, v)))),
                 Needs(Item("Pixelate…", () => AskOne("Pixelate", "Squares", "pixels", 12, 2, 200, (b, v) => Pixel.Pixelate(b, v, b.Info.Rect)))), Needs(Item("Round corners…", () => AskOne("Round corners", "Roundness", "pixels", 24, 1, 1000, (b, v) => ImageEdit.Round(b, v))))),
@@ -363,6 +363,7 @@ public sealed partial class ImagePart : AppPart
         {
             ImageTool.Clone => "Hold Ctrl and click the place to copy from. Then paint where the copy goes.",
             ImageTool.Crop => "Drag over what you want to keep, and press Enter.",
+            ImageTool.Gradient => "Drag from the first color to the second one.",
             ImageTool.Heal => "Paint over what you want to take away.",
             ImageTool.Text => "Click the image and write.",
             ImageTool.MoveSelection => Image is { Selected: null } ? "Select a part first with one of the selection tools." : "",
@@ -696,7 +697,7 @@ public sealed partial class ImagePart : AppPart
     async Task Copy(bool cut)
     {
         if (Image is not { } d || _busy || _inPanel || _view.Busy) return;
-        if (PartOf(d.Many ? d.RenderChosen() : d.Layer.ToPixels(d.Width, d.Height), d.Selected) is not { } part)
+        if (PartOf(d.Many || d.Layer.Effects.Any ? d.RenderChosen() : d.Layer.ToPixels(d.Width, d.Height), d.Selected) is not { } part)
         {
             Tell(d.Many ? "There is nothing to copy on these layers." : "There is nothing to copy on this layer.", true);
             return;

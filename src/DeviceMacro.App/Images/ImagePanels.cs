@@ -155,6 +155,16 @@ public sealed partial class ImagePart
             case ImageTool.MoveSelection: Add(Ui.Hint("Drag the selection to another place, or its small squares to change its size. Shift keeps the shape, and the arrow keys move it too. The image stays as it is.")); break;
             case ImageTool.Wand: Add([How(), .. Near()]); break;
             case ImageTool.Fill: Add([Color(), .. Near(), Opacity()]); break;
+            case ImageTool.Gradient:
+                Add(Color(), Group([Pick("Line", "From one side to the other", !s.Round, () => s.Round = false), Pick("Circle", "From the middle to all sides", s.Round, () => s.Round = true)]));
+                if (!s.Fades)
+                {
+                    var second = Ui.PickColor(Hex(s.SecondColor), hex => s.SecondColor = SKColor.Parse(hex));
+                    AutomationProperties.SetName(second, "Second color");
+                    Add(Ui.Hint("to"), second, ClipTools.Tool("Change the colors with each other", ImageTools.Swap, "", () => { (s.Color, s.SecondColor) = (s.SecondColor, s.Color); ShowOptions(); }));
+                }
+                Add(Check("To see-through", s.Fades, v => { s.Fades = v; ShowOptions(); }, "The color fades out, and what is below shows"), Opacity());
+                break;
             case ImageTool.Crop: ShowCrop(); break;
             case ImageTool.Picker: Add(Color()); break;
             case ImageTool.Brush: Add(Color(), Brush(), Hard(), Opacity()); break;
@@ -598,6 +608,10 @@ public sealed partial class ImagePart
         ToolTip.SetTip(mode, "How the layer mixes with the ones below it");
         AutomationProperties.SetName(mode, "Mix");
         var all = Ui.Column(Number("Opacity", "%", d.Layer.Opacity, 0, 100, v => Set("Change the opacity", l => l with { Opacity = v }), 88), mode);
+        var around = Ui.Button("Shadow, glow and border…", () => Run(AskEffects), "What is around the layer or the text. It can be changed later.");
+        (around.HorizontalAlignment, around.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
+        if (d.Layer.Effects.Any) around.Background = Ui.Chosen;
+        all.Children.Add(around);
         all.IsEnabled = !_inPanel;
         _layerSettings.Content = all;
     }
@@ -765,6 +779,69 @@ public sealed partial class ImagePart
     {
         Action show = () => { };
         show = Live(title, () => { int v = now; return b => change(b, v); }, Under(name, unit, now, least, most, v => { now = v; show(); }));
+    }
+
+    void AskEffects()
+    {
+        if (Image is not { } d || _busy || _inPanel || _view.Busy) return;
+        var was = d.Layer.Effects;
+        // What is turned off remembers its settings as long as this is open.
+        var (shadow, glow, border) = (was.Shadow ?? new(SKColors.Black), was.Glow ?? new(new(0xFF, 0xE9, 0x3B)), was.Border ?? new(SKColors.White));
+        var (hasShadow, hasGlow, hasBorder) = (was.Shadow != null, was.Glow != null, was.Border != null);
+        ImageDoc Now()
+        {
+            var next = new LayerEffects(hasShadow ? shadow : null, hasGlow ? glow : null, hasBorder ? border : null);
+            return d.WithEach(l => l with { Effects = next });
+        }
+        bool again = false, runs = false, open = true;
+        async void Show()
+        {
+            again = true;
+            if (runs) return;
+            runs = true;
+            while (again && open)
+            {
+                again = false;
+                var now = Now();
+                // Drawn once beside the window, and then it is ready for it.
+                try { await Task.Run(() => { using var _ = now.Render(); }); }
+                catch (Exception e)
+                {
+                    Log.Write($"ImageMacro could not show the effects: {e}");
+                    Tell(e.Message, true);
+                }
+                if (open && _inPanel) _view.Preview(now);
+            }
+            runs = false;
+        }
+        Control Part(string name, bool on, Action<bool> set, SKColor color, Action<SKColor> paint, params Control[] settings)
+        {
+            var pick = Ui.PickColor(Hex(color), hex => { paint(SKColor.Parse(hex)); Show(); });
+            AutomationProperties.SetName(pick, $"Color of the {name.ToLowerInvariant()}");
+            var more = Ui.Column([pick, .. settings]);
+            (more.IsVisible, more.Margin) = (on, new Thickness(0, 0, 0, 8));
+            return new StackPanel { Spacing = 4, Children = { Check(name, on, v => { set(v); more.IsVisible = v; Show(); }), more } };
+        }
+        bool full = d.Chosen.Any(i => d.Layers[i] is { Mark: null, Mask: null, Pixels: { } p } && Pixel.Bounds(p) == p.Info.Rect);
+        var body = new List<Control>
+        {
+            Part("Shadow", hasShadow, v => hasShadow = v, shadow.Color, c => shadow = shadow with { Color = c },
+                Under("To the right", "pixels", shadow.X, -200, 200, v => { shadow = shadow with { X = v }; Show(); }), Under("Down", "pixels", shadow.Y, -200, 200, v => { shadow = shadow with { Y = v }; Show(); }),
+                Under("Softness", "pixels", shadow.Blur, 0, 200, v => { shadow = shadow with { Blur = v }; Show(); }), Under("Strength of the shadow", "%", shadow.Strength, 1, 100, v => { shadow = shadow with { Strength = v }; Show(); })),
+            Part("Glow", hasGlow, v => hasGlow = v, glow.Color, c => glow = glow with { Color = c },
+                Under("Size of the glow", "pixels", glow.Size, 1, 200, v => { glow = glow with { Size = v }; Show(); }), Under("Strength of the glow", "%", glow.Strength, 1, 100, v => { glow = glow with { Strength = v }; Show(); })),
+            Part("Border", hasBorder, v => hasBorder = v, border.Color, c => border = border with { Color = c },
+                Under("Width of the border", "pixels", border.Width, 1, 100, v => { border = border with { Width = v }; Show(); }))
+        };
+        if (full) body.Add(Ui.Hint("This layer fills the whole image, so there is no room around it. Make it smaller with the move tool, or drag the white squares around the image to get more room."));
+        Panel("Shadow, glow and border", "OK", () =>
+        {
+            var now = Now();
+            ClosePanel();
+            if (!now.Chosen.All(i => now.Layers[i].Effects == d.Layers[i].Effects)) Do("Shadow, glow and border", _ => now);
+            return true;
+        }, [.. body]);
+        _closed = () => open = false;
     }
 
     void AskLight()

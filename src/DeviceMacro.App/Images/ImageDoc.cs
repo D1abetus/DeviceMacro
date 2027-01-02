@@ -17,11 +17,33 @@ public sealed record ImageLayer
     /// <summary>In percent.</summary>
     public int Opacity { get; init; } = 100;
     public SKBlendMode Blend { get; init; } = SKBlendMode.SrcOver;
+    /// <summary>A shadow, a glow and a border around what is on the layer.</summary>
+    public LayerEffects Effects { get; init; } = LayerEffects.None;
 
     public void Draw(SKCanvas canvas)
     {
         using var paint = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(Opacity * 2.55)), BlendMode = Blend };
-        bool apart = Mask != null || Mark != null && (Opacity < 100 || Blend != SKBlendMode.SrcOver);
+        if (Effects.Any)
+        {
+            canvas.SaveLayer(paint);
+            Effects.Draw(canvas, this);
+            DrawOwn(canvas);
+            canvas.Restore();
+            return;
+        }
+        Draw(canvas, paint);
+    }
+
+    /// <summary>Only what is on the layer, without what is around it, and as if nothing was below it.</summary>
+    public void DrawOwn(SKCanvas canvas)
+    {
+        using var paint = new SKPaint { Color = SKColors.White };
+        Draw(canvas, paint);
+    }
+
+    void Draw(SKCanvas canvas, SKPaint paint)
+    {
+        bool apart = Mask != null || Mark != null && (paint.Color.Alpha < 255 || paint.BlendMode != SKBlendMode.SrcOver);
         if (apart) canvas.SaveLayer(paint);
         if (Mark != null) Mark.Draw(canvas);
         else if (Pixels != null) canvas.DrawBitmap(Pixels, 0, 0, apart ? null : paint);
@@ -174,7 +196,7 @@ public sealed record ImageDoc(int Width, int Height, ImmutableList<ImageLayer> L
             (low with { Blend = SKBlendMode.SrcOver }).Draw(canvas);
             top.Draw(canvas);
         }
-        return this with { Layers = Layers.RemoveAt(Active).SetItem(Active - 1, low with { Pixels = b, Mark = null, Mask = null, Opacity = 100 }), Active = Active - 1, Ticked = [] };
+        return this with { Layers = Layers.RemoveAt(Active).SetItem(Active - 1, low with { Pixels = b, Mark = null, Mask = null, Opacity = 100, Effects = LayerEffects.None }), Active = Active - 1, Ticked = [] };
     }
 
     /// <summary>The chosen layers alone.</summary>
