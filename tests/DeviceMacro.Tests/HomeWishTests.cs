@@ -170,7 +170,7 @@ public partial class UiTests
         var w = new MainWindow(model) { Width = width, Height = height };
         w.Show();
         model.Start();
-        await Wait.Until(() => { Jobs(w); return model.Session.Status.Connected && model.Mouse!.Status.Connected && model.Launchpad!.Status.Connected; }, "connect");
+        await Wait.Until(() => { Jobs(w); return model.Session.Status.Connected && model.Mouse!.Status.Connected && model.Launchpad!.Status.Connected && model.Headset!.Status.Connected; }, "connect");
         return w;
     }
 

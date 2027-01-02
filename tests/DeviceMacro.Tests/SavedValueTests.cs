@@ -303,6 +303,7 @@ public class SavedValueTests
     [AvaloniaFact]
     public void A_profile_and_a_macro_are_found_by_name()
     {
+        File.Delete(Paths.Config); // the test before may have left macros with the same ids
         using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
         string name = model.Config.Profiles[0].Name;
         Assert.True(model.IsActive(null, name.ToUpperInvariant()));

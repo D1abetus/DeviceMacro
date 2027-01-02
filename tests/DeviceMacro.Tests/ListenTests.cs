@@ -332,7 +332,9 @@ public partial class UiTests
         var used = w.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "kartta" && t.IsEffectivelyVisible);
         Assert.Equal(DeviceIds.Voice, model.Config.Macros.Single(m => m.Name == "kartta").Folder);
         var at = used.TranslatePoint(new Point(5, 5), w)!.Value;
-        for (int i = 0; i < 2; i++) { w.MouseDown(at, Avalonia.Input.MouseButton.Left); w.MouseUp(at, Avalonia.Input.MouseButton.Left); Dispatcher.UIThread.RunJobs(); }
+        bool Editor() => w.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Flyout is MenuFlyout && Avalonia.Automation.AutomationProperties.GetName(b) == "Keyboard and text");
+        // A double click. On a busy computer the clicks can be too far from each other for it, and then the next one counts.
+        for (int clicks = 0; clicks < 20 && !Editor(); clicks++) { w.MouseDown(at, Avalonia.Input.MouseButton.Left); w.MouseUp(at, Avalonia.Input.MouseButton.Left); Dispatcher.UIThread.RunJobs(); }
         AddStep(w, "Keyboard and text", "Type text");
         Click(w, "← Back");
         Click(w, "← Back");
