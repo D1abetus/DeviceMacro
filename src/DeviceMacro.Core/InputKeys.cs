@@ -10,6 +10,9 @@ public static class InputKeys
     public static IReadOnlyCollection<InputKey> All => Map.Values;
     public static InputKey? Find(string? id) => id != null && Map.TryGetValue(id, out var k) ? k : null;
     public static string Label(string? id) => Find(id)?.Label ?? id ?? "?";
+    /// <summary>The key with this name, as <paramref name="label"/> or the American keyboard calls it. Null when there is none.</summary>
+    public static InputKey? Named(string name, Func<string, string> label) => Find(name)
+        ?? All.FirstOrDefault(k => string.Equals(label(k.Id), name, StringComparison.OrdinalIgnoreCase)) ?? All.FirstOrDefault(k => string.Equals(k.Label, name, StringComparison.OrdinalIgnoreCase));
     public static bool IsModifier(string id) => id is "ControlLeft" or "ControlRight" or "ShiftLeft" or "ShiftRight"
         or "AltLeft" or "AltRight" or "MetaLeft" or "MetaRight";
 

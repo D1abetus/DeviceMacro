@@ -365,7 +365,7 @@ public class ObjectTests
             ComboBox? List(string label) => d.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => Avalonia.Automation.AutomationProperties.GetName(c) == label);
             void Press(string text)
             {
-                d.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                d.GetVisualDescendants().OfType<Button>().Last(b => b.Content as string == text).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
             }
             Assert.Null(List("Left"));

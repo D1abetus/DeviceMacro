@@ -37,6 +37,27 @@ public sealed partial class MacroVariables
         lock (_lock) _values[clean] = value;
     }
 
+    /// <summary>What a key is called, in a variable that gets what was pressed and in one that tells what to press.</summary>
+    public Func<string, string> KeyName { get; set; } = InputKeys.Label;
+    /// <summary>The id of the macro with this name or id, or null.</summary>
+    internal Func<string, string?> MacroNamed { get; set; } = _ => null;
+    /// <summary>Reads an image to look for from a file.</summary>
+    public Func<string, Picture>? ReadImage { get; set; }
+
+    (string Path, DateTime Written, long Length, string Image)? _image;
+
+    /// <summary>The image in a file, as <see cref="MacroStep.Image"/> has it. The last one is kept, for a step that is played over and over.</summary>
+    internal string ImageOf(string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists) throw new InvalidOperationException($"The image file {path} was not found.");
+        var (written, length) = (file.LastWriteTimeUtc, file.Length);
+        lock (_lock) if (_image is var (p, w, l, kept) && (p, w, l) == (path, written, length)) return kept;
+        string image = (ReadImage ?? throw new InvalidOperationException("Image files can't be read here."))(path).ToText();
+        lock (_lock) _image = (path, written, length, image);
+        return image;
+    }
+
     /// <summary>A name as it is kept: without the braces that mark it in a text.</summary>
     public static string Clean(string? name) => string.Concat((name ?? "").Where(c => c is not ('{' or '}') && !char.IsControl(c))).Trim();
 
@@ -54,13 +75,14 @@ public sealed partial class MacroVariables
         // A value that came from outside, such as from the clipboard, must never become a part of a command.
         bool text = s.Kind is not (StepKind.Calculate or StepKind.DataList or StepKind.PowerShell) && (s.Each != true || IsOneVariable(s.Text));
         static bool Has(string? t) => t?.Contains('{') == true;
-        if (s.Numbers == null && !(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
+        if (s.Numbers == null && s.Words == null && !(text && Has(s.Text) || Has(s.Target) || Has(s.Arguments) || Has(s.Title) || Has(s.To) || s.Texts?.Any(Has) == true)) return s;
         string? Put(string? t) => t == null ? null : Fill(t);
         s = s.Copy();
         if (text) s.Text = Put(s.Text);
         (s.Target, s.Arguments, s.Title, s.To) = (Put(s.Target), Put(s.Arguments), Put(s.Title), Put(s.To));
         s.Texts = s.Texts?.Select(t => Fill(t)).ToList();
         StepNumbers.Work(s, this);
+        StepWords.Work(s, this);
         return s;
     }
 
@@ -213,6 +235,7 @@ public sealed partial class MacroVariables
         (s.Text, s.Target, s.Arguments, s.Title, s.To) = (In(s.Text), In(s.Target), In(s.Arguments), In(s.Title), In(s.To));
         s.Texts = s.Texts?.Select(t => In(t)!).ToList();
         s.Numbers = s.Numbers?.ToDictionary(n => n.Key, n => In(n.Value)!);
+        s.Words = s.Words?.ToDictionary(w => w.Key, w => In(w.Value)!);
         if (s.If != null) Follow(s.If, old, now);
     }
 

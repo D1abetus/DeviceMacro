@@ -63,6 +63,8 @@ public static class StepCatalog
         // An IF and a wait look at one pixel, and finding looks for any of them.
         if (from.Kind is StepKind.WaitPixel or StepKind.IfPixel && to.Kind is StepKind.WaitPixel or StepKind.IfPixel) (to.X, to.Y) = (from.X, from.Y);
         if (from.Texts is { Count: > 0 }) (to.Texts, to.WholeWords) = (from.Texts, from.WholeWords);
+        foreach (string n in new[] { StepNumbers.Tolerance, StepNumbers.Sure, StepNumbers.Alike }) StepNumbers.Set(to, n, StepNumbers.Of(from, n));
+        foreach (string w in new[] { StepWords.Color, StepWords.Image }) StepWords.Set(to, w, StepWords.Of(from, w));
         if (from.Tolerance != null) to.Tolerance = from.Tolerance;
         if (from.Sure != null) to.Sure = from.Sure;
         if (Finds(from) && Finds(to))
@@ -329,7 +331,7 @@ public static class StepCatalog
             new("Label", () => new() { Kind = StepKind.Label, Label = "" }),
             new("Go to label", () => new() { Kind = StepKind.GoToLabel, Label = "" }),
             new("Catch failures", () => new() { Kind = StepKind.CatchFailure, Label = "", Variable = "" }),
-            Join("Run another macro", (from, to) => to.MacroId = from.MacroId,
+            Join("Run another macro", (from, to) => { to.MacroId = from.MacroId; StepWords.Set(to, StepWords.Macro, StepWords.Of(from, StepWords.Macro)); },
                 Way("Wait for its end", new("Run another macro and wait", () => new() { Kind = StepKind.RunMacro })),
                 Way("Beside this one", new("Start another macro beside this one", () => new() { Kind = StepKind.StartMacro }))),
             new("Stop another macro", () => new() { Kind = StepKind.StopOtherMacro }),

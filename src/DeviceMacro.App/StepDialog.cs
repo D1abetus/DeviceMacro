@@ -299,13 +299,13 @@ public sealed class StepDialog : Dialog
         [
             Field("File", Path(s.Target, v => s.Target = v, "Choose what to print")), PrinterChoice(s),
             Hint("PDF files, pictures and text files are printed by DeviceMacro. Other files, such as Word documents, are printed by their own program, if it can do it."),
-            Test("Print now", () => PrintNow((d, stop) => d.Print(MacroFiles.ToPrint(Now(Step).Target), Step.Printer, stop)))
+            Test("Print now", () => PrintNow((d, stop) => d.Print(MacroFiles.ToPrint(Now(Step).Target), Now(Step).Printer, stop)))
         ],
         StepKind.PrintWindow =>
         [
             PrinterChoice(s),
             Hint("Prints what shows in the active window on one page, like a picture of it. What must be scrolled to is left out. For a whole web page or document, use the program's own printing, such as with a Ctrl + P shortcut."),
-            Test("Print now", () => PrintNow(async (d, stop) => await d.Print(await ScreenPick.Behind(this, () => Task.Run(d.LookAtFront)), "DeviceMacro page", Step.Printer, stop)))
+            Test("Print now", () => PrintNow(async (d, stop) => await d.Print(await ScreenPick.Behind(this, () => Task.Run(d.LookAtFront)), "DeviceMacro page", Now(Step).Printer, stop)))
         ],
         StepKind.VirtualDesktop => VirtualDesktop(s),
         StepKind.Wallpaper => Wallpaper(s),
@@ -647,7 +647,28 @@ public sealed class StepDialog : Dialog
         return choice;
     }
 
-    Control MacroChoice(MacroStep s) => Field("Macro", Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v));
+    /// <summary>A choice that can come from a variable too. Buttons have no steps before them that could make one.</summary>
+    /// <param name="like">The start of the name that fits best, when the variable is chosen for the first time.</param>
+    /// <param name="hint">What the variable must have in it.</param>
+    Control ByVariable(MacroStep s, string what, string like, string hint, Func<Control> byHand)
+    {
+        string? now = StepWords.Of(s, what);
+        if (!_inMacro && now == null) return byHand();
+        var way = Pick<bool>([("Manual", false), ("Variable", true)], now != null, v => Redraw(() =>
+            StepWords.Set(s, what, !v ? null : (_variables.FirstOrDefault(x => x.Name.StartsWith(like, StringComparison.OrdinalIgnoreCase)) ?? (_variables.Count > 0 ? _variables[0] : null)) is { } first ? $"{{{first.Name}}}" : "")));
+        if (now == null) return Ui.Column(way, byHand());
+        if (_variables.Count == 0 && now.Length == 0) return Ui.Column(way, Hint("There are no variables yet. Add a step that makes one, such as Variables > Create or set a variable, and choose it here after that."));
+        List<(string, string)> all = [.. _variables.Select(v => (v.ToString(), $"{{{v.Name}}}"))];
+        // A variable whose step has been deleted stays in sight.
+        if (all.Select(a => a.Item2).FirstOrDefault(a => string.Equals(a, now, StringComparison.OrdinalIgnoreCase)) is { } known) now = known;
+        else all.Add((now.Length > 0 ? now : "(none chosen)", now));
+        var list = Ui.Choice(all, now, v => StepWords.Set(s, what, v));
+        list.MaxWidth = 440;
+        Avalonia.Automation.AutomationProperties.SetName(list, "Variable");
+        return Ui.Column(way, list, Hint(hint));
+    }
+
+    Control MacroChoice(MacroStep s) => Field("Macro", ByVariable(s, StepWords.Macro, "macro", "It must have the name of the macro, as it is in the folders.", () => Ui.Choice(_model.Config.Macros.OrderBy(m => m.Name).Select(m => (m.Name, (string?)m.Id)), s.MacroId, v => s.MacroId = v)));
 
     // --- branches ----------------------------------------------------------------------
 
@@ -694,7 +715,7 @@ public sealed class StepDialog : Dialog
             capture.Content = "Press the key now";
             _keyWanted = k => Redraw(() => s.Key = k);
         };
-        return Field("Key", Ui.Row(kind, keys, capture));
+        return Field("Key", ByVariable(s, StepWords.Key, "pressed", "It must have the name of a key, such as F5, A or Enter. Wait for a key or mouse button saves what was pressed like that.", () => Ui.Row(kind, keys, capture)));
     }
 
     protected override void OnKey(KeyEventArgs e, bool down)
@@ -891,13 +912,13 @@ public sealed class StepDialog : Dialog
         // A device of another time keeps its place in the list.
         if (s.Part is { } own && !parts.Exists(p => p.Part == own)) parts.Add((own, _model.PartName(own)));
         s.Profile ??= Config.IdOf(_model.Config.Profiles[0]);
-        var profile = Field("Profile", Ui.Choice(_model.Config.Profiles.Select(p => (p.Name, (string?)Config.IdOf(p))), s.Profile, v => s.Profile = v));
+        var profile = Field("Profile", ByVariable(s, StepWords.Profile, "profile", "It must have the name of the profile.", () => Ui.Choice(_model.Config.Profiles.Select(p => (p.Name, (string?)Config.IdOf(p))), s.Profile, v => s.Profile = v)));
         if (!looks && s.Part == null) return [profile, Hint("Every device, SoundMacro and VoiceMacro gets this profile, like when you choose it on the home page.")];
         var device = Field("Device", Ui.Choice([.. looks ? [("Everything", null)] : Array.Empty<(string, string?)>(), .. parts.Select(p => (p.Name, (string?)p.Part))], s.Part, v => s.Part = v));
         if (!looks) return [device, profile, Hint("The others keep their profile. It stays until you, a macro or an automatic profile changes it.")];
         return [device, profile, Hint("Everything means that all connected devices, SoundMacro and VoiceMacro have this profile."), Test("Test", () =>
         {
-            try { Say(_model.IsActive(s.Part, s.Profile), "The profile is active.", "Another profile is active."); }
+            try { Say(_model.IsActive(s.Part, Now(s).Profile), "The profile is active.", "Another profile is active."); }
             catch (InvalidOperationException e) { _result.Text = e.Message; }
         })];
     }
@@ -963,7 +984,7 @@ public sealed class StepDialog : Dialog
     }
 
     Control Spot(MacroStep s) => Ui.Column(Coordinates(s),
-        Ui.Row(new TextBlock { Text = "Randomize by" }, Ui.Number(s.RandomPixels ?? 0, 0, 1000, 1, v => s.RandomPixels = v > 0 ? v : null), Ui.Hint("px in every direction")));
+        Ui.Row(new TextBlock { Text = "Randomize by" }, Num(s, StepNumbers.RandomPixels, s.RandomPixels ?? 0, 0, 1000, 1, v => s.RandomPixels = v > 0 ? v : null), Ui.Hint("px in every direction")));
 
     Control Coordinates(MacroStep s)
     {
@@ -1052,6 +1073,7 @@ public sealed class StepDialog : Dialog
             (s.Key, s.Button) = (v == 1 ? "Space" : null, v == 2 ? MouseButton.Left : null);
             // Only then is there something to tell.
             if (v != 0) s.Variable = null;
+            if (v != 1) StepWords.Set(s, StepWords.Key, null);
         }));
         var all = Ui.Column(Field("Wait until you press", what));
         if (now == 1) all.Children.Add(KeyChoice(s));
@@ -1816,7 +1838,7 @@ public sealed class StepDialog : Dialog
         List<(string, string?)> choices = [("The default printer of Windows", null), .. printers.Select(p => (p, (string?)p))];
         // A printer that is not there now stays chosen.
         if (s.Printer is { } chosen && !printers.Contains(chosen)) choices.Add(($"{chosen} (not found)", chosen));
-        return Field("Printer", Ui.Choice(choices, s.Printer, v => s.Printer = v));
+        return Field("Printer", ByVariable(s, StepWords.Printer, "printer", "It must have the name of the printer, as it is in Windows.", () => Ui.Choice(choices, s.Printer, v => s.Printer = v)));
     }
 
     async void PrintNow(Func<IDesktop, CancellationToken, Task> print)
@@ -2042,11 +2064,11 @@ public sealed class StepDialog : Dialog
             });
         }, "Shows the color and the coordinates under the mouse until you press F2");
         Avalonia.Automation.AutomationProperties.SetName(code, "Color");
-        return Ui.Row(code, patch, pick);
+        return ByVariable(s, StepWords.Color, "color", "It must have a color like #FF0000. Choose a color saves one like that.", () => Ui.Row(code, patch, pick));
     }
 
-    static Control ColorThreshold(MacroStep s) =>
-        Ui.Row(new TextBlock { Text = "Threshold Level" }, Ui.Number(s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
+    Control ColorThreshold(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "Threshold Level" }, Num(s, StepNumbers.Tolerance, s.Tolerance ?? 0, 0, 255, 1, v => s.Tolerance = v), Ui.Hint("0 is identical. Bigger allows colors that differ more."));
 
     /// <summary>Whether the image may be smaller or bigger on the screen than in the step.</summary>
     Control[] Sizes(MacroStep s)
@@ -2058,7 +2080,7 @@ public sealed class StepDialog : Dialog
         return
         [
             any,
-            Ui.Row(new TextBlock { Text = "At least" }, Ui.Number(s.Alike ?? SizeSearch.UsualAlike, SizeSearch.LeastAlike, 99, 1, v => s.Alike = v == SizeSearch.UsualAlike ? null : v), Ui.Hint("% alike. Smaller finds more, but also more that is wrong.")),
+            Ui.Row(new TextBlock { Text = "At least" }, Num(s, StepNumbers.Alike, s.Alike ?? SizeSearch.UsualAlike, SizeSearch.LeastAlike, 99, 1, v => s.Alike = v == SizeSearch.UsualAlike ? null : v), Ui.Hint("% alike. Smaller finds more, but also more that is wrong.")),
             Hint($"Finds sizes from {SizeSearch.Smallest * 100:0} % to {SizeSearch.Largest * 100:0} %. Looking takes longer than for one size, so choose a small area if you can. Test tells how alike the image is.")
         ];
     }
@@ -2160,6 +2182,16 @@ public sealed class StepDialog : Dialog
 
     Control ImageChoice(MacroStep s)
     {
+        string? path = StepWords.Of(s, StepWords.Image);
+        if (!_inMacro && path == null) return ImageByHand(s);
+        var way = Pick<bool>([("Manual", false), ("Variable", true)], path != null, v => Redraw(() => StepWords.Set(s, StepWords.Image, v ? _variables.Any(x => x.Name == "screenshot_file") ? "{screenshot_file}" : "" : null)));
+        if (path == null) return Ui.Column(way, ImageByHand(s));
+        return Ui.Column(way, Field("Image file", Path(path, v => StepWords.Set(s, StepWords.Image, v), "Choose an image", types: new("Images") { Patterns = DeckPainter.Types }, watermark: "Such as {screenshot_file}")),
+            Hint($"The file is read every time the macro comes to this step, and all of the image is looked for. It can be at most {Picture.MostSide} pixels wide and high."));
+    }
+
+    Control ImageByHand(MacroStep s)
+    {
         var picture = Picture.Parse(s.Image);
         Control preview;
         if (picture == null) preview = new Border
@@ -2222,6 +2254,7 @@ public sealed class StepDialog : Dialog
                 // The image of a REPEAT IF belongs to its condition.
                 var s = Step.If ?? Step;
                 (s.Image, s.Frame) = (picture.ToText(), null);
+                StepWords.Set(s, StepWords.Image, null);
                 // A file does not tell where the image is, as a capture does.
                 if (s is { Area: SearchArea.Place, X: null, Y: null }) s.Area = SearchArea.Screen;
             });
@@ -2389,8 +2422,8 @@ public sealed class StepDialog : Dialog
         .. FirstTime(), Test("Test", ScanObjectsNow)
     ];
 
-    static Control Sureness(MacroStep s) =>
-        Ui.Row(new TextBlock { Text = "At least" }, Ui.Number(s.Sure ?? ScreenObjects.UsualSure, ScreenObjects.LeastSure, 95, 5, v => s.Sure = v == ScreenObjects.UsualSure ? null : v), Ui.Hint("% sure. Smaller finds more, but also more that is wrong."));
+    Control Sureness(MacroStep s) =>
+        Ui.Row(new TextBlock { Text = "At least" }, Num(s, StepNumbers.Sure, s.Sure ?? ScreenObjects.UsualSure, ScreenObjects.LeastSure, 95, 5, v => s.Sure = v == ScreenObjects.UsualSure ? null : v), Ui.Hint("% sure. Smaller finds more, but also more that is wrong."));
 
     /// <summary>The variable that gets how many objects were found.</summary>
     Control NumberVariable(MacroStep s, string usual) => OwnVariable("Save how many there are to a variable", "Name of the variable for the number", usual, s.Variable, v => s.Variable = v);
@@ -2443,7 +2476,7 @@ public sealed class StepDialog : Dialog
             .. s.Area == SearchArea.Drawn ? [Limit(s, "If nothing is drawn", "When you give up or the time runs out", Hint("Then no picture is saved."))] : Array.Empty<Control>()],
             file = [Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.Screenshots.Home)),
             Field("File type", Pick(MacroText.ShotFormats, format, v => Redraw(() => s.SaveAs = v)))];
-        if (Screenshots.HasQuality(format)) file.Add(Ui.Row(new TextBlock { Text = "Quality" }, Ui.Number(s.Count ?? Screenshots.Quality, 1, 100, 5, v => s.Count = v), Ui.Hint("% (smaller makes a smaller file)")));
+        if (Screenshots.HasQuality(format)) file.Add(Ui.Row(new TextBlock { Text = "Quality" }, Num(s, StepNumbers.Count, s.Count ?? Screenshots.Quality, 1, 100, 5, v => s.Count = v), Ui.Hint("% (smaller makes a smaller file)")));
         file.Add(Field("File name", Fillable(Box(s.Text, "", v => s.Text = v, 300))));
         file.Add(Field("Add to file name", Ui.Choice(MacroText.ShotNames, s.Naming ?? ShotName.DateTime, v => s.Naming = v)));
         file.Add(Hint("A file that is there already is never replaced."));

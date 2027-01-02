@@ -121,9 +121,10 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         if (first) Config.NewsSeen = Updater.CurrentVersion.ToString();
         Log.Use(Config.Log);
         Notice = problem;
-        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, KeyName = KeyLabels.InMacro, Speaker = Speaker = speaker };
+        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
         _player.Devices = this;
+        (_player.Variables.KeyName, _player.Variables.ReadImage) = (KeyLabels.InMacro, ImageFile.Read);
         // The person asked for these lines, so they come also when the log leaves out what macros do.
         _player.Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}");
         _player.Obs = Obs = new ObsLink(Connections);
@@ -408,6 +409,9 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         while (look.TryDequeue(out var m))
             foreach (var s in m.AllSteps)
                 if (s.Kind.PlaysMacro() && s.MacroId is { } id && !lent.ContainsKey(id) && Config.FindMacro(id) is { } other) lent[id] = other.Copy();
+        // A name from a variable can be that of any macro.
+        if (Config.Macros.Append(also).OfType<Macro>().Any(m => m.AllSteps.Any(s => StepWords.Of(s, StepWords.Macro) != null)))
+            foreach (var m in Config.Macros) lent.TryAdd(m.Id, m.Copy());
         _player.Library = lent;
     }
 
@@ -867,7 +871,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
 
     Profile Wanted(string? part, string? profile) =>
         part == "" ? throw new InvalidOperationException("No device is chosen for the profile.")
-        : Config.FindProfile(profile) ?? throw new InvalidOperationException(profile == null ? "No profile is chosen." : "The profile of this step has been deleted. Choose another one in its settings.");
+        : Config.FindProfile(profile) ?? Config.Profiles.FirstOrDefault(p => string.Equals(p.Name.Trim(), profile, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException(profile == null ? "No profile is chosen." : "The profile of this step has been deleted, or there is none by that name. Choose another one in its settings.");
 
     /// <summary>Changes which profiles are in use. Pages of a device start over only when its own profile is another one.</summary>
     /// <param name="change">Tells whether something changed.</param>

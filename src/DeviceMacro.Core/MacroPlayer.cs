@@ -99,8 +99,6 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
     public Screenshots? Screenshots { get; set; }
-    /// <summary>What a key is called, for a variable that gets what was pressed.</summary>
-    public Func<string, string> KeyName { get; set; } = InputKeys.Label;
     /// <summary>Hears the answers of the person.</summary>
     public VoiceCommands? Voice { get; set; }
     /// <summary>Hears the sounds that macros wait for.</summary>
@@ -110,7 +108,15 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     /// <summary>The game controller that macros press.</summary>
     public Gamepad? Gamepad { get; set; }
     /// <summary>The macros that "Run macro" steps can start. Replaced as a whole, never changed.</summary>
-    public IReadOnlyDictionary<string, Macro> Library { get; set; } = new Dictionary<string, Macro>();
+    public IReadOnlyDictionary<string, Macro> Library
+    {
+        get;
+        set
+        {
+            field = value;
+            Variables.MacroNamed = name => value.ContainsKey(name) ? name : value.Values.FirstOrDefault(m => string.Equals(m.Name.Trim(), name, StringComparison.OrdinalIgnoreCase))?.Id;
+        }
+    } = new Dictionary<string, Macro>();
 
     /// <summary>Writes a line that a macro asks for in the log.</summary>
     public Action<string>? Log { get; set; }

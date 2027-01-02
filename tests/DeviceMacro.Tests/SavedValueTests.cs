@@ -69,7 +69,7 @@ public class SavedValueTests
         desk.Objects.AddRange([new("dog", 0.9, new(10, 10, 20, 20)), new("cat", 0.9, new(10, 200, 20, 20))]);
         desk.Lines.Add([new("Quit", new(100, 100, 30, 10))]);
         var watcher = new FakeWatcher();
-        var play = Play(desk, p => (p.Watcher, p.KeyName) = (watcher, k => $"<{k}>"),
+        var play = Play(desk, p => (p.Watcher, p.Variables.KeyName) = (watcher, k => $"<{k}>"),
             new() { Kind = StepKind.FindObject, Texts = ["dog", "cat"], FoundVariable = "what", SavedWhich = WhichPlace.Bottom, TimeoutMs = 10 }, Say("{what}"),
             new() { Kind = StepKind.IfText, Texts = ["Play", "quit"], FoundVariable = "text" }, Say("{text}"), End(),
             new() { Kind = StepKind.WaitInput, Variable = "key", TimeoutMs = 5000 }, Say("{key}"), new() { Kind = StepKind.Wait, Ms = 300 }, new() { Kind = StepKind.WaitInput, Variable = "key", TimeoutMs = 5000 }, Say("{key}"));
@@ -125,9 +125,10 @@ public class SavedValueTests
 
     static CheckBox? Box(Window d, string text) => d.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault(b => b.Content as string == text);
     static ComboBox? List(Window d, string name) => d.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => AutomationProperties.GetName(c) == name);
-    static void Press(Window d, string text)
+    static void Press(Window d, string text, bool last = false)
     {
-        d.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var all = d.GetVisualDescendants().OfType<Button>();
+        (last ? all.Reverse() : all).First(b => b.Content as string == text).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
     }
 
@@ -188,7 +189,7 @@ public class SavedValueTests
         {
             var d = Open(model, step, mine);
             Assert.Null(List(d, "X"));
-            Press(d, "Variable");
+            Press(d, "Variable", true);
             Assert.Equal(("{object_x}", "{object_y}", (bool?)null), (StepNumbers.Of(d.Step, "X"), StepNumbers.Of(d.Step, "Y"), d.Step.InWindow));
             if (step.Kind == StepKind.MouseMove) UiTests.Shot(d, "241-place-variables");
             var x = List(d, "X")!;
@@ -199,7 +200,7 @@ public class SavedValueTests
             var again = Open(model, d.Step, mine);
             Assert.NotNull(List(again, "X"));
             again.Close();
-            Press(d, "Manual");
+            Press(d, "Manual", true);
             Assert.Equal((5, 6, false), (d.Step.X, d.Step.Y, StepNumbers.Any(d.Step, "X", "Y")));
             d.Close();
         }
@@ -225,5 +226,92 @@ public class SavedValueTests
             }
             d.Close();
         }
+    }
+
+    static MacroStep Word(MacroStep s, string what, string text) { StepWords.Set(s, what, text); return s; }
+    static MacroStep Number(MacroStep s, string what, string text) { StepNumbers.Set(s, what, text); return s; }
+    static MacroStep Make(string name, string value) => new() { Kind = StepKind.CreateVariable, Variable = name, Text = value };
+
+    [Fact]
+    public async Task Keys_colors_images_and_macros_come_from_variables()
+    {
+        string file = Path.Combine(Directory.CreateTempSubdirectory().FullName, "look.png");
+        var desk = new FakeDesktop();
+        desk.Fill(new(30, 40, 6, 5), new(200, 30, 30));
+        File.WriteAllBytes(file, PictureFile.Encode(desk.Look(new(28, 38, 10, 9)), ShotFormat.Png, 100));
+        var (log, failed) = await Play(desk, p =>
+            {
+                p.Variables.ReadImage = ImageFile.Read;
+                p.Variables.KeyName = k => k == "Semicolon" ? "Ö" : InputKeys.Label(k);
+                p.Library = new Dictionary<string, Macro> { ["id"] = new() { Id = "id", Name = "Other one", Steps = [Say("other")] } };
+            },
+            Make("key", "ö"), Make("color", "#c81e1e"), Make("file", file), Make("macro", "other ONE"), Make("near", "10"), Make("printer", "HP LaserJet"),
+            Word(new() { Kind = StepKind.KeyPress, Key = "KeyA" }, StepWords.Key, "{key}"),
+            Word(new() { Kind = StepKind.FindPixel, Area = SearchArea.Screen, SpotVariable = "pixel", TimeoutMs = 10 }, StepWords.Color, "{color}"), Say("{pixel_x} {pixel_y}"),
+            Make("color", "#C01E1E"), Number(Word(new() { Kind = StepKind.IfPixel, X = 30, Y = 40, Tolerance = 0 }, StepWords.Color, "{color}"), StepNumbers.Tolerance, "{near}"), Say("near"), End(),
+            Word(new() { Kind = StepKind.IfImage, Area = SearchArea.Screen, SpotVariable = "image", SavedSpot = SpotOn.TopLeft }, StepWords.Image, "{file}"), Say("{image_x} {image_y}"), End(),
+            Word(new() { Kind = StepKind.RunMacro }, StepWords.Macro, "{macro}"),
+            Word(new() { Kind = StepKind.PrintWindow }, StepWords.Printer, "{printer}"));
+        Assert.Empty(failed);
+        Assert.Contains("Semicolon", string.Join(" ", log));
+        Assert.DoesNotContain("KeyA", string.Join(" ", log));
+        Assert.Equal(["text:30 40", "text:near", "text:28 38", "text:other"], log.Where(l => l.StartsWith("text")));
+        Assert.EndsWith("on HP LaserJet", Assert.Single(desk.Done));
+    }
+
+    [Fact]
+    public async Task A_variable_that_does_not_fit_stops_the_macro_and_tells_why()
+    {
+        foreach (var (step, why) in new (MacroStep, string)[]
+        {
+            (Word(new() { Kind = StepKind.KeyPress, Key = "KeyA" }, StepWords.Key, "{x}"), "\"wrong\" is not a key that macros can press."), (Word(new() { Kind = StepKind.KeyPress, Key = "KeyA" }, StepWords.Key, "{none}"), "The variable for the key, {none}, has no value."),
+            (Word(new() { Kind = StepKind.KeyPress, Key = "KeyA" }, StepWords.Key, ""), "No variable is chosen for the key."), (Word(new() { Kind = StepKind.IfPixel }, StepWords.Color, "{x}"), "\"wrong\" is not a color. It must be like #FF0000."),
+            (Word(new() { Kind = StepKind.RunMacro }, StepWords.Macro, "{x}"), "There is no macro called \"wrong\"."), (Word(new() { Kind = StepKind.FindImage }, StepWords.Image, "{x}"), "The image file wrong was not found.")
+        })
+        {
+            var (log, failed) = await Play(new(), _ => { }, Make("x", "wrong"), step, Say("after"));
+            Assert.Contains(why, Assert.Single(failed));
+            Assert.Empty(log);
+        }
+    }
+
+    [AvaloniaFact]
+    public void Choices_have_Manual_and_Variable()
+    {
+        using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        MacroStep[] mine = [Make("count", "1"), new() { Kind = StepKind.Screenshot, Variable = "screenshot_file" }, new() { Kind = StepKind.WaitInput, Variable = "pressed" }, Make("color", "#FF0000")];
+        foreach (var (step, what, text, told) in new (MacroStep, string, string, string)[]
+        {
+            (new() { Kind = StepKind.KeyPress, Key = "KeyA", Modifiers = ["ControlLeft"] }, StepWords.Key, "{pressed}", "Press Ctrl + {pressed}"), (new() { Kind = StepKind.WaitInput, Key = "KeyA" }, StepWords.Key, "{pressed}", "Wait until you press {pressed}"),
+            (new() { Kind = StepKind.FindPixel, Color = "#00FF00", Tolerance = 3 }, StepWords.Color, "{color}", "Find the color {color}"), (new() { Kind = StepKind.FindImage }, StepWords.Image, "{screenshot_file}", "the image {screenshot_file}"),
+            (new() { Kind = StepKind.RunMacro }, StepWords.Macro, "{count}", "Run the macro {count}"), (new() { Kind = StepKind.PrintWindow }, StepWords.Printer, "{count}", ""),
+            (new() { Kind = StepKind.ChangeProfile, Part = "" }, StepWords.Profile, "{count}", "{count}")
+        })
+        {
+            var d = Open(model, step, mine);
+            Press(d, "Variable");
+            Assert.Equal(text, StepWords.Of(d.Step, what));
+            Assert.Contains(told, MacroText.Describe(d.Step));
+            if (step.Kind is StepKind.KeyPress or StepKind.FindPixel or StepKind.FindImage or StepKind.RunMacro) UiTests.Shot(d, $"244-variable-{step.Kind}");
+            Press(d, "Manual");
+            Assert.Null(d.Step.Words);
+            Assert.Equal((step.Key, step.Color), (d.Step.Key, d.Step.Color));
+            d.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void A_profile_and_a_macro_are_found_by_name()
+    {
+        using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        string name = model.Config.Profiles[0].Name;
+        Assert.True(model.IsActive(null, name.ToUpperInvariant()));
+        Assert.Throws<InvalidOperationException>(() => model.IsActive(null, "no such"));
+        Macro other = new() { Id = "b", Name = "Other" }, first = new() { Id = "a", Name = "First", Steps = [Word(new() { Kind = StepKind.RunMacro }, StepWords.Macro, "{x}")] };
+        model.Config.Macros.AddRange([first, other]);
+        Assert.Single(MacroExe.Unfit(model.Config, first));
+        model.LendMacros();
+        model.Variables.Set("x", "other");
+        Assert.Equal("b", model.Variables.Fill(first.Steps[0]).MacroId);
     }
 }

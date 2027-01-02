@@ -99,7 +99,11 @@ public static class MacroText
     public static Func<string?, string?> ProfileName { get; set; } = _ => null;
     public static Func<string, string> PartName { get; set; } = part => part;
 
-    static string ProfileOf(MacroStep s) => V(ProfileName(s.Profile) is { } name ? $"\"{name}\"" : s.Profile == null ? "(none chosen)" : "(deleted)");
+    static string ProfileOf(MacroStep s) => Word(s, StepWords.Profile, V(ProfileName(s.Profile) is { } name ? $"\"{name}\"" : s.Profile == null ? "(none chosen)" : "(deleted)"));
+    /// <summary>What is chosen in a step, or the variable that takes its place.</summary>
+    static string Word(MacroStep s, string what, string chosen) => StepWords.Of(s, what) is { } text ? V(text.Trim() is { Length: > 0 } t ? t : "(no variable chosen)") : chosen;
+    static string KeyOf(MacroStep s) => Word(s, StepWords.Key, KeyLabels.InMacro(s.Key));
+    static string MacroOf(MacroStep s) => Word(s, StepWords.Macro, V(MacroName(s.MacroId) ?? "(none chosen)"));
     static string PartOf(MacroStep s) => V(s.Part is { Length: > 0 } part ? PartName(part) : "(none chosen)");
 
     /// <summary>The name in the settings window, and the one in the line of the step.</summary>
@@ -146,7 +150,7 @@ public static class MacroText
     /// <summary>What a button does without a macro, in as few words as possible.</summary>
     public static string Short(MacroStep s) => s.Kind switch
     {
-        StepKind.KeyDown => KeyLabels.InMacro(s.Key),
+        StepKind.KeyDown => KeyOf(s),
         StepKind.MouseDown => Click(s.Button),
         StepKind.Shortcut => Shortcuts.FirstOrDefault(k => k.Keys.SequenceEqual(s.Shortcut ?? [])).Name ?? Keys(s.Shortcut),
         StepKind.DeckPage => DeckPageText(s.Page),
@@ -224,9 +228,9 @@ public static class MacroText
     /// <summary>What a step does, without the variables that come with it.</summary>
     public static string What(MacroStep s) => s.Kind switch
     {
-        StepKind.KeyPress => $"Press {With(s, KeyLabels.InMacro(s.Key))}",
-        StepKind.KeyDown => s.Ms > 0 ? $"Hold {With(s, KeyLabels.InMacro(s.Key))} for {Time(s, StepNumbers.Ms, s.Ms)}" : $"Press {With(s, KeyLabels.InMacro(s.Key))} down",
-        StepKind.KeyUp => $"Let {With(s, KeyLabels.InMacro(s.Key))} up",
+        StepKind.KeyPress => $"Press {With(s, KeyOf(s))}",
+        StepKind.KeyDown => s.Ms > 0 ? $"Hold {With(s, KeyOf(s))} for {Time(s, StepNumbers.Ms, s.Ms)}" : $"Press {With(s, KeyOf(s))} down",
+        StepKind.KeyUp => $"Let {With(s, KeyOf(s))} up",
         StepKind.Shortcut => $"Shortcut {V(Keys(s.Shortcut))}",
         StepKind.Office => $"{OfficeCatalog.Find(s.Target)?.Name ?? s.Target}: {(string.IsNullOrWhiteSpace(s.Text) ? "(nothing chosen)" : s.Text)}",
         StepKind.GamepadPress => $"Press {GamepadName(s.Gamepad)} on the controller",
@@ -238,7 +242,7 @@ public static class MacroText
         StepKind.Wait => $"Wait {Time(s, StepNumbers.Ms, s.Ms)}" + (s.RandomMs > 0 ? s.RandomMinMs > 0 || StepNumbers.Any(s, StepNumbers.RandomMinMs) ? $" and {Time(s, StepNumbers.RandomMinMs, s.RandomMinMs)} to {Time(s, StepNumbers.RandomMs, Math.Max(s.RandomMinMs ?? 0, s.RandomMs.Value))} more" : $" and up to {Time(s, StepNumbers.RandomMs, s.RandomMs)} more" : ""),
         StepKind.WaitWindow => $"Wait until the window {Window(s)} {(s.Not == true ? "is gone" : "appears")}",
         StepKind.WaitProcess => $"Wait until the program {FileName(s.Target)} {(s.Not == true ? "has closed" : "is running")}",
-        StepKind.WaitInput => s.Key != null ? $"Wait until you press {KeyLabels.InMacro(s.Key)}" : s.Button != null ? $"Wait until you press the {Name(s.Button)} mouse button" : "Wait until you press any key or mouse button",
+        StepKind.WaitInput => s.Key != null ? $"Wait until you press {KeyOf(s)}" : s.Button != null ? $"Wait until you press the {Name(s.Button)} mouse button" : "Wait until you press any key or mouse button",
         StepKind.WaitVoice => $"Wait until you say {(s.Texts is { Count: > 0 } words ? string.Join(" or ", words.Take(4).Select(w => V($"\"{w}\""))) + (words.Count > 4 ? $" or {words.Count - 4} others" : "") : "a word (none given)")}",
         StepKind.Dictate => s.SaveTo == SaveTo.File ? $"Write what you say to {SavedTo(s)}" : s.SaveTo == SaveTo.Typed ? "Type what you say" : "Write down what you say",
         StepKind.WaitSound => s.Hear is { Clips: { Count: > 0 } clips } ? $"Wait until the sound {string.Join(" or ", clips.Take(4).Select(c => V($"\"{c.Name}\"")))}{(clips.Count > 4 ? $" or {clips.Count - 4} others" : "")} is heard" : "Wait for a sound (none given)",
@@ -279,8 +283,8 @@ public static class MacroText
         StepKind.ClearClipboard => "Clear the clipboard",
         StepKind.SetClipboard => $"Put \"{Short(s.Text)}\" on the clipboard",
         StepKind.PasteClipboard => "Paste from the clipboard",
-        StepKind.WaitPixel => $"Wait until the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {V(s.Color ?? "(no color chosen)")}{Then(s)}",
-        StepKind.FindPixel => $"Find the color {V(s.Color ?? "(none chosen)")}{Then(s)}",
+        StepKind.WaitPixel => $"Wait until the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {Word(s, StepWords.Color, V(s.Color ?? "(no color chosen)"))}{Then(s)}",
+        StepKind.FindPixel => $"Find the color {Word(s, StepWords.Color, V(s.Color ?? "(none chosen)"))}{Then(s)}",
         StepKind.WaitImage => $"Wait until {Image(s)} {(s.Not == true ? "is gone from" : "is on")} the screen{(s.Not == true ? "" : Then(s))}",
         StepKind.FindImage => $"Find {Image(s)} on the screen{Then(s)}",
         StepKind.Screenshot when s.Shot == ShotAfter.Open => $"Take a screenshot of {ReadFrom(s)}",
@@ -320,7 +324,7 @@ public static class MacroText
         StepKind.IfAsk => $"IF the answer to {Question(s)} is {(s.Not == true ? "No" : "Yes")}",
         StepKind.IfVoice => $"IF the spoken answer to {Question(s)} is {(s.Not == true ? "No" : "Yes")}",
         StepKind.IfVariable => $"IF {VariableName(s)} {(Tests[(int)(s.Test ?? TextTest.Equals)] is var (so, not) && s.Not == true ? not : so)}{(s.Test == TextTest.Empty ? "" : s.Test is null or TextTest.Equals or TextTest.Contains ? $" \"{Short(s.Text)}\"" : $" {Short(s.Text)}")}",
-        StepKind.IfPixel => $"IF the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {V(s.Color ?? "(no color chosen)")}{Then(s)}",
+        StepKind.IfPixel => $"IF the pixel at {Spot(s)} {(s.Not == true ? "is not" : "is")} {Word(s, StepWords.Color, V(s.Color ?? "(no color chosen)"))}{Then(s)}",
         StepKind.FindText => $"Find {Texts(s)} on the screen{Then(s)}",
         StepKind.ScanCode => $"Find a barcode or QR code and save it to {SavedTo(s)}{Then(s)}",
         StepKind.ReadText => $"Read the text of {ReadFrom(s)} to {SavedTo(s)}",
@@ -343,9 +347,9 @@ public static class MacroText
         StepKind.Label => string.IsNullOrWhiteSpace(s.Label) ? "Label (no name)" : $"Label {LabelName(s)}",
         StepKind.GoToLabel => $"Go to label {LabelName(s)}",
         StepKind.StopMacro => "Stop this macro",
-        StepKind.RunMacro => $"Run the macro {V(MacroName(s.MacroId) ?? "(none chosen)")}",
-        StepKind.StartMacro => $"Start the macro {V(MacroName(s.MacroId) ?? "(none chosen)")} beside this one",
-        StepKind.StopOtherMacro => $"Stop the macro {V(MacroName(s.MacroId) ?? "(none chosen)")}",
+        StepKind.RunMacro => $"Run the macro {MacroOf(s)}",
+        StepKind.StartMacro => $"Start the macro {MacroOf(s)} beside this one",
+        StepKind.StopOtherMacro => $"Stop the macro {MacroOf(s)}",
         StepKind.Fork => $"Start branch {BranchName(s)}",
         StepKind.WaitBranch => $"Wait until {BranchName(s)} has ended",
         StepKind.StopBranch => s.Branch == null ? "Stop this branch" : $"Stop {BranchName(s)}",
@@ -540,7 +544,7 @@ public static class MacroText
     static string Front(MacroStep s) => string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.Title) ? "in front" : Window(s);
     static string Notches(MacroStep s) => StepNumbers.Any(s, StepNumbers.Count) || Math.Abs(s.Notches) != 1 ? $" {Number(s, StepNumbers.Count, Math.Abs(s.Notches))} notches" : "";
     static string Then(MacroStep s) => s.MoveThere == true ? " and move the mouse there" : "";
-    static string Image(MacroStep s) => s.Image?.Split(':')[0].TrimEnd('a') is { Length: > 0 } size ? $"the image ({V(s.Frame is [_, _, var w, var h] ? $"{w}x{h}" : size)})" : "an image (none chosen)";
+    static string Image(MacroStep s) => StepWords.Of(s, StepWords.Image) is { } file ? $"the image {FileName(file)}" : s.Image?.Split(':')[0].TrimEnd('a') is { Length: > 0 } size ? $"the image ({V(s.Frame is [_, _, var w, var h] ? $"{w}x{h}" : size)})" : "an image (none chosen)";
 
     /// <summary>What the macro does when the step did not work out.</summary>
     static string Otherwise(MacroStep s) => (s.LateBranch != null ? $"starts {BranchName(s.LateBranch)} and " : "") + (s.Label != null ? $"goes to label {LabelName(s)}" : s.GoOn == true ? "goes on" : s.LateBranch != null ? "stops this branch" : "stops");
@@ -574,7 +578,7 @@ public static class MacroText
         void Add(bool when, string text) { if (when) all.Add(text); }
         Add(s is { Kind: StepKind.Obs, Obs: ObsAction.Source } && !string.IsNullOrWhiteSpace(s.Title), $"in the scene {s.Title}");
         Add(s.InWindow == true, "in the window in front");
-        Add(s.RandomPixels > 0, $"± {s.RandomPixels} px");
+        Add(s.RandomPixels > 0 || StepNumbers.Any(s, StepNumbers.RandomPixels), $"± {Number(s, StepNumbers.RandomPixels, s.RandomPixels)} px");
         bool stays = s.MoveThere != true && s.Kind is StepKind.FindPixel or StepKind.WaitPixel or StepKind.IfPixel or StepKind.FindImage or StepKind.WaitImage or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.IfCode or StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject;
         Add(s.Wander != null && !stays, $"wandering {s.Wander}%");
         Add(s.Kind == StepKind.Text && s.Ms > 0 || s.Kind == StepKind.Text && StepNumbers.Any(s, StepNumbers.Ms), $"{Number(s, StepNumbers.Ms, s.Ms)} ms per letter");
@@ -592,10 +596,10 @@ public static class MacroText
         Add(s.AsAdmin == true, "as administrator");
         Add(s.Finish == true && s.Kind != StepKind.Text, s.Kind == StepKind.Launch ? "waits until open" : s.Kind == StepKind.WaitFile ? "when nothing writes to it" : "waits until done");
         Add(s.Kind == StepKind.Text && s.Finish == false && s.Ms > 0, "does not wait");
-        Add(s.Tolerance > 0, $"threshold level {s.Tolerance}");
+        Add(s.Tolerance > 0 || StepNumbers.Any(s, StepNumbers.Tolerance), $"threshold level {Number(s, StepNumbers.Tolerance, s.Tolerance)}");
         Add(s.Threshold != null, $"threshold level {VoiceListener.Score(s.Threshold ?? 0)}");
         Add(s.Sentences == false, "not in sentences");
-        Add(s.FindsSizes, $"in any size, {s.Alike ?? SizeSearch.UsualAlike} % alike");
+        Add(s.FindsSizes, $"in any size, {Number(s, StepNumbers.Alike, s.Alike ?? SizeSearch.UsualAlike)} % alike");
         Add(s.Kind == StepKind.WaitScreen && (s.Count > 0 || StepNumbers.Any(s, StepNumbers.Count)), $"at least {Number(s, StepNumbers.Count, s.Count)}% of it");
         Add(s is { Kind: StepKind.WaitTime, GoOn: true }, s.On == DaysOf.Date ? "goes on at once if it has passed" : "goes on at once if it has passed today");
         Add(s.Kind is StepKind.WaitTime or StepKind.IfTime && !string.IsNullOrWhiteSpace(s.Target), $"in the time zone {s.Target}");
@@ -635,7 +639,7 @@ public static class MacroText
         Add(s.Kind == StepKind.ScanObjects && s.Area != SearchArea.Drawn && HasOtherwise(s), $"{Otherwise(s)} if there are no objects");
         Add(s is { Kind: StepKind.ReadText, CleanText: true }, "clean text");
         Add(s is { Kind: StepKind.ScanObjects, Tell: true }, "shows it too");
-        Add(s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ScanObjects && (s.Sure ?? ScreenObjects.UsualSure) != ScreenObjects.UsualSure, $"at least {s.Sure}% sure");
+        Add(s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ScanObjects && ((s.Sure ?? ScreenObjects.UsualSure) != ScreenObjects.UsualSure || StepNumbers.Any(s, StepNumbers.Sure)), $"at least {Number(s, StepNumbers.Sure, s.Sure)}% sure");
         Add(s.Kind == StepKind.AppVolume && HasOtherwise(s), $"{Otherwise(s)} if the app is not open");
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && HasOtherwise(s), $"{Otherwise(s)} if the command fails");
         Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
@@ -643,7 +647,7 @@ public static class MacroText
         Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");
         Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
         Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && (v != 100 || StepNumbers.Any(s, StepNumbers.Volume)), $"volume {Number(s, StepNumbers.Volume, s.Volume)}%");
-        Add(s.Kind is StepKind.Print or StepKind.PrintWindow, s.Printer == null ? "on the default printer" : $"on {s.Printer}");
+        Add(s.Kind is StepKind.Print or StepKind.PrintWindow, $"on {Word(s, StepWords.Printer, s.Printer ?? "the default printer")}");
         Add(s.Kind == StepKind.Wallpaper, WallpaperFits.First(f => f.Value == (s.Fit ?? WallpaperFit.Fill)).Name.ToLowerInvariant());
         Add(s.Kind == StepKind.Wallpaper && s.Count != null, $"screen {Number(s, StepNumbers.Count, s.Count)}");
         Add(s.Kind == StepKind.Office, Keys(s.Shortcut));

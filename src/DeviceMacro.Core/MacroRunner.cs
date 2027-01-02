@@ -814,7 +814,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     break;
                 case StepKind.RunMacro:
                     if (depth >= MostDepth) throw new InvalidOperationException("Macros run each other without an end.");
-                    if (s.MacroId == null || !player.Library.TryGetValue(s.MacroId, out var other)) throw new InvalidOperationException("The macro to run does not exist any more.");
+                    if (Filled(s).MacroId is not { } run || !player.Library.TryGetValue(run, out var other)) throw new InvalidOperationException("The macro to run does not exist any more.");
                     await PlayOnce(other, false, depth + 1);
                     break;
                 default:
@@ -1511,7 +1511,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
         using (watcher.Watch(s.Button == null, s.Key == null, e =>
         {
-            if (!e.Ours && !gate.On && !(e.Key != null && own.Contains(e.Key)) && e.Down && (e.Kind == SeenKind.Key && (s.Key == null ? s.Button == null : e.Key == s.Key) || e.Kind == SeenKind.Button && (s.Button == null ? s.Key == null : e.Button == s.Button))) came.TrySetResult(e.Kind == SeenKind.Button ? $"{e.Button} mouse button" : e.Key is { } key ? player.KeyName(key) : e.Other ?? "Unknown key");
+            if (!e.Ours && !gate.On && !(e.Key != null && own.Contains(e.Key)) && e.Down && (e.Kind == SeenKind.Key && (s.Key == null ? s.Button == null : e.Key == s.Key) || e.Kind == SeenKind.Button && (s.Button == null ? s.Key == null : e.Button == s.Button))) came.TrySetResult(e.Kind == SeenKind.Button ? $"{e.Button} mouse button" : e.Key is { } key ? player.Variables.KeyName(key) : e.Other ?? "Unknown key");
             return false;
         }))
         {

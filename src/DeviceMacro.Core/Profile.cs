@@ -265,6 +265,8 @@ public sealed class MacroStep
     public WhichPlace? SavedWhich { get; set; }
     /// <summary>Calculations with variables that take the place of numbers when the step is played, by the name of the property, such as X. See <see cref="StepNumbers"/>.</summary>
     public Dictionary<string, string>? Numbers { get; set; }
+    /// <summary>The same for what is not a number, such as Key or Color. What was chosen by hand stays beside it. See <see cref="StepWords"/>.</summary>
+    public Dictionary<string, string>? Words { get; set; }
     /// <summary>The strength of Wi-Fi that is waited for or compared, in percent. Null is without a limit.</summary>
     public int? Least { get; set; }
     public int? Most { get; set; }
@@ -327,6 +329,7 @@ public sealed class MacroStep
         if (Weekdays != null) s.Weekdays = [.. Weekdays];
         if (Fixes != null) s.Fixes = [.. Fixes];
         if (Numbers != null) s.Numbers = new(Numbers);
+        if (Words != null) s.Words = new(Words);
         s.If = If?.Copy();
         s.Hear = Hear?.Copy();
         if (Frame != null) s.Frame = [.. Frame];
