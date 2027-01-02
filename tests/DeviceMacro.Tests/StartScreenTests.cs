@@ -81,6 +81,24 @@ public class StartScreenTests
         w.Close();
     }
 
+    /// <summary>A window that closes too early, as at the end of a test, never runs what was left for it.</summary>
+    sealed class Gone : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state) { }
+    }
+
+    [AvaloniaFact]
+    public async Task A_window_that_is_gone_does_not_stop_the_small_pictures()
+    {
+        string image = Path.Combine(Temp(), "House.png");
+        ImageFiles.Save(ImageDoc.Of(Scene()), image);
+        var before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new Gone());
+        try { _ = SmallPictures.Of(RecentKind.Image, image); }
+        finally { SynchronizationContext.SetSynchronizationContext(before); }
+        Assert.NotNull(await SmallPictures.Of(RecentKind.Image, image).WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
     [Fact]
     public void Many_macros_do_not_push_images_out_of_the_list()
     {

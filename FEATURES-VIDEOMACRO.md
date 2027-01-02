@@ -4,6 +4,8 @@ Every function of **VideoMacro** in [DeviceMacro](README.md), and what each does
 
 Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [MacroPad](FEATURES-MACROPAD.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [ImageMacro](FEATURES-IMAGEMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
 
+![A video open in VideoMacro with its tracks below](docs/images/videomacro.png)
+
 **On this page**
 
 - [All functions](#all-functions) · [How they work](#how-they-work) · [Recording the screen](#recording-the-screen) · [Captions](#captions) · [Keys](#keys)

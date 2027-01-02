@@ -4,6 +4,8 @@ Every function of **MacroPad** in [DeviceMacro](README.md), and what each does. 
 
 Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [ImageMacro](FEATURES-IMAGEMACRO.md) · [VideoMacro](FEATURES-VIDEOMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
 
+![A grid of buttons in MacroPad and the settings of one key](docs/images/macropad.png)
+
 **On this page**
 
 - [All functions](#all-functions) · [On the screen](#on-the-screen) · [Good to know](#good-to-know)

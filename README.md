@@ -43,6 +43,10 @@ The links open lists that tell every function and what it does.
     <td><img src="docs/images/macro-recorder.png" alt="A macro with two branches side by side"><br><b>Macro Recorder:</b> steps, and branches that play at the same time</td>
     <td><img src="docs/images/imagemacro.png" alt="An image open in ImageMacro with the curves tool"><br><b>ImageMacro:</b> layers, screenshots and QR codes</td>
   </tr>
+  <tr>
+    <td><img src="docs/images/macropad.png" alt="A grid of buttons in MacroPad and the settings of one key"><br><b>MacroPad:</b> buttons of your own on the screen</td>
+    <td><img src="docs/images/videomacro.png" alt="A video open in VideoMacro with its tracks below"><br><b>VideoMacro:</b> cut and join videos</td>
+  </tr>
 </table>
 
 ## Supported devices

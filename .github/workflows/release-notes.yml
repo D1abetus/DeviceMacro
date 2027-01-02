@@ -1,0 +1,34 @@
+name: Update release notes
+
+# Gives the releases the texts in docs/release-notes. It changes only the texts: no version, file or title.
+on:
+  push:
+    branches: [main]
+    paths: ["docs/release-notes/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v7
+      - name: Give each release its text
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The app looks for updates in the latest release, so it must stay the same.
+          latest=$(gh release view --json tagName --jq .tagName)
+          for file in docs/release-notes/v*.md; do
+            tag=$(basename "$file" .md)
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              echo "$tag is not released"
+              continue
+            fi
+            gh release edit "$tag" --notes-file "$file"
+          done
+          gh release edit "$latest" --latest
