@@ -44,7 +44,10 @@ public sealed class Screenshots(string home, Func<Picture, ShotFormat, int, byte
         return file;
     }
 
-    string Save(Picture picture, MacroStep s)
+    public byte[] Encode(Picture picture, ShotFormat format) => encode(picture, format, Quality);
+
+    /// <summary>Saves a picture with the folder, name and file type of a step, and returns the file.</summary>
+    public string Save(Picture picture, MacroStep s)
     {
         var now = DateTime.Now;
         var format = s.SaveAs ?? ShotFormat.Png;

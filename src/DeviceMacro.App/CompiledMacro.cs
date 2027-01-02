@@ -42,7 +42,7 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
         _player = new(input)
         {
             Sounds = sounds, Desktop = desktop, Watcher = watcher, Locked = locked, Voice = voice, Speaker = speaker, Hearing = hearing, Gamepad = gamepad, Screenshots = new(Paths.Screenshots, PictureFile.Encode),
-            Library = config.Macros.ToDictionary(m => m.Id), Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}")
+            Messages = null, Library = config.Macros.ToDictionary(m => m.Id), Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}")
         };
         (_player.Variables.KeyName, _player.Variables.ReadImage) = (KeyLabels.InMacro, ImageFile.Read);
         // Each program has values of its own, because two of them, or the app, would write over each other's.

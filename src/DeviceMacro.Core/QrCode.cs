@@ -37,6 +37,21 @@ public static class QrCode
             throw new InvalidOperationException("There is too much text for a QR code. Make it shorter.", e);
         }
     }
+
+    /// <summary>A black and white picture of a code, with the empty edge that readers need, at least 400 pixels wide.</summary>
+    public static Picture Draw(string text)
+    {
+        const int edge = 4, least = 400;
+        var squares = Make(text);
+        int count = squares.GetLength(0) + 2 * edge, size = Math.Max(4, (least + count - 1) / count), side = count * size;
+        var pixels = new byte[side * side * 4];
+        Array.Fill(pixels, (byte)255);
+        for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+                if (y / size - edge is >= 0 and var row && x / size - edge is >= 0 and var column && row < squares.GetLength(0) && column < squares.GetLength(1) && squares[row, column])
+                    pixels.AsSpan((y * side + x) * 4, 3).Clear();
+        return new(side, side, pixels);
+    }
 }
 
 /// <summary>Writes things in the way that phones understand them in a QR code.</summary>

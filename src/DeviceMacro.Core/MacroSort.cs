@@ -8,6 +8,8 @@ public sealed partial class Config
     public MacroSort MacroSort { get; set; }
     /// <summary>The ids of the macros in the order that the person has dragged them to. A macro that is not in it is after the others.</summary>
     public List<string> MacroOrder { get; set; } = [];
+    /// <summary>The folders without macros are in sight in the list of folders. Otherwise they are behind one line.</summary>
+    public bool ShowEmptyFolders { get; set; }
     /// <summary>The folders show the macros as rows instead of cards.</summary>
     public bool MacroRows { get; set; }
 

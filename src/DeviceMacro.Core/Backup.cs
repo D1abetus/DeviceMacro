@@ -71,6 +71,10 @@ public static class Backup
     internal static void Write(string file, string settings, bool macrosOnly, string home, Version version)
     {
         var config = Config.Parse(settings);
+        // They could be opened only on this computer, and a backup can go anywhere.
+        var hidden = config.Macros.SelectMany(m => m.AllSteps).Where(s => s.Secret != null).ToList();
+        foreach (var s in hidden) s.Secret = null;
+        if (hidden.Count > 0) settings = config.ToJson();
         var note = new BackupNote { Format = Format, Version = version.ToString(), Made = DateTime.Now, MacrosOnly = macrosOnly };
         var files = new List<(string From, string Name)>();
         foreach (var (folder, name) in OwnFiles(config))

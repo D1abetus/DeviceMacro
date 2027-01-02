@@ -15,7 +15,7 @@ namespace DeviceMacro.App;
 public sealed record MacroBranches(IReadOnlyList<string> Names, string Here, string Free);
 
 /// <summary>The settings window of one step. It works on a copy, which counts only after OK.</summary>
-public sealed class StepDialog : Dialog
+public sealed partial class StepDialog : Dialog
 {
     readonly AppModel _model;
     readonly List<Action> _onCapture = [];
@@ -202,7 +202,7 @@ public sealed class StepDialog : Dialog
         ],
         StepKind.Text => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), Ui.Row(new TextBlock { Text = "Speed" }, Num(s, StepNumbers.Ms, s.Ms ?? 0, 0, 5000, 10, v => s.Ms = v), Ui.Hint("ms per letter (0 = fastest)")),
             // Up to version 0.11 there was no choice, and typing was always finished first.
-            Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here.")],
+            Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here. Type a hidden text is for them.")],
         StepKind.TypeDate => [DateFormat(s)],
         StepKind.FindPixel => [Frame("Color", ColorChoice(s, false), ColorThreshold(s)), Frame("Where to search", AreaChoice(s, false)),
             Found(s, "pixel"), Limit(s, "If it is not found"), Test("Test", FindNow)],
@@ -341,6 +341,7 @@ public sealed class StepDialog : Dialog
             .. _model.PadPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.PadPages.First().Id, v => s.Page = v))],
         StepKind.DeckPage => [Field("Page of the Stream Deck in this profile", Ui.Choice([("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous),
             .. _model.DeckPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.DeckPages.First().Id, v => s.Page = v))],
+        _ when MoreParts(s) is { } more => more,
         _ => [Ui.Choice(MacroText.MediaActions, s.Media ?? MediaAction.PlayPause, v => s.Media = v)]
     };
 
@@ -1534,26 +1535,45 @@ public sealed class StepDialog : Dialog
     Control[] ListLines(MacroStep s)
     {
         // Only one of the two is kept in the step. The other one stays here while the window is open.
+        bool excel = _excelRows ??= MacroVariables.IsExcelRows(s);
+        if (excel && s.Target != null) return
+        [
+            WhereLines(s, 2), Path(s.Target, v => s.Target = v, "Choose an Excel file", types: ExcelFiles), Sheet(s),
+            Check("The first row has titles, and is left out", s.SkipFirst, v => s.SkipFirst = v)
+        ];
         Control source = s.Target == null ? Lines(s.Text, v => s.Text = v)
             : Path(s.Target, v => s.Target = v, "Choose a text file", types: new FilePickerFileType("Text files") { Patterns = ["*.txt", "*.csv"] });
         if (source is TextBox lines) lines.TextWrapping = TextWrapping.NoWrap;
         return
         [
-            Pick<bool>([("Write them here", false), ("From a text file", true)], s.Target != null, v => Redraw(() =>
-            {
-                if (v == (s.Target != null)) return;
-                (_listFile, _listText) = v ? (_listFile, s.Text) : (s.Target, _listText);
-                s.Target = v ? _listFile ?? "" : null;
-                s.Text = v ? null : _listText ?? "";
-            })),
+            WhereLines(s, s.Target == null ? 0 : 1),
             source
         ];
+    }
+
+    /// <summary>The lines come from the rows of an Excel file, also before one is chosen.</summary>
+    bool? _excelRows;
+
+    /// <summary>0 is here, 1 a text file and 2 an Excel file.</summary>
+    Control WhereLines(MacroStep s, int now)
+    {
+        List<(string, int)> places = [("Write them here", 0), ("From a text file", 1)];
+        if (s.Each == true) places.Add(("From an Excel file", 2));
+        return Pick<int>([.. places], now, v => Redraw(() =>
+        {
+            if (v == now) return;
+            if (now == 0) _listText = s.Text;
+            else if (now == 1) _listFile = s.Target;
+            _excelRows = v == 2;
+            (s.Target, s.Text, s.Title, s.SkipFirst) = (v switch { 0 => null, 1 => _listFile ?? "", _ => "" }, v == 0 ? _listText ?? "" : null, null, v == 2 ? true : null);
+        }));
     }
 
     Control[] EachLineParts(MacroStep s) =>
     [
         Frame("Lines", ListLines(s)), VariableChoice(s, "Put the line in"),
         Hint("Everything between REPEAT and END REPEAT is played once for each line, from the first to the last. In the steps inside, write the name of the variable in braces, or choose it with Insert a variable."),
+        .. _excelRows == true ? [Hint($"The cells of the row are in {{{Shown(s)}_A}}, {{{Shown(s)}_B}} and so on, by the letters of their columns, and the number of the row in {{{Shown(s)}_row}}. The variable itself has the whole row, with tabs between the cells. Dates come like 2027-01-31.")] : Array.Empty<Control>(),
         Hint("To go through a list that is in a variable, write only its name in braces here, such as {wifi_networks}."),
         Hint("The file is read when the repeating begins. Empty lines at its end do not count, and without any lines the steps inside are not played.")
     ];

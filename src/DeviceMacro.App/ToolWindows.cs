@@ -182,7 +182,7 @@ public sealed class AutoClickWindow : Window
         Show();
     }
 
-    void Show()
+    new void Show()
     {
         bool on = _model.Clicks;
         _spot.Text = S.X is { } x ? $"X {x}, Y {S.Y ?? 0}" : "Where the mouse is";

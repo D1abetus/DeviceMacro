@@ -64,6 +64,19 @@ public static class MacroCheck
             case StepKind.Url when string.IsNullOrWhiteSpace(s.Target): return "No web address is given";
             case StepKind.RunMacro or StepKind.StartMacro or StepKind.StopOtherMacro when !given(StepWords.Macro):
                 return s.MacroId is not { Length: > 0 } id ? "No macro is chosen" : find(id) == null ? "The macro to run does not exist any more" : null;
+            case StepKind.ReadFile or StepKind.ReadExcel: return File(s.Target, "file");
+            case StepKind.ListFolder: return File(s.Target, "folder");
+            case StepKind.MakeFolder when string.IsNullOrWhiteSpace(s.Target): return "No folder is chosen";
+            case StepKind.WriteExcel when string.IsNullOrWhiteSpace(s.Target): return "No Excel file is chosen";
+            case StepKind.Zip: return File(s.Target, "file or folder");
+            case StepKind.Unzip: return File(s.Target, "zip file");
+            case StepKind.ChangeText when s.Edit is null or TextChange.Replace or TextChange.Find && string.IsNullOrEmpty(s.Arguments): return "The text to look for is not given";
+            case StepKind.TypeSecret when string.IsNullOrEmpty(s.Secret): return "No hidden text is written";
+            case StepKind.SoundDevice when string.IsNullOrWhiteSpace(s.Target): return "No sound device is chosen";
+            case StepKind.DiscordMessage when string.IsNullOrWhiteSpace(s.Title): return "No channel of Discord is chosen";
+            case StepKind.Email when string.IsNullOrWhiteSpace(s.Arguments): return "No e-mail address is given";
+            case StepKind.DiscordMessage or StepKind.Email when s.Attach == Attachment.File: return File(s.Target, "file to send");
+            case StepKind.MakeCode when string.IsNullOrWhiteSpace(s.Arguments): return "The QR code has no text";
             case StepKind.Sound: return File(s.Target, "sound");
             case StepKind.Print or StepKind.DeleteFile: return File(s.Target, "file");
             case StepKind.Wallpaper: return File(s.Target, "picture");

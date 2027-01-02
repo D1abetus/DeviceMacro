@@ -202,7 +202,7 @@ public sealed class MacroFolderPage : UserControl
     {
         _rows.Clear();
         var list = new StackPanel { Spacing = 4 };
-        void Add(MacroFolder? f, string hex, Geometry icon, string name, int count)
+        void Add(MacroFolder? f, string hex, Geometry icon, string name, int count, Panel into)
         {
             bool open = f?.Id == _folder && Sought.Length == 0;
             var tile = new FolderTile(hex, icon, 30);
@@ -241,15 +241,17 @@ public sealed class MacroFolderPage : UserControl
                 }
             }
             _rows.Add((f, row));
-            list.Children.Add(row);
+            into.Children.Add(row);
         }
-        Add(null, "#A9B2BD", FolderLooks.All, "All macros", Config.Macros.Count);
+        Add(null, "#A9B2BD", FolderLooks.All, "All macros", Config.Macros.Count, list);
         var counts = Config.Macros.CountBy(m => m.Folder ?? "").ToDictionary();
-        foreach (var f in Config.Folders)
+        void AddFolder(MacroFolder f, Panel into)
         {
             var (hex, icon) = FolderLooks.Of(f);
-            Add(f, hex, FolderLooks.Icons[icon], f.Name, counts.GetValueOrDefault(f.Id));
+            Add(f, hex, FolderLooks.Icons[icon], f.Name, counts.GetValueOrDefault(f.Id), into);
         }
+        foreach (var f in Config.Folders.Where(f => counts.ContainsKey(f.Id))) AddFolder(f, list);
+        ShowEmpty([.. Config.Folders.Where(f => !counts.ContainsKey(f.Id))], list, AddFolder);
         var add = new Button { Content = "New folder", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
         add.Click += (_, _) => Ui.AskName(add, "", name =>
         {
@@ -264,6 +266,50 @@ public sealed class MacroFolderPage : UserControl
         _side.Width = _used == null ? 220 : 190;
         _side.Child = new DockPanel { Children = { add, scroll } };
         if (offset != default) Dispatcher.UIThread.Post(() => scroll.Offset = offset, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Opens the line of the empty folders while a macro is dragged over it, and its place. Null without such folders.</summary>
+    (Button Line, Action Open)? _empty;
+
+    /// <summary>The folders without macros are behind one line, which the person opens and closes.</summary>
+    void ShowEmpty(List<MacroFolder> folders, StackPanel list, Action<MacroFolder, Panel> add)
+    {
+        _empty = null;
+        if (folders.Count == 0) return;
+        var inside = new StackPanel { Spacing = 4 };
+        foreach (var f in folders) add(f, inside);
+        var arrow = new ContentControl { VerticalAlignment = VerticalAlignment.Center, Width = 30, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var content = new Grid
+        {
+            ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10,
+            Children = { arrow, new TextBlock { Text = "Empty folders", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = $"{folders.Count}", Margin = new(0, 0, 10, 0), Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center } }
+        };
+        foreach (var (i, part) in content.Children.Index()) Grid.SetColumn(part, i);
+        var line = new Button
+        {
+            Content = content, Padding = new(8, 5), MinHeight = 34, CornerRadius = new(8), BorderThickness = new(1.5), BorderBrush = Brushes.Transparent, Background = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+        void Show(bool on)
+        {
+            arrow.Content = new MacroEditor.Icon(on ? StepsPane.Up : StepsPane.Down, Ui.Muted, 15, 3.2);
+            AutomationProperties.SetName(line, on ? "Collapse empty folders" : "Expand empty folders");
+            ToolTip.SetTip(line, on ? "Collapse" : "Expand");
+            foreach (var (f, row) in _rows)
+                // The open folder is never out of sight.
+                if (inside.Children.Contains(row)) row.IsVisible = on || f?.Id == _folder && Sought.Length == 0;
+            inside.IsVisible = inside.Children.Any(c => c.IsVisible);
+        }
+        Show(Config.ShowEmptyFolders);
+        line.Click += (_, _) =>
+        {
+            Config.ShowEmptyFolders = !Config.ShowEmptyFolders;
+            Show(Config.ShowEmptyFolders);
+            _model.SaveSoon();
+        };
+        _empty = (line, () => Show(true));
+        list.Children.Add(line);
+        list.Children.Add(inside);
     }
 
     void Open(string? folder)
@@ -760,7 +806,9 @@ public sealed class MacroFolderPage : UserControl
         Rect Of(Visual v) => v.TranslatePoint(default, _over) is { } p ? new(p, v.Bounds.Size) : default;
         if (Of(_side).Contains(_at))
         {
-            _into = _rows.FirstOrDefault(r => r.Folder != null && Of(r.Row).Contains(_at) && _dragged.Any(m => m.Folder != r.Folder.Id)).Folder;
+            // A macro can be dropped in an empty folder too.
+            if (_empty is var (line, open) && Of(line).Contains(_at)) open();
+            _into = _rows.FirstOrDefault(r => r.Folder != null && r.Row.IsEffectivelyVisible && Of(r.Row).Contains(_at) && _dragged.Any(m => m.Folder != r.Folder.Id)).Folder;
             Light(_into);
             return;
         }

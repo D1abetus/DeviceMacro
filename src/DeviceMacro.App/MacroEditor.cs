@@ -1152,7 +1152,7 @@ public sealed partial class MacroEditor : UserControl
     long _playPressed = long.MinValue / 2;
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
-    internal static bool CanStay(Macro m) => m.AsPlayed().AllSteps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
+    internal static bool CanStay(Macro m) => m.AsPlayed().AllSteps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.MouseDrag or StepKind.DiscordMessage or StepKind.Email or StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
         or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.StartMacro or StepKind.Message or StepKind.Ask or StepKind.Choose or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject));
 
     /// <summary>

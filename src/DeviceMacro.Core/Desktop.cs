@@ -59,6 +59,30 @@ public interface IDesktop
     IReadOnlyList<string> SoundPrograms();
     /// <summary>Sets the volume of a program, 0 to 100, and lets it be heard. Without a volume it is muted or unmuted: On is heard, like in OBS. False when Windows has no volume for it, because it is not open or has played nothing.</summary>
     bool ChangeSound(string program, int? volume, Turn turn);
+    /// <summary>The volume of the whole computer, 0 to 100, or null without an output.</summary>
+    int? SystemVolume();
+    /// <summary>Sets the volume of the computer and lets it be heard. Without a volume it is muted or unmuted: On is heard.</summary>
+    void SetSystemVolume(int? volume, Turn turn);
+    /// <summary>Mutes or unmutes the microphone that Windows uses, for every program. On is heard.</summary>
+    void SetMicrophone(Turn turn);
+    /// <summary>Makes a sound device the one that Windows uses.</summary>
+    /// <param name="name">A part of the name is enough.</param>
+    /// <param name="playing">Speakers or headphones, and otherwise a microphone.</param>
+    void UseSoundDevice(string name, bool playing);
+    /// <summary>The brightness of every screen that lets it be changed, in percent. Throws when there is none.</summary>
+    Task SetBrightness(int percent, CancellationToken stop);
+    void TurnScreenOff();
+    /// <summary>The dark look of Windows and its programs.</summary>
+    void SetDarkMode(Turn turn);
+    /// <summary>Keeps the computer and its screen from going to sleep by themselves, until it is turned off or this app closes.</summary>
+    void KeepAwake(Turn turn);
+    /// <summary>The names of the cameras.</summary>
+    IReadOnlyList<string> Cameras();
+    /// <summary>Takes a picture with a camera. Its light is on for a moment.</summary>
+    /// <param name="camera">A part of the name, or empty for the first one.</param>
+    Picture TakePhoto(string? camera, CancellationToken stop);
+    /// <summary>Shows a picture, such as a QR code, and returns when the person has closed it.</summary>
+    Task ShowPicture(Picture picture, string title, CancellationToken stop);
     /// <summary>Moves a file or folder to the Recycle Bin.</summary>
     void Recycle(string path);
     /// <summary>The text on the clipboard. Empty when there is none.</summary>

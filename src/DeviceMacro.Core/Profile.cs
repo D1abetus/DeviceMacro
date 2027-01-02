@@ -22,11 +22,15 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth,
     Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog,
     Group, EndGroup,
-    WheelMenu }
+    WheelMenu,
+    ChangeText, ReadFile, ListFolder, MakeFolder, Zip, Unzip, ReadExcel, WriteExcel, MouseDrag, TypeSecret,
+    SystemVolume, MuteMicrophone, SoundDevice, Brightness, ScreenOff, DarkMode, KeepAwake, DiscordMessage, Email, MakeCode, CameraPicture }
 public static class StepKinds
 {
     /// <summary>The step starts another macro, which must be at hand.</summary>
     public static bool PlaysMacro(this StepKind k) => k is StepKind.RunMacro or StepKind.StartMacro;
+    /// <summary>These steps, all from after version 0.49, can save something to <see cref="MacroStep.Variable"/>.</summary>
+    public static bool SavesMore(this StepKind k) => k is StepKind.ChangeText or StepKind.ReadFile or StepKind.ListFolder or StepKind.ReadExcel or StepKind.SystemVolume or StepKind.MakeCode or StepKind.CameraPicture;
 }
 /// <summary>What the person chooses while a macro plays.</summary>
 public enum ChoiceOf { List, File, Folder, Date, Color, Duration }
@@ -312,6 +316,27 @@ public sealed class MacroStep
 
     /// <summary>What is measured of the computer. Null is the processor. Count is the percent or the degrees that an IF compares it with.</summary>
     public Load? Load { get; set; }
+
+    /// <summary>What is done to a text, see <see cref="TextWork"/>.</summary>
+    public TextChange? Edit { get; set; }
+    public bool? MatchCase { get; set; }
+    /// <summary>What is looked for in a text is a pattern (a regular expression of .NET).</summary>
+    public bool? Pattern { get; set; }
+    /// <summary>Everything that fits is saved, each on a line of its own, instead of only the first.</summary>
+    public bool? AllMatches { get; set; }
+    /// <summary>What is read from or written to an Excel file. Target is the file, Title the sheet, and Arguments the cell or the row.</summary>
+    public ExcelPart? Cells { get; set; }
+    /// <summary>A REPEAT for each row of an Excel file leaves the first one out, because it has titles.</summary>
+    public bool? SkipFirst { get; set; }
+    /// <summary>Where a drag with the mouse ends. X and Y are where it begins, and Ms is how long the way takes.</summary>
+    public int? ToX { get; set; }
+    public int? ToY { get; set; }
+    /// <summary>A text that only the same Windows user on the same computer can open, see <see cref="MacroPlayer.Reveal"/>. Backups and exports leave it out.</summary>
+    public string? Secret { get; set; }
+    /// <summary>What goes along with a message. Null is nothing, and for a file Target is the file.</summary>
+    public Attachment? Attach { get; set; }
+    /// <summary>An e-mail opens in the person's own e-mail program instead of being sent from their account.</summary>
+    public bool? InMailProgram { get; set; }
 
     /// <summary>The step is not played, and an IF, REPEAT or group not with anything that is inside it. See <see cref="Macro.AsPlayed"/>.</summary>
     public bool? Off { get; set; }

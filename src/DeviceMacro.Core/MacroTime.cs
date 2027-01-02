@@ -192,6 +192,12 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.MouseDown: return ToSpot(s) + Just(ms);
                 case StepKind.MouseUp or StepKind.Scroll: return ToSpot(s);
                 case StepKind.MouseMove: return Way(s);
+                case StepKind.MouseDrag:
+                    var drag = ToSpot(s) + Just(ms + 2 * MacroPlayer.Settle);
+                    if (_mouse != null) _mouse = (s.ToX ?? 0, s.ToY ?? 0, s.InWindow == true);
+                    return drag;
+                case StepKind.Zip or StepKind.Unzip: return new(0, 0, Open: s.Finish == true);
+                case StepKind.DiscordMessage or StepKind.Email or StepKind.CameraPicture or StepKind.MakeCode: return new(0, 0, Open: true);
                 case StepKind.MousePath:
                     var way = MouseTrail.Parse(s.Trail);
                     if (way.Count > 0) _mouse = (way[^1].X, way[^1].Y, false);

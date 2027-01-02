@@ -200,7 +200,7 @@ public static class MacroBlocks
     }
 
     static bool NeedsVariable(MacroStep s) => s is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || s.Each == true
-        || s.Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.SaveLoad or StepKind.ReadSignal or StepKind.ReadZone or StepKind.ScanWifi or StepKind.ScanBluetooth
+        || s.Kind is StepKind.ChangeText or StepKind.ReadFile or StepKind.ListFolder or StepKind.ReadExcel or StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.SaveLoad or StepKind.ReadSignal or StepKind.ReadZone or StepKind.ScanWifi or StepKind.ScanBluetooth
         || (s.If ?? s).Kind == StepKind.IfVariable;
 }
 
@@ -222,6 +222,23 @@ public static class MacroFiles
     public static string ToPrint(string? typed) => Found(typed, "No file to print is chosen.");
     /// <summary>The picture that a step sets as the wallpaper, or what is wrong with it.</summary>
     public static string ToShow(string? typed) => Found(typed, "No picture is chosen for the wallpaper.");
+
+    public static string ReadText(string? typed) => FileWork.Read(MacroRunner.FilePath(typed));
+    public static string ListFolder(MacroStep s) => FileWork.List(MacroRunner.FilePath(s.Target), s.Arguments, s.Details == true, s.AllMatches == true);
+    public static List<string> ReadExcel(MacroStep s) => OfficeFiles.Read(MacroRunner.FilePath(s.Target), s);
+
+    /// <summary>What goes along with a message, or null.</summary>
+    public static (string Name, byte[] Data)? ToSend(MacroStep s, IDesktop desk, Screenshots? shots)
+    {
+        if (s.Attach is null or Attachment.None) return null;
+        if (s.Attach == Attachment.File)
+        {
+            string file = Found(s.Target, "No file to send is chosen.");
+            return new FileInfo(file).Length > Messages.MostForMail ? throw new InvalidOperationException("The file is too big to send.") : (Path.GetFileName(file), File.ReadAllBytes(file));
+        }
+        var picture = s.Attach == Attachment.Window ? desk.LookAtFront() : desk.Look(desk.Screens());
+        return ("screenshot.png", (shots ?? throw new InvalidOperationException("Screenshots can't be taken here.")).Encode(picture, ShotFormat.Png));
+    }
 
     static string Found(string? typed, string none)
     {
@@ -496,7 +513,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     }
 
     /// <summary>A key or button that is held for a time is not among these, so that one branch can walk while another one clicks.</summary>
-    static bool NeedsInput(MacroStep s) => s.Kind is StepKind.KeyPress or StepKind.Click or StepKind.Shortcut or StepKind.Office or StepKind.TypeDate or StepKind.PasteClipboard or StepKind.Scroll
+    static bool NeedsInput(MacroStep s) => s.Kind is StepKind.MouseDrag or StepKind.TypeSecret or StepKind.KeyPress or StepKind.Click or StepKind.Shortcut or StepKind.Office or StepKind.TypeDate or StepKind.PasteClipboard or StepKind.Scroll
         or StepKind.MousePath or StepKind.VirtualDesktop || s.Kind == StepKind.Text && !(s.Finish == false && s.Ms > 0);
 
     Task Go((int X, int Y) to, int? wander, int? randomPixels = null) => Alone(() => GoThere(to, wander, randomPixels));
@@ -822,7 +839,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         }
         void TakeLine()
         {
-            if (loops.Peek() is (var start, var left, { } lines)) SetVariable(steps[start].Variable, lines[^left]);
+            if (loops.Peek() is not (var start, var left, { } lines)) return;
+            if (!MacroVariables.IsExcelRows(Filled(steps[start]))) SetVariable(steps[start].Variable, lines[^left]);
+            else SetRow(steps[start].Variable, lines[^left].Split('\t'), lines.Count - left + (steps[start].SkipFirst == true ? 2 : 1));
         }
         async Task<int> GoTo(string? label)
         {
@@ -1003,6 +1022,70 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     /// <summary>The lines are read once, so that a file that the steps inside write to does not go on for ever.</summary>
     static List<string> LinesOf(MacroStep s) => MacroVariables.Lines(s, s.Target == null ? null : FilePath(s.Target));
 
+    /// <summary>The variables of a row of Excel: the whole row, its number, and each cell by the letter of its column.</summary>
+    void SetRow(string? name, IReadOnlyList<string> cells, int? number = null)
+    {
+        name = MacroVariables.Clean(name);
+        SetVariable(name, string.Join('\t', cells).TrimEnd('\t'));
+        if (number is { } n) SetVariable(name + "_row", Percent(n));
+        for (int i = 0; i < Math.Max(cells.Count, 10); i++) SetVariable($"{name}_{Screenshots.Letters(i + 1)}", i < cells.Count ? cells[i] : "");
+    }
+
+    /// <summary>A drag whose first spot is the last one, for what knows only X and Y.</summary>
+    internal static MacroStep EndOfDrag(MacroStep s)
+    {
+        s = s.Copy();
+        (s.X, s.Y) = (s.ToX, s.ToY);
+        foreach (var (from, to) in new[] { (StepNumbers.ToX, StepNumbers.X), (StepNumbers.ToY, StepNumbers.Y) }) StepNumbers.Set(s, to, StepNumbers.Of(s, from));
+        return s;
+    }
+
+    /// <summary>Holds the button all the way. Programs notice a drag only from movement, so it is never one jump.</summary>
+    async Task Drag(MacroStep s)
+    {
+        await GoToSpot(s);
+        var button = s.Button ?? MouseButton.Left;
+        var (from, to) = (Desk.SpotOf(s), Desk.SpotOf(EndOfDrag(s)));
+        held.Down(button);
+        try
+        {
+            await Pause(MacroPlayer.Settle);
+            int ms = Math.Max(50, Clamp(s.Ms)), steps = Math.Clamp(ms / 10, 5, 2000);
+            long begun = Environment.TickCount64;
+            for (int i = 1; i <= steps; i++)
+            {
+                double part = (double)i / steps;
+                await Sure(() => sender.MoveMouse((int)Math.Round(from.X + (to.X - from.X) * part), (int)Math.Round(from.Y + (to.Y - from.Y) * part)));
+                // The timer of Windows is coarse, so what is late is caught up.
+                if (begun + (long)(ms * part) - Environment.TickCount64 is > 0 and var left) await Pause((int)left);
+            }
+            await Pause(MacroPlayer.Settle);
+        }
+        finally { held.Up(button); }
+    }
+
+    (string Name, byte[] Data)? Attached(MacroStep s) => MacroFiles.ToSend(s, Desk, player.Screenshots);
+
+    async Task SendMail(MacroStep s)
+    {
+        if (s.InMailProgram == true)
+        {
+            sender.Launch(Messages.Link(s.Arguments, s.Title ?? "", s.Text ?? ""), "");
+            return;
+        }
+        var by = player.Messages ?? throw new InvalidOperationException("E-mail can't be sent here.");
+        var file = Attached(s);
+        await by.ByMail(s.Arguments, s.Title ?? "", s.Text ?? "", file, stop);
+    }
+
+    async Task MakeCode(MacroStep s)
+    {
+        if (string.IsNullOrWhiteSpace(s.Arguments)) throw new InvalidOperationException("The QR code has no text.");
+        var picture = QrCode.Draw(s.Arguments);
+        if (s.Tell == true) await Desk.ShowPicture(picture, "QR code", stop);
+        else Save(s.Variable, (player.Screenshots ?? throw new InvalidOperationException("Pictures can't be saved here.")).Save(picture, s));
+    }
+
     void NextLine(MacroStep s)
     {
         // Two branches can take lines from the same list.
@@ -1162,6 +1245,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await MoveStick(s, ms, keep);
                 break;
             case StepKind.MouseMove: await Go(Spot(s), s.Wander, s.RandomPixels); break;
+            case StepKind.MouseDrag: await Drag(s); break;
             case StepKind.MousePath:
                 foreach (var p in MouseTrail.Parse(s.Trail))
                 {
@@ -1204,6 +1288,46 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 // It would stand still whenever a debugged macro waits for the next step, so there it is finished first.
                 if (s.Finish == false && ms > 0 && options?.Debug == null) await Beside(s, () => Type(s.Text ?? "", ms));
                 else await Type(s.Text ?? "", ms);
+                break;
+            case StepKind.TypeSecret:
+                if (string.IsNullOrEmpty(s.Secret)) throw new InvalidOperationException("No hidden text is written in the step. Hidden texts are left out of backups and exports.");
+                await Type((player.Reveal ?? throw new InvalidOperationException("Hidden texts can't be opened here."))(s.Secret), ms);
+                break;
+            case StepKind.ChangeText: SetVariable(s.Variable, TextWork.Do(s)); break;
+            case StepKind.ReadFile: SetVariable(s.Variable, await Task.Run(() => FileWork.Read(FilePath(s.Target)), stop)); break;
+            case StepKind.ListFolder: SetVariable(s.Variable, await Task.Run(() => FileWork.List(FilePath(s.Target), s.Arguments, s.Details == true, s.AllMatches == true), stop)); break;
+            case StepKind.MakeFolder: FileWork.Make(FilePath(s.Target)); break;
+            case StepKind.Zip: await Beside(s, () => Task.Run(() => FileWork.Zip(FilePath(s.Target), FilePath(s.To), stop), CancellationToken.None)); break;
+            case StepKind.Unzip: await Beside(s, () => Task.Run(() => FileWork.Unzip(FilePath(s.Target), FilePath(s.To), s.Append != true), CancellationToken.None)); break;
+            case StepKind.ReadExcel:
+                var cells = await Task.Run(() => OfficeFiles.Read(FilePath(s.Target), s), stop);
+                if (s.Cells == ExcelPart.Row) SetRow(s.Variable, cells);
+                else SetVariable(s.Variable, cells[0]);
+                break;
+            case StepKind.WriteExcel:
+                string book = FilePath(s.Target);
+                if (book.Length == 0) throw new InvalidOperationException("No Excel file is chosen.");
+                if (!OfficeFiles.IsExcel(book)) throw new InvalidOperationException("The name of the Excel file must end in .xlsx.");
+                if (!File.Exists(book) && s.CreateMissing != true) throw new InvalidOperationException($"The file {book} does not exist.");
+                if (Path.GetDirectoryName(Path.GetFullPath(book)) is { Length: > 0 } at) Directory.CreateDirectory(at);
+                await Task.Run(() => MacroVariables.ChangeOffice(book, old => OfficeFiles.Write(book, old, s)), CancellationToken.None);
+                break;
+            case StepKind.SystemVolume:
+                if (MacroVariables.Clean(s.Variable).Length > 0 && Desk.SystemVolume() is { } before) Save(s.Variable, before);
+                Desk.SetSystemVolume(s.Volume, s.Turn ?? Turn.Toggle);
+                break;
+            case StepKind.MuteMicrophone: Desk.SetMicrophone(s.Turn ?? Turn.Toggle); break;
+            case StepKind.SoundDevice: Desk.UseSoundDevice(s.Target ?? "", s.Playing != false); break;
+            case StepKind.Brightness: await Desk.SetBrightness(Math.Clamp(s.Volume ?? 100, 0, 100), stop); break;
+            case StepKind.ScreenOff: Desk.TurnScreenOff(); break;
+            case StepKind.DarkMode: Desk.SetDarkMode(s.Turn ?? Turn.Toggle); break;
+            case StepKind.KeepAwake: Desk.KeepAwake(s.Turn ?? Turn.Toggle); break;
+            case StepKind.DiscordMessage: await (player.Messages ?? throw new InvalidOperationException("Messages can't be sent here.")).ToDiscord(s.Title, s.Text ?? "", Attached(s), stop); break;
+            case StepKind.Email: await SendMail(s); break;
+            case StepKind.MakeCode: await MakeCode(s); break;
+            case StepKind.CameraPicture:
+                var photos = player.Screenshots ?? throw new InvalidOperationException("Pictures can't be saved here.");
+                Save(s.Variable, photos.Save(await Task.Run(() => Desk.TakePhoto(s.Device, stop), stop), s));
                 break;
             case StepKind.TypeDate: sender.Text(DateTime.Now.ToString(string.IsNullOrEmpty(s.Format) ? "yyyy-MM-dd HH:mm" : s.Format, System.Globalization.CultureInfo.InvariantCulture)); break;
             case StepKind.Wait:

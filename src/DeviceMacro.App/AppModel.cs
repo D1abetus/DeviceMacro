@@ -46,6 +46,15 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public SoundListener? Sound { get; }
     /// <summary>What OBS and Discord need for their connections.</summary>
     public ConnectionStore Connections { get; } = Secrets.Store(Paths.Connections);
+    public Messages Messages { get; }
+
+    /// <summary>Sends the message of a step right away.</summary>
+    public async Task TestMessage(MacroStep s, CancellationToken stop)
+    {
+        var file = s.Attach == null ? null : await Task.Run(() => MacroFiles.ToSend(s, Desktop ?? throw new InvalidOperationException("The screen can't be read here."), Screenshots), stop);
+        if (s.Kind == StepKind.Email) await Messages.ByMail(s.Arguments, s.Title ?? "", s.Text ?? "", file, stop);
+        else await Messages.ToDiscord(s.Title, s.Text ?? "", file, stop);
+    }
     public ObsLink Obs { get; }
     public DiscordLink Discord { get; }
     /// <summary>The game controller that macros press.</summary>
@@ -131,7 +140,9 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         // The person asked for these lines, so they come also when the log leaves out what macros do.
         _player.Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}");
         _player.Obs = Obs = new ObsLink(Connections);
-        _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
+        var web = new HttpClient();
+        _player.Discord = Discord = new DiscordLink(Connections, web);
+        (_player.Messages, _player.Reveal) = (Messages = new(Connections, web), Secrets.Reveal);
         _player.Gamepad = Gamepad = new(gamepad ?? VigemGamepad.Open) { Look = Config.GamepadLook };
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
         MacroText.ProfileName = id => Config.FindProfile(id)?.Name;

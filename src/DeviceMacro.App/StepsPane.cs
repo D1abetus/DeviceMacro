@@ -274,7 +274,7 @@ sealed class StepsPane : Border
         };
     }
 
-    static readonly Geometry Up = Geometry.Parse("M4,16 L12,8 L20,16"), Down = Geometry.Parse("M4,8 L12,16 L20,8");
+    internal static readonly Geometry Up = Geometry.Parse("M4,16 L12,8 L20,16"), Down = Geometry.Parse("M4,8 L12,16 L20,8");
 
     /// <summary>The arrow that opens and closes a line. It points up when there is something to close.</summary>
     Control? Arrow(Line l)

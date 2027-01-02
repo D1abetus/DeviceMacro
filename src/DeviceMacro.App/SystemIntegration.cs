@@ -90,6 +90,14 @@ public static class Secrets
     public static byte[] Protect(byte[] data) => OperatingSystem.IsWindows() ? ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser) : data;
     public static byte[] Unprotect(byte[] data) => OperatingSystem.IsWindows() ? ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser) : data;
     public static ConnectionStore Store(string file) => new(file, Protect, Unprotect);
+
+    /// <summary>A text as the settings keep it, for <see cref="MacroStep.Secret"/>.</summary>
+    public static string Hide(string text) => Convert.ToBase64String(Protect(System.Text.Encoding.UTF8.GetBytes(text)));
+    public static string Reveal(string hidden)
+    {
+        try { return System.Text.Encoding.UTF8.GetString(Unprotect(Convert.FromBase64String(hidden))); }
+        catch (Exception e) when (e is FormatException or CryptographicException) { throw new InvalidOperationException("The hidden text was written on another computer or by another Windows user. Write it again in the step.", e); }
+    }
 }
 
 public static class Log
