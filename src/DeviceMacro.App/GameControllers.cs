@@ -282,7 +282,11 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? cl
         _stream.WriteTimeout = 1000;
         // On the cable a Switch Pro controller tells nothing before it is asked to talk over USB.
         if (kind == ControllerKind.SwitchPro && !_bluetooth)
+        {
             foreach (byte command in new byte[] { 2, 4 }) Write([0x80, command]);
+            // Then it is asked for the full report with all buttons, and no rumble.
+            Write([1, 0, 0, 1, 0x40, 0x40, 0, 1, 0x40, 0x40, 3, 0x30]);
+        }
         new Thread(ReadLoop) { IsBackground = true, Name = "Controller reports" }.Start();
     }
 

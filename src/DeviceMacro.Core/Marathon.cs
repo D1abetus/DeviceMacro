@@ -181,7 +181,9 @@ public sealed class MarathonSession : HidppSession
         {
             bool want = setup.Buttons.ContainsKey(c.Id);
             if (want == _taken.Contains(c.Id)) continue;
-            mouse.Call(_buttons, 3, (byte)(c.Code >> 8), (byte)c.Code, want ? (byte)3 : (byte)2);
+            // One button that the mouse refuses does not take the others along.
+            try { mouse.Call(_buttons, 3, (byte)(c.Code >> 8), (byte)c.Code, want ? (byte)3 : (byte)2); }
+            catch (HidppException e) when (!e.Unreachable) { Say($"M705: {c.Name} was refused: {e.Message}"); }
             if (want) _taken.Add(c.Id);
             else _taken.Remove(c.Id);
         }

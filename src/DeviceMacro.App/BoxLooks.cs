@@ -118,9 +118,11 @@ public static class OldK95Look
     static IEnumerable<MouseSpot> Spots()
     {
         // Each row has two labels on one side and one on the other, in turns, so that nine fit on both sides.
-        int left = 0, right = 0;
-        for (int i = 0; i < 18; i++)
-            yield return i % 3 < (i / 3 % 2 == 0 ? 2 : 1) ? new($"G{i + 1}", G(i), LabelSide.Left, 44 + left++ * 44, 20) : new($"G{i + 1}", G(i), LabelSide.Right, 44 + right++ * 44, 940);
+        // The one further away from its label comes first, and lower down also sits a little higher, so that its line does not go over the other.
+        int[] left = [1, 2, 4, 8, 7, 10, 14, 13, 16], right = [3, 5, 6, 9, 11, 12, 15, 17, 18];
+        Point At(int n) => n is 14 or 17 ? G(n - 1) - new Point(0, 10) : G(n - 1);
+        for (int i = 0; i < 9; i++) yield return new($"G{left[i]}", At(left[i]), LabelSide.Left, 44 + i * 44, 20);
+        for (int i = 0; i < 9; i++) yield return new($"G{right[i]}", At(right[i]), LabelSide.Right, 44 + i * 44, 940);
         for (int i = 0; i < 4; i++) yield return new(OldK95.MKeys[i], M(i), LabelSide.Top, 40, 206 + i * 184);
     }
 
@@ -152,7 +154,7 @@ public static class ScimitarLook
         // The top row has its labels above. The others are on the right, in an order that keeps their lines apart.
         for (int i = 0; i < 4; i++) yield return new($"Side{i * 3 + 3}", Side(i * 3 + 2), LabelSide.Top, 40, 380 + i * 186);
         int[] rest = [2, 5, 8, 11, 10, 7, 4, 1];
-        for (int i = 0; i < 8; i++) yield return new($"Side{rest[i]}", Side(rest[i] - 1), LabelSide.Right, 96 + i * 44, 946);
+        for (int i = 0; i < 8; i++) yield return new($"Side{rest[i]}", Side(rest[i] - 1) + new Point(0, rest[i] == 11 ? 8 : 0), LabelSide.Right, 96 + i * 44, 946);
     }
 
     public static readonly MouseLook Look = new([.. Scimitar.Controls.Select(c => new DeviceButton(c.Id, c.Name, c.Default))], [.. Spots()], [.. Shapes()], [], [], new Rect(280, 54, 640, 338));

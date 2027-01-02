@@ -18,9 +18,10 @@ public static class PlainLook
     ];
     static readonly (string Place, Point At, double LineY)[] Side =
     [
-        ("DpiShift", new(964, 150), 90), ("Clutch", new(964, 150), 90), ("Extra1", new(966, 214), 280), ("Extra2", new(976, 268), 326), ("Extra3", new(1000, 306), 372),
-        ("Forward", new(996, 150), 150), ("Back", new(1008, 226), 226)
-    ];
+        ("DpiShift", new(960, 132), 90), ("Clutch", new(960, 132), 90), ("Forward", new(1000, 162), 162), ("Back", new(1008, 226), 226)
+    ],
+    // The Aerox 5 and Rival 5 have one button in front of the thumb, and a rocker above the two usual ones.
+    SideOfFive = [("Extra3", new(1040, 116), 44), ("Extra2", new(1020, 130), 92), ("Extra1", new(956, 142), 140), ("Forward", new(1002, 168), 190), ("Back", new(1008, 226), 238)];
 
     static MouseShape Round(Point at) => new(Ellipse(at.X, at.Y, 11, 11), Small, Edge);
 
@@ -28,7 +29,7 @@ public static class PlainLook
     {
         List<MouseSpot> spots = [];
         List<MouseShape> above = [.. SymmetricLook.PlainBody], side = [];
-        bool hasSix = all.Any(b => b.Place == "SideA"), hasUnder = all.Any(b => b.Place == "Bottom") && !all.Any(b => b.Place == "Clutch");
+        bool hasSix = all.Any(b => b.Place == "SideA"), isFive = all.Any(b => b.Place == "Extra1"), hasUnder = all.Any(b => b.Place == "Bottom") && !all.Any(b => b.Place == "Clutch");
         side.AddRange(hasUnder ? SymmetricLook.Underside.Take(4) : hasSix ? SymmetricLook.G900Side.Take(3) : SymmetricLook.G900Side);
         foreach (var (button, place) in all)
         {
@@ -49,12 +50,13 @@ public static class PlainLook
                 // Two columns on the side. The labels are in the same order as the lines come from it.
                 int i = place switch { "Forward" => 0, "Back" => 1, _ => place[^1] - 'A' + 2 };
                 var at = new Point(980 + i % 2 * 40, 130 + i / 2 * 54);
-                spots.Add(new(button.Id, at, LabelSide.Left, 48 + i * 48, 716));
+                // On the second row the one further away comes first, so that its line does not go over the other.
+                spots.Add(new(button.Id, at, LabelSide.Left, 48 + (i is 2 or 3 ? 5 - i : i) * 48, 716));
                 side.Add(Round(at));
             }
             else
             {
-                var s = Side.First(s => s.Place == place);
+                var s = (isFive ? SideOfFive : Side).First(s => s.Place == place);
                 spots.Add(new(button.Id, s.At, LabelSide.Left, s.LineY, 716));
                 if (place is not ("Forward" or "Back")) side.Add(Round(s.At));
             }
