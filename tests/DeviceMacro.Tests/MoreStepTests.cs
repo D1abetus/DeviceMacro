@@ -223,6 +223,45 @@ public class MoreStepTests
         Assert.DoesNotContain("app word", Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(failed!)));
     }
 
+    static void Click(Avalonia.Controls.Window w, string text) =>
+        Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.Button>().First(b => b.Content as string == text)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+
+    [AvaloniaFact]
+    public async Task Examples_become_macros_of_their_own()
+    {
+        foreach (var e in Example.All)
+        {
+            var m = new Macro { Id = "e", Name = e.Name, Steps = e.Steps() };
+            Assert.Empty(MacroBlocks.Problems(m));
+            // Only what the person must choose themselves is missing.
+            var wrong = MacroCheck.Of(m, _ => null).Where(p => !p.Note).Select(p => p.Text).ToList();
+            Assert.True(wrong.Count == (e.Name is "Find an image and click it" or "Fill in a form from Excel" ? 1 : 0), e.Name + ": " + string.Join(", ", wrong));
+            Assert.NotSame(e.Steps()[0], e.Steps()[0]);
+            Assert.All(m.Steps, s => Assert.DoesNotContain(s.Kind, new[] { StepKind.DeleteFile, StepKind.Power, StepKind.PowerShell, StepKind.Email }));
+        }
+        File.Delete(Paths.Config);
+        using var model = UiTests.Model(new(), new(), new());
+        var page = new MacroFolderPage(model, Config.General);
+        Macro? opened = null;
+        page.OpenRequested += (m, made) => opened = made ? m : null;
+        var w = new Avalonia.Controls.Window { Width = 1100, Height = 700, Content = page };
+        w.Show();
+        try
+        {
+            UiTests.Shot(w, "653-folder");
+            Click(w, "Examples");
+            await Wait.Until(() => { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); return w.OwnedWindows.Count > 0; }, "the examples");
+            var d = (ExamplesWindow)w.OwnedWindows[0];
+            UiTests.Shot(d, "654-examples");
+            Click(d, "Add to this folder");
+            await Wait.Until(() => { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); return opened != null; }, "the macro");
+            Assert.Equal(("Autoclick", Config.General, 6), (opened!.Name, opened.Folder, opened.Steps.Count));
+            Assert.Contains(opened, model.Config.Macros);
+        }
+        finally { w.Close(); File.Delete(Paths.Config); }
+    }
+
     [AvaloniaFact]
     public void The_windows_of_the_new_steps()
     {

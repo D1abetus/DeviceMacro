@@ -59,6 +59,7 @@ public sealed class MacroFolderPage : UserControl
 
         var create = Ui.Button("Create", Create, "Makes a new macro in this folder");
         create.Classes.Add("accent");
+        var examples = Ui.Button("Examples", () => _ = AddExample(), "Ready macros to begin from, such as an autoclick");
         var import = Ui.Button("Import", () => _ = Import(), "Adds the macros of an exported file or a backup. Only import files you trust, because macros can open programs and type.");
         // Where a macro is chosen for a button there is only what that needs.
         import.IsVisible = used == null;
@@ -108,8 +109,8 @@ public sealed class MacroFolderPage : UserControl
             _search.Text = "";
             e.Handled = true;
         };
-        var top = new Grid { ColumnDefinitions = new("Auto,Auto,Auto,Auto,*,Auto"), ColumnSpacing = 8 };
-        Place(top, [create, import, tools, _bin, _search, _order], Grid.SetColumn);
+        var top = new Grid { ColumnDefinitions = new("Auto,Auto,Auto,Auto,Auto,*,Auto"), ColumnSpacing = 8 };
+        Place(top, [create, examples, import, tools, _bin, _search, _order], Grid.SetColumn);
 
         // Drawing a box over the macros checks them, when it begins beside them. With Ctrl the earlier ones stay checked.
         _scroll.Padding = new(0, 0, 14, 0);
@@ -481,7 +482,7 @@ public sealed class MacroFolderPage : UserControl
         }
     }
 
-    Panel Nothing() => new StackPanel { Children = { Ui.Hint(Sought.Length > 0 ? $"No macro has \"{Sought}\" in its name." : Config.Macros.Count == 0 ? "No macros yet. Press Create to make the first one." : "This folder is empty. Press Create to make a macro in it, or drag one here from another folder.") }, Margin = new(6) };
+    Panel Nothing() => new StackPanel { Children = { Ui.Hint(Sought.Length > 0 ? $"No macro has \"{Sought}\" in its name." : Config.Macros.Count == 0 ? "No macros yet. Press Create to make the first one, or Examples to begin from a ready one." : "This folder is empty. Press Create to make a macro in it, or drag one here from another folder.") }, Margin = new(6) };
 
     MacroCard NewCard(Macro m, string? folder, MacroTime time, List<StartBadge> starts, bool rows)
     {
@@ -864,9 +865,17 @@ public sealed class MacroFolderPage : UserControl
         _model.Touch();
     }
 
-    void Create()
+    void Create() => Add("New macro", []);
+
+    async Task AddExample()
     {
-        var m = new Macro { Id = Macro.NewId(), Name = Config.FreeMacroName("New macro"), Folder = _folder ?? (Config.Folders.Any(f => f.Id == _home) ? _home : Config.General) };
+        var w = new ExamplesWindow();
+        if (await w.Open(this)) Add(w.Chosen.Name, w.Chosen.Steps());
+    }
+
+    void Add(string name, List<MacroStep> steps)
+    {
+        var m = new Macro { Id = Macro.NewId(), Name = Config.FreeMacroName(name), Steps = steps, Folder = _folder ?? (Config.Folders.Any(f => f.Id == _home) ? _home : Config.General) };
         Config.Macros.Add(m);
         _current = m.Id;
         OpenRequested?.Invoke(m, true);
