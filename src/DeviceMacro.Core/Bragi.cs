@@ -183,8 +183,10 @@ public sealed class BragiSession(IBoxFinder finder, MacroPlayer player, DeviceSe
             _ours = text;
         }
         var light = setup.Lighting;
-        _moving = light.Effect is LightEffect.Breathing or LightEffect.Cycle or LightEffect.Wave;
-        var color = ColorAt(light, now / 1000.0);
+        bool painted = Paint.Any;
+        _moving = Paint.Moves || light.Effect is LightEffect.Breathing or LightEffect.Cycle or LightEffect.Wave or LightEffect.Music;
+        var color = ColorAt(light, now / 1000.0, Feed);
+        if (painted && Paint.At(now)(null) is { } over) color = over;
         if (color != _shown)
         {
             link.Write(Bragi.Color(Model, color));
@@ -196,13 +198,32 @@ public sealed class BragiSession(IBoxFinder finder, MacroPlayer player, DeviceSe
     }
 
     /// <summary>One color for the whole keyboard, so a wave goes through the same colors as the cycle.</summary>
-    internal static Rgb ColorAt(Lighting l, double seconds)
+    internal static Rgb ColorAt(Lighting l, double seconds, ILightFeed? feed = null)
     {
         double phase = seconds / Math.Max(0.1, l.Seconds), brightness = l.Brightness / 100.0;
         if (!Rgb.TryParse(l.BaseColor, out var color)) color = new(255, 255, 255);
         if (l.Effect is LightEffect.Cycle or LightEffect.Wave) color = Rgb.FromHue(phase);
         if (l.Effect == LightEffect.Breathing) brightness *= 0.5 - 0.5 * Math.Cos(phase * 2 * Math.PI);
+        if (!Rgb.TryParse(l.SecondColor, out var second)) second = color;
+        if (l.Effect == LightEffect.Gradient) color = LightRenderer.Mix(color, second, 0.5);
+        if (l.Effect == LightEffect.Fire) color = new(255, 90, 0);
+        // The beat is in the low sounds.
+        if (l.Effect == LightEffect.Music) return LightRenderer.Mix(Rgb.Black, LightRenderer.Mix(color, second, Beat(feed)), 0.1 + 0.9 * Beat(feed)).Scale(brightness);
         return l.Effect == LightEffect.Off ? Rgb.Black : color.Scale(brightness);
+    }
+
+    static double Beat(ILightFeed? feed) => feed?.Bands is { Count: > 0 } b ? b.Take(Math.Max(1, b.Count / 3)).Max() : 0;
+
+    /// <summary>What macros have changed in the lights.</summary>
+    public LightPaint Paint { get; } = new();
+    public ILightFeed? Feed { get; init; }
+
+    public void Light(LightStep what, IReadOnlyList<string>? keys, Rgb color, int ms, int times)
+    {
+        // All keys have one color here, so single keys can't be told apart.
+        if (keys is { Count: > 0 }) return;
+        Paint.Do(what, null, color, ms, times);
+        Wake();
     }
 
     protected override void End(IBoxLink link)

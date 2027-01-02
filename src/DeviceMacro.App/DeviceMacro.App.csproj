@@ -25,6 +25,7 @@
     <TrimmerRootAssembly Include="Avalonia.Controls.ColorPicker" />
     <AvaloniaResource Include="icon.ico" />
     <EmbeddedResource Include="../../THIRD-PARTY.txt" LogicalName="THIRD-PARTY.txt" />
+    <EmbeddedResource Include="Assets/deck-icons.txt.gz" LogicalName="deck-icons.txt.gz" />
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />

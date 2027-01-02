@@ -678,6 +678,21 @@ public static class MacroText
     public static string Describe(Config config, string device, string button, string standard)
     {
         if (config.CurrentOf(device).ActionOf(device, button) is not { } a) return standard;
+        // A button can have something for a long press only, for example.
+        return a is { Kind: ActionKind.Default, Ways: { } ways } && standard.Length == 0 ? string.Join(", ", ways.Select(w => $"{Way(w.Key)}: {Describe(config, w.Value, "")}")) : Describe(config, a, standard);
+    }
+
+    /// <summary>A way to use a button besides a plain press.</summary>
+    public static string Way(ButtonWay w) => w switch
+    {
+        ButtonWay.Long => "Long press",
+        ButtonWay.Double => "Double press",
+        ButtonWay.Second => "In the second layer",
+        _ => $"Hold and move {w.ToString().ToLowerInvariant()}"
+    };
+
+    public static string Describe(Config config, ButtonAction a, string standard)
+    {
         return a.Kind switch
         {
             ActionKind.Disabled => "Disabled",
@@ -690,6 +705,7 @@ public static class MacroText
             ActionKind.Axis => $"Controller: {Lower(AxisName(a.Axis))}",
             ActionKind.Midi when a.Midi is { } midi => MidiText(midi),
             ActionKind.Stealth => "Stealth",
+            ActionKind.Layer => "Second layer",
             ActionKind.Load => $"{(a.Load ?? Load.Cpu).Name()} {(a.Load == Load.GpuTemperature ? "temperature" : "load")}",
             ActionKind.Counter => "Counter",
             ActionKind.Stopwatch => "Stopwatch",

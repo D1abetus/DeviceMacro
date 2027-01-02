@@ -60,6 +60,9 @@ public sealed class BatteryWarnings
     /// <summary>The device's charge, or null when it is not known or the device has no battery.</summary>
     public BatteryLevel? LevelOf(string device) => _all.FirstOrDefault(a => a.Device == device).Level?.Invoke();
 
+    /// <summary>Some device that is not being charged is as low as the warning tells.</summary>
+    public bool AnyLow => _all.Any(a => !IsOff(a.Device) && a.Level() is { Charging: false } now && now.Percent <= WarnAt);
+
     /// <summary>The app can ask this device for its charge, if it has a battery.</summary>
     public bool CanTell(string device) => _all.Any(a => a.Device == device);
 

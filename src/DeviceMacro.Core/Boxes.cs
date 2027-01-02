@@ -90,7 +90,7 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
         _wake.Set();
     }
 
-    public void SetUp(DeviceSetup now)
+    public virtual void SetUp(DeviceSetup now)
     {
         _setup = now;
         _wake.Set();
@@ -186,7 +186,7 @@ public abstract class BoxSession(IBoxFinder finder, MacroPlayer player, DeviceSe
         Released();
     }
 
-    public void Dispose()
+    public virtual void Dispose()
     {
         _quit = true;
         _wake.Set();

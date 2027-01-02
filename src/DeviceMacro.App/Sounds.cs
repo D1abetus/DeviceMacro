@@ -67,15 +67,15 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return names;
     }
 
-    public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null)
+    public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null, SoundShape? shape = null)
     {
         if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
         file = Environment.ExpandEnvironmentVariables(file.Trim().Trim('"'));
         if (!File.Exists(file)) throw new FileNotFoundException($"The sound file {file} was not found.");
-        if (only != null) return Start(file, volume, only, stop, pause);
+        if (only != null) return Start(file, volume, only, stop, pause, shape);
         string output = _output;
-        var first = Start(file, volume, output, stop, pause);
-        return _second is { } second && second != output ? Task.WhenAll(first, Start(file, volume, second, stop, pause)) : first;
+        var first = Start(file, volume, output, stop, pause, shape);
+        return _second is { } second && second != output ? Task.WhenAll(first, Start(file, volume, second, stop, pause, shape)) : first;
     }
 
     public Task Preview(string file, string? output = null, CancellationToken stop = default) => Start(file, 100, output ?? _output, stop);
@@ -117,7 +117,7 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         return [.. all];
     }
 
-    Task Start(string file, int volume, string output, CancellationToken stop, PauseGate? pause = null)
+    Task Start(string file, int volume, string output, CancellationToken stop, PauseGate? pause = null, SoundShape? shape = null)
     {
         if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
         MMDevice? device = null;
@@ -129,7 +129,9 @@ public sealed class Sounds : ISoundPlayer, IDisposable
             sound = Read(file);
             player = new WasapiPlayerBuilder().WithDevice(device).WithSharedMode().WithEventSync().WithLatency(60).Build();
             // Squared, because that sounds even to the ear.
-            player.Init(new VolumeSampleProvider(sound.ToSampleProvider()) { Volume = volume * volume / 10000f }.ToWaveProvider());
+            var reader = sound;
+            var shaped = shape == null ? null : new ShapedSound(sound.ToSampleProvider(), () => reader.Position = 0, shape);
+            player.Init(new VolumeSampleProvider(shaped ?? sound.ToSampleProvider()) { Volume = volume * volume / 10000f }.ToWaveProvider());
             var p = new Playing(player, sound, device);
             // Not on the sound's own thread, which has to end first.
             player.PlaybackStopped += (_, e) => Task.Run(() =>
@@ -147,7 +149,12 @@ public sealed class Sounds : ISoundPlayer, IDisposable
             if (oldest != null) End(oldest);
             player.Play();
             // Closing waits for the sound's thread, so not on the thread that stops it.
-            var asked = stop.Register(() => Task.Run(() => End(p)));
+            var asked = stop.Register(() => Task.Run(() =>
+            {
+                // One that stands still can't be heard going quiet.
+                if (shape is { FadeOut: > 0 } && pause is not { On: true }) shaped!.GoQuiet();
+                else End(p);
+            }));
             // Pausing waits for Windows as well. Whichever comes last reads what is wanted now.
             void Follow() => Task.Run(() => Hold(p, pause!));
             if (pause != null)
@@ -227,6 +234,52 @@ public sealed class Sounds : ISoundPlayer, IDisposable
         long total = 0;
         for (int n; (n = samples.Read(part)) > 0; total += n) { }
         return total;
+    }
+}
+
+/// <summary>A sound that starts over without a pause, and comes and goes softly.</summary>
+/// <param name="again">Puts the sound back to its start.</param>
+sealed class ShapedSound(ISampleProvider from, Action again, SoundShape shape) : ISampleProvider
+{
+    long _heard;
+    /// <summary>It has had some sound since its start.</summary>
+    bool _found;
+    volatile bool _quiet;
+    long? _quietFrom;
+
+    public WaveFormat WaveFormat => from.WaveFormat;
+
+    /// <summary>It fades out from here and then ends. Can be called from any thread.</summary>
+    public void GoQuiet() => _quiet = true;
+
+    public int Read(Span<float> buffer)
+    {
+        int channels = WaveFormat.Channels, done = 0;
+        long In(int ms) => Math.Max(1, (long)ms * WaveFormat.SampleRate / 1000);
+        while (done < buffer.Length)
+        {
+            int n = from.Read(buffer[done..]);
+            if (n > 0) _found = true;
+            // A file without any sound must not go round for ever.
+            else if (!shape.Loop || !_found) break;
+            else
+            {
+                _found = false;
+                again();
+            }
+            done += n;
+        }
+        if (_quiet) _quietFrom ??= _heard;
+        long rise = In(shape.FadeIn), fall = In(shape.FadeOut);
+        for (int i = 0; i < done / channels; i++, _heard++)
+        {
+            if (_quietFrom is { } since && _heard - since >= fall) return i * channels;
+            float gain = shape.FadeIn > 0 && _heard < rise ? (float)_heard / rise : 1;
+            if (_quietFrom is { } at) gain *= 1 - (float)(_heard - at) / fall;
+            // Squared, because that sounds even to the ear.
+            if (gain < 1) for (int c = 0; c < channels; c++) buffer[i * channels + c] *= gain * gain;
+        }
+        return done;
     }
 }
 

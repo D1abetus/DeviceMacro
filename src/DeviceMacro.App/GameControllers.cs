@@ -52,7 +52,7 @@ public sealed partial class ControllerFinder : IBoxFinder
             if (Others().FirstOrDefault(f => f.Key == key) is { } other)
             {
                 foreach (var d in other.Parts)
-                    try { if (ReaderOf(d) is var read && d.TryOpen(out HidStream s)) return new HidControllerLink(other.Kind, s, read: read); }
+                    try { if (ReaderOf(d) is var read && d.TryOpen(out HidStream s)) return new HidControllerLink(other.Kind, s, read: read.Down, move: read.Motion); }
                     catch (Exception e) { Log.Once($"Skipped {d.DevicePath}: {e.Message}"); }
                 problem = $"The {Controllers.TitleOf(other.Kind)} is there, but it can't be opened. Close other programs that use it, such as DS4Windows.";
                 return null;
@@ -73,11 +73,11 @@ public sealed partial class ControllerFinder : IBoxFinder
     static bool IsMain(HidDevice d) => PadMap.Find(d.VendorID, d.ProductID) == null ? Length(d) >= 10 : HidUsage.Of(d) is { } usage && Sticks.IsStick(usage);
 
     /// <summary>How the reports of this controller are read when their layout is not fixed.</summary>
-    static Func<byte[], IReadOnlySet<GamepadButton>?>? ReaderOf(HidDevice d)
+    static (Func<byte[], IReadOnlySet<GamepadButton>?>? Down, Func<byte[], PadMotion, PadMotion>? Motion) ReaderOf(HidDevice d)
     {
-        if (PadMap.Find(d.VendorID, d.ProductID) is not { } map) return null;
+        if (PadMap.Find(d.VendorID, d.ProductID) is not { } map) return (null, null);
         var reader = new BoxReader(d.GetReportDescriptor());
-        return report => map.Read(reader.Read(report));
+        return (report => map.Read(reader.Read(report)), (report, before) => map.ReadMotion(reader.Read(report), before));
     }
 
     static bool CanOpen(HidDevice d)
@@ -263,7 +263,7 @@ static class OwnController
     }
 }
 
-sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? closed = null, Func<byte[], IReadOnlySet<GamepadButton>?>? read = null) : IMotionLink
+sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? closed = null, Func<byte[], IReadOnlySet<GamepadButton>?>? read = null, Func<byte[], PadMotion, PadMotion>? move = null) : IMotionLink
 {
     volatile bool _closed;
     readonly HidStream _stream = stream;
@@ -311,7 +311,7 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? cl
                 Lost?.Invoke();
                 return;
             }
-            if (IsSteam && Controllers.ReadMotion(kind, report, motion) is var moved && moved != motion)
+            if ((move != null ? move(report, motion) : Controllers.ReadMotion(kind, report, motion)) is var moved && moved != motion)
             {
                 motion = moved;
                 try { Moved?.Invoke(motion); }
@@ -350,12 +350,13 @@ sealed class HidControllerLink(ControllerKind kind, HidStream stream, Action? cl
 }
 
 /// <summary>Windows does not tell when an Xbox controller changes, so it is asked a hundred times in a second.</summary>
-sealed class XboxLink(int slot) : IBoxLink
+sealed class XboxLink(int slot) : IMotionLink
 {
     volatile bool _closed;
 
     public int Product => (int)ControllerKind.Xbox;
     public event Action<IReadOnlyList<BoxValue>>? Report;
+    public event Action<PadMotion>? Moved;
     public event Action? Lost;
 
     public void Start() => new Thread(Poll) { IsBackground = true, Name = "Xbox controller" }.Start();
@@ -364,6 +365,7 @@ sealed class XboxLink(int slot) : IBoxLink
     {
         IReadOnlySet<GamepadButton> before = new HashSet<GamepadButton>();
         bool first = true;
+        PadMotion motion = default;
         while (!_closed)
         {
             if (!ControllerFinder.TryRead(slot, out var s))
@@ -377,6 +379,14 @@ sealed class XboxLink(int slot) : IBoxLink
                 (first, before) = (false, down);
                 try { Report?.Invoke(Controllers.Values(down)); }
                 catch (Exception e) { Log.Write($"Controller report handling failed: {e}"); }
+            }
+            static double At(short v) => Math.Max(-1, v / 32767.0);
+            var now = new PadMotion(At(s.LeftX), At(s.LeftY), At(s.RightX), At(s.RightY), s.LeftTrigger / 255.0, s.RightTrigger / 255.0);
+            if (now != motion)
+            {
+                motion = now;
+                try { Moved?.Invoke(motion); }
+                catch (Exception e) { Log.Write($"Controller stick handling failed: {e}"); }
             }
             Thread.Sleep(10);
         }

@@ -539,6 +539,28 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     /// <summary>The controller is plugged in when the first step needs it.</summary>
     Task ConnectGamepad() => (player.Gamepad ?? throw new InvalidOperationException("The game controller can't be used here.")).Connect(stop);
 
+    async Task PlayShow(MacroStep s)
+    {
+        var pads = player.Pads.For(slot).ToList();
+        if (pads.Count == 0) throw new InvalidOperationException("No Launchpad is connected.");
+        if (s.Turn == Turn.Off)
+        {
+            foreach (var p in pads) p.StopShow(s.Page);
+            return;
+        }
+        var show = player.FindShow?.Invoke(s.Page ?? "") ?? throw new InvalidOperationException("The light show was not found. Choose it again.");
+        foreach (var p in pads)
+            if (s.Turn == null && p.ShowRuns(show.Id)) p.StopShow(show.Id);
+            else p.PlayShow(show, s.Count ?? 1);
+        if (s.Finish != true || s.Count == 0) return;
+        try { while (pads.Any(p => p.ShowRuns(show.Id))) await Pause(20); }
+        catch (OperationCanceledException)
+        {
+            foreach (var p in pads) p.StopShow(show.Id);
+            throw;
+        }
+    }
+
     async Task MoveStick(MacroStep s, int ms, bool keep)
     {
         var stick = s.Stick ?? GamepadStick.Left;
@@ -1061,6 +1083,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.MouseDpi: (player.ChangeDpi ?? throw new InvalidOperationException("No supported mouse is connected."))(slot.Split(':')[0], s.Count ?? 800); break;
             case StepKind.SteamMouse: (player.SteamMouse ?? throw new InvalidOperationException("No Steam Controller is connected."))(s.Turn ?? Turn.Toggle); break;
+            case StepKind.StickMouse: (player.StickMouse ?? throw new InvalidOperationException("No game controller is connected."))(s.Turn ?? Turn.Toggle); break;
+            case StepKind.KeyLight: (player.KeyLights ?? throw new InvalidOperationException("No keyboard with lights that can be changed is connected."))(s); break;
+            case StepKind.PadShow: await PlayShow(s); break;
             case StepKind.Headset: (player.Headset ?? throw new InvalidOperationException("The headset is not connected.")).Change(s.Headset ?? HeadsetChange.Noise, s.Count ?? HeadsetSession.Next); break;
             case StepKind.ChangeProfile: await Devices.Change(s.Part, s.Profile, stop); break;
             case StepKind.Obs: await (player.Obs ?? throw new InvalidOperationException("OBS can't be used here.")).Do(s, stop); break;
@@ -1184,7 +1209,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (picture != null) Save(s.Variable, picture);
                 break;
             case StepKind.Media: sender.Media(s.Media ?? MediaAction.PlayPause); break;
-            case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100)); break;
+            case StepKind.Sound when !string.IsNullOrWhiteSpace(s.Target): player.PlaySound(slot, s.Target, Math.Clamp(s.Volume ?? 100, 0, 100), s); break;
             case StepKind.AppVolume:
                 if (!Desk.ChangeSound(s.Target ?? "", s.Volume, s.Turn ?? Turn.Toggle)) TimeRanOut(s, $"{ProgramRule.NameOf(s.Target ?? "")} has no volume in Windows now. It must be open and have played something.");
                 break;

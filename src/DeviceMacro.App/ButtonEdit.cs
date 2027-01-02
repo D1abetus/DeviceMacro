@@ -85,8 +85,7 @@ sealed class ButtonEdit
             return;
         }
         // A macro deleted meanwhile leaves nothing to do.
-        static bool Gone(AppModel model, ButtonAction? a) => a?.Kind == ActionKind.Macro && model.Config.FindMacro(a.MacroId) == null;
-        var all = (one ? Chosen.Select(id => (Id: id, copied.Buttons[0].Action)) : copied.Buttons.Select(b => (b.Id, b.Action))).Where(c => !Gone(_model, c.Action)).ToList();
+        var all = (one ? Chosen.Select(id => (Id: id, copied.Buttons[0].Action)) : copied.Buttons.Select(b => (b.Id, b.Action))).Select(c => (c.Id, Was: c.Item2, Action: c.Item2?.Without(_model.IsGone))).Where(c => c.Was == null || c.Action != null).Select(c => (c.Id, c.Action)).ToList();
         var fits = all.Where(c => _buttons.Takes(c.Id, c.Action)).ToList();
         if (!await _buttons.Accept([.. fits.Where(c => c.Action != null).Select(c => c.Id)])) return;
         _buttons.Change(fits);

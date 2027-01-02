@@ -380,8 +380,8 @@ public sealed class LaunchpadPage : DevicePage
             var pad = new PadPlace(_session.Page, x, y);
             var (_, action, look) = _copied[i];
             // Actions are replaced and never changed, so two pads can hold the same one. A macro deleted meanwhile leaves nothing to do.
-            if (action == null || action.Kind == ActionKind.Macro && _model.Config.FindMacro(action.MacroId) == null) buttons.Remove(pad.Id);
-            else buttons[pad.Id] = action;
+            if (action?.Without(_model.IsGone) is { } real) buttons[pad.Id] = real;
+            else buttons.Remove(pad.Id);
             Profile.SetLook(pad, look);
         }
         _model.Touch();
@@ -437,7 +437,7 @@ public sealed class LaunchpadPage : DevicePage
         Profile.RestorePads(_last);
         // A macro deleted meanwhile can't come back.
         var buttons = Profile.ButtonsOf(DeviceIds.Launchpad);
-        foreach (string id in buttons.Where(b => b.Value.Kind == ActionKind.Macro && _model.Config.FindMacro(b.Value.MacroId) == null).Select(b => b.Key).ToList()) buttons.Remove(id);
+        _model.DropGone(buttons);
         _last = Profile.SavePads();
         _model.Touch();
         Reload();

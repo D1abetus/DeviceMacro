@@ -14,6 +14,14 @@ static class Program
     static int Main(string[] args)
     {
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Crash: {e.ExceptionObject}");
+        // Claude Code starts these often, so they come before everything else.
+        if (args is [DeviceMacro.Core.ClaudeHook.Ask or DeviceMacro.Core.ClaudeHook.Status])
+        {
+            using var asked = Console.OpenStandardInput();
+            using var answer = Console.OpenStandardOutput();
+            DeviceMacro.Core.ClaudeHook.Run(args[0], asked, answer);
+            return 0;
+        }
         if (CompiledMacro.Find() is { } compiled) return compiled.Run(args);
         if (args is ["--check-compile", var made, var from, var to]) return CompiledMacro.Check(made, from, to);
         if (args is ["--check", var sound]) return Check(sound);
@@ -223,7 +231,7 @@ public sealed class App : Application
                 new AudioFinder(), new DeviceMacro.Core.SpeechModel(Updater.CreateHttp(), Paths.SpeechModel, Paths.OldSpeechModel),
                 new WindowsDesktop { Objects = new DeviceMacro.Core.ObjectFinder(Updater.CreateHttp(), Paths.ObjectModel) }, OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder(),
                 new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), new HidNagaFinder(), new HidKeyMouseFinder(), controller: new ControllerFinder(), stick: new HidStickFinder(), panel: new HidPanelFinder(), nameless: OperatingSystem.IsWindows() ? new NamelessButtons() : null,
-                bragi: new HidBragiFinder(), blackWidow: new HidBlackWidowFinder(), via: new HidViaFinder(), speaker: new WindowsSpeaker(), events: OperatingSystem.IsWindows() ? new WindowsEvents() : null) { Backgrounds = new DeviceMacro.Core.BackgroundRemover(Updater.CreateHttp(), Paths.BackgroundModel) };
+                bragi: new HidBragiFinder(), blackWidow: new HidBlackWidowFinder(), via: new HidViaFinder(), speaker: new WindowsSpeaker(), events: OperatingSystem.IsWindows() ? new WindowsEvents() : null, songs: OperatingSystem.IsWindows() ? new WindowsSongs() : null) { Backgrounds = new DeviceMacro.Core.BackgroundRemover(Updater.CreateHttp(), Paths.BackgroundModel) };
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);

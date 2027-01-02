@@ -874,8 +874,9 @@ public sealed class MacroFolderPage : UserControl
         (from p in Config.Profiles
          from d in p.AllButtons
          from b in d.Value
-         where b.Value.Kind == ActionKind.Macro && b.Value.MacroId != null
-         select (b.Value.MacroId, User: (d.Key, b.Key, _model.ButtonTitle(p, d.Key, b.Key), p.Name))).ToLookup(u => u.MacroId!, u => u.User);
+         from a in b.Value.All
+         where a.Kind == ActionKind.Macro && a.MacroId != null
+         select (a.MacroId, User: (d.Key, b.Key, _model.ButtonTitle(p, d.Key, b.Key), p.Name))).Distinct().ToLookup(u => u.MacroId!, u => u.User);
 
     void ConfirmDelete(Control from, List<Macro> gone)
     {

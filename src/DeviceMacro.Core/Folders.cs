@@ -78,7 +78,7 @@ public sealed partial class Config
         foreach (var m in Macros)
         {
             if (m.Folder != null) continue;
-            string? user = Profiles.SelectMany(p => p.AllButtons).FirstOrDefault(d => FolderName(d.Key) != null && d.Value.Values.Any(a => a.Kind == ActionKind.Macro && a.MacroId == m.Id)).Key;
+            string? user = Profiles.SelectMany(p => p.AllButtons).FirstOrDefault(d => FolderName(d.Key) != null && d.Value.Values.Any(a => a.Uses(m))).Key;
             m.Folder = user == null ? General : FolderFor(user);
         }
     }

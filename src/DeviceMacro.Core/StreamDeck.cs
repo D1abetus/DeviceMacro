@@ -214,6 +214,26 @@ public sealed record DeckLook
     public string Color { get; init; } = FirstColor;
     /// <summary>The name of a file in the app's own folder of key images.</summary>
     public string? Image { get; init; }
+    /// <summary>An icon of the library, by its name, and its own color, or null for one that is seen well on the key.</summary>
+    public string? Icon { get; init; }
+    public string? IconColor { get; init; }
+    /// <summary>How much of the key the icon fills, in percent.</summary>
+    public int IconSize { get; init; } = FirstIconSize;
+    public const int FirstIconSize = 60, LeastIconSize = 25, MostIconSize = 100;
+    public DeckStyle Style { get; init; }
+    /// <summary>A key that turns something on or off in OBS or Discord does not change its look by that.</summary>
+    public bool Still { get; init; }
+    /// <summary>The look while that is on or muted. Without an icon, the own one is crossed over if it can be.</summary>
+    public string OnColor { get; init; } = FirstOnColor;
+    public const string FirstOnColor = "#B91C1C";
+    public string? OnIcon { get; init; }
+    public string? OnImage { get; init; }
+
+    internal DeckLook Repaired() => this with
+    {
+        Label = Label ?? "", Color = Rgb.TryParse(Color, out _) ? Color : FirstColor, OnColor = Rgb.TryParse(OnColor, out _) ? OnColor : FirstOnColor,
+        IconColor = Rgb.TryParse(IconColor, out _) ? IconColor : null, IconSize = Math.Clamp(IconSize, LeastIconSize, MostIconSize), Style = Enum.IsDefined(Style) ? Style : DeckStyle.Plain
+    };
 }
 
 /// <summary>One page of the Stream Deck. What the keys do is in the profile's buttons; this holds how they look.</summary>
@@ -237,8 +257,24 @@ public sealed class DeckPage
 /// <param name="Frame">Which image of an animation is shown. Null for a picture that stands still.</param>
 public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false, int? Frame = null, ClockStyle? Clock = null, DeckTool? Tool = null, Load? Load = null)
 {
+    public string? Icon { get; init; }
+    public string? IconColor { get; init; }
+    public int IconSize { get; init; } = DeckLook.FirstIconSize;
+    public DeckStyle Style { get; init; }
+    public DeckWatch? Watch { get; init; }
+    /// <summary>The look while what it follows is on.</summary>
+    public string? OnColor { get; init; }
+    public string? OnIcon { get; init; }
+    public string? OnImage { get; init; }
+    /// <summary>What it follows is on now.</summary>
+    public bool Lit { get; init; }
+
+    public static DeckFace Of(DeckLook l) => new(l.Label, l.Color, l.Image) { Icon = l.Icon, IconColor = l.IconColor, IconSize = l.IconSize, Style = l.Style };
+    /// <summary>Lights up with what it follows.</summary>
+    public DeckFace Following(DeckWatch watch, DeckLook? l) => this with { Watch = watch, OnColor = l?.OnColor ?? DeckLook.FirstOnColor, OnIcon = l?.OnIcon, OnImage = l?.OnImage };
+
     /// <summary>The first line is big, because it is what the key is for.</summary>
-    public bool IsBig => Clock != null || Tool != null || Load != null;
+    public bool IsBig => Clock != null || Tool != null || Load != null || Watch is { Kind: DeckWatchKind.Variable } or { Claude: ClaudeKey.FiveHours or ClaudeKey.Week };
 
     public static readonly DeckFace Empty = new("", "#000000");
 }
@@ -273,6 +309,9 @@ public sealed partial class Config
                 if (look.Color.Equals(DeckLook.OldFirstColor, StringComparison.OrdinalIgnoreCase)) page.Keys[key] = look with { Color = DeckLook.FirstColor };
     }
 
+    /// <summary>What a button turns on or off in OBS or Discord, also when that is the only step of its macro.</summary>
+    public DeckWatch? StateOf(ButtonAction a) => a.Kind == ActionKind.Step ? DeckWatch.Of(a.Step) : a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { Steps: [var only], Branches: null } ? DeckWatch.Of(only) : null;
+
     /// <param name="describe">Says what the button with this id does, for keys without a text of their own.</param>
     public DeckSetup DeckSetup(Func<string, string> describe, string device = DeviceIds.StreamDeck)
     {
@@ -280,7 +319,7 @@ public sealed partial class Config
         var actions = profile.ButtonsOf(DeviceIds.StreamDeck);
         DeckPageSetup Page(DeckPage p)
         {
-            var faces = p.Keys.ToDictionary(k => k.Key, k => new DeckFace(k.Value.Label, k.Value.Color, k.Value.Image));
+            var faces = p.Keys.ToDictionary(k => k.Key, k => DeckFace.Of(k.Value));
             foreach (var (id, a) in actions)
             {
                 if (DeckPlace.Parse(id) is not { } place || place.Page != p.Id || a.Kind == ActionKind.Disabled) continue;
@@ -306,8 +345,26 @@ public sealed partial class Config
                     faces[place.Key] = face with { Tool = tool };
                     continue;
                 }
+                var look = p.Keys.GetValueOrDefault(place.Key);
+                if (a.Kind == ActionKind.Variable)
+                {
+                    string variable = MacroVariables.Clean(a.Variable);
+                    faces[place.Key] = (face.Text.Length > 0 ? face : face with { Text = variable }) with { Watch = new(DeckWatchKind.Variable, variable) };
+                    continue;
+                }
+                if (a.Kind == ActionKind.Song)
+                {
+                    faces[place.Key] = face with { Watch = new(DeckWatchKind.Song) };
+                    continue;
+                }
+                if (a.Kind is ActionKind.ClaudeUse or ActionKind.ClaudeAnswer)
+                {
+                    faces[place.Key] = face.Following(new(DeckWatchKind.Claude, Claude: a.Claude ?? (a.Kind == ActionKind.ClaudeUse ? ClaudeKey.FiveHours : ClaudeKey.Allow)), look) with { OnColor = look?.OnColor is { } on && on != DeckLook.FirstOnColor ? on : a.Claude == ClaudeKey.Deny ? DeckLook.FirstOnColor : a.Kind == ActionKind.ClaudeUse ? "#B45309" : "#15803D" };
+                    continue;
+                }
+                if (look?.Still != true && StateOf(a) is { } state) face = face.Following(state, look);
                 // A picture says enough by itself.
-                faces[place.Key] = face.Text.Length > 0 || face.Image != null ? face : face with { Text = describe(id) };
+                faces[place.Key] = face.Text.Length > 0 || face.Image != null || face.Icon != null ? face : face with { Text = describe(id) };
             }
             return new(p.Id, p.Name, faces);
         }
@@ -378,7 +435,7 @@ public sealed partial class Profile
         {
             p.Name ??= "";
             p.Keys = (p.Keys ?? []).Where(k => k.Value != null && DeckPlace.IsKey(k.Key))
-                .ToDictionary(k => k.Key, k => k.Value with { Label = k.Value.Label ?? "", Color = Rgb.TryParse(k.Value.Color, out _) ? k.Value.Color : DeckLook.FirstColor });
+                .ToDictionary(k => k.Key, k => k.Value.Repaired());
         }
     }
 }

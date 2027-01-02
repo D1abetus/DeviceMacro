@@ -91,9 +91,10 @@ sealed class FakeSounds : ISoundPlayer
     /// <summary>Sounds play until they are stopped or this is set to false.</summary>
     public bool Long;
     TaskCompletionSource _over = new();
-    public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null)
+    public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null, SoundShape? shape = null)
     {
         Output = only;
+        if (shape != null) Log.Enqueue($"{shape}");
         if (pause != null) pause.Changed += () => Log.Enqueue(pause.On ? "paused" : "goes on");
         Log.Enqueue($"{file} {volume}");
         if (!Long) return Task.CompletedTask;

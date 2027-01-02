@@ -20,7 +20,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     IfTime, ReadZone,
     SaveLoad, IfLoad,
     ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth,
-    Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog }
+    Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog,
+    StickMouse, KeyLight, PadShow }
 public static class StepKinds
 {
     /// <summary>The step starts another macro, which must be at hand.</summary>
@@ -45,7 +46,7 @@ public enum MouseButton { Left, Right, Middle, Forward, Back }
 /// <summary>What is printed on the keys of the keyboard.</summary>
 public enum Keyboards { Nordic, UnitedStates, UnitedKingdom, German, French, Spanish }
 public enum MediaAction { PlayPause, Next, Previous, Stop, Mute, VolumeUp, VolumeDown }
-public enum LightEffect { Static, Breathing, Wave, Cycle, Off, Ripple }
+public enum LightEffect { Static, Breathing, Wave, Cycle, Off, Ripple, Rain, Fire, Stars, PressWave, Gradient, Music }
 
 /// <summary>One line of a macro. Each kind uses only the fields it needs; the rest stay out of the file.</summary>
 public sealed class MacroStep
@@ -74,10 +75,19 @@ public sealed class MacroStep
     public MediaAction? Media { get; set; }
     /// <summary>0 to 100, for sounds and for the volume of a program. Null when a program is muted or unmuted instead.</summary>
     public int? Volume { get; set; }
+    /// <summary>A sound starts again without a pause until it is stopped. The same button stops it.</summary>
+    public bool? Loops { get; set; }
+    /// <summary>For a sound: how long it takes to come to its volume, and to go quiet when it is stopped.</summary>
+    public int? FadeInMs { get; set; }
+    public int? FadeOutMs { get; set; }
+    /// <summary>A sound that starts stops the others of the same group.</summary>
+    public string? Group { get; set; }
+    /// <summary>What happens to the lights of a keyboard. Texts are the keys, or null for all, Color the color, Ms how long it stays and Count how many times it flashes.</summary>
+    public LightStep? Light { get; set; }
     /// <summary>For a pad's look. No color means the pad's own look.</summary>
     public string? Color { get; set; }
     public PadEffect? Effect { get; set; }
-    /// <summary>Id of the Launchpad or Stream Deck page to open.</summary>
+    /// <summary>Id of the Launchpad or Stream Deck page to open, or of the light show to play.</summary>
     public string? Page { get; set; }
 
     // From version 0.12 on, with the Macro Recorder.
@@ -410,8 +420,24 @@ public sealed class Macro
 
     public static Macro Holding(MacroStep down) => new() { HoldsUntilRelease = true, Repeat = RepeatMode.WhileHeld, Steps = [down] };
 
+    /// <summary>What the button plays when it is used in another way. Only while it is played, and never saved.</summary>
+    [JsonIgnore] public MacroWays? Ways { get; internal set; }
+
+    /// <summary>The same object again, to be given ways of its own. It still holds its key until the button is let go.</summary>
+    internal Macro Copied() => (Macro)MemberwiseClone();
+
     /// <summary>For a notch of a wheel, which is over at once, so there is nothing to hold.</summary>
     public Macro ForNotch()
+    {
+        var m = ForTap();
+        if (Ways == null) return m;
+        m = m.Copied();
+        m.Ways = Ways.ForNotch();
+        return m;
+    }
+
+    /// <summary>For a press that is over already, so there is nothing to hold.</summary>
+    internal Macro ForTap()
     {
         if (Repeat is not (RepeatMode.WhileHeld or RepeatMode.Hold)) return this;
         bool tap = HoldsUntilRelease;
@@ -527,8 +553,29 @@ public sealed class Lighting
     public string RippleColor { get; set; } = "#FFFFFF";
     /// <summary>Seconds that a ring takes to cross the keyboard.</summary>
     public double RippleSeconds { get; set; } = 1.2;
+    /// <summary>The other end of a gradient, the drops of rain, the stars, and the top of the bars of music.</summary>
+    public string SecondColor { get; set; } = "#FF00C8";
     /// <summary>Colors by key id.</summary>
     public Dictionary<string, string> Keys { get; set; } = [];
+    /// <summary>What F1 to F12 show.</summary>
+    public KeyMeter Meter { get; set; }
+    public string MeterColor { get; set; } = "#3DFF00";
+    /// <summary>The key that blinks while the battery of some device is low, or null for none.</summary>
+    public string? BatteryKey { get; set; }
+
+    /// <summary>A pressed key sends out something.</summary>
+    [JsonIgnore] public bool FollowsKeys => Effect is LightEffect.Ripple or LightEffect.PressWave;
+
+    internal void Repair()
+    {
+        Keys ??= [];
+        Brightness = Math.Clamp(Brightness, 0, 100);
+        Seconds = Math.Clamp(Seconds, 0.5, 30);
+        RippleSeconds = Math.Clamp(RippleSeconds, 0.3, 5);
+        RippleColor ??= "#FFFFFF";
+        SecondColor ??= "#FF00C8";
+        MeterColor ??= "#3DFF00";
+    }
 }
 
 public sealed partial class Profile
@@ -564,13 +611,12 @@ public sealed partial class Profile
         Name ??= "Profile";
         Buttons ??= [];
         foreach (string device in Buttons.Keys.ToList())
+        {
             Buttons[device] = (Buttons[device] ?? []).Where(b => b.Value != null).ToDictionary();
+            foreach (var a in Buttons[device].Values) a.RepairWays();
+        }
         Lighting ??= new();
-        Lighting.Keys ??= [];
-        Lighting.Brightness = Math.Clamp(Lighting.Brightness, 0, 100);
-        Lighting.Seconds = Math.Clamp(Lighting.Seconds, 0.5, 30);
-        Lighting.RippleSeconds = Math.Clamp(Lighting.RippleSeconds, 0.3, 5);
-        Lighting.RippleColor ??= "#FFFFFF";
+        Lighting.Repair();
         Mouse?.Repair();
         MatLight?.Repair();
         NagaLight?.Repair();
@@ -579,6 +625,8 @@ public sealed partial class Profile
         MxTuning?.Repair();
         WheelTuning?.Repair();
         PedalPoints?.Repair();
+        StickMouse?.Repair();
+        SameLights?.Repair();
         if (MxDpi is { } dpi) MxDpi = MxMaster4.Speed(dpi);
         RepairPrograms();
         RepairPads();
@@ -690,6 +738,7 @@ public sealed partial class Config
         }
         foreach (var p in c.Profiles) p.Repair();
         c.BlackenDeckKeys();
+        c.RepairShows();
         c.SoundOutput ??= "";
         c.DevicesOff ??= [];
         c.RepairDevices();

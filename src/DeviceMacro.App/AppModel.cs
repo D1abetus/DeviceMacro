@@ -110,7 +110,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null, IEventSource? events = null, IBoxFinder? panel = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null, IEventSource? events = null, IBoxFinder? panel = null, ISongs? songs = null, ClaudeLink? claude = null)
     {
         Vocals = vocals;
         Updater = updater;
@@ -146,8 +146,14 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.PauseChanged += () => MacrosRunningChanged?.Invoke();
         _player.LockActed += (name, what) => Post(() => Say($"{(name.Length > 0 ? $"\"{name}\"" : "The macro")} was {(what == LockAction.Pause ? "paused" : "stopped")}, because the computer was locked."));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
+        var meter = audio == null ? null : new SoundMeter(audio);
+        if (meter != null) meter.Problem += why => Log.Write($"The sound of the computer can't be followed: {why}");
+        _feed = new(_load, meter);
+        Claude = claude ?? new();
+        _facts = new(_player.Variables, StateOf, songs, Claude.Fact);
         MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via, panel);
         Batteries = new(this);
+        FollowLive();
         if (audio != null)
         {
             _player.Clips = Clips = new ClipRecorder(audio, () => _clipSetup);
@@ -354,8 +360,10 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         var charges = steps.Select(s => s.If ?? s).Where(s => s is { Kind: StepKind.IfBattery or StepKind.IfCharging, Part: not (DeviceIds.Computer or "") }).Select(s => s.Part).ToHashSet();
         bool Ready() => asked.All(IsConnected) && charges.All(c => BatteriesOf(c).Count > 0) && (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
             && (!kinds.Contains(StepKind.Headset) || Headset?.Status.Connected == true)
+            && (!kinds.Contains(StepKind.StickMouse) || Devices.Any(d => d is ControllerSession && d.Status.Connected))
+            && (!kinds.Contains(StepKind.KeyLight) || Devices.Any(d => d is KeyboardSession or BragiSession && d.Status.Connected))
             && (!kinds.Contains(StepKind.SteamMouse) || Devices.Any(d => d is ControllerSession && d.Status.Connected))
-            && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth]) || Devices.Any(d => d is LaunchpadSession && d.Status.Connected))
+            && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth, StepKind.PadShow]) || Devices.Any(d => d is LaunchpadSession && d.Status.Connected))
             && (!kinds.Overlaps([StepKind.DeckPage, StepKind.DeckStealth]) || Devices.Any(d => d is DeckSession && d.Status.Connected));
         for (var since = System.Diagnostics.Stopwatch.StartNew(); !Ready() && since.Elapsed < StartWait;) await Task.Delay(50);
         if (_disposed) return;
@@ -377,7 +385,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     void SetRipple()
     {
         IEnumerable<KeyboardSession> Rippling() => _kinds.First(k => k.Id == DeviceIds.K95).All.OfType<KeyboardSession>().Where(k => k.Status.Connected);
-        bool on = _watcher != null && !_disposed && Rippling().Any(k => ProfileOf(k.Device).SettingsOf(k.Device).Lighting.Effect == LightEffect.Ripple);
+        bool on = _watcher != null && !_disposed && Rippling().Any(k => ProfileOf(k.Device).SettingsOf(k.Device).Lighting.FollowsKeys);
         if (on == (_ripple != null)) return;
         if (!on)
         {
@@ -412,8 +420,20 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.Library = lent;
     }
 
+    /// <summary>The macro of the action has been deleted.</summary>
+    public bool IsGone(ButtonAction a) => a.Kind == ActionKind.Macro && Config.FindMacro(a.MacroId) == null;
+
+    /// <summary>Takes deleted macros off the buttons of one device.</summary>
+    public void DropGone(Dictionary<string, ButtonAction> buttons)
+    {
+        foreach (var (id, a) in buttons.ToList())
+            if (a.Without(IsGone) is { } left) buttons[id] = left;
+            else buttons.Remove(id);
+    }
+
     string SlotName(string slot)
     {
+        slot = MacroPlayer.PlainSlot(slot);
         if (Recorder.IsSlot(slot)) return "Macro stopped";
         var parts = slot.Split(':', 2);
         if (parts is [ShortcutSlot or StartSlot or EventSlot or MacroPlayer.BesideSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
@@ -425,6 +445,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
 
     string Starter(string slot)
     {
+        slot = MacroPlayer.PlainSlot(slot);
         if (Recorder.IsSlot(slot)) return "Macro recorder";
         if (slot.Split(':', 2) is not [var from, var id]) return slot;
         // The profile may have changed since the start. Words and sounds have ids of their own, so they are found in any of them.
@@ -796,6 +817,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         foreach (var d in Devices) SetUp(d);
         foreach (var (i, v) in _voices.Index()) v.SetUp(Config.VoiceSetup(i + 1));
         foreach (var (i, s) in _soundListeners.Index()) s.SetUp(Config.SoundSetup(i + 1));
+        ShowLive();
         SetClips();
         SetHotKeys();
         SetRipple();
@@ -956,6 +978,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _sounds?.Stop();
         _ = Clips?.Do(Turn.Off);
         foreach (var pads in All<LaunchpadSession>()) pads.ResetLooks();
+        LightsBack();
     });
 
     /// <summary>The copies of what a keyboard's memory had are named by its profiles only, so each keyboard has a folder of its own.</summary>
@@ -1219,6 +1242,9 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         (_watcher as IDisposable)?.Dispose();
         foreach (var k in _kinds) k.Hub?.Dispose();
         foreach (var d in Devices) d.Dispose();
+        _feed.Dispose();
+        _facts.Dispose();
+        Claude.Dispose();
         (_sounds as IDisposable)?.Dispose();
     }
 }

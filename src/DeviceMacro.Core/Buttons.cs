@@ -2,10 +2,10 @@ using System.Text.Json;
 
 namespace DeviceMacro.Core;
 
-public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step, Clock, Counter, Stopwatch, Timer, Stealth, Load, Axis, Midi }
+public enum ActionKind { Default, Disabled, Macro, Media, Shortcut, Key, Click, Page, Step, Clock, Counter, Stopwatch, Timer, Stealth, Load, Axis, Midi, Layer, Variable, Song, ClaudeUse, ClaudeAnswer }
 
 /// <summary>What one button of a device does.</summary>
-public sealed class ButtonAction
+public sealed partial class ButtonAction
 {
     public ActionKind Kind { get; set; }
     /// <summary>The macro from the shared list.</summary>
@@ -36,6 +36,10 @@ public sealed class ButtonAction
     public string? Tool { get; set; }
     /// <summary>How long a timer runs.</summary>
     public int? Seconds { get; set; }
+    /// <summary>The name of the variable that a key shows.</summary>
+    public string? Variable { get; set; }
+    /// <summary>What a key tells about or answers to Claude Code.</summary>
+    public ClaudeKey? Claude { get; set; }
 }
 
 /// <summary>The names that settings use for devices. Never change them, or saved buttons are lost.</summary>
@@ -48,7 +52,7 @@ public static partial class DeviceIds
 /// What a device plays, handed to its session. Nobody changes it afterwards.
 /// A button that is missing keeps its default, and one without a macro does nothing.
 /// </summary>
-public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null, int? Dpi = null, MxTuning? Mx = null, MouseLight? Light = null, WheelTuning? Wheel = null, PedalPoints? Pedals = null, IReadOnlyDictionary<string, GamepadAxis>? Axes = null)
+public sealed record DeviceSetup(Lighting Lighting, IReadOnlyDictionary<string, Macro?> Buttons, MouseSettings? Mouse = null, int? Dpi = null, MxTuning? Mx = null, MouseLight? Light = null, WheelTuning? Wheel = null, PedalPoints? Pedals = null, IReadOnlyDictionary<string, GamepadAxis>? Axes = null, StickMouse? Sticks = null)
 {
     public static readonly DeviceSetup Empty = new(new(), new Dictionary<string, Macro?>());
 }
@@ -81,8 +85,33 @@ public sealed partial class Config
         if (StartMacro == macro.Id) StartMacro = null;
         foreach (var p in Profiles)
             foreach (var (_, buttons) in p.AllButtons)
-                foreach (string id in buttons.Where(b => b.Value.Kind == ActionKind.Macro && b.Value.MacroId == macro.Id).Select(b => b.Key).ToList())
-                    buttons.Remove(id);
+                foreach (var (id, a) in buttons.Where(b => b.Value.Uses(macro)).ToList())
+                    if (a.Without(x => x.Kind == ActionKind.Macro && x.MacroId == macro.Id) is { } left) buttons[id] = left;
+                    else buttons.Remove(id);
+    }
+
+    /// <summary>What an action plays, or null when it does nothing by itself. False when its macro is gone.</summary>
+    bool TryPlay(ButtonAction a, out Macro? macro)
+    {
+        static Macro Does(MacroStep step) => new() { Steps = [step] };
+        macro = a.Kind switch
+        {
+            ActionKind.Media => Does(new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }),
+            ActionKind.Shortcut => Does(new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }),
+            ActionKind.Key => Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key }),
+            ActionKind.Click => Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left }),
+            ActionKind.Stealth => Does(new() { Kind = StepKind.DeckStealth }),
+            ActionKind.Page when a.Page != DeckPage.Indicator => Does(new() { Kind = StepKind.DeckPage, Page = a.Page ?? DeckPage.Next }),
+            ActionKind.Song => Does(new() { Kind = StepKind.Media, Media = MediaAction.PlayPause }),
+            ActionKind.Step when a.Step is { } step => Does(step.Copy()),
+            _ => null
+        };
+        if (a.Kind == ActionKind.Step) return macro != null;
+        if (a.Kind != ActionKind.Macro) return true;
+        if (FindMacro(a.MacroId) is not { } m) return false;
+        macro = m.Copy();
+        (macro.Repeat, macro.RepeatDelayMs) = (a.Repeat ?? m.Repeat, a.RepeatDelayMs ?? m.RepeatDelayMs);
+        return true;
     }
 
     /// <summary>A private copy of everything the device needs from the profile it uses.</summary>
@@ -93,26 +122,31 @@ public sealed partial class Config
         var buttons = new Dictionary<string, Macro?>();
         foreach (var (id, a) in profile.AllButtons.FirstOrDefault(b => b.Key == device).Value ?? [])
         {
-            if (a.Kind == ActionKind.Disabled || a is { Kind: ActionKind.Page, Page: DeckPage.Indicator } or { Kind: ActionKind.Clock or ActionKind.Load or ActionKind.Axis or ActionKind.Midi } || DeckTool.Is(a.Kind)) buttons[id] = null;
-            else if (a.Kind == ActionKind.Media) buttons[id] = new() { Steps = [new() { Kind = StepKind.Media, Media = a.Media ?? MediaAction.PlayPause }] };
-            else if (a.Kind == ActionKind.Shortcut) buttons[id] = new() { Steps = [new() { Kind = StepKind.Shortcut, Shortcut = [.. a.Shortcut ?? []] }] };
-            else if (a.Kind == ActionKind.Key) buttons[id] = Macro.Holding(new() { Kind = StepKind.KeyDown, Key = a.Key });
-            else if (a.Kind == ActionKind.Click) buttons[id] = Macro.Holding(new() { Kind = StepKind.MouseDown, Button = a.Button ?? MouseButton.Left });
-            else if (a.Kind == ActionKind.Stealth) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckStealth }] };
-            else if (a.Kind == ActionKind.Page) buttons[id] = new() { Steps = [new() { Kind = StepKind.DeckPage, Page = a.Page ?? DeckPage.Next }] };
-            else if (a is { Kind: ActionKind.Step, Step: { } step }) buttons[id] = new() { Steps = [step.Copy()] };
-            else if (a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { } m)
+            if (a.Kind == ActionKind.Default && a.Ways == null || !TryPlay(a, out var macro)) continue;
+            if (a.Kind == ActionKind.Default) macro = OwnPress(device, id);
+            if (a.Kind == ActionKind.Layer) macro = new() { Ways = MacroWays.Layer };
+            else if (a.Ways is { } ways)
             {
-                var copy = m.Copy();
-                (copy.Repeat, copy.RepeatDelayMs) = (a.Repeat ?? m.Repeat, a.RepeatDelayMs ?? m.RepeatDelayMs);
-                buttons[id] = copy;
+                macro = macro?.Copied() ?? new();
+                macro.Ways = new(ways.Where(w => TryPlay(w.Value, out _)).ToDictionary(w => w.Key, w => TryPlay(w.Value, out var m) ? m : null));
             }
+            buttons[id] = macro;
         }
         string kind = DeviceIds.KindOf(device);
-        return new(own.Copy("").Lighting, buttons, kind == DeviceIds.G502X && own.Mouse is { IsEmpty: false } mouse ? mouse.Copy() : null,
-            kind switch { DeviceIds.MxMaster4 => own.MxDpi, DeviceIds.Naga => own.NagaDpi, _ => null }, kind == DeviceIds.MxMaster4 && own.MxTuning is { } mx ? mx with { } : null, kind == DeviceIds.Naga ? own.NagaLight?.Copy() : null,
+        var lighting = own.Copy("").Lighting;
+        var mouse = kind == DeviceIds.G502X && own.Mouse is { IsEmpty: false } m502 ? m502.Copy() : null;
+        var light = kind == DeviceIds.Naga ? own.NagaLight?.Copy() : null;
+        if (profile.SameLights is { On: true } same)
+        {
+            same.Put(lighting);
+            if (kind == DeviceIds.G502X) (mouse ??= new()).Light = same.ForMouse();
+            if (kind == DeviceIds.Naga) light = same.ForMouse();
+        }
+        return new(lighting, buttons, mouse,
+            kind switch { DeviceIds.MxMaster4 => own.MxDpi, DeviceIds.Naga => own.NagaDpi, _ => null }, kind == DeviceIds.MxMaster4 && own.MxTuning is { } mx ? mx with { } : null, light,
             kind == DeviceIds.G27 && own.WheelTuning is { } wheel ? wheel with { } : null, kind == DeviceIds.G27 && own.PedalPoints is { } points ? points with { } : null,
-            kind == DeviceIds.G27 ? (own.Buttons.GetValueOrDefault(kind) ?? []).Where(b => b.Value is { Kind: ActionKind.Axis, Axis: not null } && G27.IsPedal(b.Key)).ToDictionary(b => b.Key, b => b.Value.Axis!.Value) : null);
+            kind == DeviceIds.G27 ? (own.Buttons.GetValueOrDefault(kind) ?? []).Where(b => b.Value is { Kind: ActionKind.Axis, Axis: not null } && G27.IsPedal(b.Key)).ToDictionary(b => b.Key, b => b.Value.Axis!.Value) : null,
+            kind == DeviceIds.Controller && own.StickMouse is { } sticks ? sticks with { } : null);
     }
 
     /// <summary>Up to version 0.6 each G-key held its own macro. They move to the shared list, and the G-keys point to them.</summary>

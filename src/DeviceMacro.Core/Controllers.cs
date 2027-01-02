@@ -150,6 +150,7 @@ public static class Controllers
     public static PadMotion ReadMotion(ControllerKind kind, ReadOnlySpan<byte> r, PadMotion before)
     {
         static double At(ReadOnlySpan<byte> r, int at) => Math.Max(-1, (short)(r[at] | r[at + 1] << 8) / 32767.0);
+        if (kind is ControllerKind.PlayStation4 or ControllerKind.PlayStation5 or ControllerKind.SwitchPro) return ReadSticks(kind, r, before);
         if (kind == ControllerKind.Steam)
             return r.Length < 18 || r[0] is not (0x42 or 0x45 or 0x47) ? before : new(At(r, 10), At(r, 12), At(r, 14), At(r, 16), Math.Max(0, At(r, 6)), Math.Max(0, At(r, 8)));
         if (r.Length > 64) r = r[1..];
@@ -158,6 +159,22 @@ public static class Controllers
         bool pad = (r[10] & 0x08) != 0, both = (r[10] & 0x80) != 0;
         var (x, y) = !pad ? (At(r, 16), At(r, 18)) : both ? (before.LeftX, before.LeftY) : (0, 0);
         return new(x, y, At(r, 20), At(r, 22), r[11] / 255.0, r[12] / 255.0);
+    }
+
+    /// <summary>The same places over the cable and over Bluetooth, after the bytes that differ.</summary>
+    static PadMotion ReadSticks(ControllerKind kind, ReadOnlySpan<byte> r, PadMotion before)
+    {
+        static double Turned(int value, int middle, double reach) => Math.Clamp((value - middle) / reach, -1, 1);
+        if (r.Length < 12) return before;
+        if (kind == ControllerKind.SwitchPro)
+        {
+            // Two numbers of 12 bits for each stick. The ends are not the same in all of them, and these are well inside.
+            if (r[0] != 0x30) return before;
+            return new(Turned(r[6] | (r[7] & 15) << 8, 2048, 1500), Turned(r[7] >> 4 | r[8] << 4, 2048, 1500), Turned(r[9] | (r[10] & 15) << 8, 2048, 1500), Turned(r[10] >> 4 | r[11] << 4, 2048, 1500), 0, 0);
+        }
+        int at = (kind, r[0]) switch { (_, 0x01) => 1, (ControllerKind.PlayStation4, 0x11) => 3, (ControllerKind.PlayStation5, 0x31) => 2, _ => -1 };
+        // Down is the bigger number.
+        return at < 0 ? before : new(Turned(r[at], 128, 127), -Turned(r[at + 1], 128, 127), Turned(r[at + 2], 128, 127), -Turned(r[at + 3], 128, 127), 0, 0);
     }
 
     /// <summary>What a button is in games when nothing else is chosen for it, or null when games have no such button.</summary>
@@ -253,6 +270,13 @@ public sealed record PadMap(ControllerKind Kind, IReadOnlyList<(int Number, Game
         _ => null
     };
 
+    /// <summary>The sticks, or what they were before when the report tells something else.</summary>
+    public PadMotion ReadMotion(IReadOnlyList<BoxValue> report, PadMotion before)
+    {
+        double? At(uint usage) => report.FirstOrDefault(v => v.Usage == usage) is { } v && v.Most > v.Least ? Math.Clamp(2.0 * (v.Value - v.Least) / (v.Most - v.Least) - 1, -1, 1) : null;
+        return At(0x0001_0030) is { } x && At(0x0001_0031) is { } y ? new(x, -y, HasC ? 0 : At(Z) ?? 0, HasC ? 0 : -At(Rz) ?? 0, 0, 0) : before;
+    }
+
     /// <summary>The buttons that are down, or null when the report tells something else.</summary>
     public IReadOnlySet<GamepadButton>? Read(IReadOnlyList<BoxValue> report)
     {
@@ -338,6 +362,7 @@ public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, Dev
     protected override void Begin(IBoxLink link)
     {
         (_told, Kind) = (false, (ControllerKind)link.Product);
+        _mouse.Use(Setup.Sticks);
         lock (_passing) (_resting, _motion, _plugged, _triedAt) = (null, default, false, 0);
         if (link is IMotionLink m)
             m.Moved += now =>
@@ -347,6 +372,7 @@ public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, Dev
                     _motion = now;
                     Pass();
                 }
+                _mouse.Move(now);
             };
     }
 
@@ -362,8 +388,24 @@ public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, Dev
         }
     }
 
+    readonly StickMover _mouse = new(player);
+
+    public override void SetUp(DeviceSetup now)
+    {
+        base.SetUp(now);
+        _mouse.Use(now.Sticks);
+        lock (_passing) Pass();
+    }
+
+    public override void Dispose()
+    {
+        _mouse.Dispose();
+        base.Dispose();
+    }
+
     protected override void Released()
     {
+        _mouse.Move(default);
         lock (_passing)
         {
             (_held, _motion) = (new HashSet<GamepadButton>(), default);
@@ -389,10 +431,14 @@ public sealed class ControllerSession(IBoxFinder finder, MacroPlayer player, Dev
             depths[axis] = depth;
             down.Remove(button);
         }
-        Tilt(_motion.LeftX, GamepadAxis.LeftStickRight, GamepadAxis.LeftStickLeft);
-        Tilt(_motion.LeftY, GamepadAxis.LeftStickUp, GamepadAxis.LeftStickDown);
-        Tilt(_motion.RightX, GamepadAxis.RightStickRight, GamepadAxis.RightStickLeft);
-        Tilt(_motion.RightY, GamepadAxis.RightStickUp, GamepadAxis.RightStickDown);
+        // Sticks that move the mouse do nothing in games.
+        if (Setup.Sticks?.On != true)
+        {
+            Tilt(_motion.LeftX, GamepadAxis.LeftStickRight, GamepadAxis.LeftStickLeft);
+            Tilt(_motion.LeftY, GamepadAxis.LeftStickUp, GamepadAxis.LeftStickDown);
+            Tilt(_motion.RightX, GamepadAxis.RightStickRight, GamepadAxis.RightStickLeft);
+            Tilt(_motion.RightY, GamepadAxis.RightStickUp, GamepadAxis.RightStickDown);
+        }
         Pull(_motion.LeftPull, GamepadAxis.L2, GamepadButton.L2);
         Pull(_motion.RightPull, GamepadAxis.R2, GamepadButton.R2);
         Player.Gamepad?.Follow(new(down, depths));

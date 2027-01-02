@@ -70,7 +70,15 @@ public sealed class ActionPanel : UserControl
     }
 
     Dictionary<string, ButtonAction> Actions => _model.ProfileOf(_device).ButtonsOf(_device);
-    ButtonAction? Action => Actions.GetValueOrDefault(_button.Id);
+    ButtonAction? Action => Now(_button.Id);
+
+    /// <summary>The way of using the button that is being set. Null is a plain press.</summary>
+    ButtonWay? _way;
+    /// <summary>What a button does in that way, or null when nothing is set.</summary>
+    ButtonAction? Now(string id) => Actions.GetValueOrDefault(id) is not { } a ? null : _way is { } w ? a.Ways?.GetValueOrDefault(w) : a.Kind == ActionKind.Default ? null : a;
+    /// <summary>A word or a sound is over at once and comes alone.</summary>
+    bool HasWays => _device is not (DeviceIds.Voice or DeviceIds.Sound) && !_button.Locked && !(Actions.GetValueOrDefault(_button.Id) is { } a && ButtonAction.IsWhole(a.Kind));
+    string ButtonName => _way is { } w ? $"{_button.Name}, {MacroText.Lower(MacroText.Way(w))}" : _button.Name;
 
     /// <summary>Several buttons that get the same macro, while the macro folder is open for them. They belong to one profile.</summary>
     (Profile Profile, IReadOnlyList<string> Ids, string Name)? _many;
@@ -80,8 +88,7 @@ public sealed class ActionPanel : UserControl
     public void Pick(string id, bool whileOpen = false)
     {
         if (id == _button.Id || IsOpen && !whileOpen) return;
-        _button = _find(id);
-        _many = null;
+        (_button, _many, _way) = (_find(id), null, null);
         Reload();
         ButtonChanged?.Invoke(id);
     }
@@ -104,7 +111,7 @@ public sealed class ActionPanel : UserControl
 
     void SetEach(Func<string, ButtonAction?> action)
     {
-        Change([.. Targets.Select(id => (id, action(id)))]);
+        Change([.. Targets.Select(id => (id, ButtonAction.With(Actions.GetValueOrDefault(id), _way, action(id))))]);
     }
 
     public ButtonAction? ActionOf(string id) => Actions.GetValueOrDefault(id);
@@ -146,7 +153,7 @@ public sealed class ActionPanel : UserControl
         if (!CanUndo) return;
         var last = _undo[^1];
         // A macro deleted meanwhile can't come back.
-        var before = last.Before.Select(b => b.Action?.Kind == ActionKind.Macro && _model.Config.FindMacro(b.Action.MacroId) == null ? (b.Id, null) : b).ToList();
+        var before = last.Before.Select(b => (b.Id, Action: b.Action?.Without(_model.IsGone))).ToList();
         if (!await Accept([.. before.Where(b => b.Action != null).Select(b => b.Id)]) || !_undo.Remove(last)) return;
         Put(before);
         _model.Touch();
@@ -157,7 +164,7 @@ public sealed class ActionPanel : UserControl
     {
         get
         {
-            var used = Targets.Select(id => Actions.GetValueOrDefault(id) is { Kind: ActionKind.Macro } a ? a.MacroId : null).Distinct().ToList();
+            var used = Targets.Select(id => Now(id) is { Kind: ActionKind.Macro } a ? a.MacroId : null).Distinct().ToList();
             return _model.Config.FindMacro(used.Count == 1 ? used[0] : null);
         }
     }
@@ -166,21 +173,25 @@ public sealed class ActionPanel : UserControl
     void Use(Macro m)
     {
         if (_button.Id.Length > 0)
-            SetEach(id => Actions.GetValueOrDefault(id) is var old ? new() { Kind = ActionKind.Macro, MacroId = m.Id, Repeat = old?.Repeat, RepeatDelayMs = old?.RepeatDelayMs } : null);
+            SetEach(id => Now(id) is var old ? new() { Kind = ActionKind.Macro, MacroId = m.Id, Repeat = old?.Repeat, RepeatDelayMs = old?.RepeatDelayMs } : null);
     }
 
     void Go(Place place)
     {
         _shortcut?.Stop();
         _place = place;
-        if (place == Place.Picture) _many = null;
+        if (place == Place.Picture) (_many, _way) = (null, null);
         Reload();
         OpenChanged?.Invoke();
     }
 
     /// <summary>Everything the chosen button can do, as a menu.</summary>
-    public MenuFlyout BuildMenu()
+    public MenuFlyout BuildMenu() => BuildMenu(null);
+
+    /// <param name="way">For another way to use the button than a plain press.</param>
+    public MenuFlyout BuildMenu(ButtonWay? way)
     {
+        _way = way;
         var a = Action;
         MenuItem Item(string text, bool chosen, Action pick, bool ask = true)
         {
@@ -212,7 +223,7 @@ public sealed class ActionPanel : UserControl
         var menu = new MenuFlyout();
         object[] items =
         [
-            Item($"Default ({MacroText.Lower(_button.Default)})", a == null, () => Set(null), false),
+            way == null ? Item($"Default ({MacroText.Lower(_button.Default)})", a == null, () => Set(null), false) : Item("Not used", a == null, () => Set(null), false),
             disable,
             macro,
             Sub("Media buttons", a?.Kind == ActionKind.Media || a?.Step?.Kind == StepKind.AppVolume,
@@ -240,10 +251,10 @@ public sealed class ActionPanel : UserControl
                 Item(b.ToString(), a?.Kind == ActionKind.Click && (a.Button ?? MouseButton.Left) == b, () => Set(new() { Kind = ActionKind.Click, Button = b }))))
         ];
         foreach (var i in items) menu.Items.Add(i);
-        if (HasDepth(_button.Id))
+        if (HasDepth(_button.Id) && way == null)
             menu.Items.Insert(3, Sub("Game controller", a?.Kind == ActionKind.Axis, MacroText.Axes.Select(x =>
                 Item(x.Name, a?.Kind == ActionKind.Axis && a.Axis == x.Value, () => Set(new() { Kind = ActionKind.Axis, Axis = x.Value })))));
-        if (SendsMidi(_button.Id))
+        if (SendsMidi(_button.Id) && way == null)
             menu.Items.Add(Sub("MIDI", a?.Kind == ActionKind.Midi, MacroText.MidiKinds.Select(k =>
                 Item($"{k.Name}…", a?.Midi?.Kind == k.Value, () => _ = SetMidi(a?.Midi is { } now && now.Kind == k.Value ? now : new() { Kind = k.Value, Number = k.Value == MidiKind.Note ? 60 : 0 })))));
         // Without a macro. What has a name, or is not a plain on and off, is chosen in the settings window of the step.
@@ -274,11 +285,11 @@ public sealed class ActionPanel : UserControl
             MenuItem To(string name, string page) => Item(name, open == page, () => Set(new() { Kind = ActionKind.Page, Page = page }));
             List<object> pages = [To("Next page", DeckPage.Next), To("Previous page", DeckPage.Previous),
                 Sub("Go to page", Pages().Any(p => p.Page == open), Pages().Select(p => To(p.Name, p.Page)))];
-            if (ShowsText(_button.Id)) pages.Add(To("Page indicator", DeckPage.Indicator));
+            if (ShowsText(_button.Id) && way == null) pages.Add(To("Page indicator", DeckPage.Indicator));
             menu.Items.Insert(3, Sub("Pages", open != null, pages));
             menu.Items.Insert(4, Item("Stealth on or off", a?.Kind == ActionKind.Stealth, () => Set(new() { Kind = ActionKind.Stealth })));
         }
-        if (ShowsText(_button.Id))
+        if (ShowsText(_button.Id) && way == null)
         {
             // What it has reached stays when the same thing is chosen again.
             MenuItem Tool(string name, ActionKind kind, int? seconds = null) => Item(name, a?.Kind == kind && a.Seconds == seconds, () =>
@@ -296,8 +307,59 @@ public sealed class ActionPanel : UserControl
             menu.Items.Insert(5, Sub("CPU, GPU and RAM", a?.Kind == ActionKind.Load, Enum.GetValues<Core.Load>().Select(l =>
                 Item(l == Core.Load.GpuTemperature ? "GPU temperature" : $"{l.Name()} %", a?.Kind == ActionKind.Load && (a.Load ?? Core.Load.Cpu) == l, () => Set(new() { Kind = ActionKind.Load, Load = l })))));
         }
+        if (way != null) AddHead(menu, way.Value);
+        else if (HasWays) menu.Items.Insert(3, WaysMenu(Sub, Item));
+        else if (a?.Kind == ActionKind.Layer) menu.Items.Insert(3, HoldsLayer(Item));
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"The mouse does not let programs change its {MacroText.Lower(_button.Name)}", IsEnabled = false });
         return menu;
+    }
+
+    MenuItem HoldsLayer(Func<string, bool, Action, bool, MenuItem> item) =>
+        item("Hold for the second layer", Action?.Kind == ActionKind.Layer, () => Set(new() { Kind = ActionKind.Layer }), true);
+
+    /// <summary>The other ways to use the button. Each opens this menu again, for that way.</summary>
+    MenuItem WaysMenu(Func<string, bool, IEnumerable<object>, int, MenuItem> sub, Func<string, bool, Action, bool, MenuItem> item)
+    {
+        var all = Actions.GetValueOrDefault(_button.Id)?.Ways;
+        MenuItem Way(ButtonWay w)
+        {
+            var now = all?.GetValueOrDefault(w);
+            return item(now == null ? $"{MacroText.Way(w)}…" : $"{MacroText.Way(w)}: {MacroText.Describe(_model.Config, now, "not used")}", now != null, () => Reopen(w), true);
+        }
+        List<object> items = [];
+        if (CanHold(_button.Id))
+            items.AddRange([Way(ButtonWay.Long), Way(ButtonWay.Double), new Separator(), .. new[] { ButtonWay.Up, ButtonWay.Down, ButtonWay.Left, ButtonWay.Right }.Select(Way), new Separator()]);
+        items.Add(Way(ButtonWay.Second));
+        if (CanHold(_button.Id)) items.Add(HoldsLayer(item));
+        return sub("Long press, double press and more", all != null, items, 1);
+    }
+
+    /// <summary>Tells which way the menu is for, and what it changes in the plain press.</summary>
+    void AddHead(MenuFlyout menu, ButtonWay way)
+    {
+        string about = way switch
+        {
+            ButtonWay.Double => "A plain press waits a moment for the second one.",
+            ButtonWay.Second => "While a button with \"Hold for the second layer\" is held.",
+            ButtonWay.Long => "Held for about half a second.",
+            _ => "Hold the button and move the mouse."
+        };
+        if (way != ButtonWay.Second && Actions.GetValueOrDefault(_button.Id) is null or { Kind: ActionKind.Default } && !Config.KeepsOwnPress(_device, _button.Id) && _button.Default != "Nothing")
+            about += $" The app can't do \"{MacroText.Lower(_button.Default)}\" itself, so choose also what a plain press does.";
+        menu.Items.Insert(0, new MenuItem
+        {
+            IsEnabled = false,
+            Header = Ui.Column(new TextBlock { Text = $"{_button.Name}: {MacroText.Lower(MacroText.Way(way))}", FontWeight = FontWeight.SemiBold }, new TextBlock { Text = about, FontSize = 12, MaxWidth = 300, TextWrapping = TextWrapping.Wrap })
+        });
+        menu.Items.Insert(1, new Separator());
+    }
+
+    (Control Picture, Point At, Control? Through)? _shownAt;
+    void Reopen(ButtonWay way)
+    {
+        // The menu that was clicked closes first.
+        if (_shownAt is { } s) Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowMenu(s.Picture, s.At, s.Through, way));
+        else _way = way;
     }
 
     /// <summary>
@@ -308,7 +370,7 @@ public sealed class ActionPanel : UserControl
     public async Task<bool> Accept(IReadOnlyList<string> buttons)
     {
         var profile = _model.ProfileOf(_device);
-        foreach (var warning in buttons.Where(id => ActionOf(id) is null or { Kind: ActionKind.Click, Button: null or MouseButton.Left }).Select(id => _find(id).Warning).OfType<ChangeWarning>().Distinct().ToList())
+        foreach (var warning in buttons.Where(id => ActionOf(id) is null or { Kind: ActionKind.Default } or { Kind: ActionKind.Click, Button: null or MouseButton.Left }).Select(id => _find(id).Warning).OfType<ChangeWarning>().Distinct().ToList())
         {
             if (_model.Accepted(warning)) continue;
             if (!await new ChangeWarningWindow(warning).Open(this)) return false;
@@ -339,7 +401,7 @@ public sealed class ActionPanel : UserControl
         var profile = _model.ProfileOf(_device);
         if (asks)
         {
-            var dialog = new StepDialog(_model, step, $"{_button.Name}: {name}");
+            var dialog = new StepDialog(_model, step, $"{ButtonName}: {name}");
             if (!await dialog.Open(this)) return;
             step = dialog.Step;
         }
@@ -348,14 +410,15 @@ public sealed class ActionPanel : UserControl
     }
 
     /// <summary>Opens the menu at a point of the picture.</summary>
-    public void ShowMenu(Control picture, Point at, Control? passThrough = null)
+    public void ShowMenu(Control picture, Point at, Control? passThrough = null, ButtonWay? way = null)
     {
         if (IsOpen) return;
+        _shownAt = (picture, at, passThrough);
         // The menu lets clicks through to what is inside this control, not to the control itself, and nothing else closes it then.
         var through = passThrough ?? picture.GetVisualParent() as Control ?? picture;
         if (_closesMenu.Add(through)) through.AddHandler(PointerPressedEvent, (_, _) => CloseMenu(), RoutingStrategies.Tunnel, true);
         CloseMenu();
-        var menu = _menu = BuildMenu();
+        var menu = _menu = BuildMenu(way);
         menu.Placement = PlacementMode.AnchorAndGravity;
         menu.PlacementAnchor = PopupAnchor.TopLeft;
         menu.PlacementGravity = PopupGravity.BottomRight;
@@ -389,7 +452,7 @@ public sealed class ActionPanel : UserControl
 
     Control Page(string title, Control content, Control? more = null)
     {
-        var top = Ui.Wrap(Ui.Button("← Back", () => Go(Place.Picture)), Ui.Heading($"{title}: {(ForMany ? _many!.Value.Name : _button.Name)}"));
+        var top = Ui.Wrap(Ui.Button("← Back", () => Go(Place.Picture)), Ui.Heading($"{title}: {(ForMany ? _many!.Value.Name : ButtonName)}"));
         if (more != null) top.Children.Add(more);
         top.ItemSpacing = 10;
         foreach (var c in top.Children) c.VerticalAlignment = VerticalAlignment.Center;
@@ -421,7 +484,7 @@ public sealed class ActionPanel : UserControl
                 return;
             }
             void Change(RepeatMode mode, int? delay) => Set(new() { Kind = ActionKind.Macro, MacroId = m!.Id, Repeat = mode, RepeatDelayMs = delay });
-            var modes = _device is DeviceIds.Voice or DeviceIds.Sound || !CanHold(_button.Id) ? Heard : Held;
+            var modes = _device is DeviceIds.Voice or DeviceIds.Sound || !CanHold(_button.Id) || _way >= ButtonWay.Up ? Heard : Held;
             if (modes == Heard && now != RepeatMode.Toggle) now = RepeatMode.Once;
             var choice = Ui.Choice(modes, now, v => Change(v, Action?.RepeatDelayMs));
             choice.IsEnabled = m != null;
@@ -460,7 +523,7 @@ public sealed class ActionPanel : UserControl
             // Opened by mistake: nothing was put in it, so nothing should remain.
             if (m.AllSteps.Any() || m.Name != name || Editor?.Saved == true) return;
             _model.Config.DeleteMacro(m);
-            if (_model.ProfileOf(_device) == profile && Targets.All(before.ContainsKey)) SetEach(id => before[id]);
+            if (_model.ProfileOf(_device) == profile && Targets.All(before.ContainsKey)) Change([.. before.Select(b => (b.Key, b.Value))]);
             else _model.Touch();
             if (_undo.Count > changes) _undo.RemoveRange(changes, _undo.Count - changes);
         });

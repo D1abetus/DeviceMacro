@@ -345,7 +345,7 @@ public sealed class StreamDeckPage : DevicePage
     {
         var buttons = Profile.ButtonsOf(DeviceIds.StreamDeck);
         // Actions are replaced and never changed, so two keys can hold the same one. A macro deleted meanwhile leaves nothing to do.
-        if (action == null || action.Kind == ActionKind.Macro && _model.Config.FindMacro(action.MacroId) == null) buttons.Remove(place.Id);
+        if ((action = action?.Without(_model.IsGone)) == null) buttons.Remove(place.Id);
         // A copy of a counter counts by itself, and one that was cut goes on.
         else buttons[place.Id] = action.Tool != null && buttons.Any(b => b.Key != place.Id && b.Value.Tool == action.Tool)
             ? new() { Kind = action.Kind, Tool = Macro.NewId(), Seconds = action.Seconds } : action;
@@ -408,7 +408,7 @@ public sealed class StreamDeckPage : DevicePage
         Profile.RestoreDeck(_last);
         // A macro deleted meanwhile can't come back.
         var buttons = Profile.ButtonsOf(DeviceIds.StreamDeck);
-        foreach (string id in buttons.Where(b => b.Value.Kind == ActionKind.Macro && _model.Config.FindMacro(b.Value.MacroId) == null).Select(b => b.Key).ToList()) buttons.Remove(id);
+        _model.DropGone(buttons);
         _last = Profile.SaveDeck();
         _model.Touch();
         Reload();
