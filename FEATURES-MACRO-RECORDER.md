@@ -165,13 +165,13 @@ These are for **Play** in the Macro Recorder. How a device's button plays the ma
 | Repeats and speed | How many times and how fast the macro plays. |
 | Blocking the keyboard and mouse | Keeps your own keys and clicks out while the macro plays. First a window warns about it, lets you change the shortcut that stops the macro, and asks you to test it. |
 | Pausing when you move the mouse | Pauses the macro when you take the mouse. |
-| When the computer is locked (Win + L) | The macro keeps playing, is paused or is stopped, with its sounds. |
+| When the computer is locked (Win + L) | The macro is stopped, paused or keeps playing, with its sounds. At first it is stopped. |
 | Keep the window in sight while playing | The window stays also when the macro uses the mouse or looks at the screen. Off until you turn it on. |
 | Mouse Path Overlay | Draws the macro's mouse movements on the screen. Off until you turn it on. |
 
 **When the computer is locked**
 
-- At first the macro keeps playing, but Windows takes no clicks or keys while it is locked, so a macro that uses them ends with an error.
+- If you choose **Keep playing**: Windows takes no clicks or keys while it is locked, so a macro that uses them ends with an error.
 - A paused macro waits after unlocking until you press **Resume**, and then goes on from where it was.
 - Macros that a device, a shortcut or an event has started are not changed by this.
 

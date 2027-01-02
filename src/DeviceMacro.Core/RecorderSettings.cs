@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace DeviceMacro.Core;
 
 /// <summary>How the mouse is recorded: clicks that jump to their place, clicks with a wandering way between them, or every movement.</summary>
@@ -21,7 +23,11 @@ public sealed class RecorderSettings
     public bool PauseOnMouse { get; set; }
     public bool RestoreMouse { get; set; }
     /// <summary>Unlocking does not make a paused macro go on, because the person may have something else to do first.</summary>
-    public LockAction OnLock { get; set; }
+    [JsonPropertyName("WhenLocked")]
+    public LockAction OnLock { get; set; } = LockAction.Stop;
+    /// <summary>Settings of 0.49.0 and older. "Keep playing" was written there without anyone having chosen it, so only the two others are taken from it.</summary>
+    [JsonPropertyName("OnLock")]
+    public LockAction? LockBefore { get; set; }
     /// <summary>The window stays in sight while Play plays any macro. Off, it goes out of the way of a macro that uses the mouse or looks at the screen.</summary>
     public bool KeepWindow { get; set; }
     /// <summary>The Mouse Path Overlay: the movements are drawn on the screen.</summary>
@@ -86,7 +92,9 @@ public sealed class RecorderSettings
     {
         Repeat = Math.Clamp(Repeat, 0, 1_000_000);
         Speed = Math.Clamp(Speed, -10, 10);
-        if (!Enum.IsDefined(OnLock)) OnLock = LockAction.KeepPlaying;
+        if (LockBefore is LockAction.Pause or LockAction.Stop) OnLock = LockBefore.Value;
+        LockBefore = null;
+        if (!Enum.IsDefined(OnLock)) OnLock = LockAction.Stop;
         if (!Enum.IsDefined(Rows)) Rows = RowSize.Auto;
         Wander = Math.Clamp(Wander, 0, 100);
         (RecordKeys, PlayKeys, StopAllKeys) = (Known(RecordKeys), Known(PlayKeys), Known(StopAllKeys));
