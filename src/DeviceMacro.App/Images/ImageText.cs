@@ -5,7 +5,6 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 

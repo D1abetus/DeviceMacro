@@ -303,7 +303,7 @@ public sealed class ImageView : Control
             using var _ = dc.PushTransform(Matrix.CreateTranslation(sign.X + 3, sign.Y + 3));
             dc.DrawGeometry(null, BlackLine, MoveSign);
         }
-        CanvasSquares(dc, all);
+        CanvasSquares(dc);
         if (_mouse is { } m && IsBrush && !_panning)
         {
             double radius = Math.Max(1, Settings.BrushSize * _zoom / 2);
@@ -412,7 +412,7 @@ public sealed class ImageView : Control
 
     IEnumerable<(Point At, (int X, int Y) Side)> CanvasHandles() => _doc is { } d ? Squares(ToView(new SKRect(0, 0, d.Width, d.Height)).Inflate(CanvasGap)) : [];
 
-    void CanvasSquares(DrawingContext dc, Rect all)
+    void CanvasSquares(DrawingContext dc)
     {
         if (_writing != null) return;
         foreach (var (p, _) in CanvasHandles()) dc.DrawRectangle(Brushes.White, CanvasEdge, Sharp(new Rect(p.X - 3.5, p.Y - 3.5, 7, 7)));

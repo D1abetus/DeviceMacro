@@ -57,8 +57,7 @@ public sealed class ClipTake
     public bool Waiting => _waiting;
     /// <summary>Nothing is recorded until it goes on.</summary>
     public bool Paused => _paused;
-    /// <summary>When it began and when its sound ended, as <see cref="Environment.TickCount64"/>.</summary>
-    public long Began { get; } = Environment.TickCount64;
+    /// <summary>When its sound ended, as <see cref="Environment.TickCount64"/>.</summary>
     public long Ended { get; internal set; } = long.MaxValue;
 
     internal volatile float _level, _unboosted;

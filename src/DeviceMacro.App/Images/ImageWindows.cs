@@ -6,7 +6,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using DeviceMacro.Core;
-using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 

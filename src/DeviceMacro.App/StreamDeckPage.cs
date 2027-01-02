@@ -165,10 +165,8 @@ public sealed class StreamDeckPage : DevicePage
             if (IsEffectivelyVisible && !Buttons.IsOpen && p.Page == _session.Page && View.Group.Count == 1 && TopLevel.GetTopLevel(this) is Window { IsActive: true }) View.Select(p.Key);
         });
         // Shows which macros are running.
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        timer.Tick += (_, _) => { if (View.IsEffectivelyVisible) View.Update(); };
-        AttachedToVisualTree += (_, _) => { View.Update(); timer.Start(); };
-        DetachedFromVisualTree += (_, _) => timer.Stop();
+        AttachedToVisualTree += (_, _) => View.Update();
+        SightTimer.For(this, 100, () => { if (View.IsEffectivelyVisible) View.Update(); });
         Reload();
     }
 

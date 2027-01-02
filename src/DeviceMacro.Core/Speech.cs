@@ -146,8 +146,6 @@ public sealed class ParakeetEngine : ISpeechEngine
     static bool IsLatin(int c) => c is >= 'A' and <= 'z' or >= 0xC0 and <= 0x2AF or >= 0x1E00 and <= 0x1EFF or >= 0x2C60 and <= 0x2C7F
         or >= 0xA722 and <= 0xA7FF or >= 0xFB00 and <= 0xFB06 or >= 0xFF21 and <= 0xFF5A;
 
-    internal IEnumerable<string> ForeignTokens => _tokens.Where((_, i) => _foreign[i]);
-
     // --- text --------------------------------------------------------------------------
 
     internal int[]? Encode(string text)

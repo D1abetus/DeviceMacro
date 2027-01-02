@@ -158,7 +158,7 @@ sealed class MacroCard : Button
         // A row tells the steps in words.
         var icons = row ? null : Icons(m);
         string length = empty ? "No steps yet" : $"{Count(m)} · {Short(time)}";
-        string when = m.Edited is { } at ? Ago(at, DateTime.UtcNow) : "";
+        string when = m.Edited is { } at ? RecentList.Ago(at, DateTime.UtcNow) : "";
         var badges = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
         foreach (var t in triggers.Take(MostBadges)) badges.Children.Add(Badge(t));
         if (triggers.Count > MostBadges)
@@ -278,16 +278,6 @@ sealed class MacroCard : Button
             _ => $"{(int)(ms / 3_600_000)} h{((int)(ms / 60_000) % 60 is > 0 and var min ? $" {min} min" : "")}"
         };
         return (t.Open ? "over " : "") + (t.Most > t.Least && Of(t.Most) != Of(t.Least) ? $"{Of(t.Least)} to {Of(t.Most)}" : Of(t.Least));
-    }
-
-    internal static string Ago(DateTime at, DateTime now)
-    {
-        static string Of(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")} ago";
-        var gone = now - at;
-        if (gone < TimeSpan.FromMinutes(1)) return "just now";
-        if (gone < TimeSpan.FromHours(1)) return Of((int)gone.TotalMinutes, "minute");
-        if (gone < TimeSpan.FromDays(1)) return Of((int)gone.TotalHours, "hour");
-        return gone < TimeSpan.FromDays(7) ? Of((int)gone.TotalDays, "day") : at.ToLocalTime().ToString("d");
     }
 
     public bool Chosen { get => _chosen; set { _chosen = value; Look(); } }

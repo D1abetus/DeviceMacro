@@ -153,7 +153,6 @@ public sealed class ScoreView : Control
     sealed record Track(float[] Scores, int Lead, float[] Wave, double Closest, string? ClosestName, string? Problem = null);
 
     readonly SoundListener _listener;
-    readonly DispatcherTimer _timer;
     SoundClip? _clip;
     /// <summary>After listening, the last curve stays until another sound is chosen.</summary>
     bool _live;
@@ -168,10 +167,7 @@ public sealed class ScoreView : Control
         ClipToBounds = true;
         MinHeight = 90;
         Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.SizeNorthSouth);
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-        _timer.Tick += (_, _) => { if (IsEffectivelyVisible && listener.State != ListenState.Off) InvalidateVisual(); };
-        AttachedToVisualTree += (_, _) => _timer.Start();
-        DetachedFromVisualTree += (_, _) => _timer.Stop();
+        SightTimer.For(this, 50, () => { if (IsEffectivelyVisible && listener.State != ListenState.Off) InvalidateVisual(); });
         listener.StateChanged += () => Dispatcher.UIThread.Post(() => { _live |= listener.State == ListenState.On; InvalidateVisual(); });
         PointerPressed += (_, e) => { e.Pointer.Capture(this); Drag(e.GetPosition(this)); };
         PointerMoved += (_, e) => { if (e.Pointer.Captured == this) Drag(e.GetPosition(this)); };

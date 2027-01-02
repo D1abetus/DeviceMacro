@@ -156,9 +156,6 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
             Clips.PauseChanged += take => Post(() => Say(take.Paused ? $"The recording is paused: {take.Name}" : $"The recording goes on: {take.Name}"));
             Clips.Saved += (take, file, why) => Post(() => Say($"{(take.OnlyOpens ? take.End?.Minimized == true ? "The recording waits in a ClipMacro window on the taskbar. It is not saved yet." : "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
             Clips.Failed += (_, why) => Post(() => Say($"No clip was saved. {why}"));
-        }
-        if (audio != null)
-        {
             _player.Hearing = Hearing = new(audio, Paths.Recordings);
             _newMonitor = s => new SoundListener(audio, _player, Paths.Recordings, s);
         }

@@ -1,7 +1,5 @@
-using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform.Storage;
 using DeviceMacro.Core;
 using SkiaSharp;
 

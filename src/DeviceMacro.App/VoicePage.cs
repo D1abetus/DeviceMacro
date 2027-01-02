@@ -30,10 +30,8 @@ public sealed class VoicePage : ListenPage
         _delete.Click += (_, _) => DeleteChosen(_delete, t => Profile.Voice.Words.Remove((VoiceWord)t));
         var bar = new Border { Width = 120, Height = 6, Background = Ui.Line, Child = _level, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(bar, "How loud the microphone is");
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-        timer.Tick += (_, _) => _level.Width = 120 * Math.Sqrt(Math.Clamp(_listener.Level, 0, 1));
-        AttachedToVisualTree += (_, _) => { timer.Start(); _ = FindDevices(); };
-        DetachedFromVisualTree += (_, _) => timer.Stop();
+        SightTimer.For(this, 60, () => _level.Width = 120 * Math.Sqrt(Math.Clamp(_listener.Level, 0, 1)));
+        AttachedToVisualTree += (_, _) => _ = FindDevices();
         model.SoundsChanged += from => { if (from != this) LoadSource(); };
         Build("Speech input", _source, "Words",
             Ui.Column(Ui.Wrap(add, _edit, _delete), Ui.Hint("Forms that mean the same go together with a comma, for example: jump, jumping")), bar, null);

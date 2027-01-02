@@ -1050,7 +1050,7 @@ public class ImageWishTests
         Press(part, "Zoom in");
         Assert.True(Scans());
         Push(w, Key.Delete);
-        Assert.Equal(1, part.Image!.Layers.Count);
+        Assert.Single(part.Image!.Layers);
         Assert.True(Scans());
         Press(part, "Brush");
         Assert.Equal((false, ImageTool.Brush), (Scans(), part.View.Tool));

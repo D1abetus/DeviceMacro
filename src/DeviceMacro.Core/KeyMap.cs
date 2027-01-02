@@ -46,7 +46,6 @@ public static class KeyMap
     public static bool IsKey(string id) => Every.Contains(id);
     /// <summary>The keys that work inside the keyboard or the app, and not in Windows.</summary>
     public static bool IsSpecial(string id) => id is "Profile" or "Brightness" or "WinLock";
-    public static bool IsMedia(string id) => id == "Mute" || id.StartsWith("Media");
 
     public static IReadOnlyList<KeyInfo> ForLayout(bool iso) =>
         All.Where(k => k.Layout == KeyLayout.Both || k.Layout == (iso ? KeyLayout.Iso : KeyLayout.Ansi)).ToArray();

@@ -18,7 +18,7 @@ public class WindowsInputTests
         if (!OperatingSystem.IsWindows()) return;
         var desk = new WindowsDesktop();
         var all = desk.Screens();
-        string file = new Screenshots(Directory.CreateTempSubdirectory().FullName, PictureFile.Encode).Take(desk, new() { Kind = StepKind.Screenshot, Naming = ShotName.Number });
+        string file = new Screenshots(Directory.CreateTempSubdirectory().FullName, PictureFile.Encode).Take(desk, new() { Kind = StepKind.Screenshot, Naming = ShotName.Number })!;
         using var b = SkiaSharp.SKBitmap.Decode(file);
         Assert.Equal((all.Width, all.Height), (b.Width, b.Height));
     }

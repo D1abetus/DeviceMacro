@@ -218,7 +218,7 @@ public sealed partial class MacroVariables
             }
             var before = Place(s);
             if (!before.Any(taken.Contains)) continue;
-            string was = s.SpotVariable;
+            string? was = s.SpotVariable;
             s.SpotVariable = null;
             GiveNames(s, all.Concat(pasted), true);
             if (s.SpotVariable == null) s.SpotVariable = was;

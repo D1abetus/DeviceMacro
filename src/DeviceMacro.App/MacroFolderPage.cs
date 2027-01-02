@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -335,10 +334,8 @@ public sealed class MacroFolderPage : UserControl
     {
         _cards.Clear();
         bool rows = Config.MacroRows;
-        Panel list = rows ? new StackPanel { Spacing = 6 } : new CardGrid(250);
         var users = Users();
         MacroCard? reveal = null;
-        (_scroll.Content as Panel)?.Children.Clear();
         var made = new Dictionary<string, (string, MacroCard)>();
         _many = true;
         foreach (var m in shown)
@@ -346,7 +343,7 @@ public sealed class MacroFolderPage : UserControl
             string? folder = _folder == null || Sought.Length > 0 ? Config.Folders.FirstOrDefault(f => f.Id == m.Folder)?.Name : null;
             var time = MacroTime.Of(m, Config.FindMacro);
             var starts = Triggers(m, users);
-            string shows = string.Join('\n', [m.Name, folder ?? "", $"{rows} {m.Starred} {time} {m.AllSteps.Count()} {m.Edited?.Ticks} {(m.Edited is { } at ? MacroCard.Ago(at, DateTime.UtcNow) : "")}", .. starts.Select(s => $"{s.Hex} {s.Off} {s.Text} {s.Tip}")]);
+            string shows = string.Join('\n', [m.Name, folder ?? "", $"{rows} {m.Starred} {time} {m.AllSteps.Count()} {m.Edited?.Ticks} {(m.Edited is { } at ? RecentList.Ago(at, DateTime.UtcNow) : "")}", .. starts.Select(s => $"{s.Hex} {s.Off} {s.Text} {s.Tip}")]);
             bool again = _made.TryGetValue(m.Id, out var old) && old.Shows == shows && old.Card.Macro == m;
             var card = again ? old.Card : NewCard(m, folder, time, starts, rows);
             made[m.Id] = (shows, card);
@@ -356,15 +353,20 @@ public sealed class MacroFolderPage : UserControl
             card.ShowRunning(_player.Runs(m));
             if (m.Id == _reveal) reveal = card;
             _cards.Add(card);
-            list.Children.Add(card);
         }
         (_made, _many) = (made, false);
         _reveal = null;
-        if (shown.Count == 0) list = new StackPanel { Children = { Ui.Hint(Sought.Length > 0 ? $"No macro has \"{Sought}\" in its name." : Config.Macros.Count == 0 ? "No macros yet. Press Create to make the first one." : "This folder is empty. Press Create to make a macro in it, or drag one here from another folder.") } };
-        // Room for the glow of a macro that runs, and for its color not to touch the edge.
-        list.Margin = new(6);
+        var before = _scroll.Content as Panel;
+        // Most changes leave the macros where they are. Cards that stay in the window need no new styles and sizes, which is most of the work.
+        bool keep = shown.Count > 0 && before == _list && _list != null && _list is CardGrid != rows;
+        if (keep && before!.Children.SequenceEqual(_cards) && reveal == null) return;
         var offset = _scroll.Offset;
-        _scroll.Content = list;
+        if (keep) Arrange(before!.Children);
+        else
+        {
+            before?.Children.Clear();
+            _scroll.Content = shown.Count == 0 ? Nothing() : _list = NewList(rows);
+        }
         EventHandler? restore = null;
         restore = (_, _) =>
         {
@@ -374,6 +376,33 @@ public sealed class MacroFolderPage : UserControl
         };
         _scroll.LayoutUpdated += restore;
     }
+
+    /// <summary>What holds the cards now.</summary>
+    Panel? _list;
+
+    Panel NewList(bool rows)
+    {
+        // Room for the glow of a macro that runs, and for its color not to touch the edge.
+        Panel list = rows ? new StackPanel { Spacing = 6, Margin = new(6) } : new CardGrid(250) { Margin = new(6) };
+        list.Children.AddRange(_cards);
+        return list;
+    }
+
+    /// <summary>Only the cards that are new or in another place are touched.</summary>
+    void Arrange(Controls now)
+    {
+        var stay = _cards.ToHashSet<Control>();
+        for (int i = now.Count - 1; i >= 0; i--) if (!stay.Contains(now[i])) now.RemoveAt(i);
+        for (int i = 0; i < _cards.Count; i++)
+        {
+            if (i < now.Count && now[i] == _cards[i]) continue;
+            int at = now.IndexOf(_cards[i]);
+            if (at >= 0) now.Move(at, i);
+            else now.Insert(i, _cards[i]);
+        }
+    }
+
+    Panel Nothing() => new StackPanel { Children = { Ui.Hint(Sought.Length > 0 ? $"No macro has \"{Sought}\" in its name." : Config.Macros.Count == 0 ? "No macros yet. Press Create to make the first one." : "This folder is empty. Press Create to make a macro in it, or drag one here from another folder.") }, Margin = new(6) };
 
     MacroCard NewCard(Macro m, string? folder, MacroTime time, List<StartBadge> starts, bool rows)
     {

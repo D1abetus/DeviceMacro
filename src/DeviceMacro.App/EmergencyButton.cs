@@ -3,7 +3,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 

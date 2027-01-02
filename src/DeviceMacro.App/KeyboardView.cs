@@ -31,7 +31,6 @@ public sealed class KeyboardView : Control, IButtonPicture, ILivePicture
     internal static void DrawBase(DrawingContext dc, Rect area) => dc.DrawRectangle(BackShade, BackEdge, area.Deflate(0.75), 14, 14);
 
     readonly Rgb[] _leds = new Rgb[Protocol.LedCount];
-    readonly DispatcherTimer _timer;
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     readonly Dictionary<string, string> _labels = [];
     readonly Dictionary<(string Label, double Size), TextLayout> _texts = [];
@@ -88,10 +87,7 @@ public sealed class KeyboardView : Control, IButtonPicture, ILivePicture
         Focusable = true;
         ClipToBounds = true;
         SetLayout(true);
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-        _timer.Tick += (_, _) => { if (IsEffectivelyVisible && Lighting != null && (LightRenderer.IsMoving(Lighting()) || Ripples is { Any: true })) InvalidateVisual(); };
-        AttachedToVisualTree += (_, _) => _timer.Start();
-        DetachedFromVisualTree += (_, _) => _timer.Stop();
+        SightTimer.For(this, 40, () => { if (IsEffectivelyVisible && Lighting != null && (LightRenderer.IsMoving(Lighting()) || Ripples is { Any: true })) InvalidateVisual(); });
     }
 
     public void SetLayout(bool iso)

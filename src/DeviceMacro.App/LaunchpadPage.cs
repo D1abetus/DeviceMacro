@@ -32,7 +32,6 @@ public sealed class LaunchpadPage : DevicePage
     readonly Grid _pads;
     /// <summary>The settings, which cover the pads while they are open.</summary>
     readonly ContentControl _settings = new() { IsVisible = false };
-    readonly DispatcherTimer _timer;
 
     // Undoing covers what pads do and look like, and pages. It starts again with each profile.
     readonly List<string> _undo = [];
@@ -159,10 +158,8 @@ public sealed class LaunchpadPage : DevicePage
             // Pressing a real pad jumps to it.
             if (IsEffectivelyVisible && !IsOpen && p.Page == _session.Page && View.Group.Count == 1 && TopLevel.GetTopLevel(this) is Window { IsActive: true }) View.Select(p.X, p.Y);
         });
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000 / PadLights.FramesPerSecond) };
-        _timer.Tick += (_, _) => { if (View.IsEffectivelyVisible) View.Update(); };
-        AttachedToVisualTree += (_, _) => { View.Update(); _timer.Start(); };
-        DetachedFromVisualTree += (_, _) => _timer.Stop();
+        AttachedToVisualTree += (_, _) => View.Update();
+        SightTimer.For(this, 1000 / PadLights.FramesPerSecond, () => { if (View.IsEffectivelyVisible) View.Update(); });
         Reload();
     }
 
