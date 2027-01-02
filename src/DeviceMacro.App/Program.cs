@@ -68,6 +68,7 @@ static class Program
                 File.Delete(file);
             }
             Log.Write("Check: sound formats work");
+            Log.Write($"Check: video works, {Videos.VideoExport.Check(sound)}");
             using (var cutter = new DeviceMacro.Core.SpeechCutter()) cutter.Push(new float[DeviceMacro.Core.SpeechCutter.Block]);
             foreach (System.Diagnostics.ProcessModule m in System.Diagnostics.Process.GetCurrentProcess().Modules)
                 if (m.ModuleName.ToLowerInvariant() is "onnxruntime.dll" or "msvcp140.dll" or "msvcp140_1.dll" or "vcruntime140.dll" or "vcruntime140_1.dll") Log.Write($"Check: loaded {m.FileName}");

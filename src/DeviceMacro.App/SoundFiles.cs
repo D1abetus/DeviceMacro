@@ -47,15 +47,35 @@ public static class SoundFiles
         }
     }
 
+    /// <summary>Takes the place of Windows on other systems, where only the tests run.</summary>
+    internal static Func<string, WaveStream?>? OtherReader { get; set; }
+
     static WaveStream Read(string file)
     {
         // The reader for the others is a part of Windows.
-        if (!OperatingSystem.IsWindows()) return new WaveFileReader(file);
+        if (!OperatingSystem.IsWindows()) return OtherReader?.Invoke(file) ?? new WaveFileReader(file);
         try { return Sounds.Read(file); }
         catch (Exception e) when (IsVideo(file) && e is not IOException) { throw new InvalidDataException($"No sound was found in the video, or Windows can't read this kind of video. ({e.Message})", e); }
     }
 
     static ISampleProvider Samples(WaveStream file) => file.ToSampleProvider() is var s && s.WaveFormat.Channels > 2 ? new FrontTwo(s) : s;
+
+    /// <summary>The sound of any file or video as it goes, in two channels at the wanted rate.</summary>
+    internal static (WaveStream File, ISampleProvider Samples) Stream(string file, int rate)
+    {
+        var sound = Read(file);
+        try
+        {
+            var s = Samples(sound);
+            if (s.WaveFormat.Channels == 1) s = new MonoToStereoSampleProvider(s);
+            return (sound, s.WaveFormat.SampleRate == rate ? s : new WdlResamplingSampleProvider(s, rate));
+        }
+        catch
+        {
+            sound.Dispose();
+            throw;
+        }
+    }
 
     public static SoundData Load(string file)
     {

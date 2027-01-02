@@ -227,7 +227,7 @@ static class ImageKeys
     }
 }
 
-/// <summary>Something in ImageMacro that can have a shortcut.</summary>
+/// <summary>Something in ImageMacro or VideoMacro that can have a shortcut.</summary>
 sealed class ImageCommand(string name, string usual, Action act, Func<bool> on)
 {
     /// <summary>Also its name in the settings file, so it must not change.</summary>
@@ -239,16 +239,19 @@ sealed class ImageCommand(string name, string usual, Action act, Func<bool> on)
     /// <summary>It can be done now.</summary>
     public Func<bool> On { get; } = on;
 
+    /// <summary>Where the settings have the keys that were changed.</summary>
+    public Func<Config, Dictionary<string, string>> Store { get; init; } = c => c.ImageKeys;
+
     public string Id => $"{Group}: {Name}";
-    public string Keys(Config c) => c.ImageKeys.GetValueOrDefault(Id, Usual);
+    public string Keys(Config c) => Store(c).GetValueOrDefault(Id, Usual);
     public void Set(Config c, string keys)
     {
-        if (keys == Usual) c.ImageKeys.Remove(Id);
-        else c.ImageKeys[Id] = keys;
+        if (keys == Usual) Store(c).Remove(Id);
+        else Store(c)[Id] = keys;
     }
 }
 
-/// <summary>The shortcuts of everything in ImageMacro, for its own settings and those of the home page. Changes are kept as they are made.</summary>
+/// <summary>The shortcuts of everything in ImageMacro or VideoMacro, for its own settings and those of the home page. Changes are kept as they are made.</summary>
 public sealed class ImageKeysPanel : UserControl
 {
     readonly AppModel _model;
@@ -260,15 +263,19 @@ public sealed class ImageKeysPanel : UserControl
     IDisposable? _aside;
     string _search = "", _shown = "";
 
-    internal ImageKeysPanel(AppModel model, IReadOnlyList<ImageCommand> all)
+    readonly string _part;
+    readonly Func<Key, KeyModifiers, bool> _fixed;
+
+    /// <param name="isFixed">The keys that can't be chosen. Null is those of ImageMacro.</param>
+    internal ImageKeysPanel(AppModel model, IReadOnlyList<ImageCommand> all, string part = "ImageMacro", Func<Key, KeyModifiers, bool>? isFixed = null)
     {
-        (_model, _all) = (model, all);
+        (_model, _all, _part, _fixed) = (model, all, part, isFixed ?? ImagePart.Fixed);
         var search = Ui.Input("", "Search", v => { _search = v; Stop(); });
         AutomationProperties.SetName(search, "Search");
         search.Width = 250;
         var usual = Ui.Button("All back to the usual ones", () =>
         {
-            model.Config.ImageKeys.Clear();
+            all[0].Store(model.Config).Clear();
             model.Touch();
             _note.Text = "All shortcuts are as they were at first.";
             Stop();
@@ -371,7 +378,7 @@ public sealed class ImageKeysPanel : UserControl
             _note.Text = "";
             Stop();
         }
-        else if (ImagePart.Fixed(e.Key, e.KeyModifiers)) _note.Text = $"{ImageKeys.Show(ImageKeys.Text(e.Key, e.KeyModifiers))} has a use of its own in ImageMacro. Press other keys.";
+        else if (_fixed(e.Key, e.KeyModifiers)) _note.Text = $"{ImageKeys.Show(ImageKeys.Text(e.Key, e.KeyModifiers))} has a use of its own in {_part}. Press other keys.";
         else Set(c, ImageKeys.Text(e.Key, e.KeyModifiers));
     }
 }

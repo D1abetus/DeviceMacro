@@ -755,6 +755,13 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         NoticeChanged?.Invoke(text);
     }
 
+    /// <summary>Opens a file or a folder with the program that Windows has for it.</summary>
+    public void OpenInWindows(string path)
+    {
+        try { _input.Launch(path, ""); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { Say($"{path} could not be opened: {e.Message}"); }
+    }
+
     /// <summary>The settings are in the same folder.</summary>
     public void OpenLogFolder()
     {

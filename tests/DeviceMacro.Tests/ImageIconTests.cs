@@ -13,7 +13,7 @@ public class ImageIconTests
     public void The_logo_goes_with_the_others()
     {
         var all = new StackPanel { Spacing = 24, Margin = new Thickness(28) };
-        PartIcon[] Icons() => [new DevicesIcon(), new RecorderIcon(), new SoundIcon(), new VoiceIcon(), new ClipIcon(), new ImageIcon()];
+        PartIcon[] Icons() => [new DevicesIcon(), new RecorderIcon(), new SoundIcon(), new VoiceIcon(), new ClipIcon(), new ImageIcon(), new VideoIcon()];
         all.Children.Add(new Viewbox { Width = 264, Height = 216, Child = new ImageIcon(), HorizontalAlignment = HorizontalAlignment.Center });
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 22, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var i in Icons()) row.Children.Add(new Viewbox { Width = 88, Height = 72, Child = i });

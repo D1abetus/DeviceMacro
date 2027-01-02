@@ -493,7 +493,7 @@ public partial class UiTests
         bool Clash(string with) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == $"This shortcut is already used for: {with}." && t.IsEffectivelyVisible);
         // Each part has a page of its own.
         var pages = w.GetVisualDescendants().OfType<TabControl>().Single(c => c.Items.OfType<TabItem>().Any(i => i.Header as string == "ImageMacro"));
-        Assert.Equal(["General", "Macro Recorder", "ClipMacro", "ImageMacro"], pages.Items.OfType<TabItem>().Select(i => i.Header));
+        Assert.Equal(["General", "Macro Recorder", "ClipMacro", "ImageMacro", "VideoMacro"], pages.Items.OfType<TabItem>().Select(i => i.Header));
         int Rows(string page)
         {
             pages.SelectedItem = pages.Items.OfType<TabItem>().Single(i => i.Header as string == page);
@@ -502,7 +502,7 @@ public partial class UiTests
             Shot(w, "39-shortcuts-" + page.Replace(" ", "").ToLowerInvariant());
             return w.GetVisualDescendants().OfType<ShortcutRow>().Count();
         }
-        Assert.Equal((1, 8, 0, 9), (Rows("General"), Rows("ClipMacro"), Rows("ImageMacro"), Rows("Macro Recorder")));
+        Assert.Equal((1, 8, 0, 0, 9), (Rows("General"), Rows("ClipMacro"), Rows("ImageMacro"), Rows("VideoMacro"), Rows("Macro Recorder")));
         Assert.False(Clash("VoiceMacro"));
         model.Config.Recorder.BlockKeyboard = true;
         Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Change the shortcut: Play / Stop"));

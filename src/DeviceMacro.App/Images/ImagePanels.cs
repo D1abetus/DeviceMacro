@@ -43,7 +43,7 @@ public sealed partial class ImagePart
 
     /// <summary>A name, a number and a slider in one row. The wheel and the arrow keys change it by one.</summary>
     /// <param name="fine">Small numbers have more room on the slider than big ones.</param>
-    static Control Number(string name, string unit, int now, int least, int most, Action<int> changed, double wide = 240, bool fine = false)
+    internal static Control Number(string name, string unit, int now, int least, int most, Action<int> changed, double wide = 240, bool fine = false)
     {
         // The slider has its own scale, and the number beside it tells the value.
         const double Whole = 10000;

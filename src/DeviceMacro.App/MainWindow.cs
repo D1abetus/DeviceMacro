@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using DeviceMacro.App.Images;
+using DeviceMacro.App.Videos;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -82,6 +83,7 @@ public sealed class MainWindow : Window
     public RecorderPart Recorder { get; }
     public ClipPart ClipMacro { get; }
     public ImagePart ImageMacro { get; }
+    public VideoPart VideoMacro { get; }
     Page Shown => (Page?)_open.Part ?? _home;
 
     public MainWindow(AppModel model)
@@ -98,8 +100,9 @@ public sealed class MainWindow : Window
         Recorder = new RecorderPart(model);
         ClipMacro = new ClipPart(model);
         ImageMacro = new ImagePart(model);
+        VideoMacro = new VideoPart(model);
         model.TitleOf = id => _pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
-        _home = new HomePage(model, [.. _pages]) { ImageMacro = ImageMacro };
+        _home = new HomePage(model, [.. _pages]) { ImageMacro = ImageMacro, VideoMacro = VideoMacro };
         _home.PartChosen += Open;
         _home.DeviceChosen += page =>
         {
@@ -135,6 +138,8 @@ public sealed class MainWindow : Window
         Add(list, ImageMacro);
         ImageMacro.NewWindow += with => NewImageWindow(with);
         ImageMacro.MovedOut += tab => ((ImagePart)NewImageWindow().Part).TakeTab(tab);
+        Add(list, VideoMacro);
+        Follow(VideoMacro);
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
@@ -329,6 +334,20 @@ public sealed class MainWindow : Window
                 await ClipMacro.OpenTab(item.Id);
             }
         }
+        else if (item.Kind == RecentKind.Video)
+        {
+            if (_videoWindows.FirstOrDefault(w => ((VideoPart)w.Part).HasFile(item.Id)) is { } its)
+            {
+                its.BringForward();
+                ((VideoPart)its.Part).ShowFile(item.Id);
+            }
+            else if (!VideoMacro.Free) await ((VideoPart)NewVideoWindow().Part).OpenProject(item.Id);
+            else
+            {
+                Open("VideoMacro");
+                await VideoMacro.OpenProject(item.Id);
+            }
+        }
         else if (_imageWindows.FirstOrDefault(w => ((ImagePart)w.Part).HasFile(item.Id)) is { } its)
         {
             its.BringForward();
@@ -349,6 +368,7 @@ public sealed class MainWindow : Window
     {
         if (entry.Part == ClipMacro) return NewClipWindow();
         if (entry.Part == ImageMacro) return NewImageWindow();
+        if (entry.Part == VideoMacro) return NewVideoWindow();
         var last = entry.More.LastOrDefault(m => m.Window != null)?.Window ?? (Window)this;
         var extra = entry.More.FirstOrDefault(m => m.Window == null);
         if (extra == null)
@@ -468,6 +488,55 @@ public sealed class MainWindow : Window
         return w;
     }
 
+    readonly List<PartWindow> _videoWindows = [];
+    internal IReadOnlyList<PartWindow> VideoWindows => _videoWindows;
+
+    void Follow(VideoPart part)
+    {
+        part.NewWindow += () => NewVideoWindow();
+        part.MovedOut += tab => ((VideoPart)NewVideoWindow().Part).TakeTab(tab);
+        part.PictureAsked += (picture, name) =>
+        {
+            if (!ImageMacro.CanTake) NewImageWindow((ImageDoc.Of(picture), name, null));
+            else
+            {
+                Open("ImageMacro");
+                PartWindow.BringForward(this);
+                ImageMacro.AddTab(ImageDoc.Of(picture), name);
+            }
+        };
+    }
+
+    /// <summary>One more VideoMacro, with projects of its own.</summary>
+    public PartWindow NewVideoWindow()
+    {
+        var part = new VideoPart(_model);
+        var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon, WindowStartupLocation = WindowStartupLocation.Manual, Position = Below(_videoWindows.LastOrDefault() ?? (Window)this) };
+        part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
+        Follow(part);
+        bool sure = false;
+        w.Closing += (_, e) =>
+        {
+            if (sure || part.AllSaved && !part.Busy || e.CloseReason != WindowCloseReason.WindowClosing) return;
+            e.Cancel = true;
+            // A video that is being made is stopped first with its own button.
+            if (!part.Busy)
+                part.IfAllSaved(() =>
+                {
+                    sure = true;
+                    w.Close();
+                });
+        };
+        w.Closed += (_, _) =>
+        {
+            _videoWindows.Remove(w);
+            part.Leave();
+        };
+        _videoWindows.Add(w);
+        w.Show();
+        return w;
+    }
+
     /// <summary>A screenshot of a macro comes to ImageMacro: a tab in the window that was opened last, or a window of its own.</summary>
     void ShowShot(Picture picture, string? file, bool minimized, bool tab)
     {
@@ -516,28 +585,29 @@ public sealed class MainWindow : Window
         });
     }
 
-    /// <summary>Before the program quits: asks about each image and sound that is not saved, in its own window, and then goes on.</summary>
-    public void IfWorkSaved(Action then) => IfWorkSaved(then, [ImageMacro, .. _imageWindows.Select(w => w.Part), ClipMacro, .. _clipWindows.Select(w => w.Part)]);
+    /// <summary>Before the program quits: asks about each image, video and sound that is not saved, in its own window, and then goes on.</summary>
+    public void IfWorkSaved(Action then) => IfWorkSaved(then, [ImageMacro, .. _imageWindows.Select(w => w.Part), VideoMacro, .. _videoWindows.Select(w => w.Part), ClipMacro, .. _clipWindows.Select(w => w.Part)]);
 
     void IfWorkSaved(Action then, List<AppPart> left)
     {
-        if (left.FirstOrDefault(p => p is ImagePart { AllSaved: false } or ClipPart { Saved: false }) is not { } part)
+        if (left.FirstOrDefault(p => p is ImagePart { AllSaved: false } or VideoPart { AllSaved: false } or VideoPart { Busy: true } or ClipPart { Saved: false }) is not { } part)
         {
             then();
             return;
         }
-        if (_imageWindows.Concat(_clipWindows).FirstOrDefault(w => w.Part == part) is { } its) its.BringForward();
+        if (_imageWindows.Concat(_videoWindows).Concat(_clipWindows).FirstOrDefault(w => w.Part == part) is { } its) its.BringForward();
         else
         {
             // It may be only an icon by the clock, or show another part.
             Show();
             PartWindow.BringForward(this);
-            Open(part is ImagePart ? "ImageMacro" : "ClipMacro");
+            Open(part.Title);
         }
         void Next() => IfWorkSaved(then, [.. left.Where(p => p != part)]);
         Dispatcher.UIThread.Post(() =>
         {
             if (part is ImagePart images) images.IfAllSaved(Next);
+            else if (part is VideoPart videos) videos.IfAllSaved(Next);
             else ((ClipPart)part).IfSavedToQuit(Next);
         }, DispatcherPriority.Background);
     }
