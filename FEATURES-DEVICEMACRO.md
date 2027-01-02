@@ -4,6 +4,8 @@ What [DeviceMacro](README.md) does with your devices, and what each function doe
 
 Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [ImageMacro](FEATURES-IMAGEMACRO.md) · [VideoMacro](FEATURES-VIDEOMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
 
+![The buttons of a mouse and what each does](docs/images/mouse.png)
+
 **On this page**
 
 - **General:** [The parts of the app](#the-parts-of-the-app) · [Home page](#home-page) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Backup](#backup)
@@ -28,19 +30,30 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 | Devices | A card for each connected device, with its picture, battery and profile. A click opens the device. |
 | Apps | A card for each part of the app. Those of SoundMacro and VoiceMacro show their profile. |
 | Recent | The six macros, sounds and images that you opened or changed last. A click opens one for editing, and does not play it. When something else is open and would be lost or stopped, it opens in a window of its own. |
-| Stop all macros | The big red button stops every macro and sound at once. It is in the same card with the macros that run now. Its shortcut is shown inside it, and a right-click changes it. **Add a shortcut** is below it when there is none. It is one shortcut for the whole app: it comes first in **Settings > Shortcuts > General** on the home page, and it can also be changed in **Settings** of DeviceMacro, the Macro Recorder and ClipMacro, and under **Shortcut** in SoundMacro and VoiceMacro. |
+| Stop all macros | The big red button stops every macro and sound at once. Its shortcut is shown inside it, and a right-click changes it. See [Stop all macros](#stop-all-macros). |
 | Running now | The macros that run now and for how long, with **Stop** for each. |
 | What's new | After an update, tells what it brought. Close it when you have read it. The **What's new** button brings it back. |
+
+### Stop all macros
+
+- It is in the same card with the macros that run now. It also lets go of the keys and mouse buttons that the macros hold, and the macros can be started again right after.
+- It has one shortcut for the whole app. **Add a shortcut** is below the button when there is none.
+- The shortcut comes first in **Settings > Shortcuts > General** on the home page. It can also be changed in **Settings** of DeviceMacro, the Macro Recorder and ClipMacro, and under **Shortcut** in SoundMacro and VoiceMacro.
+
+### Moving colors
 
 Colors of the theme move slowly behind the page. They rest while another program or window is in use. Turn them off in **Settings > Theme**.
 
 ## Many windows
 
-Every part can be open in many windows at the same time. The small button beside its name on the left edge opens one more each time, and the part stays in the main window too. When the left edge is small, right-click the picture.
+Every part can be open in many windows at the same time. The small button beside its name on the left edge opens one more each time, and the part stays in the main window too. When the left edge is shrunk to pictures, right-click the picture.
 
 - **DeviceMacro:** each window shows another device. A device is open in one window at a time, and its tab in the other windows brings that window to the front. The device that the main window shows moves to the new window, and the main window goes on to the next one.
 - **Macro Recorder:** each window edits a macro of its own, and they can play at the same time. The recorder's shortcuts are for the window that you used last. One macro is recorded at a time.
-- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them. A new window starts with the source or microphone in **Settings > Audio** on the home page, and what you choose in it is only for that window until you close it. The main window uses the settings of the home page itself. The shortcut stops all of them when any listens, and otherwise starts all the open windows. The main window starts with them only when it shows that part, or when the part has no other window. When two windows hear the same thing at the same time, its macro runs once. Closing a window of its own stops its listening.
+- **SoundMacro** and **VoiceMacro:** each window has its own source or microphone and its own **Listen**. The sounds, words and macros are the same in all of them.
+  - A new window starts with the source or microphone in **Settings > Audio** on the home page. What you choose in it is only for that window until you close it. The main window uses the settings of the home page itself.
+  - The shortcut stops all of them when any listens, and otherwise starts all the open windows. The main window starts with them only when it shows that part, or when the part has no other window.
+  - When two windows hear the same thing at the same time, its macro runs once. Closing a window of its own stops its listening.
 - **ClipMacro:** each window has its own recording or file.
 
 ## Buttons
@@ -109,8 +122,7 @@ Under **Macro** on the K95 Platinum, and under **All keys** on the older K95 RGB
 - If the app is ended by force, the set keys of a K95 stay silent until you start the app again or unplug the keyboard and plug it back in. Other keyboards type as usual at once.
 - The volume roller of the K95 can't be set.
 
-Normally only the G-keys, the profile, brightness and lock keys and the keys you have set on a K95 report to the app. It follows all keys only while an ordinary key is set on a SideWinder X4 or G915, while you record, while the Ripple effect is on, and while a macro that
-waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
+**What the app follows:** normally only the G-keys, the profile, brightness and lock keys and the keys you have set on a K95 report to the app. It follows all keys only while an ordinary key is set on a SideWinder X4 or G915, while you record, while the Ripple effect is on, and while a macro that waits for a key, pauses or blocks input is playing. Only a recording keeps the keys, and only in that macro.
 
 ## Profiles
 
@@ -122,7 +134,9 @@ waits for a key, pauses or blocks input is playing. Only a recording keeps the k
 | [Automatic](#automatic-profiles) | Changes the profile by the program or game in front. Nothing changes until you add programs there. |
 | [Macros](FEATURES-MACRO-RECORDER.md#devices) | The **Device profile** step changes the profile of one device or of all, or checks which one is active. |
 
-- **Profiles:** each has its own buttons and lights for every device, and its own words and sounds. Every device, SoundMacro and VoiceMacro chooses its own: the profile row changes only the device whose tab is open. A profile made anywhere is in the list of all of them. Choosing on the home page changes all at once, and the list there shows every connected device with its profile. The keyboard's profile key switches only that keyboard to the next one.
+- Each profile has its own buttons and lights for every device, and its own words and sounds.
+- Every device, SoundMacro and VoiceMacro chooses its own profile. A profile made anywhere is in the list of all of them.
+- The list on the home page shows every connected device with its profile.
 
 ## Automatic profiles
 
@@ -155,7 +169,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 | Tab | What it has |
 | --- | --- |
 | Audio | The sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. |
-| Shortcuts | Has five pages. **General** has **Stop all macros** and the keys that start and stop VoiceMacro and SoundMacro. **Macro Recorder** and **ClipMacro** have their keys for recording, playing, pausing and stopping. **ImageMacro** and **VideoMacro** have the keys of every tool and menu line, with a search. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
+| Shortcuts | **General** has **Stop all macros** and the keys that start and stop VoiceMacro and SoundMacro. **Macro Recorder** and **ClipMacro** have their keys for recording, playing, pausing and stopping. **ImageMacro** and **VideoMacro** have the keys of every tool and menu line, with a search. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
 | Connections | Sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). |
 | Battery | The level of the [battery warning](README.md#good-to-know). |
 | Theme | Changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them. |
@@ -207,8 +221,12 @@ What can be set on each device. The exact models are in the [list of supported d
 
 ## Many devices at once
 
-You can use many devices at the same time, also of the same make and the same model. Each has its own tab, buttons and settings, and the macros are shared. Hold the mouse pointer on a tab to see the name of the model. The second one of the same model is called "2".
-A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. A wheel, a flight stick or a [keypad, dial or pedal](#keypads-dials-and-pedals) copies only from one of the same model. DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
+You can use many devices at the same time, also of the same make and the same model.
+
+- Each has its own tab, buttons and settings, and the macros are shared.
+- Hold the mouse pointer on a tab to see the name of the model. The second one of the same model is called "2".
+- A device that is seen for the first time starts with a copy of what the first one of its kind has, and from then on they are separate. A wheel, a flight stick or a [keypad, dial or pedal](#keypads-dials-and-pedals) copies only from one of the same model.
+- DeviceMacro knows a device again by its own number, so it keeps its settings also in another USB port.
 
 Some devices don't tell a number of their own, or can't be used many at once:
 
@@ -303,7 +321,7 @@ They work like the G502 X PLUS above, with these differences:
 - Their settings can't be saved in the mouse. DeviceMacro uses them while it runs.
 - The turning of the wheel can be set only on the G502 X models and the G502 LIGHTSPEED.
 - The two buttons on the right side of the G900, the G903 and the G PRO Wireless do what is stored in the mouse until you set them. The button under the G PRO Wireless goes to the next speed.
-- Several of these gaming mice work at the same time, also two of the same model. Each has its own tab, buttons, speeds and lights, and is known again by a number of its own, whichever receiver or cable it is on. A new one starts with a copy of the first one's settings. Two of the same model that don't tell their number are told apart by the USB port, so keep those in their ports. The macro list is shared by all devices.
+- Several of them work [at the same time](#many-devices-at-once), and each is known again whichever receiver or cable it is on. Two of the same model that don't tell their number are told apart by the USB port, so keep those in their ports.
 
 ## MX Master
 
@@ -371,19 +389,24 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 - **Ripple** sends a ring of light in the pad's color over the other pads when you press it, and **Lines** send lines of light in all directions, up and down, or to the sides. Each also has an **Off** version, such as **Ripple Off**: the pad itself is always dark, also while its macro runs, and only a press sends out light.
 - Each profile has up to 16 pages. The "Go to page" step of a macro opens one.
 - Drop a sound file on a pad, and the pad plays it. If the pad does something already, you are asked first. More files at once go to the next free pads.
-- Drag a pad onto another to swap them. The right mouse button on a pad opens **Undo** (Ctrl+Z), **Copy** (Ctrl+C), **Cut** (Ctrl+X), **Paste** (Ctrl+V), **Clear** (Delete) and **Select all** (Ctrl+A), and the shortcuts work without the menu too. **Select all** takes every pad of the open page. To copy a whole page, press Ctrl+A and Ctrl+C, open the other page, and press Ctrl+A and Ctrl+V. With many pads chosen, they work on all of them: the copied pads keep their places beside each other, and the first one goes on the pad you choose.
+- Drag a pad onto another to swap them.
 - A pad turns white while its macro runs (unless its light is off), and pressing it again stops the macro.
 - "Change Launchpad pad color" in a macro gives its pad another look, or its own look back when it has that one already.
-- **Stealth** turns all lights off while the pads keep working. 
-- To color many pads at once, draw a box over them with the mouse, starting beside the pads or on a grey pad. Hold Ctrl or Shift to start anywhere, or to add pads by clicking. Choosing a color or light changes only that; macros, sounds and labels stay. **Macro** gives all of them the same macro. **Delete** empties all chosen pads, and Ctrl+Z brings them back.
+- **Stealth** turns all lights off while the pads keep working.
 - **Brightness of all lights**, under a pad's light, dims the whole Launchpad on every page and in every profile.
-- **Launchpad settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone,
-  is heard on the second output together with the sounds. With a virtual audio cable there, others in a call hear both.
+- **Launchpad settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone, is heard on the second output together with the sounds. With a virtual audio cable there, others in a call hear both.
 - **Save to Launchpad** stores the open page in the memory of a Launchpad Mini MK3 (in **Drums**, **Keys** or **User**) or Launchpad X (in **Custom 1** to **4**), and those pads then work without DeviceMacro. See [below](#pads-in-the-launchpads-memory).
 - **Export** in **Launchpad settings** saves the pads of all profiles and their macros to a file, and **Import** brings them in again.
-- **Import from Launchpad Macro** shows when that app has pads on this computer. It brings in the profiles, pages and pads of [Launchpad Macro](https://github.com/D1abetus/LaunchpadMacro), and changes nothing there. If the current profile has no pads,
-  the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
+- **Import from Launchpad Macro** shows when that app has pads on this computer. It brings in the profiles, pages and pads of [Launchpad Macro](https://github.com/D1abetus/LaunchpadMacro), and changes nothing there. If the current profile has no pads, the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
 - Don't run both apps at once.
+
+### Many pads at once
+
+- To choose many pads, draw a box over them with the mouse, starting beside the pads or on a grey pad. Hold Ctrl or Shift to start anywhere, or to add pads by clicking. **Select all** (Ctrl+A) takes every pad of the open page.
+- Choosing a color or light changes only that. Macros, sounds and labels stay. **Macro** gives all of them the same macro.
+- The right mouse button on a pad opens **Undo** (Ctrl+Z), **Copy** (Ctrl+C), **Cut** (Ctrl+X), **Paste** (Ctrl+V), **Clear** (Delete) and **Select all** (Ctrl+A), and the shortcuts work without the menu too. They work on all the chosen pads.
+- The copied pads keep their places beside each other, and the first one goes on the pad you choose.
+- To copy a whole page, press Ctrl+A and Ctrl+C, open the other page, and press Ctrl+A and Ctrl+V.
 
 ### Pads in the Launchpad's memory
 
@@ -395,7 +418,10 @@ Only pads with one of these functions are saved. The others stay dark there, and
 
 Macros, sounds, media buttons and the round buttons can't be saved.
 
-The saved pads work while DeviceMacro is closed or the Launchpad is disabled in it: press **Drums**, **Keys** or **User** on the Launchpad. Saving replaces everything in the chosen place. What was there is first copied to `%APPDATA%\DeviceMacro\launchpad-backup`, and **Put back the old one** in the same window returns it. If the Launchpad does not tell what it had, nothing is replaced before you say so.
+The saved pads work while DeviceMacro is closed or the Launchpad is disabled in it: press **Drums**, **Keys** or **User** on the Launchpad.
+
+Saving replaces everything in the chosen place. What was there is first copied to `%APPDATA%\DeviceMacro\launchpad-backup`, and **Put back the old one** in the same window returns it. If the Launchpad does not tell what it had, nothing is replaced before you say so.
+
 Novation has not published how this memory works. The format comes from [lpx64](https://github.com/benvantende/lpx64) and [ncc](https://github.com/taylordotfish/ncc), and saving has not been tried on a real Launchpad yet.
 
 ## Stream Deck
@@ -413,17 +439,25 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
   - **Timer** starts and stops with a press, and its time is set on the right. When it is up, the key blinks and Windows plays a sound. Hold the key down to start over.
   - They keep what they have reached when the app is closed, and a running stopwatch goes on.
   - **Clock** shows the time, the time with seconds, or the time and date, in the format of your Windows settings.
-- Drop a picture on a key, or drag a key onto another to swap them. The right mouse button on a key opens **Undo** (Ctrl+Z), **Copy** (Ctrl+C), **Cut** (Ctrl+X), **Paste** (Ctrl+V), **Clear** (Delete) and **Select all** (Ctrl+A), and the shortcuts work without the menu too. **Select all** takes every key of the open page. To copy a whole page, press Ctrl+A and Ctrl+C, open the other page, and press Ctrl+A and Ctrl+V.
-- To choose many keys at once, draw a box over them with the mouse, starting beside the keys or on an empty key. Hold Ctrl or Shift to start anywhere, or to add keys by clicking. A color and **Macro** are then for all of them, and so are **Copy**, **Cut**, **Paste** and **Clear**. The copied keys keep their places beside each other.
+- Drop a picture on a key, or drag a key onto another to swap them.
 - A key has a white edge while its macro runs, and pressing it again stops the macro.
 - Dials have three places: turning left, pressing and turning right. The touch strip above them works as one key for each dial, and swiping it changes the page.
 - On the Neo, the two touch keys change the page until you choose something else for them, and the small display shows the page's name.
 - Pictures are copied to `%APPDATA%\DeviceMacro\key-images`. GIFs and animated WebP pictures move on the key. One of more than 2048 x 2048 pixels or 30 MB stands still.
 - Elgato's own app must not run at the same time. Its profiles and plugins are not brought in.
 
+### Many keys at once
+
+- To choose many keys, draw a box over them with the mouse, starting beside the keys or on an empty key. Hold Ctrl or Shift to start anywhere, or to add keys by clicking. **Select all** (Ctrl+A) takes every key of the open page.
+- A color and **Macro** are then for all of them.
+- The right mouse button on a key opens **Undo** (Ctrl+Z), **Copy** (Ctrl+C), **Cut** (Ctrl+X), **Paste** (Ctrl+V), **Clear** (Delete) and **Select all** (Ctrl+A), and the shortcuts work without the menu too. They work on all the chosen keys, and the copied keys keep their places beside each other.
+- To copy a whole page, press Ctrl+A and Ctrl+C, open the other page, and press Ctrl+A and Ctrl+V.
+
 ## Game controllers
 
-**Your own controller starts macros.** Its tab has a picture of it, and every button, arrow and trigger can have a macro.
+### Your own controller starts macros
+
+Its tab has a picture of it, and every button, arrow and trigger can have a macro.
 
 - Xbox, PlayStation 4 and 5 and Switch Pro controllers work on the cable and over Bluetooth, and so do most others that Windows takes for an Xbox controller. Many can be used at once, each with [macros of its own](#many-devices-at-once).
 - The names are the ones of PlayStation and Xbox. A Switch Pro controller goes by the place of the button, so its B is Cross / A. The same goes for 8BitDo controllers with Nintendo's names.
@@ -431,12 +465,19 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - A GameSir T4n Pro Super Nova works with a cable or its receiver, not over Bluetooth.
 - A button that you have not changed works as itself: B is B and Y is Y. **Default** in its menu brings that back.
 - Games go on seeing the buttons of these controllers also when they have a macro, because hiding them would need a driver. The sticks can't start macros.
-- Games don't see a Steam Controller without Steam. DeviceMacro passes its buttons, sticks and triggers on to them, except the buttons that you have given something else to do. This needs the driver that is told about below. Without it, those buttons do nothing in games, but macros work. On the first Steam Controller the right pad is the right stick. When you play through Steam, switch **Let games see the Steam Controller as a game controller** off on its page, or games get every press twice.
-- The first Steam Controller (2015) has its own picture, with its two round pads, one stick and grips. Its left pad works as arrows.
 - **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers, the DualSense Edge and 8BitDo controllers, the C buttons of the 8BitDo 64, and the quick access button and pressed pads of the Steam Controllers.
+
+### Steam Controllers
+
+- The first Steam Controller (2015) has its own picture, with its two round pads, one stick and grips. Its left pad works as arrows.
+- Games don't see a Steam Controller without Steam. DeviceMacro passes its buttons, sticks and triggers on to them, except the buttons that you have given something else to do. On the first Steam Controller the right pad is the right stick.
+- This needs the [ViGEmBus driver](#macros-press-a-controller). Without it, those buttons do nothing in games, but macros work.
+- When you play through Steam, switch **Let games see the Steam Controller as a game controller** off on its page, or games get every press twice.
 - Without Steam, a Steam Controller works as a mouse and keyboard, so its buttons also click and type. A choice on its page stops that while DeviceMacro uses it. A button of any device can turn the same choice on and off while you play (**Steam Controller** in its menu), and so can a step of a macro (**Game controller**). Steam can change the same setting, so close Steam if the choice does not hold.
 
-**Macros can press a controller.** In the Macro Recorder, **Game controller** has steps for the buttons, such as Circle, Cross, R1 and R2, and for the sticks. Games on this computer see a controller of their own. It does not reach a console.
+### Macros press a controller
+
+In the Macro Recorder, **Game controller** has steps for the buttons, such as Circle, Cross, R1 and R2, and for the sticks. Games on this computer see a controller of their own. It does not reach a console.
 
 - Windows needs the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) driver for this. **Settings > Connections** on the home page has a button for getting it. Its maker ended the work on it in 2023, so it gets no fixes. Everything else works without it.
 - Games see a PlayStation 4 controller, or an Xbox 360 one if you choose that in the same place. If a game does not react to one, try the other.

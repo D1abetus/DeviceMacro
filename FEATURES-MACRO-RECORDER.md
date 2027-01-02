@@ -4,10 +4,12 @@ Every function and every step of the **Macro Recorder** in [DeviceMacro](README.
 
 Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [ImageMacro](FEATURES-IMAGEMACRO.md) · [VideoMacro](FEATURES-VIDEOMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
 
+![A macro with two branches side by side](docs/images/macro-recorder.png)
+
 **On this page**
 
-- [The recorder](#the-recorder) · [Steps of macros](#steps-of-macros) · [A macro as a program](#a-macro-as-a-program)
-- **Steps:** [Mouse](#mouse) · [Keyboard and text](#keyboard-and-text) · [Screen](#screen) · [Programs and files](#programs-and-files) · [Computer](#computer) · [Web and network](#web-and-network) · [Audio](#audio) · [User input and messages](#user-input-and-messages) · [Devices](#devices) · [Apps](#apps) · [Wait](#wait) · [Variables](#variables) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Macro](#macro)
+- **Using it:** [The recorder](#the-recorder) · [Record and play](#record-and-play) · [Folders and macros](#folders-and-macros) · [Editing steps](#editing-steps) · [Block mode](#block-mode) · [Branches](#branches) · [Debug](#debug) · [Settings](#settings) · [Starting a macro by itself](#starting-a-macro-by-itself) · [A macro as a program](#a-macro-as-a-program)
+- **Steps:** [Mouse](#mouse) · [Keyboard and text](#keyboard-and-text) · [Wait](#wait) · [Screen](#screen) · [Programs and files](#programs-and-files) · [Computer](#computer) · [Web and network](#web-and-network) · [Audio](#audio) · [User input and messages](#user-input-and-messages) · [Devices](#devices) · [Apps](#apps) · [Variables](#variables) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Macro](#macro)
 
 ## The recorder
 
@@ -37,55 +39,186 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 | Export and Import | Save macros to a file and bring them in again, for example to share them. See [Backup](FEATURES-DEVICEMACRO.md#backup). |
 | [Compile macro to exe](#a-macro-as-a-program) | Makes a program that plays the macro, also on a computer without DeviceMacro. |
 
-### How it works
+## How the recorder works
+
+### Record and play
+
+- Open a macro and press **Record** or F9. The window steps aside, and everything you do is recorded until you press F9 again.
+- **Play** or F10 plays the macro, and **Stop** or F10 stops it. While the macro or a sound that it started plays, Play is **Pause**, and then **Resume**. Each button shows its shortcut.
+- **Pause** makes the macro stand still, also in the middle of a wait. Its sounds are quiet, the keys it holds are up, and nothing is blocked. A step that has begun to open or run something finishes it first. When you pause a recording, what you do is left out until you resume.
+- The buttons and shortcuts are for what was started in the Macro Recorder. The same macro goes on when a device's button, its own shortcut, SoundMacro or VoiceMacro has started it. **Stop all macros** stops everything.
+- After a click on Play the window stays in sight, and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, unless you turn on [Keep the window in sight while playing](#playback-settings).
+- **Run time**, at the bottom, is how long one round takes at the macro's own speed. **Random**, in brackets, is the longest that it can take with its random times. Steps that wait for something, such as a window, are not counted, and then it says **at least**.
+- Changes are saved by themselves. **Save** or Ctrl+S saves at once and tells that it is done.
+
+> [!WARNING]
+> A recording holds everything you type, passwords too, as plain text on this computer.
+
+### The bar at the top of the screen
+
+- While you record, a small bar has **Pause** and **Stop**. A similar bar comes up while a macro runs or its sound plays.
+- It shows what started the macro and its name, such as **SoundMacro Sound fish1: fish** or **DeviceMacro M705 thumb button: A**, and the round: **Round 1/30**, or only **Round 1** when the macro goes on until stopped.
+- A macro played in the Macro Recorder brings it up at once when it is known to last 3 seconds or more. Others bring it up after 3 seconds, so short ones do not make it flash.
+- It leaves the keyboard to the program in front, moves to a corner when the macro uses the middle of the top edge, and can be dragged. A game that uses exclusive full screen covers it.
+
+### Folders and macros
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
-- **The folders are on the left** with the number of their macros, and All macros is above them. The **⋯** button of the open folder, or the right mouse button, renames it, deletes it or changes its **color and icon**.
-- **A macro is a card** with its name, a picture for each kind of step, its number of steps, how long it takes and when it was last edited. Badges tell what starts it: a shortcut, an event, a device's button, VoiceMacro, SoundMacro, or the start of Windows. Keep the mouse over a badge to see which words or sounds. The two small buttons at the top right change between **cards and rows**.
-- **Play** on the card plays the macro without opening it, in the same way as Play in the editor. The card of a macro that runs glows, whatever started it, and its Play is Stop.
+- **The folders are on the left** with the number of their macros, and **All macros** is above them. The **⋯** button of the open folder, or a right-click, renames it, deletes it or changes its **color and icon**.
+- **A macro is a card** with its name, a picture for each kind of step, its number of steps, how long it takes and when it was last edited. Badges tell what starts it: a shortcut, an event, a device's button, VoiceMacro, SoundMacro, or the start of Windows. Keep the mouse over a badge to see which words or sounds.
+- The two small buttons at the top right change between **cards and rows**.
+- **Play** on a card plays the macro without opening it, in the same way as in the editor. The card of a running macro glows, whatever started it, and its Play is Stop.
 - **Search** finds macros by name in every folder. **The star** makes a macro a favourite, and favourites are always first.
-- **Drag a macro** to another folder on the left, or to another place among the macros. The order is then **My own order**. Checked macros are dragged together. Drawing a box that begins beside the macros checks them, and so does a click with Ctrl.
-- A click on a macro shows the buttons for it at the bottom: Edit, Rename, Shortcut, Events, Duplicate, Move to, Export and Delete. A double click opens it.
-- **Right-click a macro** in a folder for a menu: Edit, Rename, Duplicate, Shortcut, Events, Delete, Move to (with the folders beside it), Add to favourites, Select all, Export and [Compile macro to exe](#a-macro-as-a-program). On a checked macro the menu is for all the checked ones. A duplicate has no shortcut, because one shortcut can play only one macro, and no events.
-- Open a macro and press **Record**, or F9. The window steps aside, and everything you do is recorded until you press F9 again. **Play**, or F10, plays it, and **Stop**, or F10, stops it. While the macro or a sound that it started plays, Play is **Pause**, and then **Resume**. Each button shows the shortcut that does the same. After a click on Play the window stays in sight and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, and then Pause and Stop are on the small bar at the top of the screen. For a macro that is not known to be long, the bar comes after 3 seconds. To keep the window in sight then too, turn on **Keep the window in sight while playing** in **Settings > Playback**.
-- **Pause** makes the macro stand still, also in the middle of a wait, and **Resume** goes on from there. Meanwhile its sounds are quiet, the keys it holds are up, and nothing is blocked. A step that has begun to open or run something finishes it first. When you pause a recording, what you do is left out until you resume it.
-- **Debug** plays the macro one step at a time, once. A window shows the step that was done, the one that comes next, and the values of all variables, with those that the last step changed in orange. **Step**, or F11, does the next step, **Resume** plays on without stopping until you press **Pause**, and **Stop** ends it. The next step is also marked in the list. A macro that another one runs is gone through step by step too. If the macro can't go on, the window tells which step failed and why, and the last values stay until you close it.
-- While a macro waits for the next step, the keys it holds are up and its sounds play on. The keyboard and mouse are never blocked in Debug. If the macro uses the mouse, use F11, so that the mouse stays where the macro left it. F11 belongs to other programs when nothing is being debugged, and you can change it in **Settings > Shortcuts** (**Debug: next step**).
-- The buttons and shortcuts are for what was started in the Macro Recorder. The same macro goes on when a device's button, its own shortcut, SoundMacro or VoiceMacro has started it. **Stop all macros** stops everything.
-- **Settings > Shortcuts** has **Record / Pause**, **Record / Stop** (F9), **Play / Pause**, **Play / Stop** (F10), **Record**, **Play**, **Stop**, **Pause**, **Debug: next step** (F11) and **Stop all macros**. Those without a key here are empty until you set them. They work while a macro is open, also inside another program. If a shortcut is already used for something, a window tells where: **Cancel** changes nothing, **Swap** gives your old shortcut to the other one, and **Unbind** leaves the other one without.
-- While you record, a small bar at the top of the screen has **Pause** and **Stop**. A similar bar comes up while a macro runs or its sound plays. It shows what started it and its name, such as **SoundMacro Sound fish1: fish** or **DeviceMacro M705 thumb button: A**, and which round is going on: **Round 1/30**, or only **Round 1** when it goes on until stopped. A macro played in the Macro Recorder brings it up at once when it is known to last 3 seconds or more, and others after 3 seconds, so short ones do not make it flash. The bar leaves the keyboard to the program in front, moves to a corner when the macro uses the middle of the top edge, and can be dragged. A game that uses exclusive full screen covers it.
-- Double-click a step to change it and drag over many to select them. Drag the selected ones to move them. The buttons beside **Save** copy, paste, cut, delete, edit, undo, redo and select all, and Ctrl+C, Ctrl+V, Ctrl+X, Delete, Enter, Ctrl+Z, Ctrl+Y and Ctrl+A do the same. Copied steps can be pasted into another macro. With many steps selected, **Edit** gives all their waits the same time.
-- **The settings of a step** are in frames by subject, such as **Where to search**, **When the image is found** and **If it is not found**. Some settings show only when the choice that they belong to is on: the random way of the mouse under **Move the mouse**, and what happens when the time runs out under **Time limit**. Without a time limit the step waits as long as it takes. On a low screen the settings are scrolled, and **Test**, **OK** and **Cancel** stay in sight.
-- The arrow after the line number closes an IF or REPEAT to one line and opens it again. A closed block is selected, moved, copied and deleted as a whole. On **Move the mouse as recorded** the arrow shows every movement of the recording, with its spot on the screen and its time.
-- **Block mode**, on the second row, shows the same macro as boxes that are joined with lines, and **List** beside it brings the list back. The boxes go to their places by themselves, one under the other. An **IF** has a line for **YES** and one for **NO**, and a **REPEAT** has **LOOP** for the steps inside it, whose last one goes back to it, and **DONE** for what comes after. ELSE, END IF and END REPEAT have no boxes, because the lines tell the same. A dashed line goes to a label, or out of a REPEAT.
-  - **Drag a box** to move it, or many selected ones together. It stays there, also when you open the macro again, and the others make room for it. **Arrange** puts all of them back in order, and Undo takes back a move too.
-  - **Click a dot** that a line leaves from to choose a new step there. **Drag from a dot to another box** to play that box next: a box further on moves there with everything inside it, and to an earlier box the macro goes back with a **Label** and **Go to label**.
-  - Double-click a box for its settings, and drag over the background to select many. Copying and deleting an IF or REPEAT takes all that is inside it, which has a dashed edge. The wheel zooms. **Hold the right button of the mouse and drag** to move the view, also with the middle button. The boxes open in the middle of the view, and the area has no edges, so the view and the boxes can go as far as you like to every side. The button with four corners, or Home, shows all boxes again.
-  - **Right-click the empty area** for a menu of all steps. The box of the new step comes there, and it plays after the selected box, or last when none is selected. **Right-click a box** to add a step after it, edit, copy or delete it.
-- **Add branch**, beside **Block mode**, puts a second list of steps beside the first one, and the line **Start branch** to the first list, after the selected step or last. The branch begins when the macro comes to that line, and then both play at the same time. One can hold a key while the other clicks. Click a list to use it: it gets a blue edge, and new steps, recordings and the buttons are for it. Drag the line between two lists to make one wider. A macro can have many branches.
-  - A branch **starts only from its line**. Drag the line **Start branch** to where the branch should begin: at the top it begins with the macro. The top of each list tells which line starts it, or **no step starts this** when there is none, and then the branch does not play. There you also give the branch a name or remove it with the lines that start it. Undo brings a removed branch back. Branches made before version 0.48 began with the macro, so they get their line at the top and play as before.
-  - **Drag steps from one list to another.** Select them and drag them over the other list, where a blue line shows the place. An IF or REPEAT goes with all that is inside it. In **Block mode** drag the box: let go on another box it plays after that one, and on the empty area last.
-  - **Every step with a time limit can start a branch when the time runs out.** Tick **Start a branch then** under **When the time runs out** and choose the branch, or let the step make a new one, which is called **Time out**. This list does at the same time what you chose for it: goes on with the next step, goes to a label or stops. Stopping ends only this list then, and the branch and the others go on. The same choice is in **App volume** when the app is not open and in **PowerShell command** when the command fails.
-  - **Pause** and **Stop** are for all the branches, and the macro ends when all of them have ended. **Stop this macro** in any branch ends all of them, and so does a step that fails. With repeats, the next round begins when all have ended.
-  - There is only one mouse and one keyboard, so the branches take turns: a click, a movement, a shortcut or a typed text is finished before another branch presses anything. Only keys and buttons that are held for a time go on meanwhile. Give a click its own place on the screen, because another branch can have moved the mouse.
-  - The branches share the variables. Labels are only for the steps of the same branch. A key that a branch holds comes up when that branch ends.
-  - In **Block mode** the branches are side by side too, each with its own Start box. **Debug** goes through the steps of the first list, and the others play on while it does a step.
-- **Run time**, at the bottom, is how long one round of the macro takes at its own speed, and **Random** in brackets the longest that it can take with its random times. Steps that wait for something, such as a window, are not counted, and then it says **at least**.
-- **Settings**, when a macro is open, has the playback (repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse, pausing or stopping when the computer is locked, keeping the window in sight, the Mouse Path Overlay), what is recorded, and the shortcuts. Before the keyboard or mouse is blocked, a window warns about it, lets you change the shortcut that stops the macro, and asks you to test it. The playback settings are for **Play** here; how a device's button plays the macro is chosen for that button, above its macro folders: once, repeat while held, start and stop, or keep the keys down.
-- **Keep the window in sight while playing**, in **Settings > Playback**, is off until you turn it on. The window then stays also when you play a macro that uses the mouse or looks at the screen, with Play or its shortcut. The clicks go through the window to the program behind it, and the steps that look at the screen see what is behind it. That goes for your own clicks too, so stop the macro with Stop on the bar at the top of the screen or with the shortcut. Screenshots, screen recordings and shared screens leave the window out while such a macro plays. Leaving it out needs Windows 10 version 2004 or newer.
-- **When the computer is locked (Win + L)**, in **Settings > Playback**, tells what happens to a macro that **Play** has started: it keeps playing, is paused or is stopped, with its sounds. At first it keeps playing, but Windows takes no clicks or keys while it is locked, so a macro that uses them ends with an error. A paused macro waits after unlocking until you press **Resume**, and then goes on from where it was. Macros that a device, a shortcut or an event has started are not changed by this.
-- **Mouse Path Overlay**, in **Settings > Playback**, draws the macro's mouse movements on the screen while **Play** plays it, with a ring where it clicks. All the movements to come are there in blue from the start, and turn orange as the macro makes them. Both sides of an IF are drawn, and random movements as an area that the mouse stays in. The more random they are, the larger the area. Places that are found on the screen or in a window that the macro opens first are not known before, so they only come up in orange. **Mouse path**, at the top of an open macro, shows all of its movements on the screen in blue without playing it, until you press it again. It follows the changes that you make to the macro. It is off until you turn it on. The path stays for 2 seconds after the macro has ended, and each round draws a new one. Clicks go through it, and steps that look at the screen do not see it. Screenshots, screen recordings and shared screens leave it out too, and a game that uses exclusive full screen covers it. It needs Windows 10 version 2004 or newer.
-- Changes are saved by themselves. **Save**, beside the macro's name, or Ctrl+S saves at once and tells that it is done.
-- **Shortcut**, when a macro is chosen, gives the macro keys that play it in any program: once per press, or until you press them again. No macro has a shortcut until you add one.
-- **Events**, beside it, makes the macro start by itself. A macro can have many events, and any of them plays it once. Each has a check mark that turns it off without removing it.
-  - **Program opens** or **closes:** choose an open window or write the name, such as chrome. It opens when the first window or process of the program starts, and closes when the last one has ended. A program that stays by the clock has not closed.
-  - **Device connects** or **disconnects:** the devices of DeviceMacro, and every other device in a USB port, such as a memory stick. For USB devices the model counts, so another one of the same model does the same. A wireless device that goes to sleep may count as disconnected, and what a device does in the first 15 seconds after the computer wakes up is left out.
-  - **File changes**, **appears** or **is gone:** a folder can be chosen too, and it changes when something right in it does. A file that has never been there appears and does not change, and it appears when no program writes to it any more.
-  - **Computer is unlocked** or **locked:** signing in after a restart is not unlocking. For that, see **Settings > Windows** on the home page.
-  - Events work while DeviceMacro is running, also from the tray, and are noticed in a second or two. What was so already when it started does not play anything. Nothing starts while a macro is recorded.
-  - What happens while the macro plays, and for 2 seconds after it, does not start it again. Two macros can still start each other over and over: turn off an event of one of them.
-  - Macros that you import come with their events turned off.
-- A recording holds everything you type, passwords too, as plain text on this computer.
+- **Drag a macro** to another folder, or to another place among the macros. The order is then **My own order**.
+- **Check many macros** by clicking them with Ctrl, or by drawing a box that begins beside them. Checked macros are dragged together.
+- One click on a macro shows its buttons at the bottom: Edit, Rename, Shortcut, Events, Duplicate, Move to, Export and Delete. A double click opens it.
+- **Right-click a macro** for a menu with the same choices, and with Add to favourites, Select all and [Compile macro to exe](#a-macro-as-a-program). On a checked macro the menu is for all the checked ones.
+- A duplicate has no events and no shortcut, because one shortcut can play only one macro.
+
+### Editing steps
+
+- Double-click a step to change it. Drag over many to select them, and drag the selected ones to move them.
+- The buttons beside **Save**, and these keys, work on the selected steps. Copied steps can be pasted into another macro.
+
+  | Key | What it does |
+  | --- | --- |
+  | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
+  | Delete | Delete |
+  | Enter | Edit. With many steps selected, it gives all their waits the same time. |
+  | Ctrl+Z, Ctrl+Y | Undo, redo |
+  | Ctrl+A | Select all |
+
+- **The settings of a step** are in frames by subject, such as **Where to search**, **When the image is found** and **If it is not found**. Some settings show only when the choice that they belong to is on. Without a **Time limit** the step waits as long as it takes. On a low screen the settings are scrolled, and **Test**, **OK** and **Cancel** stay in sight.
+- **The arrow after the line number** closes an IF or REPEAT to one line and opens it again. A closed block is selected, moved, copied and deleted as a whole. On **Move the mouse as recorded** the arrow shows every movement of the recording, with its spot on the screen and its time.
+
+### Block mode
+
+**Block mode**, on the second row, shows the same macro as boxes that are joined with lines. **List** beside it brings the list back.
+
+![A macro as boxes in Block mode](docs/images/block-mode.png)
+
+- The boxes go to their places by themselves, one under the other. ELSE, END IF and END REPEAT have no boxes, because the lines tell the same.
+  - **IF** has a line for **YES** and one for **NO**.
+  - **REPEAT** has **LOOP** for the steps inside it, whose last one goes back to it, and **DONE** for what comes after.
+  - A dashed line goes to a label, or out of a REPEAT.
+
+| To do this | Do this |
+| --- | --- |
+| Move a box | Drag it, or many selected ones together. It stays there, also when you open the macro again, and the others make room for it. |
+| Put all boxes back in order | Press **Arrange**. Undo takes back a move too. |
+| Add a step after a box | Click the dot that a line leaves from, or right-click the box. |
+| Add a step somewhere else | Right-click the empty area. The new box comes there, and it plays after the selected box, or last when none is selected. |
+| Choose which box plays next | Drag from a dot to another box. A box further on moves there with everything inside it. To an earlier box the macro goes back with a **Label** and **Go to label**. |
+| Change, copy or delete a box | Double-click it for its settings, or right-click it. Copying and deleting an IF or REPEAT takes all that is inside it, which has a dashed edge. |
+| Select many boxes | Drag over the background. |
+| Zoom | Turn the mouse wheel. |
+| Move the view | Hold the right or middle button of the mouse and drag. The area has no edges. |
+| See all boxes again | Press the button with four corners, or Home. |
+
+### Branches
+
+A branch is a second list of steps that plays at the same time as the first one. One can hold a key while the other clicks. A macro can have many branches.
+
+**Making one**
+
+- **Add branch**, beside **Block mode**, puts a new list beside the first one, and the line **Start branch** to the first list, after the selected step or last. The branch begins when the macro comes to that line.
+- Click a list to use it. It gets a blue edge, and new steps, recordings and the buttons are for it. Drag the line between two lists to make one wider.
+- A branch **starts only from its line**. Drag **Start branch** to where the branch should begin: at the top it begins with the macro.
+- The top of each list tells which line starts it. When it says **no step starts this**, the branch does not play. There you also name the branch, or remove it with the lines that start it. Undo brings a removed branch back.
+- **Drag steps from one list to another:** select them and drag them over the other list, where a blue line shows the place. An IF or REPEAT goes with all that is inside it. In **Block mode**, let a box go on another box to play it after that one, or on the empty area to play it last.
+
+**How branches play**
+
+- **Pause** and **Stop** are for all the branches, and the macro ends when all of them have ended. **Stop this macro** in any branch ends all of them, and so does a step that fails. With repeats, the next round begins when all have ended.
+- There is only one mouse and one keyboard, so the branches take turns. A click, a movement, a shortcut or a typed text is finished before another branch presses anything. Only keys and buttons that are held for a time go on meanwhile.
+- Give each click its own place on the screen, because another branch can have moved the mouse.
+- The branches share the variables. Labels are only for the steps of the same branch. A key that a branch holds comes up when that branch ends.
+- In **Block mode** the branches are side by side too, each with its own Start box. **Debug** goes through the steps of the first list, and the others play on while it does a step.
+- Branches made before version 0.48 began with the macro, so they get their line at the top and play as before.
+
+**A branch when the time runs out**
+
+- Every step with a time limit can start a branch when the time runs out. Tick **Start a branch then** under **When the time runs out** and choose the branch, or let the step make a new one, which is called **Time out**.
+- This list does at the same time what you chose for it: goes on with the next step, goes to a label or stops. Stopping then ends only this list, and the others go on.
+- The same choice is in **Change app volume** when the app is not open, and in **Run PowerShell command** when the command fails.
+
+### Debug
+
+**Debug** plays the macro one step at a time, once. A window shows the step that was done, the one that comes next, and the values of all variables. Those that the last step changed are orange.
+
+- **Step** or F11 does the next step, **Resume** plays on without stopping until you press **Pause**, and **Stop** ends it. The next step is also marked in the list.
+- A macro that another one runs is gone through step by step too.
+- If the macro can't go on, the window tells which step failed and why. The last values stay until you close it.
+- Between the steps, the keys that the macro holds are up and its sounds play on. The keyboard and mouse are never blocked in Debug.
+- If the macro uses the mouse, use F11, so that the mouse stays where the macro left it. F11 belongs to other programs when nothing is being debugged.
+
+### Settings
+
+**Settings**, when a macro is open, has the playback, what is recorded, the look and the shortcuts.
+
+#### Playback settings
+
+These are for **Play** in the Macro Recorder. How a device's button plays the macro is chosen for that button, above its macro folders: once, repeat while held, start and stop, or keep the keys down.
+
+| Setting | What it does |
+| --- | --- |
+| Repeats and speed | How many times and how fast the macro plays. |
+| Blocking the keyboard and mouse | Keeps your own keys and clicks out while the macro plays. First a window warns about it, lets you change the shortcut that stops the macro, and asks you to test it. |
+| Pausing when you move the mouse | Pauses the macro when you take the mouse. |
+| When the computer is locked (Win + L) | The macro keeps playing, is paused or is stopped, with its sounds. |
+| Keep the window in sight while playing | The window stays also when the macro uses the mouse or looks at the screen. Off until you turn it on. |
+| Mouse Path Overlay | Draws the macro's mouse movements on the screen. Off until you turn it on. |
+
+**When the computer is locked**
+
+- At first the macro keeps playing, but Windows takes no clicks or keys while it is locked, so a macro that uses them ends with an error.
+- A paused macro waits after unlocking until you press **Resume**, and then goes on from where it was.
+- Macros that a device, a shortcut or an event has started are not changed by this.
+
+**Keep the window in sight while playing**
+
+- The clicks go through the window to the program behind it, and the steps that look at the screen see what is behind it.
+- Your own clicks go through too, so stop the macro with the bar at the top of the screen or with the shortcut.
+- Screenshots, screen recordings and shared screens leave the window out while such a macro plays. That needs Windows 10 version 2004 or newer.
+
+**Mouse Path Overlay**
+
+- All the movements to come are blue from the start, and turn orange as the macro makes them. A ring shows a click.
+- Both sides of an IF are drawn. Random movements are drawn as the area that the mouse stays in: the more random they are, the larger the area.
+- Places that are found on the screen, or in a window that the macro opens first, are not known before, so they only come up in orange.
+- The path stays for 2 seconds after the macro has ended, and each round draws a new one.
+- **Mouse path**, at the top of an open macro, shows all the movements in blue without playing, until you press it again. It follows the changes that you make.
+- Clicks go through it, and steps that look at the screen do not see it. Screenshots, screen recordings and shared screens leave it out too, and a game that uses exclusive full screen covers it. It needs Windows 10 version 2004 or newer.
+
+#### Shortcuts
+
+| Shortcut | At first |
+| --- | --- |
+| Record / Stop | F9 |
+| Play / Stop | F10 |
+| Debug: next step | F11 |
+| Record / Pause, Play / Pause, Record, Play, Stop, Pause, Stop all macros | Empty until you set them |
+
+- They work while a macro is open, also inside another program.
+- If a shortcut is already used for something, a window tells where. **Cancel** changes nothing, **Swap** gives your old shortcut to the other one, and **Unbind** leaves the other one without.
+
+### Starting a macro by itself
+
+**Shortcut**, when a macro is chosen, gives it keys that play it in any program: once per press, or until you press them again. No macro has a shortcut until you add one.
+
+**Events**, beside it, makes the macro start by itself. A macro can have many events, and any of them plays it once. Each has a check mark that turns it off without removing it.
+
+| Event | Good to know |
+| --- | --- |
+| Program opens or closes | Choose an open window or write the name, such as chrome. It opens when the first window or process of the program starts, and closes when the last one has ended. A program that stays by the clock has not closed. |
+| Device connects or disconnects | The devices of DeviceMacro, and every other device in a USB port, such as a memory stick. For USB devices the model counts, so another one of the same model does the same. A wireless device that goes to sleep may count as disconnected. The first 15 seconds after the computer wakes up are left out. |
+| File changes, appears or is gone | A folder can be chosen too, and it changes when something right in it does. A file that has never been there appears and does not change, and it appears when no program writes to it any more. |
+| Computer is unlocked or locked | Signing in after a restart is not unlocking. For that, see **Settings > Windows** on the home page. |
+
+- Events work while DeviceMacro is running, also from the tray, and are noticed in a second or two.
+- What was so already when DeviceMacro started does not play anything. Nothing starts while a macro is recorded.
+- What happens while the macro plays, and for 2 seconds after it, does not start it again. Two macros can still start each other over and over: turn off an event of one of them.
+- Macros that you import come with their events turned off.
 
 ## Steps of macros
 
@@ -136,11 +269,19 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 
 All but **Wait for a time** can have a time limit, and you choose what happens when it runs out: the macro stops, goes on or goes to a label.
 
-- **Changes** are counted from when the macro comes to the step. If the step before it presses keys, clicks or opens something, they are counted from before that one, so Ctrl + C followed by **Wait for a change on the clipboard** works however fast the program copies.
-- **Wait > Wait for a change on the screen** has a **Threshold Level** for how much a color may differ, and a smallest part of the area, in percent, that must change. Choose a small area, because clocks and animations are changes too. The windows of DeviceMacro and what happens while the macro is paused do not count.
-- **Wait > Wait for a change on the clipboard** goes on for anything that is copied: texts, pictures, files, and also the same text again. What you copy while the macro is paused does not count.
-- **Wait > Wait for a file or folder** can also wait until no program writes to the file any more, such as for a big file that is still being copied. A folder changes when a file right in it does.
-- **Wait for a time > Clock time** takes times like 08:30, 08:30:15 and 8:30 PM, and the time can come from a variable. If the time has passed today, the macro waits until tomorrow or goes on at once, as you choose. It can also be only for some weekdays, a day of the month or a date, and by the clock of another time zone, in the same way as in **IF time or day** in [Computer](#computer). When a date with a year has passed, the macro stops or goes on at once. The speed of the macro does not change it. The computer must be awake.
+#### Waiting for a change
+
+- Changes are counted from when the macro comes to the step. If the step before it presses keys, clicks or opens something, they are counted from before that one. So Ctrl + C followed by **Wait for a change on the clipboard** works however fast the program copies.
+- **On the screen:** the **Threshold Level** is how much a color may differ, and you also choose the smallest part of the area, in percent, that must change. Choose a small area, because clocks and animations are changes too. The windows of DeviceMacro and what happens while the macro is paused do not count.
+- **On the clipboard:** anything that is copied counts: texts, pictures, files, and also the same text again. What you copy while the macro is paused does not count.
+- **In a file or folder:** the step can also wait until no program writes to the file any more, such as for a big file that is still being copied. A folder changes when a file right in it does.
+
+#### Wait for a clock time
+
+- It takes times like 08:30, 08:30:15 and 8:30 PM, and the time can come from a variable.
+- If the time has passed today, the macro waits until tomorrow or goes on at once, as you choose.
+- It can be only for some weekdays, a day of the month or a date, and by the clock of another time zone, in the same way as [IF time or day](#date-and-time). When a date with a year has passed, the macro stops or goes on at once.
+- The speed of the macro does not change it. The computer must be awake.
 
 ### Screen
 
@@ -154,22 +295,76 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 | Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. [Wait](#wait) tells more. |
 | Take a screenshot | Saves a picture of the screen, a window or an area. |
 
-- **Screen > Wait for pixel color** waits until the pixel at a chosen place of the screen gets a color, or changes to another one. **Pick a color** takes both the color and the place under the mouse. With a time limit you can choose what happens when the time runs out.
-- **Screen > Find an image** and **IF image is found** look for an image that you capture from the screen or choose from a file (PNG, JPG, BMP, GIF, WebP or ICO, at most 600 x 600 pixels). The image must be the same size as on the screen, unless **Find it in other sizes too** is on. See-through parts of it match anything. The macro keeps its own copy, so the file can go. JPG changes colors a little, so it may need a bigger **Threshold Level**. The red frame in the preview limits what is looked for: drag its edges or corners to resize it, its middle to move it, or outside it to draw a new one. **Whole image** brings all of it back.
-- **Find it in other sizes too**, in **Find an image**, **Wait for an image** and **IF image is found**, finds the image also when it is from half to double its size on the screen. Use it if a program changes the size of its pictures, or if Windows or the program is used with another scaling or zoom than when the image was captured. An image of the same size is still looked for first. **At least % alike** tells how much an image of another size must look like the wanted one: 80 is usual, and **Test** tells how alike the found one is, or what came nearest. Programs that draw small text with sharp edges can need less, such as 70. Two images that differ only a little, such as two lines of text with other numbers, can be taken for each other, so for texts **Find a text (OCR)** is better. Looking through a whole screen takes about half a second, or longer on a large screen, so a small area helps. It can't be used with **Only the coordinate**, or for an image that is all one color.
-- **Screen > Wait for an image** waits until an image appears on the screen, or until it is gone. The image is chosen as in **Find an image**, and it is looked for on the whole screen, in the active window, in an area that you choose or only at its own place. When it appears, the macro can move the mouse there and save the place to variables. Without a time limit the macro waits as long as it takes; with one you choose what happens when the time runs out.
-- **Screen > Find a text (OCR)** reads the text on the screen and finds the ones on your list. If many of them are there, the one that is highest in the list counts. Move them in the list with the arrows or by dragging. It looks at the whole screen, the active window or an area that you choose, and can move the mouse there, straight or by a random way. If the text is in many places, choose which one: the first from the top, bottom, left or right, the one nearest to the center or to the mouse, a random one, or do not move. **IF text is found (OCR)** does the same as a condition. **Test** tells what was found, or what was read instead.
-  The text recognition is a part of Windows, works on your computer and sends nothing anywhere. It reads the first of your Windows languages that it knows. Small, decorated or very pale text can be misread. A small area is read faster and better than the whole screen, and DeviceMacro's own windows are left out.
-- **Screen > Read all text (OCR)** reads all the text in one part of the screen and saves it to the clipboard, a variable or a file. With **User capture** you draw the area yourself while the macro plays: the screen goes darker, and you drag over the text. The time limit tells how long the macro waits for you to begin, and what it does when the time runs out: stop, go on with the next step or go to a label. Esc or a right click gives up and does the same. The other choices are the whole screen, the active window and an area that you choose beforehand. **Clean text** takes out extra spaces and stray marks such as | and •, and joins sentences and words that were cut at the end of a line. If there is no text, what was saved before stays as it is. The reading is the same as in **Find a text (OCR)**, on your computer.
-- **Screen > Find barcode / QR code** finds a code on the whole screen, the active window or an area that you choose, and saves its content to the clipboard, a variable or a file. **Variable** opens the list of your variables beside it, and you can also make a new one there. With **File** you choose whether the content is added to the end or replaces what is in the file, and whether the file is made if it does not exist. The step reads QR codes, the barcodes of products (EAN and UPC), Code 128, Code 39, Data Matrix, Aztec, PDF417 and others, also when they are turned. QR codes can also be light on dark, but barcodes with stripes must be dark on light. It can move the mouse to the code, straight or by a random way. If there are many codes, choose which one to take. With a time limit you can choose what happens when no code is found in time. **Test** tells what the code says. The reading works on your computer and sends nothing anywhere, and a web address in a code is not opened. DeviceMacro's own windows are left out.
-- **Screen > IF barcode / QR code** plays the steps inside it when a code is on the whole screen, in the active window or in an area that you choose. Any code is enough, or choose that the code must say exactly your text or contain it. If there are many codes, one that fits is enough. What the code says goes to a variable, such as `{code_text}`, and the mouse can move there. It looks once, so to wait for a code put it in **REPEAT UNTIL**.
-- **Screen > Read barcode / QR code from an area** reads a code from the area that you draw while the macro plays (**User capture**), the whole screen, the active window or an area that you choose beforehand. The time limit, giving up and saving work as in **Read all text (OCR)**, and the codes are the same as in **Find barcode / QR code**. If there are many codes, the topmost one is taken. If there is no code, what was saved before stays as it is.
-- **Screen > Find an object** finds things such as people, animals, cars and chairs in what is on the screen. Tick the ones you look for, or none to find any of them. It looks at the whole screen, the active window or an area that you choose, and can move the mouse there, straight or by a random way. Choose the spot from a picture: the middle, a side or a corner, or **Random spot**. If there are many, such as five horses in a picture, choose which one the mouse goes to: the one nearest to the center or to the mouse, the first from the top, bottom, left or right, or a random one. **Save variable** saves **X and Y**, such as `{object_x}` and `{object_y}`, from the spot that you choose from a picture: the middle, a side or a corner. It can also save the **Object area**: `{object_left}`, `{object_top}`, `{object_width}` and `{object_height}` in pixels. When there are many, the saved one can be another than the one that the mouse goes to. The number of the things goes to one more variable if you want, such as `{object_count}`, which is 0 when nothing was found.
-- **Screen > Wait for an object**, which is in the **Wait** menu too, waits until one of the things that you ticked appears on the screen, or until none of them is there. When one appears, the macro can move the mouse there and save the place and the number, as in **Find an object**. Without a time limit the macro waits as long as it takes; with one you choose what happens when the time runs out. Looking again and again takes power from the computer, so a small area helps.
-- **Screen > IF object** plays the steps inside it when one of the things that you ticked is on the screen, or any thing if you ticked none. The other choices are the same as in **Find an object**, without the time limit: it looks once.
-- **Screen > Object recognition** tells what is in one part of the screen, such as "horse: 5, person: 1", and saves it to the clipboard, a variable or a file. With **User capture** you draw the area yourself while the macro plays, as in **Read all text (OCR)**. You can save the names and numbers, only the names, or only how many there are, and a window can show the answer too.
-  These steps know 80 common things, and nothing else: the buttons and icons of programs are for **Find an image** and **Find a text (OCR)**. Photos and videos work best, and drawn or small things can be missed or taken for something else. **At least % sure** sets how easily something counts, and **Test** tells what was recognized. The first use downloads the network that does this from GitHub (101 MB). After that it works without the internet, and nothing on the screen is sent anywhere. The whole screen takes longer than a small area. DeviceMacro's own windows are left out.
-- **Screen > Take a screenshot** saves a picture of the whole screen (all screens together), the active window, a chosen area or **User capture** as PNG, JPG, WebP or BMP. With **User capture** the screen goes darker when the macro comes to the step, and you drag over the area that you want in the picture. The time limit is 30 seconds at first, and you choose whether the macro stops, goes on or goes to a label when it runs out or you give up with Esc or a right click. Then no picture is saved. The folder is yours to choose, and is `DeviceMacro screenshots` in your Pictures when you don't. The file gets the name you write, and after it the date and time, only the time, a number, letters or something random, such as `Screenshot_1`. It never replaces another file. **After the picture** you choose **Save file**, **Open ImageMacro** or both. With only **Open ImageMacro** the picture is not saved until you save it there. **Open as minimized** leaves the window on the taskbar, so that it does not come in front of a game. **Open in** chooses a **Tab** in the ImageMacro window that was opened last, or a **New window** for each picture. When only the main window is open, a tab gets a new window too. A macro with this choice can't be compiled to a program of its own.
+#### What these steps share
+
+- **Where to search:** the whole screen, the active window or an area that you choose. The smaller the area, the faster the step.
+- **Move the mouse:** **Find** and **Wait** can move the mouse to what was found, straight or by a random way.
+- **Many found:** when there are many texts, codes or objects, you choose which one counts, such as the first from the top, bottom, left or right, the one nearest to the center or to the mouse, or a random one.
+- **User capture:** you draw the area yourself while the macro plays. The screen goes darker, and you drag over the area. The time limit tells how long the macro waits for you to begin, and what it does when the time runs out: stop, go on or go to a label. Esc or a right click gives up and does the same.
+- **Saving:** what is read goes to the clipboard, a variable or a file. If nothing is found, what was saved before stays as it is.
+- **Time limit:** without one, **Wait** waits as long as it takes. With one, you choose what happens when the time runs out.
+- **IF** looks once. To wait for something, choose **Wait**, or put the IF in **REPEAT UNTIL**.
+- **Test** tells what was found.
+- Everything is recognized on your computer, and nothing on the screen is sent anywhere. The windows of DeviceMacro itself are left out when texts, codes and objects are looked for.
+
+#### Find pixel color
+
+- **Pick a color** takes both the color and the place under the mouse.
+- **Wait** waits until the pixel at a chosen place gets a color, or changes to another one.
+
+#### Find image
+
+- Capture the image from the screen or choose a file: PNG, JPG, BMP, GIF, WebP or ICO, at most 600 x 600 pixels. The macro keeps its own copy, so the file can go.
+- See-through parts of the image match anything. JPG changes colors a little, so it may need a bigger **Threshold Level**.
+- **The red frame** in the preview limits what is looked for. Drag its edges or corners to resize it, its middle to move it, or outside it to draw a new one. **Whole image** brings all of it back.
+- **Wait** waits until the image appears, or until it is gone. It can also look only at the image's own place.
+- The image must be the same size as on the screen, unless **Find it in other sizes too** is on.
+
+**Find it in other sizes too** finds the image also when it is from half to double its size. Use it if a program changes the size of its pictures, or if the scaling or zoom is not the same as when the image was captured.
+
+- An image of the same size is still looked for first.
+- **At least % alike** tells how much an image of another size must look like the wanted one. 80 is usual, and **Test** tells how alike the found one is, or what came nearest. Programs that draw small text with sharp edges can need less, such as 70.
+- Two images that differ only a little, such as two lines of text with other numbers, can be taken for each other. For texts, **Find or read text (OCR)** is better.
+- Looking through a whole screen takes about half a second, or longer on a large screen.
+- It can't be used with **Only the coordinate**, or for an image that is all one color.
+
+#### Find or read text (OCR)
+
+- **Find** and **IF** look for the texts on your list. If many of them are there, the one that is highest in the list counts. Move them with the arrows or by dragging. **Test** tells what was found, or what was read instead.
+- **Read all text** saves all the text in an area. **Clean text** takes out extra spaces and stray marks such as | and •, and joins sentences and words that were cut at the end of a line.
+- The text recognition is a part of Windows. It reads the first of your Windows languages that it knows. Small, decorated or very pale text can be misread, and a small area is read better than the whole screen.
+
+#### Find or read barcode / QR code
+
+- It reads QR codes, the barcodes of products (EAN and UPC), Code 128, Code 39, Data Matrix, Aztec, PDF417 and others, also when they are turned. QR codes can also be light on dark, but barcodes with stripes must be dark on light.
+- **Find** saves what the code says. **Variable** opens the list of your variables, and you can make a new one there. With **File** you choose whether the content is added to the end or replaces what is in the file, and whether the file is made if it does not exist.
+- **IF** is true for any code, or only for one that says exactly your text or contains it. If there are many codes, one that fits is enough. What the code says goes to a variable, such as `{code_text}`.
+- **Read from an area** takes the topmost code if there are many.
+- A web address in a code is not opened.
+
+#### Find or recognize objects
+
+- **Find**, **Wait** and **IF** look for things such as people, animals, cars and chairs. Tick the ones you look for, or none to find any of them.
+- Choose the spot that the mouse goes to from a picture: the middle, a side or a corner, or **Random spot**.
+- **Save variable** saves **X and Y**, such as `{object_x}` and `{object_y}`, from a spot that you choose from a picture. It can also save the **Object area** in pixels: `{object_left}`, `{object_top}`, `{object_width}` and `{object_height}`. When there are many, the saved one can be another than the one that the mouse goes to.
+- The number of the things can go to one more variable, such as `{object_count}`, which is 0 when nothing was found.
+- **Wait** looks again and again, which takes power from the computer, so a small area helps.
+- **Tell what is there** tells what is in one part of the screen, such as "horse: 5, person: 1". You can save the names and numbers, only the names, or only how many there are, and a window can show the answer too.
+
+Good to know:
+
+- These steps know 80 common things, and nothing else. For the buttons and icons of programs, use **Find image** and **Find or read text (OCR)**.
+- Photos and videos work best. Drawn or small things can be missed or taken for something else. **At least % sure** sets how easily something counts.
+- The first use downloads the network that does this from GitHub (101 MB). After that it works without the internet.
+
+#### Take a screenshot
+
+- It saves the whole screen (all screens together), the active window, a chosen area or **User capture** as PNG, JPG, WebP or BMP. The time limit of **User capture** is 30 seconds at first, and no picture is saved if you give up.
+- The folder is yours to choose, and is `DeviceMacro screenshots` in your Pictures when you don't.
+- The file gets the name you write, and after it the date and time, only the time, a number, letters or something random, such as `Screenshot_1`. It never replaces another file.
+- **After the picture** has **Save file**, **Open ImageMacro** or both. With only **Open ImageMacro** the picture is not saved until you save it there.
+- **Open as minimized** leaves the window on the taskbar, so that it does not come in front of a game. **Open in** chooses a **Tab** in the ImageMacro window that was opened last, or a **New window** for each picture. When only the main window is open, a tab gets a new window too.
+- A macro that opens ImageMacro can't be compiled to a program of its own.
 
 ### Programs and files
 
@@ -183,9 +378,12 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 | Files > Wait for a file or folder | Waits until a file or folder changes, exists or is gone. [Wait](#wait) tells more. |
 | Files > IF file or folder exists | Plays the steps inside if a file or folder exists. |
 
-- **Change a window > Move or resize** puts a program's window in its place. Set the window where you want it once, press **Capture** or F2, and the macro takes it there every time.
-- **Change a window > Always on top** and **See-through** change to the other way each time by default, so one button turns them on and off. You can also choose one way. See-through goes from 1 to 90 percent. Both stay until a macro changes them back or the window is closed, also when DeviceMacro closes.
-- The steps that minimize, maximize, keep on top and make see-through use the window in front when you choose no program and title. They can't change the window of a program that runs as administrator, unless DeviceMacro does too. A few programs take care of their own see-through, and then the macro stops there and tells it.
+#### Change a window
+
+- **Move or resize:** set the window where you want it once, press **Capture** or F2, and the macro takes it there every time.
+- **Always on top** and **See-through** change to the other way each time by default, so one button turns them on and off. You can also choose one way. See-through goes from 1 to 90 percent. Both stay until a macro changes them back or the window is closed, also when DeviceMacro closes.
+- Without a program and title, **Minimize or maximize**, **Always on top** and **See-through** use the window in front.
+- They can't change the window of a program that runs as administrator, unless DeviceMacro does too. A few programs take care of their own see-through, and then the macro stops there and tells it.
 
 ### Computer
 
@@ -203,18 +401,65 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 | Date and time > IF time or day | Plays them when the clock is between two times, on the days that you choose. |
 | Date and time > Save the time zone | Saves the time zone of the computer, or its difference from UTC, to a variable. |
 
-- **Shut down, sleep or lock:** shutting down and restarting begin after 10 seconds, the others at once, and open programs can still ask about unsaved work.
-- **Change virtual desktop** goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View.
-- **Print > Print file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it. **Print page** prints what shows in the active window on one page of the chosen printer. What must be scrolled to is left out, so print a whole web page or document with the program's own printing, such as with a **Press a shortcut** step of Ctrl + P. A button does not repeat a macro that prints.
-- **Computer > Set wallpaper** sets a picture of yours (PNG, JPG, BMP or GIF) as the background of the Windows desktop. You choose how it is placed, with the same choices as in Windows: fill, fit, stretch, tile, center or span. It goes to all screens or to one of them, counted from the left. The wallpaper stays until something changes it, so keep the picture where it is. **Set it now** tries it at once.
-- **Computer > On-Screen Keyboard on or off** opens the keyboard of Windows that you type on with the mouse, or closes it. By default it changes to the other way each time, so one button does both. You can also choose only **On** or **Off**, and then nothing happens if it is so already. The next step waits until the keyboard has opened or closed.
-- **Computer > Run PowerShell command** runs a command, or many lines of them, in Windows PowerShell without a window. **Run as administrator** is off until you turn it on, and then Windows asks for permission every time. With **Wait until it is done** the next step waits for the command, and you choose whether the macro stops, goes on or goes to a label if it fails. Stopping the macro also ends the command and the programs it has started, but not a command that runs as administrator. A button does not repeat a macro that has one of those.
-- **CPU, GPU and RAM** has the same numbers as the Task Manager: CPU %, GPU %, RAM % and the GPU temperature in degrees Celsius. **Save to a variable** saves only the number, such as 45, to the variable `cpu`, `gpu`, `ram` or `gpu_temp`, or another one that you choose, so that the next steps can use it, such as `{cpu}` in a message. **IF** is also in the IF menu. When Windows does not tell the number, such as the temperature of some graphics cards, the condition is not so, and **Save to a variable** stops the macro and tells it. The first step takes about a second, because that is how long the measuring lasts. The temperature of the processor is not there, because it needs a driver. **Test** shows the number now.
-- **IF battery**, also in the Devices menu, is for the wireless mice, keyboards and headsets that DeviceMacro shows a charge for, and for the computer's own battery. **Any device** means that one of the connected devices is enough, such as any of them below 20%. When the charge is not known, such as when the device is off, the condition is not so, and then **IF False** plays its steps. **Test** shows the charge now. Some devices tell it only in big steps, and the old M705 only while a button set in the app is used.
-- **IF computer is idle** counts from the last time you pressed or moved something. What the macros of DeviceMacro press does not count, so a macro can keep looking. Game controllers, and device buttons that only start macros, do not count as use. **Test for 5 s** tells if a device moves by itself, because then the computer is never idle.
-- **Date and time > IF time or day** is true from the first time up to the second one, such as from 08:00 to 16:00. From 22:00 to 06:00 goes over midnight, and the night belongs to the day when it began. Without times the whole day counts. The days are every day, the weekdays that you choose, a day of the month or a date, and a date without a year, such as 24.12., is every year. The times and the date can come from variables, and the clock can be in another time zone. **Test** tells if it is so now.
-- **Date and time > Save the time zone** saves the name that Windows has for the time zone, such as `FLE Standard Time`, or its difference from UTC now, as `+02:00` or as `120` minutes. It goes to the variable `time_zone`, or another one that you choose.
-- The IF steps work in **REPEAT IF** and **REPEAT UNTIL** too. Put a **Wait** inside the REPEAT when it waits for something, such as a battery to be charged.
+The IF steps work in **REPEAT IF** and **REPEAT UNTIL** too. Put a **Wait** inside the REPEAT when it waits for something, such as a battery to be charged.
+
+#### Shut down, sleep or lock
+
+- Shutting down and restarting begin after 10 seconds, the others at once. Open programs can still ask about unsaved work.
+
+#### Print
+
+- **Print file** goes to the printer that you choose in its settings, or to the default printer of Windows. DeviceMacro itself prints PDF files, pictures (PNG, JPG, BMP, GIF, WebP) and text files, one picture to a page. Other files, such as Word documents, are printed by the program that they belong to, if it can do it.
+- **Print page** leaves out what must be scrolled to. To print a whole web page or document, use the program's own printing, such as with a **Press a shortcut** step of Ctrl + P.
+- A button does not repeat a macro that prints.
+
+#### Change virtual desktop
+
+- It goes to the next or previous desktop of Windows or to one by its number, makes a new one, closes the open one or opens Task View.
+
+#### Set wallpaper
+
+- The picture can be PNG, JPG, BMP or GIF. It is placed with the same choices as in Windows: fill, fit, stretch, tile, center or span.
+- It goes to all screens or to one of them, counted from the left. **Set it now** tries it at once.
+- The wallpaper stays until something changes it, so keep the picture where it is.
+
+#### On-Screen Keyboard on or off
+
+- By default it changes to the other way each time, so one button does both. With only **On** or **Off** nothing happens if it is so already.
+- The next step waits until the keyboard has opened or closed.
+
+#### Run PowerShell command
+
+- It runs a command, or many lines of them, in Windows PowerShell without a window.
+- **Run as administrator** is off until you turn it on, and then Windows asks for permission every time. A button does not repeat a macro that has such a command.
+- With **Wait until it is done** the next step waits for the command, and you choose whether the macro stops, goes on or goes to a label if it fails.
+- Stopping the macro also ends the command and the programs it has started, but not a command that runs as administrator.
+
+#### CPU, GPU and RAM
+
+- The numbers are the same as in the Task Manager: CPU %, GPU %, RAM % and the GPU temperature in degrees Celsius. The temperature of the processor is not there, because it needs a driver.
+- **Save to a variable** saves only the number, such as 45, to the variable `cpu`, `gpu`, `ram` or `gpu_temp`, or another one that you choose. The next steps can use it, such as `{cpu}` in a message.
+- When Windows does not tell the number, such as the temperature of some graphics cards, **IF** is not true, and **Save to a variable** stops the macro and tells it.
+- The first step takes about a second, because that is how long the measuring lasts. **Test** shows the number now.
+
+#### IF battery
+
+- It is for the wireless mice, keyboards and headsets that DeviceMacro shows a charge for, and for the computer's own battery. It is also in the Devices menu.
+- **Any device** means that one of the connected devices is enough, such as any of them below 20%.
+- When the charge is not known, such as when the device is off, the condition is not so, and then **IF False** plays its steps.
+- **Test** shows the charge now. Some devices tell it only in big steps, and the old M705 only while a button set in the app is used.
+
+#### IF computer is idle
+
+- It counts from the last time you pressed or moved something. What the macros of DeviceMacro press does not count, so a macro can keep looking. Game controllers, and device buttons that only start macros, do not count as use.
+- **Test for 5 s** tells if a device moves by itself, because then the computer is never idle.
+
+#### Date and time
+
+- **IF time or day** is true from the first time up to the second one, such as from 08:00 to 16:00. From 22:00 to 06:00 goes over midnight, and the night belongs to the day when it began. Without times the whole day counts.
+- The days are every day, the weekdays that you choose, a day of the month or a date. A date without a year, such as 24.12., is every year.
+- The times and the date can come from variables, and the clock can be in another time zone. **Test** tells if it is so now.
+- **Save the time zone** saves the name that Windows has for it, such as `FLE Standard Time`, or its difference from UTC now, as `+02:00` or as `120` minutes. It goes to the variable `time_zone`, or another one that you choose.
 
 ### Web and network
 
@@ -229,18 +474,48 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 | Find Bluetooth devices | **Save a list** saves the devices near the computer to a variable. **IF found** tests whether the device that you choose, or any paired one, is near. |
 | Wake another computer | Wakes a computer of your network with Wake-on-LAN. |
 
-- **IF network or server works > Internet or network** looks at what Windows knows and sends nothing. To test the connection itself, choose **Ping server**.
-- **IF network or server works > Ping server** asks a server, by its name or IP address, whether it answers. It adds an IF block: with **IF True** the steps inside are played when the server answers, with **IF False** when it does not, and with **ELSE** between them you have steps for both. **REPEAT IF** has it too, for example to wait until a server is back. You choose how long the answer is waited for, 4 seconds at first. The same server is pinged at most once a second. Some servers never answer a ping, although they work, so try yours with **Test**.
-- **IF network or server works > DNS check** tests whether DNS gives an IP address for a name, such as `google.com`. It is an IF block like **Ping server**: **IF True** when an address comes, **IF False** when it does not. It asks the DNS server of your network every time, so an old answer in the memory of Windows or a line in the hosts file does not count. **Test** shows the address. The step brings the variable `dns_ip` with it, and the address goes there, so the next steps can use it as `{dns_ip}`. You can change the name or leave it empty. When no address comes, the variable keeps what it had.
-- **Connect to Wi-Fi** needs no password, because it uses what Windows has saved. Connect to a new network once in Windows first. The next step begins when the network has given the computer an address.
-- **Wi-Fi signal strength**: the IF and the wait compare it with at least, at most or between the percents that you give. **Save to a variable** saves the percent to the variable `wifi_signal`, or another one that you choose, and the other two can save it too. It is 0 when Wi-Fi is off or not connected.
-- **Find Wi-Fi networks > Save a list** saves one line for each network, the strongest first: only the name, or also the signal strength, the security, whether Windows has saved it and the address, with tabs between. You can take only the saved networks, or only those with one kind of security. Write only the variable, such as `{wifi_networks}`, as the lines of **REPEAT for each line** to go through them. A scan takes up to 4 seconds, and the last scan of Windows can be used instead. Hidden networks are left out.
-- **Find Wi-Fi networks > IF found** tests whether a network is near, connected or not, and can save its signal strength to a variable. Windows counts looking for networks as using your location, so both choices need its permission in Windows, in Privacy & security > Location. DeviceMacro does not save or send your location.
-- **Find Bluetooth devices > Save a list** takes about half a minute, and saves the names, or also whether they are paired and their addresses. **IF found** answers sooner for a device that is paired. Devices are found when they are connected, or on and set to be found. Paired phones, headphones and other ordinary Bluetooth devices answer also without that, but paired mice and other low energy devices are found only when they are connected.
-- **Connect a Bluetooth device** works for devices that are paired with the computer. Windows lets programs connect only sound devices. Others, such as mice and controllers, connect by themselves when you turn them on, and the step waits for that.
-- Both are tried again until the time limit, 30 seconds at first, runs out. Then the macro stops, goes on or goes to a label.
-- **Choose** lists the saved networks and the paired devices. Turning Bluetooth off also cuts a Bluetooth mouse and keyboard.
-- **Web and network > Wake another computer** sends the Wake-on-LAN message to the MAC address of a computer. Write its name or IP address while it is on, and **Find the MAC address** gets the address. Both computers must be in the same network, and the other one best with a cable. Wake-on-LAN must be on in its BIOS and in the settings of its network card in Windows. The message goes only to your own network and nobody answers it, so use **REPEAT UNTIL** with **IF server answers (ping)** to wait until the computer is on.
+#### IF network or server works
+
+- **Internet or network** looks at what Windows knows and sends nothing. To test the connection itself, choose **Ping server**.
+- **Ping server** asks a server, by its name or IP address, whether it answers.
+  - You choose how long the answer is waited for, 4 seconds at first. The same server is pinged at most once a second.
+  - Some servers never answer a ping, although they work, so try yours with **Test**.
+  - In **REPEAT IF** or **REPEAT UNTIL** it can wait until a server is back.
+- **DNS check** tests whether DNS gives an IP address for a name, such as `google.com`.
+  - It asks the DNS server of your network every time, so an old answer in the memory of Windows or a line in the hosts file does not count.
+  - The address goes to the variable `dns_ip`, so the next steps can use it as `{dns_ip}`. You can change the name or leave it empty. When no address comes, the variable keeps what it had. **Test** shows the address.
+
+#### Wi-Fi and its signal strength
+
+- **Connect** needs no password, because it uses what Windows has saved. Connect to a new network once in Windows first. The next step begins when the network has given the computer an address.
+- **Wi-Fi signal strength** compares the signal with at least, at most or between the percents that you give. The percent goes to the variable `wifi_signal`, or another one that you choose. It is 0 when Wi-Fi is off or not connected.
+
+#### Bluetooth
+
+- **Connect a device** works for devices that are paired with the computer. Windows lets programs connect only sound devices. Others, such as mice and controllers, connect by themselves when you turn them on, and the step waits for that.
+- Turning Bluetooth off also cuts a Bluetooth mouse and keyboard.
+
+Connecting to Wi-Fi or a Bluetooth device is tried again until the time limit, 30 seconds at first, runs out. Then the macro stops, goes on or goes to a label. **Choose** lists the saved networks and the paired devices.
+
+#### Find Wi-Fi networks
+
+- **Save a list** saves one line for each network, the strongest first: only the name, or also the signal strength, the security, whether Windows has saved it and the address, with tabs between. You can take only the saved networks, or only those with one kind of security. Hidden networks are left out.
+- To go through the networks, write only the variable, such as `{wifi_networks}`, as the lines of **REPEAT for each line**.
+- A scan takes up to 4 seconds, and the last scan of Windows can be used instead.
+- **IF found** tests whether a network is near, connected or not, and can save its signal strength to a variable.
+- Windows counts looking for networks as using your location, so both choices need its permission in Windows, in **Privacy & security > Location**. DeviceMacro does not save or send your location.
+
+#### Find Bluetooth devices
+
+- **Save a list** takes about half a minute, and saves the names, or also whether they are paired and their addresses.
+- **IF found** answers sooner for a device that is paired.
+- Devices are found when they are connected, or on and set to be found. Paired phones, headphones and other ordinary Bluetooth devices answer also without that, but paired mice and other low energy devices are found only when they are connected.
+
+#### Wake another computer
+
+- It sends the Wake-on-LAN message to the MAC address of a computer. Write its name or IP address while it is on, and **Find the MAC address** gets the address.
+- Both computers must be in the same network, and the other one best with a cable. Wake-on-LAN must be on in its BIOS and in the settings of its network card in Windows.
+- The message goes only to your own network and nobody answers it. To wait until the computer is on, use **REPEAT UNTIL** with **Ping server**.
 
 ### Audio
 
@@ -253,12 +528,21 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 | Media and volume keys | Play or pause, next track, previous track, stop, mute, volume up or volume down. |
 | Change app volume | Sets or mutes the volume of one app only. See [Buttons](FEATURES-DEVICEMACRO.md#buttons). |
 
-- **Audio > Wait for sound** listens to everything that a sound device plays, to a microphone or to one window only. The sounds in its list are only for that step: **Record** one while it plays, or **Add file**. Of each, the loudest sound is kept, at most 3 seconds, and the macro goes on as soon as one of them is heard. When the time limit runs out, the macro stops, goes on or goes to a label.
-  - **Threshold Level** tells how well a sound must match, and each sound has its own. Press **Listen** and let the sound play: the monitor draws how well the chosen sound matches, and you can drag the orange line to where only the right sound reaches it.
-  - The name of the sound that was heard goes to the variable `sound`, or another one that you choose, so **IF variable** can do different things for different sounds. When the time runs out, the variable stays as it was.
-  - **Play sounds on** is where you hear the sounds of the list when you press **Play**. The macro itself does not play them.
-  - A sound counts from when the macro comes to the step, and not while the macro is paused. The sounds are compared on your computer, in the same way as in [SoundMacro](README.md#soundmacro), and nothing is sent anywhere. The device is listened to only while the step waits.
-- **Audio > Text to speech** uses the voices of Windows, and each of them reads its own language. Add more in the settings of Windows, in **Time & language > Speech**. The text can have variables, such as `{answer}`. The macro goes on when all is said, or at once without **Wait until all is said**. Your text is not sent anywhere.
+#### Wait for sound
+
+- It listens to everything that a sound device plays, to a microphone or to one window only. The macro goes on as soon as one of the sounds on the list is heard. When the time limit runs out, the macro stops, goes on or goes to a label.
+- The sounds in the list are only for that step: **Record** one while it plays, or **Add file**. Of each, the loudest sound is kept, at most 3 seconds.
+- **Threshold Level** tells how well a sound must match, and each sound has its own. Press **Listen** and let the sound play: the monitor draws how well the chosen sound matches, and you can drag the orange line to where only the right sound reaches it.
+- The name of the sound that was heard goes to the variable `sound`, or another one that you choose, so **IF variable** can do different things for different sounds. When the time runs out, the variable stays as it was.
+- **Play sounds on** is where you hear the sounds of the list when you press **Play**. The macro itself does not play them.
+- A sound counts from when the macro comes to the step, and not while the macro is paused. The device is listened to only while the step waits.
+- The sounds are compared on your computer, in the same way as in [SoundMacro](README.md#soundmacro), and nothing is sent anywhere.
+
+#### Text to speech
+
+- It uses the voices of Windows, and each of them reads its own language. Add more in the settings of Windows, in **Time & language > Speech**.
+- The text can have variables, such as `{answer}`. It is not sent anywhere.
+- The macro goes on when all is said, or at once without **Wait until all is said**.
 
 ### User input and messages
 
@@ -270,25 +554,74 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 | Wait for a voice command | Waits until you say one of the words on your list. |
 | Show a message | **Window** shows a text in a window, and the macro goes on when you close it. **Windows notification** shows a notification of Windows, and the macro goes on at once. |
 
-All but the message can have a time limit, and you choose what happens when it runs out.
+All but the message can have a time limit. When it runs out, the macro stops, goes on or goes to a label, as you choose.
 
-- **User input and messages > Wait for a voice command** listens to the microphone that you choose until you say one of your words. A word can also be a short phrase, and forms that mean the same go together with a comma, such as `stop, halt`. What you said goes to the variable `command`, or another one that you choose, as the first form of that word, so **IF variable** can do different things for different words. When the time limit runs out, the macro stops, goes on or goes to a label.
-- **Ask the user > Ask for a text** stops the macro at a question until you write an answer and press OK. The answer goes to the variable `answer`, or another one that you choose, and the next steps can use it as `{answer}`, for example to type it, to open a web address with it or to compare it with **IF variable**. You can give an answer that is in the field at first. If you press Cancel or the time limit runs out, the macro stops, goes on or goes to a label, as you choose.
-- **Ask the user > List, File or folder, Date or time, Duration** and **Color** wait, like **Text**, until you choose and press OK. The choice goes to the variable `choice`, `file`, `date`, `duration` or `color`, or another one that you choose. If you press Cancel or the time limit runs out, the macro stops, goes on or goes to a label, as you choose.
-  - **List:** a line can have a variable in it, and a variable with many lines brings all of them to the list. The arrow keys and Enter, or a double click, choose a line.
-  - **File or folder:** you can allow only some file types, such as png and jpg, and say which folder is open at first. You can also write or paste the path.
-  - **Date or time:** the format, such as `2027-01-31` or `31.1.2027 14:30`, tells what is asked and how it is saved.
-  - **Duration:** it is at most 24 hours, and you choose what is there at first and how it is saved: in milliseconds, seconds or minutes, or like `0:01:30`. **Wait** takes milliseconds, so press **{ }** beside its number and choose the variable, and the macro waits as long as you chose.
-  - **Color:** the color is saved as `#RRGGBB`, such as `#FF0000` for red.
-- **Speech to text > Type it** types what you say where the cursor is, in the program in front. It has the settings of **Save to a variable**, and it can save the text to a variable too. A space comes after the text, so that the next one does not join it, unless you turn that off. When a button or a shortcut started the macro, pressing it again ends the speech at once. The same is in the menu of every [button](FEATURES-DEVICEMACRO.md#buttons), without a macro.
-- **Speech to text > Save to a variable** listens to the microphone that you choose and turns your speech into text, in English or Finnish. It ends when you have been silent for 2 seconds, or as long as you choose. The text goes to the variable `dictation`, or another one that you choose, and the next steps can use it as `{dictation}`, for example to type it or to search the web with it. The text has capital letters and punctuation, and **Small letters without punctuation** leaves them out, which suits searches and **IF variable**. The bar at the top of the screen says **Speak now** when the microphone is open. The time limit is for beginning to speak: if you say nothing in time, the macro stops, goes on or goes to a label, and the variable stays as it was.
-- **Speech to text > Save to a file** is like **Save to a variable**, but it writes what you say to a file. The end of the file's name tells what it is: `.docx` is a Word file, `.xlsx` an Excel file, and others, such as `.txt`, are text files. Each time the step is played, the text goes to the end of the file: on a new line, as a new paragraph in Word, or as a new row in the first column of the first sheet in Excel. What else is in the file stays as it was. You can also replace what is in the file, and save the text to a variable too. Word and Excel don't have to be installed, but the file must not be open in them meanwhile. If the file can't be written to, the macro stops before it listens.
-- **Ask the user > Ask Yes or No** adds an IF block: with **IF True** the steps inside are played when you answer Yes, with **IF False** when you answer No, and with **ELSE** between them you have steps for both. It is also in the IF menu, and in **REPEAT IF** and **REPEAT UNTIL**, for example to ask after every round whether to go on. Closing the question is a No. When a time limit runs out, the answer is No, the macro stops or it goes to a label, as you choose.
-- **Ask the user > Ask Yes or No by voice** is the same kind of IF block, but you say the answer. The question comes in a window, which also has the buttons Yes and No, or is read aloud with a voice of Windows. In English yes, yeah, yep, sure and okay are a Yes, and no, nope, nah and no thanks a No. In Finnish they are kyllä, joo, juu and jep, and ei, en and ei kiitos. An answer that has both is a No. When the time limit runs out, the answer is No, the macro stops or it goes to a label.
-- **Threshold Level**, in both voice steps, sets how exact the match must be, in the same way as in VoiceMacro. Make it higher if the step reacts to other words, and lower if it does not hear yours. When none of your words is heard, **Test** in **Wait for a voice command** tells which one was nearest and how well it matched. **Also react when a word is part of a longer sentence** is on at first. Then a word counts in a sentence whatever the level is. Turn it off if the word must be said on its own.
-- **Speech to text** and the two voice steps recognize speech on your computer and send it nowhere, in the same way as [VoiceMacro](README.md#voicemacro). The first use downloads the speech model (490 MB) from GitHub, unless VoiceMacro has it already, so press **Test** in the step once before you need it. The microphone is open only while the step listens, and the time limit begins when it starts to listen. What you say while the macro is paused does not count.
-- After the answer, the keyboard goes back to the program that had it before the question. The keyboard and mouse are not blocked while a question waits.
-- **Show a message > Windows notification** has a title, a text and a choice to come without a sound. It comes to the corner of the screen and then waits in the notification center of Windows, and it never stops the macro. While Do not disturb is on, it goes straight to the notification center. If you turn off the notifications of DeviceMacro in the settings of Windows, **Test** tells so.
+#### Ask the user
+
+The macro waits until you answer and press OK. If you press Cancel, it does the same as when the time runs out. The answer goes to a variable, or another one that you choose, and the next steps can use it, such as `{answer}`.
+
+| Question | Variable | Good to know |
+| --- | --- | --- |
+| Text | `answer` | You can give an answer that is in the field at first. |
+| List | `choice` | A line can have a variable in it, and a variable with many lines brings all of them to the list. The arrow keys and Enter, or a double click, choose a line. |
+| File or folder | `file` | You can allow only some file types, such as png and jpg, and say which folder is open at first. You can also write or paste the path. |
+| Date or time | `date` | The format, such as `2027-01-31` or `31.1.2027 14:30`, tells what is asked and how it is saved. |
+| Duration | `duration` | At most 24 hours. You choose what is there at first and how it is saved: in milliseconds, seconds or minutes, or like `0:01:30`. **Wait** takes milliseconds: press **{ }** beside its number and choose the variable, and the macro waits as long as you chose. |
+| Color | `color` | The color is saved as `#RRGGBB`, such as `#FF0000` for red. |
+
+**Yes or No** adds an IF block. With **IF True** the steps inside are played when you answer Yes, with **IF False** when you answer No, and with **ELSE** between them you have steps for both.
+
+- It is also in the IF menu, and in **REPEAT IF** and **REPEAT UNTIL**, for example to ask after every round whether to go on.
+- Closing the question is a No. When a time limit runs out, the answer is No, the macro stops or it goes to a label.
+
+**Yes or No by voice** is the same kind of IF block, but you say the answer. The question comes in a window, which also has the buttons Yes and No, or is read aloud with a voice of Windows.
+
+| Language | Yes | No |
+| --- | --- | --- |
+| English | yes, yeah, yep, sure, okay | no, nope, nah, no thanks |
+| Finnish | kyllä, joo, juu, jep | ei, en, ei kiitos |
+
+- An answer that has both is a No.
+
+After the answer, the keyboard goes back to the program that had it before the question. The keyboard and mouse are not blocked while a question waits.
+
+#### Speech to text
+
+- It listens to the microphone that you choose, in English or Finnish, and ends when you have been silent for 2 seconds, or as long as you choose. The bar at the top of the screen says **Speak now** when the microphone is open.
+- The text has capital letters and punctuation. **Small letters without punctuation** leaves them out, which suits searches and **IF variable**.
+- The time limit is for beginning to speak. If you say nothing in time, the variable stays as it was.
+
+**Type it** types what you say where the cursor is, in the program in front.
+
+- It can save the text to a variable too. A space comes after the text, so that the next one does not join it, unless you turn that off.
+- When a button or a shortcut started the macro, pressing it again ends the speech at once. The same is in the menu of every [button](FEATURES-DEVICEMACRO.md#buttons), without a macro.
+
+**Save to a variable** puts the text in `dictation`, or another variable that you choose, and the next steps can use it as `{dictation}`, for example to search the web with it.
+
+**Save to a file** writes the text to a file, and can save it to a variable too.
+
+- The end of the file's name tells what it is: `.docx` is a Word file, `.xlsx` an Excel file, and others, such as `.txt`, are text files.
+- Each time, the text goes to the end of the file: on a new line, as a new paragraph in Word, or as a new row in the first column of the first sheet in Excel. What else is in the file stays as it was. You can also replace what is in the file.
+- Word and Excel don't have to be installed, but the file must not be open in them meanwhile. If the file can't be written to, the macro stops before it listens.
+
+#### Wait for a voice command
+
+- It listens to the microphone that you choose until you say one of your words. A word can also be a short phrase, and forms that mean the same go together with a comma, such as `stop, halt`.
+- What you said goes to the variable `command`, or another one that you choose, as the first form of that word, so **IF variable** can do different things for different words.
+- When none of your words is heard, **Test** tells which one was nearest and how well it matched.
+
+#### About the voice steps
+
+- **Threshold Level**, in **Wait for a voice command** and **Yes or No by voice**, sets how exact the match must be, as in VoiceMacro. Make it higher if the step reacts to other words, and lower if it does not hear yours.
+- **Also react when a word is part of a longer sentence** is on at first. Then a word counts in a sentence whatever the level is. Turn it off if the word must be said on its own.
+- Speech is recognized on your computer and sent nowhere, in the same way as in [VoiceMacro](README.md#voicemacro).
+- The first use downloads the speech model (490 MB) from GitHub, unless VoiceMacro has it already. Press **Test** in the step once before you need it.
+- The microphone is open only while the step listens, and the time limit begins when it starts to listen. What you say while the macro is paused does not count.
+
+#### Show a message
+
+- **Windows notification** has a title, a text and a choice to come without a sound. It comes to the corner of the screen and then waits in the notification center of Windows, and it never stops the macro.
+- While Do not disturb is on, it goes straight to the notification center. If you turn off the notifications of DeviceMacro in the settings of Windows, **Test** tells so.
 
 ### Devices
 
@@ -334,8 +667,9 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 | Discord > Change push to talk / voice activity | Changes between push to talk and voice activity. |
 | Discord > Leave the call | Leaves the voice call. |
 
-- **Office** has a step for **Excel**, **Word**, **PowerPoint** and **Teams** with what their shortcuts do, such as Bold, New slide or Microphone on or off. Search or scroll, choose one, and it goes to the macro. The program comes to the front first, and the macro stops there if it is not open; without **Bring to the front first** the keys go to the window that is in front. The keys are those of the English Office. If yours uses others, change them in the same window.
-- See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord) for connecting those two.
+- **Office:** search or scroll the list, choose a command, and it goes to the macro. The program comes to the front first, and the macro stops there if it is not open. Without **Bring to the front first** the keys go to the window that is in front.
+- The keys are those of the English Office. If yours uses others, change them in the same window.
+- **OBS and Discord** are connected once. See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord).
 
 ### Variables
 
@@ -347,14 +681,46 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 | Save a variable | Writes its value to a file or the clipboard. The file can be a text, Word (`.docx`) or Excel (`.xlsx`) file. |
 | IF variable | Plays the steps inside if a variable is what you choose, compared with a text or a number. |
 
-- **Variables** keeps texts and numbers under a name while macros play. **Create** makes one, **Set a variable** gives it a text or what is on the clipboard, and **Calculate** puts the answer of a calculation in it, such as `{count} + 1`. **Save a variable** puts it on the clipboard or in a file, which can be made if it does not exist. **Next line of a list** gives a variable the next line of a list or a text file every time, for example inside a REPEAT.
-  In the texts, names, paths and web addresses of other steps, write the name in braces, such as `{count}`, or press **Insert a variable**. A name that is not a variable stays as it is. PowerShell commands are left alone, so that a text from outside never runs as a command. All macros share the variables, and the values are gone when DeviceMacro closes.
-  Steps that find a pixel, an image, a text, a code or an object make their own variables for it when **Save variable** is ticked: **X and Y**, such as `{pixel_x}` and `{pixel_y}`, from the spot that you choose, and the area, such as `{text_left}`, `{text_top}`, `{text_width}` and `{text_height}`. Texts and objects can also save how many there are. The next step of the same kind gets `{pixel2_x}` and `{pixel2_y}`. Texts and objects can also save which of the texts or objects in the list was found. The names are at the end of the step's line, and every list of variables tells which step each one comes from. When nothing is found, the old values stay.
-  These steps have **Save variable** too: **IF battery** (the charge and whether it is charging), **IF CPU, GPU or RAM** (the number), **IF computer is idle** (for how many seconds), **Ping server** (how many milliseconds the answer took), **IF window is open or active** and **Wait for a window** (the title, place and size), **Wait for a key or mouse button** (what was pressed), **Run PowerShell command** (what it writes, but not as administrator), **Take a screenshot** and **Record sound** (the saved file). It is off in new steps. The saved file can be given to another step, such as **Copy, move or delete a file**.
-  **X and Y** of the mouse, a pixel and a window, and the size of a window, are set by hand (**Manual**) or from variables (**Variable**).
-  The color of a pixel, the key to press or wait for, the macro to run, start or stop, the profile and the printer have **Manual** and **Variable** too. The variable has the name of the key, macro, profile or printer, or a color such as `#FF0000`. With **Variable**, the image to look for is read from a file, such as `{screenshot_file}`, which can be at most 600 pixels wide and high. If the value does not fit, the macro stops there and tells why. A macro that takes the macro to run from a variable can't be compiled to an exe.
-  **A chosen area** of every step on the screen is set by hand (**Manual**) or from variables (**Variable**): one for the left, top, width and height. An area that **Save variable** of another step saved is taken with one choice.
-  The **{ }** button beside a number, such as X, Y, a time or the rounds of a REPEAT, puts a variable or a calculation there, such as `{pixel_x} + 10`. If the rounds of a REPEAT come out as 0, its steps are not played. **IF variable** compares a variable with a text or a number.
+#### Using variables
+
+- A variable keeps a text or a number under a name while macros play. All macros share the variables, and the values are gone when DeviceMacro closes.
+- In the texts, names, paths and web addresses of other steps, write the name in braces, such as `{count}`, or press **Insert a variable**. A name that is not a variable stays as it is.
+- PowerShell commands are left alone, so that a text from outside never runs as a command.
+- **Calculate** takes calculations such as `{count} + 1`.
+- **Save a variable** can make the file if it does not exist.
+- **Next line of a list** is made for the inside of a REPEAT.
+
+#### Numbers and choices from variables
+
+- **The { } button** beside a number, such as X, Y, a time or the rounds of a REPEAT, puts a variable or a calculation there, such as `{pixel_x} + 10`. If the rounds of a REPEAT come out as 0, its steps are not played.
+- **Manual and Variable:** these are set by hand or from variables.
+  - X and Y of the mouse, a pixel and a window, and the size of a window.
+  - **A chosen area** of every step on the screen: one variable for the left, top, width and height. An area that another step saved is taken with one choice.
+  - The color of a pixel, the key to press or wait for, the macro to run, start or stop, the profile and the printer. The variable has the name of the key, macro, profile or printer, or a color such as `#FF0000`.
+  - The image to look for, which is read from a file, such as `{screenshot_file}`, at most 600 pixels wide and high.
+- If the value does not fit, the macro stops there and tells why.
+- A macro that takes the macro to run from a variable can't be compiled to an exe.
+
+#### Variables that steps save
+
+Tick **Save variable** in a step to save what it finds. It is off in new steps.
+
+| Step | What it can save |
+| --- | --- |
+| Steps that find a pixel, an image, a text, a code or an object | **X and Y** from the spot that you choose, such as `{pixel_x}` and `{pixel_y}`, and the area, such as `{text_left}`, `{text_top}`, `{text_width}` and `{text_height}` |
+| Steps that find texts and objects | Also how many there are, and which of those in the list was found |
+| IF battery | The charge, and whether it is charging |
+| CPU, GPU and RAM | The number |
+| IF computer is idle | For how many seconds |
+| Ping server | How many milliseconds the answer took |
+| IF window or program is open, Wait for a window or program | The title, place and size |
+| Wait for a key or mouse button | What was pressed |
+| Run PowerShell command | What it writes, but not as administrator |
+| Take a screenshot, Record sound | The saved file, which can be given to another step, such as **Copy, move or delete a file** |
+
+- The next step of the same kind gets names with a number, such as `{pixel2_x}` and `{pixel2_y}`.
+- The names are at the end of the step's line, and every list of variables tells which step each one comes from.
+- When nothing is found, the old values stay.
 
 ### IF and ELSE
 
@@ -373,9 +739,21 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 | Stop repeating (leave the REPEAT) | Goes on from END REPEAT at once. |
 | END REPEAT | Ends the steps that are repeated. |
 
-- **Repeat > REPEAT IF** repeats the steps up to END REPEAT only as long as a condition is so. Give the most rounds at the top (0 is no limit), choose one of the IFs from the menu, and its settings come below it. **Check the IF** says when: **On every repeat** ends the repeating when the condition is not so any more, and **Only the first time** plays all the rounds or none.
-- **Repeat > REPEAT UNTIL** repeats the steps up to END REPEAT until a condition is so, such as an image is found, a window is open or a variable is at least 10. It uses the same IFs as REPEAT IF, but checks after every round, so the steps are played at least once. **At most** limits the rounds (0 is no limit).
-- **Repeat > REPEAT for each line** plays the steps up to END REPEAT once for each line of a text file, or of a list that you write in the step. The line goes to a variable, `line` at first, so the steps inside can use it as `{line}`. If the list is only the name of a variable in braces, such as `{wifi_networks}`, the steps are played for each line of its value. The file is read when the repeating begins. Empty lines at its end do not count, and if there are no lines, the steps are not played. **Stop repeating (leave the REPEAT)** ends it early.
+#### REPEAT IF
+
+- It repeats the steps only as long as a condition is so. Give the most rounds at the top (0 is no limit), choose one of the IFs from the menu, and its settings come below it.
+- **Check the IF** says when: **On every repeat** ends the repeating when the condition is not so any more, and **Only the first time** plays all the rounds or none.
+
+#### REPEAT UNTIL
+
+- It repeats the steps until a condition is so, such as an image is found, a window is open or a variable is at least 10. It uses the same IFs as REPEAT IF, but checks after every round, so the steps are played at least once.
+- **At most** limits the rounds (0 is no limit).
+
+#### REPEAT for each line
+
+- The line goes to a variable, `line` at first, so the steps inside can use it as `{line}`.
+- If the list is only the name of a variable in braces, such as `{wifi_networks}`, the steps are played for each line of its value.
+- The file is read when the repeating begins. Empty lines at its end do not count, and if there are no lines, the steps are not played.
 
 ### Macro
 
@@ -393,9 +771,9 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 | Branches > Wait for a branch to end | Goes on when the branch has ended. |
 | Branches > Stop a branch | Ends this branch or another one, and the others go on. |
 
-- **Macro > Label** marks a place in the macro, and **Go to label** jumps there, up or down. Steps that have a time limit can also go to a label when the time runs out: choose **go to label** and then the label. When a label gets a new name, the steps that go to it follow.
-- **Macro > Branches > Start branch** can make a new branch, which comes as an empty list beside the others. If the branch still goes on from the last time, it is not started again, and when it has ended, a fork can start it again. See **Add branch** in [How it works](#how-it-works).
-- **Macro > Catch failures** is for the steps after it in the same branch, also for those of a macro that they run, and for one failure. The next one stops the macro, unless the macro has come to **Catch failures** again. Why the step failed can be saved to a variable. Work that goes on beside the next steps, such as typing without waiting, is not caught.
+- **Go to label** jumps up or down. Steps that have a time limit can also go to a label when the time runs out: choose **go to label** and then the label. When a label gets a new name, the steps that go to it follow.
+- **Start branch** can make a new branch, which comes as an empty list beside the others. If the branch still goes on from the last time, it is not started again. When it has ended, it can be started again. See [Branches](#branches).
+- **Catch failures** is for the steps after it in the same branch, also for those of a macro that they run, and for one failure. The next one stops the macro, unless the macro has come to **Catch failures** again. Why the step failed can be saved to a variable. Work that goes on beside the next steps, such as typing without waiting, is not caught.
 - A macro started **beside this one** goes on also when this macro ends or is stopped. It plays once, and it is not started again while it still plays.
 
 ## A macro as a program
@@ -404,7 +782,7 @@ Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. I
 
 - It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play / Stop, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. The shortcuts of Pause and Stop work too, if you have set them. If it can't go on, it tells why.
 - The macros that it runs, the sounds that it plays and those that it waits for come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses, unless a **Text to speech** or **Ask Yes or No by voice** step has its own.
-- The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Activate or close a window** or **Open a file or program** if it types something.
+- The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Change a window > Activate or close** or **Open a file or program** if it types something.
 - Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the mouse mode of the Steam Controller, device profiles and checking a device, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
 - Steps that wait for your voice download the speech model (490 MB) on a computer that does not have it. A voice, microphone or sound device that you chose must be on that computer too.
 - The file is about 32 MB, because all of DeviceMacro is in it. It does not follow later changes of the macro: compile it again.
