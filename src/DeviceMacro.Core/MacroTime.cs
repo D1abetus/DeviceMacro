@@ -49,6 +49,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
 
         public Part Whole(Macro m)
         {
+            m = m.AsPlayed();
             var before = (_now, _mouse);
             _now = m;
             try

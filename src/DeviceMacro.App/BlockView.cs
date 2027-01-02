@@ -27,11 +27,15 @@ sealed class BlockView : Panel
     }
 
     readonly Board _board;
+    readonly BlockOverview _overview;
+    internal BlockOverview Overview => _overview;
     readonly TextBlock _percent = new() { MinWidth = 44, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly DispatcherTimer _along = new() { Interval = TimeSpan.FromMilliseconds(20) };
     readonly HashSet<int> _picked = [];
     IReadOnlyList<MacroStep> _steps = [];
     IReadOnlyList<int>? _start;
+    /// <summary>The steps that are not played.</summary>
+    bool[] _off = [];
     /// <summary>All that goes when a selected IF or REPEAT is deleted or copied.</summary>
     HashSet<int> _with = [];
     int _marked = -2, _playing = -2;
@@ -108,7 +112,9 @@ sealed class BlockView : Panel
         all.Content = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(ClipTools.ZoomAll), Width = 13, Height = 13, Stretch = Stretch.Uniform, Stroke = Ui.Ink, StrokeThickness = 1.6 };
         all.VerticalAlignment = VerticalAlignment.Stretch;
         var tools = Ui.Row(Small("Arrange", "Puts all boxes back in order", () => ArrangePressed?.Invoke()), all, Small("−", "Smaller (the wheel)", () => ZoomBy(1 / 1.25)), _percent, Small("+", "Bigger (the wheel)", () => ZoomBy(1.25)));
+        _overview = new(() => (Map, _steps, Seen), p => MoveView(new Point(_board.Bounds.Width / 2, _board.Bounds.Height / 2) - PlaceOf(p.X, p.Y))) { IsVisible = false };
         Children.Add(_board);
+        Children.Add(_overview);
         Children.Add(new Border
         {
             Child = tools, Background = Ui.Panel, BorderBrush = Ui.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(6), Margin = new Thickness(0, 10, 10, 0),
@@ -142,7 +148,7 @@ sealed class BlockView : Panel
     {
         Cancel();
         bool seen = AnyInSight;
-        (_steps, _start) = (steps, start);
+        (_steps, _start, _off) = (steps, start, MacroBlocks.Off(steps));
         Map = new(steps, start);
         _picked.RemoveWhere(i => Map.Find(i) == null);
         CountWith();
@@ -194,6 +200,7 @@ sealed class BlockView : Panel
     {
         if (step < 0 || step >= _steps.Count) return -2;
         if (Map.Find(step) != null) return step;
+        if (Map.Shown(step) is var shown && shown != step) return shown;
         int partner = MacroBlocks.Partners(_steps)[step];
         return _steps[step].Kind == StepKind.EndRepeat && partner >= 0 ? partner : -2;
     }
@@ -217,6 +224,15 @@ sealed class BlockView : Panel
     {
         _origin += by;
         _board.InvalidateVisual();
+    }
+
+    /// <summary>The small map is there only when something is out of sight, and never over a small view.</summary>
+    void ShowOverview()
+    {
+        var (seen, view) = (Seen, _board.Bounds.Size);
+        bool on = view is { Width: > 480, Height: > 320 } && _steps.Count > 0 && Map.Boxes.Any(b => !seen.Contains(RectOf(b)));
+        if (_overview.IsVisible != on) _overview.IsVisible = on;
+        if (on) _overview.InvalidateVisual();
     }
 
     /// <summary>The part of the map that is in the view.</summary>
@@ -504,6 +520,8 @@ sealed class BlockView : Panel
 
     void Draw(DrawingContext dc)
     {
+        // After this picture, because nothing may be changed in the middle of it.
+        Dispatcher.UIThread.Post(ShowOverview);
         // Also the empty parts take the mouse.
         dc.FillRectangle(Brushes.Transparent, new Rect(_board.Bounds.Size));
         var seen = Seen;
@@ -513,6 +531,7 @@ sealed class BlockView : Panel
         for (double x = Math.Floor(seen.X / gap) * gap; x < seen.Right + dot; x += gap)
             for (double y = Math.Floor(seen.Y / gap) * gap; y < seen.Bottom + dot; y += gap) dc.FillRectangle(Ui.Edge, new Rect(x - dot / 2, y - dot / 2, dot, dot));
 
+        foreach (var g in Map.Groups) DrawGroup(dc, g.Start, g.End);
         foreach (var l in Map.Lines) DrawLine(dc, l, seen);
         foreach (var b in Map.Boxes) if (seen.Intersects(RectOf(b).Inflate(Dot))) DrawBox(dc, b);
         // On top, because a dot can reach over the next box.
@@ -539,6 +558,16 @@ sealed class BlockView : Panel
             else foreach (var (_, by) in guests) dc.DrawRectangle(new SolidColorBrush(Blue, 0.2), edge, new RoundedRect(new Rect(mouse + by, new Size(MacroMap.Width, MacroMap.Height)), 10));
         }
         if (_doing == Doing.Painting) dc.DrawRectangle(new SolidColorBrush(Blue, 0.2), new Pen(Inks[Blue].Fill, 1), new Rect(_from, _now).Normalize());
+    }
+
+    /// <summary>A frame in the color of the group around its boxes.</summary>
+    void DrawGroup(DrawingContext dc, int start, int end)
+    {
+        var inside = Enumerable.Range(start, end - start + 1).Select(i => Map.Find(i)).OfType<BlockBox>().Select(RectOf).ToList();
+        // A closed one is only its own box.
+        if (inside.Count < 2) return;
+        var g = StepCatalog.GroupOf(_steps[start]);
+        dc.DrawRectangle(g.Tint, new Pen(g.Brush, 1.5), new RoundedRect(inside.Aggregate((a, b) => a.Union(b)).Inflate(14), 14));
     }
 
     void DrawLine(DrawingContext dc, BlockLine l, Rect seen)
@@ -591,19 +620,28 @@ sealed class BlockView : Panel
     {
         var box = new RoundedRect(RectOf(b), 10);
         var s = b.Step >= 0 ? _steps[b.Step] : null;
+        using var pale = dc.PushOpacity(b.Step >= 0 && b.Step < _off.Length && _off[b.Step] ? 0.45 : 1);
         var group = s != null ? StepCatalog.GroupOf(s) : null;
         dc.DrawRectangle(Ui.Line, null, box);
         if (group != null) dc.DrawRectangle(group.Tint, null, box);
         bool picked = _picked.Contains(b.Step);
         var edge = b.Step == _marked ? new Pen(BigButton.Orange, 3.5) : b.Step == _playing ? new Pen(FolderLooks.Tone(StepRow.Green), 3.5) : picked ? new Pen(Ui.Accent, 3) : _with.Contains(b.Step) ? new Pen(Ui.Accent, 1.5, new DashStyle([3, 2], 0)) : null;
         if (edge != null) dc.DrawRectangle(null, edge, box);
-        if (s != null) dc.DrawText(Write($"{b.Step + 1}", 12, Ui.Muted), new Point(b.X + 9, b.Y + 6));
+        if (s != null) dc.DrawText(Write($"{b.Step + 1}{(b.Step < _off.Length && _off[b.Step] ? "  off" : "")}", 12, Ui.Muted), new Point(b.X + 9, b.Y + 6));
+        if (s?.Breakpoint == true) dc.DrawEllipse(BigButton.Red, null, new Point(b.X + MacroMap.Width - 14, b.Y + 14), 5, 5);
+        if (s != null && StepPicture.Of(s) is { } picture)
+        {
+            double scale = Math.Min(1, Math.Min(56 / picture.Size.Width, 34 / picture.Size.Height));
+            dc.DrawImage(picture, new Rect(b.X + 10, b.Y + 22, picture.Size.Width * scale, picture.Size.Height * scale));
+        }
+        if (s != null && StepWords.Of(s, StepWords.Color) == null && Ui.ColorOf(s.Color ?? "") is { } swatch && s.Kind is not StepKind.Group) dc.DrawRectangle(swatch, new Pen(Ui.Muted, 1), new RoundedRect(new Rect(b.X + 12, b.Y + 26, 20, 20), 4));
         using (dc.PushTransform(Matrix.CreateScale(28 / 24.0, 28 / 24.0) * Matrix.CreateTranslation(b.X + MacroMap.Width / 2.0 - 14, b.Y + 22)))
             dc.DrawGeometry(null, new Pen(group?.Brush ?? BigButton.Orange, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), group?.Shape ?? StartShape);
         const int margin = 12;
-        var what = Write(s != null ? MacroText.Describe(s).ReplaceLineEndings(" ") : "Start", 13, Ui.Ink, MacroMap.Width - 2 * margin, 2, s?.IsCondition == true || s?.Kind is StepKind.Repeat or StepKind.Label ? FontWeight.SemiBold : FontWeight.Normal);
+        var what = Write(s != null ? MacroText.Describe(s).ReplaceLineEndings(" ") : "Start", 13, Ui.Ink, MacroMap.Width - 2 * margin, 2, s?.IsCondition == true || s?.Kind is StepKind.Repeat or StepKind.Label or StepKind.Group ? FontWeight.SemiBold : FontWeight.Normal);
         dc.DrawText(what, new Point(b.X + margin, b.Y + 56));
         // The settings fit only under a short text.
-        if (s != null && what.Height < 24 && MacroText.Details(s) is { Length: > 0 } details) dc.DrawText(Write(details.ReplaceLineEndings(" "), 11.5, Ui.Muted, MacroMap.Width - 2 * margin), new Point(b.X + margin, b.Y + 56 + what.Height + 1));
+        string details = s == null ? "" : s is { Kind: StepKind.Group, IsFolded: true } && Map.Groups.FirstOrDefault(g => g.Start == b.Step) is { End: > 0 } closed ? $"{closed.End - closed.Start - 1} {(closed.End - closed.Start == 2 ? "step" : "steps")} hidden" : MacroText.Details(s);
+        if (what.Height < 24 && details.Length > 0) dc.DrawText(Write(details.ReplaceLineEndings(" "), 11.5, Ui.Muted, MacroMap.Width - 2 * margin), new Point(b.X + margin, b.Y + 56 + what.Height + 1));
     }
 }

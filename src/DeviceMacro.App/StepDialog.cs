@@ -133,7 +133,7 @@ public sealed class StepDialog : Dialog
                 .. s.Kind == StepKind.Click ? [Check("Double click, for example to open a program", s.Count == 2, v => s.Count = v == true ? 2 : null)] : Array.Empty<Control>(),
                 Modifiers(s)
             ]),
-            Frame("Place", MoveFirst(s))
+            Frame("Place", MoveFirst(s)), .. ClickPicture(s)
         ],
         StepKind.MouseMove => [Frame("Place", Spot(s)), Frame("Movement", Wander(s))],
         StepKind.MouseDpi => [Ui.Row(Num(s, StepNumbers.Count, s.Count ?? 800, MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v => s.Count = v), Ui.Hint("DPI")),
@@ -294,6 +294,8 @@ public sealed class StepDialog : Dialog
             Check("Wait until all is said", s.Finish, v => s.Finish = v),
             Test("Test", () => AskNow("Speaking…", async (_, stop) => { await _model.SayText(Now(s), stop); return ""; }))
         ],
+        StepKind.Group => [Field("Name of the group", Box(s.Text, "Such as Log in", v => s.Text = v)), Field("Color", new ColorDots(s.Color ?? FolderLooks.Colors[0].Hex, v => s.Color = v)),
+            Hint("A group only keeps steps together. The arrow on its line closes it, and then all its steps move, are copied and are turned off as one.")],
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
         StepKind.Power => [.. _inMacro ? Array.Empty<Control>() : [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v)],
             Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],
@@ -2180,6 +2182,22 @@ public sealed class StepDialog : Dialog
         }
         all.Add(row);
         return [.. all];
+    }
+
+    /// <summary>The picture that smart recording took of the button.</summary>
+    Control[] ClickPicture(MacroStep s)
+    {
+        if (s.Image == null || s.Kind == StepKind.MouseUp || Picture.Parse(s.Image) is not { } picture) return [];
+        var gone = Ui.Button("Remove the picture", () => Redraw(() => (s.Image, s.Aim, s.Tolerance, s.TimeoutMs, s.GoOn) = (null, null, null, null, null)), "The click then always goes to its spot");
+        return
+        [
+            Frame("Find the button by its picture",
+                Ui.Row(StepPicture.Shown(ScreenPick.ToBitmap(picture), 200, 100), gone),
+                Hint("The macro looks at the spot first, and then all over the screen."),
+                ColorThreshold(s),
+                Ui.Row(new TextBlock { Text = "Look for it for" }, Ui.Number((s.TimeoutMs ?? 0) / 1000, 1, 3600, 1, v => s.TimeoutMs = v * 1000), Ui.Hint("seconds")),
+                Field("If it is not found", Ui.Choice<bool>([("Click the recorded spot", true), ("Stop the macro", false)], s.GoOn == true, v => s.GoOn = v ? true : null)))
+        ];
     }
 
     Control ImageChoice(MacroStep s)

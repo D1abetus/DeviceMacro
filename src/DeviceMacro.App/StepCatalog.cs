@@ -337,6 +337,7 @@ public static class StepCatalog
             new("Stop another macro", () => new() { Kind = StepKind.StopOtherMacro }),
             Plain("Stop this macro", StepKind.StopMacro),
             new("Write to the log", () => new() { Kind = StepKind.WriteLog, Text = "" }),
+            new("Group of steps", () => new() { Kind = StepKind.Group, Text = "", Color = FolderLooks.Colors[0].Hex }),
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" })),
             new StepMenu("Branches",
                 new("Start branch", () => new() { Kind = StepKind.Fork, Branch = "" }),
@@ -377,9 +378,19 @@ public static class StepCatalog
     public static IReadOnlyList<StepWay> WaysFor(MacroStep s, bool isNew) =>
         JoinedOf(s) is { } join && join.Ways.Where(w => w.Label != null && (isNew || w.Choice.Make().IsCondition == s.IsCondition)).ToList() is { Count: > 1 } ways ? ways : [];
 
-    public static StepGroup GroupOf(MacroStep s) => s.IsCondition ? If : ByKind.GetValueOrDefault(s.Kind) ?? Flow;
+    static readonly Dictionary<string, StepGroup> OfSteps = [];
+
+    /// <summary>A group of steps has the color that the person gave it.</summary>
+    static StepGroup Colored(string? color)
+    {
+        color = Rgb.TryParse(color, out var c) ? c.ToHex() : FolderLooks.Colors[0].Hex;
+        if (!OfSteps.TryGetValue(color, out var g)) OfSteps[color] = g = new("Group", color, "M3,6.5 q0,-1.5 1.5,-1.5 h4.5 l2,2.5 h8.5 q1.5,0 1.5,1.5 v8.5 q0,1.5 -1.5,1.5 h-15 q-1.5,0 -1.5,-1.5 Z");
+        return g;
+    }
+
+    public static StepGroup GroupOf(MacroStep s) => s.Kind is StepKind.Group or StepKind.EndGroup ? Colored(s.Color) : s.IsCondition ? If : ByKind.GetValueOrDefault(s.Kind) ?? Flow;
 
     /// <summary>False for a step that has nothing to choose.</summary>
-    public static bool HasSettings(MacroStep s) => WaysFor(s, false).Count > 0 || s.Kind is not (StepKind.PasteClipboard or StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.LeaveRepeat or StepKind.StopMacro or StepKind.MousePath)
+    public static bool HasSettings(MacroStep s) => WaysFor(s, false).Count > 0 || s.Kind is not (StepKind.PasteClipboard or StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.EndGroup or StepKind.LeaveRepeat or StepKind.StopMacro or StepKind.MousePath)
         && s is not { Kind: StepKind.Discord, Discord: DiscordAction.Leave };
 }

@@ -1,8 +1,15 @@
 namespace DeviceMacro.Core;
 
 /// <summary>Turns what the person does into steps. Fed with events in the order they happen.</summary>
-public sealed class MacroRecorder(RecorderSettings settings, IReadOnlyCollection<string> ignoredKeys)
+/// <param name="front">Tells where the window in front is, for the setting <see cref="RecorderSettings.RecordInWindow"/>.</param>
+/// <param name="look">Takes a picture of an area of the screen, for <see cref="RecorderSettings.RecordPictures"/>. Null when it can't.</param>
+public sealed class MacroRecorder(RecorderSettings settings, IReadOnlyCollection<string> ignoredKeys, Func<Area?>? front = null, Func<Area, (Area Area, Picture Picture)?>? look = null)
 {
+    /// <summary>The size of the picture around a click. It has to show a part of the button with its text, and little of what is around it.</summary>
+    public const int PictureWidth = 84, PictureHeight = 34;
+    /// <summary>How long a recorded click waits for its button to appear.</summary>
+    public const int PictureWait = 5000;
+
     const int ClickTime = 500, ClickShake = 6, SamplePause = 15;
 
     readonly List<MacroStep> _steps = [];
@@ -10,6 +17,8 @@ public sealed class MacroRecorder(RecorderSettings settings, IReadOnlyCollection
     readonly HashSet<MouseButton> _buttons = [];
     readonly List<TrailPoint> _trail = [];
     long _last = -1, _trailLast;
+    /// <summary>Where the last button went down on the screen.</summary>
+    (int X, int Y) _downAt;
 
     public int Count => _steps.Count + (_trail.Count > 0 ? 1 : 0);
 
@@ -55,7 +64,11 @@ public sealed class MacroRecorder(RecorderSettings settings, IReadOnlyCollection
                     return;
                 }
                 else Pause(e.Time);
-                _steps.Add(new() { Kind = e.Down ? StepKind.MouseDown : StepKind.MouseUp, Button = e.Button, X = e.X, Y = e.Y, Wander = settings.Mouse == MouseRecording.Paths ? settings.Wander : null });
+                if (e.Down) _downAt = (e.X, e.Y);
+                var step = new MacroStep { Kind = e.Down ? StepKind.MouseDown : StepKind.MouseUp, Button = e.Button, X = e.X, Y = e.Y, Wander = settings.Mouse == MouseRecording.Paths ? settings.Wander : null };
+                if (settings.RecordInWindow && front?.Invoke() is { IsEmpty: false } window) (step.X, step.Y, step.InWindow) = (e.X - window.X, e.Y - window.Y, true);
+                if (e.Down && settings.RecordPictures) TakePicture(step, e);
+                _steps.Add(step);
                 break;
             case SeenKind.Wheel when settings.RecordMouse:
                 Wheel(e);
@@ -67,10 +80,18 @@ public sealed class MacroRecorder(RecorderSettings settings, IReadOnlyCollection
         }
     }
 
+    void TakePicture(MacroStep step, SeenInput e)
+    {
+        if (look?.Invoke(new(e.X - PictureWidth / 2, e.Y - PictureHeight / 2, PictureWidth, PictureHeight)) is not var (area, picture) || area.Width < 16 || area.Height < 16) return;
+        // One color could be found anywhere.
+        if (!SizeSearch.HasShape(picture)) return;
+        (step.Image, step.Aim, step.Tolerance, step.TimeoutMs, step.GoOn) = (picture.ToText(), [e.X - area.X, e.Y - area.Y], 24, PictureWait, true);
+    }
+
     /// <summary>Down and up in the same place, quickly and with nothing between.</summary>
     bool IsClick(SeenInput up) =>
         _steps is [.., { Kind: StepKind.MouseDown } down] && down.Button == up.Button && up.Time - _last <= ClickTime
-        && Math.Abs(up.X - down.X!.Value) <= ClickShake && Math.Abs(up.Y - down.Y!.Value) <= ClickShake;
+        && Math.Abs(up.X - _downAt.X) <= ClickShake && Math.Abs(up.Y - _downAt.Y) <= ClickShake;
 
     void Wheel(SeenInput e)
     {

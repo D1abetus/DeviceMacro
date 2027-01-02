@@ -16,7 +16,7 @@ namespace DeviceMacro.App;
 /// The recorder's window for one macro: record and play on top, the steps that can be added on the left, and the steps as a table.
 /// Steps are replaced and never changed, so that undo can keep the old ones.
 /// </summary>
-public sealed class MacroEditor : UserControl
+public sealed partial class MacroEditor : UserControl
 {
     const int MostUndo = 200;
 
@@ -40,7 +40,7 @@ public sealed class MacroEditor : UserControl
     readonly BigButton _record, _play, _stop;
     /// <summary>Plays the macro one step at a time.</summary>
     readonly Button _debug = WithSign("Debug", Bug, BigButton.Orange, 40);
-    readonly Button _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all;
+    readonly Button _save, _copy, _paste, _cut, _delete, _edit, _undoButton, _redoButton, _all, _tidy;
     readonly Control _tools;
     /// <summary>Finds a step from all the menus.</summary>
     readonly Button _search = new();
@@ -140,12 +140,13 @@ public sealed class MacroEditor : UserControl
         _undoButton = ClipTools.Tool("Undo", ClipTools.Undo, "Ctrl+Z", Undo);
         _redoButton = ClipTools.Tool("Redo", ClipTools.Redo, "Ctrl+Y", Redo);
         _all = ClipTools.Tool("Select all", ClipTools.SelectAll, "Ctrl+A", () => _pane.SelectAll());
-        foreach (var b in new[] { _undoButton, _redoButton, _copy, _cut, _paste, _delete, _edit, _all })
+        _tidy = ClipTools.Tool("Tidy up", Broom, "Tidies a recording: keys become texts, long pauses get shorter and useless movements go away", Tidy);
+        foreach (var b in new[] { _undoButton, _redoButton, _copy, _cut, _paste, _delete, _edit, _all, _tidy })
         {
             MacroCard.Fill(b, Brushes.Transparent, Ui.Chosen);
             b.Resources["ButtonBackgroundDisabled"] = Brushes.Transparent;
         }
-        _tools = Group(1, _undoButton, _redoButton, _copy, _cut, _paste, _delete, _edit, _all);
+        _tools = Group(1, _undoButton, _redoButton, _copy, _cut, _paste, _delete, _edit, _all, _tidy);
         var found = new Flyout { Placement = PlacementMode.RightEdgeAlignedTop };
         var search = new StepSearchBox(c =>
         {
@@ -183,7 +184,10 @@ public sealed class MacroEditor : UserControl
         _side.Child = new DockPanel { Children = { Dock_(_find, Dock.Top), new ScrollViewer { Content = tools } } };
         _progress.Children.AddRange([_playing, _far]);
         _watch.Tick += (_, _) => ShowProgress();
-        var bottom = new DockPanel { Children = { Dock_(_progress, Dock.Right), _note } };
+        var bottom = new DockPanel { Children = { Dock_(_check, Dock.Right), Dock_(_progress, Dock.Right), _note } };
+        _progress.Margin = new(0, 0, 12, 0);
+        _check.Click += (_, _) => Check();
+        ToolTip.SetTip(_check, "Lists everything that is wrong with the macro, such as a missing file, before you play it");
         var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), ColumnDefinitions = new("Auto,*"), RowSpacing = 12, ColumnSpacing = 10, Children = { _top, _side, _across, bottom } };
         Grid.SetColumnSpan(_top, 2);
         Grid.SetRow(_side, 1);
@@ -356,12 +360,14 @@ public sealed class MacroEditor : UserControl
     MenuFlyout ContextMenuOf()
     {
         var menu = new MenuFlyout();
-        foreach (var i in new object[]
-        {
-            Item("Edit", EditSelected, new KeyGesture(Key.Enter)), new Separator(), Item("Cut", Cut, new KeyGesture(Key.X, KeyModifiers.Control)), Item("Copy", Copy, new KeyGesture(Key.C, KeyModifiers.Control)),
+        foreach (var i in (object[])
+        [
+            Item("Edit", EditSelected, new KeyGesture(Key.Enter)), .. StepActions(), new Separator(), Item("Cut", Cut, new KeyGesture(Key.X, KeyModifiers.Control)), Item("Copy", Copy, new KeyGesture(Key.C, KeyModifiers.Control)),
             Item("Paste", Paste, new KeyGesture(Key.V, KeyModifiers.Control)), Item("Delete", DeleteSelected, new KeyGesture(Key.Delete)), new Separator(),
-            Item("Select all", () => _pane.SelectAll(), new KeyGesture(Key.A, KeyModifiers.Control)), Item("Edit all selected waits", EditDelays)
-        }) menu.Items.Add(i);
+            Item("Select all", () => _pane.SelectAll(), new KeyGesture(Key.A, KeyModifiers.Control)), Item("Edit all selected waits", EditDelays), new Separator(),
+            Item("Find and replace", Replace, new KeyGesture(Key.H, KeyModifiers.Control)), Item("Tidy up", Tidy)
+        ])
+            menu.Items.Add(i);
         return menu;
     }
 
@@ -473,7 +479,20 @@ public sealed class MacroEditor : UserControl
     StepsPane MakePane(string? id)
     {
         var p = new StepsPane(Macro, id, () => InBlocks, () => _model.Recorder.Settings.Rows);
-        p.List.ContextFlyout = ContextMenuOf();
+        // What it has depends on what is selected.
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            Use(p);
+            menu.Items.Clear();
+            var now = ContextMenuOf();
+            foreach (var i in now.Items.ToList())
+            {
+                now.Items.Remove(i);
+                menu.Items.Add(i);
+            }
+        };
+        p.List.ContextFlyout = menu;
         p.SelectionChanged += () => { if (p == _pane) ShowTools(); };
         p.EditAsked += EditSelected;
         p.PlayAsked += PlaySelected;
@@ -825,7 +844,9 @@ public sealed class MacroEditor : UserControl
         _paste.IsEnabled = _copied.Count > 0;
         _undoButton.IsEnabled = _undo.Count > 0;
         _redoButton.IsEnabled = _redo.Count > 0;
+        _tidy.IsEnabled = Steps.Count > 0;
         _all.IsEnabled = selected.Count < Steps.Count;
+        ShowCheck();
         string? wrong = MacroBlocks.Problem(Macro);
         _note.Foreground = wrong != null ? Ui.Warning : Ui.Muted;
         string steps = selected.Count > 1 ? $"{selected.Count} of {Steps.Count} steps selected" : $"{Macro.AllSteps.Count()} {(Macro.AllSteps.Count() == 1 ? "step" : "steps")}{(Macro.Branches is { } branches ? $" in {branches.Count + 1} lists" : "")}";
@@ -891,7 +912,7 @@ public sealed class MacroEditor : UserControl
     void Insert(IReadOnlyList<MacroStep> steps, int select = -1, (int X, int Y)? place = null, string? make = null, int? where = null)
     {
         if (steps.Count == 0) return;
-        int at = where ?? (_pane.Selected is [.., var last] ? last + 1 : Steps.Count);
+        int at = where ?? (_pane.Selected is [.., var last] ? InBlocks && Steps[last] is { Kind: StepKind.Group, IsFolded: true } ? _pane.Taken[^1] + 1 : last + 1 : Steps.Count);
         if (InBlocks && Steps.Count > 0) Blocks.Map.PutNear(at - 1, Steps[at - 1].IsCondition ? BlockPort.Yes : BlockPort.Next, steps);
         if (place is var (x, y)) steps[0].BlockAt = [x, y];
         Change([.. Steps.Take(at), .. steps, .. Steps.Skip(at)], select >= 0 ? [at + select] : [.. Enumerable.Range(at, steps.Count)], make: make);
@@ -916,7 +937,7 @@ public sealed class MacroEditor : UserControl
         Use(pane);
         string? make = ToMake(step);
         // The end comes along, and the next steps go between the two.
-        MacroStep? end = step.IsCondition ? new() { Kind = StepKind.EndIf } : step.Kind == StepKind.Repeat ? new() { Kind = StepKind.EndRepeat } : null;
+        MacroStep? end = step.IsCondition ? new() { Kind = StepKind.EndIf } : step.Kind == StepKind.Repeat ? new() { Kind = StepKind.EndRepeat } : step.Kind == StepKind.Group ? EndOfGroup(step) : null;
         List<MacroStep> added = end == null ? [step] : [step, end];
         // It may be gone meanwhile.
         if (at is not var (source, port) || source != null && !Steps.Contains(source))
@@ -957,7 +978,7 @@ public sealed class MacroEditor : UserControl
         {
             if (!waits.Contains(s)) return s;
             var now = dialog.Step.Copy();
-            now.BlockAt = s.BlockAt;
+            (now.BlockAt, now.Off, now.Breakpoint) = (s.BlockAt, s.Off, s.Breakpoint);
             return now;
         }), selected);
     }
@@ -1078,26 +1099,6 @@ public sealed class MacroEditor : UserControl
         _far.Value = rounds > 0 ? Math.Clamp((round - 1 + one) / rounds, 0, 1) : one;
     }
 
-    /// <summary>Plays the selected step alone, once. An IF and a REPEAT come with the steps inside them, and a step that starts branches with those.</summary>
-    void PlaySelected()
-    {
-        if (_pane.One is not (>= 0 and var i) || i >= Steps.Count) return;
-        int end = Math.Max(i, MacroBlocks.EndOf(Steps, MacroBlocks.Partners(Steps), i));
-        var part = Macro.Copy();
-        (part.Steps, part.Branches, part.Repeat) = ([.. Steps.Skip(i).Take(end - i + 1)], null, RepeatMode.Once);
-        // The branches that it starts, and those that they start.
-        var found = new List<MacroBranch>();
-        for (bool more = true; more;)
-        {
-            var wanted = part.Steps.Concat(found.SelectMany(b => b.Steps)).Select(s => s.Starts).Where(n => n != null).ToList();
-            var next = (Macro.Branches ?? []).Where(b => !found.Contains(b) && wanted.Any(n => MacroBlocks.SameLabel(n, b.Name))).ToList();
-            found.AddRange(next);
-            more = next.Count > 0;
-        }
-        if (found.Count > 0) part.Branches = found;
-        Play(true, part);
-    }
-
     /// <summary>Before a paused macro goes on: the window goes back to where it was while the macro played, and the keyboard to the program behind it.</summary>
     internal async Task MakeWay()
     {
@@ -1130,7 +1131,7 @@ public sealed class MacroEditor : UserControl
     long _playPressed = long.MinValue / 2;
 
     /// <summary>Whether the window can be in sight while the macro plays. What clicks or looks at the screen would meet this window instead of what is behind it.</summary>
-    internal static bool CanStay(Macro m) => m.AllSteps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
+    internal static bool CanStay(Macro m) => m.AsPlayed().AllSteps.Select(s => s.If ?? s).All(s => s.Kind is not (StepKind.Click or StepKind.MouseDown or StepKind.MouseUp or StepKind.MouseMove or StepKind.MousePath or StepKind.Scroll
         or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.FindPixel or StepKind.FindImage or StepKind.IfPixel or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.Screenshot or StepKind.PrintWindow or StepKind.RunMacro or StepKind.StartMacro or StepKind.Message or StepKind.Ask or StepKind.Choose or StepKind.IfAsk or StepKind.IfVoice or StepKind.IfCode or StepKind.IfObject));
 
     /// <summary>
@@ -1241,6 +1242,7 @@ public sealed class MacroEditor : UserControl
         _starting = true;
         var debug = new MacroDebugger();
         _debugged = [.. Macro.Steps];
+        debug.Stops = StopsOf(_debugged);
         try { await Start(true, debug); }
         finally { _starting = false; }
         // Something kept it from starting.
@@ -1348,6 +1350,10 @@ public sealed class MacroEditor : UserControl
             (Key.X, KeyModifiers.Control) => Cut,
             (Key.V, KeyModifiers.Control) => Paste,
             (Key.Z, KeyModifiers.Control) => Undo,
+            (Key.D, KeyModifiers.Control) => TurnOff,
+            (Key.B, KeyModifiers.Control) => ToggleStop,
+            (Key.G, KeyModifiers.Control) => MakeGroup,
+            (Key.H, KeyModifiers.Control) => Replace,
             (Key.Y, KeyModifiers.Control) or (Key.Z, KeyModifiers.Control | KeyModifiers.Shift) => Redo,
             _ => null
         };

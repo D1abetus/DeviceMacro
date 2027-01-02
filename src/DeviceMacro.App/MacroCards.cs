@@ -234,7 +234,7 @@ sealed class MacroCard : Button
     /// <summary>A picture for each kind of step, in the order that the macro uses them.</summary>
     static StackPanel Icons(Macro m)
     {
-        var groups = m.AllSteps.Where(s => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat)).GroupBy(StepCatalog.GroupOf).ToList();
+        var groups = m.AllSteps.Where(s => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.Group or StepKind.EndGroup)).GroupBy(StepCatalog.GroupOf).ToList();
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, MinHeight = 24, VerticalAlignment = VerticalAlignment.Center };
         foreach (var g in groups.Take(MostIcons))
         {

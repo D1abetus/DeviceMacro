@@ -47,7 +47,7 @@ public partial class UiTests
     public void Every_step_that_can_be_saved_has_its_menu()
     {
         var made = StepCatalog.Groups.SelectMany(g => g.Choices).SelectMany(c => c.Ways.Select(w => w.Choice).Append(c)).Select(c => c.Make().Kind).ToHashSet();
-        StepKind[] others = [StepKind.MouseDown, StepKind.MouseUp, StepKind.MousePath, StepKind.KeyDown, StepKind.KeyUp, StepKind.GamepadDown, StepKind.GamepadUp, StepKind.MoveFile, StepKind.DeleteFile, StepKind.CloseWindow, StepKind.IfWindowActive];
+        StepKind[] others = [StepKind.MouseDown, StepKind.MouseUp, StepKind.MousePath, StepKind.KeyDown, StepKind.KeyUp, StepKind.GamepadDown, StepKind.GamepadUp, StepKind.MoveFile, StepKind.DeleteFile, StepKind.CloseWindow, StepKind.IfWindowActive, StepKind.EndGroup];
         Assert.Empty(Enum.GetValues<StepKind>().Except(made).Except(others));
     }
 

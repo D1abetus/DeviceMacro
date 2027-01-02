@@ -37,6 +37,10 @@ public sealed class RecorderSettings
     public bool RecordMouse { get; set; } = true;
     public bool RecordPauses { get; set; } = true;
     public MouseRecording Mouse { get; set; }
+    /// <summary>The spots of recorded clicks count from the corner of the window in front, so that the window can be somewhere else when the macro is played.</summary>
+    public bool RecordInWindow { get; set; }
+    /// <summary>A small picture is taken around every recorded click, and the macro finds the button by it, see <see cref="MacroStep.Aim"/>.</summary>
+    public bool RecordPictures { get; set; }
     /// <summary>0 to 100, for <see cref="MouseRecording.Paths"/>.</summary>
     public int Wander { get; set; } = 30;
 

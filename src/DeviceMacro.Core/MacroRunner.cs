@@ -3,11 +3,11 @@ using System.Diagnostics;
 
 namespace DeviceMacro.Core;
 
-/// <summary>Finds which steps belong together: IF with its ELSE and END IF, and REPEAT with its END.</summary>
+/// <summary>Finds which steps belong together: IF with its ELSE and END IF, and REPEAT and a group with their ends.</summary>
 public static class MacroBlocks
 {
     /// <summary>
-    /// For IF its ELSE or END IF, for ELSE its END IF, for REPEAT its end and the other way round. An open block reaches to the end of the macro.
+    /// For IF its ELSE or END IF, for ELSE its END IF, for REPEAT and a group its end and the other way round. An open block reaches to the end of the macro.
     /// -1 for all other steps, and for an ELSE or an end that has no beginning.
     /// </summary>
     public static int[] Partners(IReadOnlyList<MacroStep> steps)
@@ -18,17 +18,17 @@ public static class MacroBlocks
         for (int i = 0; i < steps.Count; i++)
         {
             var kind = steps[i].Kind;
-            if (steps[i].IsCondition || kind == StepKind.Repeat)
+            if (steps[i].IsCondition || kind is StepKind.Repeat or StepKind.Group)
             {
                 partner[i] = steps.Count;
                 open.Push(i);
             }
-            else if (kind is StepKind.Else or StepKind.EndIf or StepKind.EndRepeat)
+            else if (kind is StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.EndGroup)
             {
-                if (!open.TryPeek(out int start) || (steps[start].Kind == StepKind.Repeat) != (kind == StepKind.EndRepeat) || kind == StepKind.Else && steps[start].Kind == StepKind.Else) continue;
+                if (!open.TryPeek(out int start) || (steps[start].Kind == StepKind.Repeat) != (kind == StepKind.EndRepeat) || (steps[start].Kind == StepKind.Group) != (kind == StepKind.EndGroup) || kind == StepKind.Else && steps[start].Kind == StepKind.Else) continue;
                 open.Pop();
                 partner[start] = i;
-                if (kind == StepKind.EndRepeat) partner[i] = start;
+                if (kind is StepKind.EndRepeat or StepKind.EndGroup) partner[i] = start;
                 if (kind != StepKind.Else) continue;
                 partner[i] = steps.Count;
                 open.Push(i);
@@ -37,10 +37,10 @@ public static class MacroBlocks
         return partner;
     }
 
-    /// <summary>The END IF or END REPEAT of the block that begins at a step, past its ELSE. -1 when nothing begins there or it has no end.</summary>
+    /// <summary>The END IF, END REPEAT or end of group of the block that begins at a step, past its ELSE. -1 when nothing begins there or it has no end.</summary>
     public static int EndOf(IReadOnlyList<MacroStep> steps, int[] partners, int start)
     {
-        if (!steps[start].IsCondition && steps[start].Kind != StepKind.Repeat) return -1;
+        if (!steps[start].IsCondition && steps[start].Kind is not (StepKind.Repeat or StepKind.Group)) return -1;
         int end = partners[start];
         if (end < steps.Count && steps[end].Kind == StepKind.Else) end = partners[end];
         return end < steps.Count ? end : -1;
@@ -55,7 +55,7 @@ public static class MacroBlocks
         var ends = partner.ToHashSet();
         for (int i = 0; i < steps.Count; i++)
         {
-            bool closes = steps[i].Kind == StepKind.EndIf && ends.Contains(i) || steps[i].Kind == StepKind.EndRepeat && partner[i] >= 0 || steps[i].Kind == StepKind.Else && partner[i] >= 0;
+            bool closes = steps[i].Kind == StepKind.EndIf && ends.Contains(i) || steps[i].Kind is StepKind.EndRepeat or StepKind.EndGroup && partner[i] >= 0 || steps[i].Kind == StepKind.Else && partner[i] >= 0;
             if (closes) now--;
             depth[i] = now;
             if (partner[i] > i) now++;
@@ -82,6 +82,12 @@ public static class MacroBlocks
     public static List<MacroStep> Replace(IReadOnlyList<MacroStep> steps, MacroStep old, MacroStep now)
     {
         List<MacroStep> next = [.. steps.Select(s => s == old ? now : s)];
+        // The end of a group shows its name and color too.
+        if (now.Kind == StepKind.Group && next.IndexOf(now) is >= 0 and var at && EndOf(next, Partners(next), at) is >= 0 and var end && (next[end].Text, next[end].Color) != (now.Text, now.Color))
+        {
+            next[end] = next[end].Copy();
+            (next[end].Text, next[end].Color) = (now.Text, now.Color);
+        }
         if (old.Kind != StepKind.Label || string.IsNullOrWhiteSpace(old.Label) || string.IsNullOrWhiteSpace(now.Label) || SameLabel(old.Label, now.Label) || FindLabel(next, old.Label) >= 0) return next;
         for (int i = 0; i < next.Count; i++)
         {
@@ -92,58 +98,120 @@ public static class MacroBlocks
         return next;
     }
 
-    /// <summary>What is wrong with any list of a macro, or null.</summary>
-    public static string? Problem(Macro macro)
+    /// <summary>Which steps are off, with everything inside an IF, REPEAT or group that is.</summary>
+    public static bool[] Off(IReadOnlyList<MacroStep> steps)
     {
+        var off = new bool[steps.Count];
+        if (steps.All(s => s.Off != true)) return off;
+        var partner = Partners(steps);
+        for (int i = 0; i < steps.Count; i++)
+        {
+            // The ends belong to their beginning, and could not be off alone.
+            if (steps[i].Off != true || steps[i].Kind is StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.EndGroup) continue;
+            int end = Math.Max(i, EndOf(steps, partner, i));
+            for (; i <= end; i++) off[i] = true;
+            i = end;
+        }
+        return off;
+    }
+
+    static readonly MacroStep Nothing = new() { Kind = StepKind.Comment, Text = "" };
+
+    /// <summary>The same steps with an empty line in place of each one that is off.</summary>
+    internal static List<MacroStep> Played(List<MacroStep> steps) => Off(steps) is var off && off.Contains(true) ? [.. steps.Select((s, i) => off[i] ? Nothing : s)] : steps;
+
+    /// <summary>The lines from the first to the last one, and more when they would cut a block in two.</summary>
+    public static (int From, int To) Whole(IReadOnlyList<MacroStep> steps, int from, int to)
+    {
+        var partner = Partners(steps);
+        for (bool more = true; more;)
+        {
+            more = false;
+            for (int i = 0; i < steps.Count; i++)
+            {
+                int end = EndOf(steps, partner, i);
+                // Steps inside one side of an IF or inside a REPEAT or group are whole without it.
+                if (end < 0 || to < i || from > end || from <= i && end <= to || i < from && to < end && !(steps[i].IsCondition && partner[i] < end && from <= partner[i] && partner[i] <= to)) continue;
+                (from, to, more) = (Math.Min(from, i), Math.Max(to, end), true);
+            }
+        }
+        return (from, to);
+    }
+
+    /// <summary>What is wrong with any list of a macro, or null.</summary>
+    public static string? Problem(Macro macro) => Problems(macro).FirstOrDefault()?.ToString();
+
+    /// <summary>What is wrong with the blocks and labels, or null.</summary>
+    public static string? Problem(IReadOnlyList<MacroStep> steps) => Problems(steps).Select(p => p.Text).FirstOrDefault();
+
+    /// <summary>All that is wrong with the blocks, labels, variables and branches. Steps that are off can have nothing wrong.</summary>
+    public static IEnumerable<MacroProblem> Problems(Macro macro)
+    {
+        macro = macro.AsPlayed();
+        bool many = macro.Branches != null;
         foreach (var (name, steps) in macro.Lists)
         {
-            string? wrong = Problem(steps);
-            for (int i = 0; wrong == null && i < steps.Count; i++)
+            foreach (var (line, text) in Problems(steps)) yield return new(name, line, text, many);
+            for (int i = 0; i < steps.Count; i++)
+            {
+                string? wrong = null;
                 if (steps[i].Kind is StepKind.Fork or StepKind.WaitBranch or StepKind.StopBranch && !(steps[i].Kind == StepKind.StopBranch && steps[i].Branch == null))
                     wrong = string.IsNullOrWhiteSpace(steps[i].Branch) ? $"No branch is chosen on line {i + 1}."
                         : !macro.Lists.Any(l => SameLabel(l.Name, steps[i].Branch)) ? $"Line {i + 1} needs the branch \"{steps[i].Branch!.Trim()}\", which is not in this macro."
                         : steps[i].Kind == StepKind.WaitBranch && SameLabel(name, steps[i].Branch) ? $"Line {i + 1} waits for the end of its own branch, which never comes." : null;
-            for (int i = 0; wrong == null && i < steps.Count; i++)
-                if (steps[i].Kind != StepKind.Fork && steps[i].Starts is { } late)
+                else if (steps[i].Starts is { } late)
                     wrong = string.IsNullOrWhiteSpace(late) ? $"No branch is chosen on line {i + 1}."
                         : !macro.Lists.Any(l => SameLabel(l.Name, late)) ? $"Line {i + 1} needs the branch \"{late.Trim()}\", which is not in this macro." : null;
-            if (wrong != null) return macro.Branches == null ? wrong : $"{name}: {wrong}";
+                if (wrong != null) yield return new(name, i, wrong, many);
+            }
         }
-        return null;
     }
 
-    /// <summary>What is wrong with the blocks and labels, or null.</summary>
-    public static string? Problem(IReadOnlyList<MacroStep> steps)
+    static IEnumerable<(int Line, string Text)> Problems(IReadOnlyList<MacroStep> steps)
     {
         var partner = Partners(steps);
-        // The innermost open one is what keeps the others open too.
-        if (Array.LastIndexOf(partner, steps.Count) is >= 0 and var open)
-            return steps[open].Kind switch
+        // The innermost open one is what keeps the others open too, so it comes first.
+        for (int i = steps.Count - 1; i >= 0; i--)
+            if (partner[i] == steps.Count) yield return (i, steps[i].Kind switch
             {
-                StepKind.Repeat => $"The REPEAT on line {open + 1} has no END REPEAT, so it reaches to the end.",
-                StepKind.Else => $"The ELSE on line {open + 1} has no END IF, so it reaches to the end.",
-                _ => $"The IF on line {open + 1} has no END IF, so it reaches to the end."
-            };
+                StepKind.Repeat => $"The REPEAT on line {i + 1} has no END REPEAT, so it reaches to the end.",
+                StepKind.Else => $"The ELSE on line {i + 1} has no END IF, so it reaches to the end.",
+                StepKind.Group => $"The group on line {i + 1} has no end, so it reaches to the end.",
+                _ => $"The IF on line {i + 1} has no END IF, so it reaches to the end."
+            });
         var ends = partner.ToHashSet();
         for (int i = 0; i < steps.Count; i++)
         {
             var kind = steps[i].Kind;
-            if (kind is StepKind.Else or StepKind.EndRepeat && partner[i] < 0 || kind == StepKind.EndIf && !ends.Contains(i)) return $"Line {i + 1} ends something that never began, so it does nothing.";
+            if (kind is StepKind.Else or StepKind.EndRepeat or StepKind.EndGroup && partner[i] < 0 || kind == StepKind.EndIf && !ends.Contains(i)) yield return (i, $"Line {i + 1} ends something that never began, so it does nothing.");
         }
         for (int i = 0; i < steps.Count; i++)
         {
-            if ((steps[i] is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || steps[i].Each == true || steps[i].Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.SaveLoad or StepKind.ReadSignal or StepKind.ReadZone or StepKind.ScanWifi or StepKind.ScanBluetooth || (steps[i].If ?? steps[i]).Kind == StepKind.IfVariable) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) return $"No variable is chosen on line {i + 1}.";
+            if (NeedsVariable(steps[i]) && MacroVariables.Clean((steps[i].If ?? steps[i]).Variable).Length == 0) yield return (i, $"No variable is chosen on line {i + 1}.");
             if ((steps[i].If ?? steps[i]).Label is not { } name) continue;
             int at = FindLabel(steps, name);
             if (steps[i].Kind == StepKind.Label)
             {
-                if (at < 0) return $"The label on line {i + 1} has no name.";
-                if (at != i) return $"The label \"{name.Trim()}\" is on lines {at + 1} and {i + 1}. Only the first one is used.";
+                if (at < 0) yield return (i, $"The label on line {i + 1} has no name.");
+                else if (at != i) yield return (i, $"The label \"{name.Trim()}\" is on lines {at + 1} and {i + 1}. Only the first one is used.");
             }
-            else if (at < 0) return string.IsNullOrWhiteSpace(name) ? $"Line {i + 1} goes to a label, but none is chosen." : $"Line {i + 1} goes to the label \"{name.Trim()}\", which is not in this macro.";
+            else if (at < 0) yield return (i, string.IsNullOrWhiteSpace(name) ? $"Line {i + 1} goes to a label, but none is chosen." : $"Line {i + 1} goes to the label \"{name.Trim()}\", which is not in this macro.");
         }
-        return null;
     }
+
+    static bool NeedsVariable(MacroStep s) => s is { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects, SaveTo: SaveTo.Variable } || s.Each == true
+        || s.Kind is StepKind.CreateVariable or StepKind.SetVariable or StepKind.Calculate or StepKind.SaveVariable or StepKind.DataList or StepKind.Ask or StepKind.Choose or StepKind.SaveLoad or StepKind.ReadSignal or StepKind.ReadZone or StepKind.ScanWifi or StepKind.ScanBluetooth
+        || (s.If ?? s).Kind == StepKind.IfVariable;
+}
+
+/// <summary>Something that is wrong with a step.</summary>
+/// <param name="Branch">The name of the list that the step is in.</param>
+/// <param name="Line">The number of the step from 0.</param>
+/// <param name="Named">The macro has many lists, so the name of this one is told too.</param>
+/// <param name="Note">It can be meant to be so.</param>
+public sealed record MacroProblem(string Branch, int Line, string Text, bool Named = false, bool Note = false)
+{
+    public override string ToString() => Named ? $"{Branch}: {Text}" : Text;
 }
 
 /// <summary>The question of an "IF file or folder exists" step.</summary>
@@ -447,6 +515,39 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     }
 
     /// <summary>Clicks can bring the mouse to their spot first.</summary>
+    /// <summary>Goes to a button by the picture of it. First to where it was, because it looks the same there with the mouse on it, and from there to wherever the picture is now.</summary>
+    async Task GoToPicture(MacroStep s)
+    {
+        if (Picture.Parse(s.Image) is not { } picture || player.Desktop == null)
+        {
+            await GoToSpot(s);
+            return;
+        }
+        var aim = s.Aim is [var x, var y] ? (X: x, Y: y) : (X: picture.Width / 2, Y: picture.Height / 2);
+        var find = new MacroStep { Kind = StepKind.FindImage, Image = s.Image, Tolerance = s.Tolerance, AnySize = true, TimeoutMs = s.TimeoutMs, GoOn = true };
+        bool There()
+        {
+            if (s.X == null) return false;
+            var (at, screens) = (Desk.SpotOf(s), Desk.Screens());
+            var area = new Area(at.X - aim.X, at.Y - aim.Y, picture.Width, picture.Height);
+            return area.Within(screens) == area && Desk.Look(area).Find(picture, s.Tolerance ?? 0, stop) != null;
+        }
+        await GoToSpot(s);
+        if (There()) return;
+        Area? found = null;
+        bool old = false;
+        await Expect(find, () => (old = There()) || (found = Desk.FindImage(find, stop)) != null, "");
+        if (old) return;
+        if (found is not { } f)
+        {
+            if (s.GoOn != true) throw new InvalidOperationException("The button was not found on the screen by its picture.");
+            return;
+        }
+        // It can show in another size now.
+        await Go((f.X + aim.X * f.Width / picture.Width, f.Y + aim.Y * f.Height / picture.Height), s.Wander, s.RandomPixels);
+        await Task.Delay(MacroPlayer.Settle, stop);
+    }
+
     async Task GoToSpot(MacroStep s)
     {
         if (s.X == null) return;
@@ -679,6 +780,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
 
     public async Task PlayOnce(Macro m, bool keep = false, int depth = 0)
     {
+        m = m.AsPlayed();
         if (m.Branches == null)
         {
             await PlaySteps(m, m.Steps, null, keep, depth);
@@ -726,7 +828,14 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         {
             int to = MacroBlocks.FindLabel(steps, label);
             if (to < 0) throw new InvalidOperationException(string.IsNullOrWhiteSpace(label) ? "No label is chosen to go to." : $"The label \"{label.Trim()}\" is not in this macro.");
-            // Loops around the label go on where they were, the others are left, and one that is entered from outside begins its first round.
+            Into(to);
+            // Going round without any waits must not take all of the processor.
+            await Task.Delay(1, stop);
+            return to;
+        }
+        // Loops around the line go on where they were, the others are left, and one that is entered from outside begins its first round.
+        void Into(int to)
+        {
             var before = loops.ToDictionary(l => l.Start);
             loops.Clear();
             for (int r = 0; r < to; r++)
@@ -735,11 +844,10 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (before.TryGetValue(r, out var there)) loops.Push(there);
                 else if (!Enter(r)) loops.Push((r, 1, null));
             }
-            // Going round without any waits must not take all of the processor.
-            await Task.Delay(1, stop);
-            return to;
         }
-        for (int i = 0; i < steps.Count; i++)
+        int first = depth == 0 && list == 0 ? Math.Clamp(m.StartAt, 0, steps.Count) : 0;
+        if (first > 0) Into(first);
+        for (int i = first; i < steps.Count; i++)
         {
             stop.ThrowIfCancellationRequested();
             var s = steps[i];
@@ -748,6 +856,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             if (debug != null)
             {
                 debug.Arrive(new(m.Id, m.Name, i, s));
+                if (depth == 0 ? debug.Stops.Contains(i) : s.Breakpoint == true) debug.Stepping = true;
                 if (debug.Stepping) player.Hold(gate);
             }
             // While a macro is debugged, it is paused before every step.
@@ -799,7 +908,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                     i = loop.Start;
                     break;
                 case StepKind.LeaveRepeat when loops.TryPop(out var leave): i = partner[leave.Start]; break;
-                case StepKind.Label: break;
+                case StepKind.Label or StepKind.Group or StepKind.EndGroup: break;
                 case StepKind.GoToLabel: i = await GoTo(s.Label); break;
                 case StepKind.StopMacro: throw new EndException();
                 case StepKind.CatchFailure: caught = s; break;
@@ -1037,6 +1146,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.KeyPress or StepKind.KeyDown or StepKind.KeyUp:
                 if (InputKeys.Find(s.Key) is { } key) await Press(s, key, StepKind.KeyPress, StepKind.KeyDown, keep);
                 break;
+            case StepKind.Click or StepKind.MouseDown when s.Image != null: await GoToPicture(s); await Press(s, s.Button ?? MouseButton.Left, StepKind.Click, StepKind.MouseDown, keep); break;
             case StepKind.Click or StepKind.MouseDown or StepKind.MouseUp:
                 await GoToSpot(s);
                 await Press(s, s.Button ?? MouseButton.Left, StepKind.Click, StepKind.MouseDown, keep);

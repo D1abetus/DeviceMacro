@@ -349,6 +349,14 @@ public sealed class RecorderSettingsWindow : Dialog
         Way("Clicks, with a random way of the mouse between them", MouseRecording.Paths);
         ways.Children.Add(amount);
         amount.IsVisible = S.Mouse == MouseRecording.Paths;
+        var window = Check("Count the spots from the corner of the window in front", S.RecordInWindow, v => S.RecordInWindow = v);
+        ToolTip.SetTip(window, "The macro then works also when the window has been moved. Recorded movements stay where they were on the screen.");
+        var pictures = Check("Smart recording: take a small picture at each click", S.RecordPictures, v => S.RecordPictures = v);
+        var smart = Ui.Hint("The macro then finds the button by its picture also when it has moved. The pictures are saved in the macro on this computer.");
+        smart.Margin = new Thickness(28, 0, 0, 0);
+        var more = Ui.Column(window, pictures, smart);
+        more.Margin = new Thickness(0, 8, 0, 0);
+        ways.Children.Add(more);
         ways.IsEnabled = S.RecordMouse;
         return Ui.Column(
             Check("Record the keyboard", S.RecordKeyboard, v => S.RecordKeyboard = v),

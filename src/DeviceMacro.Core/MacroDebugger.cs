@@ -19,6 +19,9 @@ public sealed class MacroDebugger
     volatile bool _stepping = true;
 
     public Status Now => _now;
+    /// <summary>The steps of the debugged macro that it stops before, by their number in the first list. The person can change them meanwhile. Macros that it runs have their own in their steps.</summary>
+    public IReadOnlySet<int> Stops { get => _stops; set => _stops = value; }
+    volatile IReadOnlySet<int> _stops = new HashSet<int>();
     /// <summary>It stops before the next step. Off, it goes on until it is paused.</summary>
     public bool Stepping { get => _stepping; internal set => _stepping = value; }
     /// <summary>Raised on the thread of the macro.</summary>
@@ -31,7 +34,7 @@ public sealed class MacroDebugger
     }
 
     /// <summary>Steps that only mark a place do nothing, so there is no reason to stop at them.</summary>
-    internal static bool StopsAt(MacroStep s) => s.Kind is not (StepKind.Label or StepKind.Comment or StepKind.Else or StepKind.EndIf);
+    public static bool StopsAt(MacroStep s) => s.Kind is not (StepKind.Label or StepKind.Comment or StepKind.Else or StepKind.EndIf or StepKind.Group or StepKind.EndGroup);
 
     internal void Arrive(Place at) => Set(_now with { At = at, Doing = false, Before = _now.At });
     /// <param name="values">The variables before the step.</param>

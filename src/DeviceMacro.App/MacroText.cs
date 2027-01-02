@@ -366,6 +366,8 @@ public static class MacroText
         StepKind.Speak => string.IsNullOrWhiteSpace(s.Text) ? "Say a text (none given)" : $"Say \"{Short(s.Text)}\"",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
         StepKind.Comment => Short(s.Text),
+        StepKind.Group => string.IsNullOrWhiteSpace(s.Text) ? "Group" : Short(s.Text.Trim()).Trim(Begin, End),
+        StepKind.EndGroup => string.IsNullOrWhiteSpace(s.Text) ? "End of the group" : $"End of {Short(s.Text.Trim()).Trim(Begin, End)}",
         StepKind.VirtualDesktop => (s.Desktop ?? DesktopAction.Next) switch
         {
             DesktopAction.GoTo => $"Go to virtual desktop {Number(s, StepNumbers.Count, s.Count ?? 1)}",
@@ -578,6 +580,7 @@ public static class MacroText
         void Add(bool when, string text) { if (when) all.Add(text); }
         Add(s is { Kind: StepKind.Obs, Obs: ObsAction.Source } && !string.IsNullOrWhiteSpace(s.Title), $"in the scene {s.Title}");
         Add(s.InWindow == true, "in the window in front");
+        Add(s.Image != null && s.Kind is StepKind.Click or StepKind.MouseDown, "finds the button by its picture");
         Add(s.RandomPixels > 0 || StepNumbers.Any(s, StepNumbers.RandomPixels), $"± {Number(s, StepNumbers.RandomPixels, s.RandomPixels)} px");
         bool stays = s.MoveThere != true && s.Kind is StepKind.FindPixel or StepKind.WaitPixel or StepKind.IfPixel or StepKind.FindImage or StepKind.WaitImage or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.IfCode or StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject;
         Add(s.Wander != null && !stays, $"wandering {s.Wander}%");

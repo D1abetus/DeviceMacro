@@ -20,7 +20,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     IfTime, ReadZone,
     SaveLoad, IfLoad,
     ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth,
-    Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog }
+    Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog,
+    Group, EndGroup }
 public static class StepKinds
 {
     /// <summary>The step starts another macro, which must be at hand.</summary>
@@ -123,6 +124,8 @@ public sealed class MacroStep
     public bool? AnySize { get; set; }
     /// <summary>How much, in percent, an image of another size must look like the wanted one. Null is <see cref="SizeSearch.UsualAlike"/>.</summary>
     public int? Alike { get; set; }
+    /// <summary>For a click with an <see cref="Image"/>: where in the image the click goes, from its left and top. The image is looked for first, and X and Y are where it was when it was recorded.</summary>
+    public List<int>? Aim { get; set; }
     /// <summary>How exactly a spoken word must match, 0 to 1. Null is <see cref="VoiceCommands.UsualThreshold"/>.</summary>
     public double? Threshold { get; set; }
     /// <summary>False when a spoken word counts only on its own. Otherwise it can be a part of a longer sentence, as in VoiceMacro.</summary>
@@ -307,6 +310,11 @@ public sealed class MacroStep
     /// <summary>What is measured of the computer. Null is the processor. Count is the percent or the degrees that an IF compares it with.</summary>
     public Load? Load { get; set; }
 
+    /// <summary>The step is not played, and an IF, REPEAT or group not with anything that is inside it. See <see cref="Macro.AsPlayed"/>.</summary>
+    public bool? Off { get; set; }
+    /// <summary>A debugged macro stops before this step also when it is not played one step at a time.</summary>
+    public bool? Breakpoint { get; set; }
+
     /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
     public bool? Folded { get; set; }
     /// <summary>A recorded movement can have thousands of points, so it is closed until the person opens it.</summary>
@@ -333,6 +341,7 @@ public sealed class MacroStep
         s.If = If?.Copy();
         s.Hear = Hear?.Copy();
         if (Frame != null) s.Frame = [.. Frame];
+        if (Aim != null) s.Aim = [.. Aim];
         if (BlockAt != null) s.BlockAt = [.. BlockAt];
         return s;
     }
@@ -387,6 +396,8 @@ public sealed class Macro
     /// <summary>Used by buttons that have no choice of their own.</summary>
     public RepeatMode Repeat { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
+    /// <summary>The step of the first list that the first round begins from, as if the macro had gone to a label there. Only for playing a part of a macro from the editor.</summary>
+    [JsonIgnore] public int StartAt { get; set; }
     /// <summary>Plays the macro from the keyboard. Null until the person gives it one.</summary>
     public MacroHotKey? HotKey { get; set; }
     /// <summary>What starts the macro by itself. Null until the person adds something.</summary>
@@ -423,6 +434,16 @@ public sealed class Macro
 
     /// <summary>The name that steps know the first list by.</summary>
     public const string MainBranch = "Main";
+
+    /// <summary>The macro as it is played: steps that are off are empty lines, so that the others keep their numbers. The same one when nothing is off.</summary>
+    public Macro AsPlayed()
+    {
+        if (!AllSteps.Any(s => s.Off == true)) return this;
+        var m = (Macro)MemberwiseClone();
+        m.Steps = MacroBlocks.Played(Steps);
+        m.Branches = Branches?.Select(b => new MacroBranch { Id = b.Id, Name = b.Name, FromStep = b.FromStep, Steps = MacroBlocks.Played(b.Steps), StartBlockAt = b.StartBlockAt }).ToList();
+        return m;
+    }
 
     /// <summary>The steps of all branches.</summary>
     [JsonIgnore] public IEnumerable<MacroStep> AllSteps => Branches == null ? Steps : Steps.Concat(Branches.SelectMany(b => b.Steps));

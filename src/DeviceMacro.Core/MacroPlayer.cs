@@ -170,6 +170,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 if (old.Mode == RepeatMode.Toggle || pad) old.Stop.Cancel();
                 return;
             }
+            macro = macro.AsPlayed();
             if (!macro.AllSteps.Any()) return;
             // Holding plays the steps only once, so opening a program is fine there.
             var run = new Run { Spots = Spots(macro, Library), Slot = slot, Steps = macro.Branches == null ? macro.Steps : [.. macro.AllSteps], Macro = macro.Id, Name = macro.Name, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
