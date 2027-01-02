@@ -122,7 +122,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         bool first = !File.Exists(Paths.Config);
         Config = Config.Load(Paths.Config, out var problem);
         // Nothing is new to someone who has just begun.
-        if (first) Config.NewsSeen = Updater.CurrentVersion.ToString();
+        if (first) (Config.NewsSeen, Config.GuideDone) = (Updater.CurrentVersion.ToString(), false);
         Log.Use(Config.Log);
         Notice = problem;
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, Speaker = Speaker = speaker };
@@ -146,6 +146,12 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
         _player.Started += _ => MacrosRunningChanged?.Invoke();
         _player.Ended += _ => MacrosRunningChanged?.Invoke();
+        _player.Played += (macro, saved) => Post(() => CountPlay(macro, saved));
+        _countTimer.Tick += (_, _) =>
+        {
+            _countTimer.Stop();
+            Save();
+        };
         _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
         _player.PauseChanged += () => MacrosRunningChanged?.Invoke();
         _player.LockActed += (name, what) => Post(() => Say($"{(name.Length > 0 ? $"\"{name}\"" : "The macro")} was {(what == LockAction.Pause ? "paused" : "stopped")}, because the computer was locked."));
@@ -716,6 +722,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         try
         {
             var update = await Task.Run(() => Updater.CheckAsync());
+            Config.UpdateChecked = DateTime.UtcNow;
+            SaveSoon();
             ShowUpdate(update == null ? "You have the newest version" : $"Version {update.Version} is available", false);
             if (update != null) UpdateFound?.Invoke(update);
         }
@@ -733,6 +741,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         ShowUpdate($"Downloading version {update.Version}", true);
         try
         {
+            await BackupBeforeUpdate();
             await Task.Run(() => Updater.InstallAsync(update));
             Log.Write($"Version {update.Version} is in place");
             return true;
@@ -1215,6 +1224,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _frontTimer.Stop();
         _eventTimer.Stop();
         _lockTimer.Stop();
+        _countTimer.Stop();
         _taken.Dispose();
         _ripple?.Dispose();
         _keys.Dispose();

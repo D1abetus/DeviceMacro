@@ -45,7 +45,7 @@ public partial class UiTests
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
                 var choices = w.GetVisualDescendants().OfType<RadioButton>().Where(r => r.GroupName == "Theme").ToList();
-                Assert.Equal(Themes.All.Select(t => t.Name), choices.Select(c => c.Content as string));
+                Assert.Equal(Themes.All.Select(t => t.Name).Append(FollowWindows.Name), choices.Select(c => c.Content as string));
                 Assert.Equal("Dark", choices.Single(c => c.IsChecked == true).Content);
                 foreach (var t in Themes.All.Skip(1).Append(Themes.All[0]))
                 {

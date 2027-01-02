@@ -387,6 +387,8 @@ public partial class UiTests
         // The home page has the sound settings of every part, and the parts show what is chosen there.
         Part("Home");
         Click(w, "Settings");
+        w.GetVisualDescendants().OfType<TabItem>().Single(t => t.Header as string == "Audio").IsSelected = true;
+        Dispatcher.UIThread.RunJobs();
         ComboBox Box(Visual inside, string name) => inside.GetVisualDescendants().OfType<ComboBox>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
         model.Config.VoiceInput = "USB mic";
         var voiceWindow = w.PopOut("VoiceMacro");
@@ -407,11 +409,11 @@ public partial class UiTests
         Assert.True(Shows("Choose an open window"));
         Shot(w, "37-sound-settings-window");
         var tabs = w.GetVisualDescendants().OfType<TabControl>().Single(c => c.Items.OfType<TabItem>().Any(i => i.Header as string == "Audio"));
-        Assert.Equal(["Audio", "Shortcuts", "Connections", "Battery", "Theme", "Backup", "Log", "Windows"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
-        tabs.SelectedIndex = 1;
+        Assert.Equal(["General", "Audio", "Shortcuts", "Connections", "Battery", "Theme", "Backup", "Log", "Windows"], tabs.Items.OfType<TabItem>().Select(i => i.Header));
+        tabs.SelectedIndex = 2;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(2, w.GetVisualDescendants().OfType<ListenShortcut>().Count());
-        tabs.SelectedIndex = 7;
+        tabs.SelectedIndex = 8;
         Dispatcher.UIThread.RunJobs();
         var open = w.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Open DeviceMacro when Windows starts");
         Assert.False(open.IsChecked);
@@ -451,11 +453,11 @@ public partial class UiTests
         open.IsChecked = true;
         Dispatcher.UIThread.RunJobs();
         Assert.False(open.IsChecked);
-        tabs.SelectedIndex = 1;
+        tabs.SelectedIndex = 2;
         Dispatcher.UIThread.RunJobs();
         // A change elsewhere leaves the same tab open.
         model.SoundsChosen(null);
-        Assert.Equal(1, tabs.SelectedIndex);
+        Assert.Equal(2, tabs.SelectedIndex);
 
         // The shortcut can be changed there and on the part's own page.
         var picker = new ListenShortcutWindow(model, true);

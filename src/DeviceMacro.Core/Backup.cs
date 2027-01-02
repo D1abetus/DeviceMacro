@@ -145,6 +145,7 @@ public static class Backup
         if (backup.Config.ClipFolder is { } clips && !Directory.Exists(clips)) backup.Config.ClipFolder = null;
         if (backup.Config.ImageFolder is { } images && !Directory.Exists(images)) backup.Config.ImageFolder = null;
         if (backup.Config.ShotFolder is { } shots && !Directory.Exists(shots)) backup.Config.ShotFolder = null;
+        if (backup.Config.AutoBackup.Folder is { } backups && !Directory.Exists(backups)) backup.Config.AutoBackup.Folder = null;
         using var zip = ZipFile.OpenRead(backup.File);
         foreach (var (folder, name) in OwnFiles(backup.Config)) Extract(zip, folder, name, home);
         foreach (var s in SoundSteps(backup.Config))
