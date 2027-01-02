@@ -311,13 +311,6 @@ sealed unsafe class WindowsVideoReader : IVideoReader
     }
 
     public void Dispose() => Mf.Free(ref _reader);
-
-    internal string Tell()
-    {
-        nint a = Mf.NativeType(_reader, Mf.FirstVideo), b = Mf.CurrentType(_reader, Mf.FirstVideo);
-        string Of(nint t) => $"size {Mf.GetTwo(t, Mf.FrameSize)} turn {Mf.Get(t, Mf.Rotation)} matrix {Mf.Get(t, Mf.Matrix)} primaries {Mf.Get(t, Mf.Primaries)} transfer {Mf.Get(t, Mf.Transfer)} range {Mf.Get(t, Mf.Range)}";
-        return $"native {Of(a)} | now {Of(b)}";
-    }
 }
 
 [SupportedOSPlatform("windows")]
@@ -374,8 +367,8 @@ sealed unsafe class WindowsVideoWriter : IVideoWriter
             Mf.Set(type, Mf.FrameRate, (uint)f.Fps, 1);
             Mf.Set(type, Mf.PixelAspect, 1, 1);
             Mf.Set(type, Mf.Interlace, 2);
-            bool hd = Yuv.IsHd(f.Height);
-            Mf.Set(type, Mf.Matrix, hd ? 1u : 2);
+            // The same also for small ones. The file tells it, and Windows reads only these colors exactly as they were.
+            Mf.Set(type, Mf.Matrix, 1);
             Mf.Set(type, Mf.Primaries, 2);
             Mf.Set(type, Mf.Transfer, 5);
             Mf.Set(type, Mf.Range, 2);
@@ -426,18 +419,12 @@ sealed unsafe class WindowsVideoWriter : IVideoWriter
 /// <summary>The colors of videos: the light of each pixel, and a color for each four of them.</summary>
 static unsafe class Yuv
 {
-    /// <summary>Players expect other numbers for the colors of small old videos.</summary>
-    public static bool IsHd(int height) => height >= 720;
-
     public static void ToNv12(SKBitmap from, byte* to)
     {
         int w = from.Width, h = from.Height, row = from.RowBytes;
         byte* p = (byte*)from.GetPixels();
-        bool hd = IsHd(h);
-        // In parts of 65536.
-        var (yr, yg, yb) = hd ? (11966, 40254, 4064) : (16829, 33039, 6416);
-        var (ur, ug, ub) = hd ? (-6596, -22189, 28784) : (-9714, -19070, 28784);
-        var (vr, vg, vb) = hd ? (28784, -26145, -2639) : (28784, -24103, -4681);
+        // In parts of 65536, as in BT.709.
+        const int yr = 11966, yg = 40254, yb = 4064, ur = -6596, ug = -22189, ub = 28784, vr = 28784, vg = -26145, vb = -2639;
         Parallel.For(0, h / 2, half =>
         {
             byte* c = to + (long)w * h + (long)half * w;
