@@ -8,14 +8,14 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 
 **On this page**
 
-- **General:** [The parts of the app](#the-parts-of-the-app) · [Home page](#home-page) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Backup](#backup)
+- **General:** [The parts of the app](#the-parts-of-the-app) · [Home page](#home-page) · [Search](#search) · [Icon by the clock](#icon-by-the-clock) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Themes and text size](#themes-and-text-size) · [Backup](#backup)
 - **Devices:** [Devices](#devices) · [Many devices at once](#many-devices-at-once) · [Lights of the K95 Platinum](#lights-of-the-k95-platinum) · [Lights in the keyboard's memory](#lights-in-the-keyboards-memory) · [Older K95 RGB](#older-k95-rgb) · [K100, K55 RGB PRO and Vanguard Air 99](#k100-k55-rgb-pro-and-vanguard-air-99) · [G915, G913 and G815](#g915-g913-and-g815) · [G915 X](#g915-x) · [BlackWidow V4 Pro](#blackwidow-v4-pro) · [Keychron, Lemokey and GMMK Numpad](#keychron-lemokey-and-gmmk-numpad) · [SideWinder X4](#sidewinder-x4) · [G502 X PLUS](#g502-x-plus) · [Other G502 mice, G203, G305, G402, G403, G703, G900, G903 and G PRO Wireless](#other-g502-mice-g203-g305-g402-g403-g703-g900-g903-and-g-pro-wireless) · [MX Master](#mx-master) · [M705](#m705) · [Scimitar](#scimitar) · [Razer Naga Epic Chroma](#razer-naga-epic-chroma) · [Razer, SteelSeries and ASUS mice](#razer-steelseries-and-asus-mice) · [Powerplay](#powerplay) · [Launchpad](#launchpad) · [Stream Deck](#stream-deck) · [Game controllers](#game-controllers) · [G27](#g27) · [Other wheels and flight sticks](#other-wheels-and-flight-sticks) · [Keypads, dials and pedals](#keypads-dials-and-pedals) · [Arctis Nova Pro Wireless](#arctis-nova-pro-wireless)
 
 ## The parts of the app
 
 | Part | What it does |
 | --- | --- |
-| [Home](#home-page) | Cards for your devices and the parts of the app, what you opened last, and the macros that run now. Has the settings of the whole app. |
+| [Home](#home-page) | Cards for your devices and the parts of the app, what you opened last, and the macros that run now. You can change what it shows. Has the settings of the whole app. |
 | DeviceMacro | Sets what the buttons of your devices do, and their lights, speeds and other settings. Each device has its own tab. |
 | [Macro Recorder](FEATURES-MACRO-RECORDER.md) | Records what you do with the keyboard and mouse, or builds a macro step by step, and plays it. |
 | [SoundMacro](README.md#soundmacro) | Runs a macro when it hears a sound that you have recorded. |
@@ -29,9 +29,11 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 | Profile | Gives one profile to every device, SoundMacro and VoiceMacro at once. |
 | Devices | A card for each connected device, with its picture, battery and profile. A click opens the device. |
 | Apps | A card for each part of the app. Those of SoundMacro and VoiceMacro show their profile. |
-| Recent | The six macros, sounds and images that you opened or changed last. A click opens one for editing, and does not play it. When something else is open and would be lost or stopped, it opens in a window of its own. |
+| Recent | The six macros, sounds, images and videos that you opened or changed last, each with a small picture: the wave of a sound, the image itself, or what kinds of steps a macro has. A click opens one for editing, and does not play it. When something else is open and would be lost or stopped, it opens in a window of its own. |
 | Stop all macros | The big red button stops every macro and sound at once. Its shortcut is shown inside it, and a right-click changes it. See [Stop all macros](#stop-all-macros). |
 | Running now | The macros that run now and for how long, with **Stop** for each. |
+| Statistics | How many times macros have been played, how much time they have saved, and which are played most. It comes when the first macro has been played. |
+| Customize | Changes what the page shows and where. See [Your own home page](#your-own-home-page). |
 | What's new | After an update, tells what it brought. Close it when you have read it. The **What's new** button brings it back. |
 
 ### Stop all macros
@@ -40,9 +42,43 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 - It has one shortcut for the whole app. **Add a shortcut** is below the button when there is none.
 - The shortcut comes first in **Settings > Shortcuts > General** on the home page. It can also be changed in **Settings** of DeviceMacro, the Macro Recorder and ClipMacro, and under **Shortcut** in SoundMacro and VoiceMacro.
 
+### Your own home page
+
+Press **Customize** at the top, and **Done** when it is ready.
+
+- Drag the cards of devices and apps to the order that you want.
+- The small buttons on a card hide it or make it wider. Hidden cards stay pale on the page while it is customized, and the same button brings them back.
+- The buttons beside a heading move that whole part up or down, or hide it. **Show more** gives Recent twelve places.
+- **Restore the original** puts everything back, also the order of the devices.
+
+### Statistics
+
+- The saved time is an estimate: how long the same clicks, keys and typing would take by hand, less the time that the macro took. Waits don't count as saved time.
+- The numbers are only on this computer, and a [backup](#backup) has them too. **Settings > General** stops the counting or starts it from zero.
+
+### Start guide
+
+When DeviceMacro is opened for the first time, three steps show the devices that were found, make a first macro and set the shortcut of **Stop all macros**. Every step can be skipped. **Settings > General** shows the guide again.
+
 ### Moving colors
 
 Colors of the theme move slowly behind the page. They rest while another program or window is in use. Turn them off in **Settings > Theme**.
+
+## Search
+
+**Ctrl+K**, or **Search** at the top of the left edge, finds macros, devices, settings and the parts of the app. Write a part of the name, choose with the arrow keys and press Enter.
+
+- A macro opens for editing and is not played. A setting opens on its own tab with a frame around it for a moment.
+- It also understands other words, such as *hotkey* for shortcuts or *font* for the text size.
+
+## Icon by the clock
+
+Right-click DeviceMacro's icon beside the clock of Windows to:
+
+- stop all macros, or open any part of the app
+- change the profile
+- turn the listening of VoiceMacro and SoundMacro on or off
+- see the batteries of wireless devices.
 
 ## Many windows
 
@@ -164,25 +200,35 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 
 ## Settings of the app
 
-**Settings** on the home page has these tabs.
+**Settings** on the home page has these tabs, and a search over them that finds a setting and puts a frame around it.
 
 | Tab | What it has |
 | --- | --- |
+| General | **Updates:** looks for a new version always when the window opens, once a week, or only when you press the button. Nothing is installed before you press **Update now**. Also the [statistics](#statistics) and the [start guide](#start-guide). |
 | Audio | The sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. |
 | Shortcuts | **General** has **Stop all macros** and the keys that start and stop VoiceMacro and SoundMacro. **Macro Recorder** and **ClipMacro** have their keys for recording, playing, pausing and stopping. **ImageMacro** and **VideoMacro** have the keys of every tool and menu line, with a search. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
 | Connections | Sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). |
 | Battery | The level of the [battery warning](README.md#good-to-know). |
-| Theme | Changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them. |
-| Backup | Saves everything to a file, and restores it. See [Backup](#backup). |
-| Log | Chooses whether the log tells when macros start and end and the details of devices, and how much space it takes: 2, 10 or 50 MB. **Open the log folder** shows `log.txt` in File Explorer. Crashes, faults and messages are always written. |
+| Theme | The colors, the text size and the movement. See [Themes and text size](#themes-and-text-size). |
+| Backup | Saves everything to a file, by itself too, and restores it. See [Backup](#backup). |
+| Log | Chooses whether the log tells when macros start and end and the details of devices, and how much space it takes: 2, 10 or 50 MB. **Open the log folder** shows `log.txt` in File Explorer. Crashes, faults and messages are always written. **Make a fault report** shows a text about the app, the devices and the newest lines of the log. You can remove lines before you save it, and nothing is sent anywhere. |
 | Windows | Opens DeviceMacro when Windows starts. It is off until you turn it on. When it is on, you can also choose a macro that plays once right after that. |
 
 **Settings** on the profile row of the devices has the shortcut of **Stop all macros** and, when the keyboard is chosen, the keyboard layout of the picture.
+
+## Themes and text size
+
+- **Theme:** changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them.
+- **Follow Windows:** dark or light as Windows is now, with the accent color of Windows. It changes by itself when Windows does.
+- **Your own theme:** **Make your own** takes a main color and a background, and works out the other colors so that all texts can be read. **Save to a file** gives it to a friend, who takes it with **Open a theme file**.
+- **Text size:** 90 to 150 %. Buttons and pictures grow with the texts. A window that is too small for the size shows the biggest one that fits.
+- **Movement:** windows, menus and pages fade in lightly, and the colors move behind the home page. The setting for the fades turns all of it off. The fades also stay off when Windows is told to show no animations.
 
 ## Backup
 
 **Settings > Backup** on the home page saves everything to one zip file, and restores it on this or another computer.
 
+- **Automatic backups:** one is made every week and right before each update. You choose how often, for how long they are kept, and the folder. The five newest are always kept, and only backups that the app made by itself are removed. A folder on another drive is safer, because the first one is on the same computer, in `%APPDATA%\DeviceMacro\backups`.
 - The file has the macros, profiles, buttons, lights, pads, words, recorded sounds, key pictures and settings, and the sound files that macros play. What is stored in a device's own memory and the speech model are not in it. The OBS password and the permission from Discord are not either, so connect them again on another computer.
 - Restoring replaces everything and restarts the app. What you had before is first kept in `%APPDATA%\DeviceMacro\backups`, and can be restored the same way.
 - Recorded clips are your own files and are not in the file. If the folder chosen for them is not on the computer where you restore, clips go to **DeviceMacro clips** in your music.

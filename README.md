@@ -120,6 +120,7 @@ Record a sound, and its macro runs when the sound plays again.
 - **Online games:** some of them ban macros. Check the rules of the game.
 - **Programs that run as administrator** only accept macros if DeviceMacro also runs as administrator.
 - **Low battery:** when the battery of a wireless mouse, keyboard or headset goes down to 20%, a small window tells it in the corner of the screen, and once more at half of that. It shows also while DeviceMacro is hidden, but not on top of a game that uses exclusive full screen. **Disable battery warning**, in the **⋯** menu of the device's page, stops it for that device.
+- **Fault report:** **Settings > Log** makes a text file about a problem, without your name and the computer's name. You see all of it first, and nothing is sent anywhere.
 - **Your files:** settings and the log are in `%APPDATA%\DeviceMacro`. **Settings > Log** on the home page opens that folder. Macro text is stored there as plain text, so don't put passwords in macros.
 
 ## Help
@@ -131,7 +132,7 @@ Press **⋯** at the top right of the device's page and choose **Reconnect**. Ch
 Press **Stop all macros** on the home page, on the device's page, in SoundMacro or in VoiceMacro. It ends every running macro and lets go of its keys. [It can have a shortcut](FEATURES-DEVICEMACRO.md#stop-all-macros), which is the same in every part of the app.
 
 **How do I update it?**
-The app checks this repository's releases each time you open it, and when you press **Check for updates** on the home page. It downloads nothing until you press **Update now**. It then checks the file's SHA-256 checksum, puts it in place and restarts.
+The app checks this repository's releases each time you open it, and when you press **Check for updates** on the home page. **Settings > General** there can make it look once a week, or only when you press the button. It downloads nothing until you press **Update now**. It then checks the file's SHA-256 checksum, puts it in place and restarts. A backup of your settings is made first, unless you turn that off in **Settings > Backup**.
 
 **How do I remove it?**
 Open **Settings > Apps > Installed apps** in Windows. Your macros and settings stay in `%APPDATA%\DeviceMacro`. Delete that folder to remove them too.

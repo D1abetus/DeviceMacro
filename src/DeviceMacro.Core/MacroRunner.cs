@@ -176,6 +176,25 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         public readonly Dictionary<string, int> Lines = [];
         /// <summary>There is one mouse and one keyboard, so the branches use them one step at a time.</summary>
         public readonly SemaphoreSlim Input = new(1);
+
+        /// <summary>Nobody would do the same thing by hand more times than this, so a macro that clicks for hours does not count them all.</summary>
+        const int MostOfOne = 100;
+        readonly Dictionary<MacroStep, int> _done = [];
+        /// <summary>About how long the steps so far would have taken by hand, in milliseconds.</summary>
+        public double ByHand { get; private set; }
+        /// <param name="step">The step as it is in the macro.</param>
+        /// <param name="filled">With its variables in place.</param>
+        public void Done(MacroStep step, MacroStep filled)
+        {
+            if (PlayStatistics.ByHand(filled) is not (> 0 and var ms)) return;
+            lock (_done)
+            {
+                int n = _done.GetValueOrDefault(step);
+                if (n >= MostOfOne) return;
+                _done[step] = n + 1;
+                ByHand += ms;
+            }
+        }
     }
 
     /// <summary>A "Stop macro" step was reached.</summary>
@@ -846,6 +865,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                         var filled = Filled(s);
                         var next = i + 1 < steps.Count && ChangeWatch.Is(steps[i + 1]) && ChangeWatch.CanCause(s) ? new ChangeWatch(Desk, Filled(steps[i + 1])) : null;
                         await Play(filled, keep);
+                        _common.Done(s, filled);
                         _before = next;
                         if (_goTo is { } label)
                         {
