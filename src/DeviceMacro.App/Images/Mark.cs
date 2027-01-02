@@ -5,14 +5,14 @@ using SkiaSharp;
 namespace DeviceMacro.App.Images;
 
 /// <summary>The names are kept in the files of ImageMacro, so they must not change.</summary>
-public enum MarkKind { Arrow, Line, Rectangle, Ellipse, Text, Step, Bubble, Highlight }
+public enum MarkKind { Arrow, Line, Rectangle, Ellipse, Text, Step, Bubble, Highlight, Figure }
 
 /// <summary>How the letters of a text look.</summary>
 [Flags]
 public enum Letters { Plain = 0, Bold = 1, Italic = 2, Underline = 4, Strikethrough = 8 }
 
 /// <summary>Something that was drawn on the image and can still be moved and changed.</summary>
-public sealed record Mark
+public sealed partial record Mark
 {
     public required MarkKind Kind { get; init; }
     /// <summary>The corners of a box, or the ends of a line. A text begins at A, a numbered step has its middle there, and a speech bubble points at B from a box at A.</summary>
@@ -40,6 +40,7 @@ public sealed record Mark
         MarkKind.Text => Text.Length > 0 ? Short(Text) : "Text",
         MarkKind.Step => $"Step {Text}",
         MarkKind.Bubble => Text.Length > 0 ? Short(Text) : "Speech bubble",
+        MarkKind.Figure => NameOf(Figure),
         _ => Kind.ToString()
     };
 
@@ -48,7 +49,7 @@ public sealed record Mark
     public Mark Moved(float x, float y) => this with { A = new(A.X + x, A.Y + y), B = new(B.X + x, B.Y + y) };
 
     /// <summary>The same mark after the image was turned or made bigger. Texts stay upright.</summary>
-    public Mark Through(SKMatrix m, float scale) => this with { A = m.MapPoint(A), B = m.MapPoint(B), Size = Size * scale, FontSize = FontSize * scale, Wide = Wide * scale };
+    public Mark Through(SKMatrix m, float scale) => (this with { A = m.MapPoint(A), B = m.MapPoint(B), Size = Size * scale, FontSize = FontSize * scale, Wide = Wide * scale }).TurnedBy(m);
 
     SKRect Box => new(Math.Min(A.X, B.X), Math.Min(A.Y, B.Y), Math.Max(A.X, B.X), Math.Max(A.Y, B.Y));
     float StepRadius => FontSize * 0.85f;
@@ -67,11 +68,11 @@ public sealed record Mark
             {
                 // An empty one still shows where it is.
                 MarkKind.Text => TextSize() is var t ? new SKRect(A.X, A.Y, A.X + Math.Max(t.Width, FontSize * 0.3f), A.Y + t.Height) : default,
-                MarkKind.Step => new SKRect(A.X - StepRadius, A.Y - StepRadius, A.X + StepRadius, A.Y + StepRadius),
+                MarkKind.Step => Placed().All,
                 MarkKind.Bubble => SKRect.Union(BubbleBox, new(B.X, B.Y, B.X + 1, B.Y + 1)),
                 _ => Box
             };
-            float more = Kind switch { MarkKind.Arrow => Size * 2, MarkKind.Line or MarkKind.Rectangle or MarkKind.Ellipse => Size / 2, _ => 0 };
+            float more = Kind switch { MarkKind.Arrow => Size * 2, MarkKind.Line or MarkKind.Rectangle or MarkKind.Ellipse or MarkKind.Figure => Size / 2, _ => 0 };
             r.Inflate(more, more);
             return r;
         }
@@ -122,7 +123,7 @@ public sealed record Mark
     }
 
     /// <summary>Where the first line of the text begins.</summary>
-    public SKPoint TextAt => Kind switch { MarkKind.Bubble => new(A.X + FontSize * 0.5f, A.Y + FontSize * 0.5f), MarkKind.Step => new(A.X - WidthOf(Text) / 2, A.Y - LineHeight / 2), _ => A };
+    public SKPoint TextAt => Kind switch { MarkKind.Bubble => new(A.X + FontSize * 0.5f, A.Y + FontSize * 0.5f), MarkKind.Step => Placed().Number is var n ? new(n.X - WidthOf(Text) / 2, n.Y - LineHeight / 2) : A, _ => A };
     /// <summary>How much room the text takes.</summary>
     public SKSize TextRoom => TextSize();
 
@@ -249,6 +250,9 @@ public sealed record Mark
         {
             case MarkKind.Line: canvas.DrawLine(A, B, line); break;
             case MarkKind.Rectangle: canvas.DrawRoundRect(Box, Filled ? 0 : Size / 2, Filled ? 0 : Size / 2, Filled ? full : line); break;
+            case MarkKind.Figure:
+                using (var path = FigurePath()) canvas.DrawPath(path, Filled ? full : line);
+                break;
             case MarkKind.Ellipse: canvas.DrawOval(Box, Filled ? full : line); break;
             // Its layer multiplies, like a marker pen, so dark letters stay dark.
             case MarkKind.Highlight: canvas.DrawRect(Box, full); break;
@@ -260,17 +264,7 @@ public sealed record Mark
                 canvas.Restore();
                 break;
             case MarkKind.Step:
-                canvas.DrawCircle(A, StepRadius, full);
-                using (var on = new SKPaint { Color = On(Color), IsAntialias = true })
-                {
-                    canvas.Save();
-                    // A long number still fits in the circle.
-                    float fits = Math.Min(1, StepRadius * 1.6f / Math.Max(1, WidthOf(Text)));
-                    canvas.Translate(A.X, A.Y);
-                    canvas.Scale(fits);
-                    Write(canvas, Text, -WidthOf(Text) / 2, 0, on);
-                    canvas.Restore();
-                }
+                DrawStep(canvas, full);
                 break;
             case MarkKind.Bubble: DrawBubble(canvas, full); break;
         }

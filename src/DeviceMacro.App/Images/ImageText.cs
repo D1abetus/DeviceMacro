@@ -101,6 +101,8 @@ public sealed partial class ImagePart
         // Some more room, or the field would move its text sideways for the cursor at the end.
         box.Width = m.TextRoom.Width * zoom + (m.Wide > 0 ? 1 : box.FontSize + 4);
         box.Height = m.TextRoom.Height * zoom + 2;
+        // That room is not for the mouse, or it would cover the right side of the frame.
+        box.Clip = new RectangleGeometry(new Rect(-1, 0, m.TextRoom.Width * zoom + 4, box.Height));
         box.CaretBrush = Ui.Accent;
         box.RenderTransform = new RotateTransform(m.Angle);
         var at = _view.ToView(m.TextAt);

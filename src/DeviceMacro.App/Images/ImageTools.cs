@@ -32,6 +32,7 @@ static class ImageTools
         new(ImageTool.Arrow, "Arrow", "M3,17 L16,4 M8,3.5 H16.5 V12", "Drag from the end to the tip. Shift keeps it straight.", Key.A),
         new(ImageTool.Ellipse, "Ellipse", "M18,10 A8,6.5 0 1 1 2,10 A8,6.5 0 1 1 18,10 Z", "Drag an ellipse. Shift makes it a circle.", Key.O),
         new(ImageTool.Rectangle, "Box", "M2,4 H18 V16 H2 Z", "Drag a box. Shift makes it a square.", Key.R),
+        new(ImageTool.Figure, "Shapes", "M2,2 H11 V11 H2 Z M14,12 A4.5,4.5 0 1 1 5,12 A4.5,4.5 0 1 1 14,12 Z M15,4 L19,14 H11 Z", "Drag a star, an arrow, a heart or another shape. Shift makes it as wide as it is high.", Key.U),
         new(ImageTool.Crop, "Crop", "M5,1 V15 H19 M1,5 H15 V19", "Drag over what you want to keep, and press Enter.", Key.C),
         new(ImageTool.Step, "Numbered step", "M18,10 A8,8 0 1 1 2,10 A8,8 0 1 1 18,10 Z M8,7.5 L10.5,6 V14 M8.5,14 H12.5", "Each click adds the next number.", Key.N),
         new(ImageTool.Bubble, "Speech bubble", "M2,3 H18 V13 H9 L5,17.5 V13 H2 Z", "Drag from what it points at to the place of the text."),
@@ -50,6 +51,18 @@ static class ImageTools
         b.Content = null;
         // On the same scale as the lines.
         b.Content = new Panel { Width = 17, Height = 17, Children = { new Canvas { Width = 20, Height = 20, RenderTransform = new ScaleTransform(0.85, 0.85), RenderTransformOrigin = RelativePoint.TopLeft, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top, Children = { new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(fill), Fill = Ui.Accent }, new Avalonia.Controls.Shapes.Path { Data = line.Data, Stroke = Ui.Outline, StrokeThickness = 1.5 } } } } };
+        return b;
+    }
+
+    /// <summary>The button of a tool. The one for shapes has colors, because it opens many kinds of them.</summary>
+    public static Button ToolButton(About t, Action click)
+    {
+        var b = ClipTools.Tool(t.Name, t.Shape, t.Tip, click);
+        if (t.Tool != ImageTool.Figure) return b;
+        static Avalonia.Controls.Shapes.Path Part(string shape, string color) => new() { Data = Geometry.Parse(shape), Fill = new SolidColorBrush(Color.Parse(color)), Stroke = Ui.Outline, StrokeThickness = 1.2, StrokeJoin = PenLineJoin.Round };
+        b.Content = null;
+        b.Content = new Canvas { Width = 22, Height = 17, Children = { Part("M1,1 H11 V11 H1 Z", "#4A86C5"), Part("M14.5,11 A4.7,4.7 0 1 1 5.1,11 A4.7,4.7 0 1 1 14.5,11 Z", "#9A6CC0"), Part("M16,2 L21.3,12 H10.7 Z", "#6FA893") } };
+        b.PropertyChanged += (_, e) => { if (e.Property == Avalonia.Input.InputElement.IsEffectivelyEnabledProperty && b.Content is Control c) c.Opacity = b.IsEffectivelyEnabled ? 1 : 0.35; };
         return b;
     }
 

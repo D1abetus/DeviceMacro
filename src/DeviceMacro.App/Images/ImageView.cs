@@ -10,7 +10,7 @@ using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 
-public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Step, Bubble, Highlight, Hide, Clone, Heal }
+public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Figure, Step, Bubble, Highlight, Hide, Clone, Heal }
 
 /// <summary>How the size of a selection is decided while it is drawn.</summary>
 public enum SelectSize { Any, Fixed, Ratio }
@@ -43,6 +43,11 @@ public sealed class ImageSettings
     public int FontSize { get; set; } = 32;
     public string Font { get; set; } = "";
     public Letters Letters { get; set; }
+    /// <summary>What the next numbered steps look like.</summary>
+    public StepShape Shape { get; set; }
+    /// <summary>What the Shapes tool draws, and how many quarters it is turned.</summary>
+    public Figure Figure { get; set; } = Figure.Triangle;
+    public int Quarters { get; set; }
     public bool Filled { get; set; }
     public int Strength { get; set; } = 12;
     /// <summary>Width divided by height for cropping. 0 is free.</summary>
@@ -64,7 +69,7 @@ public sealed class ImageView : Control
     double _zoom = 1;
     Point _at;
     bool _fit = true;
-    /// <summary>A small image stays where it is, instead of in the middle, after its edge was dragged.</summary>
+    /// <summary>A small image stays where it is, instead of in the middle, after it or its edge was dragged.</summary>
     bool _free;
     /// <summary>What each image was before its edge was dragged, and how far its corner moved, so that undoing keeps it in its place too.</summary>
     readonly ConditionalWeakTable<object, Tuple<WeakReference, Point>> _dragged = [];
@@ -218,7 +223,7 @@ public sealed class ImageView : Control
         Keep();
     }
 
-    /// <summary>Some of the image always stays in sight. A small one is in the middle.</summary>
+    /// <summary>Some of the image always stays in sight. A small one is in the middle until it is dragged.</summary>
     void Keep()
     {
         if (_doc is not { } d) return;
@@ -270,7 +275,7 @@ public sealed class ImageView : Control
         foreach (var f in Frames) dc.DrawRectangle(null, Found, ToView(f).Inflate(4), 3, 3);
         if (Locked || _doc == null) return;
 
-        if ((_tool == ImageTool.MoveSelection ? _pending ?? _doc : _doc).Selected is { } s && !(_moving is { Selection: true })) Ants(dc, s);
+        if ((_tool == ImageTool.MoveSelection ? _pending ?? _doc : _doc).Selected is { } s && !(_moving is { Selection: true } || _groupMoves is { } g && g.Now.Any(m => m.Pixels?.Selection == true))) Ants(dc, s);
         if (_path is { Count: > 1 }) Dashed(dc, Line(_path.Select(ToView), false));
         if (_box is { Width: > 0, Height: > 0 } box && _tool is ImageTool.SelectBox or ImageTool.Hide) Dashed(dc, new RectangleGeometry(Sharp(ToView(_box!.Value))));
         if (_box is { } round && _tool == ImageTool.SelectEllipse) Dashed(dc, new EllipseGeometry(ToView(round)));
@@ -283,7 +288,7 @@ public sealed class ImageView : Control
                 dc.FillRectangle(Shade, dark);
             dc.DrawRectangle(null, Accent, r);
         }
-        if (Shown is { Kind: MarkKind.Text } words && (_writing != null || _tool == ImageTool.Move)) TextFrame(dc, words);
+        if (Shown is { Kind: MarkKind.Text } words && (_writing != null || _tool == ImageTool.Move && !_doc.Many)) TextFrame(dc, words);
         else if (_tool == ImageTool.Move && HandleBox() is { } h)
         {
             dc.DrawRectangle(null, Accent, ToView(h));
@@ -482,7 +487,7 @@ public sealed class ImageView : Control
     {
         var at = ToView(m.A);
         double a = -m.Angle * Math.PI / 180, x = p.X - at.X, y = p.Y - at.Y;
-        return new Rect(0, 0, m.Frame.Width * _zoom, m.Frame.Height * _zoom).Inflate(TextEdge + 4).Contains(new Point(x * Math.Cos(a) - y * Math.Sin(a), x * Math.Sin(a) + y * Math.Cos(a)));
+        return new Rect((m.Frame.Left - m.A.X) * _zoom, (m.Frame.Top - m.A.Y) * _zoom, m.Frame.Width * _zoom, m.Frame.Height * _zoom).Inflate(TextEdge + 4).Contains(new Point(x * Math.Cos(a) - y * Math.Sin(a), x * Math.Sin(a) + y * Math.Cos(a)));
     }
 
     // --- the magic wand ----------------------------------------------------------------
@@ -542,6 +547,7 @@ public sealed class ImageView : Control
         public SKBitmap? Result { get; set; }
         public Selection? Now { get; set; }
         public bool Selection => Was != null;
+        public Floating At(SKRect to) => new() { Source = Source, Rest = Rest, Mask = Mask, Was = Was, From = From, To = to, Result = Result, Now = Now };
     }
     Floating? _floating;
     Floating? _moving;
@@ -559,14 +565,16 @@ public sealed class ImageView : Control
         return doc;
     }
 
-    Floating? Float()
+    Floating? Float() => _doc == null ? null : Float(_doc) is { } f ? _floating = f : null;
+
+    Floating? Float(ImageDoc d)
     {
-        if (_doc is not { Layer.Pixels: { } pixels } d) return null;
-        if (_floating is { } f && f.Result == pixels && f.Now == d.Selected) return f;
+        if (d.Layer.Pixels is not { } pixels) return null;
+        if (_held.Append(_floating).FirstOrDefault(f => f != null && f.Result == pixels && f.Now == d.Selected) is { } known) return known;
         var only = ImageEdit.Only(pixels, d.Selected);
         var from = Pixel.Bounds(only);
         if (from.IsEmpty) return null;
-        return _floating = new()
+        return new()
         {
             Source = only, From = from, To = from, Was = d.Selected, Now = d.Selected, Mask = d.Selected == null ? d.Layer.Mask : null, Result = pixels,
             Rest = d.Selected is { } s ? ImageEdit.Fill(pixels, s, SKColors.Transparent) : null
@@ -600,9 +608,62 @@ public sealed class ImageView : Control
         return d;
     }
 
+    // --- many layers together ----------------------------------------------------------
+
+    /// <summary>One of the layers that move together: a mark, or pixels.</summary>
+    readonly record struct Member(int Layer, Mark? Mark, Floating? Pixels)
+    {
+        public SKRect Box => Mark?.Bounds ?? Pixels!.To;
+        public Member Moved(float x, float y) => new(Layer, Mark?.Moved(x, y), Pixels?.At(Dragged(Pixels.To, (0, 0), x, y, true)));
+    }
+    (ImageDoc Of, List<Member> All)? _group;
+    /// <summary>They are where they were when the mouse was pressed, and where they are now.</summary>
+    (List<Member> From, List<Member> Now)? _groupMoves;
+    /// <summary>What was moved together the last time, so that moving again does not wear it or lose what went over the edge.</summary>
+    List<Floating?> _held = [];
+
+    /// <summary>The chosen layers that have something in sight.</summary>
+    List<Member> Group(ImageDoc d)
+    {
+        if (_group is { } g && ReferenceEquals(g.Of, d)) return g.All;
+        List<Member> all = [];
+        foreach (int i in d.Chosen)
+        {
+            if (!d.Layers[i].Visible) continue;
+            if (d.Layers[i].Mark is { } m) all.Add(new(i, m, null));
+            else if (Float(d with { Active = i }) is { } f) all.Add(new(i, null, f));
+        }
+        _held = [.. all.Select(m => m.Pixels)];
+        _group = (d, all);
+        return all;
+    }
+
+    static ImageDoc Made(ImageDoc d, List<Member> group)
+    {
+        int active = d.Active;
+        foreach (var m in group)
+        {
+            d = d with { Active = m.Layer };
+            d = m.Mark != null ? d.With(d.Layer with { Mark = m.Mark }) : Made(d, m.Pixels!);
+        }
+        return d with { Active = active };
+    }
+
+    void FinishGroup(ImageDoc doc, List<Member> group)
+    {
+        foreach (var m in group) if (m.Pixels is { } f) (f.Result, f.Now) = (doc.Layers[m.Layer].Pixels, doc.Selected);
+        _held = [.. group.Select(m => m.Pixels)];
+        Edited?.Invoke(doc, "Move layers");
+    }
+
     SKRect? HandleBox()
     {
         var d = _pending ?? _doc;
+        if (d?.Many == true)
+        {
+            var all = _groupMoves?.Now ?? Group(_doc!);
+            return all.Count == 0 ? null : all.Select(m => m.Box).Aggregate(SKRect.Union);
+        }
         if (d == null || !d.Layer.Visible) return null;
         if (d.Layer.Mark is { } mark) return mark.Bounds;
         return _moving?.To ?? Float()?.To;
@@ -612,6 +673,8 @@ public sealed class ImageView : Control
     IEnumerable<(Point At, (int X, int Y) Side)> Handles()
     {
         var d = _pending ?? _doc;
+        // Many layers are only moved.
+        if (d?.Many == true && _writing == null) yield break;
         if (d?.Layer.Mark is { } m)
         {
             if (m.Kind == MarkKind.Step) yield break;
@@ -652,6 +715,11 @@ public sealed class ImageView : Control
             if (SelectionBox() is not { } box) return;
             Reshape(d, Dragged(box, (0, 0), x, y, true));
             EndShape(d);
+        }
+        else if (d.Many)
+        {
+            List<Member> all = [.. Group(d).Select(m => m.Moved(x, y))];
+            if (all.Count > 0) FinishGroup(Made(d, all), all);
         }
         else if (d.Layer.Mark is { } m) Edited?.Invoke(d.With(d.Layer with { Mark = m.Moved(x, y) }), "Move");
         else if (Float() is { } f)
@@ -704,11 +772,14 @@ public sealed class ImageView : Control
     /// <summary>The mouse shows what the square under it does.</summary>
     void Hover(Point p)
     {
-        (int X, int Y)? now = Locked || _panning || _spaceDown || _down != null ? _over : HandleAt(p)?.Side;
+        (int X, int Y)? now = Locked || _panning || _spaceDown || _down != null ? _over : HandleAt(p)?.Side ?? (MovesText(p) ? (0, 0) : null);
         if (now == _over) return;
         _over = now;
         SetCursor();
     }
+
+    /// <summary>The frame around a text moves it. Inside it, the field for writing has the mouse.</summary>
+    bool MovesText(Point p) => (_writing ?? (_tool == ImageTool.Move && _doc?.Layer is { Visible: true, Mark: { Kind: MarkKind.Text } m } ? m : null)) is { } text && (_writing != null || _doc?.Many != true) && OnFrame(text, p);
 
     /// <summary>The square at a place, and whether it changes the canvas.</summary>
     ((int X, int Y) Side, bool Canvas)? HandleAt(Point p)
@@ -722,7 +793,7 @@ public sealed class ImageView : Control
     void SetCursor()
     {
         if (_over is { } side && !_spaceDown)
-            Cursor = new Cursor(side == Turns ? StandardCursorType.Hand : side.X == 0 ? StandardCursorType.SizeNorthSouth : side.Y == 0 ? StandardCursorType.SizeWestEast : side.X == side.Y ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner);
+            Cursor = new Cursor(side == Turns ? StandardCursorType.Hand : side == (0, 0) ? StandardCursorType.SizeAll : side.X == 0 ? StandardCursorType.SizeNorthSouth : side.Y == 0 ? StandardCursorType.SizeWestEast : side.X == side.Y ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner);
         else SetToolCursor();
     }
 
@@ -738,6 +809,9 @@ public sealed class ImageView : Control
     public void Cancel()
     {
         bool begun = _pending != null || _stroke != null;
+        // What was dragged and not let go is where it was. After an edit it has other pixels than the image here, and stays.
+        if (_moving is { } f && f.Result == _doc?.Layer.Pixels && _down != null) f.To = _start;
+        _groupMoves = null;
         (_canvas, _shaped, _wandFrom, _wrote, _hidden) = (null, null, null, null, null);
         (_down, _box, _path, _old, _pending, _stroke, _work, _moving, _panning) = (null, null, null, null, null, null, null, null, false);
         if (CropBox != null)
@@ -823,7 +897,8 @@ public sealed class ImageView : Control
                     // The topmost mark under the mouse is taken, and otherwise the layer that is chosen.
                     int mark = Enumerable.Range(0, d.Layers.Count).Reverse().FirstOrDefault(i => d.Layers[i] is { Visible: true, Mark: { } m } && m.IsAt(p, (float)(5 / _zoom)), -1);
                     if (mark < 0 && d.Layer.Mark != null) mark = Enumerable.Range(0, d.Layers.Count).Reverse().FirstOrDefault(i => d.Layers[i] is { Visible: true, Pixels: { } b } && inside && Pixel.At(b, (int)p.X, (int)p.Y).Alpha > 0, -1);
-                    if (mark >= 0 && mark != d.Active)
+                    // One of many that are chosen takes the others with it. Two clicks are for it alone.
+                    if (mark >= 0 && mark != d.Active && !(clicks < 2 && d.Chosen.Contains(mark)))
                     {
                         Chosen?.Invoke(mark);
                         d = _doc!;
@@ -833,6 +908,13 @@ public sealed class ImageView : Control
                         TextAsked?.Invoke(text, false);
                         return;
                     }
+                }
+                if (d.Many)
+                {
+                    var group = Group(d);
+                    if (group.Count == 0) throw new InvalidOperationException("There is nothing to move on the chosen layers.");
+                    (_groupMoves, _down, _last) = ((group, group), p, p);
+                    break;
                 }
                 if (!d.Layer.Visible) throw new InvalidOperationException("The layer is hidden. Show it first with the eye in the list of layers.");
                 (_side, _old) = (handle ?? (0, 0), d.Layer.Mark);
@@ -927,7 +1009,8 @@ public sealed class ImageView : Control
         if (_panning)
         {
             _at += now - _panFrom;
-            (_panFrom, _fit, _mouse) = (now, false, now);
+            // Also an image that fits in the view goes where it is dragged.
+            (_panFrom, _fit, _free, _mouse) = (now, false, true, now);
             Keep();
             return;
         }
@@ -961,6 +1044,10 @@ public sealed class ImageView : Control
         }
         switch (_tool)
         {
+            case ImageTool.Move when _groupMoves is { } group:
+                _groupMoves = (group.From, [.. group.From.Select(m => m.Moved(MathF.Round(dx), MathF.Round(dy)))]);
+                Pending(Made(d, _groupMoves.Value.Now));
+                break;
             case ImageTool.Move when _old is { Kind: MarkKind.Text } words && _side != (0, 0):
                 Pending(d.With(d.Layer with { Mark = _side == Turns ? words.TurnedTo(p, shift) : words.Stretched(_side, p) }));
                 break;
@@ -978,7 +1065,7 @@ public sealed class ImageView : Control
                 break;
             case ImageTool.Move when _old is { } mark:
                 mark = _side switch { (-1, _) => mark with { A = Straight(mark.B, new(mark.A.X + dx, mark.A.Y + dy), mark.Kind, shift) }, (1, _) => mark with { B = Straight(mark.A, new(mark.B.X + dx, mark.B.Y + dy), mark.Kind, shift) }, _ => mark.Moved(dx, dy) };
-                Pending(d.With(d.Layer with { Mark = mark }));
+                Pending(d.With(d.Layer with { Mark = mark.Looking(_old.B.X < _old.A.X) }));
                 break;
             case ImageTool.Move when _moving is { } f:
                 // Whole pixels, or moving would make the image softer.
@@ -996,8 +1083,8 @@ public sealed class ImageView : Control
                 _box = SKRect.Intersect(Box(from, p, Settings.Ratio), new(0, 0, d.Width, d.Height));
                 CropChanged?.Invoke();
                 break;
-            case ImageTool.Arrow or ImageTool.Line or ImageTool.Rectangle or ImageTool.Ellipse or ImageTool.Highlight or ImageTool.Bubble:
-                Pending(With(d, NewMark(KindOf(_tool), from, Straight(from, p, KindOf(_tool), shift))));
+            case ImageTool.Arrow or ImageTool.Line or ImageTool.Rectangle or ImageTool.Ellipse or ImageTool.Figure or ImageTool.Highlight or ImageTool.Bubble:
+                Pending(With(d, NewMark(KindOf(_tool), from, Straight(from, p, KindOf(_tool), shift)).Looking(false)));
                 break;
         }
     }
@@ -1085,7 +1172,11 @@ public sealed class ImageView : Control
         switch (_tool)
         {
             case ImageTool.Move:
-                if (_pending is not { } moved || far < 2) { if (_moving != null) _moving.To = _start; }
+                if (_groupMoves is { } group)
+                {
+                    if (_pending is { } all && far >= 2) FinishGroup(all, group.Now);
+                }
+                else if (_pending is not { } moved || far < 2) { if (_moving != null) _moving.To = _start; }
                 else if (_moving is { } f) Finish(moved, f, _side == (0, 0) ? "Move" : "Change size");
                 else Edited?.Invoke(moved, "Move");
                 break;
@@ -1147,7 +1238,7 @@ public sealed class ImageView : Control
 
     Mark NewMark(MarkKind kind, SKPoint a, SKPoint b) => new()
     {
-        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Letters = Settings.Letters
+        Kind = kind, A = a, B = b, Color = kind == MarkKind.Highlight ? Settings.MarkerColor : Settings.Color, Size = Settings.LineSize, Filled = Settings.Filled, Font = Settings.Font, FontSize = Settings.FontSize, Letters = Settings.Letters, Shape = Settings.Shape, Figure = Settings.Figure, Quarters = Settings.Quarters
     };
 
     public static ImageDoc With(ImageDoc d, Mark m) => d.Add(new() { Name = m.Name, Mark = m, Blend = m.Kind == MarkKind.Highlight ? SKBlendMode.Multiply : SKBlendMode.SrcOver });

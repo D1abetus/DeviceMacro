@@ -22,6 +22,7 @@ static partial class WindowsScreenKeyboard
     static nint Window() => OperatingSystem.IsWindows() && FindWindow("OSKMainClass", null) is var w && w != 0 && IsWindowVisible(w) ? w : 0;
     internal static bool IsOpen => Window() != 0;
 
+    /// <summary>Only the shell may start it without administrator rights.</summary>
     static void Start() => Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "osk.exe")) { UseShellExecute = true })?.Dispose();
 
     static bool Runs()
@@ -41,22 +42,28 @@ static partial class WindowsScreenKeyboard
             nint window = Window();
             bool open = turn == Turn.Toggle ? window == 0 : turn == Turn.On;
             if (open == (window != 0)) return;
-            // Only the shell may start it without administrator rights.
             if (open) Start();
             // Windows refuses WM_CLOSE from ordinary programs to this window, but takes the command of its X button.
             else if (!PostMessage(window, systemCommand, close, 0) && IsOpen) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Windows did not let the On-Screen Keyboard be closed.");
-            long start = Environment.TickCount64, started = start;
-            for (; IsOpen != open; await Task.Delay(50, stop))
+            long begun = Environment.TickCount64, started = begun;
+            while (IsOpen != open)
             {
                 long now = Environment.TickCount64;
-                if (now - start > 15_000) throw new InvalidOperationException($"Windows did not {(open ? "open" : "close")} the On-Screen Keyboard.");
-                // Only one can run at a time, so a new one ends at once while the one that was just closed is still on its way out.
-                if (!open || now - started < 1000 || Runs()) continue;
-                Start();
-                started = now;
+                if (now - begun > (open ? 20_000 : 8000))
+                {
+                    Log.Write($"On-Screen Keyboard: its program is {(Runs() ? "" : "not ")}running");
+                    throw new InvalidOperationException($"Windows did not {(open ? "open" : "close")} the On-Screen Keyboard.");
+                }
+                // One that starts while the one before is still closing goes away without a window.
+                if (open && now - started > 1000 && !Runs())
+                {
+                    Start();
+                    started = now;
+                }
+                await Task.Delay(50, stop);
             }
             // So that the next step, or the person, can open it again right away.
-            for (start = Environment.TickCount64; !open && Runs() && Environment.TickCount64 - start < 2000;) await Task.Delay(50, stop);
+            for (begun = Environment.TickCount64; !open && Runs() && Environment.TickCount64 - begun < 2000;) await Task.Delay(50, stop);
         }
         finally { One.Release(); }
     }

@@ -22,7 +22,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Brush (B), Eraser (E) | Paint and erase, with size, hardness and opacity. The eraser is round or a box. |
 | Fill (G) | Fills what has nearly the same color. |
 | Text (T) | Click the image and write straight on it. The frame moves the text, its squares change the width and the size, and the round handle turns it. Buttons for bold, italic, underline and strikethrough, and Ctrl+B, Ctrl+I and Ctrl+U while you write. |
-| Arrow (A), Line (K), Box (R), Ellipse (O), Numbered step (N), Speech bubble, Highlighter (Q) | Mark things on the image. Each mark is a layer, so it can be moved and changed later. |
+| Arrow (A), Line (K), Box (R), Ellipse (O), Numbered step (N), Speech bubble, Highlighter (Q) | Mark things on the image. Each mark is a layer, so it can be moved and changed later. A numbered step is a circle, box, triangle, hexagon, star, heart, gear, check mark, X, question mark, exclamation mark, an arrow in one of eight directions, or only the number. |
+| Shapes (U) | 29 shapes in five groups: basic shapes, polygons and stars, arrows, callouts and symbols such as a check mark, a gear and a heart. They are lines or filled, can be turned, and look to where they are dragged. |
 | Blur and pixelate (P) | Hides a part of the image for good. **Pen** draws over it, **Box** hides a box, and **Layer** changes the whole layer or the selected part, with a slider for the strength and a button to apply it. |
 | Clone stamp (S) | Copies one place over another. |
 | Repair brush (J) | Takes away spots, scratches and small things. |
@@ -31,7 +32,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 | Function | What it does |
 | --- | --- |
-| File > New | Asks the size, with ready sizes for computers, TVs, phones, tablets, social media, streaming, app stores and printing. A star puts a size on the **Favorites** page. |
+| File > New | Asks the size, which is that of the copied image when there is one on the clipboard. It has ready sizes for computers, TVs, phones, tablets, social media, streaming, app stores and printing. A star puts a size on the **Favorites** page. |
 | File > Open, Save, Save as | Opens PNG, JPG, WebP, BMP, GIF and ICO, and saves PNG, JPG, WebP and BMP. An ImageMacro file (.imagemacro) keeps the layers. |
 | File > Make a QR code or barcode | Makes a [QR code](#qr-codes) or a [barcode](#barcodes). |
 | File > Read a QR code or barcode | Reads the codes in the open image, on the screen or in a file. Choosing any tool closes it, and the code maker too, which first asks about a code that is not saved. |
@@ -41,6 +42,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | File > Make a macro that finds this | Makes a macro that looks for the image, or the selected part, on the screen and moves the mouse there. |
 | File > Convert files | Makes copies of many images in another format or size. |
 | Edit | Undo, redo, cut, copy, paste, delete and fill. |
+| Many layers | Each layer has a check box. Shift and a click chooses all between two layers, Ctrl and a click one more, and Ctrl+A all of them after a click on the list (Ctrl+Shift+A always). The chosen layers are moved, copied, deleted, hidden and joined together, and their color, thickness and opacity change together. |
+| History | A list of what was done, above the layers, with Undo and Redo below it. A click goes back to how the image was then, or forward again. Drag the gap between the list and the layers to give one of them more room. |
 | Edit > Settings and shortcuts | Changes the shortcut of every tool and menu line, and what happens when an image is pasted or dropped. The shortcuts are on the home page in **Settings > Shortcuts > ImageMacro** too. |
 | Select | Everything, nothing, the other parts, or a soft edge for the selection. |
 | Image | Crop, trim, size, room around the image, turning, mirroring and joining all layers. |
