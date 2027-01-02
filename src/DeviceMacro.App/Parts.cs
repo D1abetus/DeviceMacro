@@ -33,16 +33,6 @@ public abstract class AppPart : Page
 
     public override void OnKey(KeyEventArgs e, bool down) => Open?.OnKey(e, down);
     public override void StopCapture() => Open?.StopCapture();
-
-    protected static Grid Frame(Control left, Control right, Control bar, Control main)
-    {
-        right.HorizontalAlignment = HorizontalAlignment.Right;
-        DockPanel.SetDock(right, Dock.Right);
-        var g = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10, Children = { new DockPanel { Children = { right, left } }, bar, main } };
-        Grid.SetRow(bar, 1);
-        Grid.SetRow(main, 2);
-        return g;
-    }
 }
 
 /// <summary>
@@ -110,7 +100,7 @@ sealed class ProfileChooser : StackPanel
         void Delete(Control from)
         {
             var profile = Shown;
-            Ui.Confirm(from, $"Delete \"{profile.Name}\"? Its buttons, lights, words and sounds go from every device, SoundMacro and VoiceMacro. Macros stay in the macro list.", "Delete", () => model.DeleteProfile(profile));
+            Ui.Confirm(from, $"Delete \"{profile.Name}\"? Its buttons, lights, words and sounds go from every device, MacroPad, SoundMacro and VoiceMacro. Macros stay in the macro list.", "Delete", () => model.DeleteProfile(profile));
         }
         void Rename(Control from)
         {
@@ -122,7 +112,7 @@ sealed class ProfileChooser : StackPanel
         void Copy() => model.AddProfile(Shown, part());
         ToolTip.SetTip(_profiles, part() switch
         {
-            _ when everywhere => "Changes the profile on all devices, in SoundMacro and in VoiceMacro at once",
+            _ when everywhere => "Changes the profile on all devices, in MacroPad, SoundMacro and VoiceMacro at once",
             DeviceIds.MacroPad => "Changes the profile in MacroPad only. The home page changes it everywhere.",
             DeviceIds.Sound => "Changes the profile in SoundMacro only. The home page changes it everywhere.",
             DeviceIds.Voice => "Changes the profile in VoiceMacro only. The home page changes it everywhere.",
@@ -162,20 +152,9 @@ sealed class ProfileChooser : StackPanel
     }
 }
 
-/// <summary>The row with the profile on SoundMacro and VoiceMacro.</summary>
-sealed class ProfileBar : DockPanel
+/// <summary>What the rows with a profile share.</summary>
+static class ProfileBar
 {
-    readonly ProfileChooser _profiles;
-
-    /// <param name="part">Whose profile shows.</param>
-    public ProfileBar(AppModel model, Func<string?> part)
-    {
-        LastChildFill = false;
-        var stop = StopAll(model);
-        SetDock(stop, Dock.Right);
-        Children.AddRange([stop, _profiles = new ProfileChooser(model, part)]);
-    }
-
     /// <summary>The button that stops every macro, with its shortcut in view.</summary>
     public static Button StopAll(AppModel model)
     {
@@ -186,8 +165,6 @@ sealed class ProfileBar : DockPanel
         stop.DetachedFromVisualTree += (_, _) => model.Changed -= Show;
         return stop;
     }
-
-    public void Reload() => _profiles.Reload();
 }
 
 /// <summary>The tab of a device: its picture, a light that tells whether it is connected, and its battery. The name is in the tip.</summary>
@@ -594,7 +571,7 @@ public sealed class ListenPart : AppPart
 {
     readonly AppModel _model;
     readonly ListenPage _page;
-    readonly ProfileBar _bar;
+    readonly ProfileChooser _profiles;
 
     public override string Title { get; }
     public ListenPage Page => _page;
@@ -605,7 +582,11 @@ public sealed class ListenPart : AppPart
     {
         (_model, _page) = (model, page);
         Title = page is VoicePage ? "VoiceMacro" : "SoundMacro";
-        Content = Frame(page.Head, page.Options, _bar = new ProfileBar(model, () => page.Part), page);
+        _profiles = new ProfileChooser(model, () => page.Part);
+        var rows = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 12, Children = { new EndsPanel { Children = { _profiles, ProfileBar.StopAll(model), page.Options } }, page.Head, page } };
+        Grid.SetRow(page.Head, 1);
+        Grid.SetRow(page, 2);
+        Content = rows;
     }
 
     public override string WindowTitle => _page.Number > 1 ? $"{Title} {_page.Number}" : Title;
@@ -620,7 +601,7 @@ public sealed class ListenPart : AppPart
 
     public override void Reload()
     {
-        _bar.Reload();
+        _profiles.Reload();
         _page.Reload();
     }
 

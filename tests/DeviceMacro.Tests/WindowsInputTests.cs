@@ -55,6 +55,27 @@ public class WindowsInputTests
 
     /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
     [Fact]
+    public async Task The_shortcut_of_VoiceMacro_tells_when_its_key_comes_up()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var keys = new App.HotKeys();
+        bool pressed = false, released = false;
+        keys.Pressed += use => pressed |= use == App.HotKeys.Use.Voice;
+        keys.Released += use => released |= use == App.HotKeys.Use.Voice;
+        keys.Set(App.HotKeys.Use.Voice, ["ControlLeft", "F9"]);
+        Assert.True(keys.WaitForChanges());
+        var input = new WindowsInput();
+        foreach (string k in new[] { "ControlLeft", "F9" }) input.Key(InputKeys.Find(k)!, true);
+        await Wait.Until(() => pressed, "pressed");
+        input.Key(InputKeys.Find("ControlLeft")!, false);
+        await Task.Delay(200);
+        Assert.False(released);
+        input.Key(InputKeys.Find("F9")!, false);
+        await Wait.Until(() => released, "released");
+    }
+
+    /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
+    [Fact]
     public async Task Shortcuts_of_macros_are_heard_and_can_change_places()
     {
         if (!OperatingSystem.IsWindows()) return;

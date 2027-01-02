@@ -164,7 +164,7 @@ public static class SoundClips
     }
 }
 
-/// <summary>Compares the newest sound with every template.</summary>
+/// <summary>Compares the newest sound with every template. Several templates can be of the same sound, and then the best of them counts.</summary>
 public sealed class SoundMatcher
 {
     /// <summary>Quieter than this never counts as a sound.</summary>
@@ -173,23 +173,26 @@ public sealed class SoundMatcher
     readonly IReadOnlyList<SoundTemplate> _templates;
     readonly float[] _heard;
     readonly int _longest;
+    readonly IReadOnlyList<int>? _owners;
     readonly long[] _lastHit;
     int _filled;
 
     /// <summary>Frames of 10 ms since the start.</summary>
     public long Frame { get; private set; }
 
-    public SoundMatcher(IReadOnlyList<SoundTemplate> templates)
+    /// <param name="owners">The number of the sound that each template is of, from 0 up. Null is one template for each sound.</param>
+    public SoundMatcher(IReadOnlyList<SoundTemplate> templates, IReadOnlyList<int>? owners = null)
     {
-        _templates = templates;
+        (_templates, _owners) = (templates, owners);
         _longest = templates.Count == 0 ? 1 : templates.Max(t => t.Frames);
         // Twice as long as needed, so that the frames only have to be moved now and then.
         _heard = new float[2 * _longest * SoundFeatures.Bands];
-        _lastHit = [.. templates.Select(_ => long.MinValue / 2)];
+        _lastHit = new long[owners == null ? templates.Count : owners.Count == 0 ? 0 : owners.Max() + 1];
+        Array.Fill(_lastHit, long.MinValue / 2);
     }
 
-    /// <summary>Scores one frame. Returns the template that was heard, or -1.</summary>
-    /// <param name="limits">For each template its threshold, or null when it is off, and its cooldown in seconds.</param>
+    /// <summary>Scores one frame. Returns the sound that was heard, or -1.</summary>
+    /// <param name="limits">For each sound its threshold, or null when it is off, and its cooldown in seconds.</param>
     public int Push(float[] frame, Func<int, (double? Threshold, double Cooldown)> limits, float[] scores)
     {
         const int bands = SoundFeatures.Bands;
@@ -200,18 +203,20 @@ public sealed class SoundMatcher
         }
         frame.CopyTo(_heard, _filled++ * bands);
         Frame++;
-        int best = -1;
-        double by = 0;
+        Array.Clear(scores);
         for (int i = 0; i < _templates.Count; i++)
         {
             var t = _templates[i];
-            double score = 0;
-            if (Frame >= t.Frames)
-            {
-                var window = _heard.AsSpan((_filled - t.Frames) * bands, t.Frames * bands);
-                if (TensorPrimitives.Max<float>(window) >= Quietest) score = Math.Max(0, t.Score(window));
-            }
-            scores[i] = (float)score;
+            if (Frame < t.Frames) continue;
+            var window = _heard.AsSpan((_filled - t.Frames) * bands, t.Frames * bands);
+            int sound = _owners?[i] ?? i;
+            if (TensorPrimitives.Max<float>(window) >= Quietest) scores[sound] = Math.Max(scores[sound], (float)t.Score(window));
+        }
+        int best = -1;
+        double by = 0;
+        for (int i = 0; i < _lastHit.Length; i++)
+        {
+            double score = scores[i];
             var (threshold, cooldown) = limits(i);
             // Of several sounds at once, the one furthest above its own threshold wins.
             if (threshold is { } least && score >= least && Frame - _lastHit[i] >= cooldown * SoundFeatures.Rate / SoundFeatures.Hop && (best < 0 || score - least > by)) (best, by) = (i, score - least);
@@ -221,13 +226,13 @@ public sealed class SoundMatcher
     }
 
     /// <summary>
-    /// How one template scores, frame by frame, when a recording plays between silences. The recording starts at frame Lead.
+    /// How well the templates of one sound match, frame by frame, when a recording plays between silences. The recording starts at frame Lead.
     /// </summary>
-    public static (float[] Scores, int Lead) Track(SoundTemplate template, float[] recording)
+    public static (float[] Scores, int Lead) Track(IReadOnlyList<SoundTemplate> templates, float[] recording)
     {
-        int lead = template.Frames + 10;
+        int lead = templates.Max(t => t.Frames) + 10;
         var frames = new SoundFeatures().Push([.. new float[lead * SoundFeatures.Hop], .. recording, .. new float[SoundFeatures.Rate / 2]]);
-        var matcher = new SoundMatcher([template]);
+        var matcher = new SoundMatcher(templates, [.. templates.Select(_ => 0)]);
         var one = new float[1];
         return ([.. frames.Select(f => { matcher.Push(f, _ => (null, 0), one); return one[0]; })], lead);
     }

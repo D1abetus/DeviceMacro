@@ -37,6 +37,8 @@ public sealed partial class HotKeys : IDisposable
     uint _thread;
 
     public event Action<Use>? Pressed;
+    /// <summary>The key of VoiceMacro's shortcut came up. Ctrl and the like may come up before it.</summary>
+    public event Action<Use>? Released;
     /// <summary>Another program has the shortcut already.</summary>
     public event Action<Use>? Taken;
     /// <summary>The same two for the shortcut of a macro, by the macro's id.</summary>
@@ -137,7 +139,11 @@ public sealed partial class HotKeys : IDisposable
         while (GetMessage(out var m, 0, 0, 0) > 0)
         {
             int id = (int)m.W;
-            if (m.Kind == HotKey) Tell(id, Pressed, MacroPressed);
+            if (m.Kind == HotKey)
+            {
+                Tell(id, Pressed, MacroPressed);
+                if (id == (int)Use.Voice) _ = WaitForRelease(Use.Voice, (int)(m.L >> 16) & 0xFFFF);
+            }
             if (m.Kind == Settled) _settled.Set();
             if (m.Kind != Change) continue;
             UnregisterHotKey(0, id);
@@ -147,6 +153,13 @@ public sealed partial class HotKeys : IDisposable
             if (_fromWindows != null && (held & 8) != 0) _fromWindows.Set(id, (held, key));
             else Tell(id, Taken, MacroTaken);
         }
+    }
+
+    /// <summary>Windows tells only when a shortcut is pressed, so the key is looked at until it is up.</summary>
+    async Task WaitForRelease(Use use, int key)
+    {
+        while (GetAsyncKeyState(key) < 0) await Task.Delay(15).ConfigureAwait(false);
+        Released?.Invoke(use);
     }
 
     void Tell(int id, Action<Use>? use, Action<string>? macro)

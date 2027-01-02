@@ -247,7 +247,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 | --- | --- |
 | General | **Updates:** looks for a new version always when the window opens, once a week, or only when you press the button. Nothing is installed before you press **Update now**. Also the [statistics](#statistics) and the [start guide](#start-guide). |
 | Audio | The sound settings of every part in one place: outputs, the audio input, VoiceMacro's microphone and what SoundMacro listens to. |
-| Shortcuts | **General** has **Stop all macros** and the keys that start and stop VoiceMacro and SoundMacro. **Macro Recorder** and **ClipMacro** have their keys for recording, playing, pausing and stopping. **ImageMacro** and **VideoMacro** have the keys of every tool and menu line, with a search. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
+| Shortcuts | **General** has **Stop all macros** and the keys of VoiceMacro and SoundMacro. They start and stop listening, and that of VoiceMacro can also listen only while it is held down. **Macro Recorder** and **ClipMacro** have their keys for recording, playing, pausing and stopping. **ImageMacro** and **VideoMacro** have the keys of every tool and menu line, with a search. It tells when the same key is in two places. The keys can be changed on the parts' own pages too. |
 | Connections | Sets up [OBS and Discord](#obs-and-discord) and the [controller that macros press](#game-controllers). |
 | Battery | The level of the [battery warning](README.md#good-to-know). |
 | Theme | The colors, the text size and the movement. See [Themes and text size](#themes-and-text-size). |
