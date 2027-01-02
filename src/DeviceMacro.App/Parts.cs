@@ -543,7 +543,7 @@ public sealed class DevicesPart : AppPart
         fly.ShowAt(from);
         foreach (var p in _pages) if (!p.Status.Connected && !p.Session.Off) p.Session.Reconnect();
         IReadOnlyList<ConnectedDevice> found;
-        try { found = await Task.Run(DeviceScan.List); }
+        try { found = await Task.Run(() => _model.DeviceCheck?.List() ?? DeviceScan.List()); }
         catch (Exception e)
         {
             Log.Write($"Device check failed: {e}");
@@ -553,7 +553,22 @@ public sealed class DevicesPart : AppPart
         list.Children.Clear();
         // First what is connected, the supported ones on top.
         list.Children.Add(Ui.Heading("Everything Windows sees"));
-        foreach (var d in found) list.Children.Add(DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? DeviceScan.Support(d.Tested) : "", d.Supported));
+        foreach (var d in found)
+        {
+            var row = DeviceRow($"{d.Name}  ({d.Code})", d.Supported ? DeviceScan.Support(d.Tested) : "", d.Supported);
+            // Other Logitech devices can be asked, and a receiver tells what is behind it.
+            if (!d.Supported && d.IsLogitech && _model.DeviceCheck is { } check)
+            {
+                var ask = Ui.Button("Check", () =>
+                {
+                    fly.Hide();
+                    _ = NewDeviceWindow.Check(_model, check, null, d);
+                }, "Asks the device what it has. Nothing is changed in it.");
+                DockPanel.SetDock(ask, Dock.Right);
+                row = new DockPanel { Children = { ask, row } };
+            }
+            list.Children.Add(row);
+        }
         if (found.Count == 0) list.Children.Add(Ui.Hint("No keyboards, mice or similar devices found."));
         list.Children.Add(Ui.Heading("Supported devices"));
         foreach (var p in _pages.OrderByDescending(p => p.Status.Present))

@@ -9,4 +9,6 @@ public sealed partial class Config
     public bool NoChangeNotices { get; set; }
     /// <summary>No notice when something new is plugged in.</summary>
     public bool NoNewDeviceNotices { get; set; }
+    /// <summary>What has been plugged in, so that each device is told about only once. Null until the first look.</summary>
+    public List<string>? SeenDevices { get; set; }
 }

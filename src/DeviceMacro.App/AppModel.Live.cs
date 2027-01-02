@@ -5,6 +5,8 @@ namespace DeviceMacro.App;
 /// <summary>What lights and keys show by themselves, and what macros do to them.</summary>
 public sealed partial class AppModel
 {
+    /// <summary>What is plugged in, and the questions to devices that are not known. Null when nothing is looked at.</summary>
+    public IDeviceCheck? DeviceCheck { get; init; }
     readonly LightFeed _feed;
     readonly DeckFacts _facts;
     /// <summary>What Claude Code on this computer tells and asks. Nothing of it goes to the network.</summary>
