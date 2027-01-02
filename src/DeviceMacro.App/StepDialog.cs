@@ -2194,7 +2194,7 @@ public sealed class StepDialog : Dialog
         List<Control> all = [move];
         if (s.MoveThere == true)
             all.Add(Inside("Move the mouse",
-                [.. what == "pixel" ? Array.Empty<Control>() : [Ui.Choice<bool>([($"to the middle of the {what}", false), ($"to a random spot on the {what}", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null)],
+                [.. what == "pixel" ? Array.Empty<Control>() : [new SpotPicker(what, s.AnySpot == true ? null : s.MouseSpot ?? SpotOn.Middle, v => (s.AnySpot, s.MouseSpot) = (v == null ? true : null, v is null or SpotOn.Middle ? null : v), true)],
                 .. many == null ? Array.Empty<Control>() : [OneOfMany(s, $"{many}, go to")], Wander(s)]));
         bool saves = s.SpotVariable != null || more != null && MacroVariables.Clean(s.Variable).Length > 0;
         all.Add(Check("Save variable", saves, v => Redraw(() =>

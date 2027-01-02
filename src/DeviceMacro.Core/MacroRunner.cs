@@ -459,7 +459,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     async Task GoToFound(MacroStep s, Area found, Area? saved = null)
     {
         bool move = s.MoveThere == true;
-        var spot = move && s.AnySpot == true ? (found.X + Random.Shared.Next(found.Width), found.Y + Random.Shared.Next(found.Height)) : found.Middle;
+        var spot = move && s.AnySpot == true ? (found.X + Random.Shared.Next(found.Width), found.Y + Random.Shared.Next(found.Height)) : found.At(move ? s.MouseSpot ?? SpotOn.Middle : SpotOn.Middle);
         SavePlace(s, saved ?? found, saved == null || saved == found ? spot : null);
         if (move) await Go(spot, s.Wander);
     }

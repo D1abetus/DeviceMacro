@@ -189,6 +189,8 @@ public class ObjectTests
             With(Find("horse"), s => (s.SpotVariable, s.Which, s.SavedWhich) = ("object", WhichPlace.None, WhichPlace.Right)), Say("{object_x}, {object_y}"),
             With(Find("horse"), s => (s.SpotVariable, s.SavesSpot, s.SavesArea) = ("only", false, true)), Say("{only_x} {only_left}"));
         Assert.Empty(failed);
+        var corner = await Play(new(), Dog(s => (s.MouseSpot, s.SavedSpot) = (SpotOn.TopLeft, SpotOn.Middle)), Say("{object_left},{object_top} {object_x},{object_y}"));
+        Assert.Equal(corner.Item2[0].Replace("move:", "text:") + " 205,120", corner.Item2[1]);
         Assert.Equal(5, log.Count(l => l.StartsWith("text:")));
         var said = log.Where(l => l.StartsWith("text:")).ToList();
         var numbers = System.Text.RegularExpressions.Regex.Matches(said[0], @"\d+").Select(m => int.Parse(m.Value)).ToArray();
@@ -311,6 +313,19 @@ public class ObjectTests
             Box("Move the mouse")!.IsChecked = true;
             Dispatcher.UIThread.RunJobs();
             Assert.Null(Box(area));
+            Button? Spot(string text) => d.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => Avalonia.Automation.AutomationProperties.GetName(b) == $"Mouse: {text}");
+            void Press(string text) => Spot(text)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(what != "pixel", Spot("Random spot") != null);
+            if (what != "pixel")
+            {
+                Press("Random spot");
+                Assert.Equal((true, null), (d.Step.AnySpot, d.Step.MouseSpot));
+                Press("The bottom right corner");
+                Assert.Equal((null, SpotOn.BottomRight), (d.Step.AnySpot, d.Step.MouseSpot));
+                Assert.Contains("to the bottom right corner", MacroText.Details(d.Step));
+                Press("The middle");
+                Assert.Equal((null, null), (d.Step.AnySpot, d.Step.MouseSpot));
+            }
             Box("Save variable")!.IsChecked = true;
             Dispatcher.UIThread.RunJobs();
             Assert.Equal([$"{what}_x", $"{what}_y"], MacroVariables.Place(d.Step));

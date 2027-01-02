@@ -612,6 +612,7 @@ public static class MacroText
         }
         Add(s is { Kind: StepKind.Screenshot, Shot: ShotAfter.Open or ShotAfter.SaveAndOpen }, $"opens ImageMacro{(s.OpenIn == OpenIn.Window ? " in a new window" : "")}{(s.OpensMinimized == true ? " minimized" : "")}");
         Add(s.AnySpot == true && !stays, "random spot");
+        Add(s is { MoveThere: true, AnySpot: not true, MouseSpot: not (null or SpotOn.Middle) }, $"to {Spots.First(p => p.Value == (s.MouseSpot ?? SpotOn.Middle)).Name}");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
         Add(s.SavedSpot is not (null or SpotOn.Middle) && MacroVariables.Spot(s) != null, $"X and Y from {Spots.First(p => p.Value == (s.SavedSpot ?? SpotOn.Middle)).Name}");
         Add(s.SavedWhich != null && s.SavedWhich != (s.Which ?? WhichPlace.Top) && MacroVariables.Place(s).Count > 0, $"variables from {Places.First(p => p.Value == (s.SavedWhich ?? WhichPlace.Top)).Name}");

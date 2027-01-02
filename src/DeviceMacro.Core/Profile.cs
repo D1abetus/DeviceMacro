@@ -144,6 +144,8 @@ public sealed class MacroStep
     public WhichPlace? Which { get; set; }
     /// <summary>Goes to any spot of the image or text instead of its middle.</summary>
     public bool? AnySpot { get; set; }
+    /// <summary>The spot of it that the mouse goes to, when that is not any spot. Null is the middle.</summary>
+    public SpotOn? MouseSpot { get; set; }
     /// <summary>How many rounds, and 0 is without an end. For a mouse click, 2 is a double click. For a change on the screen, how many percent of the area must change, or null for any change.</summary>
     public int? Count { get; set; }
     /// <summary>How many notches a wheel step turns: up and right are positive. Up to version 0.36 they were in Y, also when that was the place where the mouse goes first.</summary>

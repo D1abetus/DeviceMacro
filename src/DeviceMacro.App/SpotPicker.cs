@@ -14,12 +14,13 @@ public sealed class SpotPicker : UserControl
     static readonly SpotOn[] Order = [SpotOn.TopLeft, SpotOn.Top, SpotOn.TopRight, SpotOn.Left, SpotOn.Middle, SpotOn.Right, SpotOn.BottomLeft, SpotOn.Bottom, SpotOn.BottomRight];
     static readonly double[] Turns = [-45, 0, 45, -90, 0, 90, -135, 180, 135];
 
-    /// <param name="now">Null is where the mouse goes, which only older macros have.</param>
     /// <param name="what">What has the spots, such as "object".</param>
-    public SpotPicker(string what, SpotOn? now, Action<SpotOn> set)
+    /// <param name="now">Null is a random spot. For variables it is the one that the mouse goes to, which only older macros have.</param>
+    /// <param name="mouse">It is for where the mouse goes, and not for X and Y in variables. A random spot can be chosen too.</param>
+    public SpotPicker(string what, SpotOn? now, Action<SpotOn?> set, bool mouse = false)
     {
         var chosen = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 220 };
-        List<(SpotOn Value, Button Button)> all = [];
+        List<(SpotOn? Value, Button Button)> all = [];
         void Show()
         {
             foreach (var (value, button) in all)
@@ -30,9 +31,11 @@ public sealed class SpotPicker : UserControl
                 else button.Foreground = on ? Brushes.White : Ui.Ink;
                 AutomationProperties.SetItemStatus(button, on ? "Chosen" : "");
             }
-            chosen.Text = now == null ? "X and Y are the random spot that the mouse goes to." : $"X and Y are {MacroText.Spots.First(s => s.Value == now).Name} of the {what}.";
+            string spot = now == null ? "" : $"{MacroText.Spots.First(s => s.Value == now).Name} of the {what}.";
+            chosen.Text = mouse ? now == null ? $"The mouse goes to a random spot on the {what}." : $"The mouse goes to {spot}"
+                : now == null ? "X and Y are the random spot that the mouse goes to." : $"X and Y are {spot}";
         }
-        Button Add(SpotOn value, object content, string name)
+        Button Add(SpotOn? value, object content, string name)
         {
             var b = new Button { Content = content };
             AutomationProperties.SetName(b, name);
@@ -49,7 +52,7 @@ public sealed class SpotPicker : UserControl
             Shape picture = Order[i] == SpotOn.Middle
                 ? new Rectangle { Width = 20, Height = 20, RadiusX = 4, RadiusY = 4 }
                 : new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M10,1 L17,10 H12 V19 H8 V10 H3 Z"), Width = 20, Height = 20, RenderTransform = new RotateTransform(Turns[i]) };
-            var b = Add(Order[i], picture, name);
+            var b = Add(Order[i], picture, mouse ? $"Mouse: {name}" : name);
             (b.Width, b.Height, b.Padding) = (38, 38, default);
             (b.HorizontalContentAlignment, b.VerticalContentAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
             ToolTip.SetTip(b, name);
@@ -57,7 +60,9 @@ public sealed class SpotPicker : UserControl
             pad.Children.Add(b);
         }
         chosen.VerticalAlignment = VerticalAlignment.Center;
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { pad, chosen } };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { pad, chosen } };
+        // Below the picture, so that it does not look like the name of an arrow.
+        Content = mouse ? Ui.Column(row, Add(null, "Random spot", "Mouse: Random spot")) : row;
         Show();
     }
 }
