@@ -14,7 +14,9 @@ public sealed class ShortcutPicker : UserControl
     /// <summary>What is shown, and what was given on last.</summary>
     List<string> _keys, _given;
 
-    public bool Listening { get; private set; }
+    public bool Listening { get => _listening; private set => _listening = value; }
+    /// <summary>Read from the thread of the keyboard too.</summary>
+    volatile bool _listening;
 
     /// <param name="allow">Asked before the keys are given on, once all of them are up again. False brings the old ones back.</param>
     public ShortcutPicker(IEnumerable<string>? keys, Action<List<string>> set, Func<List<string>, Task<bool>>? allow = null)
@@ -88,6 +90,32 @@ public sealed class ShortcutPicker : UserControl
         e.Handled = true;
         string id = MacroEditor.KeyId(e.PhysicalKey);
         if (InputKeys.Find(id) == null) return;
+        Key(id, down);
+    }
+
+    /// <summary>While the keys are asked for, Windows does not get them. Otherwise Win + Shift + S would open its own tool, and Win the Start menu.</summary>
+    public void HearAll(AppModel model, Window window)
+    {
+        if (model.Watcher is not { } watcher) return;
+        bool front = window.IsActive;
+        window.Activated += (_, _) => front = true;
+        window.Deactivated += (_, _) => front = false;
+        var mine = new HashSet<string>();
+        IDisposable? watch = null;
+        window.Opened += (_, _) => watch = watcher.Watch(true, false, e =>
+        {
+            if (e.Key is not { } id || InputKeys.Find(id) == null) return false;
+            // What went down here also goes up here.
+            bool takes;
+            lock (mine) takes = e.Down ? front && Listening && (mine.Add(id) || true) : mine.Remove(id);
+            if (takes) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (Listening) Key(id, e.Down); });
+            return takes;
+        });
+        window.Closed += (_, _) => watch?.Dispose();
+    }
+
+    void Key(string id, bool down)
+    {
         bool first = _held.Count == 0;
         if (down ? !_held.Add(id) : !_held.Remove(id)) return;
         if (down) Change(first ? [id] : _keys.Append(id));

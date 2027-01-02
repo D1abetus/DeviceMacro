@@ -92,6 +92,12 @@ public sealed class ShortcutRow : UserControl
     public static void Change(AppModel model, HotKeys.Use use, Control from)
     {
         bool clips = Shortcuts.OfClips.Contains(use);
+        if (Shortcuts.OfScreen.Contains(use))
+        {
+            _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys),
+                $"{Shortcuts.About(use)} Works in every program and game while DeviceMacro is running, also from the tray. The picture opens in ImageMacro and is copied. Windows' own shortcuts, such as Win + Shift + S, can be used too: Windows does not get them then.", "ImageMacro shortcut").Open(from);
+            return;
+        }
         _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys), $"{Shortcuts.About(use)} " + (use == HotKeys.Use.StopAll
             ? "The same shortcut is used in every part of the app. The key does not reach other programs."
             : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : use == HotKeys.Use.StopAll ? "Stop all macros" : null).Open(from);
@@ -126,6 +132,7 @@ public class ShortcutWindow : Dialog
         SetBody(body);
         // The shortcut that is chosen here must not start anything yet.
         var aside = model.Recorder.StepAside();
+        _picker.HearAll(model, this);
         Closed += (_, _) =>
         {
             _picker.Stop();

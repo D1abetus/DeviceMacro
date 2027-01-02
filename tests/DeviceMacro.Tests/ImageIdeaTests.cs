@@ -388,4 +388,79 @@ public class ImageIdeaTests
         }
         finally { ScrollCapture.Settle = was; }
     }
+
+    [AvaloniaFact]
+    public async Task A_shortcut_of_Windows_opens_ImageMacro_instead()
+    {
+        // What Windows does is played by the two below: it refuses the shortcut, and then the keyboard is watched.
+        var was = WinKeys.Modifiers;
+        uint held = 0;
+        WinKeys.Modifiers = () => held;
+        try
+        {
+            var board = new FakeWatcher();
+            var got = new System.Collections.Concurrent.ConcurrentQueue<int>();
+            using var keys = new WinKeys(board, got.Enqueue);
+            Assert.Equal(0, board.Count);
+            keys.Set(7, HotKeys.Parse(Shortcuts.Snipping));
+            held = 8;
+            Assert.False(board.Key("KeyS", true));
+            board.Key("KeyS", false);
+            held = 8 | 4;
+            Assert.False(board.Key("KeyD", true));
+            Assert.True(board.Key("KeyS", true, 1000));
+            // It repeats while it is down, and is for one capture only.
+            Assert.True(board.Key("KeyS", true, 1500));
+            Assert.True(board.Key("KeyS", false, 1600));
+            Assert.False(board.Key("KeyS", false));
+            await Until(() => got.Count == 1, "the capture");
+            Assert.True(board.Key("KeyS", true, 2000));
+            await Until(() => got.Count == 2, "another capture");
+            // The keyboard is left alone when nothing needs it.
+            keys.Set(7, null);
+            Assert.Equal(0, board.Count);
+        }
+        finally { WinKeys.Modifiers = was; }
+        Assert.Contains("locks", Shortcuts.Shape(["MetaLeft", "KeyL"]));
+        Assert.Equal("", Shortcuts.Shape(Shortcuts.Snipping));
+    }
+
+    [AvaloniaFact]
+    public async Task The_whole_screen_comes_to_ImageMacro_from_a_shortcut()
+    {
+        File.Delete(Paths.Config);
+        var desk = new FakeDesktop();
+        desk.Fill(new(0, 0, 400, 300), new(10, 200, 30));
+        var board = new FakeWatcher();
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), deck: new FakeDeck(), desktop: desk, watcher: board);
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        Jobs();
+        var ask = new ShortcutWindow(model, "Capture a part of the screen", () => model.Config.ScreenPartKeys, k => Shortcuts.Set(model.Config, HotKeys.Use.ScreenPart, k), "");
+        ask.Show();
+        ask.Activate();
+        Jobs();
+        Press(ask, "Set by pressing keys");
+        foreach (string k in Shortcuts.Snipping) Assert.True(board.Key(k, true));
+        foreach (string k in Shortcuts.Snipping) Assert.True(board.Key(k, false));
+        await Until(() => model.Config.ScreenPartKeys.Count == 3, "the keys");
+        Assert.Equal(Shortcuts.Snipping, model.Config.ScreenPartKeys);
+        // Afterwards they are for Windows again.
+        Assert.False(board.Key("MetaLeft", true));
+        ask.Close();
+        Jobs();
+
+        var keys = new Window { Content = new ScreenKeys(model), Width = 700, Height = 420 };
+        keys.Show();
+        Jobs();
+        UiTests.Shot(keys, "screen-keys");
+        keys.Close();
+        model.OnHotKey(HotKeys.Use.ScreenAll);
+        await Until(() => w.ImageWindows.Count == 1, "a window");
+        var part = (ImagePart)w.ImageWindows[0].Part;
+        await Until(() => part.Image != null, "the picture");
+        Assert.Equal((400, 300, new SKColor(10, 200, 30)), (part.Image!.Width, part.Image.Height, part.Image.Layer.Pixels!.GetPixel(5, 5)));
+        w.ImageWindows[0].Close();
+        w.Close();
+    }
 }

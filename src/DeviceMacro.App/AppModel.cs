@@ -52,7 +52,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public Gamepad Gamepad { get; }
     /// <summary>Records clips for the "Record sound" step.</summary>
     public ClipRecorder? Clips { get; }
-    readonly HotKeys _keys = new();
+    readonly HotKeys _keys;
     readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? WindowsLoad.Shared : null;
     readonly IInputWatcher? _watcher;
     readonly IInputSender _input;
@@ -118,6 +118,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         Vocals = vocals;
         Updater = updater;
         _input = input;
+        _keys = new(watcher);
         bool first = !File.Exists(Paths.Config);
         Config = Config.Load(Paths.Config, out var problem);
         // Nothing is new to someone who has just begun.
@@ -311,10 +312,14 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _ => $"{Shortcuts.FullName(use)} ({MacroText.Keys(Shortcuts.Keys(Config, use))})"
     };
 
+    /// <summary>A shortcut asks for a capture of the screen.</summary>
+    public event Action<HotKeys.Use>? ScreenAsked;
+
     internal void OnHotKey(HotKeys.Use use)
     {
         if (use == HotKeys.Use.Voice) ToggleListening(_voices);
         else if (use == HotKeys.Use.Sound) ToggleListening(_soundListeners);
+        else if (Shortcuts.OfScreen.Contains(use)) ScreenAsked?.Invoke(use);
         else if (Shortcuts.OfClips.Contains(use)) ClipParts.OnHotKey(use);
         else Recorder.OnHotKey(use);
     }
@@ -517,6 +522,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         // While a macro is recorded, a shortcut belongs to what is recorded.
         bool clips = !Recorder.Aside && Recorder.State != RecorderState.Recording && ClipParts.Any;
         foreach (var use in Shortcuts.OfClips) _keys.Set(use, clips ? Shortcuts.Keys(Config, use) : null);
+        bool screen = !Recorder.Aside && Recorder.State != RecorderState.Recording && Desktop != null;
+        foreach (var use in Shortcuts.OfScreen) _keys.Set(use, screen ? Shortcuts.Keys(Config, use) : null);
         Recorder.SetKeys();
     }
 

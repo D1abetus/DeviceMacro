@@ -170,16 +170,16 @@ public sealed class HomePage : Page
         if (ImageMacro is { } images)
         {
             _imageKeys = new Images.ImageKeysPanel(_model, images.Commands);
-            Long("ImageMacro", _imageKeys);
+            Long("ImageMacro", _imageKeys, new Images.ScreenKeys(_model));
         }
         if (VideoMacro is { } videos)
         {
             _videoKeys = new Images.ImageKeysPanel(_model, videos.Commands, "VideoMacro", Videos.VideoPart.Fixed);
             Long("VideoMacro", _videoKeys);
         }
-        void Long(string name, Control keys)
+        void Long(string name, Control keys, Control? first = null)
         {
-            var title = Ui.Column(Ui.Heading(name), Ui.Hint($"These work only in {name}."));
+            var title = first == null ? Ui.Column(Ui.Heading(name), Ui.Hint($"These work only in {name}.")) : Ui.Column(Ui.Heading(name), first, Ui.Hint($"The rest work only in {name}."));
             title.Margin = new Thickness(0, 0, 0, 10);
             DockPanel.SetDock(title, Dock.Top);
             // Its list is long, so only the list moves and the search stays in sight.

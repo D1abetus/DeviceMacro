@@ -46,6 +46,7 @@ When no image is open, big buttons open, make, paste or capture one, and the ima
 | File > Export | Chooses the format, size and quality, and shows how big the file will be. |
 | File > Capture a part of the screen, Capture the whole screen | Takes a screenshot straight into the editor. |
 | File > Capture while scrolling (Ctrl+Alt+C) | Draw the part of a web page or a list that scrolls. It is scrolled to its end, and the pictures are joined into one long image. Leave the mouse alone meanwhile: Esc or moving the mouse stops it and keeps what was captured. |
+| Shortcuts in every program | A part of the screen, the whole screen and capturing while scrolling can have a shortcut that works in every program and game while DeviceMacro is running. **Win + Shift + S** can open ImageMacro instead of Windows' own tool. The picture is copied too, so you can paste it at once. Set them in **Settings > Shortcuts > ImageMacro** on the home page. |
 | File > To a Stream Deck key | Puts the image, or the selected part, on a key. |
 | File > Make a macro that finds this | Makes a macro that looks for the image, or the selected part, on the screen and moves the mouse there. |
 | File > Convert files | Makes copies of many images in another format or size. |

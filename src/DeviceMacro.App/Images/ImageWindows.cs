@@ -383,6 +383,31 @@ public sealed class ImageKeysPanel : UserControl
     }
 }
 
+/// <summary>The shortcuts that capture the screen in every program.</summary>
+public sealed class ScreenKeys : UserControl
+{
+    public ScreenKeys(AppModel model)
+    {
+        var rows = Ui.Column(Ui.Hint("These work in every program and game while DeviceMacro is running. The picture opens in ImageMacro and is copied too."));
+        foreach (var use in Shortcuts.OfScreen) rows.Children.Add(Ui.Field(Shortcuts.NameOf(use), new ShortcutRow(model, use)));
+        var snipping = Ui.Button("Use Win + Shift + S for a part of the screen", () => _ = Take(), "ImageMacro opens instead of Windows' Snipping Tool, as long as DeviceMacro is running");
+        rows.Children.Add(snipping);
+        async Task Take()
+        {
+            List<string> keys = [.. Shortcuts.Snipping];
+            if (await Shortcuts.MakeRoom(model.Config, this, keys, model.Config.ScreenPartKeys) is not { } room) return;
+            room();
+            model.Config.ScreenPartKeys = keys;
+            model.Touch();
+        }
+        void Show() => snipping.IsVisible = HotKeys.Parse(model.Config.ScreenPartKeys) != HotKeys.Parse(Shortcuts.Snipping);
+        Show();
+        Content = rows;
+        AttachedToVisualTree += (_, _) => { model.Changed += Show; Show(); };
+        DetachedFromVisualTree += (_, _) => model.Changed -= Show;
+    }
+}
+
 /// <summary>The settings of ImageMacro. Changes are kept as they are made.</summary>
 public sealed class ImageSettingsWindow : Dialog
 {
@@ -397,7 +422,7 @@ public sealed class ImageSettingsWindow : Dialog
         AutomationProperties.SetName(adds, "When an image is pasted or dropped");
         var general = Ui.Column(Ui.Field("When an image is pasted or dropped and another one is open", adds), Ui.Hint("When nothing is open, it always opens by itself."));
         static TabItem Tab(string name, Control body) => new() { Header = name, FontSize = 16, Content = new ContentControl { Content = body, FontSize = 14 } };
-        SetBody(new TabControl { Width = 600, Height = 560, Padding = new Thickness(0, 14, 0, 0), Items = { Tab("Shortcuts", _keys), Tab("General", general) } });
+        SetBody(new TabControl { Width = 600, Height = 560, Padding = new Thickness(0, 14, 0, 0), Items = { Tab("Shortcuts", _keys), Tab("Everywhere", new ScreenKeys(model)), Tab("General", general) } });
     }
 
     protected override void OnKey(KeyEventArgs e, bool down) => _keys.OnKey(e, down);

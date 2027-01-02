@@ -604,6 +604,15 @@ public sealed partial class ImagePart : AppPart
 
     internal void TakeCapture(Picture picture) => AddTab(ImageDoc.Of(FromScreen(picture)), $"Screenshot {DateTime.Now:yyyy-MM-dd HH.mm.ss}", null);
 
+    /// <summary>It can be pasted to another program at once, as after Windows' own tool.</summary>
+    /// <param name="tells">Something that the person should know about it, or nothing.</param>
+    internal async Task TakeAndCopy(Picture picture, string tells)
+    {
+        var image = FromScreen(picture);
+        AddTab(ImageDoc.Of(image), $"Screenshot {DateTime.Now:yyyy-MM-dd HH.mm.ss}", null);
+        if (await Put(image)) Tell($"The capture is copied too, so you can paste it in another program. {tells}".Trim());
+    }
+
     /// <summary>A screenshot of a macro comes to a tab of its own.</summary>
     /// <param name="file">Where the macro has saved it, or null.</param>
     internal void TakeShot(Picture picture, string? file)

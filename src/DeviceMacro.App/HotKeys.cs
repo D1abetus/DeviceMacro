@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
@@ -24,7 +25,7 @@ public sealed partial class HotKeys : IDisposable
     [LibraryImport("kernel32.dll")]
     private static partial uint GetCurrentThreadId();
 
-    public enum Use { Voice = 1, Sound, Record, Play, StopAll, Capture, RecordPause, PlayPause, OnlyRecord, OnlyPlay, OnlyStop, OnlyPause, Step, ClipRecordPause, ClipRecordStop, ClipPlayPause, ClipPlayStop, ClipRecord, ClipPlay, ClipStop, ClipPause }
+    public enum Use { Voice = 1, Sound, Record, Play, StopAll, Capture, RecordPause, PlayPause, OnlyRecord, OnlyPlay, OnlyStop, OnlyPause, Step, ClipRecordPause, ClipRecordStop, ClipPlayPause, ClipPlayStop, ClipRecord, ClipPlay, ClipStop, ClipPause, ScreenPart, ScreenAll, ScreenScroll }
 
     const uint HotKey = 0x0312, Quit = 0x0012, Change = 0x8000, Settled = 0x8001, NoRepeat = 0x4000;
 
@@ -41,8 +42,12 @@ public sealed partial class HotKeys : IDisposable
     /// <summary>The same two for the shortcut of a macro, by the macro's id.</summary>
     public event Action<string>? MacroPressed, MacroTaken;
 
-    public HotKeys()
+    /// <summary>Takes those that Windows does not give. Null when the keyboard can't be watched.</summary>
+    readonly WinKeys? _fromWindows;
+
+    public HotKeys(IInputWatcher? watcher = null)
     {
+        _fromWindows = watcher == null ? null : new(watcher, id => Tell(id, Pressed, MacroPressed));
         if (!OperatingSystem.IsWindows()) return;
         new Thread(Loop) { IsBackground = true, Name = "Hot keys" }.Start();
         _ready.Wait();
@@ -136,7 +141,11 @@ public sealed partial class HotKeys : IDisposable
             if (m.Kind == Settled) _settled.Set();
             if (m.Kind != Change) continue;
             UnregisterHotKey(0, id);
-            if (m.L != 0 && !RegisterHotKey(0, id, (uint)(m.L >> 16) | NoRepeat, (uint)(m.L & 0xFFFF))) Tell(id, Taken, MacroTaken);
+            _fromWindows?.Set(id, null);
+            var (held, key) = ((uint)(m.L >> 16), (uint)(m.L & 0xFFFF));
+            if (m.L == 0 || RegisterHotKey(0, id, held | NoRepeat, key)) continue;
+            if (_fromWindows != null && (held & 8) != 0) _fromWindows.Set(id, (held, key));
+            else Tell(id, Taken, MacroTaken);
         }
     }
 
@@ -154,6 +163,7 @@ public sealed partial class HotKeys : IDisposable
 
     public void Dispose()
     {
+        _fromWindows?.Dispose();
         if (_thread != 0) PostThreadMessage(_thread, Quit, 0, 0);
     }
 }

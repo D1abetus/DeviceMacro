@@ -90,6 +90,45 @@ public class WindowsInputTests
 
     /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
     [Fact]
+    public async Task Shortcuts_that_Windows_has_itself_can_be_taken()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var hooks = new InputHooks();
+        // The first one has the keys, as Windows has those of its own.
+        using var windows = new App.HotKeys();
+        using var keys = new App.HotKeys(hooks);
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        windows.Pressed += _ => seen.Enqueue("Windows");
+        keys.Pressed += use => seen.Enqueue(use.ToString());
+        keys.Taken += use => seen.Enqueue("taken " + use);
+        string[] all = ["MetaLeft", "ShiftLeft", "F8"];
+        windows.Set(App.HotKeys.Use.Voice, all);
+        Assert.True(windows.WaitForChanges());
+        keys.Set(App.HotKeys.Use.ScreenPart, all);
+        Assert.True(keys.WaitForChanges());
+        await Task.Delay(300);
+        var input = new WindowsInput();
+        void Push()
+        {
+            foreach (string k in all) input.Key(InputKeys.Find(k)!, true);
+            foreach (string k in all.Reverse()) input.Key(InputKeys.Find(k)!, false);
+        }
+        Push();
+        await Wait.Until(() => !seen.IsEmpty, "the shortcut");
+        await Task.Delay(300);
+        Assert.Equal(["ScreenPart"], seen);
+        // Let go, it is for the other one again.
+        keys.Set(App.HotKeys.Use.ScreenPart, null);
+        Assert.True(keys.WaitForChanges());
+        await Task.Delay(300);
+        seen.Clear();
+        Push();
+        await Wait.Until(() => !seen.IsEmpty, "the other one");
+        Assert.Equal(["Windows"], seen);
+    }
+
+    /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
+    [Fact]
     public async Task Windows_come_to_the_front_even_when_minimized()
     {
         if (!OperatingSystem.IsWindows()) return;

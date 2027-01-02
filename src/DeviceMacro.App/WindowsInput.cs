@@ -181,6 +181,14 @@ public sealed unsafe partial class WindowsInput : IInputSender
     /// <summary>The Windows key code of a key, or 0.</summary>
     public static int CodeOf(string id) => Enumerable.Range(1, 254).FirstOrDefault(c => KeyByCode(c) == id);
 
+    /// <summary>A key that nothing uses.</summary>
+    internal static void Mask()
+    {
+        try { Send(KeyEvent(0xE8, 0, 0), KeyEvent(0xE8, 0, 2)); }
+        // A window of an administrator is in front. Then the Start menu may open.
+        catch (Win32Exception) { }
+    }
+
     internal static void EmptyInput() => Send(new Input());
 
     public void Focus(string program, string title) => Windows.BringToFront(program, title);
