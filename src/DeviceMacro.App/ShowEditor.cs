@@ -247,9 +247,9 @@ sealed class ShowEditor : UserControl
                 _model.Touch();
                 if (Playing) TurnPlaying(true);
                 ShowUndo();
-            }), Ui.Hint("milliseconds for one image")),
+            }), Ui.Hint("ms for one image")),
             over,
-            Ui.Hint("Click a pad or draw over many. The right mouse button erases. To play the show, click a pad on the page and choose Light show, or add the step Light show to a macro.")
+            Ui.Hint("Click a pad or draw over many. The right mouse button erases. To play the show, click a pad on the page and choose Light show, or add the step Play a light show on the Launchpad to a macro.")
         } } });
         ShowStrip();
         View.Update();
