@@ -114,15 +114,20 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     public Task<string?> Do(Turn turn, CancellationToken cancel = default, RecordingSetup? own = null, object? by = null) => Do(turn, false, null, null, own, by, cancel);
 
     /// <summary>Does a step of a macro. One without a device starts what the settings say, and stops everything.</summary>
-    public Task<string?> Do(MacroStep s, CancellationToken cancel = default) => Do(s.Turn ?? Turn.Toggle, s.Pauses == true, s.Device is { } device ? new(device, s.Playing == true) : null,
-        s.After switch
-        {
-            ClipAfter.Open => new(ClipAfter.Open, Fixes: s.Fixes, Minimized: s.OpensMinimized == true, Tab: s.OpenIn == OpenIn.Tab),
-            ClipAfter.Save or ClipAfter.SaveAndOpen => new(s.After.Value, MacroRunner.FilePath(s.To) is { Length: > 0 } folder ? folder : null, s.SoundAs ?? SoundFormat.Wav, s.Fixes, s.OpensMinimized == true, s.OpenIn == OpenIn.Tab),
-            _ => null
-        }, null, null, cancel);
+    /// <param name="began">Gets the recording that the step starts.</param>
+    public Task<string?> Do(MacroStep s, CancellationToken cancel = default, Action<ClipTake>? began = null) =>
+        Do(s.Turn ?? Turn.Toggle, s.Pauses == true, SourceOf(s), EndOf(s), null, null, cancel, began);
 
-    async Task<string?> Do(Turn turn, bool pauses, AudioSource? source, ClipEnd? end, RecordingSetup? own, object? by, CancellationToken cancel)
+    internal static AudioSource? SourceOf(MacroStep s) => s.Device is { } device ? new(device, s.Playing == true) : null;
+
+    static ClipEnd? EndOf(MacroStep s) => s.After switch
+    {
+        ClipAfter.Open => new(ClipAfter.Open, Fixes: s.Fixes, Minimized: s.OpensMinimized == true, Tab: s.OpenIn == OpenIn.Tab),
+        ClipAfter.Save or ClipAfter.SaveAndOpen => new(s.After.Value, MacroRunner.FilePath(s.To) is { Length: > 0 } folder ? folder : null, s.SoundAs ?? SoundFormat.Wav, s.Fixes, s.OpensMinimized == true, s.OpenIn == OpenIn.Tab),
+        _ => null
+    };
+
+    async Task<string?> Do(Turn turn, bool pauses, AudioSource? source, ClipEnd? end, RecordingSetup? own, object? by, CancellationToken cancel, Action<ClipTake>? began = null)
     {
         List<ClipTake> ending = [];
         void Stop(ClipTake take)
@@ -166,17 +171,22 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         Task Begin(ClipEnd? itsEnd) => _disposed ? Task.CompletedTask : Task.Run(() =>
         {
             var how = own ?? setup();
-            Start(source == null ? how : how with { Source = source }, source == null, itsEnd, by);
+            Start(source == null ? how : how with { Source = source }, source == null, itsEnd, by, began);
         }, CancellationToken.None);
     }
 
     /// <summary>Ends one recording, and returns when its file is ready.</summary>
-    public async Task End(ClipTake take)
+    /// <param name="stop">A Stop step that tells what is done with the recording.</param>
+    public async Task End(ClipTake take, MacroStep? stop = null)
     {
         await _one.WaitAsync();
         try
         {
-            if (!take._ending) take.Stop.Cancel();
+            if (!take._ending)
+            {
+                if (stop != null && EndOf(stop) is { } end) take.End = end;
+                take.Stop.Cancel();
+            }
             take._ending = true;
         }
         finally { _one.Release(); }
@@ -206,7 +216,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         PauseChanged?.Invoke(take);
     }
 
-    void Start(RecordingSetup how, bool usual, ClipEnd? end, object? by)
+    void Start(RecordingSetup how, bool usual, ClipEnd? end, object? by, Action<ClipTake>? began)
     {
         string folder = how.Folder;
         var input = audio.Open(how.Source, how.Rate, how.Channels);
@@ -225,6 +235,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         }
         var take = new ClipTake { By = by, Source = how.Source, Usual = usual, Name = input.Name, End = end, File = path, Boost = how.Boost, _waiting = how.Above != null };
         lock (_lock) _takes.Add(take);
+        began?.Invoke(take);
         Started?.Invoke(take);
         take.Work = Task.Factory.StartNew(() =>
         {

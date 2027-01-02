@@ -140,6 +140,60 @@ public class MoreStepTests
         Directory.Delete(folder, true);
     }
 
+    static MacroStep Rec(Turn turn, string? device = null, string? to = null) => new() { Kind = StepKind.Record, Turn = turn, Device = device, After = to == null ? null : ClipAfter.Save, To = to };
+
+    [Fact]
+    public async Task A_recording_ends_with_its_macro_only_when_the_macro_has_a_stop_for_it()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName, ready = Path.Combine(folder, "ready");
+        var audio = new FakeAudio();
+        using var clips = new ClipRecorder(audio, () => new(new("Desk"), folder) { Finish = SoundFiles.Finish });
+        using var player = new MacroPlayer(new FakeInput()) { Desktop = new FakeDesktop(), Clips = clips };
+        List<string> saved = [];
+        clips.Saved += (_, file, _) => { lock (saved) saved.Add(file); };
+        MacroStep wait = new() { Kind = StepKind.Wait, Ms = 60_000 }, fail = new() { Kind = StepKind.DeleteFile, Target = "/nowhere/x" }, end = new() { Kind = StepKind.StopMacro };
+        MacroStep no = new() { Kind = StepKind.IfFile, Target = "/nowhere/x" };
+        MacroStep K(StepKind k) => new() { Kind = k };
+
+        async Task<int> After(bool stop, params MacroStep[] steps)
+        {
+            player.Press("x", new Macro { Id = "m", Steps = [.. steps] });
+            await Wait.Until(() => clips.Takes.Count > 0, "the recording");
+            audio.Play(FakeAudio.Tone(400, 200));
+            await Wait.Until(() => audio.Left == 0, "the sound");
+            if (stop) player.StopMacro("m");
+            await Wait.Until(() => player.Running.Count == 0, "the end of the macro");
+            await Task.Delay(100);
+            int left = clips.Takes.Count;
+            await clips.Do(Rec(Turn.Off));
+            return left;
+        }
+
+        // Stopped, failed or ended before its Stop step: the recording ends as that step wants.
+        Assert.Equal(0, await After(true, Rec(Turn.On), wait, Rec(Turn.Off, null, ready)));
+        Assert.Equal(ready, Path.GetDirectoryName(Assert.Single(saved)));
+        Assert.Equal(0, await After(false, Rec(Turn.On), new() { Kind = StepKind.Wait, Ms = 400 }, fail, Rec(Turn.Off)));
+        Assert.Equal(0, await After(false, Rec(Turn.On), new() { Kind = StepKind.Wait, Ms = 400 }, end, Rec(Turn.Off)));
+        Assert.Equal(0, await After(false, Rec(Turn.On), new() { Kind = StepKind.Wait, Ms = 400 }, no.Copy(), Rec(Turn.Off), K(StepKind.EndIf)));
+        // Only a start: it goes on, whatever ends the macro. A Stop step that is turned off, or is for another device, does not count.
+        Assert.Equal(1, await After(false, Rec(Turn.On)));
+        Assert.Equal(1, await After(true, Rec(Turn.On), wait));
+        Assert.Equal(1, await After(true, Rec(Turn.On), wait, Rec(Turn.Off, "Other")));
+        var off = Rec(Turn.Off);
+        off.Off = true;
+        Assert.Equal(1, await After(true, Rec(Turn.On), wait, off));
+        // One that starts or stops in turns.
+        Assert.Equal(1, await After(false, no.Copy(), Rec(Turn.Off), K(StepKind.Else), Rec(Turn.On), K(StepKind.EndIf)));
+        // The stop is in a macro that this one runs.
+        player.Library = new Dictionary<string, Macro> { ["s"] = new() { Id = "s", Steps = [Rec(Turn.Off)] } };
+        Assert.Equal(0, await After(true, Rec(Turn.On), wait, new() { Kind = StepKind.RunMacro, MacroId = "s" }));
+        // What something else has started is left alone.
+        await clips.Do(Rec(Turn.On));
+        Assert.Equal(1, await After(true, Rec(Turn.On), wait, Rec(Turn.Off)));
+        clips.Dispose();
+        Directory.Delete(folder, true);
+    }
+
     sealed class Web(Func<HttpRequestMessage, string, HttpResponseMessage> answer) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken stop) => answer(r, await r.Content!.ReadAsStringAsync(stop));

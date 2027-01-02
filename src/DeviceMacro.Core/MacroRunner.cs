@@ -46,6 +46,20 @@ public static class MacroBlocks
         return end < steps.Count ? end : -1;
     }
 
+    /// <summary>Two steps are on the two sides of the same IF and ELSE, so that only one of them is played. Inside a REPEAT both can have their turn.</summary>
+    public static bool EitherOr(IReadOnlyList<MacroStep> steps, int a, int b)
+    {
+        var partner = Partners(steps);
+        var (first, second) = (Math.Min(a, b), Math.Max(a, b));
+        for (int i = 0; i < first; i++)
+        {
+            if (partner[i] <= first) continue;
+            if (steps[i].Kind == StepKind.Repeat) return false;
+            if (steps[i].IsCondition && partner[i] < second && steps[partner[i]].Kind == StepKind.Else && partner[partner[i]] > second) return true;
+        }
+        return false;
+    }
+
     /// <summary>How far each step is indented.</summary>
     public static int[] Depths(IReadOnlyList<MacroStep> steps)
     {
@@ -1260,7 +1274,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.Obs: await (player.Obs ?? throw new InvalidOperationException("OBS can't be used here.")).Do(s, stop); break;
             case StepKind.Discord: await (player.Discord ?? throw new InvalidOperationException("Discord can't be used here.")).Do(s, stop); break;
             case StepKind.Record:
-                if (await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s, stop) is { } recording) Save(s.Variable, recording);
+                if (await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s, stop, t => player.Recorded(slot, t)) is { } recording) Save(s.Variable, recording);
                 break;
             case StepKind.PlayClip:
                 string clip = player.Clips?.Latest() ?? throw new InvalidOperationException("There is no clip to play yet. Record one first.");

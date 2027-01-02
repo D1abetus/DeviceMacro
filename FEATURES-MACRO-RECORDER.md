@@ -522,7 +522,7 @@ Connecting to Wi-Fi or a Bluetooth device is tried again until the time limit, 3
 | Step | What it does |
 | --- | --- |
 | Play or stop sounds | **Play a sound file** plays it at the volume that you choose. **Play the latest clip** plays the newest clip that ClipMacro recorded. **Stop sounds** stops the sounds that macros play. |
-| Record sound | Starts, pauses or stops recording a device. The recording can be opened in ClipMacro, or cleaned and saved to a folder. More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
+| Record sound | Starts, pauses or stops recording a device. The recording can be opened in ClipMacro, or cleaned and saved to a folder. If the macro has a **Stop** step for it, the recording also ends when the macro ends or is stopped before that step. Without one it goes on until you stop it. More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
 | Wait for sound | Waits until one of the sounds on your list is heard, such as the sound of a game or a program. |
 | Text to speech | Reads a text aloud with the voice and on the sound device that you choose. |
 | Media and volume keys | Play or pause, next track, previous track, stop, mute, volume up or volume down. |

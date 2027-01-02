@@ -2598,7 +2598,7 @@ public sealed partial class StepDialog : Dialog
             {
                 Recording.StartStop => "The first time starts the recording, and the next time stops it.",
                 Recording.StartPause => "The first time starts the recording, the next one pauses it, and the one after that goes on with the same recording. A Stop step ends it.",
-                Recording.Start => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs. A Stop step ends it.",
+                Recording.Start => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs. If the macro has a Stop step, the recording also ends when the macro ends or is stopped. Without one it goes on until you stop it.",
                 Recording.Pause => "Pauses the recording. A Start step goes on with the same recording, and a Stop step ends it.",
                 _ => "Ends the recording, also a paused one."
             }),
