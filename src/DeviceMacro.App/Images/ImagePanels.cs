@@ -388,7 +388,7 @@ public sealed partial class ImagePart
             if (_written is { } text)
             {
                 var (next, s) = (change(text), _view.Settings);
-                (s.Color, s.Font, s.FontSize, s.Letters, s.Shape) = (next.Color, next.Font, (int)next.FontSize, next.Letters, next.Kind == MarkKind.Step ? next.Shape : s.Shape);
+                (s.Font, s.FontSize, s.Shape) = (next.Font, (int)next.FontSize, next.Kind == MarkKind.Step ? next.Shape : s.Shape);
                 SetWriting(next);
                 return;
             }
@@ -397,15 +397,16 @@ public sealed partial class ImagePart
             try { Push(d.WithEach(l => l.Mark is { } old && (all || old.Kind == now.Kind) && change(old) is var mark ? l with { Mark = mark, Name = l.Name == old.Name ? mark.Name : l.Name } : l), "Change the mark", true); }
             finally { _keepOptions = false; }
         }
-        List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }, true))];
+        _shownLook = LookNow;
+        List<Control> all = [ColorChoice(_written != null ? LookNow.Color : m.Color, c => { if (_written is { } text) SetColor(text, c); else Set(x => x.WithColor(c), true); })];
         if (m.Kind == MarkKind.Step) all.Insert(0, ShapeChoice(m.Shape, v => Set(x => x with { Shape = v })));
         if (m.Kind == MarkKind.Figure) all.InsertRange(0, [FigureChoice(m.Figure, v => Set(x => x with { Figure = v })), TurnButton(() => Set(x => x.Turned(1)), m.Quarters)]);
         if (m.HasText)
         {
             all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 180, true));
             all.Add(FontChoice(m.Font, v => Set(x => x with { Font = v })));
-            all.Add(LetterButtons(m.Letters, v => Set(x => x with { Letters = v })));
-            if (_written != null) all.Add(Ui.Hint("Esc when ready"));
+            all.Add(LetterButtons(_written != null ? LookNow.Letters : m.Letters, v => { if (_written != null) SetLetters(v); else Set(x => x.WithLetters(v)); }));
+            if (_written != null) all.Add(Ui.Hint(m.Kind == MarkKind.Step ? "Esc when ready" : "Choose a word to change it. Esc when ready."));
             else all.Add(Ui.Button(m.Kind == MarkKind.Step ? "Edit" : "Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, m.Kind == MarkKind.Step ? "Changes the number. Two clicks on it do the same." : "Two clicks on the text do the same"));
         }
         else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v }, true), fine: true));

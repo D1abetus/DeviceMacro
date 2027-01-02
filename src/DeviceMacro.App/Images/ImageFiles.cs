@@ -118,7 +118,8 @@ public static class ImageFiles
                     o["mark"] = new JsonObject
                     {
                         ["kind"] = m.Kind.ToString(), ["x1"] = m.A.X, ["y1"] = m.A.Y, ["x2"] = m.B.X, ["y2"] = m.B.Y, ["color"] = m.Color.ToString(), ["size"] = m.Size, ["filled"] = m.Filled,
-                        ["text"] = m.Text, ["fontSize"] = m.FontSize, ["font"] = m.Font, ["bold"] = m.Letters.HasFlag(Letters.Bold), ["italic"] = m.Letters.HasFlag(Letters.Italic), ["underline"] = m.Letters.HasFlag(Letters.Underline), ["strikethrough"] = m.Letters.HasFlag(Letters.Strikethrough), ["angle"] = m.Angle, ["wide"] = m.Wide, ["shape"] = m.Shape.ToString(), ["figure"] = m.Figure.ToString(), ["quarters"] = m.Quarters, ["mirrored"] = m.Mirrored
+                        ["text"] = m.Text, ["fontSize"] = m.FontSize, ["font"] = m.Font, ["bold"] = m.Letters.HasFlag(Letters.Bold), ["italic"] = m.Letters.HasFlag(Letters.Italic), ["underline"] = m.Letters.HasFlag(Letters.Underline), ["strikethrough"] = m.Letters.HasFlag(Letters.Strikethrough), ["angle"] = m.Angle, ["wide"] = m.Wide, ["shape"] = m.Shape.ToString(), ["figure"] = m.Figure.ToString(), ["quarters"] = m.Quarters, ["mirrored"] = m.Mirrored,
+                        ["parts"] = new JsonArray([.. m.Parts.All.Select(p => new JsonObject { ["start"] = p.Start, ["length"] = p.Length, ["letters"] = (int)p.Letters, ["color"] = p.Color?.ToString() })])
                     };
                 layers.Add((JsonNode)o);
             }
@@ -149,6 +150,8 @@ public static class ImageFiles
         }
         return mask;
     }
+
+    const Letters AllLetters = Letters.Bold | Letters.Italic | Letters.Underline | Letters.Strikethrough;
 
     static ImageDoc ReadOwn(string file)
     {
@@ -181,7 +184,8 @@ public static class ImageFiles
                     // Files from before 0.48.0 have only the first one.
                     Letters = ((bool)m["bold"]! ? Letters.Bold : 0) | ((bool?)m["italic"] == true ? Letters.Italic : 0) | ((bool?)m["underline"] == true ? Letters.Underline : 0) | ((bool?)m["strikethrough"] == true ? Letters.Strikethrough : 0),
                     Angle = (float?)m["angle"] ?? 0, Wide = (float?)m["wide"] ?? 0, Shape = m["shape"] is { } shape ? Enum.Parse<StepShape>((string)shape!) : StepShape.Circle,
-                    Figure = m["figure"] is { } figure ? Enum.Parse<Figure>((string)figure!) : Figure.Square, Quarters = (((int?)m["quarters"] ?? 0) % 4 + 4) % 4, Mirrored = (bool?)m["mirrored"] == true
+                    Figure = m["figure"] is { } figure ? Enum.Parse<Figure>((string)figure!) : Figure.Square, Quarters = (((int?)m["quarters"] ?? 0) % 4 + 4) % 4, Mirrored = (bool?)m["mirrored"] == true,
+                    Parts = m["parts"] is JsonArray { Count: > 0 } parts ? new([.. parts.Select(p => new TextPart((int)p!["start"]!, (int)p["length"]!, (Letters)(int)p["letters"]! & AllLetters, p["color"] is { } color ? SKColor.Parse((string)color!) : null))]) : TextParts.None
                 },
                 Pixels = l["mark"] == null ? Picture($"{i}.png") : null,
                 Mask = zip.GetEntry($"{i}-mask.png") != null ? ToMask(Picture($"{i}-mask.png")) : null
