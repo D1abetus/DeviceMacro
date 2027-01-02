@@ -89,7 +89,7 @@ sealed class SortLook
         ActionKind.Midi => "MIDI",
         ActionKind.Page => "Page",
         ActionKind.Layer => "While held",
-        ActionKind.Step => a.Step?.Kind switch { StepKind.Obs => "OBS", StepKind.Discord => "Discord", StepKind.Record or StepKind.PlayClip => "ClipMacro", StepKind.AppVolume => "Volume", _ => "Action" },
+        ActionKind.Step => a.Step?.Kind switch { StepKind.Obs => "OBS", StepKind.Discord => "Discord", StepKind.Record or StepKind.PlayClip => "ClipMacro", StepKind.RecordScreen => "VideoMacro", StepKind.AppVolume => "Volume", _ => "Action" },
         _ => "Shown on the key"
     };
 

@@ -120,6 +120,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
     public Screenshots? Screenshots { get; set; }
+    public IScreenRecorder? ScreenRecorder { get; set; }
     /// <summary>Hears the answers of the person.</summary>
     public VoiceCommands? Voice { get; set; }
     /// <summary>Hears the sounds that macros wait for.</summary>

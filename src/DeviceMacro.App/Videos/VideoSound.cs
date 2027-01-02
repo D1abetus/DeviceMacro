@@ -235,6 +235,15 @@ public sealed class SoundShelf : IDisposable
         foreach (var t in gone) t.Dispose();
     }
 
+    /// <summary>The file has changed, so it is read again.</summary>
+    public void Forget(string file)
+    {
+        SoundTape? old;
+        lock (_lock) _tapes.Remove(file, out old);
+        old?.Dispose();
+        Changed?.Invoke();
+    }
+
     public void Dispose()
     {
         lock (_lock) _closed = true;

@@ -108,7 +108,7 @@ static class FakeVideo
         {
             _pictures!.Dispose();
             _sound?.Dispose();
-            string sound = _sound == null ? "" : $"-f s16le -ar 48000 -ac 2 -i \"{_sound.Name}\" -c:a aac -b:a 192k ";
+            string sound = _sound == null ? "" : $"-f s16le -ar 48000 -ac 2 -i \"{_sound.Name}\" -c:a aac -b:a {format.SoundBitRate} ";
             Run("ffmpeg", $"-v error -y -f rawvideo -pix_fmt bgra -s {format.Width}x{format.Height} -r {format.Fps} -i \"{_pictures.Name}\" {sound}-c:v libx264 -preset ultrafast -pix_fmt yuv420p -vf scale=out_color_matrix=bt709 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -b:v {format.BitRate} \"{file}\"");
         }
 

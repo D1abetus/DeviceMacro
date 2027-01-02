@@ -339,7 +339,7 @@ sealed unsafe class WindowsVideoWriter : IVideoWriter
             {
                 Mf.Free(ref to);
                 Mf.Free(ref from);
-                to = Heard(Mf.Aac, 24000);
+                to = Heard(Mf.Aac, f.SoundBitRate / 8);
                 _audio = Mf.AddStream(_writer, to);
                 from = Heard(Mf.Pcm, VideoIo.SoundRate * 4);
                 Mf.Set(from, Mf.BlockAlign, 4);

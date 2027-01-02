@@ -21,7 +21,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     SaveLoad, IfLoad,
     ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth,
     Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog,
-    StickMouse, KeyLight, PadShow }
+    StickMouse, KeyLight, PadShow,
+    RecordScreen }
 public static class StepKinds
 {
     /// <summary>The step starts another macro, which must be at hand.</summary>
@@ -208,7 +209,7 @@ public sealed class MacroStep
     public bool? Pauses { get; set; }
     /// <summary>What happens to the recording that the step stops. Null, as in the steps of version 0.36 and older, keeps it in the folder of the clips, and it is open in ClipMacro when the person goes there.</summary>
     public ClipAfter? After { get; set; }
-    /// <summary>What happens to a screenshot. Null saves it, as in the steps of version 0.48 and older.</summary>
+    /// <summary>What happens to a screenshot. Null saves it, as in the steps of version 0.48 and older. A recording of the screen is always saved, and SaveAndOpen opens it too.</summary>
     public ShotAfter? Shot { get; set; }
     /// <summary>The ClipMacro or ImageMacro window that opens waits on the taskbar, so that it does not come in front of a game.</summary>
     public bool? OpensMinimized { get; set; }
@@ -218,7 +219,7 @@ public sealed class MacroStep
     /// <summary>What is cleaned before the recording is saved, or when it opens in ClipMacro.</summary>
     public List<SoundFix>? Fixes { get; set; }
     /// <summary>The step can stop a recording, so it matters what is done with it.</summary>
-    [JsonIgnore] public bool EndsRecording => Kind == StepKind.Record && Pauses != true && Turn != Core.Turn.On;
+    [JsonIgnore] public bool EndsRecording => Kind is StepKind.Record or StepKind.RecordScreen && Pauses != true && Turn != Core.Turn.On;
 
     // Speech, see Talking. Texts are the words to wait for, and Text is what is said aloud or asked.
     /// <summary>The language that the person speaks. Null is English.</summary>

@@ -157,6 +157,12 @@ public sealed class MainWindow : Window
             {
                 if (take is { By: null, End.After: ClipAfter.Open or ClipAfter.SaveAndOpen }) Dispatcher.UIThread.Post(() => ShowClip(file, why, take.End));
             };
+        if (model.ScreenRecorder is { } films)
+        {
+            var ui = Dispatcher.UIThread;
+            films.Ended += take => ui.Post(() => { if (take.By is VideoPart part && TopLevel.GetTopLevel(part) is Window w) PartWindow.BringForward(w); });
+            films.Saved += take => { if (take.Opens) ui.Post(() => ShowFilm(take)); };
+        }
         model.Screenshots.Open = (picture, file, minimized, tab) => Dispatcher.UIThread.Post(() => ShowShot(picture, file, minimized, tab));
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
@@ -576,6 +582,7 @@ public sealed class MainWindow : Window
     void Follow(VideoPart part)
     {
         part.NewWindow += () => NewVideoWindow();
+        part.FileAsked += item => _ = OpenRecent(item);
         part.MovedOut += tab => ((VideoPart)NewVideoWindow().Part).TakeTab(tab);
         part.PictureAsked += (picture, name) =>
         {
@@ -589,11 +596,26 @@ public sealed class MainWindow : Window
         };
     }
 
+    /// <summary>A recording of the screen comes to the VideoMacro that started it, or to one in a window of its own.</summary>
+    void ShowFilm(ScreenTake take)
+    {
+        var part = take.By as VideoPart;
+        if (part?.Free != true || TopLevel.GetTopLevel(part) == null)
+        {
+            // The main window is left alone, because the macro may be open there.
+            var w = _videoWindows.LastOrDefault(w => ((VideoPart)w.Part).Free) ?? NewVideoWindow(take.Minimized);
+            part = (VideoPart)w.Part;
+            if (!take.Minimized) w.BringForward();
+        }
+        _ = part.OpenRecording(take.File, take.Note);
+    }
+
     /// <summary>One more VideoMacro, with projects of its own.</summary>
-    public PartWindow NewVideoWindow()
+    public PartWindow NewVideoWindow(bool minimized = false)
     {
         var part = new VideoPart(_model);
         var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon, WindowStartupLocation = WindowStartupLocation.Manual, Position = Below(_videoWindows.LastOrDefault() ?? (Window)this) };
+        if (minimized) (w.ShowActivated, w.WindowState) = (false, WindowState.Minimized);
         part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
         Follow(part);
         bool sure = false;

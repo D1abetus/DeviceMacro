@@ -246,6 +246,7 @@ public sealed class App : Application
                 });
             PlayingBar.Watch(_model);
             MousePathOverlay.Watch(_model);
+            Videos.ScreenBar.Watch(_model.ScreenRecorder);
             _window.Closing += (_, e) =>
             {
                 if (e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown) return;

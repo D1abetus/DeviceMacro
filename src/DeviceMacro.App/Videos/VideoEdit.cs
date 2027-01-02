@@ -54,7 +54,8 @@ public static class VideoEdit
             if (!(ids?.Contains(c.Id) ?? main) || into < VideoDoc.Shortest || c.Duration - into < VideoDoc.Shortest) return new[] { c };
             any = true;
             long length = Math.Min(c.Length, (long)Math.Round(into * c.Speed));
-            return [c with { Length = length, FadeOut = 0 }, c with { Id = TimeClip.NewId(), From = c.HasEnd ? c.From + length : c.From, Length = c.Length - length, Start = start + into, FadeIn = 0, Passage = Passage.None }];
+            double cut = c.PathFrom + (c.PathTo - c.PathFrom) * into / c.Duration;
+            return [c with { Length = length, FadeOut = 0, PathTo = cut }, c with { PathFrom = cut, Id = TimeClip.NewId(), From = c.HasEnd ? c.From + length : c.From, Length = c.Length - length, Start = start + into, FadeIn = 0, Passage = Passage.None }];
         })];
         var made = d with { Main = In(d.Main, true), Layers = In(d.Layers, false), Sounds = In(d.Sounds, false) };
         return any ? made : throw new InvalidOperationException("There is nothing to cut here. Move the line inside a piece first.");
@@ -131,6 +132,44 @@ public static class VideoEdit
         if (d.PlaceOf(id) is not { Clip: { Kind: ClipKind.Video, HasSound: true, Muted: false, Still: false } c } p) throw new InvalidOperationException("This piece has no sound to take.");
         var sound = new TimeClip { Kind = ClipKind.Sound, Name = c.Name, File = c.File, FileLength = c.FileLength, HasSound = true, From = c.From, Length = c.Length, Speed = c.Speed, Start = p.Start, Volume = c.Volume, FadeIn = c.FadeIn, FadeOut = c.FadeOut };
         return d.With(c with { Muted = true }).AddSound(sound);
+    }
+
+    // --- movement ----------------------------------------------------------------------
+
+    /// <summary>How much of the movement is behind at a time, from 0 to 1.</summary>
+    static double Gone(TimeClip c, long start, long time)
+    {
+        double p = Math.Clamp(c.PathFrom + (c.PathTo - c.PathFrom) * Math.Clamp((double)(time - start) / Math.Max(1, c.Duration), 0, 1), 0, 1);
+        return c.Even ? p : p * p * (3 - 2 * p);
+    }
+
+    static Pose Between(Pose a, Pose b, double p) => new(a.X + (b.X - a.X) * p, a.Y + (b.Y - a.Y) * p, a.Size + (b.Size - a.Size) * p, a.Turn + (b.Turn - a.Turn) * p);
+    static Pose First(TimeClip c) => new(c.X, c.Y, c.Size, c.Turn);
+    static TimeClip From(TimeClip c, Pose p) => c with { X = p.X, Y = p.Y, Size = p.Size, Turn = p.Turn };
+
+    /// <summary>The piece as it is at one moment, standing still.</summary>
+    public static TimeClip At(this TimeClip c, long start, long time) => c.To is not { } to ? c : From(c, Between(First(c), to, Gone(c, start, time))) with { To = null, PathFrom = 0, PathTo = 1 };
+
+    /// <summary>A piece that was cut in the middle of its movement gets a movement of its own.</summary>
+    public static TimeClip OwnPath(this TimeClip c) => c.To == null || (c.PathFrom, c.PathTo) == (0, 1) ? c : c.At(0, 0) with { To = c.At(0, c.Duration) is var e ? First(e) : null };
+
+    /// <summary>Whether what is changed at a time is the end of the movement and not its start.</summary>
+    public static bool IsEnd(TimeClip c, long start, long time) => c.To != null && (time - start) * 2 >= c.Duration;
+
+    /// <summary>Changes the nearer end of the movement so that the picture is as wanted at the time.</summary>
+    /// <param name="now">The piece as it should be then, with everything else too.</param>
+    public static TimeClip Put(this TimeClip c, long start, long time, TimeClip now)
+    {
+        if (c.To == null) return now with { To = null };
+        c = c.OwnPath();
+        var (a, b, want) = (First(c), c.To!, First(now));
+        double p = Gone(c, start, time);
+        bool end = IsEnd(c, start, time);
+        // The wanted place is a part p of the way from the start to the end.
+        var made = end ? Between(a, want, 1 / Math.Max(0.2, p)) : Between(b, want, 1 / Math.Max(0.2, 1 - p));
+        made = made with { Size = Math.Clamp(made.Size, Smallest, Biggest) };
+        now = now with { To = c.To, PathFrom = 0, PathTo = 1, Even = c.Even };
+        return end ? From(now, a) with { To = made } : From(now, made);
     }
 
     /// <summary>A picture of one moment stays still for a while in the middle of the video.</summary>

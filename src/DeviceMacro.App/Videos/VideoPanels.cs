@@ -17,7 +17,7 @@ public sealed partial class VideoPart
     static readonly (string, Passage)[] Passages = [("A plain cut", Passage.None), ("Fade to the next", Passage.Fade), ("Through black", Passage.Black), ("Through white", Passage.White), ("Slide", Passage.Slide), ("Wipe", Passage.Wipe), ("Zoom", Passage.Zoom)];
     static readonly (string, ColorLook)[] Looks = [("As it was", ColorLook.None), ("Vivid", ColorLook.Vivid), ("Warm", ColorLook.Warm), ("Cool", ColorLook.Cool), ("Faded", ColorLook.Faded), ("Black and white", ColorLook.BlackWhite), ("Sepia", ColorLook.Sepia)];
     static Lazy<(string, string)[]> Fonts { get; } = new(() => [("Inter", ""), .. SKFontManager.Default.FontFamilies.Where(f => f.Length > 0 && f != "Inter" && f[0] != '@').Distinct().Order(StringComparer.CurrentCultureIgnoreCase).Select(f => (f, f))]);
-    static readonly (string Name, Func<TimeClip, TimeClip> Make)[] TextLooks =
+    internal static readonly (string Name, Func<TimeClip, TimeClip> Make)[] TextLooks =
     [
         ("Plain", c => c with { Color = "#FFFFFF", Edge = "", Box = "", Shadow = true }),
         ("Edge", c => c with { Color = "#FFFFFF", Edge = "#000000", Box = "", Shadow = false }),
@@ -28,7 +28,7 @@ public sealed partial class VideoPart
     /// <summary>Where the text of the chosen piece is written.</summary>
     TextBox? _textBox;
     /// <summary>The groups of settings that the person has closed.</summary>
-    static readonly HashSet<string> _closed = ["Place and shape", "Colors", "Cut the edges"];
+    static readonly HashSet<string> _closed = ["Place and shape", "Colors", "Cut the edges", "Green background"];
 
     void Set(string what, Func<TimeClip, bool> which, Func<TimeClip, TimeClip> change)
     {
@@ -156,6 +156,7 @@ public sealed partial class VideoPart
     {
         var c = chosen[0];
         bool one = chosen.Count == 1;
+        _atEnd = one && c.To != null ? AtEnd(c) : null;
         List<Control> all = [new TextBlock { Text = one ? c.Kind == ClipKind.Text ? "Text" : c.Name : $"{chosen.Count} pieces", FontWeight = FontWeight.SemiBold, FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis }];
         if (one && c.File.Length > 0) ToolTip.SetTip(all[0], c.File);
 
@@ -179,23 +180,29 @@ public sealed partial class VideoPart
         static bool Filmed(TimeClip x) => x.Kind is ClipKind.Video or ClipKind.Image;
         if (chosen.FirstOrDefault(Seen) is { } p)
         {
+            all.Add(OfMovement(p, one));
+            string when = p.To == null ? "" : AtEnd(p) ? " at the end" : " at the start";
+            p = Posed(p);
             List<Control> place = [Number("Opacity", "%", p.Opacity, 0, 100, v => Set("Change the opacity", Seen, x => x with { Opacity = v }))];
-            if (p.Kind != ClipKind.Text) place.Add(Number("Size", "%", (int)Math.Round(p.Size * 100), 2, 1000, v => Set("Change the size", x => x.HasPicture && x.Kind != ClipKind.Text, x => x with { Size = v / 100.0 }), true));
-            place.Add(Number("Turned", "°", (int)Math.Round(p.Turn), -180, 180, v => Set("Turn", Seen, x => x with { Turn = v })));
-            place.Add(Number("Sideways", "%", (int)Math.Round(p.X * 100), -100, 200, v => Set("Move the picture", Seen, x => x with { X = v / 100.0 })));
-            place.Add(Number("Up, down", "%", (int)Math.Round(p.Y * 100), -100, 200, v => Set("Move the picture", Seen, x => x with { Y = v / 100.0 })));
+            if (p.Kind != ClipKind.Text) place.Add(Number("Size", "%", (int)Math.Round(p.Size * 100), 2, 1000, v => SetPose("Change the size", x => x.HasPicture && x.Kind != ClipKind.Text, x => x with { Size = v / 100.0 }), true));
+            else if (p.To != null) place.Add(Number("Zoom", "%", (int)Math.Round(p.Size * 100), 2, 1000, v => SetPose("Change the size", x => x.To != null, x => x with { Size = v / 100.0 }), true));
+            place.Add(Number("Turned", "°", (int)Math.Round(p.Turn), -180, 180, v => SetPose("Turn", Seen, x => x with { Turn = v })));
+            place.Add(Number("Sideways", "%", (int)Math.Round(p.X * 100), -100, 200, v => SetPose("Move the picture", Seen, x => x with { X = v / 100.0 })));
+            place.Add(Number("Up, down", "%", (int)Math.Round(p.Y * 100), -100, 200, v => SetPose("Move the picture", Seen, x => x with { Y = v / 100.0 })));
             if (chosen.Any(Filmed)) place.Add(Tick("Fill the whole video", p.Fill, v => Set("Fill the video", Filmed, x => x with { Fill = v }), "Leaves out what does not fit, so that there are no empty edges"));
             place.Add(Ui.Row(Tick("Mirror", p.MirrorX, v => Set("Mirror", Seen, x => x with { MirrorX = v })), Tick("Upside down", p.MirrorY, v => Set("Mirror", Seen, x => x with { MirrorY = v }))));
             place.Add(Ui.Button("Back to the middle", () =>
             {
-                Set("Back to the middle", Seen, x => x with { X = 0.5, Y = 0.5, Size = 1, Turn = 0, MirrorX = false, MirrorY = false, Fill = false });
+                Set("Back to the middle", Seen, x => x with { X = 0.5, Y = 0.5, Size = 1, Turn = 0, To = null, PathFrom = 0, PathTo = 1, MirrorX = false, MirrorY = false, Fill = false });
                 ShowSide();
             }));
+            if (when.Length > 0) place.Insert(1, Ui.Hint($"Size, turn and place{when} of the movement:"));
             all.Add(Group("Place and shape", [.. place]));
         }
         if (chosen.FirstOrDefault(Filmed) is { } f)
         {
             Control Cut(string name, double now, Func<TimeClip, double, TimeClip> change) => Number(name, "%", (int)Math.Round(now * 100), 0, 49, v => Set("Cut the edges", Filmed, x => change(x, v / 100.0)));
+            all.Add(OfKey(f, one));
             all.Add(Group("Cut the edges", Cut("Left", f.CutLeft, (x, v) => x with { CutLeft = v }), Cut("Right", f.CutRight, (x, v) => x with { CutRight = v }), Cut("Top", f.CutTop, (x, v) => x with { CutTop = v }), Cut("Bottom", f.CutBottom, (x, v) => x with { CutBottom = v })));
             Control Of(string name, int now, Func<TimeClip, int, TimeClip> change) => Number(name, "", now, -100, 100, v => Set($"Change {name.ToLowerInvariant()}", Filmed, x => change(x, v)));
             all.Add(Group("Colors", Pick("Look", Looks, f.Look, v => Set("Change the look", Filmed, x => x with { Look = v })), Of("Light", f.Light, (x, v) => x with { Light = v }), Of("Contrast", f.Contrast, (x, v) => x with { Contrast = v }), Of("Colors", f.Colors, (x, v) => x with { Colors = v }), Of("Warmth", f.Warmth, (x, v) => x with { Warmth = v }),
@@ -211,7 +218,8 @@ public sealed partial class VideoPart
     Control OfText(TimeClip c, bool one)
     {
         static bool Text(TimeClip x) => x.Kind == ClipKind.Text;
-        var looks = Ui.Wrap([.. TextLooks.Select(l => Ui.Button(l.Name, () =>
+        // In the same font, because that changes them the most.
+        var looks = Samples([.. TextLooks.Select(l => new VideoSample(l.Name, VideoSample.For(x => l.Make(x with { Font = c.Font })), l.Make(c) == c, () =>
         {
             Set("Change the look of the text", Text, l.Make);
             ShowSide();
@@ -229,6 +237,11 @@ public sealed partial class VideoPart
         (_textBox.AcceptsReturn, _textBox.MinHeight, _textBox.MaxHeight, _textBox.TextWrapping) = (true, 62, 160, TextWrapping.Wrap);
         AutomationProperties.SetName(_textBox, "Text");
         body.Children.Insert(0, _textBox);
+        if (c.Caption) body.Children.Insert(1, Ui.Wrap(Ui.Button("All captions…", () => _ = ShowCaptions(), "Shows them under each other, for correcting them"), Ui.Button("Same look for all captions", () =>
+        {
+            if (Doc?.Find(c.Id) is not { } now) return;
+            Do("The same look for all captions", d => d with { Layers = [.. d.Layers.Select(x => x.Caption ? now with { Id = x.Id, Name = x.Name, Text = x.Text, Start = x.Start, Length = x.Length, Row = x.Row } : x)] });
+        }, "The font, size, colors and place of this one")));
         return body;
     }
 
@@ -236,8 +249,144 @@ public sealed partial class VideoPart
     {
         long longest = Math.Max(VideoDoc.Second / 10, Math.Min(5 * VideoDoc.Second, c.Duration / 2));
         long now = c.PassageLength > 0 ? c.PassageLength : VideoEdit.PassageLength;
-        return [Pick("Transition", Passages, c.Passage, v => SetPassage(c.Id, v, null)), Seconds("It takes", now, VideoDoc.Second / 10, longest, v => SetPassage(c.Id, null, v))];
+        List<VideoSample> all = [];
+        foreach (var (name, how) in Passages)
+            all.Add(new(name, VideoSample.For(how), c.Passage == how, () =>
+            {
+                SetPassage(c.Id, how, null);
+                foreach (var (i, s) in all.Index()) s.Chosen = Passages[i].Item2 == how;
+            }));
+        return [Ui.Hint("Transition"), Samples(all), Seconds("It takes", now, VideoDoc.Second / 10, longest, v => SetPassage(c.Id, null, v))];
     }
+
+    static WrapPanel Samples(IEnumerable<VideoSample> all)
+    {
+        var row = new WrapPanel { Width = 282, ItemSpacing = 5, LineSpacing = 5, HorizontalAlignment = HorizontalAlignment.Left };
+        row.Children.AddRange(all);
+        return row;
+    }
+
+    // --- movement ----------------------------------------------------------------------
+
+    /// <summary>The settings show the end of the movement (true) or its start. Null when nothing moves.</summary>
+    bool? _atEnd;
+    bool AtEnd(TimeClip c) => Doc?.PlaceOf(c.Id) is { } p && VideoEdit.IsEnd(c, p.Start, Here);
+
+    /// <summary>The piece with the place and size that the settings are for.</summary>
+    TimeClip Posed(TimeClip c)
+    {
+        if (c.To == null) return c;
+        c = c.OwnPath();
+        return AtEnd(c) ? c with { X = c.To!.X, Y = c.To.Y, Size = c.To.Size, Turn = c.To.Turn } : c;
+    }
+
+    void SetPose(string what, Func<TimeClip, bool> which, Func<TimeClip, TimeClip> change) => Set(what, which, c =>
+    {
+        if (c.To == null) return change(c);
+        var (own, made) = (c.OwnPath(), change(Posed(c)));
+        return AtEnd(c) ? own with { To = new(made.X, made.Y, made.Size, made.Turn) } : own with { X = made.X, Y = made.Y, Size = made.Size, Turn = made.Turn };
+    });
+
+    static readonly (string Name, Func<TimeClip, TimeClip> Make)[] Movements =
+    [
+        ("Zoom in", c => c with { To = new(c.X, c.Y, c.Size * 1.25, c.Turn) }),
+        ("Zoom out", c => c with { Size = c.Size * 1.25, To = new(c.X, c.Y, c.Size, c.Turn) }),
+        // A little bigger, so that the edges of the picture do not come in sight.
+        ("To the left", c => c with { X = c.X + 0.08, Size = c.Size * 1.18, To = new(c.X - 0.08, c.Y, c.Size * 1.18, c.Turn) }),
+        ("To the right", c => c with { X = c.X - 0.08, Size = c.Size * 1.18, To = new(c.X + 0.08, c.Y, c.Size * 1.18, c.Turn) })
+    ];
+
+    /// <summary>A movement is put on what was there before the last one.</summary>
+    static TimeClip Still(TimeClip c)
+    {
+        if (c.To is not { } to) return c;
+        c = c.OwnPath();
+        to = c.To!;
+        // One of the ready movements to a side is taken back whole.
+        if (c.Size == to.Size && c.Y == to.Y && Math.Abs(Math.Abs(c.X - to.X) - 0.16) < 1e-6) return c with { X = (c.X + to.X) / 2, Size = c.Size / 1.18, To = null };
+        return c with { Size = (c.X, c.Y) == (to.X, to.Y) ? Math.Min(c.Size, to.Size) : c.Size, To = null };
+    }
+
+    Control OfMovement(TimeClip c, bool one)
+    {
+        void Change(string what, Func<TimeClip, TimeClip> make)
+        {
+            Set(what, x => x.HasPicture, make);
+            ShowSide();
+            ShowView();
+        }
+        var ready = Ui.Wrap([.. Movements.Select(m => Ui.Button(m.Name, () => Change(m.Name, x => m.Make(Still(x)))))]);
+        List<Control> all = [ready];
+        if (c.To != null)
+        {
+            if (one)
+            {
+                void To(bool end)
+                {
+                    if (Doc is not { } d || d.PlaceOf(c.Id) is not { } p) return;
+                    Go(end ? Math.Max(p.Start, p.End - d.Frame) : p.Start);
+                    ShowSide();
+                }
+                Button start = Ui.Button("Start", () => To(false), "Shows the start of the movement, so that you can change it"), finish = Ui.Button("End", () => To(true), "Shows the end of the movement, so that you can change it");
+                (_atEnd == true ? finish : start).Background = Ui.Chosen;
+                all.Add(Ui.Row(Ui.Hint("Change"), start, finish));
+                all.Add(Ui.Hint("Move, size and turn the picture with the mouse at the start and at the end. It goes from one to the other."));
+            }
+            all.Add(Tick("Starts and stops gently", !c.Even, on => Set("Change the movement", x => x.To != null, x => x with { Even = !on })));
+            all.Add(Ui.Button("No movement", () => Change("No movement", Still)));
+        }
+        return Group("Movement and zoom", [.. all]);
+    }
+
+    // --- a color that goes away --------------------------------------------------------
+
+    Control OfKey(TimeClip c, bool one)
+    {
+        static bool Filmed(TimeClip x) => x.Kind is ClipKind.Video or ClipKind.Image;
+        List<Control> all = [Tick("Take a color away", c.Key.Length > 0, on =>
+        {
+            if (!on) Set("Keep the background", Filmed, x => x with { Key = "" });
+            else if (one) _ = FindKey(c.Id, null);
+            else Set("Take a color away", Filmed, x => x with { Key = "#00C800" });
+            ShowSide();
+        }, "For a video that was filmed in front of a green or blue background. What is under it shows through.")];
+        if (c.Key.Length > 0)
+        {
+            all.Add(ColorOf("Color", c.Key, v => Set("Change the color that goes away", Filmed, x => x with { Key = v })));
+            if (one) all.Add(Ui.Button("Pick it from the picture", () =>
+            {
+                Stop();
+                Tell("Click the background in the picture.");
+                _view.NextClick = at =>
+                {
+                    Tell("");
+                    if (at is { } p) _ = FindKey(c.Id, p);
+                };
+            }));
+            all.Add(Number("How much", "", c.KeyRange, 0, 100, v => Set("Change how much goes away", Filmed, x => x with { KeyRange = v })));
+            all.Add(Number("Soft edge", "", c.KeySoft, 0, 100, v => Set("Change the soft edge", Filmed, x => x with { KeySoft = v })));
+            if (one && Doc!.InMain(c.Id)) all.Add(Ui.Hint("This piece is on the main row, so the background color of the project shows through. Move it to a layer to put another picture under it."));
+        }
+        return Group("Green background", [.. all]);
+    }
+
+    /// <summary>Takes the color that goes away from the picture itself.</summary>
+    /// <param name="at">A place in the video, or null to guess by the edges of the picture.</param>
+    internal Task FindKey(string id, Point? at) => Work("Looking at the picture", async () =>
+    {
+        if (Doc is not { } d || d.PlaceOf(id) is not { } p) return;
+        // Alone and as it was filmed, so that nothing covers it.
+        long time = Math.Clamp(Here, p.Start, p.End - 1);
+        var plain = at == null ? p.Clip with { X = 0.5, Y = 0.5, Size = 1, Turn = 0, To = null, Fill = true } : p.Clip.At(p.Start, time);
+        plain = plain with { Key = "", Start = 0, From = p.Clip.InFile(p.Start, time), Still = p.Clip.Kind == ClipKind.Video, Speed = 1, Length = VideoDoc.Second, FadeIn = 0, FadeOut = 0, Passage = Passage.None, Opacity = 100, Look = ColorLook.None, Light = 0, Contrast = 0, Colors = 0, Warmth = 0 };
+        var found = await Task.Run(() =>
+        {
+            using var b = VideoExport.Picture(d with { Main = [plain], Layers = [], Sounds = [] }, 0);
+            return at is { } spot ? ColorKey.Around(b, (int)(spot.X * b.Width), (int)(spot.Y * b.Height)) : ColorKey.Guess(b);
+        });
+        if (Doc?.Find(id) == null) return;
+        Push(Doc.Change([id], c => c with { Key = $"#{found.Red:X2}{found.Green:X2}{found.Blue:X2}" }), "Take a color away");
+    });
 
     void SetPassage(string id, Passage? how, long? length)
     {
@@ -295,7 +444,7 @@ public sealed partial class VideoPart
     {
         if (_tab == null || _busy) return;
         var menu = new MenuFlyout { Placement = PlacementMode.Pointer };
-        foreach (string name in id == null ? ["Paste", "Files…", "Text", "Color", "", "Select all"] : new[] { "Split", "Cut away the beginning", "Cut away the end", "", "Cut", "Copy", "Paste", "Duplicate", "Delete", "", "Mute or unmute", "Take the sound to its own row", "Move to a layer", "Move to the main row", "Find the file…" })
+        foreach (string name in id == null ? ["Paste", "Files…", "Text", "Color", "", "Select all"] : new[] { "Split", "Cut away the beginning", "Cut away the end", "", "Cut", "Copy", "Paste", "Duplicate", "Delete", "", "Mute or unmute", "Take the sound to its own row", "Edit the sound in ClipMacro", "Edit the image in ImageMacro", "Move to a layer", "Move to the main row", "Find the file…" })
         {
             if (name.Length == 0)
             {
@@ -305,7 +454,8 @@ public sealed partial class VideoPart
             var c = _commands.First(c => c.Name == name);
             var line = new MenuItem { Header = name, IsEnabled = c.On(), InputGesture = ImageKeys.Gesture(c.Keys(_model.Config)) };
             line.Click += (_, _) => Dispatcher.UIThread.Post(c.Act, DispatcherPriority.Background);
-            menu.Items.Add(line);
+            // The one for the other kind of piece would only be in the way.
+            if (c.On() || !name.StartsWith("Edit the ")) menu.Items.Add(line);
         }
         menu.ShowAt(_line, true);
     }
@@ -359,24 +509,10 @@ public sealed partial class VideoPart
             return false;
         }
         bool done = false;
-        await Work("Making the video", async () =>
+        await WithBar("Making the video", "Starting", async (progress, stop) =>
         {
-            var bar = new ProgressBar { Width = 360, Maximum = 1, Height = 8 };
-            AutomationProperties.SetName(bar, "Progress");
-            var left = Ui.Hint("Starting");
-            using var job = _job = new CancellationTokenSource();
-            _cover.Child = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { Ui.Heading("Making the video"), bar, left, Ui.Button("Cancel", job.Cancel) } };
-            _cover.IsVisible = true;
-            try
-            {
-                await Task.Run(() => VideoExport.Make(d, file, how, _shelf, p => Dispatcher.UIThread.Post(() =>
-                {
-                    bar.Value = p.Part;
-                    left.Text = $"{Math.Floor(p.Part * 100)} %" + (p.Left is { } t ? $", about {Long(t)} left" : "");
-                }), job.Token));
-                done = true;
-            }
-            finally { (_job, _cover.IsVisible, _cover.Child) = (null, false, null); }
+            await Task.Run(() => VideoExport.Make(d, file, how, _shelf, p => progress(p.Part, $"{Math.Floor(p.Part * 100)} %" + (p.Left is { } t ? $", about {Long(t)} left" : "")), stop));
+            done = true;
             long size = new FileInfo(file).Length;
             Tell($"The video is ready: {file} ({Size(size)})");
         });

@@ -294,6 +294,7 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 | Find or recognize objects | **Find** looks for things such as people, animals or cars on the screen and can move the mouse there. **Wait** waits until one appears, or until it is gone. **IF** plays the steps inside if one is on the screen. **Tell what is there** tells and saves what is in an area, which you can draw while the macro plays. |
 | Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. [Wait](#wait) tells more. |
 | Take a screenshot | Saves a picture of the screen, a window or an area. |
+| Record the screen | Starts, pauses or stops a video of a screen, the active window or an area. It is saved, and can open in VideoMacro. More in [Recording the screen](FEATURES-VIDEOMACRO.md#recording-the-screen). |
 
 #### What these steps share
 
@@ -719,7 +720,7 @@ Tick **Save variable** in a step to save what it finds. It is off in new steps.
 | IF window or program is open, Wait for a window or program | The title, place and size |
 | Wait for a key or mouse button | What was pressed |
 | Run PowerShell command | What it writes, but not as administrator |
-| Take a screenshot, Record sound | The saved file, which can be given to another step, such as **Copy, move or delete a file** |
+| Take a screenshot, Record sound, Record the screen | The saved file, which can be given to another step, such as **Copy, move or delete a file** |
 
 - The next step of the same kind gets names with a number, such as `{pixel2_x}` and `{pixel2_y}`.
 - The names are at the end of the step's line, and every list of variables tells which step each one comes from.

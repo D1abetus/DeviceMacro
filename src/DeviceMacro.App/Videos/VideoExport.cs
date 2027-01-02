@@ -7,7 +7,13 @@ public enum VideoQuality { Small, Good, Best }
 
 /// <param name="Height">The shorter side, such as 1080.</param>
 /// <param name="From">Only a part of the project is made, when this and To are not zero.</param>
-public sealed record ExportChoice(int Height, int Fps, VideoQuality Quality, bool Hardware = false, long From = 0, long To = 0);
+public sealed record ExportChoice(int Height, int Fps, VideoQuality Quality, bool Hardware = false, long From = 0, long To = 0)
+{
+    /// <summary>The file is at most this many bytes. Zero has no limit.</summary>
+    public long Most { get; init; }
+    /// <summary>A portrait video for phones, whatever shape the project has. The sides are cut away.</summary>
+    public bool Upright { get; init; }
+}
 
 /// <param name="Left">A guess of how long it still takes. Null before there is enough to guess from.</param>
 public readonly record struct ExportProgress(double Part, TimeSpan? Left);
@@ -33,31 +39,101 @@ public static class VideoExport
     }
 
     /// <summary>About how many bytes the file takes.</summary>
-    public static long Bytes(VideoDoc d, ExportChoice how) => (long)((BitRate(SizeOf(d, how), how.Fps, how.Quality) + 192_000) / 8.0 * ((how.To > 0 ? how.To : d.Length) - how.From) / VideoDoc.Second);
+    public static long Bytes(VideoDoc d, ExportChoice how)
+    {
+        var (video, sound) = Rates(d, how);
+        return (long)((video + sound) / 8.0 * Time(d, how) / VideoDoc.Second);
+    }
+
+    static long Time(VideoDoc d, ExportChoice how) => (how.To > 0 ? Math.Min(how.To, d.Length) : d.Length) - how.From;
+
+    /// <summary>The bits in a second for the pictures and for the sound. A file with a limit has as many as fit in it.</summary>
+    static (int Video, int Sound) Rates(VideoDoc d, ExportChoice how)
+    {
+        int good = BitRate(SizeOf(d, how), how.Fps, how.Quality);
+        if (how.Most <= 0) return (good, 192_000);
+        // Something is left for what the file itself needs.
+        double all = how.Most * 8 * 0.94 / Math.Max(0.1, Time(d, how) / (double)VideoDoc.Second);
+        int sound = all > 1_500_000 ? 192_000 : all > 500_000 ? 128_000 : 96_000;
+        return ((int)Math.Min(good, all - sound), sound);
+    }
+
+    static readonly int[] Sizes = [2160, 1440, 1080, 720, 480, 360, 240];
+    /// <summary>Less than this looks bad in any size.</summary>
+    const int Least = 120_000;
+
+    /// <summary>The biggest picture that still looks good when the file has a limit.</summary>
+    /// <returns>Null when the video is too long for the limit.</returns>
+    public static ExportChoice? Fit(VideoDoc d, ExportChoice how)
+    {
+        int own = Math.Min(d.Width, d.Height);
+        foreach (int fps in new[] { how.Fps, Math.Min(how.Fps, 30) }.Distinct())
+            foreach (int h in Sizes.Append(own).Where(h => h <= own).Distinct().OrderDescending())
+            {
+                var at = how with { Height = h, Fps = fps, Quality = VideoQuality.Good };
+                // A lower one with all its pictures is better than a big one that moves badly, but 60 pictures need not be kept in a tiny one.
+                if (fps > 30 && h < 720) break;
+                if (Rates(d, at).Video >= BitRate(SizeOf(d, at), fps, VideoQuality.Good) * 0.4) return at;
+            }
+        var last = how with { Height = Math.Min(own, 240), Fps = Math.Min(how.Fps, 30), Quality = VideoQuality.Good };
+        return Rates(d, last).Video >= Least ? last : null;
+    }
+
+    /// <summary>The project in the shape of a phone. Pictures of the main row fill it, and the rest keeps its place.</summary>
+    public static VideoDoc Upright(VideoDoc d) => d.Height > d.Width ? d : d with { Width = d.Height, Height = d.Width, Main = [.. d.Main.Select(c => c.Kind is ClipKind.Video or ClipKind.Image ? c with { Fill = true } : c)], Layers = [.. d.Layers.Select(c => c.Kind == ClipKind.Text ? Narrow(c, new(d.Height, d.Width), (double)d.Height / d.Width) : c)] };
+
+    /// <summary>A text as big as it was, or smaller when it would not fit between the edges.</summary>
+    static TimeClip Narrow(TimeClip c, SKSizeI size, double scale)
+    {
+        c = c with { FontSize = Math.Max(8, (int)(c.FontSize * scale)) };
+        double wide = VideoPaint.Box(c, size).Width * Math.Max(c.Size, c.To?.Size ?? 0), room = size.Width * 0.92;
+        return wide > room ? c with { FontSize = Math.Max(8, (int)(c.FontSize * room / wide)) } : c;
+    }
 
     /// <summary>A file that is there already is replaced only when the new one is ready.</summary>
     public static void Make(VideoDoc d, string file, ExportChoice how, SoundShelf shelf, Action<ExportProgress> progress, CancellationToken stop)
     {
         long from = how.From, length = (how.To > 0 ? Math.Min(how.To, d.Length) : d.Length) - from;
         if (length <= 0) throw new InvalidOperationException("There is nothing on the timeline yet.");
+        if (how.Upright) d = Upright(d);
         foreach (var c in d.All.Where(c => c.File.Length > 0)) if (!File.Exists(c.File)) throw new InvalidOperationException($"{c.Name} was not found in its place: {c.File}. Right-click it on the timeline to find it.");
         var size = SizeOf(d, how);
         string half = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, $"{Path.GetFileNameWithoutExtension(file)}.{Guid.NewGuid():N}.part.mp4");
         bool heard = d.All.Any(c => c.IsHeard);
         try
         {
-            VideoFormat format = new(size.Width, size.Height, how.Fps, BitRate(size, how.Fps, how.Quality), heard, how.Hardware);
-            try { Write(format); }
+            var (video, sound) = Rates(d, how);
+            if (how.Most > 0 && video < Least) throw new InvalidOperationException("The video is too long for a file this small.");
+            VideoFormat format = new(size.Width, size.Height, how.Fps, video, heard, how.Hardware) { SoundBitRate = sound };
+            try { All(format); }
             catch (Exception e) when (how.Hardware && e is not OperationCanceledException && !stop.IsCancellationRequested)
             {
                 // Not every graphics card takes every size.
                 Log.Write($"The graphics card did not make the video, so the processor does it: {e.Message}");
-                Write(format with { Hardware = false });
+                All(format with { Hardware = false });
             }
             stop.ThrowIfCancellationRequested();
             File.Move(half, file, true);
         }
         finally { File.Delete(half); }
+
+        // How much the encoder really uses is known only when the file is ready.
+        void All(VideoFormat format)
+        {
+            for (int i = 0; ; i++)
+            {
+                Write(format);
+                long made = new FileInfo(half).Length;
+                if (how.Most <= 0 || made <= how.Most) return;
+                if (i == 5) throw new InvalidOperationException($"The video could not be made smaller than {VideoPart.Size(made)}. Make it shorter, or allow a bigger file.");
+                format = format with { BitRate = Math.Max(50_000, (int)(format.BitRate * (double)how.Most / made * 0.93)) };
+                if (i == 0) continue;
+                // Windows does not go under what it thinks that a picture of this size needs, so the picture gets smaller too.
+                double scale = Math.Max(Math.Sqrt((double)how.Most / made) * 0.95, 96.0 / Math.Min(size.Width, size.Height));
+                if (scale < 1) size = new(VideoProjects.Even((int)(size.Width * scale)), VideoProjects.Even((int)(size.Height * scale)));
+                format = format with { Width = size.Width, Height = size.Height };
+            }
+        }
 
         void Write(VideoFormat format)
         {
@@ -117,6 +193,19 @@ public static class VideoExport
             for (int i = 0; i < part.Length / 2 && at + i < samples; i++) (l[at + i], r[at + i]) = (part[i * 2], part[i * 2 + 1]);
         }
         SoundFiles.Save(new([l, r], VideoIo.SoundRate), file);
+    }
+
+    /// <summary>The sound of one piece as it is in its file, without the volume, the fades and the speed of the video.</summary>
+    public static void TakeSound(TimeClip c, string file, SoundShelf shelf)
+    {
+        var plain = new TimeClip { Kind = ClipKind.Sound, File = c.File, FileLength = c.FileLength, From = c.From, Length = c.Length, HasSound = true };
+        if (!File.Exists(c.File)) throw new InvalidOperationException($"{c.Name} was not found.");
+        try { MakeSound(new() { Sounds = [plain] }, file, shelf, default); }
+        catch
+        {
+            File.Delete(file);
+            throw;
+        }
     }
 
     /// <summary>One moment as an image, in the size of the project.</summary>

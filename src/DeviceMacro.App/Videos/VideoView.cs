@@ -28,6 +28,8 @@ public sealed class VideoView : Control
     /// <summary>What shows at this moment, for choosing with a click.</summary>
     public Func<IReadOnlyList<TimeClip>>? Here { get; set; }
     public bool Locked { get; set; }
+    /// <summary>The next click tells only its place in the video, from 0 to 1, or null outside it.</summary>
+    public Action<Point?>? NextClick { get; set; }
 
     public event Action<string?>? Picked;
     /// <summary>The clip as it is during a drag. The flag tells that the drag has ended.</summary>
@@ -115,6 +117,12 @@ public sealed class VideoView : Control
         if (Locked || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         e.Handled = true;
         var p = e.GetPosition(this);
+        if (NextClick is { } click)
+        {
+            NextClick = null;
+            click(Place is var all && all.Contains(p) ? new Point((p.X - all.X) / all.Width, (p.Y - all.Y) / all.Height) : null);
+            return;
+        }
         var hold = At(p);
         if (hold is Hold.None or Hold.Move)
         {
@@ -139,7 +147,7 @@ public sealed class VideoView : Control
         var p = e.GetPosition(this);
         if (_hold == Hold.None || _first is not { } f)
         {
-            Cursor = new Cursor(At(p) switch { Hold.Turn => StandardCursorType.Hand, Hold.Size => StandardCursorType.SizeAll, Hold.Move => StandardCursorType.SizeAll, _ => StandardCursorType.Arrow });
+            Cursor = new Cursor(NextClick != null ? StandardCursorType.Cross : At(p) switch { Hold.Turn => StandardCursorType.Hand, Hold.Size => StandardCursorType.SizeAll, Hold.Move => StandardCursorType.SizeAll, _ => StandardCursorType.Arrow });
             return;
         }
         if (!_moved && Far(p, _from) < 3) return;

@@ -193,7 +193,8 @@ public static class StepCatalog
                 Way("Wait", WaitObject), Way("IF", IfObject),
                 Way("Tell what is there", new("Object recognition", () => new() { Kind = StepKind.ScanObjects, Area = SearchArea.Drawn, TimeoutMs = 30_000, SaveTo = SaveTo.Clipboard, Tell = true }))),
             WaitScreen,
-            new("Take a screenshot", () => new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, SaveAs = ShotFormat.Png, Naming = ShotName.DateTime, Text = Screenshots.FirstName, To = "" }))),
+            new("Take a screenshot", () => new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, SaveAs = ShotFormat.Png, Naming = ShotName.DateTime, Text = Screenshots.FirstName, To = "" }),
+            new("Record the screen", () => new() { Kind = StepKind.RecordScreen, Turn = Turn.On, Area = SearchArea.Screen }))),
         Programs = new("Programs and files", "#5BC0BE", "M3,5 h18 v14 h-18 Z M3,9 h18 M6,7 h.5", Here(
             new StepChoice("Open a file or program", () => new() { Kind = StepKind.Launch, Target = "", Arguments = "" })),
             new StepMenu("Windows",

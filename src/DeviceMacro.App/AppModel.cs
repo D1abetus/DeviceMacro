@@ -44,6 +44,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public BatteryWarnings Batteries { get; }
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
+    /// <summary>The speech model that VoiceMacro and the captions of VideoMacro share. Null in tests that do not need it.</summary>
+    public ISpeechLoader? Speech { get; }
     /// <summary>What OBS and Discord need for their connections.</summary>
     public ConnectionStore Connections { get; } = Secrets.Store(Paths.Connections);
     public ObsLink Obs { get; }
@@ -52,6 +54,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public Gamepad Gamepad { get; }
     /// <summary>Records clips for the "Record sound" step.</summary>
     public ClipRecorder? Clips { get; }
+    public Videos.ScreenRecorder? ScreenRecorder { get; }
     readonly HotKeys _keys = new();
     readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? WindowsLoad.Shared : null;
     readonly IInputWatcher? _watcher;
@@ -93,6 +96,9 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     /// <summary>What was copied in one window of ClipMacro can be pasted in all of them.</summary>
     public SoundData? CopiedSound { get; private set; }
     public event Action? SoundCopied;
+    /// <summary>ClipMacro or ImageMacro saved a file. VideoMacro takes it to the video that it is a part of.</summary>
+    public event Action<string>? FileSaved;
+    public void TellSaved(string file) => FileSaved?.Invoke(file);
     public void CopySound(SoundData sound)
     {
         CopiedSound = sound;
@@ -160,6 +166,14 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via, panel);
         Batteries = new(this);
         FollowLive();
+        if (desktop != null)
+        {
+            _player.ScreenRecorder = ScreenRecorder = new(audio, () => Config.ScreenRecording);
+            ScreenRecorder.Started += take => Post(() => Say($"Recording {take.Place.Name}{(take.Note is { } note ? $". {note}" : "")}"));
+            // VideoMacro tells it itself when it asked for the recording.
+            ScreenRecorder.Saved += take => Post(() => { if (take.By == null) Say($"The recording of the screen was saved to {take.File}.{(take.Note is { } note ? $" {note}" : "")}"); });
+            ScreenRecorder.Failed += (_, why) => Post(() => Say($"The recording of the screen failed. {why}"));
+        }
         if (audio != null)
         {
             _player.Clips = Clips = new ClipRecorder(audio, () => _clipSetup);
@@ -175,6 +189,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         if (audio != null && speech != null)
         {
             var shared = new SharedSpeech(speech);
+            Speech = shared;
             _player.Voice = Commands = new(audio, shared);
             HeardLately words = new(), clips = new();
             _newVoice = n => new VoiceListener(audio, shared, _player, Config.VoiceSetup(n), words);
@@ -990,6 +1005,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.StopAll();
         _sounds?.Stop();
         _ = Clips?.Do(Turn.Off);
+        if (ScreenRecorder is { Now: { } film } films) _ = films.End(film);
         foreach (var pads in All<LaunchpadSession>()) pads.ResetLooks();
         LightsBack();
     });
@@ -1250,6 +1266,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.Dispose();
         Commands?.Dispose();
         Clips?.Dispose();
+        ScreenRecorder?.Dispose();
         Obs.Dispose();
         Discord.Dispose();
         Gamepad.Dispose();

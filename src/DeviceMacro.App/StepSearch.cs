@@ -100,6 +100,7 @@ public static class StepSearch
         ["Text to speech"] = "speak say read voice tts",
         ["Media and volume keys"] = "music play pause next previous track mute button",
         ["Change app volume"] = "mute sound louder quieter program",
+        ["Record the screen"] = "video capture film game screen recording VideoMacro",
         ["Record sound"] = "microphone clip",
         ["Create a variable"] = "value",
         ["Set a variable"] = "value change",

@@ -1900,6 +1900,7 @@ public sealed class ClipPart : AppPart
                 if (t != _tab && t.Doc is { } o && string.Equals(o.File, file, StringComparison.OrdinalIgnoreCase)) t.Doc = o with { Saved = false, InFile = new(d.Sound) };
             _doc = d with { File = file, Name = Path.GetFileNameWithoutExtension(file), Saved = true, InFile = new(d.Sound) };
             _model.Remember(RecentKind.Sound, file);
+            _model.TellSaved(file);
             ShowDoc(false, _view.From, _view.To);
             Tell($"Saved: {file}" + (d.Labels.Count > 0 ? $". The labels are beside it in {Path.GetFileName(SoundLabels.FileOf(file))}, which Audacity can open too." : ""));
         });

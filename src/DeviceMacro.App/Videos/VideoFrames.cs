@@ -102,6 +102,24 @@ public sealed class VideoFrames(int most) : IDisposable
         }
     }
 
+    readonly Dictionary<string, ColorKey> _keys = [];
+
+    /// <summary>The picture without the color that the piece leaves out.</summary>
+    public SKBitmap Without(TimeClip c, SKBitmap b)
+    {
+        ColorKey key;
+        lock (_lock)
+        {
+            if (_closed) return b;
+            if (_keys.Count > 12) { foreach (var old in _keys.Values) old.Dispose(); _keys.Clear(); }
+            key = _keys.TryGetValue(c.Id, out var has) ? has : _keys[c.Id] = new();
+        }
+        return key.Of(b, c, c.Kind == ClipKind.Image);
+    }
+
+    /// <summary>A picture that has no file, for the samples of the looks.</summary>
+    internal void Give(string name, SKBitmap b) { lock (_lock) _images[name] = b; }
+
     SKBitmap Image(string file)
     {
         lock (_lock) if (_images.TryGetValue(file, out var has)) return has;
@@ -165,13 +183,32 @@ public sealed class VideoFrames(int most) : IDisposable
     /// <summary>Files are tried again, such as after one has been found.</summary>
     public void TryAgain() { lock (_lock) _bad.Clear(); }
 
+    /// <summary>The file has changed. An old image may be on its way to the screen, so it is left for the garbage collector.</summary>
+    public void Forget(string file)
+    {
+        List<VideoFeed> old = [];
+        lock (_lock)
+        {
+            _images.Remove(file);
+            _bad.Remove(file);
+            foreach (var k in _feeds.Keys.Where(k => k.File == file).ToList())
+            {
+                old.Add(_feeds[k]);
+                _feeds.Remove(k);
+            }
+            _keys.Clear();
+        }
+        foreach (var f in old) f.Dispose();
+    }
+
     /// <summary>Lets go of every file.</summary>
     public void Clear()
     {
         List<IDisposable> all;
         lock (_lock)
         {
-            all = [.. _feeds.Values, .. _images.Values];
+            all = [.. _feeds.Values, .. _images.Values, .. _keys.Values];
+            _keys.Clear();
             _feeds.Clear();
             _images.Clear();
             _bad.Clear();
