@@ -732,7 +732,14 @@ public sealed partial class ImagePart
             {
                 again = false;
                 var change = make();
-                var now = change == null ? null : await Task.Run(() => Changed(d, change));
+                ImageDoc? now = null;
+                try { if (change != null) now = await Task.Run(() => Changed(d, change)); }
+                // Too little memory for a big image, for example. OK tries once more and tells the same.
+                catch (Exception e)
+                {
+                    Log.Write($"ImageMacro could not show {title}: {e}");
+                    Tell(e.Message, true);
+                }
                 (made, madeWith) = (now, change);
                 if (open && _inPanel) _view.Preview(now);
             }
@@ -748,6 +755,8 @@ public sealed partial class ImagePart
             else Change(title, change);
             return true;
         }, body);
+        // One that is still being worked out must not show on top of the next panel.
+        _closed = () => open = false;
         Show();
         return Show;
     }
@@ -894,9 +903,17 @@ public sealed partial class ImagePart
             await Task.Delay(60);
             if (mine != asked || !_inPanel) return;
             int a = angle;
-            // A small copy is enough to see the angle.
-            var doc = a == 0 ? d : await Task.Run(() => ImageEdit.Rotate(ImageDoc.Of(d.Render()), a / 10.0));
-            if (mine == asked && _inPanel) _view.Preview(ImageEdit.Canvas(doc, d.Width, d.Height));
+            try
+            {
+                // What goes over the edges is not seen here, so the size does not matter before OK.
+                var doc = a == 0 ? d : await Task.Run(() => ImageEdit.Turned(ImageDoc.Of(d.Render()), a / 10.0));
+                if (mine == asked && _inPanel) _view.Preview(doc);
+            }
+            catch (Exception e)
+            {
+                Log.Write($"ImageMacro could not show the angle: {e}");
+                if (mine == asked && _inPanel) Tell(e.Message, true);
+            }
         }
         var number = new NumericUpDown { Value = 0, Minimum = -180, Maximum = 180, Increment = 1, FormatString = "0.0", Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
         AutomationProperties.SetName(number, "Angle");
@@ -915,6 +932,7 @@ public sealed partial class ImagePart
             if (angle != 0) Whole("Turn", x => ImageEdit.Rotate(x, angle / 10.0));
             return true;
         }, Ui.Field("Degrees to the right", number), bar, Ui.Hint("The image grows so that its corners fit. Crop it afterwards if you want straight edges."));
+        _closed = () => asked++;
     }
 
     void AskBackground()

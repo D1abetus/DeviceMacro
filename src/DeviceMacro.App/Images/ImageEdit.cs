@@ -94,6 +94,9 @@ public static class ImageEdit
         return Through(doc, w, h, m, 1, true);
     }
 
+    /// <summary>Turned in the middle of an image that stays as big as it was.</summary>
+    public static ImageDoc Turned(ImageDoc doc, double degrees) => Through(doc, doc.Width, doc.Height, SKMatrix.CreateRotationDegrees((float)degrees, doc.Width / 2f, doc.Height / 2f), 1, true);
+
     /// <summary>Takes away the see-through or one-colored edges around the image.</summary>
     public static ImageDoc Trim(ImageDoc doc)
     {

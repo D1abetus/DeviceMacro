@@ -291,8 +291,7 @@ public sealed partial class ImagePart
             {
                 var (code, look) = Ready();
                 var kept = _codeNow;
-                await Put(QrPainter.Draw(code, look, _qrSize));
-                _codeKept = kept;
+                if (await Put(QrPainter.Draw(code, look, _qrSize))) _codeKept = kept;
             }
             catch (InvalidOperationException e) { Tell(e.Message, true); }
         }
