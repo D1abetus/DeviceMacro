@@ -76,6 +76,8 @@ public sealed class NagaPage : PicturePage
         };
     }
 
+    protected override void OpenPicture() => Show(MouseSection.Macro);
+
     public void Show(MouseSection section)
     {
         Buttons.StopCapture();

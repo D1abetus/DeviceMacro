@@ -275,6 +275,8 @@ public sealed class DevicesPart : AppPart
     readonly ContentControl _sections = new();
     readonly LightGlow _glow;
     readonly Ellipse _dot = new() { Width = 10, Height = 10 };
+    /// <summary>The charge of the open device and how long it lasts.</summary>
+    readonly Button _battery;
     // Selectable, so that the text of an error can be copied.
     readonly SelectableTextBlock _status = new() { MaxWidth = 300, MaxLines = 2, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
     /// <summary>The device whose tab is open, or null when none is connected.</summary>
@@ -310,8 +312,12 @@ public sealed class DevicesPart : AppPart
                 string id = p.Session.Device;
                 if (!off) items.Add(("Reconnect", p.Session.Reconnect, true, "Sets the device up again"));
                 items.Add((off ? "Enable" : "Disable", () => { model.SetOff(p.Session, !off); ShowDeviceTabs(); }, true, off ? "DeviceMacro takes the device into use again" : "DeviceMacro lets go of this device, so that another program can use it"));
+                items.Add(null);
+                items.Add(("Export buttons and settings", () => _ = DeviceSharing.Export(more, model, p), true, "Saves what this device has in the profile in use, with its macros, sounds and pictures, to one file that you can give to somebody else"));
+                items.Add(("Import buttons and settings", () => _ = DeviceSharing.Import(more, model, p), true, "Brings in a file that was made with Export from a device of the same kind"));
                 if (model.Batteries.LevelOf(id) != null)
                 {
+                    items.Add(null);
                     bool quiet = model.Batteries.IsOff(id);
                     items.Add((quiet ? "Enable battery warning" : "Disable battery warning", () => model.Batteries.SetOff(id, !quiet), true,
                         quiet ? "You are not told when this battery is low" : $"You are told when this battery is at {model.Batteries.WarnAt}%. The level is in Settings on the home page."));
@@ -333,7 +339,10 @@ public sealed class DevicesPart : AppPart
             Child = new DockPanel { Children = { settings, _sections } }
         };
         _profiles = new ProfileChooser(model, () => _page?.Session.Device, menu: true) { VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 3, 0, 0) };
-        var middle = Ui.Row(status, ProfileBar.StopAll(model));
+        _battery = new() { Padding = new(10, 5), Background = Brushes.Transparent, IsVisible = false };
+        ToolTip.SetTip(_battery, "How long the battery lasts, and its charge during the last days");
+        _battery.Click += (_, _) => { if (_page is { } p) BatteryChart.Open(_battery, model, p.Session.Device, p.Title); };
+        var middle = Ui.Row(status, _battery, ProfileBar.StopAll(model));
         middle.Spacing = 14;
         var bar = new EndsPanel { Children = { new DockPanel { Children = { _profiles, _pill } }, more, middle } };
         _drag = new TabDrag(_deviceTabs);
@@ -464,6 +473,7 @@ public sealed class DevicesPart : AppPart
 
     void MarkTabs()
     {
+        ShowBattery();
         foreach (var t in _tabs) t.Show(t.Page == _page, HolderOf(t.Page) is { InSight: true }, _model.Batteries.LevelOf(t.Page.Session.Device));
     }
 
@@ -503,8 +513,18 @@ public sealed class DevicesPart : AppPart
         _profiles.IsVisible = _pill.IsVisible = _page != null;
     }
 
+    void ShowBattery()
+    {
+        var level = _page is { } p ? _model.Batteries.LevelOf(p.Session.Device) : null;
+        _battery.IsVisible = level != null;
+        if (level == null) return;
+        string? left = _model.Batteries.LeftOf(_page!.Session.Device);
+        _battery.Content = $"{level.Percent}%{(level.Charging ? ", charging" : left != null ? $", lasts {left}" : "")}";
+    }
+
     void ShowStatus()
     {
+        ShowBattery();
         var s = _page?.Status ?? new(false, _main.Child == _elsewhere ? "Open in another window" : "Waiting for a device", false);
         bool off = _page?.Session.Off == true;
         // A device takes a moment to be let go of, and it says so only then.

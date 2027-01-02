@@ -44,7 +44,7 @@ public class DeviceWishTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    static void End(AppModel model, MainWindow w)
+    internal static void End(AppModel model, MainWindow w)
     {
         w.Close();
         model.Dispose();
@@ -60,7 +60,7 @@ public class DeviceWishTests
     }
 
     static CheckBox Box(Window w, string text) => w.GetVisualDescendants().OfType<CheckBox>().First(b => b.IsEffectivelyVisible && b.Content as string == text);
-    static bool Sees(Window w, string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text) == true);
+    internal static bool Sees(Window w, string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text) == true);
 
     [AvaloniaFact]
     public async Task Sticks_of_a_controller_are_set_to_move_the_mouse()

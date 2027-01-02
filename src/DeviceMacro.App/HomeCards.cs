@@ -160,7 +160,7 @@ sealed class DeviceCards : UserControl
     HomeCard Card(DevicePage page, string title, SessionStatus status, BatteryLevel? level, string profile)
     {
         var battery = new BatteryView { VerticalAlignment = VerticalAlignment.Top };
-        battery.Show(level);
+        battery.Show(level, _model.Batteries.LeftOf(page.Session.Device));
         // The buttons for customizing come to its place.
         if (Editing) battery.IsVisible = false;
         var picture = new Viewbox { Child = new IconCopy(page.Icon), StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, Height = 54 };

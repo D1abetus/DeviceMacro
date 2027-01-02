@@ -647,6 +647,16 @@ public sealed class LaunchpadPage : DevicePage
         e.Handled = true;
     }
 
+    public override void GoTo(string id)
+    {
+        if (PadPlace.Parse(id) is not { } p || !Profile.PadPages.Any(x => x.Id == p.Page)) return;
+        Buttons.Leave();
+        if (ShowsOpen) CloseShows();
+        if (SettingsOpen) CloseSettings();
+        _session.GoToPage(p.Page);
+        View.Select(p.X, p.Y);
+    }
+
     public override void StopCapture()
     {
         _menu.Close();

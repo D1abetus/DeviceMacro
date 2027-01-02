@@ -38,6 +38,8 @@ public static class Paths
     public static readonly string Folder = Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeviceMacro");
     public static readonly string Config = Path.Combine(Folder, "settings.json");
+    /// <summary>How full each battery has been during the last days.</summary>
+    public static readonly string Batteries = Path.Combine(Folder, "batteries.json");
     public static readonly string KeyboardBackups = Path.Combine(Folder, "keyboard-backup");
     public static readonly string MouseBackups = Path.Combine(Folder, "mouse-backup");
     /// <summary>What the Launchpad's custom modes were before DeviceMacro replaced them.</summary>

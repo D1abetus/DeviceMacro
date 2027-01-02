@@ -507,11 +507,15 @@ public sealed class MacroFolderPage : UserControl
         foreach (var g in users[m.Id].GroupBy(u => DeviceIds.KindOf(u.Device) is DeviceIds.Voice or DeviceIds.Sound ? (DeviceIds.KindOf(u.Device), "") : (u.Device, u.Button)))
         {
             var (hex, icon) = FolderLooks.Of(new() { Id = g.Key.Item1 });
+            // Where a macro is chosen for a button, a click on its card chooses it.
+            var first = g.First();
+            Action<Control>? open = here ? _ => _model.AskButton(first.Device, first.Button) : null;
+            string Opens(string what) => here ? $"\nPress to go to {what}." : "";
             all.Add(g.Key.Item1 switch
             {
-                DeviceIds.Voice => new(hex, FolderLooks.Icons[icon], "VoiceMacro", Told(g)),
-                DeviceIds.Sound => new(hex, FolderLooks.Icons[icon], "SoundMacro", Told(g)),
-                _ => new("#B48CF2", FolderLooks.Icons[icon == "Folder" ? "Pads" : icon], g.First().Title, Told(g))
+                DeviceIds.Voice => new(hex, FolderLooks.Icons[icon], "VoiceMacro", Told(g) + Opens("VoiceMacro"), Name: $"VoiceMacro of {m.Name}", Act: open),
+                DeviceIds.Sound => new(hex, FolderLooks.Icons[icon], "SoundMacro", Told(g) + Opens("SoundMacro"), Name: $"SoundMacro of {m.Name}", Act: open),
+                _ => new("#B48CF2", FolderLooks.Icons[icon == "Folder" ? "Pads" : icon], g.First().Title, Told(g) + Opens("this button"), Name: $"{g.First().Title} of {m.Name}", Act: open)
             });
         }
         if (Config.StartMacro == m.Id) all.Add(new("#3CCB7F", FolderLooks.Icons["Home"], "Windows start", "Plays when Windows starts"));

@@ -533,6 +533,14 @@ public sealed class StreamDeckPage : DevicePage
         e.Handled = true;
     }
 
+    public override void GoTo(string id)
+    {
+        if (DeckPlace.Parse(id) is not { } p || !Profile.DeckPages.Any(x => x.Id == p.Page)) return;
+        Buttons.Leave();
+        _session.GoToPage(p.Page);
+        View.Select(p.Key);
+    }
+
     public override void StopCapture()
     {
         _menu.Close();

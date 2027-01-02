@@ -93,6 +93,10 @@ public sealed partial class AppModel
     }
 
     /// <summary>The search of everything was asked for in some window of the app.</summary>
+    /// <summary>The person wants to see a button of a device, or the part for words or sounds.</summary>
+    internal event Action<string, string>? ButtonAsked;
+    internal void AskButton(string device, string button) => ButtonAsked?.Invoke(device, button);
+
     internal event Action? SearchAsked;
     internal void AskSearch() => SearchAsked?.Invoke();
 

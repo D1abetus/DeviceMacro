@@ -328,7 +328,8 @@ public sealed class HomePage : Page
     internal async Task AskToRestore(string file)
     {
         if (await _model.OpenBackup(file) is not { } backup) return;
-        if (backup.Note.MacrosOnly) _model.Say("This file has only macros. Bring them in with Import in the Macro Recorder.");
+        if (backup.Note.Device != null) _model.Say($"This file has only the buttons and settings of {backup.Note.DeviceName}. Bring it in on the page of that device, from the menu with three dots.");
+        else if (backup.Note.MacrosOnly) _model.Say("This file has only macros. Bring them in with Import in the Macro Recorder.");
         else if (await new RestoreWindow(backup).Open(this)) await _model.Restore(backup);
     }
 

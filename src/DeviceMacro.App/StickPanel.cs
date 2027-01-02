@@ -32,7 +32,7 @@ sealed class StickPanel : ContentControl
             Ui.Field("The pointer moves with", Ui.Choice([("The left stick", false), ("The right stick", true)], now.RightMoves, v => Set(s => s.RightMoves = v))),
             Ui.Field("Speed of the pointer", Ui.Slide(now.Speed, 1, 100, 1, "%", v => Set(s => s.Speed = v))),
             Ui.Field("Speed of scrolling, with the other stick", Ui.Slide(now.Scroll, 1, 100, 1, "%", v => Set(s => s.Scroll = v))),
-            Ui.Hint("For clicking, choose Left click and Right click for two buttons of the controller. Games that use the controller see the sticks too, so turn this off before playing."));
+            Ui.Hint("For clicking, choose Mouse click for two buttons of the controller. Games that use the controller see the sticks too, so turn this off before playing."));
         more.IsVisible = now.On;
         on.IsCheckedChanged += (_, _) =>
         {

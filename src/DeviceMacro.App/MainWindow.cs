@@ -181,6 +181,7 @@ public sealed class MainWindow : Window
         model.InMainWindow = listener => _open.Part is ListenPart { Page: var page } && page.Listener == listener;
         PartWindow.Watch(this, () => _search.IsVisible || _guide.IsVisible ? null : Shown);
         PartWindow.WatchSearch(this, model);
+        model.ButtonAsked += ShowButton;
         model.SearchAsked += () =>
         {
             if (!IsVisible) Show();
@@ -319,6 +320,27 @@ public sealed class MainWindow : Window
         Shown.Refresh();
         _main.Child = Shown;
         Motion.Fade(_main, 0.3f);
+    }
+
+    /// <summary>From a badge of a macro to the button that plays it.</summary>
+    void ShowButton(string device, string button)
+    {
+        if (DeviceIds.KindOf(device) is DeviceIds.Voice or DeviceIds.Sound)
+        {
+            string part = DeviceIds.KindOf(device) == DeviceIds.Voice ? "VoiceMacro" : "SoundMacro";
+            if (_entries.Any(e => e.Name == part)) Open(part);
+            return;
+        }
+        if (_pages.FirstOrDefault(p => p.Session.Device == device) is not { Status.Present: true, Session.Off: false } page)
+        {
+            _model.Say($"{_model.NameOf(device) ?? "This device"} is not connected, so its buttons can't be shown now.");
+            return;
+        }
+        if (_deviceParts[0].Show(page)) Open("DeviceMacro");
+        page.GoTo(button);
+        // Which profile is in use is never changed by only looking.
+        if (_model.ProfileOf(device).ActionOf(device, button) == null)
+            _model.Say($"This button has the macro in {string.Join(", ", _model.Config.Profiles.Where(p => p.ActionOf(device, button) != null).Select(p => $"the profile {p.Name}"))}. {page.Title} now uses {_model.ProfileOf(device).Name}, which can be changed above the picture.");
     }
 
     /// <summary>For a person who has just begun, and again from the settings.</summary>

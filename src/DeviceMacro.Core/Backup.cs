@@ -14,6 +14,10 @@ public sealed class BackupNote
     public DateTime Made { get; set; }
     /// <summary>Only some macros and their folders, not the settings.</summary>
     public bool MacrosOnly { get; set; }
+    /// <summary>The kind of the device when the file has only the buttons and settings of one, and the macros that they play. See <see cref="DeviceFile"/>.</summary>
+    public string? Device { get; set; }
+    /// <summary>What the device is called, for the person who gets the file.</summary>
+    public string? DeviceName { get; set; }
     /// <summary>The names, in the backup, of the sound files that "Play sound" steps play, by their path on the computer it was made on.</summary>
     public Dictionary<string, string> Sounds { get; set; } = [];
 }
@@ -30,8 +34,11 @@ public static class Backup
     public const string Recordings = "sounds", Images = "key-images", MacroSounds = "macro-sounds";
     const string NoteName = "backup.json", SettingsName = "settings.json";
     const int Format = 1;
+    /// <summary>Versions that do not know files of one device would put them in the place of all settings. They refuse a newer format.</summary>
+    const int DeviceFormat = 2;
 
-    static IEnumerable<MacroStep> SoundSteps(Config c) => c.Macros.SelectMany(m => m.AllSteps).Where(s => s.Kind == StepKind.Sound && !string.IsNullOrWhiteSpace(s.Target));
+    static IEnumerable<MacroStep> SoundSteps(Config c) => c.Macros.SelectMany(m => m.AllSteps)
+        .Concat(c.Profiles.SelectMany(p => p.AllButtons).SelectMany(b => b.Value.Values).SelectMany(a => a.All).Select(a => a.Step).OfType<MacroStep>()).Where(s => s.Kind == StepKind.Sound && !string.IsNullOrWhiteSpace(s.Target));
     static string PathOf(string target) => Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
 
     /// <summary>The files in the app's own folders that the settings use, as folder and name.</summary>
@@ -68,10 +75,10 @@ public static class Backup
         return all;
     }
 
-    internal static void Write(string file, string settings, bool macrosOnly, string home, Version version)
+    internal static void Write(string file, string settings, bool macrosOnly, string home, Version version, (string Kind, string Name)? device = null)
     {
         var config = Config.Parse(settings);
-        var note = new BackupNote { Format = Format, Version = version.ToString(), Made = DateTime.Now, MacrosOnly = macrosOnly };
+        var note = new BackupNote { Format = device == null ? Format : DeviceFormat, Version = version.ToString(), Made = DateTime.Now, MacrosOnly = macrosOnly, Device = device?.Kind, DeviceName = device?.Name };
         var files = new List<(string From, string Name)>();
         foreach (var (folder, name) in OwnFiles(config))
             if (Path.Combine(home, folder, name) is var from && File.Exists(from)) files.Add((from, $"{folder}/{name}"));
@@ -121,7 +128,7 @@ public static class Backup
             var note = JsonSerializer.Deserialize(Text(zip, NoteName), ConfigJson.Default.BackupNote);
             if (note is not { Format: > 0 }) throw new InvalidDataException("This file is not a backup of DeviceMacro.");
             // An older version would leave out what it does not know.
-            if (note.Format > Format || Version.TryParse(note.Version, out var made) && made > version)
+            if (note.Format > DeviceFormat || Version.TryParse(note.Version, out var made) && made > version)
                 throw new InvalidDataException($"It was made with version {note.Version} of DeviceMacro, which is newer than this one. Update DeviceMacro first.");
             note.Sounds ??= [];
             return new(file, note, Config.Parse(Text(zip, SettingsName)));
@@ -168,7 +175,7 @@ public static class Backup
     /// Adds the macros of a backup to the settings, and returns how many were new. Those that are there already stay as they are.
     /// </summary>
     /// <param name="isTaken">Whether a shortcut already does something here. A new macro then comes without it.</param>
-    public static int AddMacros(Config config, Config from, Func<List<string>, bool>? isTaken = null)
+    public static int AddMacros(Config config, Config from, Func<List<string>, bool>? isTaken = null, Dictionary<string, string>? renamed = null)
     {
         static string Content(Macro m)
         {
@@ -196,6 +203,8 @@ public static class Backup
         }
         foreach (var s in added.SelectMany(m => m.AllSteps))
             if (s.MacroId != null && ids.TryGetValue(s.MacroId, out var id)) s.MacroId = id;
+        // Buttons that came with them must play the same ones.
+        if (renamed != null) foreach (var (old, id) in ids) renamed[old] = id;
         return added.Count;
     }
 }

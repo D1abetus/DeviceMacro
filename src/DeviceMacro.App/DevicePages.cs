@@ -35,6 +35,8 @@ public abstract class DevicePage : Page
     protected void TellSections() => SectionsChanged?.Invoke();
     /// <summary>The color of the device's lights at a moment, which shines behind the page. Null when it has none or they are not known.</summary>
     public virtual Color? LightNow(double seconds) => null;
+    /// <summary>Shows a button and chooses it, such as when the person comes from a macro that it plays.</summary>
+    public virtual void GoTo(string id) { }
 }
 
 /// <summary>The picture of a device and the list of its buttons right under it. The list gets what the picture leaves, and always some.</summary>
@@ -92,6 +94,16 @@ public abstract class PicturePage : DevicePage
     {
         Buttons.Pick(id);
         View.Select(id);
+    }
+
+    /// <summary>Goes back from other settings of the device to the picture.</summary>
+    protected virtual void OpenPicture() { }
+
+    public override void GoTo(string id)
+    {
+        Buttons.Leave();
+        if (!Picking) OpenPicture();
+        if (LabelOf(id) != null) Reveal(id);
     }
 
     /// <summary>Call when <see cref="Picking"/> changes.</summary>
@@ -177,14 +189,15 @@ public sealed class BatteryView : StackPanel
         Show(level());
     }
 
-    public void Show(BatteryLevel? level)
+    /// <param name="left">How long it lasts, when that is known.</param>
+    public void Show(BatteryLevel? level, string? left = null)
     {
         IsVisible = level != null;
         if (level == null) return;
         _text.Text = $"{level.Percent}%";
         _picture.Level = level;
         _picture.InvalidateVisual();
-        ToolTip.SetTip(this, $"Battery {level.Percent}%{(level.Charging ? ", on the charger" : "")}");
+        ToolTip.SetTip(this, $"Battery {level.Percent}%{(level.Charging ? ", on the charger" : left != null ? $", lasts {left}" : "")}");
     }
 
     sealed class Picture : Control
@@ -313,6 +326,14 @@ public sealed class KeyboardPage : DevicePage
         Show(KeyboardSection.Macro);
     }
 
+    public override void GoTo(string id)
+    {
+        Buttons.Leave();
+        Show(KeyboardSection.Macro);
+        Buttons.Pick(id);
+        View.Select([id]);
+    }
+
     public void Show(KeyboardSection section)
     {
         Buttons.StopCapture();
@@ -410,6 +431,8 @@ public sealed class MousePage : PicturePage
         session.ButtonPressed += id => { if (id is not (G502X.Left or "Right")) JumpTo(id); };
         Show(MouseSection.Macro);
     }
+
+    protected override void OpenPicture() => Show(MouseSection.Macro);
 
     public void Show(MouseSection section)
     {

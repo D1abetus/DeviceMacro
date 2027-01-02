@@ -563,6 +563,14 @@ public sealed class ActionPanel : UserControl
         Go(Place.Macros);
     }
 
+    /// <summary>Back to the picture. A macro that is open is saved all the time, so nothing is lost.</summary>
+    public void Leave()
+    {
+        if (!IsOpen) return;
+        Editor?.Close();
+        Go(Place.Picture);
+    }
+
     /// <summary>Opens the macro of the chosen button, or the folder when it has none.</summary>
     public void EditMacro()
     {

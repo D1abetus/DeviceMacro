@@ -789,6 +789,7 @@ public sealed partial class Config
 [JsonSerializable(typeof(DeckState))]
 [JsonSerializable(typeof(PadFile))]
 [JsonSerializable(typeof(BackupNote))]
+[JsonSerializable(typeof(Dictionary<string, List<BatteryPoint>>))]
 [JsonSerializable(typeof(OwnTheme))]
 [JsonSerializable(typeof(ConnectionSettings))]
 internal partial class ConfigJson : JsonSerializerContext;
