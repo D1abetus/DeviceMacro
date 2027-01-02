@@ -100,18 +100,22 @@ sealed unsafe partial class ScreenFast : IDisposable
 
     bool Look(Area a, byte* to, int row)
     {
-        // The first time it gives the whole screen at once. After that it gives one only when something has changed.
-        int result = ((delegate* unmanaged<nint, uint, out FrameInfo, out nint, int>)Table(_copies)[8])(_copies, _has ? 0u : 300u, out _, out nint shown);
+        // It gives a picture only when something has changed. Until the first change the screen is copied in the other way.
+        int result = ((delegate* unmanaged<nint, uint, out FrameInfo, out nint, int>)Table(_copies)[8])(_copies, 0, out var info, out nint shown);
         if (result != Nothing)
         {
             Check(result);
             nint texture = 0;
             try
             {
-                Check(Marshal.QueryInterface(shown, in Texture, out texture));
-                if (_still == 0) Make(texture);
-                ((delegate* unmanaged<nint, nint, nint, void>)Table(_context)[47])(_context, _still, texture);
-                _has = true;
+                // Without a time only the mouse moved, and the first picture can then be all black.
+                if (info.Presented != 0)
+                {
+                    Check(Marshal.QueryInterface(shown, in Texture, out texture));
+                    if (_still == 0) Make(texture);
+                    ((delegate* unmanaged<nint, nint, nint, void>)Table(_context)[47])(_context, _still, texture);
+                    _has = true;
+                }
             }
             finally
             {
