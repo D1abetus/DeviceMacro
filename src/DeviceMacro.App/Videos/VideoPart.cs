@@ -595,7 +595,9 @@ public sealed partial class VideoPart : AppPart
     /// <summary>Takes the mouse to the field where the text is written.</summary>
     void EditText(string id)
     {
-        if (Doc?.Find(id) is not { Kind: ClipKind.Text }) return;
+        if (Doc?.Find(id) is not { Kind: ClipKind.Text } c) return;
+        // What is written must be seen.
+        if (Here < c.Start || Here >= c.End) Go(c.Start);
         Dispatcher.UIThread.Post(() =>
         {
             _textBox?.Focus();
@@ -690,14 +692,14 @@ public sealed partial class VideoPart : AppPart
     async Task PickFiles()
     {
         if (_busy || TopLevel.GetTopLevel(this) is not { } top) return;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Add files", AllowMultiple = true, FileTypeFilter = [new("Videos, images and sounds") { Patterns = [.. SoundFiles.Patterns, .. VideoProjects.Images] }] });
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Add files", AllowMultiple = true, FileTypeFilter = [new("Videos, images and sounds") { Patterns = VideoProjects.Media }] });
         if (files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList() is { Count: > 0 } all) await Add(all);
     }
 
     async Task FindFile()
     {
         if (_busy || ChosenOne is not { File.Length: > 0 } c || TopLevel.GetTopLevel(this) is not { } top) return;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Find {c.Name}", FileTypeFilter = [new("Videos, images and sounds") { Patterns = [.. SoundFiles.Patterns, .. VideoProjects.Images] }] });
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Find {c.Name}", FileTypeFilter = [new("Videos, images and sounds") { Patterns = VideoProjects.Media }] });
         if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) await UseFile(c.File, path);
     }
 
@@ -719,7 +721,7 @@ public sealed partial class VideoPart : AppPart
     async Task PickAndOpen()
     {
         if (_busy || TopLevel.GetTopLevel(this) is not { } top) return;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Open a project or a video", AllowMultiple = true, FileTypeFilter = [new("Projects and videos") { Patterns = ["*" + VideoProjects.Own, .. SoundFiles.Patterns, .. VideoProjects.Images] }] });
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Open a project or a video", AllowMultiple = true, FileTypeFilter = [new("Projects and videos") { Patterns = ["*" + VideoProjects.Own, .. VideoProjects.Media] }] });
         if (files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList() is { Count: > 0 } all) await OpenFiles(all);
     }
 

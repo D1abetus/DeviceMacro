@@ -129,6 +129,29 @@ public static class VideoExport
         return b;
     }
 
+    /// <summary>Saves a small project, makes a video of it and reads that again. Used when a version is built, because the finished program has only the parts of .NET that it needs.</summary>
+    /// <returns>What came out.</returns>
+    internal static string Check(string sound)
+    {
+        string name = Path.Combine(Path.GetTempPath(), $"devicemacro-check-{Environment.ProcessId}"), project = name + VideoProjects.Own, video = name + ".mp4";
+        try
+        {
+            VideoProjects.Save(new() { Width = 640, Height = 360, Main = [new() { Kind = ClipKind.Color, Color = "#DC2828", Length = VideoDoc.Second }], Layers = [new() { Kind = ClipKind.Text, Text = "Check", Y = 0.8, Length = VideoDoc.Second }], Sounds = [Look(sound)] }, project);
+            using var shelf = new SoundShelf();
+            Make(VideoProjects.Open(project), video, new(360, 30, VideoQuality.Good), shelf, _ => { }, default);
+            var made = Look(video);
+            using var feed = new VideoFeed(video, 640);
+            var red = feed.At(VideoDoc.Second / 2)?.GetPixel(320, 60) ?? throw new InvalidOperationException("The video has no pictures");
+            if (made is not { FileWidth: 640, FileHeight: 360, HasSound: true } || red.Red < 180 || red.Green > 80) throw new InvalidOperationException($"The video is wrong: {made.FileWidth} x {made.FileHeight}, {red}");
+            return $"{made.FileWidth} x {made.FileHeight}, {made.FileLength / (double)VideoDoc.Second:0.00} seconds, {new FileInfo(video).Length} bytes";
+        }
+        finally
+        {
+            File.Delete(project);
+            File.Delete(video);
+        }
+    }
+
     /// <summary>Makes a piece of a file, with what is known about it.</summary>
     public static TimeClip Look(string file)
     {

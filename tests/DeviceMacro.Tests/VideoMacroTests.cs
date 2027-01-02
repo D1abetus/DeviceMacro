@@ -402,7 +402,7 @@ public class VideoMacroTests
         // The sign between two opens the choices.
         r = line.RectOf(part.Doc.Main[1].Id)!.Value;
         Pull(w, On(line, w, r.Left, r.Center.Y), On(line, w, r.Left, r.Center.Y));
-        var how = Called<ComboBox>(Root(w), "Begins with");
+        var how = Called<ComboBox>(Root(w), "Transition");
         how.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal((Passage.Fade, S / 2), (part.Doc.Main[1].Passage, part.Doc.Main[1].PassageLength));

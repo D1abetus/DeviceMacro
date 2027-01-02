@@ -148,7 +148,7 @@ public sealed partial class VideoPart
             Tick("Texts and sounds follow", _line.Together, on => { _line.Together = on; _model.Config.VideoApart = !on; _model.Touch(); }, "When something before them is cut or moved, they stay with the piece that they are over"),
             new Border { Height = 1, Background = Ui.Line, Margin = new Thickness(0, 6) },
             Ui.Hint(d.IsEmpty ? "Add videos, images and music first. Then click a piece on the timeline to change it." : "Click a piece on the timeline to change it. Hold Ctrl to choose many."),
-            Ui.Hint("Drag the ends of a piece to make it shorter. The sign between two pieces chooses how one changes into the other.")
+            Ui.Hint("Drag the ends of a piece to make it shorter. The yellow sign between two pieces chooses the transition.")
         ];
     }
 
@@ -236,7 +236,7 @@ public sealed partial class VideoPart
     {
         long longest = Math.Max(VideoDoc.Second / 10, Math.Min(5 * VideoDoc.Second, c.Duration / 2));
         long now = c.PassageLength > 0 ? c.PassageLength : VideoEdit.PassageLength;
-        return [Pick("Begins with", Passages, c.Passage, v => SetPassage(c.Id, v, null)), Seconds("It takes", now, VideoDoc.Second / 10, longest, v => SetPassage(c.Id, null, v))];
+        return [Pick("Transition", Passages, c.Passage, v => SetPassage(c.Id, v, null)), Seconds("It takes", now, VideoDoc.Second / 10, longest, v => SetPassage(c.Id, null, v))];
     }
 
     void SetPassage(string id, Passage? how, long? length)
@@ -246,7 +246,7 @@ public sealed partial class VideoPart
         try
         {
             var made = d.Change([id], c => c with { Passage = how ?? c.Passage, PassageLength = length ?? (c.PassageLength > 0 ? c.PassageLength : VideoEdit.PassageLength) });
-            Push((_line.Together ? VideoEdit.Follow(d, made) : made).Tidy(), "Change between two", true);
+            Push((_line.Together ? VideoEdit.Follow(d, made) : made).Tidy(), "Transition", true);
         }
         finally { _keepSide = false; }
     }
@@ -256,11 +256,11 @@ public sealed partial class VideoPart
     {
         if (Doc?.Find(id) is not { } c || _busy) return;
         var fly = new Flyout { Placement = PlacementMode.Pointer };
-        fly.Content = Ui.Column([Ui.Heading("How the next one comes"), .. OfPassage(c), Ui.Button("The same between all pieces", () =>
+        fly.Content = Ui.Column([Ui.Heading("Transition to the next piece"), .. OfPassage(c), Ui.Button("The same between all pieces", () =>
         {
             fly.Hide();
             if (Doc?.Find(id) is not { } now) return;
-            Do("Change between all", d => d with { Main = [.. d.Main.Select(x => x with { Passage = now.Passage, PassageLength = now.PassageLength })] });
+            Do("Transitions", d => d with { Main = [.. d.Main.Select(x => x with { Passage = now.Passage, PassageLength = now.PassageLength })] });
         })]);
         fly.Closed += (_, _) => ShowSide();
         fly.ShowAt(_line, true);

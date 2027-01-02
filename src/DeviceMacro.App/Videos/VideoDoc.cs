@@ -171,6 +171,8 @@ public static class VideoProjects
 {
     public const string Own = ".videomacro";
     public static readonly string[] Images = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"];
+    /// <summary>Everything that can be put on the timeline.</summary>
+    public static readonly string[] Media = [.. SoundFiles.VideoPatterns, .. SoundFiles.Patterns, .. Images];
     public static bool IsProject(string file) => Path.GetExtension(file).Equals(Own, StringComparison.OrdinalIgnoreCase);
     public static bool IsImage(string file) => Images.Contains("*" + Path.GetExtension(file).ToLowerInvariant());
     public static bool IsMedia(string file) => IsImage(file) || SoundFiles.IsVideo(file) || SoundFiles.Patterns.Contains("*" + Path.GetExtension(file).ToLowerInvariant());
