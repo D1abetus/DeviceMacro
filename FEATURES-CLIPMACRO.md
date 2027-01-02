@@ -8,7 +8,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 **On this page**
 
-- [All functions](#all-functions) · [Recording](#recording) · [Files, tabs and windows](#files-tabs-and-windows) · [Editing](#editing) · [Effects](#effects) · [Recording clips](#recording-clips) · [Recording settings](#recording-settings)
+- [All functions](#all-functions) · [Recording](#recording) · [Files, tabs and windows](#files-tabs-and-windows) · [Editing](#editing) · [Effects](#effects) · [Tracks](#tracks) · [Speech to text](#speech-to-text) · [The last 30 seconds](#the-last-30-seconds) · [Recording clips](#recording-clips) · [Recording settings](#recording-settings)
 
 ## All functions
 
@@ -17,6 +17,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Record | Records a microphone, or what an output plays, for up to an hour. |
 | Pause | Pauses the recording or the clip that plays. Press it again to go on from the same place. |
 | Stop | Stops the recording or the clip. |
+| [Last 30 s](#the-last-30-seconds) | Opens what was heard just now, when it has been turned on. |
 | Settings > General | Has the length, the format and the folder of the recordings, and **Record default**: what Record does when a sound is open already. |
 | Settings > Audio | Has the input, mono or stereo, the sample rate, the volume boost and the output. |
 | Settings > Audio > Test the level | Shows at once how loud the sound is before and after the volume boost, without recording. |
@@ -25,6 +26,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | File > Save, Save as, Export as | Save over the open file, or make a new WAV, MP3, M4A or FLAC file. |
 | File > Convert files to | Converts many sounds or videos at once. |
 | File > Metadata | Changes the title, artist, album, track, year, genre and comment of the file. |
+| File > [Speech to text](#speech-to-text) | Writes down what is said in a recording, with the times. |
+| Opening after a crash | Work that was not saved can be opened again after a crash or a power cut. |
 | Tabs | Keep many sounds open at once, each with its own picture, name and Undo. |
 | Own window button of a tab | Takes the sound to a window of its own. |
 | Cross of a tab or of the sound's box | Closes the sound. Changes that are not saved are asked about first. |
@@ -38,6 +41,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Add silence | Adds silence before the start, after the end or at the cursor. |
 | Edit > Add label | Puts a text or a comment at a place of the sound. |
 | View > Show clipping | Shows in red where the sound is too loud and breaks up. |
+| View > Show frequencies | Shows the sound as colors, low sounds at the bottom and high ones at the top. |
+| [Track](#tracks) | Puts music, speech and recordings on tracks of their own, and music gets quieter under speech. |
 | Selection tool (F1) | Selects a part of the sound. |
 | Envelope tool (F2) | Changes the volume over time with points on the curve. |
 | Stretch tool (F3), Effect > Change speed | Make the sound slower or faster. |
@@ -53,6 +58,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 | Remove breaths | Makes the breaths between words quiet. |
 | Remove silence | Shortens long silent parts. |
 | Remove clicks and crackle | Takes away clicks, pops and crackle. |
+| Voice changer | Makes a voice higher or lower, a robot, an echo, a radio or backwards. |
+| Preview in an effect | Plays a few seconds with the effect before it is used. |
 | Separate vocals | Takes the singing out of a song. Keep the vocals or the background. |
 | [Recording clips](#recording-clips) from a button or macro | Starts and stops a recording without opening ClipMacro. |
 | Sound activated | Records only while there is sound. |
@@ -66,6 +73,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 - **When a sound is open already**, Record asks what to do:
   - save and close it, or close it without saving
   - record in a new tab or a new window
+  - record on a new [track](#tracks) under the sound
   - add the new recording at the start, at the cursor or at the end
 - **Settings > General > Record default** can choose one of these for good, or Cancel, which records nothing while a sound is open. Recordings for SoundMacro do not ask.
 - One channel can be 60 minutes and two channels 30 minutes long.
@@ -93,11 +101,13 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 - **File > Metadata** changes the title, artist, album, track, year, genre and comment that are saved in the file. If the sound has not been changed, only these are written, so an MP3 file loses no quality. Converting keeps them, and a cover picture too, except that WAV shows it only in some programs.
 - **Make a macro** makes a macro that plays the clip. Choose it for any button.
 - Quit at the clock, an update and a restored backup ask about sounds that are not saved. Shutting down Windows does not ask, so save before it.
+- **After a crash or a power cut** a bar at the top of ClipMacro tells which sounds were not saved, and **Open** brings them back with their tracks and labels. **Delete** throws them away. The copies are on this computer, are written a few seconds after an edit, and are deleted when the sound is saved or closed.
 
 ## Editing
 
 The menus at the top have everything. The buttons below them have what is used most.
 
+- **The curve** has two shades: the light one is how loud the sound is on average, and the dark one its peaks. While it plays, the part that has been heard is lighter.
 - **Selecting:** drag over the curve to select a part. Shift and a click moves an end of the selection. The times at the bottom can also be written.
 - **Zooming:** Ctrl and the mouse wheel zoom, and the wheel alone moves sideways.
 - **Playing:** **Play** plays everything from the start, and **Selection** only what is selected. **Space** plays the selection, or from the cursor when nothing is selected, and pauses. The next Space goes on from the same place. The shortcut **Play** plays the same part.
@@ -106,12 +116,15 @@ The menus at the top have everything. The buttons below them have what is used m
 - **Edit > Add silence** puts as many seconds of silence as you want before the start, after the end or at the cursor.
 - **Labels:** **Edit > Add label** (Ctrl+B) puts a text or a comment at the cursor or over the selection. They show below the curve and move along when the sound is edited. A click selects their place, and a double click changes or deletes one. They are saved beside the sound in a text file that Audacity can open too.
 - **View > Show clipping** shows in red where the sound is too loud and breaks up. It can be turned off.
+- **View > Show frequencies** shows the sound as colors. Time goes from left to right, low sounds are at the bottom and high ones at the top, and a brighter color is louder. Hum is a steady line at the bottom and a whistle a thin line higher up. The mouse shows the frequency under it. Selecting and editing work as on the curve.
 - **Envelope tool** (F2): click the curve to make points, and drag them up for louder, at most +6 dB, or down to silence. A right click takes a point away, and **Clear envelope** all of them. The points can be moved until you make another edit. The **Selection tool** (F1) goes back to selecting.
 - **Stretch tool** (F3): drag the end of the sound's box. Longer makes the sound slower, shorter makes it faster. **Effect > Change speed** does it with a number, also for only the selection. The pitch stays the same, unless **Keep the pitch** is turned off there.
 
 ### Effects
 
 They change the selection, or everything when nothing is selected.
+
+**Preview** is in the effects that ask something first, except Separate vocals. It plays at most a few seconds with the effect, and nothing is changed before **Apply**. Move a slider while it plays, and you hear the new choice at once.
 
 | Effect | Good to know |
 | --- | --- |
@@ -126,9 +139,37 @@ They change the selection, or everything when nothing is selected.
 | Remove breaths | Makes the breaths between the words as quiet as the room. The length stays the same. |
 | Remove silence | Shortens the silent parts that are longer than you choose. Also a button in the top bar. |
 | Remove clicks and crackle | For clicks and pops, and crackle such as on an old record. |
-| Separate vocals | Keep the vocals or the background, or save both as files. |
+| Separate vocals | Keep the vocals or the background, save both as files, or put both on tracks. |
+| Voice changer | **Higher or lower** keeps the speed, **Robot**, **Echo** and **Radio** have a strength or a pace, and **Backwards** turns the sound around. The length stays the same. |
 
 **Separate vocals** downloads a network of 67 MB from GitHub the first time, and after that it works without the internet. The song is not sent anywhere. A whole song can take a few minutes, and **Stop** ends it. Some of the music can still be heard in the vocals.
+
+## Tracks
+
+Tracks are heard together, such as speech and the music under it. There can be six.
+
+- **Track > Add a track from a file** puts a sound under the open one. **Record on a new track** records from the cursor on, and **Selection to a new track** moves the selected part to a track of its own at the same time.
+- **Each track** has its volume, **Mute**, its name and its place in time at its left end. Click a track to choose it. Cutting, effects and labels are for the chosen track, and **Play** plays them all.
+- **Quieter under speech** is for the music: it goes down by itself while another track is heard, and comes back after it. **Track > How much quieter under speech** chooses by how much. It is 12 dB at first.
+- **Saving** makes a ClipMacro file (.clipmacro), which keeps the tracks apart. **Save as** and **Export as** a WAV, MP3, M4A or FLAC file have all the tracks together in one sound.
+
+## Speech to text
+
+**File > Speech to text** writes down what is said in the open sound, in the selection or in a recording that you choose, with the time of each part.
+
+- It uses the same speech model as VoiceMacro, in English or Finnish, on this computer. The recording is not sent anywhere. The first use downloads the model (490 MB) from GitHub, unless VoiceMacro has it already.
+- A recording that is opened only for its text can be up to six hours long. **Stop** ends the writing, and what was written by then is shown.
+- The text can be copied, saved as a text file or as subtitles (SRT) for a video, or added to the sound as labels.
+- Names, numbers and unclear speech can go wrong, so check the text before you use it.
+
+## The last 30 seconds
+
+ClipMacro can keep what was just heard, so that you can save it afterwards.
+
+- It is off until you turn it on with **Last 30 s** or in **Settings > Audio > Keep the last 30 seconds**. The sound is then kept only in the memory, never on the disk, and it is gone when you turn this off or quit.
+- **Last 30 s** opens it in ClipMacro, where it can be edited and saved.
+- **Save the last 30 seconds** saves it straight to the folder of the clips. It is a shortcut (**Settings > Shortcuts**), a choice in the menu of every button, and a step of macros, and works while another program is in front.
+- It keeps what the computer plays, unless **Keep the sound of** has another device, such as a microphone.
 
 ## Recording clips
 

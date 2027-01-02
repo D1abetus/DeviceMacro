@@ -750,7 +750,7 @@ public partial class UiTests
         menu.ShowAt(w.Keyboard.Buttons);
         Dispatcher.UIThread.RunJobs();
         var group = menu.Items.OfType<MenuItem>().Single(i => HeaderOf(i) == "ClipMacro");
-        Assert.Equal(["Start / stop recording…", "Start / pause recording…", "Start recording…", "Pause recording…", "Stop recording…", "Play the latest clip"], group.Items.OfType<MenuItem>().Select(HeaderOf));
+        Assert.Equal(["Start / stop recording…", "Start / pause recording…", "Start recording…", "Pause recording…", "Stop recording…", "Save the last 30 seconds", "Play the latest clip"], group.Items.OfType<MenuItem>().Select(HeaderOf));
         group.IsSubMenuOpen = true;
         Shot(w, "204-clipmacro-quick-menu");
         menu.Hide();

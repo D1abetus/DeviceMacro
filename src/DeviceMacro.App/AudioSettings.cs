@@ -103,17 +103,19 @@ static class AudioSettings
 
     /// <summary>Every device that can be recorded: microphones, and what the outputs play.</summary>
     /// <param name="device">Null is the first choice, which is called <paramref name="first"/>.</param>
-    public static ComboBox Recorded(IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, string? device, bool playing, string first, Action<string?, bool> set)
+    public static ComboBox Recorded(IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, string? device, bool playing, string first, Action<string?, bool> set, string name = "Record from")
     {
         const string same = "\u0002";
         return Devices([(first, same), ("Microphone (Windows default)", Mic), .. inputs.Distinct().Select(n => ($"Microphone: {n}", Mic + n)),
             ("Computer sound (Windows default)", ""), .. outputs.Distinct().Select(n => ($"Computer sound: {n}", n))],
-            device == null ? same : playing ? device : Mic + device, "Record from", v =>
+            device == null ? same : playing ? device : Mic + device, name, v =>
             {
                 if (v == same) set(null, false);
                 else set(v.TrimStart(Mic[0]), !v.StartsWith(Mic[0]));
             });
     }
+
+    const string SameAsRecord = "Same as Record from";
 
     /// <summary>All the settings of ClipMacro together. ClipMacro itself has them on two tabs.</summary>
     public static Control[] Clips(AppModel model, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, object from, Action reload) =>
@@ -124,7 +126,7 @@ static class AudioSettings
     {
         var c = model.Config;
         var over = Named(Ui.Choice<ClipOver>([("Ask", ClipOver.Ask), ("Cancel", ClipOver.Cancel), ("Save", ClipOver.Save), ("Don't save", ClipOver.DontSave), ("Record to beginning", ClipOver.Start),
-            ("Record to selection", ClipOver.Cursor), ("Record to end", ClipOver.End), ("Record in a new tab", ClipOver.NewTab), ("Record in a new window", ClipOver.NewWindow)], c.ClipOver, v => { c.ClipOver = v; model.SoundsChosen(from); reload(); }), "Record default");
+            ("Record to selection", ClipOver.Cursor), ("Record to end", ClipOver.End), ("Record on a new track", ClipOver.NewTrack), ("Record in a new tab", ClipOver.NewTab), ("Record in a new window", ClipOver.NewWindow)], c.ClipOver, v => { c.ClipOver = v; model.SoundsChosen(from); reload(); }), "Record default");
         ToolTip.SetTip(over, "What Record in ClipMacro does when a sound is open already");
         string about = c.ClipOver switch
         {
@@ -134,6 +136,7 @@ static class AudioSettings
             ClipOver.Start => "the recording is added before it.",
             ClipOver.Cursor => "the recording is added at the cursor, or where the selection starts. Nothing is removed: what is after that place moves later.",
             ClipOver.End => "the recording is added after it.",
+            ClipOver.NewTrack => "the recording gets a track of its own under the open sound.",
             ClipOver.NewTab => "the recording is made in a new tab, and the open sound stays in its own.",
             ClipOver.NewWindow => "the recording is made in a new window, and the open sound stays as it is.",
             _ => "ClipMacro asks what to do."
@@ -204,7 +207,22 @@ static class AudioSettings
         var (before, after, test) = Levels(model);
         const string shared = "\u0002";
         var output = Devices([("Same as other sounds", shared), .. WithDefault(outputs)], c.ClipOutput ?? shared, "ClipMacro plays on", v => { c.ClipOutput = v == shared ? null : v; model.SoundsChosen(from); });
-        return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Volume boost", boost, boosted), ("Before boost", before.Meter, before.Number), ("After boost", after.Meter, after.Number), ("", test, null), ("Sound activated", activated, null), ("Level", level, decibels), ("ClipMacro plays on", output, null)),
+        ComboBox last = null!;
+        last = c.LastSame ? Recorded(inputs, outputs, null, false, SameAsRecord, SetLast, "Keep the sound of") : Recorded(inputs, outputs, c.LastDevice, c.LastPlaying, SameAsRecord, SetLast, "Keep the sound of");
+        void SetLast(string? name, bool playing)
+        {
+            (c.LastSame, c.LastDevice, c.LastPlaying) = name == null ? (true, "", true) : (false, name, playing);
+            model.SoundsChosen(from);
+        }
+        last.IsEnabled = c.KeepLast;
+        var keep = new CheckBox { Content = "Keep the last 30 seconds", IsChecked = c.KeepLast, IsEnabled = model.Clips != null };
+        ToolTip.SetTip(keep, "The sound stays only in the memory, and older sound is forgotten all the time. \"Last 30 s\" in ClipMacro, a shortcut, a button or a macro saves it.");
+        keep.IsCheckedChanged += (_, _) =>
+        {
+            last.IsEnabled = c.KeepLast = keep.IsChecked == true;
+            model.SoundsChosen(from);
+        };
+        return [Form(("Record from", device, null), ("Channels", channels, null), ("Quality", quality, null), ("Volume boost", boost, boosted), ("Before boost", before.Meter, before.Number), ("After boost", after.Meter, after.Number), ("", test, null), ("Sound activated", activated, null), ("Level", level, decibels), ("ClipMacro plays on", output, null), ("What was just heard", keep, null), ("Keep the sound of", last, null)),
             Ui.Hint("The same settings are used by Record in ClipMacro, and by the recording lines of ClipMacro in the menu of a button. The first press of \"Start / stop recording\" starts recording, and the next one stops it. "
                 + "\"Play the latest clip\" plays it from another button. "
                 + "Each button and each \"Record sound\" step of a macro can also have a device, a folder and a file format of its own. When the audio input is None, the microphone that Windows uses is recorded.")];

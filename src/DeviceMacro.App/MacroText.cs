@@ -365,7 +365,7 @@ public static class MacroText
         StepKind.Notify => $"Show the notification \"{Short(string.Join(": ", new[] { s.Title, s.Text }.Where(t => !string.IsNullOrWhiteSpace(t))))}\"",
         StepKind.Speak => string.IsNullOrWhiteSpace(s.Text) ? "Say a text (none given)" : $"Say \"{Short(s.Text)}\"",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
-        StepKind.Comment => Short(s.Text),
+        StepKind.Comment => string.IsNullOrWhiteSpace(s.Text) ? "Comment" : Short(s.Text),
         StepKind.VirtualDesktop => (s.Desktop ?? DesktopAction.Next) switch
         {
             DesktopAction.GoTo => $"Go to virtual desktop {Number(s, StepNumbers.Count, s.Count ?? 1)}",
@@ -380,7 +380,7 @@ public static class MacroText
         StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {V($"{volume}%")}" : LinkText(s),
         StepKind.StopSounds => "Stop sounds",
         StepKind.Record => LinkText(s) + " sound",
-        StepKind.PlayClip => LinkText(s),
+        StepKind.PlayClip or StepKind.SaveLast => LinkText(s),
         StepKind.SteamMouse => $"Steam Controller: {Lower(LinkText(s))}",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
         StepKind.PadPage when s.Page is PadPage.Next or PadPage.Previous => $"Launchpad: {(s.Page == PadPage.Next ? "next" : "previous")} page",
@@ -454,6 +454,7 @@ public static class MacroText
         if (s.Kind == StepKind.AppVolume) return s.Volume is { } volume ? $"{AppName(s)} volume {volume}%" : By($"Unmute {AppName(s)}", $"Mute {AppName(s)}", $"Mute or unmute {AppName(s)}");
         if (s.Kind == StepKind.Dictate) return "Speech to text";
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
+        if (s.Kind == StepKind.SaveLast) return "Save the last 30 seconds";
         if (s is { Kind: StepKind.Record, Pauses: true }) return s.Turn == Turn.On ? "Pause recording" : "Start / pause recording";
         if (s.Kind == StepKind.Record) return By("Start recording", "Stop recording", "Start / stop recording");
         if (s.Kind == StepKind.SteamMouse)

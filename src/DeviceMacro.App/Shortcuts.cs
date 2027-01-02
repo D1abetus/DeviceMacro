@@ -17,7 +17,7 @@ public static class Shortcuts
 
     /// <summary>Those of ClipMacro, in the same way.</summary>
     public static readonly HotKeys.Use[] OfClips =
-        [HotKeys.Use.ClipRecordPause, HotKeys.Use.ClipRecordStop, HotKeys.Use.ClipPlayPause, HotKeys.Use.ClipPlayStop, HotKeys.Use.ClipRecord, HotKeys.Use.ClipPlay, HotKeys.Use.ClipStop, HotKeys.Use.ClipPause];
+        [HotKeys.Use.ClipRecordPause, HotKeys.Use.ClipRecordStop, HotKeys.Use.ClipPlayPause, HotKeys.Use.ClipPlayStop, HotKeys.Use.ClipRecord, HotKeys.Use.ClipPlay, HotKeys.Use.ClipStop, HotKeys.Use.ClipPause, HotKeys.Use.ClipSaveLast];
 
     /// <summary>The name with the part that it belongs to, because both parts have the same names.</summary>
     public static string FullName(HotKeys.Use use) => use == HotKeys.Use.StopAll ? NameOf(use) : $"{NameOf(use)} in {(OfClips.Contains(use) ? "ClipMacro" : "the Macro Recorder")}";
@@ -25,7 +25,7 @@ public static class Shortcuts
     public static string NameOf(HotKeys.Use use) => use switch
     {
         HotKeys.Use.ClipRecordPause => "Record / Pause", HotKeys.Use.ClipRecordStop => "Record / Stop", HotKeys.Use.ClipPlayPause => "Play / Pause", HotKeys.Use.ClipPlayStop => "Play / Stop",
-        HotKeys.Use.ClipRecord => "Record", HotKeys.Use.ClipPlay => "Play", HotKeys.Use.ClipStop => "Stop", HotKeys.Use.ClipPause => "Pause",
+        HotKeys.Use.ClipRecord => "Record", HotKeys.Use.ClipPlay => "Play", HotKeys.Use.ClipStop => "Stop", HotKeys.Use.ClipPause => "Pause", HotKeys.Use.ClipSaveLast => "Save the last 30 seconds",
         HotKeys.Use.RecordPause => "Record / Pause", HotKeys.Use.Record => "Record / Stop", HotKeys.Use.PlayPause => "Play / Pause", HotKeys.Use.Play => "Play / Stop",
         HotKeys.Use.OnlyRecord => "Record", HotKeys.Use.OnlyPlay => "Play", HotKeys.Use.OnlyStop => "Stop", HotKeys.Use.OnlyPause => "Pause", HotKeys.Use.Step => "Debug: next step", _ => "Stop all macros"
     };
@@ -40,6 +40,7 @@ public static class Shortcuts
         HotKeys.Use.ClipPlay => "Only plays the clip, or goes on with a paused one.",
         HotKeys.Use.ClipStop => "Stops the recording or the clip.",
         HotKeys.Use.ClipPause => "Pauses the recording or the clip. Again, and it goes on.",
+        HotKeys.Use.ClipSaveLast => "Saves what was heard just now as a clip. Works always when the last 30 seconds are kept, see Settings > Audio.",
         HotKeys.Use.RecordPause => "Starts a recording, pauses it, and goes on with the same recording.",
         HotKeys.Use.Record => "Starts a recording and stops it.",
         HotKeys.Use.PlayPause => "Plays the macro, pauses it, and goes on from where it was.",
@@ -59,7 +60,7 @@ public static class Shortcuts
         return use switch
         {
             HotKeys.Use.ClipRecordPause => clips.RecordPause, HotKeys.Use.ClipRecordStop => clips.RecordStop, HotKeys.Use.ClipPlayPause => clips.PlayPause, HotKeys.Use.ClipPlayStop => clips.PlayStop,
-            HotKeys.Use.ClipRecord => clips.Record, HotKeys.Use.ClipPlay => clips.Play, HotKeys.Use.ClipStop => clips.Stop, HotKeys.Use.ClipPause => clips.Pause,
+            HotKeys.Use.ClipRecord => clips.Record, HotKeys.Use.ClipPlay => clips.Play, HotKeys.Use.ClipStop => clips.Stop, HotKeys.Use.ClipPause => clips.Pause, HotKeys.Use.ClipSaveLast => clips.SaveLast,
             HotKeys.Use.RecordPause => s.RecordPauseKeys, HotKeys.Use.Record => s.RecordKeys, HotKeys.Use.PlayPause => s.PlayPauseKeys, HotKeys.Use.Play => s.PlayKeys,
             HotKeys.Use.OnlyRecord => s.OnlyRecordKeys, HotKeys.Use.OnlyPlay => s.OnlyPlayKeys, HotKeys.Use.OnlyStop => s.OnlyStopKeys, HotKeys.Use.OnlyPause => s.OnlyPauseKeys, HotKeys.Use.Step => s.StepKeys, _ => s.StopAllKeys
         };
@@ -81,6 +82,7 @@ public static class Shortcuts
             case HotKeys.Use.ClipPlay: clips.Play = keys; break;
             case HotKeys.Use.ClipStop: clips.Stop = keys; break;
             case HotKeys.Use.ClipPause: clips.Pause = keys; break;
+            case HotKeys.Use.ClipSaveLast: clips.SaveLast = keys; break;
             case HotKeys.Use.RecordPause: s.RecordPauseKeys = keys; break;
             case HotKeys.Use.Record: s.RecordKeys = keys; break;
             case HotKeys.Use.PlayPause: s.PlayPauseKeys = keys; break;

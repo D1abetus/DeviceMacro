@@ -78,6 +78,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 ## How they work
 
+- **After a crash or a power cut** a bar at the top tells which images were not saved, and **Open** brings them back with their layers. **Delete** throws them away. The copies are on this computer, are written a few seconds after a change, and are deleted when the image is saved or closed.
 - **Tabs:** each image is on a tab with an undo of its own. The X closes it, the button below the X takes it to a window of its own, and tabs can be dragged into another order.
 - **Pasting and dropping** opens the image when nothing is open. Otherwise ImageMacro asks: a new tab, this image with a bigger canvas, this image with its canvas as it is, or a new window.
 - **The canvas** gets bigger or smaller from the white squares around the image. New room is see-through.

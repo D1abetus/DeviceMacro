@@ -20,7 +20,7 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     IfTime, ReadZone,
     SaveLoad, IfLoad,
     ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth,
-    Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog }
+    Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog, SaveLast }
 public static class StepKinds
 {
     /// <summary>The step starts another macro, which must be at hand.</summary>

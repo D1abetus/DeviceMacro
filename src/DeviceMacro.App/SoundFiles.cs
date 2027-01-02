@@ -110,6 +110,24 @@ public static class SoundFiles
         return x.Length == 1 ? x[0] : [.. x[0].Zip(x[1], (a, b) => (a + b) / 2)];
     }
 
+    /// <summary>One channel for the speech model, read piece by piece, so that a long meeting fits in the memory too.</summary>
+    public static float[] ForSpeech(string file)
+    {
+        const int rate = ParakeetEngine.Rate, hours = 6;
+        var (sound, samples) = Stream(file, rate);
+        using (sound)
+        {
+            var x = new List<float>();
+            var part = new float[2 * 4800];
+            for (int n; (n = samples.Read(part)) > 0;)
+            {
+                for (int i = 0; i + 1 < n; i += 2) x.Add((part[i] + part[i + 1]) / 2);
+                if (x.Count > hours * 3600L * rate) throw new InvalidDataException($"It is longer than {hours} hours, which is the most that can be written at once.");
+            }
+            return [.. x];
+        }
+    }
+
     /// <summary>Saves in the format of the file's ending. A file that is already there is replaced only when the new one is ready.</summary>
     public static void Save(SoundData sound, string file, SoundTags? tags = null) => Save(new Source(sound, true), file, true, tags);
 

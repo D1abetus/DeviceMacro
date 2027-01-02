@@ -620,7 +620,7 @@ public partial class UiTests
         Shot(settings, "234-clipmacro-general");
         settings.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 1;
         Shot(settings, "128-clipmacro-settings");
-        Assert.Equal(["Record from", "Channels", "Quality", "ClipMacro plays on"], Lists());
+        Assert.Equal(["Record from", "Channels", "Quality", "ClipMacro plays on", "Keep the sound of"], Lists());
         // The level test shows what the boost does, and listens only until the window closes.
         var boost = settings.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Volume boost");
         boost.Value = 25;

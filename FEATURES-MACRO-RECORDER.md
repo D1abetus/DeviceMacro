@@ -523,6 +523,7 @@ Connecting to Wi-Fi or a Bluetooth device is tried again until the time limit, 3
 | --- | --- |
 | Play or stop sounds | **Play a sound file** plays it at the volume that you choose. **Play the latest clip** plays the newest clip that ClipMacro recorded. **Stop sounds** stops the sounds that macros play. |
 | Record sound | Starts, pauses or stops recording a device. The recording can be opened in ClipMacro, or cleaned and saved to a folder. More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
+| Save the last 30 seconds | Saves what was heard just now as a clip. It has to be turned on first, see [The last 30 seconds](FEATURES-CLIPMACRO.md#the-last-30-seconds). |
 | Wait for sound | Waits until one of the sounds on your list is heard, such as the sound of a game or a program. |
 | Text to speech | Reads a text aloud with the voice and on the sound device that you choose. |
 | Media and volume keys | Play or pause, next track, previous track, stop, mute, volume up or volume down. |
@@ -783,7 +784,7 @@ Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. I
 - It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play / Stop, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. The shortcuts of Pause and Stop work too, if you have set them. If it can't go on, it tells why.
 - The macros that it runs, the sounds that it plays and those that it waits for come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses, unless a **Text to speech** or **Ask Yes or No by voice** step has its own.
 - The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Change a window > Activate or close** or **Open a file or program** if it types something.
-- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the mouse mode of the Steam Controller, device profiles and checking a device, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
+- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the mouse mode of the Steam Controller, device profiles and checking a device, OBS, Discord, and recording sound, saving the last 30 seconds or playing the latest clip. DeviceMacro tells which ones they are.
 - Steps that wait for your voice download the speech model (490 MB) on a computer that does not have it. A voice, microphone or sound device that you chose must be on that computer too.
 - The file is about 32 MB, because all of DeviceMacro is in it. It does not follow later changes of the macro: compile it again.
 - It is not signed, so Windows may warn on another computer: choose **More info**, then **Run anyway**. Some antivirus programs may stop it.

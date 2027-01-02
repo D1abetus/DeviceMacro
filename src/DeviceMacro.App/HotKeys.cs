@@ -24,7 +24,7 @@ public sealed partial class HotKeys : IDisposable
     [LibraryImport("kernel32.dll")]
     private static partial uint GetCurrentThreadId();
 
-    public enum Use { Voice = 1, Sound, Record, Play, StopAll, Capture, RecordPause, PlayPause, OnlyRecord, OnlyPlay, OnlyStop, OnlyPause, Step, ClipRecordPause, ClipRecordStop, ClipPlayPause, ClipPlayStop, ClipRecord, ClipPlay, ClipStop, ClipPause }
+    public enum Use { Voice = 1, Sound, Record, Play, StopAll, Capture, RecordPause, PlayPause, OnlyRecord, OnlyPlay, OnlyStop, OnlyPause, Step, ClipRecordPause, ClipRecordStop, ClipPlayPause, ClipPlayStop, ClipRecord, ClipPlay, ClipStop, ClipPause, ClipSaveLast }
 
     const uint HotKey = 0x0312, Quit = 0x0012, Change = 0x8000, Settled = 0x8001, NoRepeat = 0x4000;
 

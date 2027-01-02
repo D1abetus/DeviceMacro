@@ -319,6 +319,7 @@ public sealed class StepDialog : Dialog
         StepKind.Record => RecordParts(s),
         StepKind.SteamMouse => [TurnTo(s, ("On", "Off")),
             Hint("Without Steam, a Steam Controller moves the pointer, clicks and types. Off stops that while DeviceMacro uses the controller, and its buttons still start macros.")],
+        StepKind.SaveLast => [Hint("Saves what was heard just now as a clip, in the folder of ClipMacro's clips. The last 30 seconds are kept in the memory only while that is turned on in ClipMacro: Settings > Audio.")],
         StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
             Hint("Plays the newest clip that a button or a macro has recorded and saved.")],
         StepKind.AppVolume => AppVolume(s),

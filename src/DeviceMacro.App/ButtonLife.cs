@@ -53,7 +53,7 @@ sealed class SortLook
     /// <summary>Null when nothing is set, also when the macro has been deleted.</summary>
     public static ButtonSort? SortOf(Config config, ButtonAction? a)
     {
-        static bool Sounds(StepKind k) => k is StepKind.Sound or StepKind.StopSounds or StepKind.PlayClip or StepKind.Record or StepKind.AppVolume or StepKind.Media;
+        static bool Sounds(StepKind k) => k is StepKind.Sound or StepKind.StopSounds or StepKind.PlayClip or StepKind.SaveLast or StepKind.Record or StepKind.AppVolume or StepKind.Media;
         return a?.Kind switch
         {
             null or ActionKind.Default => null,
@@ -78,7 +78,7 @@ sealed class SortLook
         ActionKind.Axis => "Game controller",
         ActionKind.Midi => "MIDI",
         ActionKind.Page => "Page",
-        ActionKind.Step => a.Step?.Kind switch { StepKind.Obs => "OBS", StepKind.Discord => "Discord", StepKind.Record or StepKind.PlayClip => "ClipMacro", StepKind.AppVolume => "Volume", _ => "Action" },
+        ActionKind.Step => a.Step?.Kind switch { StepKind.Obs => "OBS", StepKind.Discord => "Discord", StepKind.Record or StepKind.PlayClip or StepKind.SaveLast => "ClipMacro", StepKind.AppVolume => "Volume", _ => "Action" },
         _ => "Shown on the key"
     };
 
