@@ -26,4 +26,5 @@ jobs:
         run: ./tools/smoke-test.ps1 -Exe publish/DeviceMacro.exe
       - if: always()
         shell: pwsh
-        run: Get-ChildItem $env:TEMP -Filter log.txt -Recurse -ErrorAction Ignore | ForEach-Object { Select-String $_ -Pattern 'Check: video' }
+        run: |
+          Get-ChildItem $env:TEMP -Filter log.txt -Recurse -ErrorAction Ignore | ForEach-Object { Select-String $_ -Pattern 'Check: video' }
