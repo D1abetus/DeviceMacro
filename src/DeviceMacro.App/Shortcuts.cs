@@ -17,7 +17,7 @@ public static class Shortcuts
 
     /// <summary>Those of ClipMacro, in the same way.</summary>
     public static readonly HotKeys.Use[] OfClips =
-        [HotKeys.Use.ClipRecordPause, HotKeys.Use.ClipRecordStop, HotKeys.Use.ClipPlayPause, HotKeys.Use.ClipPlayStop, HotKeys.Use.ClipRecord, HotKeys.Use.ClipPlay, HotKeys.Use.ClipStop, HotKeys.Use.ClipPause];
+        [HotKeys.Use.ClipRecordPause, HotKeys.Use.ClipRecordStop, HotKeys.Use.ClipPlayPause, HotKeys.Use.ClipPlayStop, HotKeys.Use.ClipRecord, HotKeys.Use.ClipPlay, HotKeys.Use.ClipStop, HotKeys.Use.ClipPause, HotKeys.Use.ClipSaveLast];
 
     /// <summary>Those that capture the screen to ImageMacro.</summary>
     public static readonly HotKeys.Use[] OfScreen = [HotKeys.Use.ScreenPart, HotKeys.Use.ScreenAll, HotKeys.Use.ScreenScroll];
@@ -32,7 +32,7 @@ public static class Shortcuts
     {
         HotKeys.Use.ClipRecordPause => "Record / Pause", HotKeys.Use.ClipRecordStop => "Record / Stop", HotKeys.Use.ClipPlayPause => "Play / Pause", HotKeys.Use.ClipPlayStop => "Play / Stop",
         HotKeys.Use.ClipRecord => "Record", HotKeys.Use.ClipPlay => "Play", HotKeys.Use.ClipStop => "Stop", HotKeys.Use.ClipPause => "Pause",
-        HotKeys.Use.ScreenPart => "Capture a part of the screen", HotKeys.Use.ScreenAll => "Capture the whole screen", HotKeys.Use.ScreenScroll => "Capture while scrolling",
+        HotKeys.Use.ScreenPart => "Capture a part of the screen", HotKeys.Use.ScreenAll => "Capture the whole screen", HotKeys.Use.ScreenScroll => "Capture while scrolling", HotKeys.Use.ClipSaveLast => "Save the last 30 seconds",
         HotKeys.Use.RecordPause => "Record / Pause", HotKeys.Use.Record => "Record / Stop", HotKeys.Use.PlayPause => "Play / Pause", HotKeys.Use.Play => "Play / Stop",
         HotKeys.Use.OnlyRecord => "Record", HotKeys.Use.OnlyPlay => "Play", HotKeys.Use.OnlyStop => "Stop", HotKeys.Use.OnlyPause => "Pause", HotKeys.Use.Step => "Debug: next step", _ => "Stop all macros"
     };
@@ -50,6 +50,7 @@ public static class Shortcuts
         HotKeys.Use.ScreenPart => "Draw the part of the screen to capture.",
         HotKeys.Use.ScreenAll => "Takes a picture of all screens.",
         HotKeys.Use.ScreenScroll => "Draw the part that scrolls, and it is scrolled to its end.",
+        HotKeys.Use.ClipSaveLast => "Saves what was heard just now as a clip. Works always when the last 30 seconds are kept, see Settings > Audio.",
         HotKeys.Use.RecordPause => "Starts a recording, pauses it, and goes on with the same recording.",
         HotKeys.Use.Record => "Starts a recording and stops it.",
         HotKeys.Use.PlayPause => "Plays the macro, pauses it, and goes on from where it was.",
@@ -70,7 +71,7 @@ public static class Shortcuts
         {
             HotKeys.Use.ClipRecordPause => clips.RecordPause, HotKeys.Use.ClipRecordStop => clips.RecordStop, HotKeys.Use.ClipPlayPause => clips.PlayPause, HotKeys.Use.ClipPlayStop => clips.PlayStop,
             HotKeys.Use.ClipRecord => clips.Record, HotKeys.Use.ClipPlay => clips.Play, HotKeys.Use.ClipStop => clips.Stop, HotKeys.Use.ClipPause => clips.Pause,
-            HotKeys.Use.ScreenPart => c.ScreenPartKeys, HotKeys.Use.ScreenAll => c.ScreenAllKeys, HotKeys.Use.ScreenScroll => c.ScreenScrollKeys,
+            HotKeys.Use.ScreenPart => c.ScreenPartKeys, HotKeys.Use.ScreenAll => c.ScreenAllKeys, HotKeys.Use.ScreenScroll => c.ScreenScrollKeys, HotKeys.Use.ClipSaveLast => clips.SaveLast,
             HotKeys.Use.RecordPause => s.RecordPauseKeys, HotKeys.Use.Record => s.RecordKeys, HotKeys.Use.PlayPause => s.PlayPauseKeys, HotKeys.Use.Play => s.PlayKeys,
             HotKeys.Use.OnlyRecord => s.OnlyRecordKeys, HotKeys.Use.OnlyPlay => s.OnlyPlayKeys, HotKeys.Use.OnlyStop => s.OnlyStopKeys, HotKeys.Use.OnlyPause => s.OnlyPauseKeys, HotKeys.Use.Step => s.StepKeys, _ => s.StopAllKeys
         };
@@ -95,6 +96,7 @@ public static class Shortcuts
             case HotKeys.Use.ScreenPart: c.ScreenPartKeys = keys; break;
             case HotKeys.Use.ScreenAll: c.ScreenAllKeys = keys; break;
             case HotKeys.Use.ScreenScroll: c.ScreenScrollKeys = keys; break;
+            case HotKeys.Use.ClipSaveLast: clips.SaveLast = keys; break;
             case HotKeys.Use.RecordPause: s.RecordPauseKeys = keys; break;
             case HotKeys.Use.Record: s.RecordKeys = keys; break;
             case HotKeys.Use.PlayPause: s.PlayPauseKeys = keys; break;

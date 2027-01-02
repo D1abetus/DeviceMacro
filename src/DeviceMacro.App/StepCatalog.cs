@@ -252,6 +252,7 @@ public static class StepCatalog
                 Way("Play the latest clip", new("Play the latest clip", () => new() { Kind = StepKind.PlayClip, Volume = 100 })),
                 Way("Stop sounds", Plain("Stop sounds", StepKind.StopSounds))),
             new("Record sound", () => new() { Kind = StepKind.Record, Turn = Turn.On }),
+            new("Save the last 30 seconds", () => new() { Kind = StepKind.SaveLast }),
             WaitSound,
             new("Text to speech", () => new() { Kind = StepKind.Speak, Text = "", Finish = true }),
             new("Media and volume keys", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause }),

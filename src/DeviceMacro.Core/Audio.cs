@@ -58,6 +58,17 @@ sealed class Fft
         for (int i = 0; i < _n; i++) samples[i] = _re[i];
     }
 
+    /// <summary>The samples back from the last <see cref="Power"/>, with every frequency starting at the same moment. What had a melody then has only one tone.</summary>
+    public void Flat(Span<double> samples)
+    {
+        for (int i = 0; i < _n; i++) (_re[i], _im[i]) = (Math.Sqrt(_re[i] * _re[i] + _im[i] * _im[i]) / _n, 0);
+        for (int i = 0; i < _n; i++)
+            if (_swap[i] is var j && j > i) (_re[i], _re[j]) = (_re[j], _re[i]);
+        Turn();
+        // The moment is in the middle.
+        for (int i = 0; i < _n; i++) samples[i] = _re[(i + _n / 2) % _n];
+    }
+
     void Turn()
     {
         for (int half = 1; half < _n; half *= 2)
@@ -75,7 +86,7 @@ sealed class Fft
     public static double[] Hann(int n) => [.. Enumerable.Range(0, n).Select(i => 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (n - 1)))];
 }
 
-/// <summary>Writes a WAV file while the sound comes in. The sizes in it are right once this is disposed.</summary>
+/// <summary>Writes a WAV file while the sound comes in. The sizes in it are made right every two seconds, so that the file can be used also after a crash.</summary>
 sealed class WavWriter : IDisposable
 {
     readonly BinaryWriter _file;
@@ -94,15 +105,24 @@ sealed class WavWriter : IDisposable
     {
         Wav.Samples(_file, samples);
         Samples += samples.Length;
+        if (Samples - _told < 2L * _rate * _channels) return;
+        _told = Samples;
+        Tell();
+        _file.Seek(0, SeekOrigin.End);
+        _file.Flush();
+    }
+
+    int _told;
+
+    void Tell()
+    {
+        _file.Seek(0, SeekOrigin.Begin);
+        Wav.Header(_file, Samples, _rate, _channels);
     }
 
     public void Dispose()
     {
-        using (_file)
-        {
-            _file.Seek(0, SeekOrigin.Begin);
-            Wav.Header(_file, Samples, _rate, _channels);
-        }
+        using (_file) Tell();
     }
 }
 

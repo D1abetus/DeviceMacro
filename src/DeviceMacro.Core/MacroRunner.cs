@@ -1119,6 +1119,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (s.Area == SearchArea.Drawn && films.Begins(s) && (wanted = await AreaToRead(s)) == null) break;
                 if (await films.Do(s, wanted, stop) is { } film) Save(s.Variable, film);
                 break;
+            case StepKind.SaveLast: (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).SaveLast(); break;
             case StepKind.PlayClip:
                 string clip = player.Clips?.Latest() ?? throw new InvalidOperationException("There is no clip to play yet. Record one first.");
                 player.PlaySound(slot, clip, Math.Clamp(s.Volume ?? 100, 0, 100));

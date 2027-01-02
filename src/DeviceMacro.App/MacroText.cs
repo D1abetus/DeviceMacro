@@ -365,7 +365,7 @@ public static class MacroText
         StepKind.Notify => $"Show the notification \"{Short(string.Join(": ", new[] { s.Title, s.Text }.Where(t => !string.IsNullOrWhiteSpace(t))))}\"",
         StepKind.Speak => string.IsNullOrWhiteSpace(s.Text) ? "Say a text (none given)" : $"Say \"{Short(s.Text)}\"",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
-        StepKind.Comment => Short(s.Text),
+        StepKind.Comment => string.IsNullOrWhiteSpace(s.Text) ? "Comment" : Short(s.Text),
         StepKind.VirtualDesktop => (s.Desktop ?? DesktopAction.Next) switch
         {
             DesktopAction.GoTo => $"Go to virtual desktop {Number(s, StepNumbers.Count, s.Count ?? 1)}",
@@ -382,7 +382,7 @@ public static class MacroText
         StepKind.Record => LinkText(s) + " sound",
         StepKind.RecordScreen when s.Turn == Turn.On && s.Pauses != true => $"Record {(s.Area is null or SearchArea.Screen && s.Count is 0 or > 0 ? V(s.Count == 0 ? "all screens" : $"screen {s.Count}") : ReadFrom(s))}",
         StepKind.RecordScreen => LinkText(s),
-        StepKind.PlayClip => LinkText(s),
+        StepKind.PlayClip or StepKind.SaveLast => LinkText(s),
         StepKind.StickMouse => LinkText(s),
         StepKind.KeyLight => KeyLight(s),
         StepKind.PadShow => LinkText(s),
@@ -466,6 +466,7 @@ public static class MacroText
         }
         if (s.Kind == StepKind.Dictate) return "Speech to text";
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
+        if (s.Kind == StepKind.SaveLast) return "Save the last 30 seconds";
         if (s is { Kind: StepKind.Record, Pauses: true }) return s.Turn == Turn.On ? "Pause recording" : "Start / pause recording";
         if (s is { Kind: StepKind.RecordScreen, Pauses: true }) return s.Turn == Turn.On ? "Pause the screen recording" : "Start / pause recording the screen";
         if (s.Kind == StepKind.RecordScreen) return By("Start recording the screen", "Stop recording the screen", "Start / stop recording the screen");

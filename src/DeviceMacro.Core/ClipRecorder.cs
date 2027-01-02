@@ -107,6 +107,44 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     /// <summary>Listens with the settings without recording, until it is disposed.</summary>
     public LevelTest Listen() => new(audio, setup);
 
+    SoundMemory? _memory;
+    Func<RecordingSetup>? _remembered;
+
+    /// <summary>What was heard just now. Null while it is not kept.</summary>
+    public SoundMemory? Memory => _memory;
+
+    /// <summary>Starts to keep the last moments in the memory, or stops and forgets them.</summary>
+    /// <param name="what">Which device is kept, and how. Null keeps nothing.</param>
+    public void Remember(Func<RecordingSetup>? what)
+    {
+        _remembered = what;
+        if (what == null || _disposed)
+        {
+            _memory?.Dispose();
+            _memory = null;
+        }
+        // It asks for the setup all the time, so a change needs nothing here.
+        else _memory ??= new(audio, () => (_remembered ?? what)());
+    }
+
+    public const string NotKept = "The last 30 seconds are not kept. Turn it on in ClipMacro: Settings > Audio.";
+
+    /// <summary>Saves what was heard just now among the clips.</summary>
+    public string SaveLast()
+    {
+        if (_memory is not { } memory || _remembered is not { } what) throw new InvalidOperationException(NotKept);
+        var sound = memory.Take() ?? throw new InvalidOperationException(memory.Problem ?? "Nothing has been heard yet.");
+        var how = what();
+        Directory.CreateDirectory(how.Folder);
+        string file = FreeName(how.Folder);
+        Wav.Write(file, sound);
+        if (how.ToMp3 is { } toMp3) file = Convert(file, toMp3);
+        LastSaved?.Invoke(file);
+        return file;
+    }
+
+    public event Action<string>? LastSaved;
+
     /// <summary>Returns when the recording runs, or when its file is ready. Throws when the device can't be used.</summary>
     /// <param name="own">Used instead of the settings, when this starts a recording.</param>
     /// <param name="by">The window that asks. It starts and stops only its own recording.</param>
@@ -360,6 +398,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     public void Dispose()
     {
         _disposed = true;
+        Remember(null);
         Task[] works;
         lock (_lock)
         {
@@ -385,16 +424,19 @@ public sealed class ClipKeys
     public List<string> Play { get; set; } = [];
     public List<string> Stop { get; set; } = [];
     public List<string> Pause { get; set; } = [];
+    /// <summary>Saves the last 30 seconds as a clip, also inside another program.</summary>
+    public List<string> SaveLast { get; set; } = [];
 
     internal void Repair()
     {
         (RecordPause, PlayPause, RecordStop, PlayStop) = (RecorderSettings.Known(RecordPause), RecorderSettings.Known(PlayPause), RecorderSettings.Known(RecordStop), RecorderSettings.Known(PlayStop));
         (Record, Play, Stop, Pause) = (RecorderSettings.Known(Record), RecorderSettings.Known(Play), RecorderSettings.Known(Stop), RecorderSettings.Known(Pause));
+        SaveLast = RecorderSettings.Known(SaveLast);
     }
 }
 
 /// <summary>What Record in ClipMacro does when a sound is open already.</summary>
-public enum ClipOver { Ask, Cancel, Save, DontSave, NewWindow, Start, Cursor, End, NewTab }
+public enum ClipOver { Ask, Cancel, Save, DontSave, NewWindow, Start, Cursor, End, NewTab, NewTrack }
 
 public sealed partial class Config
 {
@@ -423,6 +465,16 @@ public sealed partial class Config
     public int ClipBoost { get; set; }
     /// <summary>ClipMacro shows in red where the sound is too loud.</summary>
     public bool ShowClipping { get; set; } = true;
+    /// <summary>ClipMacro shows the frequencies in colors in place of the curve.</summary>
+    public bool ShowSpectrum { get; set; }
+    /// <summary>The last 30 seconds are kept in the memory, so that they can be saved afterwards. Off until the person turns it on.</summary>
+    public bool KeepLast { get; set; }
+    /// <summary>What is kept: what an output plays, or a microphone. Empty is the default of Windows.</summary>
+    public string LastDevice { get; set; } = "";
+    public bool LastPlaying { get; set; } = true;
+    /// <summary>The same device is kept that Record records.</summary>
+    public bool LastSame { get; set; }
+    [JsonIgnore] public AudioSource LastSource => LastSame ? ClipSource : new(LastDevice, LastPlaying);
     /// <summary>Where ClipMacro plays. Null is the output of all other sounds.</summary>
     public string? ClipOutput { get; set; }
 

@@ -184,8 +184,9 @@ public sealed partial class ImagePart : AppPart
         _nothing.Children.AddRange([new TextBlock { Text = "No image open", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, hint]);
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), new Panel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _nothing, _tabRow } } } };
         var main = Ui.Card(grid);
-        Grid.SetRow(main, 1);
-        Content = new Grid { RowDefinitions = new("Auto,*"), Children = { head, main } };
+        Grid.SetRow(_left, 1);
+        Grid.SetRow(main, 2);
+        Content = new Grid { RowDefinitions = new("Auto,Auto,*"), Children = { head, _left, main } };
 
         _view.Edited += (doc, what) => Push(doc, what);
         _view.Chosen += Choose;
@@ -219,7 +220,12 @@ public sealed partial class ImagePart : AppPart
         _commands.Add(new("Smaller brush", "OemOpenBrackets", Stay(() => Thicker(-1)), Ready) { Group = "Tools" });
         _commands.Add(new("Bigger brush", "OemCloseBrackets", Stay(() => Thicker(1)), Ready) { Group = "Tools" });
         Use(ImageTool.Move);
-        AttachedToVisualTree += (_, _) => { model.Changed += ShowKeys; ShowKeys(); };
+        AttachedToVisualTree += (_, _) => { model.Changed += ShowKeys; ShowKeys(); if (!_left.IsVisible) ShowLeft(); };
+        _keep.Tick += (_, _) =>
+        {
+            _keep.Stop();
+            _ = KeepCopies();
+        };
         DetachedFromVisualTree += (_, _) => model.Changed -= ShowKeys;
         ShowKeys();
         ShowAll();
@@ -313,6 +319,8 @@ public sealed partial class ImagePart : AppPart
 
     void ShowHead()
     {
+        _keep.Stop();
+        _keep.Start();
         if (Image is { } d)
             _about = $"{d.Width} x {d.Height}  ·  {(d.Layers.Count == 1 ? "1 layer" : $"{d.Layers.Count} layers")}  ·  {(Saved ? "saved" : "not saved")}";
         else _about = "";
@@ -510,7 +518,11 @@ public sealed partial class ImagePart : AppPart
     // --- opening and closing -----------------------------------------------------------
 
     /// <summary>For an extra window that closes.</summary>
-    public void Leave() => _job?.Cancel();
+    public void Leave()
+    {
+        _job?.Cancel();
+        _keep.Stop();
+    }
 
     /// <summary>Goes on at once when the image is saved. Otherwise it asks, and goes on after a save or without one.</summary>
     void IfSaved(Action then)

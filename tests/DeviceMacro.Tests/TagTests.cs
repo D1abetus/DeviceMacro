@@ -232,7 +232,7 @@ public partial class UiTests
             Dispatcher.UIThread.RunJobs();
             var settings = three.OwnedWindows.OfType<ClipSettingsWindow>().Single();
             var list = settings.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record default");
-            Assert.Equal(["Ask", "Cancel", "Save", "Don't save", "Record to beginning", "Record to selection", "Record to end", "Record in a new tab", "Record in a new window"], list.Items.OfType<string>());
+            Assert.Equal(["Ask", "Cancel", "Save", "Don't save", "Record to beginning", "Record to selection", "Record to end", "Record on a new track", "Record in a new tab", "Record in a new window"], list.Items.OfType<string>());
             list.SelectedItem = what;
             Dispatcher.UIThread.RunJobs();
             settings.Close();
@@ -421,7 +421,8 @@ public partial class UiTests
         CloseTab();
         Click(w, "Save as…");
         await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return types.Count > 0 && !page.Busy; }, "the question");
-        Assert.Equal(4, types.Count);
+        Assert.Equal(5, types.Count);
+        Assert.Equal("CLIPMACRO", types[^1]);
         Assert.Equal(Path.GetExtension(copy).TrimStart('.').ToUpperInvariant(), types[0]);
         Assert.NotNull(page.Sound);
         place = Path.Combine(Path.GetDirectoryName(copy)!, "elsewhere.wav");

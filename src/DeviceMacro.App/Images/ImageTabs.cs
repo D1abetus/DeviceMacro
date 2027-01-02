@@ -9,6 +9,9 @@ namespace DeviceMacro.App.Images;
 sealed class ImageTab(ImageHistory history, string title)
 {
     public ImageHistory History { get; } = history;
+    public string Id { get; } = Guid.NewGuid().ToString("N");
+    /// <summary>The layers that there is a copy of for a crash.</summary>
+    public object? Kept { get; set; }
     /// <summary>The version that is in the file.</summary>
     public ImageDoc? SavedDoc { get; set; }
     public string? File { get; set; }
@@ -75,7 +78,11 @@ public sealed partial class ImagePart
     {
         FinishText();
         int at = _tab == null ? _tabs.Count : _tabs.IndexOf(_tab);
-        if (_tab != null) _tabs.RemoveAt(at);
+        if (_tab != null)
+        {
+            DropCopy(_tab);
+            _tabs.RemoveAt(at);
+        }
         Insert(at, NewTab(doc, name, file));
     }
 
@@ -152,6 +159,7 @@ public sealed partial class ImagePart
     {
         int at = _tabs.IndexOf(tab);
         if (at < 0) return;
+        DropCopy(tab);
         _tabs.RemoveAt(at);
         if (tab == _tab) SwitchTo(_tabs.Count == 0 ? null : _tabs[Math.Min(at, _tabs.Count - 1)]);
         else ShowTabs();
@@ -169,12 +177,63 @@ public sealed partial class ImagePart
         int at = _tabs.FindIndex(Math.Min(next, _tabs.Count), t => !t.Saved);
         if (at < 0)
         {
+            DropCopies();
             then();
             return;
         }
         if (_tabs[at] != _tab) SwitchTo(_tabs[at]);
         IfSaved(() => IfAllSaved(then, at + 1));
     }
+
+    // --- after a crash -----------------------------------------------------------------
+
+    static readonly Rescue Copies = new("ImageMacro", ImageFiles.Own);
+    readonly Avalonia.Controls.Border _left = Rescue.NewBar();
+    readonly Avalonia.Threading.DispatcherTimer _keep = new() { Interval = TimeSpan.FromSeconds(3) };
+
+    /// <summary>Keeps copies of the images that are not saved. One that has not changed since the last time is not written again.</summary>
+    internal Task KeepCopies() => Task.WhenAll(_tabs.Select(KeepCopy));
+
+    static Task<bool> KeepCopy(ImageTab t)
+    {
+        if (t.Saved)
+        {
+            DropCopy(t);
+            return Task.FromResult(true);
+        }
+        var doc = t.History.Now;
+        if (ReferenceEquals(t.Kept, doc.Layers)) return Task.FromResult(true);
+        t.Kept = doc.Layers;
+        return Copies.Keep(t.Id, t.Title, t.File, file => ImageFiles.Save(doc, file));
+    }
+
+    static void DropCopy(ImageTab t)
+    {
+        if (t.Kept == null) return;
+        t.Kept = null;
+        Copies.Drop(t.Id);
+    }
+
+    /// <summary>The person has answered what is done with them. If the program stays open after all, they are kept again.</summary>
+    void DropCopies()
+    {
+        foreach (var t in _tabs) DropCopy(t);
+        _keep.Stop();
+        _keep.Start();
+    }
+
+    void ShowLeft() => Copies.Show(_left, "image", async left =>
+    {
+        if (!Free) return false;
+        ImageTab? made = null;
+        await Work("Opening", async () =>
+        {
+            var doc = await Task.Run(() => ImageFiles.Open(left.Copy));
+            TakeTab(made = new(new(doc, "Recovered"), left.Title) { File = left.File });
+        });
+        // The old copy goes only when there is a new one.
+        return made != null && await KeepCopy(made);
+    });
 
     // --- more images -------------------------------------------------------------------
 

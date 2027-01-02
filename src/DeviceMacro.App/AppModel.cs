@@ -186,6 +186,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
             Clips.Started += take => Post(() => Say(Clips.Takes.Count is > 1 and var n ? $"Recording {take.Name}, {n} recordings at the same time" : $"Recording {take.Name}"));
             Clips.PauseChanged += take => Post(() => Say(take.Paused ? $"The recording is paused: {take.Name}" : $"The recording goes on: {take.Name}"));
             Clips.Saved += (take, file, why) => Post(() => Say($"{(take.OnlyOpens ? take.End?.Minimized == true ? "The recording waits in a ClipMacro window on the taskbar. It is not saved yet." : "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
+            Clips.LastSaved += file => Post(() => Say($"The last 30 seconds were saved: {file}"));
             Clips.Failed += (_, why) => Post(() => Say($"No clip was saved. {why}"));
             _player.Hearing = Hearing = new(audio, Paths.Recordings);
             _newMonitor = s => new SoundListener(audio, _player, Paths.Recordings, s);
@@ -256,8 +257,30 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     /// <summary>Plays a sound of a step on the output of that step.</summary>
     public void PlayRecording(SoundClip clip, string? output) => _sounds?.Play(Path.Combine(Paths.Recordings, clip.File), 100, only: output);
 
-    void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
-        { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Boost = Config.ClipBoost, Finish = SoundFiles.Finish };
+    void SetClips()
+    {
+        _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
+            { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Boost = Config.ClipBoost, Finish = SoundFiles.Finish };
+        _lastSetup = _clipSetup with { Source = Config.LastSource };
+        Clips?.Remember(Config.KeepLast ? () => _lastSetup : null);
+    }
+
+    /// <summary>The same for the last 30 seconds.</summary>
+    volatile RecordingSetup _lastSetup = new(new(""), Paths.Clips);
+
+    /// <summary>Saves what was heard just now among the clips, beside the window's thread.</summary>
+    void SaveLast() => _ = Task.Run(() =>
+    {
+        try { Clips?.SaveLast(); }
+        catch (Exception e)
+        {
+            Log.Write($"The last seconds were not saved: {e}");
+            Post(() => Say($"No clip was saved. {e.Message}"));
+        }
+    });
+
+    /// <summary>The speech model that VoiceMacro uses. Null when it can't be used here.</summary>
+    public ISpeechLoader? Speech { get; }
 
     DeckSetup DeckSetup(string device) => Config.DeckSetup(id => MacroText.Describe(Config, device, id, ""), device);
 
@@ -377,6 +400,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         else if (use == HotKeys.Use.Voice) ToggleListening(_voices);
         else if (use == HotKeys.Use.Sound) ToggleListening(_soundListeners);
         else if (Shortcuts.OfScreen.Contains(use)) ScreenAsked?.Invoke(use);
+        else if (use == HotKeys.Use.ClipSaveLast) SaveLast();
         else if (Shortcuts.OfClips.Contains(use)) ClipParts.OnHotKey(use);
         else Recorder.OnHotKey(use);
     }
@@ -603,7 +627,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _keys.Set(HotKeys.Use.Sound, !Recorder.Aside && Sound != null && Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0) ? Config.SoundKeys : null);
         // While a macro is recorded, a shortcut belongs to what is recorded.
         bool clips = !Recorder.Aside && Recorder.State != RecorderState.Recording && ClipParts.Any;
-        foreach (var use in Shortcuts.OfClips) _keys.Set(use, clips ? Shortcuts.Keys(Config, use) : null);
+        foreach (var use in Shortcuts.OfClips) _keys.Set(use, use == HotKeys.Use.ClipSaveLast ? !Recorder.Aside && Recorder.State != RecorderState.Recording && Config.KeepLast ? Config.ClipKeys.SaveLast : null : clips ? Shortcuts.Keys(Config, use) : null);
         bool screen = !Recorder.Aside && Recorder.State != RecorderState.Recording && Desktop != null;
         foreach (var use in Shortcuts.OfScreen) _keys.Set(use, screen ? Shortcuts.Keys(Config, use) : null);
         Recorder.SetKeys();

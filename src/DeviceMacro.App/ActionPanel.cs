@@ -271,10 +271,11 @@ public sealed class ActionPanel : UserControl
         menu.Items.Add(speech);
         menu.Items.Add(Sub("OBS", a?.Step?.Kind == StepKind.Obs, MacroText.ObsActions.Select(o => Do(o.Name, new() { Kind = StepKind.Obs, Obs = o.Value }, o.Value is ObsAction.Scene or ObsAction.Sound or ObsAction.Source))));
         menu.Items.Add(Sub("Discord", a?.Step?.Kind == StepKind.Discord, MacroText.DiscordActions.Select(d => Do(d.Name, new() { Kind = StepKind.Discord, Discord = d.Value }, false))));
-        menu.Items.Add(Sub("ClipMacro", a?.Step?.Kind is StepKind.Record or StepKind.PlayClip,
+        menu.Items.Add(Sub("ClipMacro", a?.Step?.Kind is StepKind.Record or StepKind.PlayClip or StepKind.SaveLast,
         [
             .. new (Turn? Turn, bool? Pauses)[] { (null, null), (null, true), (Turn.On, null), (Turn.On, true), (Turn.Off, null) }
                 .Select(r => new MacroStep { Kind = StepKind.Record, Turn = r.Turn, Pauses = r.Pauses }).Select(s => Do(MacroText.LinkText(s), s, true)),
+            Do("Save the last 30 seconds", new() { Kind = StepKind.SaveLast }, false),
             Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
         ]));
         string kindOf = DeviceIds.KindOf(_device);

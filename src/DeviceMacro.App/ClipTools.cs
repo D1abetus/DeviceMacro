@@ -12,7 +12,7 @@ static class ClipTools
 {
     // Drawn on 20 by 20. The filled ones have no lines.
     public const string Play = "M4,2 L18,10 L4,18 Z", PlayPart = "M7,4 L16,10 L7,16 Z M1,2 H3 V18 H1 Z M17,2 H19 V18 H17 Z", Stop = "M3,3 H17 V17 H3 Z", Pause = "M4,3 H8 V17 H4 Z M12,3 H16 V17 H12 Z",
-        Start = "M2,2 H5 V18 H2 Z M18,2 V18 L6,10 Z", End = "M15,2 H18 V18 H15 Z M2,2 V18 L14,10 Z", Record = "M10,2 A8,8 0 1 1 9.99,2 Z",
+        Start = "M2,2 H5 V18 H2 Z M18,2 V18 L6,10 Z", End = "M15,2 H18 V18 H15 Z M2,2 V18 L14,10 Z", Record = "M10,2 A8,8 0 1 1 9.99,2 Z", Last = "M10,1.5 A8.5,8.5 0 1 1 2.2,6.7 L4.1,7.5 A6.5,6.5 0 1 0 10,3.5 V6 L5.8,2.8 L10,-0.4 Z M9,7 H11 V10.6 L13.6,12.6 L12.4,14.2 L9,11.6 Z",
         Cut = "M6,2 L13,13 M14,2 L7,13 M7,15.5 A2.5,2.5 0 1 1 2,15.5 A2.5,2.5 0 1 1 7,15.5 M18,15.5 A2.5,2.5 0 1 1 13,15.5 A2.5,2.5 0 1 1 18,15.5",
         Copy = "M7,6 H17 V18 H7 Z M13,6 V2 H3 V14 H7", Paste = "M7,3 H4 V18 H16 V3 H13 M7,1.5 H13 V5 H7 Z M7.5,9.5 H12.5 M7.5,13 H12.5", Delete = "M3,5 H17 M8,5 V2 H12 V5 M5,5 L6,18 H14 L15,5 M8.5,8.5 V14.5 M11.5,8.5 V14.5",
         Keep = "M1,10 H3 M17,10 H19 M6,2 V18 M14,2 V18 M8.5,7 V13 M11.5,5 V15", Silence = "M1,7 V13 M4,4 V16 M7,10 H13 M16,4 V16 M19,7 V13",
