@@ -681,6 +681,8 @@ public partial class UiTests
             return w.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && ToolTip.GetTip(b) as string == "Stream Deck");
         }
         await Wait.Until(() => model.StreamDeck!.Status.Connected && Tab() != null, "the tab");
+        // The folder is made a moment after the connection, from the deck's own thread.
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Folders.Any(f => f.Id == DeviceIds.StreamDeck); }, "the folder");
         Press(Tab()!);
         var page = w.StreamDeck!;
         Assert.True(page.IsEffectivelyVisible);
