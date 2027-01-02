@@ -176,7 +176,7 @@ public partial class UiTests
         // Also while all have the same one.
         await Listed("K95 RGB Platinum: Default", "Launchpad: Default", "SoundMacro: Default", "VoiceMacro: Default");
         ComboBox Chooser() => w.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible && (ToolTip.GetTip(c) as string)?.StartsWith("Changes the profile ") == true);
-        Click(w, "New");
+        More(w, "profile", "New");
         model.RenameProfile("Game");
         Assert.Equal((2, 1), (Chooser().ItemCount, Chooser().SelectedIndex));
         string[] parts = ["DeviceMacro", "SoundMacro", "VoiceMacro"];
@@ -195,7 +195,7 @@ public partial class UiTests
             OpenPart(w, part);
             Assert.Equal(0, Chooser().SelectedIndex);
         }
-        Click(w, "New"); // one made in VoiceMacro is in every list, and in use only there
+        More(w, "profile", "New"); // one made in VoiceMacro is in every list, and in use only there
         void Shows(string part, int index)
         {
             OpenPart(w, part);
@@ -218,9 +218,14 @@ public partial class UiTests
         Shows("Home", -1);
         await Listed("K95 RGB Platinum: Game", "Launchpad: Default", "SoundMacro: Default", "VoiceMacro: New profile");
         Shot(w, "35-home-own-profiles");
+        // With several in use there is no one to rename or delete.
+        Assert.Equal(["New", "Automatic"], Lines(w, "profile").Where(i => i.IsEnabled).Select(i => i.Header as string));
+        Shot(w, "35-home-profile-menu");
+        w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
         // Deleting asks first, because the profile goes from every part.
         OpenPart(w, "VoiceMacro");
-        Press(w.GetVisualDescendants().OfType<ProfileChooser>().First(c => c.IsEffectivelyVisible).Children.OfType<Button>().First(b => b.Content as string == "Delete"));
+        More(w, "profile", "Delete");
         Assert.Equal(3, model.Config.Profiles.Count);
         Shot(w, "35-delete-profile");
         w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
