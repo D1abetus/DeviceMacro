@@ -304,7 +304,7 @@ public class SavedValueTests
     public void A_profile_and_a_macro_are_found_by_name()
     {
         using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
-        string name = model.Config.Profiles[0].Name;
+        string name = model.CommonProfile.Name; // an earlier test can have left another one than the first in use
         Assert.True(model.IsActive(null, name.ToUpperInvariant()));
         Assert.Throws<InvalidOperationException>(() => model.IsActive(null, "no such"));
         Macro other = new() { Id = "b", Name = "Other" }, first = new() { Id = "a", Name = "First", Steps = [Word(new() { Kind = StepKind.RunMacro }, StepWords.Macro, "{x}")] };
