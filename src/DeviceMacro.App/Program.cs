@@ -237,6 +237,7 @@ public sealed class App : Application
             _window = new MainWindow(_model);
             FollowWindows.Watch(_model.Config);
             BatteryWindow.Watch(_model);
+            ChangeBubble.Watch(_model, () => _window.Pages, () => desktop.Windows.Any(w => w is { IsActive: true, IsVisible: true }));
             PlayingBar.Watch(_model);
             MousePathOverlay.Watch(_model);
             _window.Closing += (_, e) =>

@@ -251,7 +251,11 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         else mice.RemoveAll(m => !m.Status.Connected);
         foreach (var m in mice)
             if (m is MouseSession gaming) gaming.ChangeDpi(dpi);
-            else ((MxSession)m).ChangeDpi(dpi);
+            else
+            {
+                ((MxSession)m).ChangeDpi(dpi);
+                TellSpeed(m.Device, dpi);
+            }
     }
 
     /// <summary>A device that is seen for the first time gets a folder for its macros.</summary>

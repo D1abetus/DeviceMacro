@@ -179,7 +179,7 @@ public sealed class VideoIcon : PartIcon
 /// <summary>A plain keyboard: its outline, a few keys and the space bar.</summary>
 public sealed class KeyboardIcon : DeviceIcon
 {
-    static readonly IBrush Shell = new SolidColorBrush(Color.Parse("#2A2E34")), Key = new SolidColorBrush(Color.Parse("#A9B2BD"));
+    static readonly IBrush Shell = PictureTone.Fill("#2A2E34"), Key = Themes.Brush(t => t.Light ? "#7B8591" : "#A9B2BD");
     static readonly IPen Outline = new Pen(Ui.Outline, 2);
 
     readonly IBrush? _macroKeys;

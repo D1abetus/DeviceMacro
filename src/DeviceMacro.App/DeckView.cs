@@ -240,7 +240,7 @@ public sealed class DeckView : Control, ILivePicture
 
     public override void Render(DrawingContext dc)
     {
-        KeyboardView.DrawBase(dc, new Rect(Bounds.Size));
+        KeyboardView.DrawDarkBase(dc, new Rect(Bounds.Size));
         var chosen = (_boxTo is { } to ? Boxed(to) : Group).ToHashSet();
         // Twice the size of the real key, so that it is sharp here too.
         foreach (var (key, place) in _places)

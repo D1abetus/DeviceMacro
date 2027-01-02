@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 
 namespace DeviceMacro.App;
@@ -42,6 +43,23 @@ static partial class Motion
         fade.InsertKeyFrame(1, 1, new CubicEaseOut());
         fade.Duration = Short;
         visual.StartAnimation("Opacity", fade);
+    }
+
+    /// <summary>Comes a short way from the right into its place and into sight, when one page gives place to another.</summary>
+    public static void Slide(Control? what)
+    {
+        if (!On || what == null || TopLevel.GetTopLevel(what) == null) return;
+        Fade(what, 0.2f);
+        var slide = new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(170), Easing = new CubicEaseOut(),
+            Children =
+            {
+                new KeyFrame { Cue = new(0), Setters = { new Setter(TranslateTransform.XProperty, 26.0) } },
+                new KeyFrame { Cue = new(1), Setters = { new Setter(TranslateTransform.XProperty, 0.0) } }
+            }
+        };
+        _ = slide.RunAsync(what);
     }
 
     /// <summary>The window fades in when it opens.</summary>

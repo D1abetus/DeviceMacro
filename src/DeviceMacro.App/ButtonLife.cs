@@ -24,7 +24,10 @@ sealed class SortLook
     public IBrush Tint { get; }
     public IBrush DarkInk { get; }
     public IPen DarkEdge { get; }
+    /// <summary>For a picture that follows the theme.</summary>
+    public IBrush PictureInk { get; }
     public IPen DarkLine { get; }
+    readonly IPen PictureLine;
 
     SortLook(string name, string color, string shape)
     {
@@ -34,6 +37,9 @@ sealed class SortLook
         DarkInk = new SolidColorBrush(Color.FromRgb(Lift(Color.R), Lift(Color.G), Lift(Color.B))).ToImmutable();
         DarkEdge = new Pen(new SolidColorBrush(Color), 2).ToImmutable();
         DarkLine = new Pen(DarkInk, 2.2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round).ToImmutable();
+        string lifted = Color.FromRgb(Lift(Color.R), Lift(Color.G), Lift(Color.B)).ToString(), dark = PictureTone.Legend(Color, true).ToString();
+        PictureInk = Themes.Brush(t => t.Light ? dark : lifted);
+        PictureLine = new Pen(PictureInk, 2.2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
     }
 
     const string Play = "M7.5,5 L18.5,12 L7.5,19 Z";
@@ -94,10 +100,11 @@ sealed class SortLook
     }
 
     /// <summary>Draws the small picture in a square around a point.</summary>
-    public void DrawShape(DrawingContext dc, Point middle, double size)
+    /// <param name="onPicture">On a picture that follows the theme, and not on a dark one.</param>
+    public void DrawShape(DrawingContext dc, Point middle, double size, bool onPicture = false)
     {
         using var _ = dc.PushTransform(Matrix.CreateScale(size / 24, size / 24) * Matrix.CreateTranslation(middle.X - size / 2, middle.Y - size / 2));
-        dc.DrawGeometry(null, DarkLine, Shape);
+        dc.DrawGeometry(null, onPicture ? PictureLine : DarkLine, Shape);
     }
 
     static readonly IBrush Badge = new SolidColorBrush(Color.Parse("#16181B")).ToImmutable();
@@ -502,6 +509,9 @@ sealed class LightGlow : Control
     {
         LightEffect.Off => null,
         LightEffect.Wave or LightEffect.Cycle => l.Brightness > 0 ? Turning(seconds, l.Seconds) : null,
+        LightEffect.Fire => Of("#FF5A00", l.Brightness),
+        LightEffect.Rain or LightEffect.Stars => Of(l.SecondColor, l.Brightness),
+        LightEffect.Gradient or LightEffect.Music => Of(l.BaseColor, l.Brightness),
         _ => Of(l.Keys.Count * 2 > KeyMap.ForLayout(true).Count ? l.Keys.Values.GroupBy(k => k).MaxBy(g => g.Count())!.Key : l.BaseColor, l.Brightness)
     };
 

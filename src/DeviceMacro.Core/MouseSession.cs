@@ -78,6 +78,8 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     /// <summary>Null while it is not known.</summary>
     public BatteryLevel? Battery { get; private set; }
     public event Action? BatteryChanged;
+    /// <summary>A button or a macro changed the speed. Comes from the mouse's own thread.</summary>
+    public event Action<int>? SpeedChanged;
 
     /// <summary>Technical details for the log.</summary>
     public event Action<string>? Detail;
@@ -485,7 +487,7 @@ public sealed class MouseSession : IDeviceSession, IDisposable
     {
         if (!Status.Connected) throw new InvalidOperationException("The mouse is not connected.");
         dpi = Math.Clamp(dpi, MouseSettings.LeastDpi, MouseSettings.MostDpi);
-        Later(() => Step(dpi));
+        Later(() => StepAndTell(dpi));
     }
 
     sealed record Saving(MouseSettings Settings, string Backups, TaskCompletionSource Done);
@@ -602,15 +604,25 @@ public sealed class MouseSession : IDeviceSession, IDisposable
                 _tiltBy = what == BuiltIn.TiltLeft ? -120 : 120;
                 _tilt.Change(down ? 0 : Timeout.Infinite, down ? 120 : Timeout.Infinite);
                 break;
-            case BuiltIn.DpiUp when down: Later(() => Step(_dpiSteps.Where(d => d > _dpiNow).DefaultIfEmpty(_dpiNow).Min())); break;
-            case BuiltIn.DpiDown when down: Later(() => Step(_dpiSteps.Where(d => d < _dpiNow).DefaultIfEmpty(_dpiNow).Max())); break;
-            case BuiltIn.DpiCycle when down: Later(() => Step(_dpiSteps.Where(d => d > _dpiNow).DefaultIfEmpty(_dpiSteps.Min()).Min())); break;
-            case BuiltIn.DpiShift: Later(() => SetDpi(down ? _dpiShift : _dpiNow)); break;
+            case BuiltIn.DpiUp when down: Later(() => StepAndTell(_dpiSteps.Where(d => d > _dpiNow).DefaultIfEmpty(_dpiNow).Min())); break;
+            case BuiltIn.DpiDown when down: Later(() => StepAndTell(_dpiSteps.Where(d => d < _dpiNow).DefaultIfEmpty(_dpiNow).Max())); break;
+            case BuiltIn.DpiCycle when down: Later(() => StepAndTell(_dpiSteps.Where(d => d > _dpiNow).DefaultIfEmpty(_dpiSteps.Min()).Min())); break;
+            case BuiltIn.DpiShift: Later(() =>
+            {
+                SetDpi(down ? _dpiShift : _dpiNow);
+                SpeedChanged?.Invoke(down ? _dpiShift : _dpiNow);
+            }); break;
             case BuiltIn.NextProfile when down: ProfileButtonPressed?.Invoke(); break;
         }
     }
 
     void Step(int dpi) => SetDpi(_dpiNow = dpi);
+
+    void StepAndTell(int dpi)
+    {
+        Step(dpi);
+        SpeedChanged?.Invoke(dpi);
+    }
 
     /// <summary>Reports arrive on the thread that also brings answers, so asking the mouse has to wait for the session's own thread.</summary>
     void Later(Action job)

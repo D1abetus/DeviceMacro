@@ -70,14 +70,28 @@ public sealed class LayoutWindow : Dialog
         var box = Ui.Choice(KeyLabels.Layouts, model.Config.KeyboardNow, model.SetLayout);
         box.Width = 300;
         var hint = Ui.Hint("The keyboard picture and the names of keys in macros follow this. American keyboards have a flat Enter, and the others a tall one.");
-        hint.MaxWidth = 380;
+        (hint.MaxWidth, hint.HorizontalAlignment) = (380, HorizontalAlignment.Left);
         var glow = new CheckBox { Content = "Glow behind the page in the color of the device's lights", IsChecked = !model.Config.PlainDevices };
         glow.IsCheckedChanged += (_, _) =>
         {
             model.Config.PlainDevices = glow.IsChecked != true;
             model.Touch();
         };
-        var body = Ui.Column(ShortcutRow.StopAll(model), glow);
+        CheckBox Check(string text, string tip, bool on, Action<bool> change)
+        {
+            var box = new CheckBox { Content = text, IsChecked = on };
+            ToolTip.SetTip(box, tip);
+            box.IsCheckedChanged += (_, _) =>
+            {
+                change(box.IsChecked == true);
+                model.Touch();
+            };
+            return box;
+        }
+        var body = Ui.Column(ShortcutRow.StopAll(model), glow,
+            Check("Show the lights faintly in the picture also in the Macro section", "The colors of the lights show around the keys and behind the mouse while you choose what the buttons do", model.Config.LightsInPictures, on => model.Config.LightsInPictures = on),
+            Check("Tell at the edge of the screen when the profile or DPI changes", "A small bubble for a moment, while another program is in front. A game that has the whole screen for itself covers it.", !model.Config.NoChangeNotices, on => model.Config.NoChangeNotices = !on),
+            Check("Tell when a new device is plugged in", "Says if DeviceMacro can use it", !model.Config.NoNewDeviceNotices, on => model.Config.NoNewDeviceNotices = !on));
         if (keyboard) body.Children.InsertRange(0, [Ui.Field("Keyboard layout", box), hint]);
         SetBody(body);
     }

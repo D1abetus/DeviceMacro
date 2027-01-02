@@ -186,6 +186,6 @@ public sealed class MouseLightsPanel : MousePanel
         if (Session.Abilities is { Lights: false }) return Ui.Column(Ui.Heading("Lights"), Ui.Hint("This mouse has no lights that DeviceMacro can change."));
         var all = LightEditor.Draw(Now.Light, "As the mouse has it", (light, redraw) => Change(x => x.Light = light, redraw));
         all.Children.Add(SaveButton());
-        return all;
+        return new SameLightsPanel(Model, Session.Device, all);
     }
 }

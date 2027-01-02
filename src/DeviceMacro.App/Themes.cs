@@ -11,7 +11,7 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>The colors of the windows. The pictures of devices and sounds have their own dark background and look the same in every theme.</summary>
+/// <summary>The colors of the windows. The pictures of devices and sounds have their own background, which only changes between dark and light.</summary>
 /// <param name="Id">Is kept in the settings, so it must not change.</param>
 /// <param name="Back">Behind everything.</param>
 /// <param name="Edge">The left edge of the main window.</param>
@@ -44,6 +44,17 @@ public static class Themes
     static readonly List<(SolidColorBrush Brush, Func<Theme, Color> Of)> Brushes = [];
 
     internal static IBrush Brush(Func<Theme, string> of) => Add(t => Color.Parse(of(t)));
+
+    static readonly List<Action<Theme>> Others = [];
+    /// <summary>Another theme is in use, and its brushes are ready.</summary>
+    internal static event Action? Changed;
+
+    /// <summary>For what is not one plain color. Is told the theme now and after each change, and never goes away, so only for what the app has once.</summary>
+    internal static void Follow(Action<Theme> put)
+    {
+        Others.Add(put);
+        put(Now);
+    }
 
     /// <summary>A color for signs and texts. It is darker in a light theme, so that it can be seen there.</summary>
     internal static IBrush Tone(string color)
@@ -101,6 +112,8 @@ public static class Themes
         if (theme == Now || Application.Current is not { } app) return;
         Now = theme;
         foreach (var (brush, of) in Brushes) brush.Color = of(theme);
+        foreach (var put in Others) put(theme);
+        Changed?.Invoke();
         // New ones, because a changed palette is not noticed by what is on the screen already.
         var old = app.Styles.OfType<FluentTheme>().First();
         if (!app.Resources.MergedDictionaries.OfType<SameLooks>().Any()) app.Resources.MergedDictionaries.Add(new SameLooks(old));
@@ -128,7 +141,7 @@ sealed class ThemeSettings : ContentControl
             Load();
         };
         var open = Ui.Button("Open a theme file", () => _ = OpenFile(), "Brings a theme that somebody has saved to a file");
-        var card = Ui.Card(Ui.Column(Ui.Heading("Theme"), Ui.Hint("Changes the colors of every window at once. The pictures of your devices and sounds stay dark."), _list,
+        var card = Ui.Card(Ui.Column(Ui.Heading("Theme"), Ui.Hint("Changes the colors of every window at once. A light theme has light pictures of keyboards and mice. Launchpads, Stream Decks and sounds stay dark."), _list,
             Ui.Row(Ui.Button("Make your own", New, "Choose the main color and the background, and the app works out the rest"), open), _own));
         var c = model.Config;
         var size = SettingCards.Choice("Text size", new[] { 90, 100, 110, 120, 130, 140, 150 }.Append(c.TextSize).Distinct().Order().Select(p => ($"{p} %", p)), c.TextSize, p =>
@@ -144,7 +157,7 @@ sealed class ThemeSettings : ContentControl
             c.PlainHome = !on;
             model.Touch();
         });
-        var fades = SettingCards.Check("Short fades when menus, windows and cards open", !c.NoMotion, on =>
+        var fades = SettingCards.Check("Short fades and slides when menus, windows, devices and cards open", !c.NoMotion, on =>
         {
             c.NoMotion = !on;
             Motion.Use(c.NoMotion);

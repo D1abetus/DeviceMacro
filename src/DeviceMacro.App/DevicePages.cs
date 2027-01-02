@@ -98,6 +98,7 @@ public abstract class PicturePage : DevicePage
     protected void ShowList()
     {
         if (_list != null) _list.IsVisible = Picking;
+        if (Content is Panel { Children: [var page, ..] }) Motion.Slide(page);
     }
 
     /// <summary>Joins the picture and the settings of its buttons, which take the place of everything else while they are open.</summary>
@@ -116,6 +117,9 @@ public abstract class PicturePage : DevicePage
         _list = new(model, Life, Words.Device, Words.Button, LabelOf, Reveal);
         var page = new PicturePanel(rest, _list);
         Content = new Panel { Children = { page, Buttons } };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        View.Light = () => model.Config.LightsInPictures ? LightNow(clock.Elapsed.TotalSeconds) : null;
+        SightTimer.For(View, 100, () => { if (model.Config.LightsInPictures && View.IsEffectivelyVisible && LightNow(0) != LightNow(1.3)) View.InvalidateVisual(); });
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
@@ -259,12 +263,13 @@ public sealed class KeyboardPage : DevicePage
     public override DeviceIcon Icon { get; } = new KeyboardIcon();
     public override IDeviceSession Session => _session;
     public override Control Sections => _sections;
-    public override Color? LightNow(double seconds) => LightGlow.Of(_model.SettingsOf(_session.Device).Lighting, seconds);
+    public override Color? LightNow(double seconds) => LightGlow.Of(_model.Config.LightingNow(_session.Device), seconds);
 
     public KeyboardPage(AppModel model, KeyboardSession session)
     {
         (_model, _session) = (model, session);
-        View.Lighting = () => _model.SettingsOf(session.Device).Lighting;
+        View.Lighting = () => _model.Config.LightingNow(session.Device);
+        (View.Feed, View.Paint, View.LightsToo) = (model.Feed, session.Paint, () => model.Config.LightsInPictures);
         View.Ripples = session.Ripples;
         var life = new ButtonLife(model, session.Device);
         View.Follow(model, life);
@@ -318,6 +323,7 @@ public sealed class KeyboardPage : DevicePage
         if (View.OneKey) Mark(Buttons.Button);
         else View.Select([]);
         View.InvalidateVisual();
+        Motion.Slide(_lightsPlace.IsVisible ? _lightsPlace : View);
     }
 
     void Mark(string id)
@@ -377,7 +383,7 @@ public sealed class MousePage : PicturePage
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; }
     public override Control Sections => _sections;
-    public override Color? LightNow(double seconds) => LightGlow.Of(_model.SettingsOf(_session.Device).Mouse?.Light, seconds);
+    public override Color? LightNow(double seconds) => LightGlow.Of(_model.Config.LightOf(_session.Device, _model.SettingsOf(_session.Device).Mouse?.Light), seconds);
 
     public override string Title => _model.NameOf(_session.Device) ?? _session.Model.Name;
     public override string Support => $"G502 X PLUS and G502 LIGHTSPEED: {DeviceScan.Support(true)}. Other models: {DeviceScan.Support(false)}";

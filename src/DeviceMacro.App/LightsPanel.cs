@@ -26,8 +26,13 @@ public sealed class LightsPanel : UserControl
     readonly Avalonia.Controls.ColorPicker _rippleColor;
     readonly Control _rippleField;
     readonly TextBlock _speedText = new() { Width = 70 }, _brightnessText = new() { Width = 70 };
-    readonly Control _speedField, _colorSide;
+    readonly Control _speedField, _colorSide, _twoColors, _meterColorField, _musicHint;
+    readonly TextBlock _firstName = Caption(), _secondName = Caption(), _batteryKey = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly Avalonia.Controls.ColorPicker _first, _second, _meterColor;
+    readonly ComboBox _meter;
+    readonly Button _batterySet, _batteryNone;
     readonly TextBlock _colorNote = Ui.Hint("This effect picks its own colors. Choose Static, Breathing or Ripple to set colors yourself.");
+    static TextBlock Caption() => new() { Foreground = Ui.Muted, FontSize = 12 };
     bool _loading;
 
     Lighting Light => _model.SettingsOf(_keyboard.Device).Lighting;
@@ -35,8 +40,21 @@ public sealed class LightsPanel : UserControl
     static readonly (string, LightEffect)[] Effects =
     [
         ("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave),
-        ("Color cycle", LightEffect.Cycle), ("Ripple", LightEffect.Ripple), ("Lights off", LightEffect.Off)
+        ("Color cycle", LightEffect.Cycle), ("Ripple", LightEffect.Ripple), ("Wave from a press", LightEffect.PressWave),
+        ("Gradient of two colors", LightEffect.Gradient), ("Rain", LightEffect.Rain), ("Stars", LightEffect.Stars), ("Fire", LightEffect.Fire), ("Music", LightEffect.Music), ("Lights off", LightEffect.Off)
     ];
+    static readonly (string, KeyMeter)[] Meters =
+        [("Their own colors", KeyMeter.None), ("Volume of the computer", KeyMeter.Volume), ("Timer of the Stream Deck", KeyMeter.Timer), ("CPU load", KeyMeter.Cpu), ("GPU load", KeyMeter.Gpu), ("Memory in use", KeyMeter.Ram)];
+
+    /// <summary>What the two colors of an effect are, when they are not the colors of the keys.</summary>
+    internal static (string First, string Second)? ColorsOf(LightEffect e) => e switch
+    {
+        LightEffect.Gradient => ("Color on the left", "Color on the right"),
+        LightEffect.Rain => ("Color behind the rain", "Color of the drops"),
+        LightEffect.Stars => ("Color of the sky", "Color of the stars"),
+        LightEffect.Music => ("Color of low bars", "Color of high bars"),
+        _ => null
+    };
 
     public LightsPanel(AppModel model, KeyboardSession keyboard, KeyboardView view)
     {
@@ -54,8 +72,23 @@ public sealed class LightsPanel : UserControl
         _rippleColor = Ui.PickColor(Light.RippleColor, v => Change(() => Light.RippleColor = v));
         _rippleTime = new Slider { Minimum = 0.3, Maximum = 5, Width = 220 };
         _rippleTime.ValueChanged += (_, _) => Change(() => Light.RippleSeconds = Math.Round(_rippleTime.Value, 1));
-        _rippleField = Ui.Column(Ui.Field("Time for a ripple to cross the keyboard", Ui.Row(_rippleTime, _rippleTimeText)), Ui.Field("Color of the ripple", _rippleColor),
-            Ui.Hint("The keys keep their colors, and a pressed key sends out a ring. DeviceMacro notices your key presses only for this and keeps none of them."));
+        _rippleField = Ui.Column(Ui.Field("Time to cross the keyboard", Ui.Row(_rippleTime, _rippleTimeText)), Ui.Field("Color that a press sends out", _rippleColor),
+            Ui.Hint("The keys keep their colors, and a pressed key sends out a ring or a wave. DeviceMacro notices your key presses only for this and keeps none of them."));
+
+        _first = Ui.PickColor(Light.BaseColor, v => Change(() => Light.BaseColor = v));
+        _second = Ui.PickColor(Light.SecondColor, v => Change(() => Light.SecondColor = v));
+        var two = Ui.Row(new StackPanel { Spacing = 4, Children = { _firstName, _first } }, new StackPanel { Spacing = 4, Children = { _secondName, _second } });
+        two.Spacing = 20;
+        _musicHint = Ui.Hint("The bars follow everything that the computer plays, low sounds on the left. DeviceMacro listens to the sound only while the lights show it, and nothing is recorded.");
+        _twoColors = Ui.Column(two, _musicHint);
+
+        _meter = Ui.Choice(Meters, Light.Meter, v => Change(() => Light.Meter = v));
+        _meterColor = Ui.PickColor(Light.MeterColor, v => Change(() => Light.MeterColor = v));
+        _meterColorField = Ui.Field("Color", _meterColor);
+        _batterySet = Ui.Button("Use the selected key", () => Change(() => Light.BatteryKey = _view.Selected.FirstOrDefault() ?? Light.BatteryKey), "Select one key in the picture first");
+        _batteryNone = Ui.Button("None", () => Change(() => Light.BatteryKey = null));
+        var shows = Ui.Frame("What keys show", Ui.Panel,
+            new WrapPanel { ItemSpacing = 20, LineSpacing = 8, Children = { Ui.Field("F1 to F12", _meter), _meterColorField, Ui.Field("The key that blinks red when a battery is low", Ui.Row(_batteryKey, _batterySet, _batteryNone)) } });
 
         _shade.ColorChanged += (_, _) => PickColor(_shade.HsvColor);
         _hue.ColorChanged += (_, _) => PickColor(new HsvColor(1, _hue.HsvColor.H, _shade.HsvColor.S, _shade.HsvColor.V));
@@ -94,10 +127,10 @@ public sealed class LightsPanel : UserControl
         left.Width = 400;
         var memory = MemoryButtons();
         DockPanel.SetDock(memory, Dock.Right);
-        var right = Ui.Column(new DockPanel { Children = { memory, _target } }, _colorNote, _colorSide);
+        var right = Ui.Column(new DockPanel { Children = { memory, _target } }, _colorNote, _twoColors, _colorSide, shows);
         var grid = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, Children = { Ui.Card(left), Ui.Card(right) } };
         Grid.SetColumn(grid.Children[1], 1);
-        Content = grid;
+        Content = new SameLightsPanel(model, keyboard.Device, grid);
         Load();
     }
 
@@ -107,7 +140,7 @@ public sealed class LightsPanel : UserControl
         var save = Confirm("Save to keyboard", "Save now", slot => _model.SaveToKeyboard(_keyboard, slot),
             "Replaces the lights stored in the keyboard profile you choose. The whole profile is copied to this PC, cleared and written again with the new lights.",
             "Only lights are saved. Macros work only while DeviceMacro is running.",
-            "The memory holds 5 colors besides black. The profile, light and lock keys keep their stored colors, and Rainbow wave plays at full brightness. Ripple is stored as Static.",
+            "The memory holds 5 colors besides black. The profile, light and lock keys keep their stored colors, and Rainbow wave plays at full brightness. Ripple, music and the other effects that the keyboard can't play by itself are stored as Static.",
             "Keep the keyboard plugged in until a message says it is done.");
         var restore = Confirm("Old lights", "Put back", slot => _model.RestoreKeyboard(_keyboard, slot),
             "Puts back the lights that the keyboard profile had before you first saved to it here.");
@@ -172,7 +205,12 @@ public sealed class LightsPanel : UserControl
         _speed.Value = Light.Seconds;
         _brightness.Value = Light.Brightness;
         _rippleTime.Value = Light.RippleSeconds;
-        if (Color.TryParse(Light.RippleColor, out var ripple)) _rippleColor.Color = ripple;
+        void Put(Avalonia.Controls.ColorPicker to, string hex) { if (Color.TryParse(hex, out var c)) to.Color = c; }
+        Put(_rippleColor, Light.RippleColor);
+        Put(_first, Light.BaseColor);
+        Put(_second, Light.SecondColor);
+        Put(_meterColor, Light.MeterColor);
+        _meter.SelectedIndex = Array.FindIndex(Meters, m => m.Item2 == Light.Meter);
         _loading = false;
         ShowState();
         ShowSelection();
@@ -184,16 +222,24 @@ public sealed class LightsPanel : UserControl
         _brightnessText.Text = $"{Light.Brightness}%";
         _speedField.IsVisible = LightRenderer.IsMoving(Light);
         _rippleTimeText.Text = $"{Light.RippleSeconds:0.0} s";
-        _rippleField.IsVisible = Light.Effect == LightEffect.Ripple;
-        bool own = Light.Effect is LightEffect.Static or LightEffect.Breathing or LightEffect.Ripple;
-        _colorSide.IsVisible = own;
-        _colorNote.IsVisible = !own;
+        _rippleField.IsVisible = Light.FollowsKeys;
+        bool own = Light.Effect is LightEffect.Static or LightEffect.Breathing or LightEffect.Ripple or LightEffect.PressWave;
+        var two = ColorsOf(Light.Effect);
+        _target.IsVisible = _colorSide.IsVisible = own;
+        _twoColors.IsVisible = two != null;
+        _colorNote.IsVisible = !own && two == null;
+        if (two is var (first, second)) (_firstName.Text, _secondName.Text) = (first, second);
+        _musicHint.IsVisible = Light.Effect == LightEffect.Music;
+        _meterColorField.IsVisible = Light.Meter != KeyMeter.None;
+        _batteryKey.Text = Light.BatteryKey is { } key ? ButtonLabel.OfKey(key).Name : "None";
+        _batteryNone.IsVisible = Light.BatteryKey != null;
     }
 
     /// <summary>Shows the color of the selected keys without changing anything.</summary>
     public void ShowSelection()
     {
         int n = _view.Selected.Count;
+        _batterySet.IsEnabled = n == 1;
         _target.Text = n == 0 ? "Base color" : n == 1 ? "Color of 1 key" : $"Color of {n} keys";
         string hex = n > 0 && Light.Keys.TryGetValue(_view.Selected.First(), out var own) ? own : Light.BaseColor;
         if (!Rgb.TryParse(hex, out var c)) return;

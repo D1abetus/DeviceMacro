@@ -52,6 +52,20 @@ public sealed partial class Config
     /// <summary>The common lights of the profile that the device uses, when they are on.</summary>
     public SameLights? SameLightsOf(string device) => CurrentOf(device).SameLights is { On: true } s ? s : null;
 
+    /// <summary>The lights of a keyboard as they are to be now, for a picture of them.</summary>
+    public Lighting LightingNow(string device)
+    {
+        var own = CurrentOf(device).SettingsOf(device).Lighting;
+        if (SameLightsOf(device) is not { } same) return own;
+        var l = new Lighting { RippleSeconds = own.RippleSeconds, Meter = own.Meter, MeterColor = own.MeterColor, BatteryKey = own.BatteryKey };
+        same.Put(l);
+        return l;
+    }
+
+    /// <summary>The light of a mouse.</summary>
+    /// <param name="own">What it has when the lights are not common.</param>
+    public MouseLight? LightOf(string device, MouseLight? own) => SameLightsOf(device)?.ForMouse() ?? own;
+
     /// <summary>The light of the mat, as it is to be now.</summary>
     public MouseLight? MatLightNow => SameLightsOf(DeviceIds.Powerplay)?.ForMouse() ?? CurrentOf(DeviceIds.Powerplay).MatLight;
 }

@@ -155,7 +155,7 @@ public sealed class LaunchpadView : Control, ILivePicture
 
     public override void Render(DrawingContext dc)
     {
-        KeyboardView.DrawBase(dc, new Rect(Bounds.Size));
+        KeyboardView.DrawDarkBase(dc, new Rect(Bounds.Size));
         var chosen = (_boxTo is { } to ? Boxed(to) : Group).ToHashSet();
         foreach (var (x, y) in PadPlace.All)
         {

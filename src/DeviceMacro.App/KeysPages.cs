@@ -73,7 +73,7 @@ public sealed class BragiPage : BoxPage
     public override string Title => Model.TitleFor(_session.Device, _session.Model.Name);
     public override IReadOnlyList<SupportedModel> Models => Model.NameOf(_session.Device) is { } name ? [new(name, Support)] : [.. Bragi.Models.Select(m => new SupportedModel(m.Name, Support))];
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E9C23D");
-    public override Color? LightNow(double seconds) => LightGlow.Of(Model.SettingsOf(Session.Device).Lighting, seconds);
+    public override Color? LightNow(double seconds) => LightGlow.Of(Model.Config.LightingNow(Session.Device), seconds);
 
     public BragiPage(AppModel model, BragiSession session) : base(model, session, "Corsair keyboard", null, b => new(model, session.Device, b, EveryKeyboard), ("Macro keys", MacroKeysLook.Of(session.Model)))
     {

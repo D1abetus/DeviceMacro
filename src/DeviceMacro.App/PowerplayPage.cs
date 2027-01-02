@@ -18,7 +18,7 @@ public sealed class PowerplayPage : DevicePage
     public override string Title => "Powerplay";
     public override DeviceIcon Icon { get; } = new PowerplayIcon();
     public override IDeviceSession Session => _session;
-    public override Avalonia.Media.Color? LightNow(double seconds) => LightGlow.Of(_model.ProfileOf(DeviceIds.Powerplay).MatLight, seconds);
+    public override Avalonia.Media.Color? LightNow(double seconds) => LightGlow.Of(_model.Config.MatLightNow, seconds);
 
     public PowerplayPage(AppModel model, PowerplaySession session)
     {
@@ -54,7 +54,7 @@ public sealed class PowerplayPage : DevicePage
                 _model.Touch();
                 if (redraw) DrawLight();
             });
-        _light.Child = Ui.Column(Ui.Heading("Light"), inside);
+        _light.Child = Ui.Column(Ui.Heading("Light"), _session.HasLight == false ? inside : new SameLightsPanel(_model, DeviceIds.Powerplay, inside));
         _drawn = _session.HasLight;
         _loading = false;
     }

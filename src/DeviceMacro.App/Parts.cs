@@ -496,7 +496,9 @@ public sealed class DevicesPart : AppPart
 
     void ShowPage()
     {
+        bool other = _main.Child != (_page ?? _nothing);
         _main.Child = _page ?? _nothing;
+        if (other) Motion.Slide(_main);
         // There is nothing to choose for while no device is connected.
         _profiles.IsVisible = _pill.IsVisible = _page != null;
     }

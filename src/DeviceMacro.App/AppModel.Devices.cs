@@ -258,6 +258,7 @@ public sealed partial class AppModel
             {
                 var m = new MouseSession(hub.For(id), player, input, Config.SetupFor(id), id, G502X.Models.FirstOrDefault(m => m.Name == known?.Model));
                 m.ProfileButtonPressed += () => Post(() => NextProfile(id));
+                m.SpeedChanged += dpi => TellSpeed(id, dpi);
                 m.Detail += Log.Device;
                 m.StatusChanged += s => Log.Write($"Mouse {id}: {s.Text}");
                 Warn(m, OtherSoftware.GHubRunning, "Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray.");

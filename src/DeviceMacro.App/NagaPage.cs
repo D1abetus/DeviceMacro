@@ -30,7 +30,7 @@ public sealed class NagaPage : PicturePage
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; } = new(NagaLook.Look);
     public override Control Sections => _sections;
-    public override Avalonia.Media.Color? LightNow(double seconds) => LightGlow.Of(Profile.NagaLight, seconds);
+    public override Avalonia.Media.Color? LightNow(double seconds) => LightGlow.Of(_model.Config.LightOf(Session.Device, Profile.NagaLight), seconds);
 
     public override string Title => Naga.Name;
     public override DeviceIcon Icon { get; } = new MouseIcon(NagaLook.Look);

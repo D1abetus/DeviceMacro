@@ -137,7 +137,7 @@ public static class ScimitarLook
     static IEnumerable<MouseShape> Shapes()
     {
         yield return new(G("M 300,70 C 330,52 400,52 430,70 C 452,110 456,190 450,270 C 446,350 420,392 365,392 C 306,392 284,350 280,270 C 274,190 278,110 300,70 Z"), Shell, Edge);
-        yield return new(G("M 365,58 V 200"), null!, new Avalonia.Media.Pen(Brush("#4A515A"), 2));
+        yield return new(G("M 365,58 V 200"), null!, new Avalonia.Media.Pen(PictureTone.Ink("#4A515A"), 2));
         yield return new(R(354, 84, 22, 46, 10), Wheel, Edge);
         yield return new(R(352, 142, 26, 22, 5), Small, Edge);
         yield return new(R(352, 172, 26, 22, 5), Small, Edge);
