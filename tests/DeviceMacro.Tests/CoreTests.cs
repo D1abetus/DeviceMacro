@@ -345,7 +345,7 @@ public class CoreTests
     }
 
     static IEnumerable<System.Reflection.PropertyInfo> Settings(Type type) =>
-        type.GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).Where(p => p.CanWrite && p.Name != nameof(Macro.HoldsUntilRelease));
+        type.GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).Where(p => p.CanWrite && p.Name is not (nameof(Macro.HoldsUntilRelease) or nameof(Macro.Ways)));
 
     static void SharesNothing(object a, object b)
     {

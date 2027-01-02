@@ -314,8 +314,14 @@ public sealed class StepDialog : Dialog
         StepKind.ScreenKeyboard => [TurnTo(s, ("On", "Off")),
             Hint("This is the On-Screen Keyboard of Windows, the same that Win + Ctrl + O opens and closes."),
             Test("Try it now", () => AskNow("Changing…", async (d, stop) => { await d.ScreenKeyboard(s.Turn ?? Turn.Toggle, stop); return "Done."; }))],
+        StepKind.KeyLight => KeyLight(s),
+        StepKind.PadShow => LightShow(s),
+        StepKind.StickMouse => [TurnTo(s, ("On", "Off")), Hint("One stick of a game controller moves the mouse pointer and the other scrolls. Which one does what, and how fast, is chosen on the page of the controller.")],
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
-            Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
+            Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
+            Frame("How it plays", Check("Start over without a pause until it is stopped", s.Loops, v => s.Loops = v), Hint("The same button stops it. So do Stop sounds and Stop macros."),
+                Fade("Come to full volume in", s.FadeInMs, v => s.FadeInMs = v), Fade("Go quiet when it is stopped in", s.FadeOutMs, v => s.FadeOutMs = v)),
+            Frame("Group", Box(s.Group, "No group", v => s.Group = v.Trim().Length > 0 ? v.Trim() : null, 220), Hint("A sound that starts stops the others of the same group, so that only one of them is heard. Write the same name in each of them, such as Music."))],
         StepKind.Record => RecordParts(s),
         StepKind.SteamMouse => [TurnTo(s, ("On", "Off")),
             Hint("Without Steam, a Steam Controller moves the pointer, clicks and types. Off stops that while DeviceMacro uses the controller, and its buttons still start macros.")],
@@ -2696,6 +2702,85 @@ public sealed class StepDialog : Dialog
         VariableChoice(s, "Save it to the variable"),
         Hint("This is the time zone that is set in Windows. The difference from UTC has summer time in it.")
     ];
+
+    static Control Fade(string text, int? now, Action<int?> set) =>
+        Ui.Row(new TextBlock { Text = text, Width = 230 }, Ui.Number(now ?? 0, 0, SoundShape.MostFade, 250, v => set(v > 0 ? v : null)), Ui.Hint("milliseconds"));
+
+    Control[] KeyLight(MacroStep s)
+    {
+        var what = s.Light ??= LightStep.Color;
+        List<Control> all = [Pick<LightStep>([("Change the color", LightStep.Color), ("Flash the whole keyboard", LightStep.Flash), ("Give the usual lights back", LightStep.Back)], what, v => Redraw(() => s.Light = v))];
+        if (what != LightStep.Flash) all.Add(Frame("Keys", KeysToLight(s)));
+        if (what != LightStep.Back) all.Add(Field("Color", Ui.PickColor(s.Color ??= "#FF0000", v => s.Color = v)));
+        if (what == LightStep.Flash) all.Add(Ui.Row(new TextBlock { Text = "Times" }, Ui.Number(s.Count ?? 3, 1, LightPaint.MostFlashes, 1, v => s.Count = v)));
+        if (what == LightStep.Color)
+        {
+            var back = new CheckBox { Content = "Give the usual lights back after a time", IsChecked = s.Ms > 0 };
+            var time = Time(s, s.Ms is > 0 and var ms ? ms : 1000, v => { if (back.IsChecked == true) s.Ms = v; });
+            back.IsCheckedChanged += (_, _) => s.Ms = back.IsChecked == true ? 1000 : null;
+            all.Add(Unfold(back, time));
+        }
+        all.Add(Hint("Works on the K95 RGB Platinum and the K95 RGB. On other Corsair keyboards all keys have the same color, so only the whole keyboard can change. The macro goes on at once, and the lights that you have chosen stay in the settings."));
+        all.Add(Test("Try it now", () =>
+        {
+            _model.ChangeKeyLights(Now(Step));
+            _result.Text = "Done.";
+        }));
+        return [.. all];
+    }
+
+    /// <summary>The whole keyboard, or keys that are clicked in a picture.</summary>
+    Control KeysToLight(MacroStep s)
+    {
+        bool some = s.Texts is { Count: > 0 };
+        var picture = new KeyboardView { Width = 640, Height = 225, IsVisible = some };
+        picture.SetLayout(_model.Config.IsIso);
+        var light = new Lighting { BaseColor = "#30363D" };
+        picture.Lighting = () =>
+        {
+            light.Keys = picture.Selected.ToDictionary(k => k, _ => s.Light == LightStep.Back ? "#FFFFFF" : s.Color ?? "#FF0000");
+            return light;
+        };
+        if (some) picture.Select(s.Texts!);
+        var count = Hint("");
+        void Show()
+        {
+            count.IsVisible = picture.IsVisible;
+            count.Text = picture.Selected.Count == 0 ? "Click the keys, or drag over them. With Ctrl more are added. With none chosen the whole keyboard changes." : $"{AppModel.Count(picture.Selected.Count, "key")} chosen";
+        }
+        picture.SelectionChanged += () =>
+        {
+            s.Texts = picture.IsVisible && picture.Selected.Count > 0 ? [.. picture.Selected] : null;
+            Show();
+        };
+        Show();
+        return Ui.Column(Pick<bool>([("Whole keyboard", false), ("Chosen keys", true)], some, v =>
+        {
+            picture.IsVisible = v;
+            s.Texts = v && picture.Selected.Count > 0 ? [.. picture.Selected] : null;
+            Show();
+        }), picture, count);
+    }
+
+    Control[] LightShow(MacroStep s)
+    {
+        var shows = _model.Config.PadShows;
+        if (shows.Count == 0) return [Hint("There is no light show yet. Draw one on the Launchpad's page with Light shows, and choose it here.")];
+        if (_model.Config.FindShow(s.Page) == null) s.Page = shows[0].Id;
+        bool stops = s.Turn == Turn.Off, forever = s.Count == 0;
+        List<Control> all = [Field("Light show", Ui.Choice(shows.Select(x => (x.Name, (string?)x.Id)), s.Page, v => s.Page = v)),
+            Pick<Turn?>([("Play, or stop if it plays", null), ("Play", Turn.On), ("Stop", Turn.Off)], s.Turn, v => Redraw(() => s.Turn = v))];
+        if (!stops)
+        {
+            all.Add(Pick<bool>([("So many times", false), ("Until it is stopped", true)], forever, v => Redraw(() => (s.Count, s.Finish) = v ? (0, null) : (1, s.Finish))));
+            if (!forever)
+            {
+                all.Add(Ui.Row(new TextBlock { Text = "Times" }, Ui.Number(s.Count ?? 1, 1, 1000, 1, v => s.Count = v)));
+                if (_inMacro) all.Add(Check("Wait until it is over", s.Finish, v => s.Finish = v));
+            }
+        }
+        return [.. all];
+    }
 
     Control[] PadColor(MacroStep s)
     {

@@ -376,11 +376,14 @@ public static class MacroText
         StepKind.Print => $"Print {FileName(s.Target)}",
         StepKind.Power => s.Power switch { PowerAction.ShutDown => "Shut the computer down", PowerAction.Restart => "Restart the computer", PowerAction.Sleep => "Put the computer to sleep", PowerAction.LogOut => "Log out of Windows", _ => "Lock the computer" },
         StepKind.Scroll => s.Sideways == true ? $"Turn the mouse wheel {(s.Notches < 0 ? "left" : "right")}{Notches(s)}{At(s)}" : $"Turn the mouse wheel {(s.Notches < 0 ? "down" : "up")}{Notches(s)}{At(s)}",
-        StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}",
+        StepKind.Sound => string.IsNullOrWhiteSpace(s.Target) ? "Play a sound (none chosen)" : $"Play {FileName(s.Target)}{(s.Loops == true ? " over and over" : "")}",
         StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {V($"{volume}%")}" : LinkText(s),
         StepKind.StopSounds => "Stop sounds",
         StepKind.Record => LinkText(s) + " sound",
         StepKind.PlayClip => LinkText(s),
+        StepKind.StickMouse => LinkText(s),
+        StepKind.KeyLight => KeyLight(s),
+        StepKind.PadShow => LinkText(s),
         StepKind.SteamMouse => $"Steam Controller: {Lower(LinkText(s))}",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
         StepKind.PadPage when s.Page is PadPage.Next or PadPage.Previous => $"Launchpad: {(s.Page == PadPage.Next ? "next" : "previous")} page",
@@ -452,6 +455,13 @@ public static class MacroText
         string name = V(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target);
         string By(string on, string off, string toggle) => s.Turn switch { Turn.On => on, Turn.Off => off, _ => toggle };
         if (s.Kind == StepKind.AppVolume) return s.Volume is { } volume ? $"{AppName(s)} volume {volume}%" : By($"Unmute {AppName(s)}", $"Mute {AppName(s)}", $"Mute or unmute {AppName(s)}");
+        if (s.Kind == StepKind.StickMouse) return By("Sticks move the mouse", "Sticks do not move the mouse", "Sticks move the mouse, on or off");
+        if (s.Kind == StepKind.Sound) return string.IsNullOrWhiteSpace(s.Target) ? "Play a sound" : Path.GetFileNameWithoutExtension(s.Target.Trim().Trim('"'));
+        if (s.Kind == StepKind.PadShow)
+        {
+            string show = ShowName(s.Page) ?? "(none chosen)";
+            return s.Turn == Turn.Off ? $"Stop the light show {show}" : $"Light show {show}{(s.Count == 0 ? "" : s.Count is > 1 and var n ? $", {n} times" : "")}";
+        }
         if (s.Kind == StepKind.Dictate) return "Speech to text";
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
         if (s is { Kind: StepKind.Record, Pauses: true }) return s.Turn == Turn.On ? "Pause recording" : "Start / pause recording";
@@ -682,6 +692,23 @@ public static class MacroText
         return a is { Kind: ActionKind.Default, Ways: { } ways } && standard.Length == 0 ? string.Join(", ", ways.Select(w => $"{Way(w.Key)}: {Describe(config, w.Value, "")}")) : Describe(config, a, standard);
     }
 
+    public static string ClaudeText(ClaudeKey k) => k switch { ClaudeKey.Week => "Claude Code: used this week", ClaudeKey.Allow => "Claude Code: allow", ClaudeKey.Deny => "Claude Code: deny", _ => "Claude Code: used of 5 hours" };
+
+    /// <summary>Set by the app, as the names of pages.</summary>
+    public static Func<string, string?> FindShowName { get; set; } = _ => null;
+    static string? ShowName(string? id) => id == null ? null : FindShowName(id);
+
+    static string KeyLight(MacroStep s)
+    {
+        string keys = s.Texts is { Count: > 0 } k ? k.Count > 4 ? $"{k.Count} keys" : string.Join(", ", k.Select(x => KeyLabels.InMacro(x))) : "the whole keyboard";
+        return s.Light switch
+        {
+            LightStep.Flash => $"Flash the whole keyboard {s.Color} {(s.Count ?? 3) switch { 1 => "once", var n => $"{n} times" }}",
+            LightStep.Back => $"Give {keys} the usual lights back",
+            _ => $"Light {keys} {s.Color}{(s.Ms is > 0 and var ms ? $" for {Time(s, StepNumbers.Ms, ms)}" : "")}"
+        };
+    }
+
     /// <summary>A way to use a button besides a plain press.</summary>
     public static string Way(ButtonWay w) => w switch
     {
@@ -707,6 +734,9 @@ public static class MacroText
             ActionKind.Stealth => "Stealth",
             ActionKind.Layer => "Second layer",
             ActionKind.Load => $"{(a.Load ?? Load.Cpu).Name()} {(a.Load == Load.GpuTemperature ? "temperature" : "load")}",
+            ActionKind.Variable => $"Value of {a.Variable}",
+            ActionKind.Song => "Playing song",
+            ActionKind.ClaudeUse or ActionKind.ClaudeAnswer => ClaudeText(a.Claude ?? (a.Kind == ActionKind.ClaudeUse ? ClaudeKey.FiveHours : ClaudeKey.Allow)),
             ActionKind.Counter => "Counter",
             ActionKind.Stopwatch => "Stopwatch",
             ActionKind.Timer => $"Timer: {DeckTool.Length(a.Seconds ?? DeckTool.FirstSeconds)}",

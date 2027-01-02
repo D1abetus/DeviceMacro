@@ -204,7 +204,7 @@ public sealed class ClaudeLink : IDisposable
     {
         string tool = (string?)m?["tool_name"] ?? "";
         if (tool.Length == 0 || NotByKey.Contains(tool) || !HasKeys()) return null;
-        var one = new Waiting(new(Describe(tool, m?["tool_input"]), Path.GetFileName(((string?)m?["cwd"] ?? "").TrimEnd('/', '\\')), DateTime.Now));
+        var one = new Waiting(new(Describe(tool, m?["tool_input"]), ((string?)m?["cwd"] ?? "").Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault(""), DateTime.Now));
         lock (_lock) _waiting.Add(one);
         Changed?.Invoke();
         try { return await one.Answer.Task.WaitAsync(TimeSpan.FromMilliseconds(ClaudeHook.AnswerMs), _quit.Token); }
@@ -272,7 +272,7 @@ public sealed class ClaudeSettings(string file, string program)
         TakeOut(all);
         if (all["hooks"] is not JsonObject hooks) all["hooks"] = hooks = [];
         if (hooks["PermissionRequest"] is not JsonArray asks) hooks["PermissionRequest"] = asks = [];
-        asks.Add(new JsonObject
+        asks.Add((JsonNode)new JsonObject
         {
             ["matcher"] = "*",
             ["hooks"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = program, ["args"] = new JsonArray(ClaudeHook.Ask), ["timeout"] = ClaudeHook.AnswerMs / 1000 + 15, ["onFailure"] = "continue" })

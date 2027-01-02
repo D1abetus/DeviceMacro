@@ -232,7 +232,7 @@ public sealed record DeckLook
     internal DeckLook Repaired() => this with
     {
         Label = Label ?? "", Color = Rgb.TryParse(Color, out _) ? Color : FirstColor, OnColor = Rgb.TryParse(OnColor, out _) ? OnColor : FirstOnColor,
-        IconColor = Rgb.TryParse(IconColor, out _) ? IconColor : null, IconSize = Math.Clamp(IconSize, LeastIconSize, MostIconSize), Style = Enum.IsDefined(Style) ? Style : DeckStyle.Plain
+        IconColor = Rgb.TryParse(IconColor, out _) ? IconColor : null, IconSize = IconSize == 0 ? FirstIconSize : Math.Clamp(IconSize, LeastIconSize, MostIconSize), Style = Enum.IsDefined(Style) ? Style : DeckStyle.Plain
     };
 }
 

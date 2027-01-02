@@ -1368,9 +1368,9 @@ public partial class UiTests
         Shot(w, "22-launchpad-menu");
         // Going on to other pads leaves only the last menu, and a click beside the pads closes it.
         int Menus() => w.GetVisualDescendants().OfType<OverlayPopupHost>().Count();
-        ClickPad(6, 6);
+        ClickPad(1, 5);
         Assert.Equal(1, Menus());
-        ClickPad(1, 7);
+        ClickPad(0, 7);
         Assert.Equal(1, Menus());
         var beside = page.View.TranslatePoint(new Point(3, 3), w)!.Value;
         w.MouseDown(beside, Avalonia.Input.MouseButton.Left);

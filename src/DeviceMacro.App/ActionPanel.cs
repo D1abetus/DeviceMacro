@@ -141,6 +141,7 @@ public sealed class ActionPanel : UserControl
         }
     }
 
+    const int MostVariables = 30;
     const int MostUndo = 100;
     /// <summary>What the changed buttons did before each change.</summary>
     readonly List<(Profile Profile, IReadOnlyList<(string Id, ButtonAction? Action)> Before)> _undo = [];
@@ -262,7 +263,7 @@ public sealed class ActionPanel : UserControl
         {
             bool now = a is { Kind: ActionKind.Step, Step: { } s } && (s.Kind, s.Obs, s.Discord) == (step.Kind, step.Obs, step.Discord)
                 // These have a line for each of their ways.
-                && (s.Kind is not (StepKind.Record or StepKind.SteamMouse) || (s.Turn ?? Turn.Toggle, s.Pauses == true) == (step.Turn ?? Turn.Toggle, step.Pauses == true));
+                && (s.Kind is not (StepKind.Record or StepKind.SteamMouse or StepKind.StickMouse) || (s.Turn ?? Turn.Toggle, s.Pauses == true) == (step.Turn ?? Turn.Toggle, step.Pauses == true));
             return Item(asks ? $"{name}…" : MacroText.LinkText(now ? a!.Step! : step), now, () => _ = SetStep(now ? a!.Step! : step, name, asks));
         }
         var speech = Do("Speech to text", StepCatalog.SpeechToText(), true);
@@ -276,6 +277,16 @@ public sealed class ActionPanel : UserControl
                 .Select(r => new MacroStep { Kind = StepKind.Record, Turn = r.Turn, Pauses = r.Pauses }).Select(s => Do(MacroText.LinkText(s), s, true)),
             Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
         ]));
+        string kindOf = DeviceIds.KindOf(_device);
+        if (a?.Step?.Kind == StepKind.StickMouse || kindOf == DeviceIds.Controller)
+            menu.Items.Add(Sub("Sticks as a mouse", a?.Step?.Kind == StepKind.StickMouse, new Turn[] { Turn.Toggle, Turn.On, Turn.Off }.Select(t =>
+                Do("", new() { Kind = StepKind.StickMouse, Turn = t == Turn.Toggle ? null : t }, false))));
+        if (kindOf is DeviceIds.Launchpad or DeviceIds.StreamDeck) menu.Items.Add(Do("Play a sound", new() { Kind = StepKind.Sound, Target = "", Volume = 100 }, true));
+        if (kindOf == DeviceIds.Launchpad)
+            menu.Items.Add(Sub("Light show", a?.Step?.Kind == StepKind.PadShow, _model.Config.PadShows.Count == 0
+                ? [new MenuItem { Header = "None yet. Draw one with Light shows above the pads.", IsEnabled = false }]
+                : _model.Config.PadShows.Select(x => Item(x.Name, a?.Step is { Kind: StepKind.PadShow } now && now.Page == x.Id,
+                    () => _ = SetStep(a?.Step is { Kind: StepKind.PadShow } now && now.Page == x.Id ? now : new() { Kind = StepKind.PadShow, Page = x.Id, Count = 1 }, "Light show", true), false))));
         if (a?.Step?.Kind == StepKind.SteamMouse || _model.Config.LastController is ControllerKind.Steam or ControllerKind.Steam2015)
             menu.Items.Add(Sub("Steam Controller", a?.Step?.Kind == StepKind.SteamMouse, new Turn[] { Turn.Toggle, Turn.On, Turn.Off }.Select(t =>
                 Do("", new() { Kind = StepKind.SteamMouse, Turn = t == Turn.Toggle ? null : t }, false))));
@@ -307,8 +318,21 @@ public sealed class ActionPanel : UserControl
             menu.Items.Insert(5, Sub("CPU, GPU and RAM", a?.Kind == ActionKind.Load, Enum.GetValues<Core.Load>().Select(l =>
                 Item(l == Core.Load.GpuTemperature ? "GPU temperature" : $"{l.Name()} %", a?.Kind == ActionKind.Load && (a.Load ?? Core.Load.Cpu) == l, () => Set(new() { Kind = ActionKind.Load, Load = l })))));
         }
+        if (ShowsText(_button.Id) && way == null)
+        {
+            var known = VariableSource.All([], _model.Config.Macros).Select(v => v.Name).Order(StringComparer.OrdinalIgnoreCase).Take(MostVariables).ToList();
+            menu.Items.Insert(6, Sub("Shows what happens", a?.Kind is ActionKind.Variable or ActionKind.Song,
+            [
+                Item("Playing song (a press pauses and goes on)", a?.Kind == ActionKind.Song, () => Set(new() { Kind = ActionKind.Song })),
+                Sub("Value of a variable", a?.Kind == ActionKind.Variable, known.Count == 0 ? [new MenuItem { Header = "No macro has a variable yet", IsEnabled = false }]
+                    : known.Select(v => Item(v, a?.Kind == ActionKind.Variable && a.Variable == v, () => Set(new() { Kind = ActionKind.Variable, Variable = v }))))
+            ]));
+            menu.Items.Insert(7, Sub("Claude Code", a?.Kind is ActionKind.ClaudeUse or ActionKind.ClaudeAnswer, Enum.GetValues<ClaudeKey>().Select(k =>
+                Item(MacroText.ClaudeText(k)["Claude Code: ".Length..] is var t ? char.ToUpperInvariant(t[0]) + t[1..] : "", a?.Claude == k,
+                    () => Set(new() { Kind = k is ClaudeKey.Allow or ClaudeKey.Deny ? ActionKind.ClaudeAnswer : ActionKind.ClaudeUse, Claude = k })))));
+        }
         if (way != null) AddHead(menu, way.Value);
-        else if (HasWays) menu.Items.Insert(3, WaysMenu(Sub, Item));
+        else if (HasWays) menu.Items.Insert(HasDepth(_button.Id) ? 4 : 3, WaysMenu(Sub, Item));
         else if (a?.Kind == ActionKind.Layer) menu.Items.Insert(3, HoldsLayer(Item));
         if (_button.Locked) menu.Items.Add(new MenuItem { Header = $"The mouse does not let programs change its {MacroText.Lower(_button.Name)}", IsEnabled = false });
         return menu;

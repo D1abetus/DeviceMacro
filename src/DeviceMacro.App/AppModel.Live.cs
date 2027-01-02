@@ -53,7 +53,7 @@ public sealed partial class AppModel
         });
     }
 
-    void ChangeKeyLights(MacroStep s)
+    public void ChangeKeyLights(MacroStep s)
     {
         var what = s.Light ?? LightStep.Color;
         var keys = s.Texts is { Count: > 0 } some ? some : null;

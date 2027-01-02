@@ -392,6 +392,7 @@ public sealed partial class AppModel
         };
         SetPages();
         MacroText.PageName = id => PadPages.FirstOrDefault(p => p.Id == id).Name;
+        MacroText.FindShowName = id => Config.FindShow(id)?.Name;
         MacroText.DeckPageName = id => DeckPages.FirstOrDefault(p => p.Id == id).Name;
     }
 }

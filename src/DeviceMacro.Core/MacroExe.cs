@@ -14,7 +14,7 @@ public static class MacroExe
 
     /// <summary>The steps, also of the macros that it runs, that need a device, a connection or another part of DeviceMacro.</summary>
     public static List<MacroStep> Unfit(Config config, Macro macro) =>
-        [.. Backup.WithRun(config, [macro]).SelectMany(m => m.AllSteps).Where(s => (s.If ?? s).Kind is StepKind.MouseDpi or StepKind.SteamMouse or StepKind.PadColor or StepKind.PadPage or StepKind.PadStealth
+        [.. Backup.WithRun(config, [macro]).SelectMany(m => m.AllSteps).Where(s => (s.If ?? s).Kind is StepKind.MouseDpi or StepKind.SteamMouse or StepKind.PadColor or StepKind.PadPage or StepKind.PadStealth or StepKind.PadShow or StepKind.KeyLight or StepKind.StickMouse
             or StepKind.DeckPage or StepKind.DeckStealth or StepKind.Headset or StepKind.Obs or StepKind.Discord or StepKind.Record or StepKind.PlayClip or StepKind.ChangeProfile or StepKind.IfProfile or StepKind.IfDevice
             // Nobody knows before which macro it will be, so it could not be taken along.
             || StepWords.Of(s, StepWords.Macro) != null
