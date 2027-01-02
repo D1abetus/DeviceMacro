@@ -610,7 +610,7 @@ public class ImageWishTests
         Press(main, "Settings");
         void Choose(string tab)
         {
-            var at = main.GetVisualDescendants().OfType<TabItem>().Single(t => t.Header as string == tab);
+            var at = main.GetVisualDescendants().OfType<TabItem>().Last(t => t.Header as string == tab); // the settings have a General of their own
             at.IsSelected = true;
             Jobs();
         }

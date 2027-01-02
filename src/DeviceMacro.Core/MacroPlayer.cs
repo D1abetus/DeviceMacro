@@ -149,6 +149,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public event Action? PauseChanged;
     /// <summary>The lock of the computer has paused or stopped the macro with this name.</summary>
     public event Action<string, LockAction>? LockActed;
+    /// <summary>A macro has ended: its id, and about how long its steps would have taken by hand beyond the time that it took. One that is debugged is not told.</summary>
+    public event Action<string, double>? Played;
 
     /// <summary>
     /// Starts a button's macro. On a pad, a second press stops any macro, and a repeating one waits
@@ -413,7 +415,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         IInputSender send = path == null ? sender : new PathSender(sender, path, Desktop);
         var down = new HeldInput(send, Gamepad, _stuck, MindsLock(run));
         var stop = run.Stop.Token;
-        var runner = new MacroRunner(this, send, slot, down, options, run.Gate, stop, () => StoppedByLock(run));
+        var common = new MacroRunner.Common();
+        var runner = new MacroRunner(this, send, slot, down, options, run.Gate, stop, () => StoppedByLock(run), common);
         (int X, int Y)? start = null;
         IDisposable? guard = null;
         bool stopped = false;
@@ -434,7 +437,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
                 bool quick = m.Branches == null && m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
                     or StepKind.WaitPixel or StepKind.WaitSignal or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.WaitTime or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.SaveLoad or StepKind.IfLoad or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfNearBluetooth or StepKind.ConnectWifi or StepKind.ConnectBluetooth or StepKind.Ask or StepKind.IfAsk or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.IfVoice or StepKind.Speak or StepKind.IfCode or StepKind.IfObject or StepKind.Repeat or StepKind.RunMacro or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.Choose) && s.Area != SearchArea.Drawn && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
-                if (quick && options?.Debug == null) await new MacroRunner(this, send, slot, down, options, new(), CancellationToken.None).PlayOnce(m, keep: true);
+                if (quick && options?.Debug == null) await new MacroRunner(this, send, slot, down, options, new(), CancellationToken.None, common: common).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);
                 await runner.Rest(Timeout.Infinite, stop);
@@ -473,6 +476,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 catch (Exception e) { if (!run.LockedOut) Failed?.Invoke(slot, e.Message); }
         }
         options?.Debug?.End(stopped, error);
+        if (options?.Debug == null) Played?.Invoke(m.Id, Math.Max(0, common.ByHand - (Environment.TickCount64 - run.Since)));
         // Only now, so that whoever hears of it finds the macro ended.
         _ = Task.Run(async () =>
         {

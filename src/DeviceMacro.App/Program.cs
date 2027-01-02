@@ -191,6 +191,7 @@ public sealed class App : Application
         Styles.Add(Themes.Styles(Themes.Now));
         var uri = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml");
         Styles.Add(new StyleInclude(uri) { Source = uri });
+        TextZoom.AddTo(this);
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -224,7 +225,9 @@ public sealed class App : Application
                 new WindowsDesktop { Objects = new DeviceMacro.Core.ObjectFinder(Updater.CreateHttp(), Paths.ObjectModel) }, OperatingSystem.IsWindows() ? new InputHooks() : null, new HidMxFinder(), new HidDeckFinder(), new HidHeadsetFinder(), new HidLogiKeysFinder(), new HidPowerplayFinder(), new HidMarathonFinder(), new HidG27Finder(), new HidSideWinderFinder(), new HidOldK95Finder(), new HidScimitarFinder(),
                 new DeviceMacro.Core.VocalSplitter(Updater.CreateHttp(), Paths.VocalModel), new HidNagaFinder(), new HidKeyMouseFinder(), controller: new ControllerFinder(), stick: new HidStickFinder(), panel: new HidPanelFinder(), nameless: OperatingSystem.IsWindows() ? new NamelessButtons() : null,
                 bragi: new HidBragiFinder(), blackWidow: new HidBlackWidowFinder(), via: new HidViaFinder(), speaker: new WindowsSpeaker(), events: OperatingSystem.IsWindows() ? new WindowsEvents() : null) { Backgrounds = new DeviceMacro.Core.BackgroundRemover(Updater.CreateHttp(), Paths.BackgroundModel) };
+            Motion.Begin();
             _window = new MainWindow(_model);
+            FollowWindows.Watch(_model.Config);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);
             MousePathOverlay.Watch(_model);
@@ -254,11 +257,8 @@ public sealed class App : Application
 
             var icon = new WindowIcon(AssetLoader.Open(new Uri("avares://DeviceMacro/icon.ico")));
             _window.Icon = icon;
-            var open = new NativeMenuItem("Open DeviceMacro");
-            open.Click += (_, _) => ShowWindow();
-            var quit = new NativeMenuItem("Quit");
-            quit.Click += (_, _) => _window.IfWorkSaved(() => desktop.Shutdown());
-            var tray = new TrayIcon { Icon = icon, ToolTipText = "DeviceMacro", Menu = new NativeMenu { open, quit } };
+            var menu = new TrayMenu(_model, ShowPart, () => _window.IfWorkSaved(() => desktop.Shutdown()));
+            var tray = new TrayIcon { Icon = icon, ToolTipText = "DeviceMacro", Menu = menu.Menu };
             tray.Clicked += (_, _) => ShowWindow();
             TrayIcon.SetIcons(this, [tray]);
 
@@ -271,9 +271,10 @@ public sealed class App : Application
             if (!(desktop.Args ?? []).Contains("--hidden")) ShowWindow();
             if ((desktop.Args ?? []).Contains(AppModel.RestoredArgument)) _model.SayRestored();
             _model.Start();
+            _ = _model.TakeCare();
             // Only when Windows opened the app, not when the person did or after an update.
             if ((desktop.Args ?? []).Contains(WindowsStartup.Mark)) _ = _model.PlayStartMacro();
-            if (!_window.IsVisible) _ = _model.CheckForUpdate();
+            if (!_window.IsVisible) _ = _model.CheckForUpdateByItself();
         }
         base.OnFrameworkInitializationCompleted();
     }
@@ -281,13 +282,20 @@ public sealed class App : Application
     /// <summary>Only the published program updates itself, not a build that runs from source.</summary>
     static Updater? CreateUpdater() => Updater.FinishedProgram is { } exe ? new Updater(Updater.CreateHttp(), exe, Updater.CurrentVersion) : null;
 
+    void ShowPart(string? part)
+    {
+        ShowWindow();
+        if (part != null) _window?.Open(part);
+    }
+
     void ShowWindow()
     {
         if (_window == null) return;
         // Each time the window opens, not when it only comes to the front.
-        if (!_window.IsVisible) _ = _model!.CheckForUpdate();
+        if (!_window.IsVisible) _ = _model!.CheckForUpdateByItself();
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
+        if (_model!.Config.GuideDone == false) _window.ShowGuide();
     }
 }
