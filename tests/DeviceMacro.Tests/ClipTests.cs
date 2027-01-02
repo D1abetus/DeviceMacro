@@ -767,6 +767,7 @@ public partial class UiTests
 
         OpenPart(w, "Home");
         Click(w, "Settings");
+        w.GetVisualDescendants().OfType<TabItem>().Single(t => t.Header as string == "Audio").IsSelected = true;
         Dispatcher.UIThread.RunJobs();
         var from = w.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record from");
         Assert.Equal(0, from.SelectedIndex);

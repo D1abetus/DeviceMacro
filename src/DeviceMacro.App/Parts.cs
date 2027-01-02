@@ -661,8 +661,11 @@ public sealed class PartWindow : Window
         _notice = new NoticeBar(model, install);
         _root = new Grid { RowDefinitions = new("Auto,*"), Margin = new Thickness(16, 10, 16, 16), Children = { _notice, part } };
         Grid.SetRow(part, 1);
-        Content = _root;
+        Content = new TextZoom(_root, new(MinWidth, MinHeight));
+        TextZoom.Grow(this);
+        Motion.FadeIn(this);
         Watch(this, () => part);
+        WatchSearch(this, model);
     }
 
     void ShowTitle() => Title = Part.WindowTitle;
@@ -684,6 +687,14 @@ public sealed class PartWindow : Window
         w.AddHandler(KeyUpEvent, (_, e) => page()?.OnKey(e, false), RoutingStrategies.Tunnel, true);
         w.Deactivated += (_, _) => page()?.StopCapture();
     }
+
+    /// <summary>Ctrl+K opens the search of everything, unless the page or a field has a use of its own for it.</summary>
+    internal static void WatchSearch(Window w, AppModel model) => w.KeyDown += (_, e) =>
+    {
+        if (e.Handled || e.Key != Key.K || e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta)) return;
+        e.Handled = true;
+        model.AskSearch();
+    };
 
     public void BringForward() => BringForward(this);
 

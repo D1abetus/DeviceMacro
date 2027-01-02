@@ -44,7 +44,9 @@ public sealed class MainWindow : Window
     readonly HomePage _home;
     readonly List<Entry> _entries = [];
     readonly Border _main = new(), _edge = new() { Background = Side };
-    readonly Button _shrink;
+    readonly Button _shrink, _find;
+    readonly SearchLayer _search;
+    readonly StartGuide _guide;
     readonly NoticeBar _notice;
     Entry _open;
     Update? _update;
@@ -90,7 +92,9 @@ public sealed class MainWindow : Window
     public MainWindow(AppModel model)
     {
         _model = model;
-        Themes.Use(Themes.Find(model.Config.Theme));
+        Themes.Use(ThemeMaker.Of(model.Config));
+        TextZoom.Use(model.Config.TextSize);
+        Motion.Use(model.Config.NoMotion);
         Title = "DeviceMacro";
         (Width, Height, MinWidth, MinHeight) = (1390, 900, 1090, 640);
         KeyLabels.Layout = model.Config.KeyboardNow;
@@ -120,7 +124,15 @@ public sealed class MainWindow : Window
             ShowEdge();
         };
         var list = new StackPanel { Spacing = 6, Margin = new Thickness(8, 10) };
-        list.Children.Add(_shrink);
+        _find = new Button
+        {
+            Height = 32, Padding = new Thickness(8, 0), HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 0, 38, 0), Content = Ui.Row(new MacroEditor.Icon(MacroEditor.Glass, Ui.Muted, 18), new TextBlock { Text = "Search", Foreground = Ui.Muted })
+        };
+        AutomationProperties.SetName(_find, "Search everything");
+        ToolTip.SetTip(_find, "Opens a macro, a device, a setting or a part of the app (Ctrl+K)");
+        _find.Click += (_, _) => model.AskSearch();
+        list.Children.Add(new Panel { Children = { _find, _shrink } });
         _open = Add(list, "Home", new AppLogo(36), null);
         Add(list, new DevicesPart(model, _deviceParts, _pages));
         model.DeviceAdded += session =>
@@ -163,7 +175,11 @@ public sealed class MainWindow : Window
         var root = new Grid { RowDefinitions = new("Auto,*"), Margin = new Thickness(16, 10, 16, 16), Children = { _notice, _main } };
         Grid.SetRow(_main, 1);
         DockPanel.SetDock(_edge, Dock.Left);
-        Content = new DockPanel { Children = { _edge, root } };
+        (_search, _guide) = (new SearchLayer(Find), new StartGuide(model));
+        _home.GuideAsked += ShowGuide;
+        // ClipMacro needs the most room for its buttons.
+        Content = new TextZoom(new Panel { Children = { new DockPanel { Children = { _edge, root } }, _search, _guide } }, new(1180, MinHeight));
+        TextZoom.Grow(this);
 
         model.Reloaded += Reload;
         model.UpdateFound += update => _update = update;
@@ -173,7 +189,14 @@ public sealed class MainWindow : Window
             foreach (var p in Parts) p.Refresh();
         };
         model.InMainWindow = listener => _open.Part is ListenPart { Page: var page } && page.Listener == listener;
-        PartWindow.Watch(this, () => Shown);
+        PartWindow.Watch(this, () => _search.IsVisible || _guide.IsVisible ? null : Shown);
+        PartWindow.WatchSearch(this, model);
+        model.SearchAsked += () =>
+        {
+            if (!IsVisible) Show();
+            PartWindow.BringForward(this);
+            if (!_guide.IsVisible) _search.Open();
+        };
         ShowEdge();
         Open(_open);
         Reload();
@@ -282,6 +305,7 @@ public sealed class MainWindow : Window
         _shrink.HorizontalAlignment = small ? HorizontalAlignment.Center : HorizontalAlignment.Right;
         ToolTip.SetTip(_shrink, small ? "Show the names" : "Show only the logos");
         AutomationProperties.SetName(_shrink, small ? "Show the names" : "Show only the logos");
+        _find.IsVisible = !small;
         foreach (var e in _entries)
         {
             e.Label.IsVisible = !small;
@@ -301,8 +325,44 @@ public sealed class MainWindow : Window
         _open = entry;
         ShowEdge();
         // Macros are shared, so another part may have changed them.
-        if (_main.Child != Shown) Shown.Refresh();
+        if (_main.Child == Shown) return;
+        Shown.Refresh();
         _main.Child = Shown;
+        Motion.Fade(_main, 0.3f);
+    }
+
+    /// <summary>For a person who has just begun, and again from the settings.</summary>
+    public void ShowGuide() => _guide.Open();
+
+    /// <summary>Everything that can be opened with a name: the parts, the devices, the macros, the settings, and a few things to do.</summary>
+    IReadOnlyList<SearchItem> Find(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        void Settings(Action then)
+        {
+            Open("Home");
+            _home.OpenSettings();
+            then();
+        }
+        List<SearchItem> all =
+        [
+            .. _entries.Select(e => new SearchItem(e.Name, "Part of the app", () => Open(e), e.Name switch
+            {
+                "Home" => "start front page", "DeviceMacro" => "devices buttons lights", "Macro Recorder" => "record macros steps edit", "MacroPad" => "floating buttons grid screen overlay", "SoundMacro" => "sounds listen clap", "VoiceMacro" => "speech words listen microphone",
+                "ClipMacro" => "sound editor audio wave mp3 cut", "ImageMacro" => "picture photo editor draw qr", "VideoMacro" => "video movie editor cut", _ => ""
+            })),
+            .. _pages.Where(p => p.Status.Present || p.Session.Off).Select(p => new SearchItem(p.Title, p.Session.Off ? "Device, disabled" : "Device", () =>
+            {
+                if (_deviceParts[0].Show(p)) Open("DeviceMacro");
+            }, "device buttons", 1)),
+            .. _model.Config.Macros.Select(m => new SearchItem(m.Name, "Macro", () => _ = OpenRecent(new(RecentKind.Macro, m.Id, DateTime.UtcNow)), $"macro {_model.Config.Folders.FirstOrDefault(f => f.Id == m.Folder)?.Name}", 1)),
+            new("Settings", "Home page", () => Settings(() => { }), "options preferences", 1),
+            new("Stop all macros", "Do now", _model.StopMacros, "emergency end", 2),
+            new("Check for updates", "Do now", () => { Open("Home"); _ = _model.CheckForUpdate(); }, "new version", 2)
+        ];
+        // The settings are opened first, and then the right place in them.
+        all.AddRange(_home.FindSettings(text).Select(s => s with { Go = () => Settings(s.Go), About = s.About.StartsWith("Settings") ? s.About : $"Settings › {s.About}", Order = s.Order + 1 }));
+        return Search.Find(all, text);
     }
 
     /// <summary>Opens what was open before. Something else that is open stays open, and then this gets a window of its own.</summary>

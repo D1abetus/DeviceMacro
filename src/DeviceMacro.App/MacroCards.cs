@@ -232,10 +232,14 @@ sealed class MacroCard : Button
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
     };
 
-    /// <summary>A picture for each kind of step, in the order that the macro uses them.</summary>
+    /// <summary>The kinds of steps, in the order that the macro uses them.</summary>
+    internal static List<IGrouping<StepGroup, MacroStep>> StepGroups(Macro m) =>
+        [.. m.AllSteps.Where(s => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat)).GroupBy(StepCatalog.GroupOf)];
+
+    /// <summary>A picture for each of them.</summary>
     static StackPanel Icons(Macro m)
     {
-        var groups = m.AllSteps.Where(s => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat)).GroupBy(StepCatalog.GroupOf).ToList();
+        var groups = StepGroups(m);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, MinHeight = 24, VerticalAlignment = VerticalAlignment.Center };
         foreach (var g in groups.Take(MostIcons))
         {

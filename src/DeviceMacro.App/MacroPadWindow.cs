@@ -176,12 +176,20 @@ public sealed class PadWindow : Window
         if (OperatingSystem.IsWindows()) Win32Properties.AddWindowStylesCallback(this, (style, extended) => (style, extended | noActivate | toolWindow));
         Content = _sheet = new Sheet(this);
         // Otherwise a macro that looks for an image or a color would find the pad instead of what is under it.
-        Opened += (_, _) => { if (TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var handle }) Windows.HideFromScreenReading(handle, true); };
+        nint window = 0;
+        Opened += (_, _) =>
+        {
+            if (TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var handle }) return;
+            window = handle;
+            Windows.HideFromScreenReading(handle, true);
+            Windows.NeverTakesKeyboard(handle, true);
+        };
         // A screen can be unplugged.
         Screens.Changed += KeepInSight;
         Closed += (_, _) =>
         {
             Screens.Changed -= KeepInSight;
+            if (window != 0) Windows.NeverTakesKeyboard(window, false);
             Let();
         };
         Use(pad);
@@ -399,11 +407,18 @@ public sealed class PadWindow : Window
             send.Mouse(DeviceMacro.Core.MouseButton.Right, false);
             await Task.Delay(300);
             Must(Math.Abs(w.Position.X - 190) <= 2 && Math.Abs(w.Position.Y - 170) <= 2 && asked == 1, $"it was moved to {w.Position}");
+            Must(Windows.Front() == before, "a click took the keyboard");
+            // The same with what was in front before this check, which is usually another program.
+            front.Close();
+            await Task.Delay(500);
+            before = Windows.Front();
+            spot = w.PointToScreen(w.PointOf("0,0"));
+            await Click(DeviceMacro.Core.MouseButton.Left);
+            Must(pressed == 2, "a click did not press it over another program");
+            Must(Windows.Front() == before, "a click took the keyboard of another program");
         }
         finally { TakesOwnClicks = false; }
-        Must(Windows.Front() == before, "a click took the keyboard");
+        Log.Write($"Check: MacroPad works, also over {desk.ProgramInFront()?.Program ?? "nothing"}");
         w.Close();
-        front.Close();
-        Log.Write("Check: MacroPad works");
     }
 }

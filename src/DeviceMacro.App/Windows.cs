@@ -373,6 +373,34 @@ public static unsafe partial class Windows
         HideFromScreenReading(window, on);
     }
 
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowsHookExW")]
+    private static partial nint SetWindowsHook(int kind, delegate* unmanaged<int, nint, nint, nint> hook, nint module, uint thread);
+    [LibraryImport("user32.dll")]
+    private static partial nint CallNextHookEx(nint hook, int code, nint window, nint data);
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
+
+    static readonly HashSet<nint> Passive = [];
+    static nint _passiveHook;
+
+    /// <summary>
+    /// The window never gets the keyboard, not even when it is clicked. Its style tells Windows the same, but Avalonia moves the keyboard to a clicked window by itself.
+    /// Only for the UI thread. Say false when the window is closed, because Windows uses the same numbers again.
+    /// </summary>
+    internal static void NeverTakesKeyboard(nint window, bool never)
+    {
+        const int beforeActivating = 5;
+        if (!never) Passive.Remove(window);
+        else if (Passive.Add(window) && _passiveHook == 0) _passiveHook = SetWindowsHook(beforeActivating, &BeforeActivating, 0, GetCurrentThreadId());
+    }
+
+    [UnmanagedCallersOnly]
+    static nint BeforeActivating(int code, nint window, nint data)
+    {
+        const int activate = 5, focus = 9;
+        return code is activate or focus && Passive.Contains(window) ? 1 : CallNextHookEx(0, code, window, data);
+    }
+
     internal static bool HideFromScreenReading(nint window, bool hide)
     {
         return SetWindowDisplayAffinity(window, hide ? LeaveOut : 0);
