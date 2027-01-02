@@ -101,10 +101,12 @@ public sealed class SoundPage : ListenPage
             ShowTuning();
         }, "You play the sound a few times, and a Threshold Level that separates it from other sounds is suggested");
         find.IsEnabled = _finding == null;
-        numbers.Children.AddRange([Ui.Row(Ui.Hint("Match length"), length, Ui.Hint("s")), find]);
+        numbers.Children.Add(Ui.Row(Ui.Hint("Match length"), length, Ui.Hint("s")));
         _levels = null;
         if (_finding != null) all.Children.Add(FindLevel(c));
-        all.Children.Add(Samples(c));
+        var samples = Samples(c);
+        samples.Children.Add(find);
+        all.Children.Add(samples);
     }
 
     LevelPanel FindLevel(SoundClip c)
@@ -121,7 +123,7 @@ public sealed class SoundPage : ListenPage
     }
 
     /// <summary>The recordings of one sound. Each can be played and taken away, and more can be added.</summary>
-    Control Samples(SoundClip c)
+    WrapPanel Samples(SoundClip c)
     {
         var row = Ui.Wrap(new TextBlock { Text = "Samples", Foreground = Ui.Muted, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
         foreach (var (i, file) in c.Files.Index())
