@@ -33,16 +33,6 @@ public abstract class AppPart : Page
 
     public override void OnKey(KeyEventArgs e, bool down) => Open?.OnKey(e, down);
     public override void StopCapture() => Open?.StopCapture();
-
-    protected static Grid Frame(Control left, Control right, Control bar, Control main)
-    {
-        right.HorizontalAlignment = HorizontalAlignment.Right;
-        DockPanel.SetDock(right, Dock.Right);
-        var g = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10, Children = { new DockPanel { Children = { right, left } }, bar, main } };
-        Grid.SetRow(bar, 1);
-        Grid.SetRow(main, 2);
-        return g;
-    }
 }
 
 /// <summary>
@@ -94,7 +84,6 @@ sealed class ProfileChooser : StackPanel
 {
     readonly AppModel _model;
     readonly ComboBox _profiles = new() { MinWidth = 180 };
-    readonly Button? _delete;
     bool _loading;
 
     readonly Func<string?> _part;
@@ -140,7 +129,7 @@ sealed class ProfileChooser : StackPanel
             Button more = null!;
             more = Ui.More("More about the profile", () =>
             [
-                ("New", New, true, "Makes an empty profile and takes it into use on this device"), ("Copy", Copy, true, "Makes a new profile that is like this one"),
+                ("New", New, true, "Makes an empty profile and takes it into use here"), ("Copy", Copy, true, "Makes a new profile that is like this one"),
                 ("Rename", () => Rename(more), true, null), ("Delete", () => Delete(more), model.Config.Profiles.Count > 1, null),
                 null, ("Automatic", () => Auto(more), true, autoTip)
             ]);
@@ -149,14 +138,6 @@ sealed class ProfileChooser : StackPanel
         else
         {
             Children.AddRange([new TextBlock { Text = "Profile" }, _profiles, Ui.Button("New", New)]);
-            if (!small)
-            {
-                var rename = new Button { Content = "Rename" };
-                rename.Click += (_, _) => Rename(rename);
-                _delete = new Button { Content = "Delete" };
-                _delete.Click += (_, _) => Delete(_delete);
-                Children.AddRange([Ui.Button("Copy", Copy), rename, _delete]);
-            }
             var auto = new Button { Content = "Automatic" };
             auto.Click += (_, _) => Auto(auto);
             ToolTip.SetTip(auto, autoTip);
@@ -173,25 +154,13 @@ sealed class ProfileChooser : StackPanel
         bool several = _part() == null && _model.CommonProfile == null;
         _profiles.PlaceholderText = "Several profiles";
         _profiles.SelectedIndex = several ? -1 : _model.Config.Profiles.IndexOf(Shown);
-        _delete?.IsEnabled = _model.Config.Profiles.Count > 1;
         _loading = false;
     }
 }
 
-/// <summary>The row with the profile on SoundMacro and VoiceMacro.</summary>
-sealed class ProfileBar : DockPanel
+/// <summary>What the rows with a profile share.</summary>
+static class ProfileBar
 {
-    readonly ProfileChooser _profiles;
-
-    /// <param name="part">Whose profile shows.</param>
-    public ProfileBar(AppModel model, Func<string?> part)
-    {
-        LastChildFill = false;
-        var stop = StopAll(model);
-        SetDock(stop, Dock.Right);
-        Children.AddRange([stop, _profiles = new ProfileChooser(model, part)]);
-    }
-
     /// <summary>The button that stops every macro, with its shortcut in view.</summary>
     public static Button StopAll(AppModel model)
     {
@@ -202,8 +171,6 @@ sealed class ProfileBar : DockPanel
         stop.DetachedFromVisualTree += (_, _) => model.Changed -= Show;
         return stop;
     }
-
-    public void Reload() => _profiles.Reload();
 }
 
 /// <summary>The tab of a device: its picture, a light that tells whether it is connected, and its battery. The name is in the tip.</summary>
@@ -573,7 +540,7 @@ public sealed class ListenPart : AppPart
 {
     readonly AppModel _model;
     readonly ListenPage _page;
-    readonly ProfileBar _bar;
+    readonly ProfileChooser _profiles;
 
     public override string Title { get; }
     public ListenPage Page => _page;
@@ -584,7 +551,11 @@ public sealed class ListenPart : AppPart
     {
         (_model, _page) = (model, page);
         Title = page is VoicePage ? "VoiceMacro" : "SoundMacro";
-        Content = Frame(page.Head, page.Options, _bar = new ProfileBar(model, () => page.Part), page);
+        _profiles = new ProfileChooser(model, () => page.Part, menu: true);
+        var rows = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 12, Children = { new EndsPanel { Children = { _profiles, ProfileBar.StopAll(model), page.Options } }, page.Head, page } };
+        Grid.SetRow(page.Head, 1);
+        Grid.SetRow(page, 2);
+        Content = rows;
     }
 
     public override string WindowTitle => _page.Number > 1 ? $"{Title} {_page.Number}" : Title;
@@ -599,7 +570,7 @@ public sealed class ListenPart : AppPart
 
     public override void Reload()
     {
-        _bar.Reload();
+        _profiles.Reload();
         _page.Reload();
     }
 

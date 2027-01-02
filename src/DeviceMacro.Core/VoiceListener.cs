@@ -15,9 +15,6 @@ public sealed class VoiceListener(IAudioFinder audio, ISpeechLoader loader, Macr
     volatile VoiceSetup _setup = setup;
     readonly ConcurrentDictionary<string, long> _lastRun = [];
 
-    /// <summary>How loud the microphone is, from 0 to 1.</summary>
-    public float Level { get; private set; }
-
     public void SetUp(VoiceSetup setup) => _setup = setup;
 
     ISpeechEngine Engine(CancellationToken stop)
@@ -73,16 +70,12 @@ public sealed class VoiceListener(IAudioFinder audio, ISpeechLoader loader, Macr
                     spelled = words;
                     var block = new float[SpeechCutter.Block];
                     input.Read(block, stop);
-                    Level = Math.Max(block.Max(Math.Abs), Level * 0.8f);
+                    Trail.Push(block, ParakeetEngine.Rate);
                     if (cutter.Push(block) is { } said) Hear(engine, said);
                 }
             }
         }
-        finally
-        {
-            Level = 0;
-            UnloadLater();
-        }
+        finally { UnloadLater(); }
     }
 
     void Hear(ISpeechEngine engine, float[] said)

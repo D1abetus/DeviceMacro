@@ -565,7 +565,27 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.True(w.Sound!.IsEffectivelyVisible);
         Assert.Equal(48000, page.Sound!.Length);
-        Assert.Single(model.Profile.Sound.Clips);
+        var clip = Assert.Single(model.Profile.Sound.Clips);
+
+        // One more recording of the same sound goes to that sound, and the next one is a new sound again.
+        async Task Again(Action record)
+        {
+            record();
+            await Until(() => w.ClipMacro.IsEffectivelyVisible, "ClipMacro");
+            audio.Play([.. new float[9600], .. FakeAudio.Tone(820, 2900), .. new float[20000]]);
+            Press(Find("Record"));
+            await Until(() => audio.Left == 0, "the next recording");
+            Press(Find("Stop"));
+            await Until(() => page.Sound != null && !page.Busy, "the next sound");
+            Press(Find("Done, to SoundMacro"));
+            await Until(() => w.Sound!.IsEffectivelyVisible && !page.Busy, "SoundMacro once more");
+        }
+        var lines = ((MenuFlyout)Find("+ Sample").Flyout!).Items.OfType<MenuItem>().ToList();
+        await Again(() => lines.Single(i => i.Header as string == "Record").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent)));
+        Assert.Equal((1, 2), (model.Profile.Sound.Clips.Count, clip.Files.Count));
+        Assert.True(Find("Play sample 2").IsEnabled);
+        await Again(() => Press(Find("Record")));
+        Assert.Equal((2, 2), (model.Profile.Sound.Clips.Count, clip.Files.Count));
         w.Close();
     }
 

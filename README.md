@@ -90,6 +90,7 @@ Say a word, and its macro runs.
 - The first start downloads the speech model (490 MB, 650 MB on disk) from GitHub. If the separate VoiceMacro app has it already, that one is used.
 - Words are recognized on your computer and are not sent anywhere. The usage statistics of the speech library are turned off.
 - English and Finnish have been tried most.
+- Each word has a card with its macro and how many times it has been heard. **Play** on the card plays the macro.
 - **Threshold Level** sets how exact the match must be, and **Cooldown** how soon the word can run its macro again.
 - **Play sounds on** is where the sounds of macros are heard. SoundMacro and the Launchpad's settings have the same setting.
 - The words of the separate VoiceMacro app can be brought in with one button, which shows when they are on this computer.
@@ -104,12 +105,18 @@ Record a sound, and its macro runs when the sound plays again.
 2. Press **Record**, and ClipMacro opens. Record the sound there with **Record** and **Stop**, cut and edit it, and press **Done, to SoundMacro**. You can also add a sound file.
 3. Choose what the sound does, and press **Listen**, or F8 also inside a game.
 
+- Each sound has a card with its wave, its macro and how many times it has been heard. **Play** on the card plays the recording.
 - Silence at both ends of the sound is cut off, and 3 seconds are kept.
+- **Find the level** sets the **Threshold Level** for you. Play the sound three times, and the app suggests a level that separates it from everything else. No macros run meanwhile.
+- **+ Sample** adds another recording of the same sound, up to 5 in all. The one that matches best counts, so the sound is found also when it does not always sound the same.
 - The monitor shows how well each sound matches. The dashed line is the **Threshold Level** it must reach.
 - To bring in the sounds of the separate SoundMacro app, press **Bring them in** and choose its `SoundMacro.exe`.
 
 ### Good to know about both
 
+- While listening, the wave beside **Listen** moves with what is heard. A word or sound that is recognized is marked on it, and its card flashes.
+- The two buttons above the cards change between cards and rows, in both parts at once.
+- The profile's **New**, **Copy**, **Rename**, **Delete** and **Automatic** are in the **⋯** menu beside it.
 - Words and sounds belong to the profile. Their macros are in the same list as those of the devices.
 - One macro runs at a time for the words, and one for the sounds. **Test mode** shows hits without running anything.
 - While a profile has words or sounds, the shortcut F7 or F8 does not reach other programs. Press **Shortcut** on the page to use other keys. To free the key, clear **F7 starts and stops** or **F8 starts and stops** in **Settings > Shortcuts > General** on the home page.

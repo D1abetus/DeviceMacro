@@ -627,9 +627,10 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Recording not removed: {e.Message}"); }
     }
 
-    public void PlayRecording(SoundClip clip)
+    /// <param name="file">One of the recordings of a sound.</param>
+    public void PlayRecording(string file)
     {
-        try { _sounds?.Play(Path.Combine(Paths.Recordings, clip.File), 100); }
+        try { _sounds?.Play(Path.Combine(Paths.Recordings, file), 100); }
         catch (Exception e) { Say($"The recording can't be played: {e.Message}"); }
     }
 
@@ -928,7 +929,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public void DeleteProfile(Profile profile)
     {
         if (Config.Profiles.Count < 2) return;
-        var recordings = profile.Sound.Clips.Select(c => c.File).ToList();
+        var recordings = profile.Sound.Clips.SelectMany(c => c.Files).ToList();
         Change(() =>
         {
             Config.Remove(profile);

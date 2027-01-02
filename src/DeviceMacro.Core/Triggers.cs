@@ -27,9 +27,31 @@ public sealed class SoundClip : Trigger
     public string File { get; set; } = "";
     /// <summary>Seconds from the start of the recording that are compared.</summary>
     public double MatchSeconds { get; set; } = 0.5;
+    /// <summary>Other recordings of the same sound, like <see cref="File"/>. The one that matches best counts.</summary>
+    public List<string>? More { get; set; }
+    /// <summary>How many recordings one sound can have.</summary>
+    public const int MostFiles = 5;
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<string> Files => [File, .. More ?? []];
     public SoundClip() => Threshold = 0.75;
     public override string GetLabel() => Name;
-    public SoundClip Copy() => (SoundClip)MemberwiseClone();
+    public SoundClip Copy()
+    {
+        var c = (SoundClip)MemberwiseClone();
+        c.More = More?.ToList();
+        return c;
+    }
+
+    public void AddFile(string file) => (More ??= []).Add(file);
+
+    /// <summary>Takes one recording away, but never the last one.</summary>
+    public bool RemoveFile(string file)
+    {
+        if (More is not { Count: > 0 }) return false;
+        var left = Files.ToList();
+        if (!left.Remove(file)) return false;
+        (File, More) = (left[0], left.Count > 1 ? left[1..] : null);
+        return true;
+    }
 }
 
 public sealed class VoiceSettings
@@ -55,7 +77,7 @@ public sealed class SoundSettings
     public AudioSource ToSource() => OneWindow ? new("", true, Program ?? "", Title) : new(Device, !Microphone);
 
     /// <summary>For trying the sounds of a step: what is heard is only shown.</summary>
-    public SoundSetup ToTest() => new(ToSource(), true, [.. Clips.Select(c => new ClipSetup(new(c.Id, c.Name, true, c.Threshold, c.Cooldown, null), c.File, c.MatchSeconds))]);
+    public SoundSetup ToTest() => new(ToSource(), true, [.. Clips.Select(c => new ClipSetup(new(c.Id, c.Name, true, c.Threshold, c.Cooldown, null), c.File, c.MatchSeconds, c.More?.ToList()))]);
 
     /// <summary>The copy shares the recordings.</summary>
     public SoundSettings Copy()
@@ -74,6 +96,7 @@ public sealed class SoundSettings
             c.Name ??= "";
             // Only ever a name in the folder of recordings, also in a file edited by hand.
             c.File = Path.GetFileName(c.File ?? "");
+            c.More = c.More?.Select(f => Path.GetFileName(f ?? "")).Where(f => f.Length > 0 && f != c.File).Distinct().Take(SoundClip.MostFiles - 1).ToList() is { Count: > 0 } more ? more : null;
             c.MatchSeconds = Math.Clamp(c.MatchSeconds, 0.1, 3);
         }
     }
@@ -109,8 +132,8 @@ public sealed partial class Profile
 public sealed partial class Config
 {
     /// <summary>The files of the sounds that SoundMacro and the steps of macros listen for.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> Recordings => Profiles.SelectMany(p => p.Sound.Clips).Select(c => c.File).Concat(StepRecordings);
-    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> StepRecordings => Macros.SelectMany(m => m.AllSteps).SelectMany(s => s.Hear?.Clips ?? []).Select(c => c.File);
+    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> Recordings => Profiles.SelectMany(p => p.Sound.Clips).SelectMany(c => c.Files).Concat(StepRecordings);
+    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<string> StepRecordings => Macros.SelectMany(m => m.AllSteps).SelectMany(s => s.Hear?.Clips ?? []).SelectMany(c => c.Files);
 
     /// <summary>The microphone for words. Empty is the one Windows uses.</summary>
     public string VoiceInput { get; set; } = "";
@@ -122,6 +145,8 @@ public sealed partial class Config
     public bool SoundKey { get; set; } = true;
     public List<string> VoiceKeys { get; set; } = ["F7"];
     public List<string> SoundKeys { get; set; } = ["F8"];
+    /// <summary>VoiceMacro and SoundMacro show their words and sounds as rows instead of cards.</summary>
+    public bool ListenRows { get; set; }
     /// <summary>What the second, third and later window of SoundMacro listen to, while they are open. The first one has it in the profile.</summary>
     readonly Dictionary<int, SoundSettings> _soundSources = [];
     /// <summary>The microphones of the second, third and later window of VoiceMacro.</summary>
@@ -169,7 +194,7 @@ public sealed partial class Config
     {
         var s = CurrentOf(DeviceIds.Sound).Sound;
         var clips = ToTriggers(DeviceIds.Sound, s.Clips, c => c.Name);
-        return new(SoundSourceOf(window).ToSource(), SoundTest, [.. s.Clips.Zip(clips, (c, t) => new ClipSetup(t, c.File, c.MatchSeconds))]);
+        return new(SoundSourceOf(window).ToSource(), SoundTest, [.. s.Clips.Zip(clips, (c, t) => new ClipSetup(t, c.File, c.MatchSeconds, c.More?.ToList()))]);
     }
 
     List<TriggerSetup> ToTriggers<T>(string device, List<T> from, Func<T, string> name) where T : Trigger
@@ -182,7 +207,11 @@ public sealed partial class Config
 // Private copies for the listening threads. Nobody changes them afterwards.
 public sealed record TriggerSetup(string Id, string Name, bool Active, double Threshold, double Cooldown, Macro? Macro);
 public sealed record VoiceSetup(string Input, VoiceLanguage Language, bool Sentences, bool Test, IReadOnlyList<TriggerSetup> Words);
-public sealed record ClipSetup(TriggerSetup Trigger, string File, double MatchSeconds);
+/// <param name="More">Other recordings of the same sound.</param>
+public sealed record ClipSetup(TriggerSetup Trigger, string File, double MatchSeconds, IReadOnlyList<string>? More = null)
+{
+    public IEnumerable<string> Files => [File, .. More ?? []];
+}
 public sealed record SoundSetup(AudioSource Source, bool Test, IReadOnlyList<ClipSetup> Clips);
 
 public enum ListenState { Off, Starting, On, Stopping }
@@ -192,6 +221,8 @@ public enum NoteKind { Plain, Quiet, Good, Warning }
 public sealed class HeardLately
 {
     internal readonly Lock Lock = new();
+    /// <summary>What is heard is only shown, such as while the level of a sound is being looked for.</summary>
+    internal volatile bool OnlyShow;
     /// <summary>Which listener ran the macro of each word or sound last, and when.</summary>
     internal readonly Dictionary<string, (Listener By, long At)> Runs = [];
 }
@@ -215,6 +246,11 @@ public abstract class Listener(MacroPlayer player, string device, HeardLately? h
     public event Action<NoteKind, string>? Noted;
     /// <summary>Something in the list was heard.</summary>
     public event Action<string>? Hit;
+
+    /// <summary>The sound that is listened to, for showing it.</summary>
+    public SoundTrail Trail { get; } = new();
+    /// <summary>True runs no macros for a while, in any window of the same part.</summary>
+    public bool OnlyShow { get => _heard.OnlyShow; set => _heard.OnlyShow = value; }
 
     protected abstract void Listen(CancellationToken stop);
 
@@ -274,6 +310,7 @@ public abstract class Listener(MacroPlayer player, string device, HeardLately? h
 
     void Run(CancellationTokenSource stop)
     {
+        Trail.Clear();
         try { Listen(stop.Token); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception e) { Note(NoteKind.Warning, e.Message); }
@@ -286,7 +323,9 @@ public abstract class Listener(MacroPlayer player, string device, HeardLately? h
     /// <summary>Runs the macro, unless something speaks against it, and says what happened.</summary>
     protected (NoteKind Kind, string Text) React(TriggerSetup t, bool test)
     {
+        Trail.Mark(t.Name);
         Hit?.Invoke(t.Id);
+        if (_heard.OnlyShow) return (NoteKind.Good, "macro not run while the level is being set");
         if (test) return (NoteKind.Good, "test mode, macro not run");
         if (t.Macro is not { } m || !m.AllSteps.Any() && !m.HoldsUntilRelease) return (NoteKind.Warning, "no macro is set");
         lock (_heard.Lock)

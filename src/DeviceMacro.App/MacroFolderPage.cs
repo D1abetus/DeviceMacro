@@ -311,21 +311,27 @@ public sealed class MacroFolderPage : UserControl
         });
         ToolTip.SetTip(sort, "The order of the macros in every folder. Favourites are always first. Drag a macro to put it where you like.");
         AutomationProperties.SetName(sort, "Sort macros");
+        _order.Child = Ui.Row(sort, ViewButtons(Config.MacroRows, rows =>
+        {
+            Config.MacroRows = rows;
+            _model.Touch();
+        }));
+    }
+
+    /// <summary>Two buttons that choose between cards and rows.</summary>
+    /// <param name="now">Whether rows are shown now.</param>
+    internal static StackPanel ViewButtons(bool now, Action<bool> choose)
+    {
         Button Look(string name, string shape, bool rows)
         {
-            bool on = Config.MacroRows == rows;
+            bool on = now == rows;
             var b = new Button { Content = new MacroEditor.Icon(Geometry.Parse(shape), on ? Ui.Accent : Ui.Muted, 18), Padding = new(8, 6), Background = on ? Ui.Chosen : null };
             AutomationProperties.SetName(b, name);
             ToolTip.SetTip(b, name);
-            b.Click += (_, _) =>
-            {
-                if (Config.MacroRows == rows) return;
-                Config.MacroRows = rows;
-                _model.Touch();
-            };
+            b.Click += (_, _) => { if (!on) choose(rows); };
             return b;
         }
-        _order.Child = Ui.Row(sort, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { Look("Show as cards", "M4,4 h6 v6 h-6 Z M14,4 h6 v6 h-6 Z M4,14 h6 v6 h-6 Z M14,14 h6 v6 h-6 Z", false), Look("Show as rows", "M4,6 h16 M4,12 h16 M4,18 h16", true) } });
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { Look("Show as cards", "M4,4 h6 v6 h-6 Z M14,4 h6 v6 h-6 Z M4,14 h6 v6 h-6 Z M14,14 h6 v6 h-6 Z", false), Look("Show as rows", "M4,6 h16 M4,12 h16 M4,18 h16", true) } };
     }
 
     // --- the macros ----------------------------------------------------------------------

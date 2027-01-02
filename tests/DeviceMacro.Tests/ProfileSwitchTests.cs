@@ -195,7 +195,7 @@ public partial class UiTests
             OpenPart(w, part);
             Assert.Equal(0, Chooser().SelectedIndex);
         }
-        Click(w, "New"); // one made in VoiceMacro is in every list, and in use only there
+        More(w, "profile", "New"); // one made in VoiceMacro is in every list, and in use only there
         void Shows(string part, int index)
         {
             OpenPart(w, part);
@@ -220,7 +220,7 @@ public partial class UiTests
         Shot(w, "35-home-own-profiles");
         // Deleting asks first, because the profile goes from every part.
         OpenPart(w, "VoiceMacro");
-        Press(w.GetVisualDescendants().OfType<ProfileChooser>().First(c => c.IsEffectivelyVisible).Children.OfType<Button>().First(b => b.Content as string == "Delete"));
+        More(w, "profile", "Delete");
         Assert.Equal(3, model.Config.Profiles.Count);
         Shot(w, "35-delete-profile");
         w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
