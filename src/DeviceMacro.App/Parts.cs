@@ -123,6 +123,7 @@ sealed class ProfileChooser : StackPanel
         ToolTip.SetTip(_profiles, part() switch
         {
             _ when everywhere => "Changes the profile on all devices, in SoundMacro and in VoiceMacro at once",
+            DeviceIds.MacroPad => "Changes the profile in MacroPad only. The home page changes it everywhere.",
             DeviceIds.Sound => "Changes the profile in SoundMacro only. The home page changes it everywhere.",
             DeviceIds.Voice => "Changes the profile in VoiceMacro only. The home page changes it everywhere.",
             _ => "Changes the profile of this device only. The home page changes it everywhere."

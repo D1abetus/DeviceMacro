@@ -632,6 +632,7 @@ public sealed partial class Profile
         RepairPrograms();
         RepairPads();
         RepairDeck();
+        RepairFloatingPads();
         RepairTriggers();
         RepairOwn();
     }
@@ -788,6 +789,7 @@ public sealed partial class Config
 [JsonSerializable(typeof(Macro))]
 [JsonSerializable(typeof(PadState))]
 [JsonSerializable(typeof(DeckState))]
+[JsonSerializable(typeof(FloatState))]
 [JsonSerializable(typeof(PadFile))]
 [JsonSerializable(typeof(BackupNote))]
 [JsonSerializable(typeof(Dictionary<string, List<BatteryPoint>>))]

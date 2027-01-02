@@ -216,6 +216,7 @@ public sealed class App : Application
                 try
                 {
                     await MousePathOverlay.Check();
+                    await PadWindow.Check();
                     check.Shutdown();
                 }
                 catch (Exception e)
@@ -245,6 +246,7 @@ public sealed class App : Application
                     _window.Open("DeviceMacro");
                 });
             PlayingBar.Watch(_model);
+            _model.Pads.Watch();
             MousePathOverlay.Watch(_model);
             Videos.ScreenBar.Watch(_model.ScreenRecorder);
             _window.Closing += (_, e) =>

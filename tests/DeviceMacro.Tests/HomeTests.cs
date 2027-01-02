@@ -106,7 +106,7 @@ public partial class UiTests
         Press(CardOf(w, "Open K95 RGB Platinum"));
         Assert.Equal(w, TopLevel.GetTopLevel(w.Keyboard));
         other.Close();
-        foreach (var (name, part) in new (string, Control)[] { ("Macro Recorder", w.Recorder), ("SoundMacro", w.Sound!), ("VoiceMacro", w.Voice!), ("ClipMacro", w.ClipMacro), ("ImageMacro", w.ImageMacro), ("VideoMacro", w.VideoMacro) })
+        foreach (var (name, part) in new (string, Control)[] { ("Macro Recorder", w.Recorder), ("MacroPad", w.MacroPad), ("SoundMacro", w.Sound!), ("VoiceMacro", w.Voice!), ("ClipMacro", w.ClipMacro), ("ImageMacro", w.ImageMacro), ("VideoMacro", w.VideoMacro) })
         {
             Home();
             Press(CardOf(w, $"Open {name}"));

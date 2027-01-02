@@ -189,6 +189,7 @@ sealed class AppCards : UserControl
     static readonly App[] All =
     [
         new("Macro Recorder", () => new RecorderIcon(), "#F59E42", "Record and build macros"),
+        new("MacroPad", () => new PadIcon(), "#F2C230", "Buttons on your screen", DeviceIds.MacroPad),
         new("SoundMacro", () => new SoundIcon(), "#8B7CF6", "Sounds start macros", DeviceIds.Sound),
         new("VoiceMacro", () => new VoiceIcon(), "#EF5350", "Words start macros", DeviceIds.Voice),
         new("ClipMacro", () => new ClipIcon(), "#3CCB7F", "Record and edit sounds"),

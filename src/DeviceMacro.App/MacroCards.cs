@@ -53,6 +53,7 @@ static class FolderLooks
             DeviceIds.Panel => ("#5B9DF5", "Pads"),
             DeviceIds.Launchpad => ("#F2789F", "Pads"),
             DeviceIds.StreamDeck => ("#F59E42", "Pads"),
+            DeviceIds.MacroPad => ("#F2C230", "Pads"),
             DeviceIds.Controller => ("#E8C53A", "Controller"),
             DeviceIds.G27 or DeviceIds.Stick => ("#A9B2BD", "Wheel"),
             DeviceIds.Voice => ("#EF5350", "Voice"),

@@ -51,7 +51,7 @@ public sealed class HomePage : Page
     /// <summary>Devices come and go, and their status often changes, so an open list of profiles is left alone when nothing here did.</summary>
     void ShowProfiles()
     {
-        string now = string.Join("\n", _model.Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.Sound).Append(DeviceIds.Voice).Select(d => $"{d}: {_model.ProfileOf(d).Name}"));
+        string now = string.Join("\n", _model.Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.MacroPad).Append(DeviceIds.Sound).Append(DeviceIds.Voice).Select(d => $"{d}: {_model.ProfileOf(d).Name}"));
         if (now == _parts) return;
         _parts = now;
         _profiles.Reload();

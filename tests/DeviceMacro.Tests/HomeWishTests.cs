@@ -228,7 +228,7 @@ public partial class UiTests
         Click(w, "Done");
         Jobs(w);
         Shot(w, "501-home-customized");
-        Assert.Equal(["Open SoundMacro", "Open Macro Recorder", "Open VoiceMacro", "Open ImageMacro", "Open VideoMacro"], HomeNames(w, "Open "));
+        Assert.Equal(["Open SoundMacro", "Open Macro Recorder", "Open MacroPad", "Open VoiceMacro", "Open ImageMacro", "Open VideoMacro"], HomeNames(w, "Open "));
         Assert.True(CardOf(w, "Open VideoMacro").Bounds.Width > 1.9 * CardOf(w, "Open SoundMacro").Bounds.Width);
         // The button that stops all macros is always there.
         Assert.Contains(w.GetVisualDescendants().OfType<EmergencyButton>(), b => b.IsEffectivelyVisible);
@@ -252,7 +252,7 @@ public partial class UiTests
     {
         using var model = HomeModel();
         var w = await HomeWindow(model, 1090, 640);
-        var bar = w.GetVisualDescendants().OfType<ScrollBar>().Where(b => b.IsEffectivelyVisible && b.Orientation == Avalonia.Layout.Orientation.Vertical).MaxBy(b => b.Bounds.Height)!;
+        var bar = w.GetVisualDescendants().OfType<ScrollBar>().Where(b => b.IsEffectivelyVisible && b.Orientation == Avalonia.Layout.Orientation.Vertical).MaxBy(b => b.TranslatePoint(default, w)!.Value.X)!;
         Assert.InRange(bar.TranslatePoint(new(bar.Bounds.Width, 0), w)!.Value.X, 1089, 1091);
         Assert.Equal(0, bar.Opacity);
         w.MouseMove(CardOf(w, "Open G502 X PLUS").TranslatePoint(new(20, 20), w)!.Value);
@@ -460,6 +460,8 @@ public partial class UiTests
             Assert.Equal(1.5, Height() / usual, 2);
             Shot(w, "510-text-150");
             // Clicks go where they are seen.
+            CardOf(w, "Open ClipMacro").BringIntoView();
+            Jobs(w);
             var at = CardOf(w, "Open ClipMacro").TranslatePoint(new(30, 30), w)!.Value;
             w.MouseDown(at, MouseButton.Left);
             w.MouseUp(at, MouseButton.Left);
@@ -537,9 +539,9 @@ public partial class UiTests
         List<NativeMenuItem> Items() => [.. tray.Menu.Items.OfType<NativeMenuItem>()];
         NativeMenuItem Item(string starts) => Items().Single(i => i.Header!.StartsWith(starts));
         void Push(NativeMenuItem i) { ((INativeMenuItemExporterEventsImplBridge)i).RaiseClicked(); Jobs(w); }
-        foreach (string part in new[] { "Macro Recorder", "SoundMacro", "VoiceMacro", "ClipMacro", "ImageMacro", "VideoMacro" }) Push(Items().First(i => i.Header == part));
+        foreach (string part in new[] { "Macro Recorder", "MacroPad", "SoundMacro", "VoiceMacro", "ClipMacro", "ImageMacro", "VideoMacro" }) Push(Items().First(i => i.Header == part));
         Push(Item("Open DeviceMacro"));
-        Assert.Equal(["Macro Recorder", "SoundMacro", "VoiceMacro", "ClipMacro", "ImageMacro", "VideoMacro", null], opened);
+        Assert.Equal(["Macro Recorder", "MacroPad", "SoundMacro", "VoiceMacro", "ClipMacro", "ImageMacro", "VideoMacro", null], opened);
         Assert.Contains(Items(), i => !i.IsEnabled && i.Header!.Contains('%'));
         model.AddProfile();
         Jobs(w);
