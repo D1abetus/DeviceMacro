@@ -120,6 +120,8 @@ public sealed partial class Config
     /// <summary>Shortcuts start and stop listening, also when another program is in front.</summary>
     public bool VoiceKey { get; set; } = true;
     public bool SoundKey { get; set; } = true;
+    /// <summary>The shortcut of VoiceMacro listens only while it is held down. Otherwise one press starts and the next one stops.</summary>
+    public bool VoiceHold { get; set; }
     public List<string> VoiceKeys { get; set; } = ["F7"];
     public List<string> SoundKeys { get; set; } = ["F8"];
     /// <summary>What the second, third and later window of SoundMacro listen to, while they are open. The first one has it in the profile.</summary>
@@ -218,6 +220,13 @@ public abstract class Listener(MacroPlayer player, string device, HeardLately? h
 
     protected abstract void Listen(CancellationToken stop);
 
+    /// <summary>It listens because a key is held down, and ends by itself when the key comes up.</summary>
+    public virtual bool ByKey => false;
+    /// <summary>The macros go on when listening ends. The same word or sound can still stop them, with the key down again.</summary>
+    protected virtual bool LeavesMacros => false;
+    /// <summary>The thread has ended, and listening can start again.</summary>
+    protected virtual void Ended() { }
+
     protected void Note(NoteKind kind, string text) => Noted?.Invoke(kind, text);
 
     protected void Show(ListenState state, string detail = "")
@@ -256,9 +265,12 @@ public abstract class Listener(MacroPlayer player, string device, HeardLately? h
     {
         lock (_lock)
         {
-            if (State is ListenState.Off or ListenState.Stopping) return;
-            State = ListenState.Stopping;
-            _stop!.Cancel();
+            if (State == ListenState.Stopping || State == ListenState.Off && !LeavesMacros) return;
+            if (State != ListenState.Off)
+            {
+                State = ListenState.Stopping;
+                _stop!.Cancel();
+            }
         }
         StateChanged?.Invoke();
         Task.Run(StopMine);
@@ -278,9 +290,11 @@ public abstract class Listener(MacroPlayer player, string device, HeardLately? h
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception e) { Note(NoteKind.Warning, e.Message); }
         // Without listening nothing could stop a repeating macro by voice or sound.
-        StopMine();
+        bool leaves = LeavesMacros;
+        if (!leaves) StopMine();
         Show(ListenState.Off);
-        Note(NoteKind.Quiet, "Listening stopped");
+        if (!leaves) Note(NoteKind.Quiet, "Listening stopped");
+        Ended();
     }
 
     /// <summary>Runs the macro, unless something speaks against it, and says what happened.</summary>

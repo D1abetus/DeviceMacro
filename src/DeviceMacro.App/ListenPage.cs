@@ -199,10 +199,12 @@ public abstract class ListenPage : Page
         _listen.IsEnabled = Listener.State != ListenState.Stopping;
         _state.Text = Listener.State switch { ListenState.Off => "Ready", ListenState.On => "Listening", ListenState.Starting => "Starting", _ => "Stopping" };
         string? key = ListenShortcut.InUse(Model.Config, _device == DeviceIds.Voice);
-        (_listenKeys.Text, _listenCap.IsVisible) = (key ?? "", key != null);
+        bool hold = ListenShortcut.Holds(Model.Config, _device == DeviceIds.Voice);
+        (_listenKeys.Text, _listenCap.IsVisible) = (hold ? $"Hold {key}" : key ?? "", key != null && (off || !hold));
         _detail.Text = Listener.State switch
         {
             ListenState.Starting => Listener.Detail,
+            _ when key != null && hold => Listener.State == ListenState.Off ? $"Hold {key} to listen, also inside a game" : Listener.ByKey ? $"Let go of {key} to close the microphone" : "Listens until you press Stop",
             ListenState.Off => key != null ? $"{key} starts and stops, also inside a game" : "Press Listen to start",
             _ => key != null ? $"{key} stops listening and the running macro" : ""
         };

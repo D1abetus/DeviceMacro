@@ -136,6 +136,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         Recorder = new(this, _player, _keys, watcher);
         ClipParts = new(SetHotKeys);
         _keys.Pressed += use => Post(() => OnHotKey(use));
+        _keys.Released += use => Post(() => OnHotKeyUp(use));
         _keys.Taken += use => Post(() => Say($"The shortcut for {ShortcutName(use)} is already used by another program."));
         _keys.MacroPressed += id => Post(() => OnMacroKey(id));
         _keys.MacroTaken += id => Post(() => { if (Config.FindMacro(id) is { HotKey: { } k } m) Say($"The shortcut {MacroText.Keys(k.Keys)} of the macro \"{m.Name}\" is already used by another program."); });
@@ -166,6 +167,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
             _player.Voice = Commands = new(audio, shared);
             HeardLately words = new(), clips = new();
             _newVoice = n => new VoiceListener(audio, shared, _player, Config.VoiceSetup(n), words);
+            _newTrial = s => new VoiceListener(audio, shared, _player, s);
             _newSound = n => new SoundListener(audio, _player, Paths.Recordings, Config.SoundSetup(n), clips);
             Voice = VoiceOf(1);
             Sound = SoundOf(1);
@@ -295,11 +297,34 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     /// </summary>
     void ToggleListening(IReadOnlyList<Listener> listeners)
     {
+        if (listeners.Any(l => !_resting.Contains(l) && l.State != ListenState.Off))
+            foreach (var l in listeners.Where(l => !_resting.Contains(l))) l.Stop();
+        else
+            foreach (var l in ForShortcut(listeners)) l.Start();
+    }
+
+    /// <summary>Those that a shortcut starts.</summary>
+    List<T> ForShortcut<T>(IReadOnlyList<T> listeners) where T : Listener
+    {
         var all = listeners.Where(l => !_resting.Contains(l)).ToList();
-        bool stop = all.Any(l => l.State != ListenState.Off);
-        foreach (var l in all)
-            if (stop) l.Stop();
-            else if (l != listeners[0] || all.Count == 1 || InMainWindow(l)) l.Start();
+        return [.. all.Where(l => l != listeners[0] || all.Count == 1 || InMainWindow(l))];
+    }
+
+    Func<VoiceSetup, VoiceListener>? _newTrial;
+    int _trials;
+    /// <summary>A listener for trying a word before it is saved. Null when sound can't be heard here.</summary>
+    public VoiceListener? VoiceTrial(VoiceSetup setup) => _newTrial?.Invoke(setup);
+
+    /// <summary>While a word is tried, the windows of VoiceMacro run nothing.</summary>
+    public void TryWords(bool on)
+    {
+        _trials += on ? 1 : -1;
+        SetVoices();
+    }
+
+    void SetVoices()
+    {
+        foreach (var (i, v) in _voices.Index()) v.SetUp(Config.VoiceSetup(i + 1) is var s && _trials > 0 ? s with { Test = true } : s);
     }
 
     string ShortcutName(HotKeys.Use use) => use switch
@@ -310,10 +335,18 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
 
     internal void OnHotKey(HotKeys.Use use)
     {
-        if (use == HotKeys.Use.Voice) ToggleListening(_voices);
+        if (use == HotKeys.Use.Voice && Config.VoiceHold) ForShortcut(_voices).ForEach(v => v.Hold());
+        else if (use == HotKeys.Use.Voice) ToggleListening(_voices);
         else if (use == HotKeys.Use.Sound) ToggleListening(_soundListeners);
         else if (Shortcuts.OfClips.Contains(use)) ClipParts.OnHotKey(use);
         else Recorder.OnHotKey(use);
+    }
+
+    /// <summary>The key of a shortcut came up.</summary>
+    internal void OnHotKeyUp(HotKeys.Use use)
+    {
+        // Also when holding was turned off meanwhile, so that no microphone stays open.
+        if (use == HotKeys.Use.Voice) _voices.ForEach(v => v.Release());
     }
 
     const string ShortcutSlot = "shortcut";
@@ -794,7 +827,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         Config.SettleMacros();
         LendMacros();
         foreach (var d in Devices) SetUp(d);
-        foreach (var (i, v) in _voices.Index()) v.SetUp(Config.VoiceSetup(i + 1));
+        SetVoices();
         foreach (var (i, s) in _soundListeners.Index()) s.SetUp(Config.SoundSetup(i + 1));
         SetClips();
         SetHotKeys();
