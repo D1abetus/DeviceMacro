@@ -113,19 +113,19 @@ public sealed partial class MacroVariables
     /// Every macro shares the variables, so the same name would change what another one found.
     /// </summary>
     /// <param name="steps">The steps of all macros.</param>
-    /// <param name="place">The place is wanted in variables. A new step for objects does not save it until the person chooses so.</param>
+    /// <param name="place">The place is wanted in variables. A new step does not save it until the person chooses so.</param>
     public static void GiveNames(MacroStep s, IEnumerable<MacroStep> steps, bool place = false)
     {
         var taken = Of(steps).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string Free(string wish, params string[] ends) =>
             Enumerable.Range(1, taken.Count + 1).Select(n => n == 1 ? wish : $"{wish}{n}").First(name => !ends.Any(e => taken.Contains(name + e)));
-        string? spot = s.Kind switch
+        string? spot = !place ? null : s.Kind switch
         {
             StepKind.FindPixel => "pixel",
             StepKind.FindImage or StepKind.IfImage or StepKind.WaitImage => "image",
             StepKind.FindText or StepKind.IfText => "text",
             StepKind.ScanCode or StepKind.IfCode => "code",
-            StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject when place => "object",
+            StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject => "object",
             _ => null
         };
         if (spot != null) s.SpotVariable ??= Free(spot, "_x", "_y", "_left", "_top", "_width", "_height");
@@ -134,7 +134,7 @@ public sealed partial class MacroVariables
         if (s.Kind == StepKind.ScanWifi) s.Variable ??= Free("wifi_networks", "");
         if (s.Kind == StepKind.IfNearWifi) s.Variable ??= Free("network_signal", "");
         if (s.Kind == StepKind.ScanBluetooth) s.Variable ??= Free("bluetooth_devices", "");
-        if (s.Kind == StepKind.IfCode) s.Variable ??= Free("code_text", "");
+        if (s.Kind == StepKind.IfCode && place) s.Variable ??= Free("code_text", "");
         if (s.Kind == StepKind.Ask) s.Variable ??= Free("answer", "");
         if (s.Kind == StepKind.Choose) s.Variable ??= Free(s.Choice switch { ChoiceOf.File => "file", ChoiceOf.Folder => "folder", ChoiceOf.Date => "date", ChoiceOf.Color => "color", ChoiceOf.Duration => "duration", _ => "choice" }, "");
         if (s.Kind == StepKind.ReadZone) s.Variable ??= Free("time_zone", "");
@@ -158,8 +158,11 @@ public sealed partial class MacroVariables
         {
             if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone or StepKind.SaveLoad || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
             {
+                string? spot = s.SpotVariable;
                 s.Variable = null;
-                GiveNames(s, all.Concat(pasted));
+                GiveNames(s, all.Concat(pasted), true);
+                // A step that does not save the place does not begin to.
+                s.SpotVariable = spot;
                 foreach (var p in pasted) Follow(p, old, s.Variable!);
             }
             var before = Place(s);

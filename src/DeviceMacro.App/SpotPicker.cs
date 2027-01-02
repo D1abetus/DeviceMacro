@@ -14,11 +14,12 @@ public sealed class SpotPicker : UserControl
     static readonly SpotOn[] Order = [SpotOn.TopLeft, SpotOn.Top, SpotOn.TopRight, SpotOn.Left, SpotOn.Middle, SpotOn.Right, SpotOn.BottomLeft, SpotOn.Bottom, SpotOn.BottomRight];
     static readonly double[] Turns = [-45, 0, 45, -90, 0, 90, -135, 180, 135];
 
-    /// <param name="mouse">It can also be the spot where the mouse goes, which is null.</param>
-    public SpotPicker(SpotOn? now, bool mouse, Action<SpotOn?> set)
+    /// <param name="now">Null is where the mouse goes, which only older macros have.</param>
+    /// <param name="what">What has the spots, such as "object".</param>
+    public SpotPicker(string what, SpotOn? now, Action<SpotOn> set)
     {
         var chosen = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 220 };
-        List<(SpotOn? Value, Button Button)> all = [];
+        List<(SpotOn Value, Button Button)> all = [];
         void Show()
         {
             foreach (var (value, button) in all)
@@ -29,9 +30,9 @@ public sealed class SpotPicker : UserControl
                 else button.Foreground = on ? Brushes.White : Ui.Ink;
                 AutomationProperties.SetItemStatus(button, on ? "Chosen" : "");
             }
-            chosen.Text = now == null ? "X and Y are where the mouse goes." : $"X and Y are {MacroText.Spots.First(s => s.Value == now).Name}{(now == SpotOn.Any ? " on the object" : " of the object")}.";
+            chosen.Text = now == null ? "X and Y are the random spot that the mouse goes to." : $"X and Y are {MacroText.Spots.First(s => s.Value == now).Name} of the {what}.";
         }
-        Button Add(SpotOn? value, object content, string name)
+        Button Add(SpotOn value, object content, string name)
         {
             var b = new Button { Content = content };
             AutomationProperties.SetName(b, name);
@@ -55,13 +56,8 @@ public sealed class SpotPicker : UserControl
             (b[Grid.RowProperty], b[Grid.ColumnProperty]) = (i / 3, i % 3);
             pad.Children.Add(b);
         }
-        List<Control> others = [];
-        if (mouse) others.Add(Add(null, "Where the mouse goes", "Where the mouse goes"));
-        others.AddRange([Add(SpotOn.Any, "A random spot", "A random spot"), chosen]);
-        var beside = Ui.Column([.. others]);
-        beside.VerticalAlignment = VerticalAlignment.Center;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { pad, beside } };
-        Content = row;
+        chosen.VerticalAlignment = VerticalAlignment.Center;
+        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { pad, chosen } };
         Show();
     }
 }

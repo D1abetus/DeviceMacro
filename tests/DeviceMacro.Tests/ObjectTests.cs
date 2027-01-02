@@ -292,6 +292,48 @@ public class ObjectTests
     }
 
     [AvaloniaFact]
+    public void Every_step_that_finds_something_saves_it_the_same_way()
+    {
+        using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
+        (string Name, string What, bool Many)[] all = [("Find a pixel color", "pixel", false), ("Find an image", "image", false), ("Wait for an image", "image", false), ("IF image is found", "image", false),
+            ("Find a text (OCR)", "text", true), ("IF text is found (OCR)", "text", true), ("Find barcode / QR code", "code", false), ("IF barcode / QR code is found", "code", false), ("Find an object", "object", true)];
+        foreach (var (name, what, many) in all)
+        {
+            var step = UiTests.Choice(name).Make();
+            MacroVariables.GiveNames(step, []);
+            Assert.Empty(MacroVariables.Place(step));
+            var d = new StepDialog(model, step, name);
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            CheckBox? Box(string text) => d.GetVisualDescendants().OfType<CheckBox>().SingleOrDefault(b => b.Content as string == text);
+            bool Says(string text) => d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.EndsWith(text) == true && t.IsEffectivelyVisible);
+            string area = $"{char.ToUpperInvariant(what[0])}{what[1..]} area";
+            Box("Move the mouse")!.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(Box(area));
+            Box("Save variable")!.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal([$"{what}_x", $"{what}_y"], MacroVariables.Place(d.Step));
+            Assert.Equal((many, many), (Says(", go to"), Says(", take the variables from")));
+            Assert.Equal(what != "pixel", Box(area) != null);
+            if (Box(area) is { } box)
+            {
+                box.IsChecked = true;
+                Assert.Equal([$"{what}_x", $"{what}_y", $"{what}_left", $"{what}_top", $"{what}_width", $"{what}_height"], MacroVariables.Place(d.Step));
+            }
+            d.GetVisualDescendants().OfType<ScrollViewer>().MaxBy(v => v.Extent.Height)!.Offset = new(0, 460);
+            Dispatcher.UIThread.RunJobs();
+            if (name is "Find a text (OCR)" or "IF barcode / QR code is found" or "Find a pixel color" or "Find an image") UiTests.Shot(d, $"229-save-{what}");
+            // Finding a code saves its content with a choice of its own.
+            string? content = d.Step.Kind == StepKind.ScanCode ? d.Step.Variable = "mine" : null;
+            Box("Save variable")!.IsChecked = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((null, content), (d.Step.SpotVariable, d.Step.Variable));
+            d.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void A_chosen_area_is_set_by_hand_or_from_variables()
     {
         using var model = UiTests.Model(new FakeInput(), new FakeDesktop(), new FakeWatcher());
@@ -372,12 +414,16 @@ public class ObjectTests
         find.GetVisualDescendants().OfType<ScrollViewer>().MaxBy(v => v.Extent.Height)!.Offset = new(0, 480);
         Dispatcher.UIThread.RunJobs();
         UiTests.Shot(find, "225-object-variables");
+        find.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "The middle").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(SpotOn.Middle, find.Step.SavedSpot);
+        UiTests.Shot(find, "225-object-variables");
         Box(find, "Move the mouse").IsChecked = false;
         Dispatcher.UIThread.RunJobs();
         Assert.DoesNotContain(find.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "If there are many, go to");
         UiTests.Shot(find, "226-object-no-mouse");
         // Which one is saved is asked only when its place or area is.
-        bool Asked() => find.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "If there are many, save").IsEffectivelyVisible;
+        bool Asked() => find.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "If there are many, take the variables from").IsEffectivelyVisible;
         Assert.True(Asked());
         Box(find, "X and Y").IsChecked = false;
         Assert.True(Asked());
@@ -431,7 +477,6 @@ public class ObjectTests
         Box(wait, "Save variable").IsChecked = true;
         Box(wait, "Move the mouse").IsChecked = true;
         Dispatcher.UIThread.RunJobs();
-        Choose(wait, "the one that the mouse goes to");
         Assert.Equal("Wait until dog is on the screen and move the mouse there → object_x, object_y", MacroText.Describe(wait.Step));
         Assert.Contains("without a time limit", MacroText.Details(wait.Step));
         UiTests.Shot(wait, "223-wait-object");

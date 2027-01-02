@@ -1237,14 +1237,16 @@ public partial class UiTests
         Assert.Contains(macro.Steps.Index(), s => s.Item is { Each: true, Variable: "line", Target: @"C:\Lists\names.txt" } && macro.Steps[s.Index + 1].Kind == StepKind.EndRepeat);
         AddStep(w, "Screen", "Wait for an image", d =>
         {
-            string? name = d.Step.SpotVariable;
-            Assert.NotNull(name);
+            Assert.Null(d.Step.SpotVariable);
+            d.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Save variable").IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(d.Step.SpotVariable);
             d.GetVisualDescendants().OfType<ComboBox>().First().SelectedItem = "The image is gone";
             Dispatcher.UIThread.RunJobs();
             Assert.Equal((true, null), (d.Step.Not, d.Step.SpotVariable));
             d.GetVisualDescendants().OfType<ComboBox>().First().SelectedItem = "The image appears";
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal((null, name), (d.Step.Not, d.Step.SpotVariable));
+            Assert.Equal((null, null), (d.Step.Not, d.Step.SpotVariable));
             Shot(d, "202-wait-image");
         });
         Shot(w, "203-new-repeats");

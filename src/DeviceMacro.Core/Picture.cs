@@ -11,7 +11,6 @@ public readonly record struct Area(int X, int Y, int Width, int Height)
     /// <summary>A spot of it. The edges are the last pixels that are still in it.</summary>
     public (int X, int Y) At(SpotOn spot)
     {
-        if (spot == SpotOn.Any) return (X + Random.Shared.Next(Math.Max(1, Width)), Y + Random.Shared.Next(Math.Max(1, Height)));
         int right = X + Math.Max(0, Width - 1), bottom = Y + Math.Max(0, Height - 1);
         int x = spot is SpotOn.TopLeft or SpotOn.Left or SpotOn.BottomLeft ? X : spot is SpotOn.TopRight or SpotOn.Right or SpotOn.BottomRight ? right : Middle.X;
         int y = spot is SpotOn.TopLeft or SpotOn.Top or SpotOn.TopRight ? Y : spot is SpotOn.BottomLeft or SpotOn.Bottom or SpotOn.BottomRight ? bottom : Middle.Y;

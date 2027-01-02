@@ -206,7 +206,7 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         var names = MacroVariables.Place(s);
-        if (s.Kind is StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (s.Kind is StepKind.FindText or StepKind.IfText or StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
         return names.Count > 0 ? $" → {string.Join(", ", names.Select(V))}" : "";
     }
 
@@ -506,7 +506,7 @@ public static class MacroText
     static string Objects(MacroStep s) => s.Texts is { Count: > 0 } all ? string.Join(" or ", all.Take(4).Select(V)) + (all.Count > 4 ? $" or {all.Count - 4} others" : "") : "any object";
     public static readonly (string Name, SpotOn Value)[] Spots = [("the middle", SpotOn.Middle), ("the top left corner", SpotOn.TopLeft), ("the middle of the top", SpotOn.Top), ("the top right corner", SpotOn.TopRight),
         ("the middle of the left side", SpotOn.Left), ("the middle of the right side", SpotOn.Right), ("the bottom left corner", SpotOn.BottomLeft), ("the middle of the bottom", SpotOn.Bottom),
-        ("the bottom right corner", SpotOn.BottomRight), ("a random spot", SpotOn.Any)];
+        ("the bottom right corner", SpotOn.BottomRight)];
 
     public static readonly (string Name, ObjectList Value)[] ObjectLists = [("the names and numbers", ObjectList.NamesAndNumbers), ("the names", ObjectList.Names), ("the number of all", ObjectList.Number)];
 
@@ -613,8 +613,8 @@ public static class MacroText
         Add(s is { Kind: StepKind.Screenshot, Shot: ShotAfter.Open or ShotAfter.SaveAndOpen }, $"opens ImageMacro{(s.OpenIn == OpenIn.Window ? " in a new window" : "")}{(s.OpensMinimized == true ? " minimized" : "")}");
         Add(s.AnySpot == true && !stays, "random spot");
         Add(s is { MoveThere: true, Which: not (null or WhichPlace.Top) }, $"of many {Places.First(p => p.Value == (s.Which ?? WhichPlace.Top)).Name}");
-        Add(s.SavedSpot != null && MacroVariables.Spot(s) != null, $"X and Y from {Spots.First(p => p.Value == (s.SavedSpot ?? SpotOn.Middle)).Name}");
-        Add(s.SavedWhich != null && MacroVariables.Place(s).Count > 0, $"saves of many {Places.First(p => p.Value == (s.SavedWhich ?? WhichPlace.Top)).Name}");
+        Add(s.SavedSpot is not (null or SpotOn.Middle) && MacroVariables.Spot(s) != null, $"X and Y from {Spots.First(p => p.Value == (s.SavedSpot ?? SpotOn.Middle)).Name}");
+        Add(s.SavedWhich != null && s.SavedWhich != (s.Which ?? WhichPlace.Top) && MacroVariables.Place(s).Count > 0, $"variables from {Places.First(p => p.Value == (s.SavedWhich ?? WhichPlace.Top)).Name}");
         Add(s is { Kind: StepKind.IfVoice, Aloud: true }, "asked aloud");
         Add(s.Kind == StepKind.Dictate, $"ends after {Time(s, StepNumbers.Ms, s.Ms ?? VoiceCommands.UsualSilence)} of silence");
         Add(s is { Kind: StepKind.Dictate, PlainWords: true }, "small letters without punctuation");

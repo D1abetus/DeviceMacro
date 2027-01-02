@@ -331,8 +331,8 @@ public partial class UiTests
         desk.Fill(new(200, 100, 1, 1), new(9, 8, 7));
         MacroStep Find(string color) => new() { Kind = StepKind.FindPixel, Color = color, TimeoutMs = 10 };
         MacroStep first = Find("#010203"), second = Find("#090807");
-        MacroVariables.GiveNames(first, []);
-        MacroVariables.GiveNames(second, [first]);
+        MacroVariables.GiveNames(first, [], true);
+        MacroVariables.GiveNames(second, [first], true);
         Assert.Equal(("pixel", "pixel2"), (first.SpotVariable, second.SpotVariable));
         Assert.EndsWith("→ pixel2_x, pixel2_y", MacroText.Describe(second));
         var move = Calc(new() { Kind = StepKind.MouseMove, X = 0, Y = 0 }, ("X", "{pixel_x} + 10"), ("Y", "pixel_y"));
@@ -344,6 +344,8 @@ public partial class UiTests
         // A name that a step of another macro has is not given again, and other kinds have their own.
         var image = new MacroStep { Kind = StepKind.IfImage };
         MacroVariables.GiveNames(image, [first, second]);
+        Assert.Null(image.SpotVariable);
+        MacroVariables.GiveNames(image, [first, second], true);
         Assert.Equal("image", image.SpotVariable);
         Assert.Equal(["image_x", "image_y"], MacroVariables.Of([new() { Kind = StepKind.Repeat, If = image }]));
     }
@@ -464,10 +466,11 @@ public partial class UiTests
         wait.Close();
         var find = Open(new() { Kind = StepKind.FindPixel, Color = "#0000FF", Area = SearchArea.Screen, SpotVariable = "pixel3", MoveThere = true }, "Find a pixel color");
         Shot(find, "212-find-pixel");
-        var save = find.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Save X and Y to variables");
+        var save = find.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Save variable");
         save.IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
         Assert.Null(find.Step.SpotVariable);
-        save.IsChecked = true;
+        find.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "Save variable").IsChecked = true;
         Assert.Equal("pixel3", find.Step.SpotVariable);
         find.Close();
         var check = Open(new() { Kind = StepKind.IfVariable, Variable = "pixel2_x", Test = TextTest.More, Text = "100" }, "IF variable");

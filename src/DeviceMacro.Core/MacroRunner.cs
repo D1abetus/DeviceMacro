@@ -469,7 +469,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
     {
         if (places.Count == 0) return;
         var (searched, mouse) = (Desk.AreaOf(s), Desk.MousePosition());
-        Area? saved = s.SavedWhich is { } which ? ScreenText.Choose(places, which, searched, mouse) : null;
+        // When both are random, it is the same one.
+        Area? saved = s.SavedWhich is { } which && !(which == WhichPlace.Any && s.Which == WhichPlace.Any) ? ScreenText.Choose(places, which, searched, mouse) : null;
         if (ScreenText.Choose(places, s.Which ?? WhichPlace.Top, searched, mouse) is { } place) await GoToFound(s, place, saved);
         // The mouse stays when no place is wanted for it, but something was found all the same.
         else SavePlace(s, saved ?? places[0]);
@@ -933,7 +934,9 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 if (s.MoveThere == true) await Go(Desk.SpotOf(s), s.Wander);
                 return true;
             case StepKind.IfText:
-                if (Desk.FindText(s, stop) is not { } text) return false;
+                var text = Desk.FindText(s, stop);
+                SaveNumber(s, text?.Places.Count ?? 0);
+                if (text == null) return false;
                 await GoToOne(s, text.Places);
                 return true;
             case StepKind.IfCode:
@@ -1109,7 +1112,12 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.FindText:
                 FoundText? text = null;
-                await Expect(s, () => (text = Desk.FindText(s, stop)) != null, $"The text {string.Join(" or ", (s.Texts ?? []).Where(t => t.Trim().Length > 0).Select(t => $"\"{t.Trim()}\""))} was not found on the screen.");
+                await Expect(s, () =>
+                {
+                    text = Desk.FindText(s, stop);
+                    SaveNumber(s, text?.Places.Count ?? 0);
+                    return text != null;
+                }, $"The text {string.Join(" or ", (s.Texts ?? []).Where(t => t.Trim().Length > 0).Select(t => $"\"{t.Trim()}\""))} was not found on the screen.");
                 if (text != null) await GoToOne(s, text.Places);
                 break;
             case StepKind.ScanCode:
@@ -1360,7 +1368,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
         }
     }
 
-    /// <summary>Saves how many objects were found. None is a number too, so that a macro can go on and compare it.</summary>
+    /// <summary>Saves how many objects or texts were found. None is a number too, so that a macro can go on and compare it.</summary>
     void SaveNumber(MacroStep s, int count)
     {
         if (MacroVariables.Clean(s.Variable).Length > 0) SetVariable(s.Variable, count.ToString(System.Globalization.CultureInfo.InvariantCulture));

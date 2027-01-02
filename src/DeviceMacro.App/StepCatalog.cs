@@ -65,14 +65,22 @@ public static class StepCatalog
         if (from.Texts is { Count: > 0 }) (to.Texts, to.WholeWords) = (from.Texts, from.WholeWords);
         if (from.Tolerance != null) to.Tolerance = from.Tolerance;
         if (from.Sure != null) to.Sure = from.Sure;
-        if (from.Kind is StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject && to.Kind is StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject)
-            (to.SpotVariable, to.Variable, to.SavesSpot, to.SavesArea, to.SavedSpot, to.SavedWhich) = (from.SpotVariable, from.Variable, from.SavesSpot, from.SavesArea, from.SavedSpot, from.SavedWhich);
+        if (Finds(from) && Finds(to))
+        {
+            (to.SpotVariable, to.SavesSpot, to.SavesArea, to.SavedSpot, to.SavedWhich) = (from.SpotVariable, from.SavesSpot, from.SavesArea, from.SavedSpot, from.SavedWhich);
+            // Finding a code saves its content another way than an IF.
+            if (to.Kind is not (StepKind.ScanCode or StepKind.IfCode)) to.Variable = from.Variable;
+        }
         if (from.Area is SearchArea.Window or SearchArea.Region && to.Area != null) 
         {
             (to.Area, to.Region) = (from.Area, from.Region);
             foreach (string side in StepNumbers.Region) StepNumbers.Set(to, side, StepNumbers.Of(from, side));
         }
     }
+    /// <summary>The step can save the place of what it finds.</summary>
+    static bool Finds(MacroStep s) => s.Kind is StepKind.FindPixel or StepKind.FindImage or StepKind.WaitImage or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.IfCode
+        or StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject;
+
     static void Same(MacroStep from, MacroStep to) => (to.Target, to.Title) = (from.Target, from.Title);
     static void Words(MacroStep from, MacroStep to) => to.Text = from.Text;
     static void Name(MacroStep from, MacroStep to) => (to.Variable, to.Text) = (from.Variable, from.Text);

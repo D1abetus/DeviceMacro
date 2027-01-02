@@ -200,16 +200,16 @@ public sealed class StepDialog : Dialog
             Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here.")],
         StepKind.TypeDate => [DateFormat(s)],
         StepKind.FindPixel => [Frame("Color", ColorChoice(s, false), ColorThreshold(s)), Frame("Where to search", AreaChoice(s, false)),
-            Frame("When the pixel is found", Moves(s, "Move the mouse to the pixel"), SpotVariables(s)), Limit(s, "If it is not found"), Test("Test", FindNow)],
+            Found(s, "pixel"), Limit(s, "If it is not found"), Test("Test", FindNow)],
         StepKind.WaitPixel => [Frame("What to wait for", Appears(s, "The pixel has the color", "The pixel has another color"), ColorChoice(s, true), ColorThreshold(s)), Frame("Place of the pixel", Coordinates(s)),
-            Frame("Mouse", Moves(s, "Move the mouse to the pixel")), Limit(s, "If it does not happen"),
+            ToPixel(s), Limit(s, "If it does not happen"),
             Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
-        StepKind.IfPixel => [Frame("Color", ColorChoice(s, true), ColorThreshold(s)), Frame("Place of the pixel", Coordinates(s)), Frame("Mouse", Moves(s, "Move the mouse to the pixel")),
+        StepKind.IfPixel => [Frame("Color", ColorChoice(s, true), ColorThreshold(s)), Frame("Place of the pixel", Coordinates(s)), ToPixel(s),
             Test("Test", () => Behind(d => d.PixelMatches(Now(s)), "The pixel has the color.", "The pixel has another color."))],
         StepKind.WaitImage => WaitImageParts(s),
-        StepKind.FindImage => [Frame("Image", [ImageChoice(s), ColorThreshold(s), .. Sizes(s)]), Frame("Where to search", AreaChoice(s, false)), ToImage(s), Limit(s, "If it is not found"), Test("Test", FindNow)],
+        StepKind.FindImage => [Frame("Image", [ImageChoice(s), ColorThreshold(s), .. Sizes(s)]), Frame("Where to search", AreaChoice(s, false)), Found(s, "image"), Limit(s, "If it is not found"), Test("Test", FindNow)],
         StepKind.Screenshot => ScreenshotParts(s),
-        StepKind.IfImage => [Frame("Image", [ImageChoice(s), ColorThreshold(s), .. Sizes(s)]), Frame("Where to search", AreaChoice(s, true)), ToImage(s), Test("Test", FindNow)],
+        StepKind.IfImage => [Frame("Image", [ImageChoice(s), ColorThreshold(s), .. Sizes(s)]), Frame("Where to search", AreaChoice(s, true)), Found(s, "image"), Test("Test", FindNow)],
         StepKind.FindText => [Frame("Texts to look for", TextChoice(s)), Frame("Where to search", AreaChoice(s, false)), ToText(s), Limit(s, "If it is not found"), Test("Test", FindTextNow)],
         StepKind.ScanCode => ScanParts(s),
         StepKind.ReadText => ReadParts(s),
@@ -931,7 +931,7 @@ public sealed class StepDialog : Dialog
             if (on.IsChecked == true) (s.X, s.Y) = (0, 0);
             else (s.X, s.Y, s.InWindow, s.RandomPixels, s.Wander) = (null, null, null, null, null);
         });
-        return s.X == null ? on : Unfold(on, Spot(s), Wander(s));
+        return s.X == null ? on : Ui.Column(on, Inside("Move the mouse", Spot(s), Wander(s)));
     }
 
     Control Spot(MacroStep s) => Ui.Column(Coordinates(s),
@@ -967,10 +967,13 @@ public sealed class StepDialog : Dialog
             Ui.Row(new TextBlock { Text = "Counted from" }, Ui.Choice<bool>([("the corner of the screen", false), ("the corner of the active window", true)], s.InWindow == true, v => s.InWindow = v ? true : null)));
     }
 
-    /// <summary>Whether the mouse goes to what was found, and how.</summary>
-    /// <param name="where">Which spot of it.</param>
-    static Control Moves(MacroStep s, string text, Control? where = null, Action? changed = null) =>
-        Unfold(Check(text, s.MoveThere, v => { s.MoveThere = v; changed?.Invoke(); }), [.. where == null ? Array.Empty<Control>() : [where], Wander(s)]);
+    /// <summary>Whether the mouse goes to the pixel, and how.</summary>
+    static Control ToPixel(MacroStep s)
+    {
+        var inside = Inside("Move the mouse", Wander(s));
+        inside.IsVisible = s.MoveThere == true;
+        return Frame("Mouse", Check("Move the mouse to the pixel", s.MoveThere, v => inside.IsVisible = (s.MoveThere = v) == true), inside);
+    }
 
     static Control Wander(MacroStep s)
     {
@@ -2024,7 +2027,7 @@ public sealed class StepDialog : Dialog
     Control[] VariableArea(MacroStep s, List<int> numbers)
     {
         if (_variables.Count == 0 && !StepNumbers.Any(s, StepNumbers.Region))
-            return [Hint("There are no variables yet. Add a step such as Find an object with Save variable and Object area, or Variables > Create or set a variable, and choose them here after that.")];
+            return [Hint("There are no variables yet. Add a step such as Find an object with Save variable and its area, or Variables > Create or set a variable, and choose them here after that.")];
         List<Control> all = [];
         if (AreasInVariables() is { Count: > 0 } areas)
         {
@@ -2133,13 +2136,13 @@ public sealed class StepDialog : Dialog
         Check("Whole words only, so that \"OK\" is not found in \"Book\"", s.WholeWords, v => s.WholeWords = v)
     ];
 
-    Control ToText(MacroStep s) => ToImage(s, "text", "If the text is in many places, go to");
+    Control ToText(MacroStep s) => Found(s, "text", "If the text is in many places", NumberVariable(s, "text_count"));
 
     static Control OneOfMany(MacroStep s, string label) => Ui.Row(new TextBlock { Text = label }, Ui.Choice(MacroText.Places, s.Which ?? WhichPlace.Top, v => s.Which = v == WhichPlace.Top ? null : v));
 
     Control[] ScanParts(MacroStep s) =>
     [
-        Frame("Where to search", [.. AreaChoice(s, false), OneCode(s)]), ToImage(s, "code"), Frame("Save", SaveChoice(s)), Limit(s, "If it is not found"), Test("Test", ScanNow)
+        Frame("Where to search", [.. AreaChoice(s, false), OneCode(s)]), Found(s, "code"), Frame("Save", SaveChoice(s)), Limit(s, "If it is not found"), Test("Test", ScanNow)
     ];
 
     static Control OneCode(MacroStep s) =>
@@ -2152,7 +2155,7 @@ public sealed class StepDialog : Dialog
         Field("Look for", Ui.Choice<TextTest?>([("Any barcode or QR code", null), ("A code that says exactly", TextTest.Equals), ("A code that contains", TextTest.Contains)], s.Test, v => Redraw(() => s.Test = v))),
         .. s.Test == null ? Array.Empty<Control>() : [Fillable(Lines(s.Text, v => s.Text = v))],
         ]),
-        Frame("Where to search", [.. AreaChoice(s, false), OneCode(s)]), ToImage(s, "code", null, SavedTo(s, "Save the content to a variable", "code_text")),
+        Frame("Where to search", [.. AreaChoice(s, false), OneCode(s)]), Found(s, "code", null, SavedTo(s, "Save the content to a variable", "code_text")),
         Test("Test", ScanNow)
     ];
 
@@ -2177,48 +2180,57 @@ public sealed class StepDialog : Dialog
 
     Control[] FindObjectParts(MacroStep s) =>
     [
-        .. ObjectsToFind(s), ObjectFound(s),
+        .. ObjectsToFind(s), Found(s, "object", "If there are many", NumberVariable(s, "object_count")),
         .. s.IsCondition ? Array.Empty<Control>() : [s.Kind == StepKind.WaitObject ? Limit(s, "If it does not happen") : Limit(s, "If it is not found")], .. FirstTime(), Test("Test", FindObjectsNow)
     ];
 
     /// <summary>What the mouse does and what is saved, each with the choice of its own about which one of many it is.</summary>
-    Control ObjectFound(MacroStep s)
+    /// <param name="what">What was found. A pixel has no area and only one spot.</param>
+    /// <param name="many">The question about which one of many is taken, or null when only one is ever found.</param>
+    /// <param name="more">What else goes to a variable, in <see cref="MacroStep.Variable"/>.</param>
+    Control Found(MacroStep s, string what, string? many = null, Control? more = null)
     {
         var move = Check("Move the mouse", s.MoveThere, v => Redraw(() => s.MoveThere = v));
         List<Control> all = [move];
         if (s.MoveThere == true)
             all.Add(Inside("Move the mouse",
-                Ui.Choice<bool>([("to the middle of the object", false), ("to a random spot on the object", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null),
-                OneOfMany(s, "If there are many, go to"), Wander(s)));
-        bool saves = s.SpotVariable != null || s.Variable != null;
+                [.. what == "pixel" ? Array.Empty<Control>() : [Ui.Choice<bool>([($"to the middle of the {what}", false), ($"to a random spot on the {what}", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null)],
+                .. many == null ? Array.Empty<Control>() : [OneOfMany(s, $"{many}, go to")], Wander(s)]));
+        bool saves = s.SpotVariable != null || more != null && MacroVariables.Clean(s.Variable).Length > 0;
         all.Add(Check("Save variable", saves, v => Redraw(() =>
         {
-            (s.SpotVariable, s.Variable, s.SavesSpot) = (null, null, null);
-            if (v == true) MacroVariables.GiveNames(s, _steps, true);
+            (s.SpotVariable, s.SavesSpot) = (null, null);
+            if (more != null) s.Variable = null;
+            if (v != true) return;
+            MacroVariables.GiveNames(s, _steps, true);
+            s.SavedSpot ??= SpotOn.Middle;
         })));
         if (saves)
         {
-            // Older macros can have only the number.
+            // Older macros can have only the number, or the content of a code.
             if (s.SpotVariable == null)
             {
                 MacroVariables.GiveNames(s, _steps, true);
                 (s.SavesSpot, s.SavesArea) = (false, null);
             }
-            all.Add(Inside("Save variable", [.. ObjectPlace(s), NumberVariable(s)]));
+            all.Add(Inside("Save variable", [.. SavedPlace(s, what, many), .. more == null ? Array.Empty<Control>() : [more]]));
         }
-        return Frame("When the object is found", [.. all]);
-
-        static Control Inside(string title, params Control[] parts)
-        {
-            var frame = Frame(title, parts);
-            frame.Margin = new Thickness(28, 0, 0, 0);
-            return frame;
-        }
+        return Frame($"When the {what} is found", [.. all]);
     }
 
-    Control[] ObjectPlace(MacroStep s)
+    /// <summary>A frame for the settings of a choice, a little to the right under it.</summary>
+    static Control Inside(string title, params Control[] parts)
+    {
+        var frame = Frame(title, parts);
+        frame.Margin = new Thickness(28, 0, 0, 0);
+        return frame;
+    }
+
+    Control[] SavedPlace(MacroStep s, string what, string? many)
     {
         bool moves = s.MoveThere == true;
+        // Older macros can save the random spot that the mouse goes to. It stays so until another one is chosen.
+        if (!moves || s.AnySpot != true) s.SavedSpot ??= SpotOn.Middle;
         TextBlock spot = Hint(""), area = Hint("");
         void Show()
         {
@@ -2226,21 +2238,21 @@ public sealed class StepDialog : Dialog
             spot.Text = name.Length == 0 ? "Write a name for the variables." : $"{{{name}_x}}, {{{name}_y}}";
             area.Text = name.Length == 0 ? "" : $"{{{name}_left}}, {{{name}_top}}, {{{name}_width}}, {{{name}_height}}";
         }
-        var box = Box(s.SpotVariable, "Such as object", v => { s.SpotVariable = MacroVariables.Clean(v); Show(); }, 160);
+        var box = Box(s.SpotVariable, $"Such as {what}", v => { s.SpotVariable = MacroVariables.Clean(v); Show(); }, 160);
         Avalonia.Automation.AutomationProperties.SetName(box, "Name of the variables");
         Show();
-        // The mouse stays when it has no place among many, but something is always saved.
-        List<(string, WhichPlace?)> many = [.. moves ? new[] { ("the one that the mouse goes to", (WhichPlace?)null) } : [], .. MacroText.Places.Where(p => p.Value != WhichPlace.None).Select(p => (p.Name, (WhichPlace?)p.Value))];
-        var usual = s.Which is null or WhichPlace.None ? WhichPlace.Top : s.Which;
-        var which = Ui.Row(new TextBlock { Text = "If there are many, save" }, Ui.Choice(many, s.SavedWhich ?? (moves ? null : usual), v => s.SavedWhich = v));
-        void Needed() => which.IsVisible = s.SavesSpot != false || s.SavesArea == true;
+        // The mouse may stay when there are many, but something is always saved.
+        if (many != null) s.SavedWhich ??= s.Which is null or WhichPlace.None ? WhichPlace.Top : s.Which;
+        var which = Ui.Row(new TextBlock { Text = $"{many}, take the variables from" }, Ui.Choice(MacroText.Places.Where(p => p.Value != WhichPlace.None), s.SavedWhich ?? WhichPlace.Top, v => s.SavedWhich = v));
+        void Needed() => which.IsVisible = many != null && (s.SavesSpot != false || s.SavesArea == true);
         Needed();
+        if (what == "pixel") return [Field("Name", box), spot];
         return
         [
             Field("Name", box),
             Unfold(Check("X and Y", s.SavesSpot != false, v => { s.SavesSpot = v == true ? null : false; Needed(); }), spot,
-                new SpotPicker(s.SavedSpot ?? (moves ? null : SpotOn.Middle), moves, v => s.SavedSpot = v)),
-            Unfold(Check("Object area", s.SavesArea, v => { s.SavesArea = v; Needed(); }), area, Hint("The left and top edges, the width and the height in pixels.")),
+                new SpotPicker(what, s.SavedSpot, v => s.SavedSpot = v)),
+            Unfold(Check($"{char.ToUpperInvariant(what[0])}{what[1..]} area", s.SavesArea, v => { s.SavesArea = v; Needed(); }), area, Hint("The left and top edges, the width and the height in pixels.")),
             which
         ];
     }
@@ -2279,15 +2291,15 @@ public sealed class StepDialog : Dialog
         Ui.Row(new TextBlock { Text = "At least" }, Ui.Number(s.Sure ?? ScreenObjects.UsualSure, ScreenObjects.LeastSure, 95, 5, v => s.Sure = v == ScreenObjects.UsualSure ? null : v), Ui.Hint("% sure. Smaller finds more, but also more that is wrong."));
 
     /// <summary>The variable that gets how many objects were found.</summary>
-    Control NumberVariable(MacroStep s)
+    Control NumberVariable(MacroStep s, string usual)
     {
-        var name = Box(s.Variable, "Such as object_count", v => s.Variable = MacroVariables.Clean(v), 160);
+        var name = Box(s.Variable, $"Such as {usual}", v => s.Variable = MacroVariables.Clean(v), 160);
         Avalonia.Automation.AutomationProperties.SetName(name, "Name of the variable for the number");
         var on = new CheckBox { Content = "Save how many there are to a variable", IsChecked = s.Variable != null };
         name.IsVisible = s.Variable != null;
         on.IsCheckedChanged += (_, _) =>
         {
-            s.Variable = on.IsChecked == true ? MacroVariables.Free("object_count", MacroVariables.Of(_steps)) : null;
+            s.Variable = on.IsChecked == true ? MacroVariables.Free(usual, MacroVariables.Of(_steps)) : null;
             name.Text = s.Variable ?? "";
             // Emptying the box writes an empty name.
             if (on.IsChecked != true) s.Variable = null;
@@ -2431,26 +2443,14 @@ public sealed class StepDialog : Dialog
         return [.. all];
     }
 
-    /// <summary>What is done with the place of what was found.</summary>
-    /// <param name="many">The question about which one of many is taken. It matters only when its place is used.</param>
-    Control ToImage(MacroStep s, string what = "image", string? many = null, params Control[] more)
-    {
-        var which = many == null ? null : OneOfMany(s, many);
-        void Show() { if (which != null) which.IsVisible = s.MoveThere == true || s.SpotVariable != null; }
-        var where = Ui.Choice<bool>([($"to the middle of the {what}", false), ($"to a random spot on the {what}", true)], s.AnySpot == true, v => s.AnySpot = v ? true : null);
-        Show();
-        return Frame($"When the {what} is found", [Moves(s, "Move the mouse", where, Show), SpotVariables(s, Show), .. which == null ? Array.Empty<Control>() : [which], .. more]);
-    }
-
     Control[] WaitImageParts(MacroStep s)
     {
         var until = Field("Wait until", Ui.Choice<bool>([("The image appears", false), ("The image is gone", true)], s.Not == true, v => Redraw(() =>
         {
             // What has gone has no place.
             (s.Not, s.MoveThere, s.SpotVariable) = (v ? true : null, null, null);
-            if (!v) MacroVariables.GiveNames(s, _steps);
         })));
-        return [until, Frame("Image", [ImageChoice(s), ColorThreshold(s), .. Sizes(s)]), Frame("Where to search", AreaChoice(s, true)), .. s.Not == true ? Array.Empty<Control>() : [ToImage(s)], Limit(s, "If it does not happen"), Test("Test", FindNow)];
+        return [until, Frame("Image", [ImageChoice(s), ColorThreshold(s), .. Sizes(s)]), Frame("Where to search", AreaChoice(s, true)), .. s.Not == true ? Array.Empty<Control>() : [Found(s, "image")], Limit(s, "If it does not happen"), Test("Test", FindNow)];
     }
 
     Control[] WaitFileParts(MacroStep s)
@@ -2548,29 +2548,6 @@ public sealed class StepDialog : Dialog
         VariableChoice(s, "Save it to the variable"),
         Hint("This is the time zone that is set in Windows. The difference from UTC has summer time in it.")
     ];
-
-    /// <summary>The variables that get the place of what was found.</summary>
-    Control SpotVariables(MacroStep s, Action? changed = null)
-    {
-        var hint = Hint("");
-        void Show() => hint.Text = MacroVariables.Spot(s) is var (x, y) ? $"The place goes to {{{x}}} and {{{y}}} when it is found." : "Write a name for the variables.";
-        var name = Box(s.SpotVariable, "Such as pixel", v => { s.SpotVariable = MacroVariables.Clean(v); Show(); }, 160);
-        Avalonia.Automation.AutomationProperties.SetName(name, "Name of the variables");
-        Show();
-        var on = new CheckBox { Content = "Save X and Y to variables", IsChecked = s.SpotVariable != null };
-        name.IsVisible = hint.IsVisible = s.SpotVariable != null;
-        on.IsCheckedChanged += (_, _) =>
-        {
-            s.SpotVariable = null;
-            if (on.IsChecked == true) MacroVariables.GiveNames(s, _steps);
-            name.Text = s.SpotVariable ?? "";
-            name.IsVisible = hint.IsVisible = on.IsChecked == true;
-            Show();
-            changed?.Invoke();
-        };
-        hint.Margin = new Thickness(28, 0, 0, 0);
-        return Ui.Column(Ui.Row(on, name), hint);
-    }
 
     Control[] PadColor(MacroStep s)
     {

@@ -43,7 +43,7 @@ public partial class UiTests
         }
         const string Way = "Random way of the mouse instead of a jump", Late = "When the time runs out";
         Assert.False(Shows(Way) || Shows(Late));
-        Tick("Move the mouse to the pixel").IsChecked = true;
+        Tick("Move the mouse").IsChecked = true;
         Assert.True(Shows(Way) && !Shows(Late));
         Tick("Time limit").IsChecked = true;
         Assert.True(Shows(Late));
@@ -56,7 +56,7 @@ public partial class UiTests
         Tick("Time limit").IsChecked = false;
         Assert.False(Shows(Late));
         Assert.Equal(0, d.Step.TimeoutMs);
-        Tick("Move the mouse to the pixel").IsChecked = false;
+        Tick("Move the mouse").IsChecked = false;
         Assert.False(Shows(Way));
         d.Close();
 
