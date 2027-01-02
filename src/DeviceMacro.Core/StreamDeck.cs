@@ -10,9 +10,10 @@ public enum DeckTurn { None, Half, Left, Mirrored }
 /// <param name="Dials">Which dials are pressed.</param>
 /// <param name="Turns">How many notches each dial turned, right being positive.</param>
 /// <param name="Touch">Where the touch strip was tapped, in pixels from the left.</param>
+/// <param name="Tapped">A key that only tells that it was pressed, and never when it comes up.</param>
 /// <param name="Long">The finger stayed on the strip.</param>
 /// <param name="Swipe">1 for a swipe to the next page, -1 to the previous one.</param>
-public sealed record DeckReport(bool[]? Keys = null, bool[]? Dials = null, int[]? Turns = null, int? Touch = null, int Swipe = 0, bool Long = false);
+public sealed record DeckReport(bool[]? Keys = null, bool[]? Dials = null, int[]? Turns = null, int? Touch = null, int Swipe = 0, bool Long = false, int? Tapped = null);
 
 /// <summary>
 /// The sizes and messages of each Stream Deck, from https://docs.elgato.com/streamdeck/hid and the python-elgato-streamdeck project. No input or output here.
@@ -22,14 +23,21 @@ public sealed record DeckReport(bool[]? Keys = null, bool[]? Dials = null, int[]
 public sealed record DeckModel(string Name, int[] Products, int Columns, int Rows, DeckModel.Family Kind = DeckModel.Family.Current,
     int KeyWidth = 0, int KeyHeight = 0, DeckTurn Turn = DeckTurn.Half, int Dials = 0, int TouchKeys = 0, int WindowWidth = 0, int WindowHeight = 0, int PingMs = 0)
 {
-    public enum Family { Original, Mini, Current }
+    public enum Family { Original, Mini, Current, Dock }
 
-    public const int Vendor = 0x0FD9, Corsair = 0x1B1C;
+    public const int Vendor = 0x0FD9, Corsair = 0x1B1C, Ajazz = 0x0300, Mirabox = 0x5548;
 
     public static readonly DeckModel Standard = new("Stream Deck", [0x006D, 0x0080, 0x00A5, 0x00B9], 5, 3, KeyWidth: 72, KeyHeight: 72);
     public static readonly DeckModel Xl = new("Stream Deck XL", [0x006C, 0x008F, 0x00BA], 8, 4, KeyWidth: 96, KeyHeight: 96);
     /// <summary>The right end of Corsair's keyboard. The rest of it is an ordinary keyboard. Its messages are from the node-elgato-stream-deck project (MIT).</summary>
     public static readonly DeckModel Galleon = new("Corsair Galleon 100 SD", [0x2B18], 3, 4, KeyWidth: 160, KeyHeight: 160, Turn: DeckTurn.None, Dials: 2, WindowWidth: 720, WindowHeight: 384, PingMs: 500);
+    /// <summary>
+    /// The same device under several names. Its messages are from deck-commander and ajazz-control-center, which agree about them. It has 15 keys and never tells
+    /// when one comes up. The command that changes its own start picture is left out on purpose, because that is written for good.
+    /// </summary>
+    public static readonly DeckModel Dock = new("Ajazz AKP153 / Mirabox HSV293S", [0x1001, 0x1002, 0x1010, 0x1020, MiraboxDock], 5, 3, Family.Dock, 85, 85, DeckTurn.Left, PingMs: 10_000);
+    const int MiraboxDock = 0x6674;
+
     public static readonly DeckModel[] All =
     [
         Standard,
@@ -41,13 +49,14 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
         new("Stream Deck + XL", [0x00C6], 9, 4, KeyWidth: 112, KeyHeight: 112, Turn: DeckTurn.Left, Dials: 6, WindowWidth: 1200, WindowHeight: 100),
         new("Stream Deck Studio", [0x00AA], 16, 2, KeyWidth: 80, KeyHeight: 120, Turn: DeckTurn.None, Dials: 2),
         new("Stream Deck Pedal", [0x0086], 3, 1),
-        Galleon
+        Galleon,
+        Dock
     ];
 
     public static DeckModel? Find(int product) => All.FirstOrDefault(m => m.Products.Contains(product));
-    public static DeckModel? Find(int vendor, int product) => Find(product) is { } m && m.Maker == vendor ? m : null;
+    public static DeckModel? Find(int vendor, int product) => Find(product) is { } m && m.MakerOf(product) == vendor ? m : null;
 
-    public int Maker => this == Galleon ? Corsair : Vendor;
+    int MakerOf(int product) => this == Galleon ? Corsair : this != Dock ? Vendor : product == MiraboxDock ? Mirabox : Ajazz;
     /// <summary>Its big display is above the keys and can't be touched.</summary>
     public bool HasScreen => WindowHeight > KeyHeight && HasStrip;
 
@@ -56,7 +65,8 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
     /// <summary>The touch strip above the dials shows and does something for each dial.</summary>
     public bool HasStrip => Dials > 0 && WindowWidth > 0;
     /// <summary>The first two families take plain bitmaps, the rest JPEG.</summary>
-    public bool IsBitmap => Kind != Family.Current;
+    public bool IsBitmap => Kind is Family.Original or Family.Mini;
+    public bool IsDock => Kind == Family.Dock;
 
     /// <summary>Everything on it that can be set up, by its place on a page.</summary>
     public IEnumerable<string> Places =>
@@ -70,8 +80,17 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
     /// <summary>The first model counts its keys from the right.</summary>
     int Wire(int key) => Kind == Family.Original ? key / Columns * Columns + Columns - 1 - key % Columns : key;
 
+    /// <summary>A Stream Dock counts its keys down each column, from the right, from one.</summary>
+    int DockKey(int key) => (Columns - 1 - key % Columns) * Rows + key / Columns + 1;
+
     public DeckReport? Decode(byte[] r)
     {
+        if (IsDock)
+        {
+            // An answer to a command looks the same, but without a key.
+            if (r.Length < 11 || r[0] != 0 || r[1] != 'A' || r[2] != 'C' || r[3] != 'K') return null;
+            return Enumerable.Range(0, KeyCount).Where(k => DockKey(k) == r[10]).Select(k => new DeckReport(Tapped: k)).FirstOrDefault();
+        }
         if (r.Length < 2 || r[0] != 1) return null;
         bool[] Down(int from, int count) => [.. Enumerable.Range(0, count).Select(i => from + i < r.Length && r[from + i] != 0)];
         if (Kind != Family.Current)
@@ -98,12 +117,20 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
         return start;
     }
 
-    public byte[] Brightness(int percent) => IsBitmap
+    // --- the commands of a Stream Dock: 512 bytes after the number of the report, which is zero ---
+    static byte[] DockCommand(string name, params byte[] values) => Feature(513, [0, .. "CRT"u8, 0, 0, .. System.Text.Encoding.ASCII.GetBytes(name), .. values]);
+    static readonly byte[] DockClear = [0, 0, 0, 0xFF];
+    /// <summary>Makes what was sent visible.</summary>
+    public static byte[] DockShow() => DockCommand("STP");
+    /// <summary>Wakes it up and empties its keys.</summary>
+    public static byte[][] DockStart() => [DockCommand("DIS"), DockCommand("CLE", DockClear), DockShow()];
+
+    public byte[] Brightness(int percent) => IsDock ? DockCommand("LIG", 0, 0, (byte)Math.Clamp(percent, 0, 100)) : IsBitmap
         ? Feature(17, 0x05, 0x55, 0xAA, 0xD1, 0x01, (byte)Math.Clamp(percent, 0, 100))
         : Feature(32, 0x03, 0x08, (byte)Math.Clamp(percent, 0, 100));
 
     /// <summary>Shows Elgato's logo, as before any program used the device.</summary>
-    public byte[] Logo() => IsBitmap ? Feature(17, 0x0B, 0x63) : Feature(32, 0x03, 0x02);
+    public byte[] Logo() => IsDock ? DockCommand("CLE", DockClear) : IsBitmap ? Feature(17, 0x0B, 0x63) : Feature(32, 0x03, 0x02);
 
     /// <summary>The light of a touch key, counted from 0.</summary>
     public byte[] TouchKeyLight(int key, Rgb c) => Feature(32, 0x03, 0x06, (byte)(KeyCount + key), c.R, c.G, c.B);
@@ -111,6 +138,7 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
     /// <summary>The messages that put an image on a key.</summary>
     public IEnumerable<byte[]> KeyImage(int key, byte[] image)
     {
+        if (IsDock) return [DockCommand("BAT", 0, 0, (byte)(image.Length >> 8), (byte)image.Length, (byte)DockKey(key)), .. image.Chunk(512).Select(part => Feature(513, [0, .. part]))];
         int size = Kind == Family.Original ? 8191 : 1024, head = IsBitmap ? 16 : 8;
         // The first model wants exactly two halves.
         int most = Kind == Family.Original ? (image.Length + 1) / 2 : size - head;
@@ -122,7 +150,7 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
         });
     }
 
-    public static byte[] Ping() => Feature(32, 0x03, 0x27);
+    public byte[] Ping() => IsDock ? DockCommand("CONNECT") : Feature(32, 0x03, 0x27);
 
     /// <summary>The messages that fill the strip above the dials or the small display.</summary>
     public IEnumerable<byte[]> WindowImage(byte[] image) => HasScreen

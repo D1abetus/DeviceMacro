@@ -50,6 +50,7 @@ static class FolderLooks
             DeviceIds.K95 or DeviceIds.OldK95 => ("#2EC4D6", "Keyboard"),
             DeviceIds.LogiKeys or DeviceIds.Bragi or DeviceIds.BlackWidow or DeviceIds.Via or DeviceIds.SideWinder => ("#A3C644", "Keyboard"),
             DeviceIds.G502X or DeviceIds.MxMaster4 or DeviceIds.Marathon or DeviceIds.Naga or DeviceIds.KeyMouse or DeviceIds.Scimitar => ("#3CCB7F", "Mouse"),
+            DeviceIds.Panel => ("#5B9DF5", "Pads"),
             DeviceIds.Launchpad => ("#F2789F", "Pads"),
             DeviceIds.StreamDeck => ("#F59E42", "Pads"),
             DeviceIds.Controller => ("#E8C53A", "Controller"),

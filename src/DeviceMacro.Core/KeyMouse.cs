@@ -70,6 +70,23 @@ public static class KeyMouse
     public static readonly KeyMouseModel[] Models =
     [
         NagaV2,
+        new("Naga V2 Pro", KeyMouseWay.Razer, [0x00A7, 0x00A8], Sides("nagav2pro"), [0x00A8], true),
+        new("Naga Pro", KeyMouseWay.Razer, [0x008F, 0x0090], Sides("nagapro"), [0x0090], true),
+        new("Naga X", KeyMouseWay.Razer, [0x0096], Sides("nagax")),
+        new("Naga Left-Handed Edition", KeyMouseWay.Razer, [0x008D], Sides("nagaleft")),
+        new("Basilisk V3", KeyMouseWay.Razer, [0x0099], Basilisk("basiliskv3first")),
+        new("Basilisk V3 Pro", KeyMouseWay.Razer, [0x00AA, 0x00AB], Basilisk("basiliskv3profirst"), [0x00AB], true),
+        new("Basilisk V3 X HyperSpeed", KeyMouseWay.Razer, [0x00B9], Named("basiliskv3x", Middle, Back, Forward, Clutch, Dpi("Top", "Behind the wheel")), [0x00B9], true),
+        new("Cobra", KeyMouseWay.Razer, [0x00A3], Named("cobra", Middle, Back, Forward, Dpi("Top", "Behind the wheel"))),
+        new("Cobra HyperSpeed", KeyMouseWay.Razer, [0x00DA, 0x00DB], Named("cobrahs", Middle, Back, Forward, Dpi("Top", "Behind the wheel")), [0x00DB], true),
+        new("DeathAdder V3 Pro", KeyMouseWay.Razer, [0x00B6, 0x00B7, 0x00C2, 0x00C3], Plain("deathadderv3pro"), [0x00B7, 0x00C3], true),
+        new("DeathAdder V4 Pro", KeyMouseWay.Razer, [0x00BE, 0x00BF], Plain("deathadderv4pro"), [0x00BF], true),
+        new("Viper V2 Pro", KeyMouseWay.Razer, [0x00A5, 0x00A6], Plain("viperv2pro"), [0x00A6], true),
+        new("Viper V3 Pro", KeyMouseWay.Razer, [0x00C0, 0x00C1], Plain("viperv3pro"), [0x00C1], true),
+        new("Viper V3 Pro SE", KeyMouseWay.Razer, [0x00DE, 0x00DF], Plain("viperv3prose"), [0x00DF], true),
+        new("Viper V4 Pro", KeyMouseWay.Razer, [0x00E5, 0x00E6], Plain("viperv4pro"), [0x00E6], true),
+        new("Viper 8KHz", KeyMouseWay.Razer, [0x0091], Plain("viper8khz")),
+        new("Orochi V2", KeyMouseWay.Razer, [0x0094], Named("orochiv2", Middle, Back, Forward, Dpi("Top", "Behind the wheel")), [0x0094], true),
         // Only this one takes commands on its fourth part.
         new("Basilisk V3 35K", KeyMouseWay.Razer, [0x00CB], Basilisk("basiliskv3"), Part: 3),
         new("Basilisk V3 Pro 35K", KeyMouseWay.Razer, [0x00CC, 0x00CD, 0x00D6, 0x00D7], Basilisk("basiliskv3pro"), [0x00CD, 0x00D7], true),

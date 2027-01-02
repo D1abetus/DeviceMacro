@@ -45,9 +45,9 @@ public static class G502XLook
     /// <summary>The picture of any gaming mouse this app knows.</summary>
     public static MouseLook Of(G502Model model) => model.Name switch
     {
-        "G900" => SymmetricLook.G900,
+        "G900" or "G903" or "G903 HERO" => SymmetricLook.G900,
         "G PRO Wireless" => SymmetricLook.GPro,
-        "G305" or "G203" or "G403" or "G403 Wireless" or "G402" => PlainLook.Of(model),
+        "G305" or "G203" or "G703" or "G703 HERO" or "G403" or "G403 Wireless" or "G402" => PlainLook.Of(model),
         _ => model.Wheel ? Look : _noWheel ??= Look with { Spots = [.. Spots.Where(s => s.Id is not (G502X.WheelUp or G502X.WheelDown))] }
     };
 

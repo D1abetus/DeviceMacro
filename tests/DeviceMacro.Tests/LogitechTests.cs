@@ -360,7 +360,7 @@ public class LogitechTests
 
     [Theory, InlineData("G502 HERO Gaming Mouse", "G502 HERO"), InlineData("G502 LIGHTSPEED Wireless Gaming Mouse", "G502 LIGHTSPEED"), InlineData("Tunable RGB Gaming Mouse G502", "G502 Proteus Spectrum"),
         InlineData("Gaming Mouse G502", "G502 Proteus Core"), InlineData("G502 X LIGHTSPEED", "G502 X LIGHTSPEED"), InlineData("G900 Chaos Spectrum Gaming Mouse", "G900"), InlineData("G Pro Wireless Gaming Mouse", "G PRO Wireless"),
-        InlineData("G305 Lightspeed Wireless Gaming Mouse", "G305"), InlineData("G203 LIGHTSYNC Gaming Mouse", "G203"), InlineData("G102 Prodigy Gaming Mouse", "G203"), InlineData("G403 HERO Gaming Mouse", "G403"),
+        InlineData("G903 LIGHTSPEED Wireless Gaming Mouse w/ HERO", "G903 HERO"), InlineData("G903 Wired/Wireless Gaming Mouse", "G903"), InlineData("G703 LIGHTSPEED Wireless Gaming Mouse w/ HERO", "G703 HERO"), InlineData("G703 Wired/Wireless Gaming Mouse", "G703"), InlineData("G305 Lightspeed Wireless Gaming Mouse", "G305"), InlineData("G203 LIGHTSYNC Gaming Mouse", "G203"), InlineData("G102 Prodigy Gaming Mouse", "G203"), InlineData("G403 HERO Gaming Mouse", "G403"),
         InlineData("G403 Prodigy Wireless Gaming Mouse", "G403 Wireless"), InlineData("Ultra Fast FPS Gaming Mouse G402", "G402")]
     public void Gaming_mice_are_told_apart_by_name(string name, string model)
     {
@@ -368,6 +368,6 @@ public class LogitechTests
         Assert.Equal(model, G502X.ByName(name).Name);
     }
 
-    [Theory, InlineData("PRO X Wireless"), InlineData("G903 LIGHTSPEED Wireless Gaming Mouse w/ HERO"), InlineData("G Pro Gaming Mouse")]
+    [Theory, InlineData("PRO X Wireless"), InlineData("G603 LIGHTSPEED Wireless Gaming Mouse"), InlineData("G Pro Gaming Mouse")]
     public void Other_mice_are_left_alone(string name) => Assert.False(G502X.IsName(name));
 }

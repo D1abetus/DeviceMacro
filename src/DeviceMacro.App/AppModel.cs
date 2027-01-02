@@ -110,7 +110,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null, IEventSource? events = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null, IEventSource? events = null, IBoxFinder? panel = null)
     {
         Vocals = vocals;
         Updater = updater;
@@ -146,7 +146,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.PauseChanged += () => MacrosRunningChanged?.Invoke();
         _player.LockActed += (name, what) => Post(() => Say($"{(name.Length > 0 ? $"\"{name}\"" : "The macro")} was {(what == LockAction.Pause ? "paused" : "stopped")}, because the computer was locked."));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
-        MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via);
+        MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via, panel);
         Batteries = new(this);
         if (audio != null)
         {
@@ -461,6 +461,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         DeviceIds.Scimitar => ("Scimitar", MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)),
         DeviceIds.G27 => ("G27", MacroText.Lower(G27.Find(button).Name)),
         DeviceIds.Stick => ("Wheel or flight stick", MacroText.Lower(Sticks.NameOf(button))),
+        DeviceIds.Panel => ("Keypad or dial", MacroText.Lower(Panels.NameOf(button))),
         DeviceIds.Controller => ("Game controller", Controllers.Find(button).Name),
         DeviceIds.SideWinder => ("SideWinder X4", MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)),
         DeviceIds.Marathon => ("M705", MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, DeviceMacro.Core.Marathon.OfOld).Name)),

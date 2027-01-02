@@ -30,6 +30,11 @@ sealed class FakeDeck(int product = 0x0080) : IDeckFinder, IDeckLink
     public void Write(byte[] m)
     {
         if (!Present) throw new IOException("gone");
+        if (Model.IsDock)
+        {
+            Dock(m);
+            return;
+        }
         Assert.Equal(Model.Kind == DeckModel.Family.Original ? 8191 : 1024, m.Length);
         Assert.Equal(2, m[0]);
         if (Model.IsBitmap)
@@ -48,6 +53,30 @@ sealed class FakeDeck(int product = 0x0080) : IDeckFinder, IDeckLink
         else Window = [.. _parts];
         _parts.Clear();
     }
+
+    public readonly ConcurrentQueue<string> Commands = new();
+    int _left, _key;
+
+    /// <summary>A Stream Dock: commands, and images that follow the command that tells their size.</summary>
+    void Dock(byte[] m)
+    {
+        Assert.Equal((513, 0), (m.Length, m[0]));
+        if (_left > 0)
+        {
+            _parts.AddRange(m.AsSpan(1, Math.Min(512, _left)));
+            if ((_left -= 512) > 0) return;
+            (Images[_key], ImageCount) = ([.. _parts], ImageCount + 1);
+            _parts.Clear();
+            return;
+        }
+        Assert.Equal("CRT\0\0", System.Text.Encoding.ASCII.GetString(m, 1, 5));
+        string name = System.Text.Encoding.ASCII.GetString(m, 6, 3);
+        if (name == "BAT") (_left, _key) = (m[11] << 8 | m[12], m[13]);
+        else Commands.Enqueue($"{name} {m[11]} {m[12]}");
+    }
+
+    /// <summary>Presses a key of a Stream Dock by its own number.</summary>
+    public void DockKey(byte number) => Send([0, .. "ACK"u8, 0, 0, .. "OK"u8, 0, 0, number, 1]);
 
     void Send(params byte[] start)
     {
