@@ -157,11 +157,14 @@ public sealed partial record Mark
 
     bool Is(Letters look) => Letters.HasFlag(look);
 
-    SKTypeface Face => Font.Length == 0 ? (Is(Letters.Bold) ? Strong : Regular).Value
-        : SKTypeface.FromFamilyName(Font, (Is(Letters.Bold), Is(Letters.Italic)) switch { (true, true) => SKFontStyle.BoldItalic, (true, false) => SKFontStyle.Bold, (false, true) => SKFontStyle.Italic, _ => SKFontStyle.Normal }) ?? Regular.Value;
+    SKTypeface Face => FaceOf(Font, Is(Letters.Bold), Is(Letters.Italic));
+
+    /// <param name="font">Empty is the font of the app.</param>
+    internal static SKTypeface FaceOf(string font, bool bold, bool italic) => font.Length == 0 ? (bold ? Strong : Regular).Value
+        : SKTypeface.FromFamilyName(font, (bold, italic) switch { (true, true) => SKFontStyle.BoldItalic, (true, false) => SKFontStyle.Bold, (false, true) => SKFontStyle.Italic, _ => SKFontStyle.Normal }) ?? Regular.Value;
 
     /// <summary>Pieces that one font can write. Letters that the chosen font does not have come from another one on the computer.</summary>
-    static List<(string Text, SKTypeface Face)> Pieces(string line, SKTypeface face)
+    internal static List<(string Text, SKTypeface Face)> Pieces(string line, SKTypeface face)
     {
         var all = new List<(string Text, SKTypeface Face)>();
         for (var e = StringInfo.GetTextElementEnumerator(line); e.MoveNext();)

@@ -179,6 +179,7 @@ sealed class AppCards : UserControl
         if (model.Voice != null) Add("VoiceMacro", new VoiceIcon(), "#EF5350", "Words start macros", DeviceIds.Voice);
         Add("ClipMacro", new ClipIcon(), "#3CCB7F", "Record and edit sounds");
         Add("ImageMacro", new ImageIcon(), "#2EC4D6", "Edit images, make QR codes");
+        Add("VideoMacro", new VideoIcon(), "#F062A8", "Cut and join videos");
         model.Changed += Load;
         Load();
     }
@@ -189,7 +190,7 @@ sealed class AppCards : UserControl
     }
 }
 
-/// <summary>The macros, sounds and images that were opened or changed last. A click opens one for editing, and never plays it.</summary>
+/// <summary>The macros, sounds, images and videos that were opened or changed last. A click opens one for editing, and never plays it.</summary>
 sealed class RecentList : UserControl
 {
     const int Most = 6;
@@ -229,7 +230,7 @@ sealed class RecentList : UserControl
         _shown = next;
         _list.Children.Clear();
         foreach (var (item, name, when) in _shown) _list.Children.Add(Line(item, name, when));
-        if (next.Length == 0) _list.Children.Add(Ui.Card(Ui.Hint("Macros, sounds and images that you open come here.")));
+        if (next.Length == 0) _list.Children.Add(Ui.Card(Ui.Hint("Macros, sounds, images and videos that you open come here.")));
     }
 
     /// <summary>Also for a path of another computer, which a backup can bring.</summary>
@@ -237,7 +238,7 @@ sealed class RecentList : UserControl
 
     HomeCard Line(RecentItem item, string name, string when)
     {
-        PartIcon icon = item.Kind switch { RecentKind.Macro => new RecorderIcon(), RecentKind.Sound => new ClipIcon(), _ => new ImageIcon() };
+        PartIcon icon = item.Kind switch { RecentKind.Macro => new RecorderIcon(), RecentKind.Sound => new ClipIcon(), RecentKind.Video => new VideoIcon(), _ => new ImageIcon() };
         var text = new StackPanel
         {
             Spacing = 2, VerticalAlignment = VerticalAlignment.Center,

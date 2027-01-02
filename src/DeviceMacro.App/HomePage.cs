@@ -17,11 +17,12 @@ public sealed class HomePage : Page
     readonly AppCards _apps;
     readonly ProfileChooser _profiles;
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
-    Images.ImageKeysPanel? _imageKeys;
+    Images.ImageKeysPanel? _imageKeys, _videoKeys;
     (List<string>? Inputs, List<string>? Outputs) _found;
 
     /// <summary>The one whose shortcuts are in the settings.</summary>
     public Images.ImagePart? ImageMacro { get; init; }
+    public Videos.VideoPart? VideoMacro { get; init; }
 
     /// <summary>A card was clicked.</summary>
     public event Action<string>? PartChosen;
@@ -169,11 +170,20 @@ public sealed class HomePage : Page
         if (ImageMacro is { } images)
         {
             _imageKeys = new Images.ImageKeysPanel(_model, images.Commands);
-            var title = Ui.Column(Ui.Heading("ImageMacro"), Ui.Hint("These work only in ImageMacro."));
+            Long("ImageMacro", _imageKeys);
+        }
+        if (VideoMacro is { } videos)
+        {
+            _videoKeys = new Images.ImageKeysPanel(_model, videos.Commands, "VideoMacro", Videos.VideoPart.Fixed);
+            Long("VideoMacro", _videoKeys);
+        }
+        void Long(string name, Control keys)
+        {
+            var title = Ui.Column(Ui.Heading(name), Ui.Hint($"These work only in {name}."));
             title.Margin = new Thickness(0, 0, 0, 10);
             DockPanel.SetDock(title, Dock.Top);
             // Its list is long, so only the list moves and the search stays in sight.
-            pages.Items.Add(Sub("ImageMacro", new DockPanel { Children = { title, _imageKeys } }, false));
+            pages.Items.Add(Sub(name, new DockPanel { Children = { title, keys } }, false));
         }
         return pages;
     }
@@ -289,6 +299,16 @@ public sealed class HomePage : Page
     }
 
     public override void Refresh() => Reload();
-    public override void OnKey(KeyEventArgs e, bool down) => _imageKeys?.OnKey(e, down);
-    public override void StopCapture() => _imageKeys?.StopCapture();
+    public override void OnKey(KeyEventArgs e, bool down)
+    {
+        _imageKeys?.OnKey(e, down);
+        _videoKeys?.OnKey(e, down);
+    }
+
+
+    public override void StopCapture()
+    {
+        _imageKeys?.StopCapture();
+        _videoKeys?.StopCapture();
+    }
 }

@@ -1,9 +1,9 @@
 namespace DeviceMacro.Core;
 
-public enum RecentKind { Macro, Sound, Image }
+public enum RecentKind { Macro, Sound, Image, Video }
 
 /// <summary>Something that the person opened or changed.</summary>
-/// <param name="Id">The id of a macro, or the path of a sound or an image.</param>
+/// <param name="Id">The id of a macro, or the path of a sound, an image or a video project.</param>
 /// <param name="At">In UTC.</param>
 public sealed record RecentItem(RecentKind Kind, string Id, DateTime At);
 

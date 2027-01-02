@@ -712,6 +712,7 @@ public sealed partial class Config
         c.ClipKeys ??= new();
         c.ClipKeys.Repair();
         c.ImageKeys = (c.ImageKeys ?? []).Where(k => k.Value != null).ToDictionary();
+        c.VideoKeys = (c.VideoKeys ?? []).Where(k => k.Value != null).ToDictionary();
         c.ImageSizes = (c.ImageSizes ?? []).Where(s => s != null).Distinct().ToList();
         // Tools that had other names in 0.47.0.
         foreach (var (old, now) in new[] { ("Tools: Hand", "Tools: Pan"), ("Tools: Move", "Tools: Move selected pixels"), ("Tools: Move the selection", "Tools: Move selection") })

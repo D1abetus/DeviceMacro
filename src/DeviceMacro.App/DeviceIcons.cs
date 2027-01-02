@@ -159,6 +159,23 @@ public sealed class ImageIcon : PartIcon
     }
 }
 
+/// <summary>A pink film with a play sign and a cut.</summary>
+public sealed class VideoIcon : PartIcon
+{
+    static readonly IBrush Film = new SolidColorBrush(Color.Parse("#4A1B3A")), Pink = new SolidColorBrush(Color.Parse("#F062A8"));
+    static readonly IPen Frame = Line("#F062A8", 2.6), Sign = new Pen(Ui.Ink, 2, lineJoin: PenLineJoin.Round), Cut = new Pen(Ui.Ink, 2.2, lineCap: PenLineCap.Round);
+    static readonly Geometry Triangle = Geometry.Parse("M14,12.5 L22.5,18 L14,23.5 Z");
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.DrawRectangle(Film, Frame, new Rect(3, 4, 38, 28), 4.5, 4.5);
+        for (int i = 0; i < 6; i++)
+            foreach (double y in new[] { 7.2, 26.4 }) dc.DrawRectangle(Pink, null, new Rect(6.6 + i * 5.6, y, 2.8, 2.4), 0.8, 0.8);
+        dc.DrawGeometry(Ui.Ink, Sign, Triangle);
+        dc.DrawLine(Cut, new(31, 1.5), new(31, 34.5));
+    }
+}
+
 /// <summary>A plain keyboard: its outline, a few keys and the space bar.</summary>
 public sealed class KeyboardIcon : DeviceIcon
 {
