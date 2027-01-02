@@ -140,7 +140,7 @@ public static class ControllerLook
         Left(GamepadButton.Right, 468, 164, 5), Left(GamepadButton.Down, 440, 192, 6), Left(GamepadButton.L3, 508, 252, 7), Left(GamepadButton.L4, 334, 292, 8),
         Spot(GamepadButton.Ps, 570, 124, LabelSide.Top, 40, 480),
         Right(GamepadButton.R2, 714, 52, 0), Right(GamepadButton.R1, 714, 80, 1), Right(GamepadButton.Options, 610, 124, 2), Right(GamepadButton.PadRight, 700, 164, 3), Right(GamepadButton.Triangle, 640, 222, 4),
-        Right(GamepadButton.Circle, 668, 250, 5), Right(GamepadButton.Square, 612, 250, 6), Right(GamepadButton.Cross, 640, 278, 7), Right(GamepadButton.R4, 806, 292, 8)
+        Right(GamepadButton.Circle, 668, 250, 5), Right(GamepadButton.Square, 612, 250, 6), Right(GamepadButton.Cross, 640, 278, 7), Right(GamepadButton.R4, 806, 307, 8)
     ], [.. SteamShapes()], [], [], new Rect(310, 36, 520, 356));
 
     /// <summary>What only some controllers have. The back buttons are drawn where the fingers are, as if seen through the controller.</summary>
@@ -148,7 +148,7 @@ public static class ControllerLook
     [
         Left(GamepadButton.L4, 372, 226, 2), Left(GamepadButton.L5, 362, 282, 4), Left(GamepadButton.PadLeft, 500, 232, 6),
         Right(GamepadButton.R4, 768, 226, 4), Right(GamepadButton.R5, 778, 282, 6), Right(GamepadButton.PadRight, 640, 232, 8),
-        Right(GamepadButton.CUp, 710, 122, 0), Right(GamepadButton.CRight, 738, 150, 1), Right(GamepadButton.CLeft, 682, 150, 2), Right(GamepadButton.CDown, 710, 178, 3),
+        Right(GamepadButton.CUp, 710, 122, 0), Right(GamepadButton.CRight, 738, 150, 1), Spot(GamepadButton.CLeft, 682, 150, LabelSide.Top, 40, 682), Right(GamepadButton.CDown, 710, 178, 3),
         Spot(GamepadButton.Quick, 570, 140, LabelSide.Top, 40, 480)
     ],
     [

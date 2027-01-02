@@ -98,7 +98,9 @@ public static class Controllers
             Add(down, a, (0x10, GamepadButton.Square), (0x20, GamepadButton.Cross), (0x40, GamepadButton.Circle), (0x80, GamepadButton.Triangle));
             Add(down, b, (0x01, GamepadButton.L1), (0x02, GamepadButton.R1), (0x04, GamepadButton.L2), (0x08, GamepadButton.R2),
                 (0x10, GamepadButton.Share), (0x20, GamepadButton.Options), (0x40, GamepadButton.L3), (0x80, GamepadButton.R3));
-            Add(down, c, (0x01, GamepadButton.Ps), (0x02, GamepadButton.Touchpad), (0x40, GamepadButton.L4), (0x80, GamepadButton.R4));
+            Add(down, c, (0x01, GamepadButton.Ps), (0x02, GamepadButton.Touchpad));
+            // Only the DualSense Edge has these. In the shorter reports the same bits count the reports.
+            if (kind == ControllerKind.PlayStation5 && at > 5) Add(down, c, (0x40, GamepadButton.L4), (0x80, GamepadButton.R4));
         }
         else if (r[0] == 0x3F)
         {

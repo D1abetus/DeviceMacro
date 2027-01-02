@@ -150,6 +150,11 @@ public class ControllerTests
     [InlineData(ControllerKind.SwitchPro, false, "81 01 00 03", null)]
     [InlineData(ControllerKind.PlayStation4, false, "01 80", null)]
     [InlineData(ControllerKind.PlayStation5, false, "01 80 80 80 80 00 00 07 08 00 C0 00", "L4+R4")]
+    // These shorter reports have a running number where the DualSense Edge has its back buttons.
+    [InlineData(ControllerKind.PlayStation4, false, "01 80 80 80 80 08 00 FC 00 00", "")]
+    [InlineData(ControllerKind.PlayStation4, true, "11 C0 00 80 80 80 80 08 00 FC 00", "")]
+    [InlineData(ControllerKind.PlayStation5, true, "01 80 80 80 80 08 00 FC 00 00", "")]
+    [InlineData(ControllerKind.PlayStation5, true, "31 10 80 80 80 80 00 00 07 08 00 C0 00", "L4+R4")]
     [InlineData(ControllerKind.Steam, false, "42 07 12 01 02 08 00 00 00 00", "Circle+L2+L4+R5+Quick")]
     [InlineData(ControllerKind.Steam, true, "45 07 00 60 41 00 00 00 00 00", "Up+Options+Ps+PadRight")]
     [InlineData(ControllerKind.Steam, false, "43 07 00 60 41 00 00 00 00 00", null)]

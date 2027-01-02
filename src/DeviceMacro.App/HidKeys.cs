@@ -93,7 +93,9 @@ public sealed class HidAskLink(HidDevice device, string name, HidStream talk, Li
     const int AnswerMs = 500;
     readonly BlockingCollection<byte[]> _answers = new(new ConcurrentQueue<byte[]>(), 64);
     readonly int _length = device.GetMaxOutputReportLength();
+    readonly Lock _one = new();
     volatile bool _closed;
+    bool _hears;
 
     public int Product => device.ProductID;
     public string Name => name;
@@ -102,9 +104,20 @@ public sealed class HidAskLink(HidDevice device, string name, HidStream talk, Li
 
     public void Start()
     {
-        talk.WriteTimeout = 1000;
-        Follow(talk, r => _answers.TryAdd(r[1..]));
+        Hear();
         foreach (var (stream, read) in parts) Follow(stream, r => { if (read(r) is { Count: > 0 } values) Report?.Invoke(values); });
+    }
+
+    /// <summary>The sessions ask the keyboard things already before they start to listen to its keys.</summary>
+    void Hear()
+    {
+        lock (_one)
+        {
+            if (_hears) return;
+            _hears = true;
+            talk.WriteTimeout = 1000;
+            Follow(talk, r => _answers.TryAdd(r[1..]));
+        }
     }
 
     void Follow(HidStream s, Action<byte[]> use)
@@ -135,6 +148,7 @@ public sealed class HidAskLink(HidDevice device, string name, HidStream talk, Li
 
     public byte[]? Ask(byte[] report)
     {
+        Hear();
         // What came by itself or too late is not the answer.
         while (_answers.TryTake(out _)) { }
         if (report.Length < _length) Array.Resize(ref report, _length);

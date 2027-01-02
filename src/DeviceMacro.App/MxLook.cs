@@ -13,7 +13,7 @@ public static class MxLook
         new("Left", new(322, 122), LabelSide.Left, 56, 40),
         new(MxMaster4.ThumbForward, new(273, 196), LabelSide.Left, 130, 40),
         new(MxMaster4.ThumbBack, new(270, 228), LabelSide.Left, 204, 40),
-        new(MxMaster4.WheelUp, new(378, 84), LabelSide.Top, 32, 288),
+        new(MxMaster4.WheelUp, new(378, 84), LabelSide.Top, 36, 288),
         new("Middle", new(378, 112), LabelSide.Right, 56, 490),
         new("Right", new(432, 128), LabelSide.Right, 112, 490),
         new(MxMaster4.WheelDown, new(378, 140), LabelSide.Right, 168, 490),

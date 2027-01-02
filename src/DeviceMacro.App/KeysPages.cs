@@ -59,7 +59,8 @@ public static class MacroKeysLook
     {
         int row = i / 3, pair = row / 2 * 3;
         bool left = i % 3 == 0 || i % 3 == 1 && row % 2 == 0;
-        int place = left ? pair + (row % 2 == 0 ? i % 3 : 2) : pair + (row % 2 == 0 ? 0 : i % 3 == 1 ? 1 : 2);
+        // On the first row the one further away comes first, so that its line does not go over the other.
+        int place = left ? pair + (row == 0 ? 1 - i : row % 2 == 0 ? i % 3 : 2) : pair + (row % 2 == 0 ? 0 : i % 3 == 1 ? 1 : 2);
         return 80 + place * 62;
     }
 }
