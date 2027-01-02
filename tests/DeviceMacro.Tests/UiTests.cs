@@ -1091,7 +1091,7 @@ public partial class UiTests
         Shot(w, "99-scimitar");
         Tab("K95 RGB");
         ClickAll(w, w.OldK95!.View, w.OldK95.Buttons, OldK95.GKeys.Concat(OldK95.MKeys));
-        w.OldK95.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 }).SelectedIndex = 4;
+        w.OldK95.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] l && l[^1] == "Lights off").SelectedIndex = 9;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(LightEffect.Off, model.Profile.Lighting.Effect);
         Shot(w, "99-k95-rgb");

@@ -101,7 +101,7 @@ public class FolderViewTests
             var chest = CardOf(w, "Open chest").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
             Assert.Equal((1, 1), (chest.Count(t => t == "SoundMacro"), chest.Count(t => t == "VoiceMacro")));
             Assert.DoesNotContain(chest, t => t!.Contains("fish"));
-            Assert.Contains(CardOf(w, "Open chest").GetVisualDescendants().OfType<Border>(), b => ToolTip.GetTip(b) is string tip && tip.Contains("\"fish1\"") && tip.Contains("\"fish3\""));
+            Assert.Contains(CardOf(w, "Open chest").GetVisualDescendants().OfType<Control>(), b => ToolTip.GetTip(b) is string tip && tip.Contains("\"fish1\"") && tip.Contains("\"fish3\""));
             UiTests.Press(CardOf(w, "Heal"));
             UiTests.Shot(w, "601-card-chosen");
             Assert.Contains(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Rename");

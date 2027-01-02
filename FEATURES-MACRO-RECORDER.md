@@ -65,7 +65,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIP
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
 - **The folders are on the left** with the number of their macros, and **All macros** is above them. The **⋯** button of the open folder, or a right-click, renames it, deletes it or changes its **color and icon**.
-- **A macro is a card** with its name, a picture for each kind of step, its number of steps, how long it takes and when it was last edited. Badges tell what starts it: a shortcut, an event, a device's button, VoiceMacro, SoundMacro, or the start of Windows. Keep the mouse over a badge to see which words or sounds.
+- **A macro is a card** with its name, a picture for each kind of step, its number of steps, how long it takes and when it was last edited. Badges tell what starts it: a shortcut, an event, a device's button, VoiceMacro, SoundMacro, or the start of Windows. Keep the mouse over a badge to see which words or sounds. Press it to change the shortcut or event, or to go straight to the button that plays the macro.
 - The two small buttons at the top right change between **cards and rows**.
 - **Play** on a card plays the macro without opening it, in the same way as in the editor. The card of a running macro glows, whatever started it, and its Play is Stop.
 - **Search** finds macros by name in every folder. **The star** makes a macro a favourite, and favourites are always first.
@@ -521,7 +521,7 @@ Connecting to Wi-Fi or a Bluetooth device is tried again until the time limit, 3
 
 | Step | What it does |
 | --- | --- |
-| Play or stop sounds | **Play a sound file** plays it at the volume that you choose. **Play the latest clip** plays the newest clip that ClipMacro recorded. **Stop sounds** stops the sounds that macros play. |
+| Play or stop sounds | **Play a sound file** plays it at the volume that you choose. It can start over until it is stopped, come and go slowly, and stop the other sounds of its group. **Play the latest clip** plays the newest clip that ClipMacro recorded. **Stop sounds** stops the sounds that macros play. |
 | Record sound | Starts, pauses or stops recording a device. The recording can be opened in ClipMacro, or cleaned and saved to a folder. More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
 | Wait for sound | Waits until one of the sounds on your list is heard, such as the sound of a game or a program. |
 | Text to speech | Reads a text aloud with the voice and on the sound device that you choose. |
@@ -631,11 +631,14 @@ After the answer, the keyboard goes back to the program that had it before the q
 | IF device is connected | Plays the steps inside when the device that you choose is connected, or with IF False when it is not. A device that is disabled in DeviceMacro is not connected. |
 | IF battery | See [Computer](#computer). |
 | Change a headset setting | Changes the noise control, the equalizer, your own voice in the headset or the volume of the microphone of an [Arctis Nova Pro Wireless](FEATURES-DEVICEMACRO.md#arctis-nova-pro-wireless). |
+| Change the lights of the keyboard | Colors or blinks the keys that you choose, or the whole keyboard, for a time or until the lights are given back. |
 | Launchpad and Stream Deck > Change page | Opens the next or previous page of pads or keys, or the one that you choose. |
 | Launchpad and Stream Deck > Lights and displays off (Stealth) | Turns the lights of the Launchpad or the displays of the Stream Deck off, or on again, while the pads and keys keep working. |
 | Launchpad and Stream Deck > Change Launchpad pad color | Gives a pad another color and light. |
+| Launchpad and Stream Deck > Play a light show on the Launchpad | Plays or stops a [light show](FEATURES-DEVICEMACRO.md#light-shows) that you have drawn. |
 | Game controller > Press a controller button | Presses, holds or releases a button of a controller that games see. |
 | Game controller > Move a controller stick | Moves the left or right stick in a direction, as far and as long as you choose. |
+| Game controller > Sticks move the mouse, on or off | Makes the [sticks of your controller](FEATURES-DEVICEMACRO.md#sticks-as-a-mouse) move the pointer and scroll, or ends it. |
 | Game controller > Steam Controller mouse mode on or off | Turns the mouse and keyboard of a Steam Controller on or off. |
 
 Pressing a button and moving a stick need a driver. See [Game controllers](FEATURES-DEVICEMACRO.md#game-controllers).
@@ -783,7 +786,7 @@ Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. I
 - It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play / Stop, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. The shortcuts of Pause and Stop work too, if you have set them. If it can't go on, it tells why.
 - The macros that it runs, the sounds that it plays and those that it waits for come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses, unless a **Text to speech** or **Ask Yes or No by voice** step has its own.
 - The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Change a window > Activate or close** or **Open a file or program** if it types something.
-- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the mouse mode of the Steam Controller, device profiles and checking a device, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
+- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the mouse mode of the Steam Controller, the lights of the keyboard, sticks as a mouse, device profiles and checking a device, OBS, Discord, and recording sound or playing the latest clip. DeviceMacro tells which ones they are.
 - Steps that wait for your voice download the speech model (490 MB) on a computer that does not have it. A voice, microphone or sound device that you chose must be on that computer too.
 - The file is about 32 MB, because all of DeviceMacro is in it. It does not follow later changes of the macro: compile it again.
 - It is not signed, so Windows may warn on another computer: choose **More info**, then **Run anyway**. Some antivirus programs may stop it.

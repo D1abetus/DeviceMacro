@@ -134,7 +134,7 @@ public sealed class KeyboardView : Control, IButtonPicture, ILivePicture
     const double MostHigh = 1.25;
 
     static double Unit(double width) => (width - 2 * Pad) / KeyMap.Width;
-    double Scale => Math.Min(Unit(Bounds.Width), (Bounds.Height - 2 * Pad) / KeyMap.Height);
+    double Scale => Math.Max(0, Math.Min(Unit(Bounds.Width), (Bounds.Height - 2 * Pad) / KeyMap.Height));
     /// <summary>The height of a usual key.</summary>
     double Tall => Math.Clamp((Bounds.Height - 2 * Pad) / KeyMap.Height, Scale, Scale * MostHigh);
     double Left => (Bounds.Width - Scale * KeyMap.Width) / 2;
@@ -151,6 +151,7 @@ public sealed class KeyboardView : Control, IButtonPicture, ILivePicture
     public override void Render(DrawingContext dc)
     {
         double u = Scale;
+        if (u <= 0) return;
         DrawBase(dc, new Rect(Left - Pad, 0, u * KeyMap.Width + 2 * Pad, Tall * KeyMap.Height + 2 * Pad));
         if (Lighting == null) return;
         LightRenderer.Render(Lighting(), _clock.Elapsed.TotalSeconds, _leds, Ripples, Feed, Paint);

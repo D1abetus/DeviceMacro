@@ -208,7 +208,7 @@ public class DevicePageTests
         Shot(w, "308-delete-profile");
         Click(w, "Delete");
         Assert.Single(model.Config.Profiles);
-        Assert.Equal(["Reconnect", "Disable", "Devices"], Lines(w, "device").Select(i => i.Header as string));
+        Assert.Equal(["Reconnect", "Disable", "Export buttons and settings", "Import buttons and settings", "Devices"], Lines(w, "device").Select(i => i.Header as string));
         Shot(w, "309-device-menu");
         w.Close();
         File.Delete(Paths.Config);

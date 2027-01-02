@@ -8,8 +8,8 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [ClipMacro](FEATURE
 
 **On this page**
 
-- **General:** [The parts of the app](#the-parts-of-the-app) · [Home page](#home-page) · [Search](#search) · [Icon by the clock](#icon-by-the-clock) · [Many windows](#many-windows) · [Buttons](#buttons) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Themes and text size](#themes-and-text-size) · [Backup](#backup)
-- **Devices:** [Devices](#devices) · [Many devices at once](#many-devices-at-once) · [Lights of the K95 Platinum](#lights-of-the-k95-platinum) · [Lights in the keyboard's memory](#lights-in-the-keyboards-memory) · [Older K95 RGB](#older-k95-rgb) · [K100, K55 RGB PRO and Vanguard Air 99](#k100-k55-rgb-pro-and-vanguard-air-99) · [G915, G913 and G815](#g915-g913-and-g815) · [G915 X](#g915-x) · [BlackWidow V4 Pro](#blackwidow-v4-pro) · [Keychron, Lemokey and GMMK Numpad](#keychron-lemokey-and-gmmk-numpad) · [SideWinder X4](#sidewinder-x4) · [G502 X PLUS](#g502-x-plus) · [Other G502 mice, G203, G305, G402, G403, G703, G900, G903 and G PRO Wireless](#other-g502-mice-g203-g305-g402-g403-g703-g900-g903-and-g-pro-wireless) · [MX Master](#mx-master) · [M705](#m705) · [Scimitar](#scimitar) · [Razer Naga Epic Chroma](#razer-naga-epic-chroma) · [Razer, SteelSeries and ASUS mice](#razer-steelseries-and-asus-mice) · [Powerplay](#powerplay) · [Launchpad](#launchpad) · [Stream Deck](#stream-deck) · [Game controllers](#game-controllers) · [G27](#g27) · [Other wheels and flight sticks](#other-wheels-and-flight-sticks) · [Keypads, dials and pedals](#keypads-dials-and-pedals) · [Arctis Nova Pro Wireless](#arctis-nova-pro-wireless)
+- **General:** [The parts of the app](#the-parts-of-the-app) · [Home page](#home-page) · [Search](#search) · [Icon by the clock](#icon-by-the-clock) · [Many windows](#many-windows) · [Buttons](#buttons) · [New devices](#new-devices) · [Ordinary keys](#ordinary-keys) · [Profiles](#profiles) · [Automatic profiles](#automatic-profiles) · [OBS and Discord](#obs-and-discord) · [Settings of the app](#settings-of-the-app) · [Themes and text size](#themes-and-text-size) · [Backup](#backup)
+- **Devices:** [Devices](#devices) · [Many devices at once](#many-devices-at-once) · [Lights](#lights) · [Lights of the K95 Platinum](#lights-of-the-k95-platinum) · [Lights in the keyboard's memory](#lights-in-the-keyboards-memory) · [Older K95 RGB](#older-k95-rgb) · [K100, K55 RGB PRO and Vanguard Air 99](#k100-k55-rgb-pro-and-vanguard-air-99) · [G915, G913 and G815](#g915-g913-and-g815) · [G915 X](#g915-x) · [BlackWidow V4 Pro](#blackwidow-v4-pro) · [Keychron, Lemokey and GMMK Numpad](#keychron-lemokey-and-gmmk-numpad) · [SideWinder X4](#sidewinder-x4) · [G502 X PLUS](#g502-x-plus) · [Other G502 mice, G203, G305, G402, G403, G703, G900, G903 and G PRO Wireless](#other-g502-mice-g203-g305-g402-g403-g703-g900-g903-and-g-pro-wireless) · [MX Master](#mx-master) · [M705](#m705) · [Scimitar](#scimitar) · [Razer Naga Epic Chroma](#razer-naga-epic-chroma) · [Razer, SteelSeries and ASUS mice](#razer-steelseries-and-asus-mice) · [Powerplay](#powerplay) · [Launchpad](#launchpad) · [Stream Deck](#stream-deck) · [Game controllers](#game-controllers) · [G27](#g27) · [Other wheels and flight sticks](#other-wheels-and-flight-sticks) · [Keypads, dials and pedals](#keypads-dials-and-pedals) · [Arctis Nova Pro Wireless](#arctis-nova-pro-wireless)
 
 ## The parts of the app
 
@@ -115,10 +115,28 @@ Click a button or key on the picture of a device, and a menu opens next to it. T
 | CPU, GPU and RAM | Stream Deck: shows how busy the computer is, or the temperature of the graphics card. |
 | Game controller | Pedals of a G27: moves a trigger or stick of the controller that games see, as deep as you press. |
 | MIDI | Launchpad: sends a note, a control change, a program change or a fader to music programs, from the memory of the Launchpad. |
+| Shows what happens | Stream Deck: shows the song that plays now, or the value of a variable. |
+| Claude Code | Stream Deck: shows how much of the limits is used, and answers when Claude Code asks for a permission. |
+| Light show | Launchpad: plays a [light show](#light-shows). |
+| Sticks as a mouse | Turns the [sticks of a game controller](#sticks-as-a-mouse) into a mouse, or back. |
 | Steam Controller | Turns the mouse and keyboard of a Steam Controller on or off. |
+| Long press, double press and more | Gives the button [more work](#many-things-on-one-button): a long press, a double press, the second layer, and moves of the mouse. |
 
 - **App volume**, under **Media buttons** in that menu and in the step **Change app volume** in macros, sets the volume of one app with a slider. With **Mute** beside the slider it mutes the app instead, and the next press lets it be heard again. If the app is not open, or has not played anything yet, a macro stops, goes on or goes to a label, as you choose in the step.
 - What a device can do beyond this is under [Devices](#devices).
+
+### Many things on one button
+
+**Long press, double press and more** in a button's menu has these. Each can have everything that a plain press can.
+
+| Way | How it is used |
+| --- | --- |
+| Long press | Hold the button for about half a second. |
+| Double press | Press twice quickly. The plain press then waits a moment, to see if there is another. |
+| In the second layer | Choose **Hold for the second layer** for one button of any device. While you hold it, every button that has something in its second layer does that instead. |
+| Hold and move up, down, left or right | Hold the button and move the mouse. A plain press without moving works as before. |
+
+- A button that only shows something, such as a clock, has no other ways.
 
 ### Copy, paste and undo
 
@@ -140,12 +158,34 @@ These work in the picture of every device that has buttons. The right mouse butt
 ### The page of a device
 
 - **Tabs:** each connected device has one with its picture. The dot is green when the device works, and the battery is in the corner. Hold the mouse on a tab to see the name.
-- **The bar:** the profile, then the sections of the device, such as Macro, Sensitivity and Lights. **⋯** beside the profile has New, Copy, Rename, Delete and Automatic. **⋯** at the right has Reconnect, Disable, the battery warning and Devices.
+- **The bar:** the profile, then the sections of the device, such as Macro, Sensitivity and Lights. **⋯** beside the profile has New, Copy, Rename, Delete and Automatic. **⋯** at the right has Reconnect, Disable, [Export and Import](#a-device-in-a-file), the battery warning and Devices.
 - **Colors:** a button with something set has a color and a small picture: purple for a macro, orange for a sound, blue for a key or a shortcut, turquoise for other actions and grey for a disabled one.
 - **Card under the mouse:** hold the mouse on a button that has something set to see what it does and the first steps of its macro. **Play** on the card plays the macro.
 - **List:** every button that has something set is under the picture, and on the Launchpad beside it. A click shows the button in the picture.
 - **Live:** a button that you press on the device flashes in the picture, and it glows green while its macro runs.
+- **Lights in the picture:** the colors of the lights can show faintly around the keys also under **Macro**. Turn it on in **Settings** on the page.
+- **Battery:** the charge is beside the name of a wireless device, with how long it lasts, such as *64%, lasts about 3 days*. Press it to see a curve of the last days. The estimate comes from how you have used the device during the last week, so it is known after a few hours of use and gets better from there. The levels are kept only on your computer.
+- **Bubble:** when the profile or the DPI changes while another program is in front, a small bubble tells it at the upper edge of the screen. Turn it off in **Settings** on the page.
+- **Size and theme:** the picture grows with the window, and it is light in light themes. Pages and sections slide in, unless movement is turned off in **Settings > Theme**.
 - **Glow:** the color of the device's lights shines behind the page. Turn it off in **Settings** on the page.
+
+### A device in a file
+
+**Export buttons and settings** in **⋯** at the right saves what the device has in the profile in use to one file that you can give to somebody else: buttons, lights, speeds, pages, and the macros, sounds and pictures that they use. **Import buttons and settings** brings such a file to a device of the same kind.
+
+- It goes to a new profile, which is otherwise a copy of the one in use, or in the place of what the device has now. In that case the old buttons and settings are first saved to a file in `%APPDATA%\DeviceMacro\backups`.
+- A macro that you already have is not added again, and a shortcut that is in use here is left out.
+- Only import files from people you trust, because macros can open programs and type.
+
+### New devices
+
+When something is plugged in for the first time, a small window tells one of these:
+
+- **It is ready.** DeviceMacro knows the device, and its tab appears.
+- **It is a Logitech device that is not supported yet, and this is what it has:** buttons, G-keys, speed, lights or battery. DeviceMacro asks this with questions that change nothing. **Try its buttons** lets its buttons tell only this window about presses for 20 seconds, and nothing is saved in the device. **Copy what it told** gives the text that is needed for adding support.
+- **It can't be used.** Devices of other makers are known only by their number, and nothing is sent to an unknown one, because a wrong command can break a device.
+
+Each device is told about once. **Devices** in **⋯** lists everything that is connected, with **Check** beside other Logitech devices and receivers. Turn the window off in **Settings** on the page of a device.
 
 ## Ordinary keys
 
@@ -218,7 +258,7 @@ The menu of every button has **OBS** and **Discord**, and macros have the same s
 
 ## Themes and text size
 
-- **Theme:** changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices and sounds stay dark in all of them.
+- **Theme:** changes the colors of all windows at once: Dark, which is the first one, Black, Light, Blue, Purple, Green or Red. The pictures of devices are light in Light, and the pictures of sounds stay dark in all of them.
 - **Follow Windows:** dark or light as Windows is now, with the accent color of Windows. It changes by itself when Windows does.
 - **Your own theme:** **Make your own** takes a main color and a background, and works out the other colors so that all texts can be read. **Save to a file** gives it to a friend, who takes it with **Open a theme file**.
 - **Text size:** 90 to 150 %. Buttons and pictures grow with the texts. A window that is too small for the size shows the biggest one that fits.
@@ -282,9 +322,16 @@ Some devices don't tell a number of their own, or can't be used many at once:
 - The Naga Epic Chroma and the [mice whose buttons send keys](#razer-steelseries-and-asus-mice) all use the keys F13 to F24, so only one of them can have macros at a time.
 - One Keychron or Lemokey keyboard, Naga, Powerplay mat, Arctis base station and one Steam Controller for each receiver is used at a time.
 
+## Lights
+
+- **Same lights on all devices**, under the lights of every device, gives the keyboard, the mouse, the mat and the lit pads of the Launchpad one color or effect. Each device keeps its own lights, and they come back when you turn it off.
+- Macros can change the lights of the keyboard, such as blinking a key when something is ready. See [Devices](FEATURES-MACRO-RECORDER.md#devices).
+
 ## Lights of the K95 Platinum
 
-- **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle, Ripple from pressed keys, or Off.
+- **Lights:** color per key, the 19-part light bar, brightness, and Static, Breathing, Rainbow wave, Color cycle, Ripple or a wave from pressed keys, a gradient of two colors, Rain, Stars, Fire, Music, or Off.
+- **Music:** the keys are bars that follow everything the computer plays, with low sounds on the left. DeviceMacro listens to it only while lights show it, and records nothing.
+- **What keys show:** F1 to F12 can be a meter of the volume, a timer, the processor, the graphics card or the memory, and one key can blink when the battery of a wireless device is low.
 - The keyboard's brightness key steps the brightness, and its lock key turns the Windows key off and on.
 
 ## Lights in the keyboard's memory
@@ -431,7 +478,7 @@ The first Powerplay mat has a LIGHTSPEED receiver inside. The Powerplay 2 only c
 
 Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launchpad, Mini and S (these show only red, green and mixes of the two).
 
-- Click a pad to choose what it does. On the right, give it a label, a color and a light: static, pulse, blink, rainbow, ripple, lines or off.
+- Click a pad to choose what it does. On the right, give it a label, a color and a light: static, pulse, blink, rainbow, ripple, lines or off. The small buttons above them copy, cut, paste, clear, undo and select all.
 - **Ripple** sends a ring of light in the pad's color over the other pads when you press it, and **Lines** send lines of light in all directions, up and down, or to the sides. Each also has an **Off** version, such as **Ripple Off**: the pad itself is always dark, also while its macro runs, and only a press sends out light.
 - Each profile has up to 16 pages. The "Go to page" step of a macro opens one.
 - Drop a sound file on a pad, and the pad plays it. If the pad does something already, you are asked first. More files at once go to the next free pads.
@@ -439,12 +486,31 @@ Works with the Launchpad Mini MK3, X, Pro MK3, MK2, Pro, and the original Launch
 - A pad turns white while its macro runs (unless its light is off), and pressing it again stops the macro.
 - "Change Launchpad pad color" in a macro gives its pad another look, or its own look back when it has that one already.
 - **Stealth** turns all lights off while the pads keep working.
-- **Brightness of all lights**, under a pad's light, dims the whole Launchpad on every page and in every profile.
+- **Lights** above the pads has the brightness of the whole Launchpad on every page and in every profile, the [same lights on all devices](#lights), and bars of the music on the open page. The pads still do what they are set to do while they show the music.
 - **Launchpad settings** has the audio devices. "Play sound" steps are heard on the audio output, and on a second one if you choose it. An audio input, such as a microphone, is heard on the second output together with the sounds. With a virtual audio cable there, others in a call hear both.
 - **Save to Launchpad** stores the open page in the memory of a Launchpad Mini MK3 (in **Drums**, **Keys** or **User**) or Launchpad X (in **Custom 1** to **4**), and those pads then work without DeviceMacro. See [below](#pads-in-the-launchpads-memory).
 - **Export** in **Launchpad settings** saves the pads of all profiles and their macros to a file, and **Import** brings them in again.
 - **Import from Launchpad Macro** shows when that app has pads on this computer. It brings in the profiles, pages and pads of [Launchpad Macro](https://github.com/D1abetus/LaunchpadMacro), and changes nothing there. If the current profile has no pads, the open Launchpad Macro profile goes there. The others become new profiles with the current keyboard and mouse settings.
 - Don't run both apps at once.
+
+### Sound board
+
+A sound on a pad can also do these, in the settings of the **Play a sound** step:
+
+- start over without a pause until it is stopped with the same pad
+- come to full volume slowly, and go quiet slowly when it is stopped
+- have a volume of its own
+- belong to a group, in which a new sound stops the one before it.
+
+### Light shows
+
+**Light shows** above the pads is for drawing small films on the pads.
+
+- Choose a color and click pads, or draw over many. The right mouse button erases.
+- **+ Image** adds a copy of the image, so that only what moves needs to be drawn. The arrows move the whole image by one pad.
+- **Play** shows it on the real Launchpad too. Each image stays for the time that you choose, from 50 to 5000 milliseconds.
+- **Dark pads keep their own light** draws the show over the page instead of hiding it.
+- **Light show** in the menu of a pad plays one, and so does the step **Play a light show on the Launchpad** in a macro: some times over, or until it is stopped.
 
 ### Many pads at once
 
@@ -477,6 +543,10 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - The Ajazz AKP153 and Mirabox HSV293S (Stream Dock) work the same way. They tell only when a key is pressed and not when it comes up, so holding a key does not repeat a macro or start a counter over. Quit the Stream Dock app first.
 - Click a key to choose what it does. On the right, give it a text, a color and a picture. Without a text, the key shows what it does. A key is black until you choose a color.
 - Each profile has up to 32 pages. **Pages** in the menu of a key has **Next page**, **Previous page** and **Go to page**, and macros have the same steps.
+- **Icons:** **All icons** opens a library of over 5000 icons with a search. A few that fit what the key does are suggested beside it. The color and size of an icon can be chosen.
+- **Style** above the keys gives the whole page one look: neon, glass or a single color. New keys get it too.
+- **When it is on**, or muted, or another state of what the key does, a key can have another color, icon or picture. It works with microphones and sounds in Discord and OBS, and with scenes, streams and recordings in OBS.
+- **Shows what happens** in the menu of a key has the song that plays now with its picture, in any program that tells it to Windows, and a press pauses it. It also has the value of a variable of your macros.
 - **Page indicator**, also in **Pages**, makes the key show the number and name of the open page. Pressing it does nothing.
 - **CPU, GPU and RAM** in the menu of a key shows how busy that part of the computer is, once a second, as in the Task Manager. The temperature of the graphics card is there too. That of the processor is not, because it needs a driver.
 - **Stealth** turns all displays and lights off while the keys keep working. It is a button in the window, a choice in the menu of a key and a step of a macro.
@@ -491,6 +561,15 @@ Made for the Stream Deck (all versions with 15 keys), Mini, XL, Neo, +, + XL, St
 - On the Neo, the two touch keys change the page until you choose something else for them, and the small display shows the page's name.
 - Pictures are copied to `%APPDATA%\DeviceMacro\key-images`. GIFs and animated WebP pictures move on the key. One of more than 2048 x 2048 pixels or 30 MB stands still.
 - Elgato's own app must not run at the same time. Its profiles and plugins are not brought in.
+
+### Claude Code on a key
+
+**Claude Code** in the menu of a key has the part of the five hour and the weekly limit that is used, and **Allow** and **Deny**, which light up when Claude Code asks for a permission.
+
+- Press **Connect Claude Code** beside the key first. It adds two lines to your own settings of Claude Code, in `.claude\settings.json`, after copying the file. **Disconnect** takes them out.
+- Everything stays on this computer. DeviceMacro sends nothing to the internet for this.
+- The use comes only on a plan that has limits, and while you use Claude Code. If you have a status line of your own there, it is left alone, and the use can't be shown.
+- If no key answers in time, or no Stream Deck with such keys is connected, Claude Code asks in its own window as usual.
 
 ### Many keys at once
 
@@ -510,8 +589,16 @@ Its tab has a picture of it, and every button, arrow and trigger can have a macr
 - 8BitDo controllers work in their X and D modes, and the S mode shows them as a Switch Pro controller. In the D mode their back buttons have macros of their own. In the X mode, and on the Razer, GameSir, Nacon and Turtle Beach controllers, Windows does not tell about the back buttons: they press what the controller itself has been set to press.
 - A GameSir T4n Pro Super Nova works with a cable or its receiver, not over Bluetooth.
 - A button that you have not changed works as itself: B is B and Y is Y. **Default** in its menu brings that back.
-- Games go on seeing the buttons of these controllers also when they have a macro, because hiding them would need a driver. The sticks can't start macros.
+- Games go on seeing the buttons of these controllers also when they have a macro, because hiding them would need a driver. The sticks can't start macros, but they can work [as a mouse](#sticks-as-a-mouse).
 - **Back and pads** has the buttons that only some controllers have: the back buttons of the Steam Controllers, the DualSense Edge and 8BitDo controllers, the C buttons of the 8BitDo 64, and the quick access button and pressed pads of the Steam Controllers.
+
+### Sticks as a mouse
+
+**Sticks as a mouse** on the page of a controller makes one stick move the pointer and the other scroll.
+
+- Choose which stick it is, and the speeds. Each profile has settings of its own.
+- A button of any device turns it on and off (**Sticks as a mouse** in its menu), and so does a step of a macro. For clicking, choose **Mouse click** for two buttons.
+- Games that use the controller see the sticks too, so turn it off before you play.
 
 ### Steam Controllers
 

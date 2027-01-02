@@ -24,6 +24,8 @@ Object model      YOLOX-m. Copyright (c) 2021-2022 Megvii Inc. Recognizes object
 Background model  U2-Net. By Xuebin Qin and others. Finds the main thing in an image. Apache License 2.0. Not a part of the
                   program: it is downloaded from https://github.com/danielgatis/rembg when it is first needed.
                   https://github.com/xuebinqin/U-2-Net
+Tabler Icons      Copyright (c) 2020-2026 Paweł Kuna. The icons for the keys of a Stream Deck. MIT License.
+                  https://github.com/tabler/tabler-icons
 prompt_fi.wav     Made with the Piper voice fi_FI-harri-medium, whose recordings are CC0.
 ZXing-C++         Copyright 2016 Nu-book Inc. and 2020 onwards Axel Waggershauser, from ZXing by the ZXing authors. Reads barcodes
                   and QR codes, and makes QR codes. Apache License 2.0. https://github.com/zxing-cpp/zxing-cpp

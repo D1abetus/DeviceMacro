@@ -480,7 +480,7 @@ public partial class UiTests
         }
         Tab("Vanguard Air 99");
         ClickAll(w, w.Bragi!.View, w.Bragi.Buttons, Bragi.Vanguard.Controls.Select(c => c.Id));
-        w.Bragi.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 4 }).SelectedIndex = 3;
+        w.Bragi.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 } l && l[4] == "Lights off").SelectedIndex = 4;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(LightEffect.Off, model.Profile.Lighting.Effect);
         await Wait.Until(() => corsair.Color == Rgb.Black, "dark");

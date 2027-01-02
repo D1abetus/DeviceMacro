@@ -762,6 +762,7 @@ public partial class UiTests
         }
         ClickKey("1,0");
         Choose(page.Buttons, "Clock, timer and counter", "Clock", "Time and date");
+        page.Buttons.CloseMenu();
         ClickKey("2,0");
         Choose(page.Buttons, "Clock, timer and counter", "Clock", "Time with seconds");
         Assert.Equal("Clock: time with seconds", MacroText.Describe(model.Config, DeviceIds.StreamDeck, "1/2,0", ""));

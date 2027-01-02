@@ -122,7 +122,7 @@ public sealed class NagaPage : PicturePage
             if (redraw) Show(MouseSection.Lights);
         }, false);
         all.Children.Add(Ui.Hint("The wheel and the side buttons get the same light. The mouse stores it, so it stays also without DeviceMacro."));
-        return Ui.Card(new ScrollViewer { Content = all });
+        return Ui.Card(new ScrollViewer { Content = new SameLightsPanel(_model, DeviceIds.Naga, all) });
     }
 
     public override void Reload()

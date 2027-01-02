@@ -14,6 +14,7 @@ The licenses of the parts that are in the program are in [THIRD-PARTY.txt](THIRD
 | Separating vocals | The UVR-MDX-NET-Voc_FT model of [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) by Anjok07 and its developers |
 | Recognizing objects | The YOLOX-m network of [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) by Megvii |
 | Removing the background of an image | [U2-Net](https://github.com/xuebinqin/U-2-Net) by Xuebin Qin and others |
+| Icons for the keys of a Stream Deck | [Tabler Icons](https://github.com/tabler/tabler-icons) by Paweł Kuna |
 | Barcodes and QR codes | [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) and [Zint](https://github.com/zint/zint) |
 | Pressing a game controller | ViGEm Client and the [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver, which you install yourself |
 
