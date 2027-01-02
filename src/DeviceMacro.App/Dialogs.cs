@@ -244,7 +244,7 @@ public sealed class RecorderSettingsWindow : Dialog
         var tabs = new TabControl
         {
             Width = 560, Height = 610, Padding = new Thickness(0, 14, 0, 0),
-            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()), Tab("Look", Look()) }
+            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()), Tab("Look", Look()), Tab("Variables", Kept()) }
         };
         tabs.SelectionChanged += (_, _) => { foreach (var p in _pickers) p.Stop(); };
         SetBody(tabs);
@@ -307,6 +307,33 @@ public sealed class RecorderSettingsWindow : Dialog
             Ui.Row(new TextBlock { Text = "Size of the steps in the list" }, rows),
             Ui.Hint("By the size of the macro: the lines get smaller by themselves when the steps do not fit in the window."),
             Check("Show only the pictures of the step menus", S.SmallMenus, v => S.SmallMenus = v));
+    }
+
+    /// <summary>The variables that are kept after the app closes.</summary>
+    Control Kept()
+    {
+        var list = new StackPanel { Spacing = 6 };
+        void Show()
+        {
+            list.Children.Clear();
+            var all = _model.Variables.Remembered();
+            if (all.Count == 0) list.Children.Add(new TextBlock { Text = "No variable is kept yet." });
+            foreach (var (name, value) in all)
+            {
+                var forget = Ui.Button("Forget", () => { _model.Variables.Remember(name, false); Show(); }, "The value is not kept any more after DeviceMacro closes");
+                AutomationProperties.SetName(forget, $"Forget {name}");
+                var box = new TextBox { Text = value, AcceptsReturn = value.Contains('\n'), MaxHeight = 90 };
+                AutomationProperties.SetName(box, name);
+                box.TextChanged += (_, _) => { if (box.Text is { } t && t.Length <= MacroVariables.MostLetters) _model.Variables.Set(name, t); };
+                var row = new Grid { ColumnDefinitions = new("150,*,Auto"), ColumnSpacing = 8 };
+                row.Children.AddRange([new TextBlock { Text = name, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }, box, forget]);
+                Grid.SetColumn(box, 1);
+                Grid.SetColumn(forget, 2);
+                list.Children.Add(row);
+            }
+        }
+        Show();
+        return Ui.Column(list, Ui.Hint("These variables keep their values when DeviceMacro closes. A macro asks for it in the step Create variable. They are saved as plain text on this computer."));
     }
 
     /// <summary>Blocking is only allowed after the shortcut that stops it has been seen to work.</summary>

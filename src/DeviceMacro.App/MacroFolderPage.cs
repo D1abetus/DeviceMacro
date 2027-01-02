@@ -48,6 +48,7 @@ public sealed class MacroFolderPage : UserControl
     public event Action<Macro, bool>? OpenRequested;
     /// <summary>A macro was taken into use, or none.</summary>
     public event Action<Macro?>? Used;
+    readonly Button _bin = new() { Content = "Recycle bin", IsVisible = false };
 
     /// <param name="home">The folder that is open first.</param>
     /// <param name="used">Tells which macro is in use now. Null when nothing is being chosen.</param>
@@ -61,6 +62,18 @@ public sealed class MacroFolderPage : UserControl
         var import = Ui.Button("Import", () => _ = Import(), "Adds the macros of an exported file or a backup. Only import files you trust, because macros can open programs and type.");
         // Where a macro is chosen for a button there is only what that needs.
         import.IsVisible = used == null;
+        _bin.Click += async (_, _) =>
+        {
+            var w = new BinWindow(_model);
+            await w.Open(_bin);
+            if (w.Restored is { } back)
+            {
+                (_folder, _current, _reveal) = (back.Folder, back.Id, back.Id);
+                _search.Text = "";
+            }
+            Load();
+        };
+        ToolTip.SetTip(_bin, $"Deleted macros can be taken back for {MacroStore.DaysInBin} days");
         AutomationProperties.SetName(_search, "Search macros");
         ToolTip.SetTip(_search, "Finds macros by their name in every folder");
         string last = "";
@@ -77,8 +90,8 @@ public sealed class MacroFolderPage : UserControl
             _search.Text = "";
             e.Handled = true;
         };
-        var top = new Grid { ColumnDefinitions = new("Auto,Auto,*,Auto"), ColumnSpacing = 8 };
-        Place(top, [create, import, _search, _order], Grid.SetColumn);
+        var top = new Grid { ColumnDefinitions = new("Auto,Auto,Auto,*,Auto"), ColumnSpacing = 8 };
+        Place(top, [create, import, _bin, _search, _order], Grid.SetColumn);
 
         // Drawing a box over the macros checks them, when it begins beside them. With Ctrl the earlier ones stay checked.
         _scroll.Padding = new(0, 0, 14, 0);
@@ -160,6 +173,8 @@ public sealed class MacroFolderPage : UserControl
         ShowOrder();
         ShowMacros(shown);
         ShowInUse();
+        int dropped = _used != null ? 0 : _model.Kept.DroppedCount();
+        (_bin.IsVisible, _bin.Content) = (dropped > 0, $"Recycle bin ({dropped})");
         ShowTools();
     }
 
@@ -885,10 +900,9 @@ public sealed class MacroFolderPage : UserControl
         string where = users.Count > 12 ? $"{string.Join(", ", users.Take(12))} and {users.Count - 12} more" : string.Join(", ", users);
         Ui.Confirm(from, users.Count == 0 ? $"Delete {what}? No button uses {(gone.Count == 1 ? "it" : "them")}." : $"Delete {what}? These buttons go back to their default: {where}.", gone.Count == 1 ? "Delete macro" : "Delete macros", () =>
         {
-            foreach (var m in gone) Config.DeleteMacro(m);
             _checked.Clear();
             _current = null;
-            _model.Touch();
+            _model.DeleteMacros(gone);
         });
     }
 }

@@ -126,6 +126,8 @@ public sealed class MacroStep
     public int? Alike { get; set; }
     /// <summary>For a click with an <see cref="Image"/>: where in the image the click goes, from its left and top. The image is looked for first, and X and Y are where it was when it was recorded.</summary>
     public List<int>? Aim { get; set; }
+    /// <summary>For a "Create variable" step: the value is kept also after the app closes, and then the value at the start is only for the first time.</summary>
+    public bool? Remember { get; set; }
     /// <summary>How exactly a spoken word must match, 0 to 1. Null is <see cref="VoiceCommands.UsualThreshold"/>.</summary>
     public double? Threshold { get; set; }
     /// <summary>False when a spoken word counts only on its own. Otherwise it can be a part of a longer sentence, as in VoiceMacro.</summary>
@@ -756,6 +758,7 @@ public sealed partial class Config
 [JsonSerializable(typeof(Config))]
 [JsonSerializable(typeof(Profile))]
 [JsonSerializable(typeof(Macro))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(PadState))]
 [JsonSerializable(typeof(DeckState))]
 [JsonSerializable(typeof(PadFile))]

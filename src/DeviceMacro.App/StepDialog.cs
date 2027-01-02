@@ -240,8 +240,9 @@ public sealed class StepDialog : Dialog
             Hint("Without this, a step that fails stops the macro. This is for the steps after it in the same branch, and for one failure. To catch the next one too, let the macro come to this step again.")],
         StepKind.WriteLog => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), Hint("The line gets the time in front. The log is in the settings of the home page, on the Log tab.")],
         StepKind.CreateVariable => [Field("Name of the variable", Box(s.Variable, "Such as count", v => s.Variable = MacroVariables.Clean(v), 220)), Field("Value at the start (optional)", Fillable(Lines(s.Text, v => s.Text = v))),
-            Check("Keep the value if the variable already exists", s.Keep, v => s.Keep = v),
-            Hint("In the texts of other steps, write the name in braces, such as {count}, and the macro puts the value there. All macros share the variables, and the values are gone when DeviceMacro closes.")],
+            Check("Keep the value also after DeviceMacro closes, such as a counter", s.Remember, v => Redraw(() => s.Remember = v)),
+            .. s.Remember == true ? new Control[] { Hint("The value at the start is used only the first time. The kept values are in Settings > Variables.") } : [Check("Keep the value if the variable already exists", s.Keep, v => s.Keep = v)],
+            Hint("In the texts of other steps, write the name in braces, such as {count}, and the macro puts the value there. All macros share the variables.")],
         StepKind.SetVariable => [VariableChoice(s), Field("New value", Pick<bool>([("Text", false), ("What is on the clipboard", true)], s.FromClipboard == true, v => Redraw(() => s.FromClipboard = v ? true : null))),
             .. s.FromClipboard == true ? Array.Empty<Control>() : [Fillable(Lines(s.Text, v => s.Text = v))], CreateVariableToo(s)],
         StepKind.IfVariable =>

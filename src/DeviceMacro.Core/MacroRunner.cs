@@ -1308,7 +1308,8 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 break;
             case StepKind.PadStealth: foreach (var p in player.Pads.For(slot)) p.ToggleStealth(); break;
             case StepKind.CreateVariable:
-                if (s.Keep != true || player.Variables.Get(s.Variable) == null) SetVariable(s.Variable, s.Text ?? "");
+                if (s.Keep != true && s.Remember != true || player.Variables.Get(s.Variable) == null) SetVariable(s.Variable, s.Text ?? "");
+                if (s.Remember == true) player.Variables.Remember(s.Variable);
                 break;
             case StepKind.SetVariable:
                 if (s.CreateMissing != true) ValueOf(s.Variable);

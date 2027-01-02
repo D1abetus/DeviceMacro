@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace DeviceMacro.Core;
 
 /// <summary>
-/// The variables of macros: texts that have a name. All macros share them, and they are gone when the app closes.
+/// The variables of macros: texts that have a name. All macros share them, and they are gone when the app closes, unless a step has asked to keep them.
 /// Capitals do not count in the names. In the texts of a step, {name} is the value of a variable.
 /// </summary>
 public sealed partial class MacroVariables
@@ -34,7 +34,43 @@ public sealed partial class MacroVariables
         string clean = Clean(name);
         if (clean.Length == 0) throw new InvalidOperationException("No variable is chosen.");
         if (value.Length > MostLetters) throw new InvalidOperationException($"The text is too long for the variable \"{clean}\".");
-        lock (_lock) _values[clean] = value;
+        bool kept;
+        lock (_lock)
+        {
+            kept = _remembered.Contains(clean) && _values.GetValueOrDefault(clean) != value;
+            _values[clean] = value;
+        }
+        if (kept) RememberedChanged?.Invoke();
+    }
+
+    readonly HashSet<string> _remembered = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>A variable that is kept after the app closes, or the list of them, has changed. Called on any thread.</summary>
+    public event Action? RememberedChanged;
+
+    /// <summary>Keeps a variable also after the app closes, or not any more.</summary>
+    public void Remember(string? name, bool on = true)
+    {
+        string clean = Clean(name);
+        lock (_lock) if (clean.Length == 0 || !(on ? _remembered.Add(clean) : _remembered.Remove(clean))) return;
+        RememberedChanged?.Invoke();
+    }
+
+    /// <summary>The variables that are kept, with their values.</summary>
+    public Dictionary<string, string> Remembered()
+    {
+        lock (_lock) return _remembered.Where(_values.ContainsKey).Order(StringComparer.OrdinalIgnoreCase).ToDictionary(n => n, n => _values[n]);
+    }
+
+    /// <summary>Brings back what <see cref="Remembered"/> gave the last time.</summary>
+    public void Recall(IReadOnlyDictionary<string, string> kept)
+    {
+        lock (_lock)
+            foreach (var (name, value) in kept)
+                if (Clean(name) is { Length: > 0 } clean && value?.Length <= MostLetters)
+                {
+                    _remembered.Add(clean);
+                    _values.TryAdd(clean, value);
+                }
     }
 
     /// <summary>What a key is called, in a variable that gets what was pressed and in one that tells what to press.</summary>

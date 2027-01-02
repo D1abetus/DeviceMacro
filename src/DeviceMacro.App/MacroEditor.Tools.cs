@@ -174,6 +174,22 @@ public sealed partial class MacroEditor
         _pane.TakeFocus();
     }
 
+    async void ShowVersions()
+    {
+        var w = new VersionsWindow(_model, Macro);
+        if (!await w.Open(this) || w.Chosen is not { } old) return;
+        // What is here now becomes a version too.
+        _model.Kept.Keep(Macro, DateTime.UtcNow);
+        _before = null;
+        Use(_panes[0]);
+        ChangeBranches(() =>
+        {
+            Macro.Steps = [.. old.Macro.Steps.Select(s => s.Copy())];
+            Macro.Branches = old.Macro.Branches is { Count: > 0 } b ? [.. old.Macro.Copy().Branches!] : null;
+        });
+        _versionFrom = DateTime.UtcNow;
+    }
+
     // --- find and replace, and the check -----------------------------------------------
 
     async void Replace()

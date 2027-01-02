@@ -77,6 +77,7 @@ public sealed partial class MacroEditor : UserControl
     public MacroEditor(AppModel model, Macro macro)
     {
         (_model, Macro) = (model, macro);
+        BeginVersion();
         _pane = MakePane(null);
         _panes.Add(_pane);
         var r = model.Recorder;
@@ -365,7 +366,7 @@ public sealed partial class MacroEditor : UserControl
             Item("Edit", EditSelected, new KeyGesture(Key.Enter)), .. StepActions(), new Separator(), Item("Cut", Cut, new KeyGesture(Key.X, KeyModifiers.Control)), Item("Copy", Copy, new KeyGesture(Key.C, KeyModifiers.Control)),
             Item("Paste", Paste, new KeyGesture(Key.V, KeyModifiers.Control)), Item("Delete", DeleteSelected, new KeyGesture(Key.Delete)), new Separator(),
             Item("Select all", () => _pane.SelectAll(), new KeyGesture(Key.A, KeyModifiers.Control)), Item("Edit all selected waits", EditDelays), new Separator(),
-            Item("Find and replace", Replace, new KeyGesture(Key.H, KeyModifiers.Control)), Item("Tidy up", Tidy)
+            Item("Find and replace", Replace, new KeyGesture(Key.H, KeyModifiers.Control)), Item("Tidy up", Tidy), Item("Older versions", ShowVersions)
         ])
             menu.Items.Add(i);
         return menu;
@@ -441,6 +442,7 @@ public sealed partial class MacroEditor : UserControl
         NeedName();
         if (!_model.Save()) return;
         Saved = true;
+        BeginVersion();
         _save.Content = "Saved ✓";
         _savedShown.Stop();
         _savedShown.Start();
@@ -1022,8 +1024,27 @@ public sealed partial class MacroEditor : UserControl
         Changed();
     }
 
+    /// <summary>The macro as it was before the changes that are being made, until it has been kept as an older version.</summary>
+    Macro? _before;
+    DateTime _versionFrom;
+    /// <summary>A long work gets more than one version.</summary>
+    static readonly TimeSpan VersionTime = TimeSpan.FromMinutes(15);
+
+    void BeginVersion() => (_before, _versionFrom) = (Macro.Copy(), DateTime.UtcNow);
+
+    void KeepVersion()
+    {
+        if (_before is { } b)
+        {
+            _model.Kept.Keep(b, DateTime.UtcNow);
+            (_before, _versionFrom) = (null, DateTime.UtcNow);
+        }
+        else if (DateTime.UtcNow - _versionFrom > VersionTime) BeginVersion();
+    }
+
     void Changed()
     {
+        KeepVersion();
         _model.Remember(RecentKind.Macro, Macro.Id);
         _model.Edited(Macro);
     }

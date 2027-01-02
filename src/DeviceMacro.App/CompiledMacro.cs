@@ -45,6 +45,8 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
             Library = config.Macros.ToDictionary(m => m.Id), Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}")
         };
         (_player.Variables.KeyName, _player.Variables.ReadImage) = (KeyLabels.InMacro, ImageFile.Read);
+        // Each program has values of its own, because two of them, or the app, would write over each other's.
+        _parts.Add(new VariableFile(_player.Variables, Path.Combine(Paths.Folder, "compiled", $"{string.Concat(_macro.Id.Where(char.IsAsciiLetterOrDigit))}-variables.json"), Log.Write));
         _parts.AddRange([_player, gamepad, _keys, .. new object?[] { sounds, watcher, voice }.OfType<IDisposable>()]);
         void Changed()
         {

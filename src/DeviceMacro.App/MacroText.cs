@@ -580,6 +580,7 @@ public static class MacroText
         void Add(bool when, string text) { if (when) all.Add(text); }
         Add(s is { Kind: StepKind.Obs, Obs: ObsAction.Source } && !string.IsNullOrWhiteSpace(s.Title), $"in the scene {s.Title}");
         Add(s.InWindow == true, "in the window in front");
+        Add(s.Remember == true, "kept after DeviceMacro closes");
         Add(s.Image != null && s.Kind is StepKind.Click or StepKind.MouseDown, "finds the button by its picture");
         Add(s.RandomPixels > 0 || StepNumbers.Any(s, StepNumbers.RandomPixels), $"± {Number(s, StepNumbers.RandomPixels, s.RandomPixels)} px");
         bool stays = s.MoveThere != true && s.Kind is StepKind.FindPixel or StepKind.WaitPixel or StepKind.IfPixel or StepKind.FindImage or StepKind.WaitImage or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.IfCode or StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject;

@@ -125,6 +125,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         Connections.Problem += text => Post(() => Say(text));
         _player.Devices = this;
         (_player.Variables.KeyName, _player.Variables.ReadImage) = (KeyLabels.InMacro, ImageFile.Read);
+        _kept = new(_player.Variables, Paths.Variables, Log.Write);
+        Kept = new(Paths.Folder) { Log = Log.Write, Gone = m => { lock (_stepRecordings) _stepRecordings.UnionWith(new Config { Macros = [m] }.StepRecordings); } };
         // The person asked for these lines, so they come also when the log leaves out what macros do.
         _player.Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}");
         _player.Obs = Obs = new ObsLink(Connections);
@@ -159,7 +161,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
             _player.Hearing = Hearing = new(audio, Paths.Recordings);
             _newMonitor = s => new SoundListener(audio, _player, Paths.Recordings, s);
         }
-        _stepRecordings = [.. Config.StepRecordings];
+        lock (_stepRecordings) _stepRecordings.UnionWith(Config.StepRecordings);
+        Kept.Clean(DateTime.UtcNow);
         if (audio != null && speech != null)
         {
             var shared = new SharedSpeech(speech);
@@ -211,7 +214,36 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public SoundListener? MonitorOf(SoundSettings s) => _newMonitor?.Invoke(s.ToTest());
 
     /// <summary>The files of sounds that steps use or have used since the app started. Those that no step needs any more are removed at the end, because Cancel and Undo can still bring a step back.</summary>
-    readonly HashSet<string> _stepRecordings;
+    readonly HashSet<string> _stepRecordings = [];
+    readonly VariableFile _kept;
+    /// <summary>Older versions of macros, and the deleted ones.</summary>
+    public MacroStore Kept { get; }
+
+    /// <summary>Deletes macros so that they can be taken back from the recycle bin.</summary>
+    public void DeleteMacros(IReadOnlyList<Macro> macros)
+    {
+        foreach (var m in macros)
+        {
+            if (m.AllSteps.Any()) Kept.Drop(m, DateTime.UtcNow);
+            Config.DeleteMacro(m);
+        }
+        Touch();
+    }
+
+    /// <summary>Takes a macro back from the recycle bin. Its shortcut comes along if nothing else has the keys now.</summary>
+    public Macro Restore(KeptMacro kept)
+    {
+        var m = kept.Macro.Copy();
+        if (Config.FindMacro(m.Id) != null) m.Id = Macro.NewId();
+        m.Name = Config.FreeMacroName(m.Name);
+        if (Config.Folders.All(f => f.Id != m.Folder)) m.Folder = Config.General;
+        if (m.HotKey is { } k && Shortcuts.Problem(Config, k.Keys, []).Length > 0) m.HotKey = null;
+        Config.Macros.Add(m);
+        Kept.Remove(kept, true);
+        Touch();
+        return m;
+    }
+
     /// <summary>Saves a sound for a step, and returns the name of its file.</summary>
     public string SaveStepSound(float[] recording)
     {
@@ -622,6 +654,10 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public void DropRecordings(IEnumerable<string> files)
     {
         var used = Config.Recordings.ToHashSet();
+        files = [.. files.Where(f => f.Length > 0 && !used.Contains(f))];
+        if (!files.Any()) return;
+        // A macro that can still be taken back needs its sounds.
+        used.UnionWith(new Config { Macros = [.. Kept.All()] }.StepRecordings);
         foreach (string f in files.Where(f => f.Length > 0 && !used.Contains(f)))
             try { File.Delete(Path.Combine(Paths.Recordings, f)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Recording not removed: {e.Message}"); }
@@ -1211,6 +1247,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         foreach (var v in _voices) v.Dispose();
         foreach (var s in _soundListeners) s.Dispose();
         _player.Dispose();
+        _kept.Dispose();
         Commands?.Dispose();
         Clips?.Dispose();
         Obs.Dispose();
