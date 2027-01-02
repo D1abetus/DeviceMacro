@@ -113,7 +113,7 @@ public sealed partial class ClipPart
     /// <summary>A slider for the same number, which is easier to move while the sound is heard.</summary>
     static Slider SliderOf(NumericUpDown box, double least, double most, double step, Action? changed = null)
     {
-        var slider = new Slider { Minimum = least, Maximum = most, Value = (double)(box.Value ?? 0), TickFrequency = step, IsSnapToTickEnabled = true, MinWidth = 260 };
+        var slider = new Slider { Minimum = least, Maximum = most, Value = (double)(box.Value ?? 0), TickFrequency = step, IsSnapToTickEnabled = true, MinWidth = 210 };
         AutomationProperties.SetName(slider, $"{AutomationProperties.GetName(box)} slider");
         bool same = false;
         slider.ValueChanged += (_, e) =>
