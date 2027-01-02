@@ -94,7 +94,7 @@ public class HomeSettingsTests
         player.Press("x", type);
         await Wait.Until(() => { lock (played) return played.Count == 1; }, "played");
         Assert.Equal("a", played[0].Item1);
-        Assert.InRange(played[0].Item2, 10_000, 19_900); // twice 50 letters, less the wait
+        Assert.InRange(played[0].Item2, 10_000, 19_950); // twice 50 letters, less the wait, which the clock of Windows can count some 16 ms too short
         // A macro that clicks for ever does not fill the numbers.
         var click = new Macro { Id = "b", Name = "Clicks", Steps = [new() { Kind = StepKind.Repeat, Count = 150 }, new() { Kind = StepKind.Text, Text = "x" }, new() { Kind = StepKind.EndRepeat }] };
         player.Press("x", click);
