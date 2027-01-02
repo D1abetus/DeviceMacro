@@ -80,6 +80,10 @@ public sealed partial class AppModel
     {
         if (Clicker == null)
         {
+            // Somebody else can have got the key while the window was closed.
+            var keys = Config.AutoClick.Keys;
+            if (Shortcuts.Clashes(Config, keys, keys, true).Count > 0)
+                Config.AutoClick.Keys = new[] { "F6", "F8", "F7", "F4", "F3", "F2" }.Select(k => new List<string> { k }).FirstOrDefault(k => Shortcuts.Clashes(Config, k, keys, true).Count == 0) ?? [];
             Clicker = new AutoClickWindow(this) { Icon = owner?.Icon };
             Clicker.Closed += (_, _) =>
             {

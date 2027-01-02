@@ -177,7 +177,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
         Part Step(MacroStep s)
         {
             // Only the variables know how long it takes.
-            if (StepNumbers.Any(s, StepNumbers.Ms, StepNumbers.RandomMinMs, StepNumbers.RandomMs)) return new(0, 0, Open: true);
+            if (s.Kind != StepKind.Record && StepNumbers.Any(s, StepNumbers.Ms, StepNumbers.RandomMinMs, StepNumbers.RandomMs)) return new(0, 0, Open: true);
             int ms = MacroRunner.Clamp(s.Ms);
             switch (s.Kind)
             {

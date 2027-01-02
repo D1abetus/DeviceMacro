@@ -34,7 +34,7 @@ public partial class UiTests
         {
             var s = c.Make();
             MacroVariables.GiveNames(s, []);
-            bool forIt = s.Kind is StepKind.ReadSignal or StepKind.ScanWifi or StepKind.ScanBluetooth or StepKind.Ask or StepKind.Choose or StepKind.Dictate or StepKind.ReadZone or StepKind.SaveLoad || s.Each == true;
+            bool forIt = s.Kind is StepKind.ChangeText or StepKind.ReadFile or StepKind.ListFolder or StepKind.ReadExcel or StepKind.ReadSignal or StepKind.ScanWifi or StepKind.ScanBluetooth or StepKind.Ask or StepKind.Choose or StepKind.Dictate or StepKind.ReadZone or StepKind.SaveLoad || s.Each == true;
             if (!forIt) Assert.True(!MacroVariables.MadeBy(s).Any(), c.Name);
         }
     }

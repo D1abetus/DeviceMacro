@@ -217,8 +217,10 @@ public sealed class MacroStep
     public SoundFormat? SoundAs { get; set; }
     /// <summary>What is cleaned before the recording is saved, or when it opens in ClipMacro.</summary>
     public List<SoundFix>? Fixes { get; set; }
-    /// <summary>The step can stop a recording, so it matters what is done with it.</summary>
-    [JsonIgnore] public bool EndsRecording => Kind == StepKind.Record && Pauses != true && Turn != Core.Turn.On;
+    /// <summary>The step can stop a recording, or its recording ends by itself, so it matters what is done with it.</summary>
+    [JsonIgnore] public bool EndsRecording => Kind == StepKind.Record && Pauses != true && Turn != Core.Turn.On || RecordsFor;
+    /// <summary>The step starts a recording that ends by itself after the time in <see cref="Ms"/>.</summary>
+    [JsonIgnore] public bool RecordsFor => Kind == StepKind.Record && Pauses != true && Turn == Core.Turn.On && (Ms > 0 || StepNumbers.Any(this, StepNumbers.Ms));
 
     // Speech, see Talking. Texts are the words to wait for, and Text is what is said aloud or asked.
     /// <summary>The language that the person speaks. Null is English.</summary>

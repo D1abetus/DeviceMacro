@@ -28,7 +28,7 @@ public partial class UiTests
     {
         Assert.Equal(["Mouse", "Keyboard and text", "Wait", "Screen", "Programs and files", "Computer", "Web and network", "Audio", "User input and messages", "Devices", "Apps", "Variables", "IF and ELSE", "Repeat", "Macro"],
             StepCatalog.Groups.Select(g => g.Name));
-        Assert.Equal(["Keyboard and text: Clipboard", "Wait: Screen", "Programs and files: Windows, Files", "Computer: Date and time", "Devices: Launchpad and Stream Deck, Game controller", "Apps: Office, OBS, Discord", "IF and ELSE: Screen, Programs and files, Computer and devices, Network and Bluetooth", "Macro: Branches"],
+        Assert.Equal(["Keyboard and text: Clipboard", "Wait: Screen", "Programs and files: Windows, Files", "Computer: Display and sleep, Date and time", "Devices: Launchpad and Stream Deck, Game controller", "Apps: Office, OBS, Discord", "IF and ELSE: Screen, Programs and files, Computer and devices, Network and Bluetooth", "Macro: Branches"],
             StepCatalog.Groups.Where(g => g.Menus.Any(m => m.Name != "")).Select(g => $"{g.Name}: {string.Join(", ", g.Menus.Where(m => m.Name != "").Select(m => m.Name))}"));
         Assert.All(StepCatalog.Groups, g => Assert.All(g.Menus, m => Assert.InRange(m.Choices.Length, 1, 9)));
         // The same name never means two different steps.

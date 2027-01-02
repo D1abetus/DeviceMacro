@@ -275,7 +275,7 @@ public static class StepCatalog
             new("Media and volume keys", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause }),
             new("Change app volume", () => new() { Kind = StepKind.AppVolume, Target = "", Volume = 100 }),
             new("Change the computer's volume", () => new() { Kind = StepKind.SystemVolume, Volume = 50 }),
-            new("Mute or unmute the microphone", () => new() { Kind = StepKind.MuteMicrophone }),
+            new("Mute the computer's microphone", () => new() { Kind = StepKind.MuteMicrophone }),
             new("Change the sound device", () => new() { Kind = StepKind.SoundDevice, Target = "" }))),
         Input = new("User input and messages", "#F2789F", "M9,4 a3.5,3.5 0 1 0 .01,0 Z M2.5,20 v-1.5 a5,5 0 0 1 5,-5 h3 a5,5 0 0 1 5,5 v1.5 M17,9 q2,2.5 0,5 M19.5,6.5 q4,5 0,10", Here(
             AskUser,

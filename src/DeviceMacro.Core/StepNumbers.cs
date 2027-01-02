@@ -38,8 +38,8 @@ public static class StepNumbers
                 return (int)Math.Clamp(Math.Round(d, MidpointRounding.AwayFromZero), least, most);
             }
             const int far = 100_000, day = 86_400_000;
-            // A hold without a time would last until something lets go.
-            int shortest = s.Kind is StepKind.KeyDown or StepKind.MouseDown or StepKind.GamepadDown or StepKind.GamepadStick ? 1 : 0;
+            // A hold or a recording without a time would last until something ends it.
+            int shortest = s.Kind is StepKind.Record or StepKind.KeyDown or StepKind.MouseDown or StepKind.GamepadDown or StepKind.GamepadStick ? 1 : 0;
             switch (name)
             {
                 case X when s.X != null: s.X = Answer(-far, far); break;

@@ -119,6 +119,7 @@ public static class Shortcuts
 
     /// <summary>What uses the same shortcut already.</summary>
     /// <param name="mine">The keys that the same action has now, which are not a clash.</param>
+    /// <remarks>The auto clicker is not here, because its shortcut is free when its window is closed, and when the window opens it finds another one.</remarks>
     /// <param name="inUse">Leaves out those of VoiceMacro and SoundMacro that are turned off.</param>
     public static List<Place> Clashes(Config c, IReadOnlyList<string> keys, IReadOnlyList<string> mine, bool inUse = false)
     {
@@ -126,7 +127,7 @@ public static class Shortcuts
         var all = new List<Place>();
         if (!inUse || c.VoiceKey) all.Add(new("VoiceMacro", c.VoiceKeys, k => c.VoiceKeys = k));
         if (!inUse || c.SoundKey) all.Add(new("SoundMacro", c.SoundKeys, k => c.SoundKeys = k));
-        all.AddRange(OfRecorder.Concat(OfClips).Concat([HotKeys.Use.StopAll, HotKeys.Use.Wheel, HotKeys.Use.AutoClick]).Select(u => new Place(FullName(u), Keys(c, u), k => Set(c, u, k))));
+        all.AddRange(OfRecorder.Concat(OfClips).Concat([HotKeys.Use.StopAll, HotKeys.Use.Wheel]).Select(u => new Place(FullName(u), Keys(c, u), k => Set(c, u, k))));
         all.AddRange(c.Macros.Where(m => m.HotKey != null).Select(m => new Place($"the macro \"{m.Name}\"", m.HotKey!.Keys, k =>
         {
             if (k.Count == 0) m.HotKey = null;

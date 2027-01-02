@@ -487,9 +487,8 @@ public sealed partial class StepDialog : Dialog
     }
 
     /// <summary>One time, as milliseconds and also as hours, minutes, seconds and the rest.</summary>
-    Control Time(MacroStep s, int now, Action<int> set)
+    Control Time(MacroStep s, int now, Action<int> set, int most = 86_400_000)
     {
-        const int most = 86_400_000;
         bool busy = false;
         NumberBox total = null!;
         var parts = new NumericUpDown[4];
@@ -2557,6 +2556,9 @@ public sealed partial class StepDialog : Dialog
         }
     }
 
+    /// <summary>How long a recording is at first when it ends by itself.</summary>
+    const int UsualRecording = 60_000;
+
     Control[] RecordParts(MacroStep s)
     {
         var now = s.Pauses == true ? s.Turn == Turn.On ? Recording.Pause : Recording.StartPause : s.Turn switch { Turn.On => Recording.Start, Turn.Off => Recording.Stop, _ => Recording.StartStop };
@@ -2583,6 +2585,7 @@ public sealed partial class StepDialog : Dialog
                 (s.Turn, s.Pauses) = (v switch { Recording.Start or Recording.Pause => Turn.On, Recording.Stop => Turn.Off, _ => null }, v is Recording.Pause or Recording.StartPause ? true : null);
                 // The file is there only after the end.
                 if (!s.EndsRecording) s.Variable = null;
+                if (v != Recording.Start) Untimed();
             })))
         ];
         all.AddRange(
@@ -2598,12 +2601,33 @@ public sealed partial class StepDialog : Dialog
             {
                 Recording.StartStop => "The first time starts the recording, and the next time stops it.",
                 Recording.StartPause => "The first time starts the recording, the next one pauses it, and the one after that goes on with the same recording. A Stop step ends it.",
+                Recording.Start when s.RecordsFor => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs, and no Stop step is needed.",
                 Recording.Start => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs. If the macro has a Stop step, the recording also ends when the macro ends or is stopped. Without one it goes on until you stop it.",
                 Recording.Pause => "Pauses the recording. A Start step goes on with the same recording, and a Stop step ends it.",
                 _ => "Ends the recording, also a paused one."
             }),
             Field(now switch { Recording.Stop => "Stop the recording of", Recording.Pause => "Pause the recording of", _ => "Record from" }, place)
         ]);
+        void Untimed()
+        {
+            s.Ms = null;
+            Plain(s, StepNumbers.Ms);
+        }
+        if (now == Recording.Start)
+        {
+            var timed = Check("Stop by itself after a time", s.RecordsFor, v => Redraw(() =>
+            {
+                if (v == true) s.Ms = UsualRecording;
+                else
+                {
+                    Untimed();
+                    s.After = null;
+                }
+                s.Variable = null;
+            }));
+            all.Add(!s.RecordsFor ? timed : Frame("How long", timed, Time(s, s.Ms ?? UsualRecording, v => s.Ms = Math.Max(1, v), (int)ClipRecorder.Longest.TotalMilliseconds),
+                Hint($"The recording lasts this long{(_inMacro ? ", also when the macro ends or is stopped before that" : "")}. Pauses of the recording do not count. At most one hour. A {(_inMacro ? "Stop step" : "button with Stop recording")} can still end it sooner.")));
+        }
         if (now is not (Recording.Stop or Recording.Pause)) all.Add(Hint($"Many devices can be recorded at the same time, each with a {(_inMacro ? "step" : "button")} of its own."));
         if (s.EndsRecording)
         {
@@ -2624,7 +2648,7 @@ public sealed partial class StepDialog : Dialog
                 end.AddRange([Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)),
                     Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)), Field("Before saving", fixes),
                     Hint("The file is named by the date and time, and a file that is there already is never replaced."),
-                    .. _inMacro ? [Saves(s, "Other steps can use it, such as Copy, move or delete a file.", ("", "the folder and name of the saved recording"))] : Array.Empty<Control>()]);
+                    .. _inMacro && now != Recording.Start ? [Saves(s, "Other steps can use it, such as Copy, move or delete a file.", ("", "the folder and name of the saved recording"))] : Array.Empty<Control>()]);
             all.Add(Frame("When it stops", [.. end]));
         }
         if (now is not (Recording.Stop or Recording.Pause)) all.Add(Hint("Mono or stereo, the quality, the length and sound activation come from the audio settings of ClipMacro."));

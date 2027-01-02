@@ -42,6 +42,7 @@ public static class StepSearch
         ["Send an e-mail"] = "mail message gmail outlook smtp",
         ["Change the computer's volume"] = "master system loud quiet mute sound",
         ["Mute or unmute the microphone"] = "mic silence",
+        ["Mute the computer's microphone"] = "mic silence unmute",
         ["Change the sound device"] = "headphones speakers output input switch default microphone",
         ["Send a message to a Discord channel"] = "webhook text screenshot post",
         ["Change a text"] = "replace split find regex pattern upper lower case trim substring cut length",

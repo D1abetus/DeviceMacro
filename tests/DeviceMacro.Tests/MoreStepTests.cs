@@ -194,6 +194,61 @@ public class MoreStepTests
         Directory.Delete(folder, true);
     }
 
+    [Fact]
+    public async Task A_recording_with_a_time_goes_on_for_that_time_without_a_stop()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName, ready = Path.Combine(folder, "ready");
+        var audio = new FakeAudio();
+        using var clips = new ClipRecorder(audio, () => new(new("Desk"), folder) { Finish = SoundFiles.Finish });
+        using var player = new MacroPlayer(new FakeInput()) { Desktop = new FakeDesktop(), Clips = clips };
+        string? saved = null, why = null;
+        clips.Saved += (_, file, reason) => (saved, why) = (file, reason);
+        var timed = Rec(Turn.On, null, ready);
+        timed.Ms = 1;
+        StepNumbers.Set(timed, StepNumbers.Ms, "{secs} * 1000");
+        player.Variables.Set("secs", "20"); // The test's microphone gives silence 20 times as fast as a real one.
+        Assert.True(timed.RecordsFor && timed.EndsRecording);
+        // The macro is stopped and has a Stop step too, and still the whole time is recorded.
+        player.Press("x", new Macro { Id = "m", Steps = [timed, new() { Kind = StepKind.Wait, Ms = 60_000 }, Rec(Turn.Off)] });
+        await Wait.Until(() => clips.Takes.Count > 0, "the recording");
+        player.StopMacro("m");
+        await Wait.Until(() => player.Running.Count == 0, "the end of the macro");
+        await Task.Delay(50);
+        Assert.Single(clips.Takes);
+        await Wait.Until(() => saved != null, "the end by itself");
+        Assert.Equal((ready, null), (Path.GetDirectoryName(saved), why));
+        Assert.Equal(20, SoundFiles.Load(saved!).Seconds, 0.05);
+        // A Stop step that is played ends it sooner.
+        saved = null;
+        timed.Ms = 3_600_000;
+        timed.Numbers = null;
+        await clips.Do(timed);
+        audio.Play(FakeAudio.Tone(400, 300));
+        await Wait.Until(() => audio.Left == 0, "the sound");
+        Assert.Equal(ready, Path.GetDirectoryName(await clips.Do(Rec(Turn.Off))));
+        clips.Dispose();
+        Directory.Delete(folder, true);
+    }
+
+    [AvaloniaFact]
+    public void The_time_of_a_recording_is_chosen_in_its_start()
+    {
+        using var model = UiTests.Model(new(), new(), new());
+        var s = new MacroStep { Kind = StepKind.Record, Turn = Turn.On };
+        var d = new StepDialog(model, s, "Record sound");
+        d.Show();
+        UiTests.Shot(d, "655-record-start");
+        Avalonia.Controls.CheckBox Box() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(d).OfType<Avalonia.Controls.CheckBox>().First(b => b.Content as string == "Stop by itself after a time");
+        Box().IsChecked = true;
+        UiTests.Shot(d, "656-record-time");
+        Assert.Equal((60_000, ClipAfter.Open), (d.Step.Ms, d.Step.After));
+        Assert.Contains("ends after 1 min", MacroText.Details(d.Step));
+        Box().IsChecked = false;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(((int?)null, (ClipAfter?)null), (d.Step.Ms, d.Step.After));
+        d.Close();
+    }
+
     sealed class Web(Func<HttpRequestMessage, string, HttpResponseMessage> answer) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken stop) => answer(r, await r.Content!.ReadAsStringAsync(stop));

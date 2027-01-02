@@ -343,7 +343,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     /// <summary>
     /// The recordings of a macro that has a Stop step for them end with the macro, also when it never came to that step. Without a Stop step they go on,
-    /// because then the macro was made only to start them.
+    /// because then the macro was made only to start them. One that was given a length goes on for that time.
     /// </summary>
     void EndTakes(Run run, Macro macro, bool whole)
     {
@@ -367,7 +367,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             return starts.Count == 0 || !starts.All(i => MacroBlocks.EitherOr(steps, i, stop));
         }
         var stops = lists.SelectMany(steps => steps.Index().Where(s => s.Item is { Kind: StepKind.Record, Turn: Turn.Off } && counts(steps, s.Index)).Select(s => Variables.Fill(s.Item))).ToList();
-        foreach (var take in run.Takes)
+        foreach (var take in run.Takes.Where(t => !t.Timed))
             if ((stops.Find(s => ClipRecorder.SourceOf(s) == take.Source) ?? stops.Find(s => s.Device == null)) is { } stop) _ = clips.End(take, stop);
     }
 

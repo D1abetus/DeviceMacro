@@ -9,6 +9,8 @@ public sealed record RecordingSetup(AudioSource Source, string Folder, Action<st
 {
     /// <summary>One, or two for stereo.</summary>
     public int Channels { get; init; } = 1;
+    /// <summary>A length that a step gives, in milliseconds. It is used instead of Seconds.</summary>
+    public int? Ms { get; init; }
     public int Rate { get; init; } = ClipRecorder.Rate;
     /// <summary>Only what is louder than this many decibels is recorded, and the quiet moments are left out. Null records everything.</summary>
     public int? Above { get; init; }
@@ -40,6 +42,8 @@ public sealed class ClipTake
     public required AudioSource Source { get; init; }
     /// <summary>It records what is chosen in the settings, and not a device of its own.</summary>
     public bool Usual { get; init; }
+    /// <summary>The step that started it gave it a length, so it goes on for that time whatever happens to the macro.</summary>
+    public bool Timed { get; init; }
     /// <summary>It is opened without being saved, so its file is there only until then.</summary>
     public bool OnlyOpens => By != null && !Left || End?.After == ClipAfter.Open;
     /// <summary>What is being recorded, in words.</summary>
@@ -116,7 +120,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     /// <summary>Does a step of a macro. One without a device starts what the settings say, and stops everything.</summary>
     /// <param name="began">Gets the recording that the step starts.</param>
     public Task<string?> Do(MacroStep s, CancellationToken cancel = default, Action<ClipTake>? began = null) =>
-        Do(s.Turn ?? Turn.Toggle, s.Pauses == true, SourceOf(s), EndOf(s), null, null, cancel, began);
+        Do(s.Turn ?? Turn.Toggle, s.Pauses == true, SourceOf(s), EndOf(s), null, null, cancel, began, s.RecordsFor ? Math.Clamp(s.Ms ?? 1, 1, (int)Longest.TotalMilliseconds) : null);
 
     internal static AudioSource? SourceOf(MacroStep s) => s.Device is { } device ? new(device, s.Playing == true) : null;
 
@@ -127,7 +131,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         _ => null
     };
 
-    async Task<string?> Do(Turn turn, bool pauses, AudioSource? source, ClipEnd? end, RecordingSetup? own, object? by, CancellationToken cancel, Action<ClipTake>? began = null)
+    async Task<string?> Do(Turn turn, bool pauses, AudioSource? source, ClipEnd? end, RecordingSetup? own, object? by, CancellationToken cancel, Action<ClipTake>? began = null, int? ms = null)
     {
         List<ClipTake> ending = [];
         void Stop(ClipTake take)
@@ -158,7 +162,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             }
             else if (pauses || turn == Turn.On)
             {
-                if (found == null) await Begin(null);
+                if (found == null) await Begin(ms == null ? null : end);
                 else if (pauses || found.Paused) SetPaused(found, !found.Paused);
             }
             else if (found is { } running) Stop(running);
@@ -171,6 +175,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         Task Begin(ClipEnd? itsEnd) => _disposed ? Task.CompletedTask : Task.Run(() =>
         {
             var how = own ?? setup();
+            if (ms != null) how = how with { Ms = ms };
             Start(source == null ? how : how with { Source = source }, source == null, itsEnd, by, began);
         }, CancellationToken.None);
     }
@@ -233,7 +238,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             input.Dispose();
             throw;
         }
-        var take = new ClipTake { By = by, Source = how.Source, Usual = usual, Name = input.Name, End = end, File = path, Boost = how.Boost, _waiting = how.Above != null };
+        var take = new ClipTake { By = by, Source = how.Source, Usual = usual, Timed = how.Ms != null, Name = input.Name, End = end, File = path, Boost = how.Boost, _waiting = how.Above != null };
         lock (_lock) _takes.Add(take);
         began?.Invoke(take);
         Started?.Invoke(take);
@@ -259,7 +264,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         {
             var block = new float[how.Rate / 50 * how.Channels];
             // Only what is recorded counts, not the time that is waited for a sound or paused.
-            long left = (how.Seconds ?? (long)Longest.TotalSeconds) * how.Rate * how.Channels;
+            long left = (how.Ms is { } ms ? Math.Max(1, (long)ms * how.Rate / 1000) : (how.Seconds ?? (long)Longest.TotalSeconds) * how.Rate) * how.Channels;
             double loud = how.Above is { } db ? Math.Pow(10, db / 20.0) : 0;
             var boost = how.Boost > 0 ? new Boost(how.Boost, how.Rate, how.Channels) : null;
             var before = new Queue<float[]>();
@@ -297,7 +302,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
                     Add(block);
                     take._seconds = file.Seconds;
                 }
-                if (how.Seconds == null) why = "A clip can be one hour long.";
+                if (how.Seconds == null && how.Ms == null) why = "A clip can be one hour long.";
             }
             catch (OperationCanceledException) { }
             // What was recorded until then is still worth keeping.
