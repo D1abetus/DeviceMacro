@@ -87,7 +87,7 @@ public class StartScreenTests
         public override void Post(SendOrPostCallback d, object? state) { }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task A_window_that_is_gone_does_not_stop_the_small_pictures()
     {
         string image = Path.Combine(Temp(), "House.png");

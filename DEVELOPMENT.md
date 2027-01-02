@@ -50,5 +50,6 @@ It needs these:
 | [README.md](README.md) | What the app is, installing it, and help. Kept short. |
 | `FEATURES-*.md` | Every function of each part. A new macro step gets a line in the table of its menu. |
 | [SUPPORTED-DEVICES.md](SUPPORTED-DEVICES.md) | The devices, and which ones are tested. |
+| `docs/release-notes` | The texts of the releases, one file for each. A change on `main` updates them on GitHub. |
 | [CREDITS.md](CREDITS.md) | The projects whose knowledge or code is used. |
 | [THIRD-PARTY.txt](THIRD-PARTY.txt) | The licenses of the parts that are in the program. |
