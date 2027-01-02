@@ -317,6 +317,7 @@ public sealed class StepDialog : Dialog
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
             Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
         StepKind.Record => RecordParts(s),
+        StepKind.RecordScreen => RecordScreenParts(s),
         StepKind.SteamMouse => [TurnTo(s, ("On", "Off")),
             Hint("Without Steam, a Steam Controller moves the pointer, clicks and types. Off stops that while DeviceMacro uses the controller, and its buttons still start macros.")],
         StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
@@ -2099,7 +2100,7 @@ public sealed class StepDialog : Dialog
             // Only drawing takes time. Without a limit a macro would wait for somebody who has left.
             if (drawn) s.TimeoutMs = v == SearchArea.Drawn ? s.TimeoutMs ?? 30_000 : null;
             // The other areas of a screenshot have nothing to give up, and a label left behind would be looked for.
-            if (s.Kind == StepKind.Screenshot && v != SearchArea.Drawn) (s.GoOn, s.Label, s.LateBranch) = (null, null, null);
+            if (s.Kind is StepKind.Screenshot or StepKind.RecordScreen && v != SearchArea.Drawn) (s.GoOn, s.Label, s.LateBranch) = (null, null, null);
         }));
         list.HorizontalAlignment = HorizontalAlignment.Left;
         Avalonia.Automation.AutomationProperties.SetName(list, label);
@@ -2588,6 +2589,47 @@ public sealed class StepDialog : Dialog
             all.Add(Frame("When it stops", [.. end]));
         }
         if (now is not (Recording.Stop or Recording.Pause)) all.Add(Hint("Mono or stereo, the quality, the length and sound activation come from the audio settings of ClipMacro."));
+        return [.. all];
+    }
+
+    Control[] RecordScreenParts(MacroStep s)
+    {
+        var now = s.Pauses == true ? s.Turn == Turn.On ? Recording.Pause : Recording.StartPause : s.Turn switch { Turn.On => Recording.Start, Turn.Off => Recording.Stop, _ => Recording.StartStop };
+        List<(string, Recording)> ways = [("Start / Stop", Recording.StartStop), ("Start", Recording.Start), ("Pause", Recording.Pause), ("Start / Pause", Recording.StartPause), ("Stop", Recording.Stop)];
+        List<Control> all = [Field("What to do", Pick<Recording>([.. ways], now, v => Redraw(() =>
+        {
+            (s.Turn, s.Pauses) = (v switch { Recording.Start or Recording.Pause => Turn.On, Recording.Stop => Turn.Off, _ => null }, v is Recording.Pause or Recording.StartPause ? true : null);
+            if (!s.EndsRecording) (s.Shot, s.OpensMinimized, s.Variable) = (null, null, null);
+            if (!Starts(v)) (s.Area, s.Region, s.Count, s.TimeoutMs, s.GoOn, s.Label, s.LateBranch, s.To) = (null, null, null, null, null, null, null, null);
+            else s.Area ??= SearchArea.Screen;
+        }))), Hint(now switch
+        {
+            Recording.StartStop => "The first time starts the recording, and the next time stops it.",
+            Recording.StartPause => "The first time starts the recording, the next one pauses it, and the one after that goes on with the same recording.",
+            Recording.Start => "Starts the recording, or goes on with a paused one. Something else must stop it: a Stop step, a button or the small bar in the corner of the screen.",
+            Recording.Pause => "Pauses the recording. Start goes on with the same recording.",
+            _ => "Ends the recording, also a paused one, and goes on when the video is ready."
+        })];
+        static bool Starts(Recording r) => r is Recording.StartStop or Recording.StartPause or Recording.Start;
+        if (Starts(now))
+        {
+            List<Control> what = [.. AreaChoice(s, false, "Record", true)];
+            int screens = _model.ScreenRecorder?.Eyes.Screens().Count ?? 1;
+            if (s.Area is null or SearchArea.Screen && (screens > 1 || s.Count != null))
+                what.Add(Field("Which screen", Ui.Choice<int?>([("The one with the mouse", null), .. Enumerable.Range(1, Math.Max(screens, s.Count ?? 1)).Select(i => ($"Screen {i} from the left", (int?)i)), ("All screens", 0)], s.Count, v => s.Count = v)));
+            if (s.Area == SearchArea.Window) what.Add(Hint("The recording follows the window when it moves. What is on top of it shows too."));
+            all.Add(Frame("Record", [.. what]));
+            if (s.Area == SearchArea.Drawn) all.Add(Limit(s, "If nothing is drawn", "When you give up or the time runs out", Hint("Then nothing is recorded.")));
+            all.Add(Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.Config.ScreenRecording.Folder ?? Paths.Videos)));
+        }
+        if (s.EndsRecording)
+        {
+            List<Control> end = [Check("Open it in VideoMacro", s.Shot == ShotAfter.SaveAndOpen, v => Redraw(() => (s.Shot, s.OpensMinimized) = (v == true ? ShotAfter.SaveAndOpen : null, null)))];
+            if (s.Shot == ShotAfter.SaveAndOpen) end.Add(Ui.Column(Check("Open as minimized", s.OpensMinimized, v => s.OpensMinimized = v), Hint("The window waits on the taskbar and does not come in front of a game.")));
+            if (_inMacro) end.Add(Saves(s, "Other steps can use it, such as Copy, move or delete a file.", ("", "the folder and name of the saved video")));
+            all.Add(Frame("When it stops", [.. end]));
+        }
+        if (Starts(now)) all.Add(Hint("The sound, the quality and the mouse come from VideoMacro: Add > Record the screen."));
         return [.. all];
     }
 

@@ -186,6 +186,7 @@ public sealed partial class MacroVariables
             StepKind.IfIdle => "idle_seconds",
             StepKind.Screenshot => "screenshot_file",
             StepKind.Record => "recording_file",
+            StepKind.RecordScreen => "video_file",
             StepKind.PowerShell => "command_output",
             StepKind.WaitInput => "pressed",
             _ => null
@@ -205,7 +206,7 @@ public sealed partial class MacroVariables
         foreach (var s in pasted.Select(p => p.If ?? p))
         {
             if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone or StepKind.SaveLoad
-                or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.PowerShell or StepKind.WaitInput
+                or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.RecordScreen or StepKind.PowerShell or StepKind.WaitInput
                 || s.Each == true) && Own(s) is { Count: > 0 } old && old.Any(taken.Contains))
             {
                 string? spot = s.SpotVariable;

@@ -48,7 +48,7 @@ public sealed partial class VideoPart
             made = file;
         });
         if (made == null) return;
-        FileAsked?.Invoke(new(RecentKind.Sound, made, DateTime.Now));
+        FileAsked?.Invoke(new(RecentKind.Sound, made, DateTime.UtcNow));
         Tell("Edit the sound in ClipMacro. When you press Save there, it comes to this video.");
     }
 
@@ -73,7 +73,7 @@ public sealed partial class VideoPart
             made = file;
         });
         if (made == null) return;
-        FileAsked?.Invoke(new(RecentKind.Image, made, DateTime.Now));
+        FileAsked?.Invoke(new(RecentKind.Image, made, DateTime.UtcNow));
         Tell("Edit the image in ImageMacro. When you press Save there, it comes to this video.");
     }
 

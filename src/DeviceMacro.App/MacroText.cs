@@ -212,7 +212,7 @@ public static class MacroText
         var names = MacroVariables.Place(s);
         if (MacroVariables.Clean(s.FoundVariable) is { Length: > 0 } found) names.Add(found);
         if (s.Kind is StepKind.FindText or StepKind.IfText or StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone
-            or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.PowerShell or StepKind.WaitInput)
+            or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.RecordScreen or StepKind.PowerShell or StepKind.WaitInput)
             names.AddRange(MacroVariables.Own(s));
         return names.Count > 0 ? $" → {string.Join(", ", names.Select(V))}" : "";
     }
@@ -380,6 +380,8 @@ public static class MacroText
         StepKind.AppVolume => s.Volume is { } volume ? $"Set the volume of {AppName(s)} to {V($"{volume}%")}" : LinkText(s),
         StepKind.StopSounds => "Stop sounds",
         StepKind.Record => LinkText(s) + " sound",
+        StepKind.RecordScreen when s.Turn == Turn.On && s.Pauses != true => $"Record {(s.Area is null or SearchArea.Screen && s.Count is 0 or > 0 ? V(s.Count == 0 ? "all screens" : $"screen {s.Count}") : ReadFrom(s))}",
+        StepKind.RecordScreen => LinkText(s),
         StepKind.PlayClip => LinkText(s),
         StepKind.SteamMouse => $"Steam Controller: {Lower(LinkText(s))}",
         StepKind.PadColor => s.Color == null ? "Give the pad its own color back" : $"Change the pad's color to {Look(s.Color, s.Effect ?? PadEffect.Steady)}",
@@ -455,6 +457,8 @@ public static class MacroText
         if (s.Kind == StepKind.Dictate) return "Speech to text";
         if (s.Kind == StepKind.PlayClip) return "Play the latest clip";
         if (s is { Kind: StepKind.Record, Pauses: true }) return s.Turn == Turn.On ? "Pause recording" : "Start / pause recording";
+        if (s is { Kind: StepKind.RecordScreen, Pauses: true }) return s.Turn == Turn.On ? "Pause the screen recording" : "Start / pause recording the screen";
+        if (s.Kind == StepKind.RecordScreen) return By("Start recording the screen", "Stop recording the screen", "Start / stop recording the screen");
         if (s.Kind == StepKind.Record) return By("Start recording", "Stop recording", "Start / stop recording");
         if (s.Kind == StepKind.SteamMouse)
             return By("Mouse and keys on", "Mouse and keys off", "Mouse and keys on or off");
@@ -617,6 +621,8 @@ public static class MacroText
             }
             if (s.EndsRecording && s.After != null) all.AddRange(SoundFixNames.Where(f => s.Fixes?.Contains(f.Value) == true).Select(f => Lower(f.Name)));
         }
+        Add(s.Kind == StepKind.RecordScreen && s.EndsRecording && s.Shot == ShotAfter.SaveAndOpen, $"opens VideoMacro{(s.OpensMinimized == true ? " minimized" : "")}");
+        Add(s.Kind == StepKind.RecordScreen && s.Turn != Turn.Off && !string.IsNullOrWhiteSpace(s.To), $"saves to {s.To?.Trim()}");
         Add(s is { Kind: StepKind.Screenshot, Shot: ShotAfter.Open or ShotAfter.SaveAndOpen }, $"opens ImageMacro{(s.OpenIn == OpenIn.Window ? " in a new window" : "")}{(s.OpensMinimized == true ? " minimized" : "")}");
         Add(s.AnySpot == true && !stays, "random spot");
         Add(s is { MoveThere: true, AnySpot: not true, MouseSpot: not (null or SpotOn.Middle) }, $"to {Spots.First(p => p.Value == (s.MouseSpot ?? SpotOn.Middle)).Name}");
@@ -633,7 +639,7 @@ public static class MacroText
         Add(speaks && s.Voice != null, s.Voice ?? "");
         Add(speaks && s.Output != null, $"on {(s.Output is { Length: > 0 } output ? output : "the output of Windows")}");
         Add(s.Kind is StepKind.IfAsk or StepKind.IfVoice && (s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs)), $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {(s.Label != null || s.GoOn == false ? Otherwise(s) : s.LateBranch != null ? $"starts {BranchName(s.LateBranch)} and No" : "No")}");
-        bool waits = s.Kind is StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects or StepKind.Screenshot, Area: SearchArea.Drawn };
+        bool waits = s.Kind is StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.WaitWindow or StepKind.WaitProcess or StepKind.WaitInput or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject || s is { Kind: StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects or StepKind.Screenshot or StepKind.RecordScreen, Area: SearchArea.Drawn };
         Add(waits, s.TimeoutMs > 0 || StepNumbers.Any(s, StepNumbers.TimeoutMs) ? $"at most {Time(s, StepNumbers.TimeoutMs, s.TimeoutMs)}, then {Otherwise(s)}" : "without a time limit");
         Add(s.Kind is StepKind.ReadText or StepKind.ReadCode && s.Area != SearchArea.Drawn && HasOtherwise(s), $"{Otherwise(s)} if there is no {(s.Kind == StepKind.ReadCode ? "code" : "text")}");
         Add(s.Kind == StepKind.ScanObjects && s.Area != SearchArea.Drawn && HasOtherwise(s), $"{Otherwise(s)} if there are no objects");

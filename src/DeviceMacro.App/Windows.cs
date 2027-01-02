@@ -369,6 +369,20 @@ public static unsafe partial class Windows
         return SetWindowDisplayAffinity(window, hide ? leaveOut : 0);
     }
 
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindow(nint window);
+
+    public static bool IsOpen(nint window) => OperatingSystem.IsWindows() && IsWindow(window);
+    /// <summary>What shows of a window on the screen. Null when it is minimized, hidden or closed.</summary>
+    public static DeviceMacro.Core.Area? SeenOf(nint window) => OperatingSystem.IsWindows() && IsWindowVisible(window) && !IsIconic(window) ? Measure(window)?.Seen : null;
+    internal static void Show(nint window)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        if (IsIconic(window)) ShowWindow(window, Restore);
+        SetForegroundWindow(window);
+    }
+
     public static nint Front() => OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;
 
     [LibraryImport("user32.dll", EntryPoint = "GetWindow")]

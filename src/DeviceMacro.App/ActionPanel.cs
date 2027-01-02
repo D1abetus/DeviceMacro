@@ -251,7 +251,7 @@ public sealed class ActionPanel : UserControl
         {
             bool now = a is { Kind: ActionKind.Step, Step: { } s } && (s.Kind, s.Obs, s.Discord) == (step.Kind, step.Obs, step.Discord)
                 // These have a line for each of their ways.
-                && (s.Kind is not (StepKind.Record or StepKind.SteamMouse) || (s.Turn ?? Turn.Toggle, s.Pauses == true) == (step.Turn ?? Turn.Toggle, step.Pauses == true));
+                && (s.Kind is not (StepKind.Record or StepKind.RecordScreen or StepKind.SteamMouse) || (s.Turn ?? Turn.Toggle, s.Pauses == true) == (step.Turn ?? Turn.Toggle, step.Pauses == true));
             return Item(asks ? $"{name}…" : MacroText.LinkText(now ? a!.Step! : step), now, () => _ = SetStep(now ? a!.Step! : step, name, asks));
         }
         var speech = Do("Speech to text", StepCatalog.SpeechToText(), true);
@@ -265,6 +265,8 @@ public sealed class ActionPanel : UserControl
                 .Select(r => new MacroStep { Kind = StepKind.Record, Turn = r.Turn, Pauses = r.Pauses }).Select(s => Do(MacroText.LinkText(s), s, true)),
             Do("Play the latest clip", new() { Kind = StepKind.PlayClip }, false)
         ]));
+        menu.Items.Add(Sub("VideoMacro", a?.Step?.Kind == StepKind.RecordScreen, new (Turn? Turn, bool? Pauses)[] { (null, null), (null, true), (Turn.Off, null) }
+            .Select(r => new MacroStep { Kind = StepKind.RecordScreen, Turn = r.Turn, Pauses = r.Pauses, Area = SearchArea.Screen, Shot = r.Pauses == true ? null : ShotAfter.SaveAndOpen }).Select(s => Do(MacroText.LinkText(s), s, true))));
         if (a?.Step?.Kind == StepKind.SteamMouse || _model.Config.LastController is ControllerKind.Steam or ControllerKind.Steam2015)
             menu.Items.Add(Sub("Steam Controller", a?.Step?.Kind == StepKind.SteamMouse, new Turn[] { Turn.Toggle, Turn.On, Turn.Off }.Select(t =>
                 Do("", new() { Kind = StepKind.SteamMouse, Turn = t == Turn.Toggle ? null : t }, false))));

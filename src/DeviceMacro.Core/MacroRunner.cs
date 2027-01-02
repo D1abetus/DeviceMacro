@@ -1068,6 +1068,12 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
             case StepKind.Record:
                 if (await (player.Clips ?? throw new InvalidOperationException("Sound can't be recorded here.")).Do(s, stop) is { } recording) Save(s.Variable, recording);
                 break;
+            case StepKind.RecordScreen:
+                var films = player.ScreenRecorder ?? throw new InvalidOperationException("The screen can't be recorded here.");
+                Area? wanted = null;
+                if (s.Area == SearchArea.Drawn && films.Begins(s) && (wanted = await AreaToRead(s)) == null) break;
+                if (await films.Do(s, wanted, stop) is { } film) Save(s.Variable, film);
+                break;
             case StepKind.PlayClip:
                 string clip = player.Clips?.Latest() ?? throw new InvalidOperationException("There is no clip to play yet. Record one first.");
                 player.PlaySound(slot, clip, Math.Clamp(s.Volume ?? 100, 0, 100));

@@ -54,6 +54,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public Gamepad Gamepad { get; }
     /// <summary>Records clips for the "Record sound" step.</summary>
     public ClipRecorder? Clips { get; }
+    public Videos.ScreenRecorder? ScreenRecorder { get; }
     readonly HotKeys _keys = new();
     readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? WindowsLoad.Shared : null;
     readonly IInputWatcher? _watcher;
@@ -153,6 +154,14 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
         MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via, panel);
         Batteries = new(this);
+        if (desktop != null)
+        {
+            _player.ScreenRecorder = ScreenRecorder = new(audio, () => Config.ScreenRecording);
+            ScreenRecorder.Started += take => Post(() => Say($"Recording {take.Place.Name}{(take.Note is { } note ? $". {note}" : "")}"));
+            // VideoMacro tells it itself when it asked for the recording.
+            ScreenRecorder.Saved += take => Post(() => { if (take.By == null) Say($"The recording of the screen was saved to {take.File}.{(take.Note is { } note ? $" {note}" : "")}"); });
+            ScreenRecorder.Failed += (_, why) => Post(() => Say($"The recording of the screen failed. {why}"));
+        }
         if (audio != null)
         {
             _player.Clips = Clips = new ClipRecorder(audio, () => _clipSetup);
@@ -961,6 +970,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.StopAll();
         _sounds?.Stop();
         _ = Clips?.Do(Turn.Off);
+        if (ScreenRecorder is { Now: { } film } films) _ = films.End(film);
         foreach (var pads in All<LaunchpadSession>()) pads.ResetLooks();
     });
 
@@ -1219,6 +1229,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.Dispose();
         Commands?.Dispose();
         Clips?.Dispose();
+        ScreenRecorder?.Dispose();
         Obs.Dispose();
         Discord.Dispose();
         Gamepad.Dispose();
