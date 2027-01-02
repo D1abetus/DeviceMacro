@@ -24,6 +24,7 @@ public static class StepSearch
     {
         ["Mouse click"] = "left right middle double press button hold release",
         ["Move mouse"] = "cursor pointer position drag",
+        ["Open the wheel menu"] = "radial circle pie choose macros",
         ["Mouse wheel"] = "scroll",
         ["Change mouse speed (DPI)"] = "sensitivity speed",
         ["Press key"] = "button hold release",

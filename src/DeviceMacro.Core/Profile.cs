@@ -21,7 +21,8 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     SaveLoad, IfLoad,
     ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth,
     Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog,
-    Group, EndGroup }
+    Group, EndGroup,
+    WheelMenu }
 public static class StepKinds
 {
     /// <summary>The step starts another macro, which must be at hand.</summary>
@@ -712,6 +713,7 @@ public sealed partial class Config
             if (m.Id.Length == 0) m.Id = Macro.NewId();
         }
         foreach (var p in c.Profiles) p.Repair();
+        c.RepairTools();
         c.BlackenDeckKeys();
         c.SoundOutput ??= "";
         c.DevicesOff ??= [];

@@ -1332,6 +1332,7 @@ sealed class MacroRunner(MacroPlayer player, IInputSender sender, string slot, H
                 await Ask(s, over => Desk.Choose(s, over));
                 break;
             case StepKind.ReadZone: SetVariable(s.Variable, ClockTime.Zone(s.Format)); break;
+            case StepKind.WheelMenu: (player.OpenWheel ?? throw new InvalidOperationException("The wheel menu is only in DeviceMacro itself."))(); break;
             case StepKind.Notify:
                 // It is only news, so a macro that can't tell it goes on. The problem is told when the macro ends.
                 try { Desk.Notify(s.Title ?? "", s.Text ?? "", s.Silent == true); }

@@ -266,7 +266,8 @@ public static class StepCatalog
             WaitInput, WaitVoice,
             Join("Show a message", Words,
                 Way("Window (the macro waits)", new("Show a message", () => new() { Kind = StepKind.Message, Text = "" })),
-                Way("Windows notification (the macro goes on)", new("Show a Windows notification", () => new() { Kind = StepKind.Notify, Title = "", Text = "" }))))),
+                Way("Windows notification (the macro goes on)", new("Show a Windows notification", () => new() { Kind = StepKind.Notify, Title = "", Text = "" }))),
+            new("Open the wheel menu", () => new() { Kind = StepKind.WheelMenu }))),
         Devices = new("Devices", "#D98CF5", "M2,8 h11 v9 h-11 Z M4.5,11 h.5 M7.5,11 h.5 M10.5,11 h.5 M5,14 h5 M19,7 a3,3 0 0 1 3,3 v4 a3,3 0 0 1 -6,0 v-4 a3,3 0 0 1 3,-3 Z M19,7 v3", Here(
             Join("Device profile", ProfileOf,
                 Way("Is profile active", IfProfile),

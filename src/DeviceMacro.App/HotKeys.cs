@@ -24,7 +24,7 @@ public sealed partial class HotKeys : IDisposable
     [LibraryImport("kernel32.dll")]
     private static partial uint GetCurrentThreadId();
 
-    public enum Use { Voice = 1, Sound, Record, Play, StopAll, Capture, RecordPause, PlayPause, OnlyRecord, OnlyPlay, OnlyStop, OnlyPause, Step, ClipRecordPause, ClipRecordStop, ClipPlayPause, ClipPlayStop, ClipRecord, ClipPlay, ClipStop, ClipPause }
+    public enum Use { Voice = 1, Sound, Record, Play, StopAll, Capture, RecordPause, PlayPause, OnlyRecord, OnlyPlay, OnlyStop, OnlyPause, Step, ClipRecordPause, ClipRecordStop, ClipPlayPause, ClipPlayStop, ClipRecord, ClipPlay, ClipStop, ClipPause, Wheel, AutoClick }
 
     const uint HotKey = 0x0312, Quit = 0x0012, Change = 0x8000, Settled = 0x8001, NoRepeat = 0x4000;
 
@@ -106,6 +106,10 @@ public sealed partial class HotKeys : IDisposable
 
     /// <summary>True while Ctrl, Shift, Alt or Win is down. What a macro types then would become something else.</summary>
     internal static Func<bool> ModifiersDown { get; set; } = () => OperatingSystem.IsWindows() && new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(k => GetAsyncKeyState(k) < 0);
+
+    /// <summary>Whether all of these keys are down now.</summary>
+    internal static Func<IReadOnlyCollection<string>, bool> AreDown { get; set; } = keys => OperatingSystem.IsWindows() && keys.All(k =>
+        (k switch { "ControlLeft" or "ControlRight" => 0x11, "ShiftLeft" or "ShiftRight" => 0x10, "AltLeft" or "AltRight" => 0x12, _ => WindowsInput.CodeOf(k) }) is > 0 and var code && GetAsyncKeyState(code) < 0);
 
     [LibraryImport("user32.dll")]
     private static partial short GetAsyncKeyState(int key);

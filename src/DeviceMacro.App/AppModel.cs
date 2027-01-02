@@ -124,6 +124,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
         _player.Devices = this;
+        _player.OpenWheel = () => Post(() => OpenWheel());
         (_player.Variables.KeyName, _player.Variables.ReadImage) = (KeyLabels.InMacro, ImageFile.Read);
         _kept = new(_player.Variables, Paths.Variables, Log.Write);
         Kept = new(Paths.Folder) { Log = Log.Write, Gone = m => { lock (_stepRecordings) _stepRecordings.UnionWith(new Config { Macros = [m] }.StepRecordings); } };
@@ -182,7 +183,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _frontTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _frontTimer.Tick += (_, _) => FollowProgram();
         Events = events;
-        if (events != null) _events = new(events);
+        if (events != null) _events = new(events, desktop);
+        SetAbbreviations();
         _eventTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _eventTimer.Tick += (_, _) => _ = LookAtEvents();
     }
@@ -344,6 +346,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     {
         if (use == HotKeys.Use.Voice) ToggleListening(_voices);
         else if (use == HotKeys.Use.Sound) ToggleListening(_soundListeners);
+        else if (use is HotKeys.Use.Wheel or HotKeys.Use.AutoClick) OnToolKey(use);
         else if (Shortcuts.OfClips.Contains(use)) ClipParts.OnHotKey(use);
         else Recorder.OnHotKey(use);
     }
@@ -448,7 +451,9 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     {
         if (Recorder.IsSlot(slot)) return "Macro stopped";
         var parts = slot.Split(':', 2);
-        if (parts is [ShortcutSlot or StartSlot or EventSlot or MacroPlayer.BesideSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
+        if (parts is [ShortcutSlot or StartSlot or EventSlot or WheelSlot or MacroPlayer.BesideSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
+        if (parts is [AbbreviationSlot, var typed]) return $"The abbreviation {typed}";
+        if (parts is [ClickSlot, _]) return "Auto clicker";
         return parts.Length == 2 ? ButtonTitle(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
     }
 
@@ -463,6 +468,9 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         return from switch
         {
             StartSlot => "Windows start",
+            WheelSlot => "Wheel menu",
+            AbbreviationSlot => "Abbreviation",
+            ClickSlot => "Tools",
             MacroPlayer.BesideSlot => "Another macro",
             EventSlot => _eventTexts.TryGetValue(id, out string? what) ? $"Event {what}" : "Event",
             ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
@@ -547,6 +555,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         bool clips = !Recorder.Aside && Recorder.State != RecorderState.Recording && ClipParts.Any;
         foreach (var use in Shortcuts.OfClips) _keys.Set(use, clips ? Shortcuts.Keys(Config, use) : null);
         Recorder.SetKeys();
+        SetToolKeys();
     }
 
     /// <summary>Uses the sound devices in the settings.</summary>
@@ -837,6 +846,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         SetRipple();
         WatchPrograms();
         WatchEvents();
+        SetAbbreviations();
         Changed?.Invoke();
     }
 
@@ -1238,6 +1248,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         // After a backup was brought in, the steps are those of the backup, which are not read here any more.
         if (Save() && !_replaced) DropRecordings(_stepRecordings);
         _disposed = true;
+        _typing?.Dispose();
+        Clicker?.Close();
         _frontTimer.Stop();
         _eventTimer.Stop();
         _lockTimer.Stop();

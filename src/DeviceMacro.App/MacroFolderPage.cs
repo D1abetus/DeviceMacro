@@ -62,6 +62,24 @@ public sealed class MacroFolderPage : UserControl
         var import = Ui.Button("Import", () => _ = Import(), "Adds the macros of an exported file or a backup. Only import files you trust, because macros can open programs and type.");
         // Where a macro is chosen for a button there is only what that needs.
         import.IsVisible = used == null;
+        var tools = new DropDownButton { Content = "Tools", IsVisible = used == null };
+        ToolTip.SetTip(tools, "Auto clicker, text abbreviations and the wheel menu");
+        MenuItem Tool(string text, string about, Action open)
+        {
+            var i = new MenuItem { Header = text };
+            ToolTip.SetTip(i, about);
+            i.Click += (_, _) => open();
+            return i;
+        }
+        tools.Flyout = new MenuFlyout
+        {
+            Items =
+            {
+                Tool("Auto clicker", "Clicks again and again without a macro", () => _model.OpenClicker(TopLevel.GetTopLevel(this) as Window)),
+                Tool("Text abbreviations", "A few letters turn into a text or start a macro", () => _ = new AbbreviationsWindow(_model).Open(this)),
+                Tool("Wheel menu", "A circle of eight macros at the mouse", () => _ = new WheelSettingsWindow(_model).Open(this))
+            }
+        };
         _bin.Click += async (_, _) =>
         {
             var w = new BinWindow(_model);
@@ -90,8 +108,8 @@ public sealed class MacroFolderPage : UserControl
             _search.Text = "";
             e.Handled = true;
         };
-        var top = new Grid { ColumnDefinitions = new("Auto,Auto,Auto,*,Auto"), ColumnSpacing = 8 };
-        Place(top, [create, import, _bin, _search, _order], Grid.SetColumn);
+        var top = new Grid { ColumnDefinitions = new("Auto,Auto,Auto,Auto,*,Auto"), ColumnSpacing = 8 };
+        Place(top, [create, import, tools, _bin, _search, _order], Grid.SetColumn);
 
         // Drawing a box over the macros checks them, when it begins beside them. With Ctrl the earlier ones stay checked.
         _scroll.Padding = new(0, 0, 14, 0);

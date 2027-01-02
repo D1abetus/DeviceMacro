@@ -69,6 +69,8 @@ public static class MacroText
 
     public static IReadOnlyList<string> Numbers() => [.. "1234567890".Select(c => $"Digit{c}")];
 
+    static string EventDays(MacroEvent e) => e.Days == null ? "" : $" on {string.Join(", ", WeekdayNames.Where(w => e.Days.Contains(w.Value)).Select(w => w.Name))}";
+
     /// <summary>What starts a macro, such as "chrome opens".</summary>
     public static string Event(MacroEvent e) => e.Kind switch
     {
@@ -80,6 +82,14 @@ public static class MacroText
         MacroEventKind.FileAppears => $"{e.FileName} appears",
         MacroEventKind.FileGone => $"{e.FileName} is gone",
         MacroEventKind.Unlock => "the computer is unlocked",
+        MacroEventKind.Clock => $"it is {e.Number / 60:00}:{e.Number % 60:00}{EventDays(e)}",
+        MacroEventKind.Every => $"{AppModel.Count(e.Number ?? 1, "minute")} passed{EventDays(e)}",
+        MacroEventKind.Clipboard => "the clipboard changes",
+        MacroEventKind.LowBattery => $"the battery is at {e.Number}% or less",
+        MacroEventKind.WifiConnects => $"Wi-Fi {e.Target} connects".Replace("  ", " "),
+        MacroEventKind.WifiLeaves => $"Wi-Fi {e.Target} disconnects".Replace("  ", " "),
+        MacroEventKind.Idle => $"nobody has used the computer for {AppModel.Count(e.Number ?? 1, "minute")}",
+        MacroEventKind.WakesUp => "the computer wakes up",
         _ => "the computer is locked"
     };
 
@@ -362,6 +372,7 @@ public static class MacroText
         StepKind.DataList => $"Next line of {ListName(s)} to {VariableName(s)}",
         StepKind.Ask => $"Ask {Question(s)}",
         StepKind.Choose => $"Choose {s.Choice switch { ChoiceOf.File => "a file", ChoiceOf.Folder => "a folder", ChoiceOf.Color => "a color", ChoiceOf.Duration => "a duration", ChoiceOf.Date => DateOrTime(s), _ => "from a list" }}: {Question(s)}",
+        StepKind.WheelMenu => "Open the wheel menu",
         StepKind.Notify => $"Show the notification \"{Short(string.Join(": ", new[] { s.Title, s.Text }.Where(t => !string.IsNullOrWhiteSpace(t))))}\"",
         StepKind.Speak => string.IsNullOrWhiteSpace(s.Text) ? "Say a text (none given)" : $"Say \"{Short(s.Text)}\"",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",

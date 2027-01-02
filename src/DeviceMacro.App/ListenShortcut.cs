@@ -94,7 +94,7 @@ public sealed class ShortcutRow : UserControl
         bool clips = Shortcuts.OfClips.Contains(use);
         _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys), $"{Shortcuts.About(use)} " + (use == HotKeys.Use.StopAll
             ? "The same shortcut is used in every part of the app. The key does not reach other programs."
-            : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : use == HotKeys.Use.StopAll ? "Stop all macros" : null).Open(from);
+            : use is HotKeys.Use.Wheel or HotKeys.Use.AutoClick ? "The key does not reach other programs then." : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : use == HotKeys.Use.StopAll ? "Stop all macros" : use is HotKeys.Use.Wheel or HotKeys.Use.AutoClick ? "Shortcut" : null).Open(from);
     }
 
     /// <summary>The shortcut of Stop all macros, for the settings of each part. It is the same one everywhere.</summary>

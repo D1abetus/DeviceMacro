@@ -179,6 +179,41 @@ public sealed unsafe partial class WindowsInput : IInputSender
     }
 
     /// <summary>The Windows key code of a key, or 0.</summary>
+    [LibraryImport("user32.dll")]
+    private static partial int ToUnicodeEx(uint vk, uint scan, byte* state, char* text, int size, uint flags, nint layout);
+    [LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyExW")]
+    private static partial uint MapVirtualKeyEx(uint code, uint type, nint layout);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetKeyboardLayout(uint thread);
+    [LibraryImport("user32.dll")]
+    private static partial short GetKeyState(int key);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, nint process);
+
+    /// <summary>What a key writes in the program in front, in its keyboard language. Null when it writes nothing by itself, such as an arrow or an accent that waits for its letter.</summary>
+    public static string? Letter(string id, bool shift, bool altGr)
+    {
+        if (!OperatingSystem.IsWindows()) return altGr ? null : KeyLabels.Written(id, shift);
+        if (InputKeys.Find(id) is not { } key) return null;
+        const byte down = 0x80, on = 1;
+        if (id.StartsWith("NumPad") && id.Length == 7 && char.IsAsciiDigit(id[6])) return (GetKeyState(0x90) & 1) != 0 ? id[6..] : null;
+        nint layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), 0));
+        uint vk = key.Vk != 0 ? key.Vk : MapVirtualKeyEx(key.Scan, 1, layout);
+        if (vk == 0) return null;
+        byte* state = stackalloc byte[256];
+        new Span<byte>(state, 256).Clear();
+        if (shift) state[0x10] = down;
+        if (altGr) state[0x11] = state[0x12] = down;
+        if ((GetKeyState(0x14) & 1) != 0) state[0x14] = on;
+        char* text = stackalloc char[8];
+        // Without the flag this would take away an accent that the program in front waits for.
+        const uint changesNothing = 4;
+        int n = ToUnicodeEx(vk, key.Scan, state, text, 8, changesNothing, layout);
+        return n > 0 ? new(text, 0, n) : null;
+    }
+
     public static int CodeOf(string id) => Enumerable.Range(1, 254).FirstOrDefault(c => KeyByCode(c) == id);
 
     internal static void EmptyInput() => Send(new Input());

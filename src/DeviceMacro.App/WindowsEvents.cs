@@ -81,6 +81,13 @@ public sealed unsafe partial class WindowsEvents : IEventSource
         return new ReadOnlySpan<char>(value, (int)bytes / 2).ToString().Trim('\0', ' ') is { Length: > 0 } s ? s : null;
     }
 
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryUnbiasedInterruptTime(out ulong time);
+
+    /// <summary>One clock of Windows goes on while the computer sleeps, and the other one does not.</summary>
+    public long? Slept() => QueryUnbiasedInterruptTime(out ulong awake) ? Environment.TickCount64 - (long)(awake / 10_000) : null;
+
     /// <summary>Asked from the session itself, because a question for administrator rights also hides the desktop.</summary>
     public bool? Locked()
     {

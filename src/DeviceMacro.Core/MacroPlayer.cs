@@ -95,6 +95,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public Action<Turn>? SteamMouse { get; set; }
     public IHeadsetControl? Headset { get; set; }
     public IDeviceControl? Devices { get; set; }
+    /// <summary>Opens the circle of macros at the mouse.</summary>
+    public Action? OpenWheel { get; set; }
     public IObsControl? Obs { get; set; }
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }

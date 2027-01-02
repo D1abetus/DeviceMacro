@@ -272,6 +272,7 @@ public sealed class StepDialog : Dialog
             Test("Test", () => AskNow("Asking…", async (d, stop) => Now(s) is var now && await d.AskText(now.Text ?? "", now.Arguments ?? "", stop) is { } answer ? $"The answer was \"{answer}\"." : "No answer was given."))
         ],
         StepKind.Choose => ChooseParts(s),
+        StepKind.WheelMenu => [Hint("A circle of eight macros opens at the mouse. A click plays one, and Esc closes it. The macro goes on at once."), Ui.Button("Choose its macros", () => _ = new WheelSettingsWindow(_model).Open(this))],
         StepKind.Notify =>
         [
             Field("Title (optional)", Fillable(Box(s.Title, "", v => s.Title = v))), Field("Text", Fillable(Lines(s.Text, v => s.Text = v))),
