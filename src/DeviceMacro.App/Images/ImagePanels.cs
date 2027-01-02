@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
@@ -44,7 +43,7 @@ public sealed partial class ImagePart
 
     /// <summary>A name, a number and a slider in one row. The wheel and the arrow keys change it by one.</summary>
     /// <param name="fine">Small numbers have more room on the slider than big ones.</param>
-    static Control Number(string name, string unit, int now, int least, int most, Action<int> changed, double wide = 240, bool fine = false)
+    internal static Control Number(string name, string unit, int now, int least, int most, Action<int> changed, double wide = 240, bool fine = false)
     {
         // The slider has its own scale, and the number beside it tells the value.
         const double Whole = 10000;
@@ -156,6 +155,16 @@ public sealed partial class ImagePart
             case ImageTool.MoveSelection: Add(Ui.Hint("Drag the selection to another place, or its small squares to change its size. Shift keeps the shape, and the arrow keys move it too. The image stays as it is.")); break;
             case ImageTool.Wand: Add([How(), .. Near()]); break;
             case ImageTool.Fill: Add([Color(), .. Near(), Opacity()]); break;
+            case ImageTool.Gradient:
+                Add(Color(), Group([Pick("Line", "From one side to the other", !s.Round, () => s.Round = false), Pick("Circle", "From the middle to all sides", s.Round, () => s.Round = true)]));
+                if (!s.Fades)
+                {
+                    var second = Ui.PickColor(Hex(s.SecondColor), hex => s.SecondColor = SKColor.Parse(hex));
+                    AutomationProperties.SetName(second, "Second color");
+                    Add(Ui.Hint("to"), second, ClipTools.Tool("Change the colors with each other", ImageTools.Swap, "", () => { (s.Color, s.SecondColor) = (s.SecondColor, s.Color); ShowOptions(); }));
+                }
+                Add(Check("To see-through", s.Fades, v => { s.Fades = v; ShowOptions(); }, "The color fades out, and what is below shows"), Opacity());
+                break;
             case ImageTool.Crop: ShowCrop(); break;
             case ImageTool.Picker: Add(Color()); break;
             case ImageTool.Brush: Add(Color(), Brush(), Hard(), Opacity()); break;
@@ -389,7 +398,7 @@ public sealed partial class ImagePart
             if (_written is { } text)
             {
                 var (next, s) = (change(text), _view.Settings);
-                (s.Color, s.Font, s.FontSize, s.Letters, s.Shape) = (next.Color, next.Font, (int)next.FontSize, next.Letters, next.Kind == MarkKind.Step ? next.Shape : s.Shape);
+                (s.Font, s.FontSize, s.Shape) = (next.Font, (int)next.FontSize, next.Kind == MarkKind.Step ? next.Shape : s.Shape);
                 SetWriting(next);
                 return;
             }
@@ -398,15 +407,16 @@ public sealed partial class ImagePart
             try { Push(d.WithEach(l => l.Mark is { } old && (all || old.Kind == now.Kind) && change(old) is var mark ? l with { Mark = mark, Name = l.Name == old.Name ? mark.Name : l.Name } : l), "Change the mark", true); }
             finally { _keepOptions = false; }
         }
-        List<Control> all = [ColorChoice(m.Color, c => Set(x => x with { Color = c }, true))];
+        _shownLook = LookNow;
+        List<Control> all = [ColorChoice(_written != null ? LookNow.Color : m.Color, c => { if (_written is { } text) SetColor(text, c); else Set(x => x.WithColor(c), true); })];
         if (m.Kind == MarkKind.Step) all.Insert(0, ShapeChoice(m.Shape, v => Set(x => x with { Shape = v })));
         if (m.Kind == MarkKind.Figure) all.InsertRange(0, [FigureChoice(m.Figure, v => Set(x => x with { Figure = v })), TurnButton(() => Set(x => x.Turned(1)), m.Quarters)]);
         if (m.HasText)
         {
             all.Add(Number("Text size", "", (int)m.FontSize, 6, 400, v => Set(x => x with { FontSize = v }), 180, true));
             all.Add(FontChoice(m.Font, v => Set(x => x with { Font = v })));
-            all.Add(LetterButtons(m.Letters, v => Set(x => x with { Letters = v })));
-            if (_written != null) all.Add(Ui.Hint("Esc when ready"));
+            all.Add(LetterButtons(_written != null ? LookNow.Letters : m.Letters, v => { if (_written != null) SetLetters(v); else Set(x => x.WithLetters(v)); }));
+            if (_written != null) all.Add(Ui.Hint(m.Kind == MarkKind.Step ? "Esc when ready" : "Choose a word to change it. Esc when ready."));
             else all.Add(Ui.Button(m.Kind == MarkKind.Step ? "Edit" : "Change the text", () => { if (Image?.Layer.Mark is { } now) Write(now, false); }, m.Kind == MarkKind.Step ? "Changes the number. Two clicks on it do the same." : "Two clicks on the text do the same"));
         }
         else if (m.Kind != MarkKind.Highlight) all.Add(Number("Thickness", "", (int)m.Size, 1, 100, v => Set(x => x with { Size = v }, true), fine: true));
@@ -598,6 +608,10 @@ public sealed partial class ImagePart
         ToolTip.SetTip(mode, "How the layer mixes with the ones below it");
         AutomationProperties.SetName(mode, "Mix");
         var all = Ui.Column(Number("Opacity", "%", d.Layer.Opacity, 0, 100, v => Set("Change the opacity", l => l with { Opacity = v }), 88), mode);
+        var around = Ui.Button("Shadow, glow and border…", () => Run(AskEffects), "What is around the layer or the text. It can be changed later.");
+        (around.HorizontalAlignment, around.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
+        if (d.Layer.Effects.Any) around.Background = Ui.Chosen;
+        all.Children.Add(around);
         all.IsEnabled = !_inPanel;
         _layerSettings.Content = all;
     }
@@ -732,7 +746,14 @@ public sealed partial class ImagePart
             {
                 again = false;
                 var change = make();
-                var now = change == null ? null : await Task.Run(() => Changed(d, change));
+                ImageDoc? now = null;
+                try { if (change != null) now = await Task.Run(() => Changed(d, change)); }
+                // Too little memory for a big image, for example. OK tries once more and tells the same.
+                catch (Exception e)
+                {
+                    Log.Write($"ImageMacro could not show {title}: {e}");
+                    Tell(e.Message, true);
+                }
                 (made, madeWith) = (now, change);
                 if (open && _inPanel) _view.Preview(now);
             }
@@ -748,6 +769,8 @@ public sealed partial class ImagePart
             else Change(title, change);
             return true;
         }, body);
+        // One that is still being worked out must not show on top of the next panel.
+        _closed = () => open = false;
         Show();
         return Show;
     }
@@ -756,6 +779,69 @@ public sealed partial class ImagePart
     {
         Action show = () => { };
         show = Live(title, () => { int v = now; return b => change(b, v); }, Under(name, unit, now, least, most, v => { now = v; show(); }));
+    }
+
+    void AskEffects()
+    {
+        if (Image is not { } d || _busy || _inPanel || _view.Busy) return;
+        var was = d.Layer.Effects;
+        // What is turned off remembers its settings as long as this is open.
+        var (shadow, glow, border) = (was.Shadow ?? new(SKColors.Black), was.Glow ?? new(new(0xFF, 0xE9, 0x3B)), was.Border ?? new(SKColors.White));
+        var (hasShadow, hasGlow, hasBorder) = (was.Shadow != null, was.Glow != null, was.Border != null);
+        ImageDoc Now()
+        {
+            var next = new LayerEffects(hasShadow ? shadow : null, hasGlow ? glow : null, hasBorder ? border : null);
+            return d.WithEach(l => l with { Effects = next });
+        }
+        bool again = false, runs = false, open = true;
+        async void Show()
+        {
+            again = true;
+            if (runs) return;
+            runs = true;
+            while (again && open)
+            {
+                again = false;
+                var now = Now();
+                // Drawn once beside the window, and then it is ready for it.
+                try { await Task.Run(() => { using var _ = now.Render(); }); }
+                catch (Exception e)
+                {
+                    Log.Write($"ImageMacro could not show the effects: {e}");
+                    Tell(e.Message, true);
+                }
+                if (open && _inPanel) _view.Preview(now);
+            }
+            runs = false;
+        }
+        Control Part(string name, bool on, Action<bool> set, SKColor color, Action<SKColor> paint, params Control[] settings)
+        {
+            var pick = Ui.PickColor(Hex(color), hex => { paint(SKColor.Parse(hex)); Show(); });
+            AutomationProperties.SetName(pick, $"Color of the {name.ToLowerInvariant()}");
+            var more = Ui.Column([pick, .. settings]);
+            (more.IsVisible, more.Margin) = (on, new Thickness(0, 0, 0, 8));
+            return new StackPanel { Spacing = 4, Children = { Check(name, on, v => { set(v); more.IsVisible = v; Show(); }), more } };
+        }
+        bool full = d.Chosen.Any(i => d.Layers[i] is { Mark: null, Mask: null, Pixels: { } p } && Pixel.Bounds(p) == p.Info.Rect);
+        var body = new List<Control>
+        {
+            Part("Shadow", hasShadow, v => hasShadow = v, shadow.Color, c => shadow = shadow with { Color = c },
+                Under("To the right", "pixels", shadow.X, -200, 200, v => { shadow = shadow with { X = v }; Show(); }), Under("Down", "pixels", shadow.Y, -200, 200, v => { shadow = shadow with { Y = v }; Show(); }),
+                Under("Softness", "pixels", shadow.Blur, 0, 200, v => { shadow = shadow with { Blur = v }; Show(); }), Under("Strength of the shadow", "%", shadow.Strength, 1, 100, v => { shadow = shadow with { Strength = v }; Show(); })),
+            Part("Glow", hasGlow, v => hasGlow = v, glow.Color, c => glow = glow with { Color = c },
+                Under("Size of the glow", "pixels", glow.Size, 1, 200, v => { glow = glow with { Size = v }; Show(); }), Under("Strength of the glow", "%", glow.Strength, 1, 100, v => { glow = glow with { Strength = v }; Show(); })),
+            Part("Border", hasBorder, v => hasBorder = v, border.Color, c => border = border with { Color = c },
+                Under("Width of the border", "pixels", border.Width, 1, 100, v => { border = border with { Width = v }; Show(); }))
+        };
+        if (full) body.Add(Ui.Hint("This layer fills the whole image, so there is no room around it. Make it smaller with the move tool, or drag the white squares around the image to get more room."));
+        Panel("Shadow, glow and border", "OK", () =>
+        {
+            var now = Now();
+            ClosePanel();
+            if (!now.Chosen.All(i => now.Layers[i].Effects == d.Layers[i].Effects)) Do("Shadow, glow and border", _ => now);
+            return true;
+        }, [.. body]);
+        _closed = () => open = false;
     }
 
     void AskLight()
@@ -821,6 +907,21 @@ public sealed partial class ImagePart
         var show = Live("Curves", () => { if (curve.Plain) return null; var c = curve.Change; return b => Pixel.Each(b, c); },
             Ui.Choice([("Light", 0), ("Red", 1), ("Green", 2), ("Blue", 3)], 0, v => curve.Channel = v), curve, Ui.Hint("Click the line to add a point and drag it. Drag a point out of the box to delete it."), Ui.Button("Straight again", curve.Reset));
         curve.Changed += show;
+    }
+
+    void AskGrid()
+    {
+        int size = _model.Config.ImageGridSize;
+        Panel("Size of the grid", "OK", () =>
+        {
+            (_model.Config.ImageGridSize, _model.Config.ImageGrid) = (size, true);
+            _model.Touch();
+            ClosePanel();
+            return true;
+        }, Under("Between the lines", "pixels", size, 2, 500, v => _view.GridSize = size = v), Ui.Hint("The grid helps you to put things in line. It is not in the ready file."));
+        if (!_inPanel) return;
+        // It is seen behind the panel, and the old one comes back with Cancel.
+        (_view.Grid, _closed) = (true, ShowAids);
     }
 
     void AskFeather()
@@ -894,9 +995,17 @@ public sealed partial class ImagePart
             await Task.Delay(60);
             if (mine != asked || !_inPanel) return;
             int a = angle;
-            // A small copy is enough to see the angle.
-            var doc = a == 0 ? d : await Task.Run(() => ImageEdit.Rotate(ImageDoc.Of(d.Render()), a / 10.0));
-            if (mine == asked && _inPanel) _view.Preview(ImageEdit.Canvas(doc, d.Width, d.Height));
+            try
+            {
+                // What goes over the edges is not seen here, so the size does not matter before OK.
+                var doc = a == 0 ? d : await Task.Run(() => ImageEdit.Turned(ImageDoc.Of(d.Render()), a / 10.0));
+                if (mine == asked && _inPanel) _view.Preview(doc);
+            }
+            catch (Exception e)
+            {
+                Log.Write($"ImageMacro could not show the angle: {e}");
+                if (mine == asked && _inPanel) Tell(e.Message, true);
+            }
         }
         var number = new NumericUpDown { Value = 0, Minimum = -180, Maximum = 180, Increment = 1, FormatString = "0.0", Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
         AutomationProperties.SetName(number, "Angle");
@@ -915,6 +1024,7 @@ public sealed partial class ImagePart
             if (angle != 0) Whole("Turn", x => ImageEdit.Rotate(x, angle / 10.0));
             return true;
         }, Ui.Field("Degrees to the right", number), bar, Ui.Hint("The image grows so that its corners fit. Crop it afterwards if you want straight edges."));
+        _closed = () => asked++;
     }
 
     void AskBackground()
@@ -1217,8 +1327,22 @@ public sealed partial class ImagePart
 
     void AskDeck()
     {
+        if (Chosen() is { } image) AskDeck(image.Width == image.Height, (deck, place) => ToDeck(deck, place, image));
+    }
+
+    async void AskGif()
+    {
+        if (_busy || _inPanel || _view.Busy) return;
+        FinishText();
+        var w = new GifWindow(Image, _model.Devices.OfType<DeckSession>().Any(), ImagePlaces.Folder(_model.Config));
+        await w.Open(this);
+        if (w is { ToDeck: true, Made: { } made }) AskDeck(made.Frames[0].Picture is var p && p.Width == p.Height, (deck, place) => ToDeck(deck, place, made.File, ".gif"));
+    }
+
+    void AskDeck(bool square, Action<DeckSession, DeckPlace> put)
+    {
         var decks = _model.Devices.OfType<DeckSession>().ToList();
-        if (decks.Count == 0 || Chosen() is not { } image) return;
+        if (decks.Count == 0) return;
         var deck = decks.FirstOrDefault(x => x.Status.Present) ?? decks[0];
         string page = deck.Page;
         var keys = new ContentControl();
@@ -1239,7 +1363,7 @@ public sealed partial class ImagePart
                     b.Click += (_, _) =>
                     {
                         ClosePanel();
-                        ToDeck(deck, place, image);
+                        put(deck, place);
                     };
                     grid.Children.Add(b);
                 }
@@ -1250,15 +1374,17 @@ public sealed partial class ImagePart
             keys.Content = Ui.Column([.. all]);
         }
         Show();
-        Panel("To a Stream Deck key", "Close", () => true, Ui.Hint(image.Width == image.Height ? "Click the key." : "Click the key. Keys are square, so a square image fills them best."), keys);
+        Panel("To a Stream Deck key", "Close", () => true, Ui.Hint(square ? "Click the key." : "Click the key. Keys are square, so a square image fills them best."), keys);
     }
 
-    public void ToDeck(DeckSession deck, DeckPlace place, SKBitmap image)
+    public void ToDeck(DeckSession deck, DeckPlace place, SKBitmap image) => ToDeck(deck, place, ImageFiles.Encode(image, ".png"), ".png");
+
+    void ToDeck(DeckSession deck, DeckPlace place, byte[] image, string ending)
     {
-        string file = Path.Combine(Path.GetTempPath(), $"ImageMacro-{Guid.NewGuid():N}.png");
+        string file = Path.Combine(Path.GetTempPath(), $"ImageMacro-{Guid.NewGuid():N}{ending}");
         try
         {
-            File.WriteAllBytes(file, ImageFiles.Encode(image, ".png"));
+            File.WriteAllBytes(file, image);
             if (DeckPainter.Keep(file) is not { } name) return;
             var profile = _model.ProfileOf(deck.Device);
             profile.SetDeckLook(place, (profile.DeckLookOf(place) ?? new DeckLook()) with { Image = name });

@@ -116,6 +116,7 @@ sealed class FakeDesktop : IDesktop
     }
     public readonly List<ScreenWord[]> Lines = [];
     public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default) => [.. Lines.Select(l => l.Where(w => w.Area.Within(area) == w.Area).ToArray())];
+    public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Picture picture) => Lines;
     /// <summary>How the person draws an area.</summary>
     public Func<int, CancellationToken, Task<Area?>> Draws = (_, _) => Task.FromResult<Area?>(null);
     public Task<Area?> DrawArea(int timeout, CancellationToken stop) => Draws(timeout, stop);
@@ -155,6 +156,18 @@ sealed class FakeDesktop : IDesktop
         Done.Add($"sound {program} {(volume is { } v ? v : turn)}");
         return true;
     }
+    public int? Loud = 40;
+    public int? SystemVolume() => Loud;
+    public void SetSystemVolume(int? volume, Turn turn) => Done.Add($"volume {(volume is { } v ? v : turn)}");
+    public void SetMicrophone(Turn turn) => Done.Add($"microphone {turn}");
+    public void UseSoundDevice(string name, bool playing) => Done.Add($"use {name} {(playing ? "out" : "in")}");
+    public Task SetBrightness(int percent, CancellationToken stop) { Done.Add($"brightness {percent}"); return Task.CompletedTask; }
+    public void TurnScreenOff() => Done.Add("screen off");
+    public void SetDarkMode(Turn turn) => Done.Add($"dark {turn}");
+    public void KeepAwake(Turn turn) => Done.Add($"awake {turn}");
+    public IReadOnlyList<string> Cameras() => ["HD Webcam"];
+    public Picture TakePhoto(string? camera, CancellationToken stop) { Done.Add($"photo {camera}"); return Screen.Cut(new(0, 0, 40, 30)); }
+    public Task ShowPicture(Picture picture, string title, CancellationToken stop) { lock (Done) Done.Add($"show {title} {picture.Width}"); return Task.CompletedTask; }
     public void Recycle(string path) => Done.Add("recycle " + path);
     public string ClipboardText() => Clipboard;
     public void SetClipboard(string? text) { Clipboard = text ?? ""; Copies++; }

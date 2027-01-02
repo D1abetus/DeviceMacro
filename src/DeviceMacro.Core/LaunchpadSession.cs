@@ -22,6 +22,11 @@ public interface IPadControl : IPageControl
 {
     /// <summary>Gives the pad that started this macro another look, or its own one back when it has that look already or the color is null.</summary>
     void Recolor(string slot, string? color, PadEffect effect);
+    /// <summary>Shows an animation over the lights of the pads, so many rounds or until it is stopped with 0.</summary>
+    void PlayShow(PadShow show, int rounds);
+    /// <summary>Ends the animation with this id, or any when it is null.</summary>
+    void StopShow(string? id = null);
+    bool ShowRuns(string id);
 }
 
 /// <summary>Keeps a Launchpad connected, turns its pads into macros and lights them.</summary>
@@ -149,10 +154,11 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
 
     public void Recolor(string slot, string? color, PadEffect effect)
     {
-        if (!slot.StartsWith(MacroPlayer.Slot(Device, "")) || PadPlace.Parse(slot[(Device.Length + 1)..]) is not { } place)
+        if (!slot.StartsWith(MacroPlayer.Slot(Device, "")) || PadPlace.Parse(MacroPlayer.PlainSlot(slot)[(Device.Length + 1)..]) is not { } place)
             throw new InvalidOperationException("Only a macro on a Launchpad pad can change the pad's color.");
         lock (_lock)
         {
+            slot = MacroPlayer.PlainSlot(slot);
             var own = OwnLook(place);
             var now = LookNow(slot, own);
             if (color == null || now.Effect == effect && now.Color.Equals(color, StringComparison.OrdinalIgnoreCase)) _looks.Remove(slot);
@@ -160,6 +166,41 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
             _recolored.Add(slot);
         }
         _wake.Set();
+    }
+
+    volatile Playing? _show;
+    sealed record Playing(PadShow Show, int Rounds, long Since)
+    {
+        public Dictionary<string, string>? Now => Show.FrameAt(Environment.TickCount64 - Since, Rounds) is { } i ? Show.Frames[i] : null;
+    }
+
+    public void PlayShow(PadShow show, int rounds)
+    {
+        _show = new(show.Copy(), rounds, Environment.TickCount64);
+        _wake.Set();
+    }
+
+    public void StopShow(string? id = null)
+    {
+        if (id == null || _show?.Show.Id == id) _show = null;
+        _wake.Set();
+    }
+
+    public bool ShowRuns(string id) => _show is { } s && s.Show.Id == id && s.Now != null;
+
+    /// <summary>What the music shows.</summary>
+    public ILightFeed? Feed { get; init; }
+
+    /// <summary>A bar for each column, from the bottom up.</summary>
+    internal static Rgb MusicAt(PadPage page, IReadOnlyList<double> bands, int x, int y)
+    {
+        const int size = PadPlace.Size - 1;
+        if (x == size || y == 0 || bands.Count == 0) return Rgb.Black;
+        int from = x * bands.Count / size, to = Math.Max(from + 1, (x + 1) * bands.Count / size);
+        double level = Enumerable.Range(from, to - from).Max(i => bands[Math.Min(i, bands.Count - 1)]), up = size - y;
+        if (!Rgb.TryParse(page.MusicLow, out var low)) low = new(34, 197, 94);
+        if (!Rgb.TryParse(page.MusicHigh, out var high)) high = new(239, 68, 68);
+        return LightRenderer.Mix(low, high, up / (size - 1)).Scale(Math.Clamp(level * size - up, 0, 1));
     }
 
     PadLook OwnLook(PadPlace p) => _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Pads.GetValueOrDefault(p.Key) ?? new();
@@ -178,8 +219,14 @@ public sealed class LaunchpadSession : IDeviceSession, IPadControl, IDisposable
     Rgb PlainColorOf(PadPlace p)
     {
         string slot = MacroPlayer.Slot(Device, p.Id);
+        if (_show is { } show && show.Now is { } image)
+        {
+            if (image.TryGetValue(p.Key, out var hex) && Rgb.TryParse(hex, out var drawn)) return drawn;
+            if (!show.Show.Over) return Rgb.Black;
+        }
         lock (_lock)
         {
+            if (Feed is { } feed && _setup.Pages.FirstOrDefault(x => x.Id == p.Page) is { Music: true } page && !p.IsRound) return MusicAt(page, feed.Bands, p.X, p.Y);
             var look = LookNow(slot, OwnLook(p));
             if (PadLights.IsDark(look.Effect)) return Rgb.Black;
             return !_recolored.Contains(slot) && _player.IsRunning(slot) ? Running

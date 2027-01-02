@@ -161,7 +161,7 @@ public class ClipShortcutTests
         tabs.SelectedIndex = 2;
         Dispatcher.UIThread.RunJobs();
         var pickers = settings.GetVisualDescendants().OfType<ShortcutPicker>().ToList();
-        Assert.Equal(8, pickers.Count);
+        Assert.Equal(9, pickers.Count);
         void Choose(int picker, string key)
         {
             var box = pickers[picker].GetVisualDescendants().OfType<ComboBox>().Single();

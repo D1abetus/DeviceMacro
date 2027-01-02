@@ -38,6 +38,8 @@ public static class Paths
     public static readonly string Folder = Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeviceMacro");
     public static readonly string Config = Path.Combine(Folder, "settings.json");
+    /// <summary>How full each battery has been during the last days.</summary>
+    public static readonly string Batteries = Path.Combine(Folder, "batteries.json");
     public static readonly string KeyboardBackups = Path.Combine(Folder, "keyboard-backup");
     public static readonly string MouseBackups = Path.Combine(Folder, "mouse-backup");
     /// <summary>What the Launchpad's custom modes were before DeviceMacro replaced them.</summary>
@@ -46,6 +48,8 @@ public static class Paths
     public static readonly string NagaBackup = Path.Combine(MouseBackups, "naga-epic-chroma.txt");
     /// <summary>What the keys of keyboards with VIA were before DeviceMacro changed them.</summary>
     public static readonly string ViaBackups = Path.Combine(KeyboardBackups, "via");
+    /// <summary>The variables that a macro asked to keep.</summary>
+    public static readonly string Variables = Path.Combine(Folder, "variables.json");
     /// <summary>Where the separate Launchpad Macro app keeps its pads. Only read, never changed.</summary>
     public static readonly string OldLaunchpad = Environment.GetEnvironmentVariable("LAUNCHPADMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaunchpadMacro");
@@ -71,14 +75,20 @@ public static class Paths
     public static readonly string Recordings = Path.Combine(Folder, Core.Backup.Recordings);
     /// <summary>The pictures on the keys of the Stream Deck.</summary>
     public static readonly string DeckImages = Path.Combine(Folder, Core.Backup.Images);
-    /// <summary>Copies of the settings from before a backup was restored.</summary>
+    /// <summary>Copies of the settings from before a backup was restored, and the automatic backups when no other folder is chosen.</summary>
     public static readonly string Backups = Path.Combine(Folder, "backups");
     /// <summary>Where recorded clips go when no other folder is chosen. They are the person's own files, so not among the settings.</summary>
     public static readonly string Clips = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.MyMusic, Environment.SpecialFolderOption.DoNotVerify), "DeviceMacro clips");
+    /// <summary>Recordings of the screen, and the copies of sounds and images that are edited for a video.</summary>
+    public static readonly string Videos = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
+        ?? Environment.GetFolderPath(Environment.SpecialFolder.MyVideos, Environment.SpecialFolderOption.DoNotVerify), "DeviceMacro videos");
     /// <summary>The same for the screenshots of macros.</summary>
     public static readonly string Screenshots = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify), "DeviceMacro screenshots");
+    /// <summary>Where ImageMacro saves. It is the folder of Windows' own screenshots.</summary>
+    public static readonly string Images = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
+        ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify), "Screenshots");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
 }
 
@@ -88,6 +98,14 @@ public static class Secrets
     public static byte[] Protect(byte[] data) => OperatingSystem.IsWindows() ? ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser) : data;
     public static byte[] Unprotect(byte[] data) => OperatingSystem.IsWindows() ? ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser) : data;
     public static ConnectionStore Store(string file) => new(file, Protect, Unprotect);
+
+    /// <summary>A text as the settings keep it, for <see cref="MacroStep.Secret"/>.</summary>
+    public static string Hide(string text) => Convert.ToBase64String(Protect(System.Text.Encoding.UTF8.GetBytes(text)));
+    public static string Reveal(string hidden)
+    {
+        try { return System.Text.Encoding.UTF8.GetString(Unprotect(Convert.FromBase64String(hidden))); }
+        catch (Exception e) when (e is FormatException or CryptographicException) { throw new InvalidOperationException("The hidden text was written on another computer or by another Windows user. Write it again in the step.", e); }
+    }
 }
 
 public static class Log
@@ -150,6 +168,19 @@ public static class Log
     public static long Size()
     {
         lock (Gate) return new[] { File, File + ".old" }.Select(f => new FileInfo(f)).Sum(f => f.Exists ? f.Length : 0);
+    }
+
+    /// <summary>The newest lines, the oldest of them first.</summary>
+    public static IReadOnlyList<string> Tail(int most)
+    {
+        lock (Gate)
+        {
+            var lines = new List<string>();
+            foreach (string f in new[] { File + ".old", File })
+                try { if (System.IO.File.Exists(f)) lines.AddRange(System.IO.File.ReadAllLines(f)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { lines.Add($"{Path.GetFileName(f)} could not be read: {e.Message}"); }
+            return lines.Count <= most ? lines : lines[^most..];
+        }
     }
 
     public static void Write(string line)

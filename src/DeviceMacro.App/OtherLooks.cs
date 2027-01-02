@@ -55,7 +55,7 @@ public static class SymmetricLook
         new("TiltLeft", new(351, 122), LabelSide.Left, 112, 40),
         new("TiltRight", new(385, 122), LabelSide.Right, 288, 480),
         new("DpiDown", new(361, 200), LabelSide.Left, 176, 40),
-        new("DpiUp", new(375, 200), LabelSide.Top, 30, 278),
+        new("DpiUp", new(375, 200), LabelSide.Top, 36, 278),
         new("Forward", new(996, 150), LabelSide.Left, 150, 716),
         new("Back", new(1008, 226), LabelSide.Left, 226, 716)
     ], [.. Body, new(R(354, 180, 13, 40, 5), Small, Edge), new(R(369, 180, 13, 40, 5), Small, Edge)], G900Side, Grooves, Area);

@@ -42,6 +42,7 @@ if ($written.Count -gt 0) { throw "The speech library wrote statistics: $($writt
 $checked = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
 if ($checked -notmatch 'samples 48000') { throw 'The sound was not read in full' }
 if ($checked -notmatch 'sound formats work') { throw 'The sound formats were not tried' }
+if ($checked -notmatch 'video works') { throw 'The video functions were not tried' }
 if ($checked -notmatch 'speech library works') { throw 'The speech library was not tried' }
 if ($checked -notmatch 'barcode library works') { throw 'The barcode library was not tried' }
 if ($checked -notmatch 'game controller (works|has no driver)') { throw "The game controller library was not tried: $checked" }
@@ -57,6 +58,7 @@ if (-not $overlay.WaitForExit(60000)) { $overlay.Kill(); throw 'The mouse path c
 $checked = Get-Content "$env:DEVICEMACRO_HOME/log.txt" -Raw
 if ($checked -notmatch 'mouse path works') { throw "The mouse path did not work: $checked" }
 if ($checked -notmatch 'window in sight works') { throw "The window that stays in sight did not work: $checked" }
+if ($checked -notmatch 'MacroPad works') { throw "The floating buttons of MacroPad did not work: $checked" }
 
 # A macro made into a program of its own. It must play and end by itself, and leave the settings alone.
 $source = Join-Path $folder 'from.txt'

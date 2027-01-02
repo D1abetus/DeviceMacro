@@ -1,4 +1,3 @@
-using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -8,7 +7,6 @@ using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using DeviceMacro.Core;
@@ -23,6 +21,7 @@ public sealed partial class ImagePart : AppPart
     readonly ImageView _view = new();
     readonly Menu _menu = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel _nothing = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly StartScreen _begin;
     readonly TextBlock _tell = Ui.Hint(""), _place = Ui.Hint("");
     readonly Dictionary<ImageTool, Button> _tools = [];
     readonly StackPanel _options = new() { Orientation = Orientation.Horizontal, Spacing = 12, MinHeight = 34 };
@@ -89,25 +88,29 @@ public sealed partial class ImagePart : AppPart
 
         foreach (var menu in new[]
         {
-            Sub("File", Item("New window", Stay(() => NewWindow?.Invoke(null)), "Ctrl+Shift+N"), Item("New…", AskNew, "Ctrl+N", "An empty image in the size that you choose"), Item("Make a QR code or barcode…", AskQr, "Ctrl+Shift+Q", "Makes a QR code for a link, Wi-Fi, a contact and more, or a barcode"), Item("Read a QR code or barcode…", AskScan, "Ctrl+Shift+R", "Reads the codes of the open image, the screen or a file"), Item("Open…", () => _ = PickAndOpen(), "Ctrl+O"), Needs(Item("Close", Close, "Ctrl+W")), new Separator(),
+            Sub("File", Item("New window", Stay(() => NewWindow?.Invoke(null)), "Ctrl+Shift+N"), Item("New…", AskNew, "Ctrl+N", "An empty image in the size that you choose"), Item("Make a QR code or barcode…", AskQr, "Ctrl+Shift+Q", "Makes a QR code for a link, Wi-Fi, a contact and more, or a barcode"), Item("Make a GIF…", AskGif, "Ctrl+Alt+F", "A short animation of images, layers or a video, for a Stream Deck key or Discord"), Item("Read a QR code or barcode…", AskScan, "Ctrl+Shift+R", "Reads the codes of the open image, the screen or a file"), Item("Open…", () => _ = PickAndOpen(), "Ctrl+O"), Needs(Item("Close", Close, "Ctrl+W")), new Separator(),
                 Needs(Item("Save", () => _ = Save(), "Ctrl+S", "Saves to the same file. A new image asks for a place.")), Needs(Item("Save as…", () => _ = SaveAs(), "Ctrl+Shift+S", "Saves as PNG, JPG, WebP or BMP, or as an ImageMacro file that keeps the layers")),
                 Needs(Item("Export…", AskExport, "Ctrl+E", "Chooses the size and quality first, and shows how big the file will be")), new Separator(),
-                Item("Capture a part of the screen", () => _ = Capture(false), "Ctrl+Shift+C"), Item("Capture the whole screen", () => _ = Capture(true)), new Separator(),
+                Item("Capture a part of the screen", () => _ = Capture(false), "Ctrl+Shift+C"), Item("Capture the whole screen", () => _ = Capture(true)), Item("Capture while scrolling", () => _ = CaptureLong(), "Ctrl+Alt+C", "Draw the part that scrolls, such as a web page. It is scrolled to the end, and the pictures become one long image."), new Separator(),
                 Needs(_menuDeck), Needs(Item("Make a macro that finds this", MakeMacro, null, "Makes a macro that looks for this image, or the selected part, on the screen and moves the mouse there")), new Separator(),
                 Item("Convert files…", () => _ = AskConvert(), null, "Makes copies of many images in another format or size, without opening them here")),
             Sub("Edit", Needs(_menuUndo), Needs(_menuRedo), new Separator(), Needs(Item("Cut", () => _ = Copy(true), "Ctrl+X")), Needs(Item("Copy", CopyNow, "Ctrl+C", "Copies the selected part of the layer, or all of it")), Needs(Item("Copy everything", () => _ = CopyAll(), "Ctrl+Shift+X", "Copies all layers together")), Item("Paste", () => _ = Paste(), "Ctrl+V", "Asks whether the copied image opens in a tab or goes on this image"), Needs(Item("Delete", Delete, "Delete")), new Separator(),
                 Needs(Item("Fill with the color", FillAll, null, "Fills the selection, or the whole layer")), new Separator(), Item("Settings and shortcuts…", Stay(ShowSettings), null, "Choose the keys for everything in ImageMacro, and what happens when you paste")),
             Sub("Select", Needs(Item("All", () => Select(Selection.All, "Select all"), "Ctrl+A")), Needs(Item("All layers", ChooseAllLayers, "Ctrl+Shift+A", "Chooses all layers, so that they are moved together. Ctrl+A does the same after a click on the list of layers.")), Needs(Item("None", () => Select((_, _) => null), "Ctrl+D"), _needSelection), Needs(Item("The other parts", () => Select((w, h) => Selection.Invert(Image!.Selected, w, h), "Select the other parts"), "Ctrl+I", "Selects what is not selected now")), Needs(Item("Soft edge…", AskFeather), _needSelection)),
-            Sub("View", Needs(Item("Zoom in", Stay(() => _view.ZoomTo(_view.Zoomed * 1.25)), "Ctrl+OemPlus"), _needView), Needs(Item("Zoom out", Stay(() => _view.ZoomTo(_view.Zoomed / 1.25)), "Ctrl+OemMinus"), _needView), Needs(Item("Show all", Stay(_view.Fit), "Ctrl+D0"), _needView), Needs(Item("Real size", Stay(() => _view.ZoomTo(1)), "Ctrl+D1"), _needView)),
+            Sub("View", Needs(Item("Zoom in", Stay(() => _view.ZoomTo(_view.Zoomed * 1.25)), "Ctrl+OemPlus"), _needView), Needs(Item("Zoom out", Stay(() => _view.ZoomTo(_view.Zoomed / 1.25)), "Ctrl+OemMinus"), _needView), Needs(Item("Show all", Stay(_view.Fit), "Ctrl+D0"), _needView), Needs(Item("Real size", Stay(() => _view.ZoomTo(1)), "Ctrl+D1"), _needView), new Separator(),
+                Switch("Rulers", c => c.ImageRulers, (c, on) => c.ImageRulers = on, "Ctrl+Alt+R", "At the top and the left edge. Drag a guide from them to the image, and back to take it away."), Switch("Grid", c => c.ImageGrid, (c, on) => c.ImageGrid = on, "Ctrl+Alt+G", "Lines on the image that are not in the ready file"), Needs(Item("Size of the grid…", AskGrid)),
+                Switch("Stick to edges", c => c.ImageSnap, (c, on) => c.ImageSnap = on, "Ctrl+Alt+S", "What you move stops at the edges and the middles of the image and its layers, at guides and at the grid. Ctrl lets it go past them."), new Separator(),
+                Needs(Item("Guides in the middle", () => Do("Add a guide", d => d with { Guides = [.. d.Guides.Union([new(true, d.Width / 2), new(false, d.Height / 2)])] }), null, "One across and one from top to bottom")), Needs(Item("Remove the guides", () => Do("Remove a guide", d => d.Guides.IsEmpty ? d : d with { Guides = [] })))),
             Sub("Image", Needs(Item("Crop to the selection", CropToSelection), _needSelection), Needs(Item("Trim the edges", () => Whole("Trim", ImageEdit.Trim), null, "Takes away the see-through or one-colored edges")), new Separator(),
                 Needs(Item("Change the size…", AskResize, "Ctrl+R")), Needs(Item("Room around the image…", AskCanvas, null, "Makes the canvas bigger or smaller without changing what is on it")), new Separator(),
                 Needs(Item("Turn right", () => Whole("Turn right", d => ImageEdit.Turn(d, true)))), Needs(Item("Turn left", () => Whole("Turn left", d => ImageEdit.Turn(d, false)))), Needs(Item("Turn by an angle…", AskRotate)),
                 Needs(Item("Mirror sideways", () => Whole("Mirror", d => ImageEdit.Flip(d, true)))), Needs(Item("Mirror upside down", () => Whole("Mirror", d => ImageEdit.Flip(d, false)))), new Separator(), Needs(Item("Join all layers", () => Whole("Join all layers", d => d.Flatten(), true)))),
-            Sub("Adjust", Needs(Item("Brightness and contrast…", AskLight)), Needs(Item("Colors…", AskColor, "Ctrl+U")), Needs(Item("Automatic light", AutoLight, null, "Spreads the light from black to white")), new Separator(),
+            Sub("Adjust", Needs(Item("Brightness and contrast…", AskLight)), Needs(Item("Colors…", AskColor, "Ctrl+U")), Needs(Item("Automatic light", AutoLight, null, "Spreads the light from black to white")), new Separator(), Needs(Item("Shadow, glow and border…", AskEffects, null, "What is around the chosen layer or text. It can be changed later.")), new Separator(),
                 Needs(Item("Black and white", () => Change("Black and white", b => Pixel.Each(b, Adjust.Gray)))), Needs(Item("Sepia", () => Change("Sepia", b => Pixel.Each(b, Adjust.Sepia)))), Needs(Item("Invert the colors", () => Change("Invert the colors", b => Pixel.Each(b, Adjust.Invert)))), new Separator(),
                 Needs(Item("Sharpen…", () => AskOne("Sharpen", "Strength", "%", 50, 1, 300, (b, v) => Pixel.Sharpen(b, v)))), Needs(Item("Blur…", () => AskOne("Blur", "Strength", "pixels", 6, 1, 100, (b, v) => Pixel.Blur(b, v)))),
                 Needs(Item("Pixelate…", () => AskOne("Pixelate", "Squares", "pixels", 12, 2, 200, (b, v) => Pixel.Pixelate(b, v, b.Info.Rect)))), Needs(Item("Round corners…", () => AskOne("Round corners", "Roundness", "pixels", 24, 1, 1000, (b, v) => ImageEdit.Round(b, v))))),
-            Sub("Advanced", Needs(Item("Curves…", AskCurves, "Ctrl+M", "Light and colors with a curve")), Needs(Item("Levels…", AskLevels, "Ctrl+L", "Where black and white begin, and the middle between them")), new Separator(),
+            Sub("Advanced", Needs(Item("Find private information…", AskPrivate, "Ctrl+Alt+P", "Finds e-mail addresses, phone numbers and other private things, and suggests to hide them")), new Separator(),
+                Needs(Item("Curves…", AskCurves, "Ctrl+M", "Light and colors with a curve")), Needs(Item("Levels…", AskLevels, "Ctrl+L", "Where black and white begin, and the middle between them")), new Separator(),
                 Needs(Item("Remove the background…", AskBackground, null, "Finds the main thing in the image and hides the rest with a mask")), new Separator(),
                 Needs(Item("Add a mask", AddMask, null, "Hides what is not selected, without deleting it. Without a selection the mask shows everything, and you paint on it.")), Needs(Item("Turn the mask around", () => ChangeMask("Turn the mask around", l => l with { Mask = Selection.Inverted(l.Mask!) })), _needMask), Needs(Item("Mask into the pixels", ApplyMask, null, "Deletes for good what the mask hides"), _needMask), Needs(Item("Delete the mask", () => ChangeMask("Delete the mask", l => l with { Mask = null })), _needMask), new Separator(),
                 Tool(ImageTool.Clone), Tool(ImageTool.Heal))
@@ -155,7 +158,13 @@ public sealed partial class ImagePart : AppPart
         foreach (var (i, c) in beside.Children.Index()) Grid.SetRow(c, i);
         _layerPanel = beside;
         _side.Content = _layerPanel;
-        _middle.Child = new Panel { Children = { _view, _writes, _cover, _alert } };
+        _begin = new StartScreen(model, RecentKind.Image, new ImageIcon(), "Edit an image", "Open, paste, capture or drop an image here",
+        [
+            new("Open", ImageTools.Open, "Opens an image from a file (Ctrl+O)", () => Run(() => _ = PickAndOpen())), new("New", ImageTools.New, "An empty image in the size that you choose (Ctrl+N)", () => Run(AskNew)),
+            new("Paste", ClipTools.Paste, "Opens the image that was copied (Ctrl+V)", () => Run(() => _ = Paste())), new("Part of screen", ImageTools.Capture, "Draw the part of the screen to capture (Ctrl+Shift+C)", () => Run(() => _ = Capture(false))),
+            new("Whole screen", "M2,3 H18 V14 H2 Z M10,14 V17 M6,17.5 H14", "Takes a picture of the whole screen", () => Run(() => _ = Capture(true))), new("QR code", ImageTools.Qr, "Makes a QR code or a barcode", () => Run(AskQr))
+        ], OpenImage, text => Tell(text, true));
+        _middle.Child = new Panel { Children = { _view, _begin, _writes, _cover, _alert } };
         var middle = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10, Children = { new ScrollViewer { Content = tools, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, _middle, _side } };
         Grid.SetColumn(_middle, 1);
         Grid.SetColumn(_side, 2);
@@ -175,8 +184,9 @@ public sealed partial class ImagePart : AppPart
         _nothing.Children.AddRange([new TextBlock { Text = "No image open", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, hint]);
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Children = { Docked(title, Dock.Left), Docked(_menu, Dock.Left), new Panel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _nothing, _tabRow } } } };
         var main = Ui.Card(grid);
-        Grid.SetRow(main, 1);
-        Content = new Grid { RowDefinitions = new("Auto,*"), Children = { head, main } };
+        Grid.SetRow(_left, 1);
+        Grid.SetRow(main, 2);
+        Content = new Grid { RowDefinitions = new("Auto,Auto,*"), Children = { head, _left, main } };
 
         _view.Edited += (doc, what) => Push(doc, what);
         _view.Chosen += Choose;
@@ -210,7 +220,12 @@ public sealed partial class ImagePart : AppPart
         _commands.Add(new("Smaller brush", "OemOpenBrackets", Stay(() => Thicker(-1)), Ready) { Group = "Tools" });
         _commands.Add(new("Bigger brush", "OemCloseBrackets", Stay(() => Thicker(1)), Ready) { Group = "Tools" });
         Use(ImageTool.Move);
-        AttachedToVisualTree += (_, _) => { model.Changed += ShowKeys; ShowKeys(); };
+        AttachedToVisualTree += (_, _) => { model.Changed += ShowKeys; ShowKeys(); if (!_left.IsVisible) ShowLeft(); };
+        _keep.Tick += (_, _) =>
+        {
+            _keep.Stop();
+            _ = KeepCopies();
+        };
         DetachedFromVisualTree += (_, _) => model.Changed -= ShowKeys;
         ShowKeys();
         ShowAll();
@@ -223,6 +238,29 @@ public sealed partial class ImagePart : AppPart
         var item = Plain(text, act, tip);
         _commands.Add(_keyItems[item] = new(text, keys ?? "", act, () => item.IsEnabled));
         return item;
+    }
+
+    readonly List<Action> _switches = [];
+
+    /// <summary>A line of the menu that turns something on and off in every window.</summary>
+    MenuItem Switch(string text, Func<Config, bool> now, Action<Config, bool> set, string keys, string tip)
+    {
+        var item = Item(text, Stay(() =>
+        {
+            set(_model.Config, !now(_model.Config));
+            _model.Touch();
+            ShowAids();
+        }), keys, tip);
+        item.ToggleType = MenuItemToggleType.CheckBox;
+        _switches.Add(() => item.IsChecked = now(_model.Config));
+        return item;
+    }
+
+    internal void ShowAids()
+    {
+        foreach (var show in _switches) show();
+        var c = _model.Config;
+        (_view.Rulers, _view.Grid, _view.GridSize, _view.Snaps) = (c.ImageRulers, c.ImageGrid, c.ImageGridSize, c.ImageSnap);
     }
 
     MenuItem Plain(string text, Action act, string? tip)
@@ -281,10 +319,12 @@ public sealed partial class ImagePart : AppPart
 
     void ShowHead()
     {
+        _keep.Stop();
+        _keep.Start();
         if (Image is { } d)
             _about = $"{d.Width} x {d.Height}  ·  {(d.Layers.Count == 1 ? "1 layer" : $"{d.Layers.Count} layers")}  ·  {(Saved ? "saved" : "not saved")}";
         else _about = "";
-        _nothing.IsVisible = Image == null;
+        _nothing.IsVisible = _begin.IsVisible = Image == null;
         NameChanged?.Invoke(Image == null ? "" : Saved ? _title : _title + " *");
         ShowPlace();
     }
@@ -332,6 +372,7 @@ public sealed partial class ImagePart : AppPart
         {
             ImageTool.Clone => "Hold Ctrl and click the place to copy from. Then paint where the copy goes.",
             ImageTool.Crop => "Drag over what you want to keep, and press Enter.",
+            ImageTool.Gradient => "Drag from the first color to the second one.",
             ImageTool.Heal => "Paint over what you want to take away.",
             ImageTool.Text => "Click the image and write.",
             ImageTool.MoveSelection => Image is { Selected: null } ? "Select a part first with one of the selection tools." : "",
@@ -477,7 +518,11 @@ public sealed partial class ImagePart : AppPart
     // --- opening and closing -----------------------------------------------------------
 
     /// <summary>For an extra window that closes.</summary>
-    public void Leave() => _job?.Cancel();
+    public void Leave()
+    {
+        _job?.Cancel();
+        _keep.Stop();
+    }
 
     /// <summary>Goes on at once when the image is saved. Otherwise it asks, and goes on after a save or without one.</summary>
     void IfSaved(Action then)
@@ -492,6 +537,12 @@ public sealed partial class ImagePart : AppPart
         {
             // A save that failed or was cancelled keeps the image open.
             if (await save()) then();
+        }
+        switch (_model.Config.ImageClose)
+        {
+            case ImageClose.Save: _ = First(SaveAlone); return;
+            case ImageClose.SaveAs: _ = First(SaveAs); return;
+            case ImageClose.Discard: then(); return;
         }
         AskToSave($"Do you want to save the changes to \"{_title}\"?", ("Save", () => _ = First(Save)), ("Save as…", () => _ = First(SaveAs)), ("Don't save", then));
     }
@@ -540,12 +591,62 @@ public sealed partial class ImagePart : AppPart
         try
         {
             var picture = all ? await ScreenPick.Behind(this, () => Task.Run(() => (Picture?)desk.Look(desk.Screens()))) : await ScreenPick.Area(this, _model) is var (_, p) ? p : null;
-            if (picture != null) TakeCapture(picture);
+            if (picture != null) await Captured(picture);
         }
         catch (InvalidOperationException e) { Tell(e.Message, true); }
     }
 
-    internal void TakeCapture(Picture picture) => AddTab(ImageDoc.Of(FromScreen(picture)), $"Screenshot {DateTime.Now:yyyy-MM-dd HH.mm.ss}", null);
+    async Task CaptureLong()
+    {
+        if (_busy || _inPanel) return;
+        if (_model.Desktop is not { } desk)
+        {
+            Tell("The screen can only be captured in Windows.", true);
+            return;
+        }
+        try
+        {
+            if (await ScreenPick.Scrolling(this, _model) is not var (picture, why)) return;
+            await Captured(picture);
+            Tell($"{AfterScroll(picture, why)} {(_model.Config.ShotAfter == ShotAfter.Save ? _tell.Text : "")}".Trim(), why == ScrollCapture.End.Lost);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.ExternalException) { Tell(e.Message, true); }
+    }
+
+    internal static string AfterScroll(Picture p, ScrollCapture.End why) => why switch
+    {
+        ScrollCapture.End.Lost => "The page changed too much while it scrolled, so the image ends there. Try a smaller area without videos or other moving things.",
+        ScrollCapture.End.Full => $"The image is {p.Height} pixels high, which is the most that fits. The page goes on after it.",
+        ScrollCapture.End.Stopped => "Stopped. The image has what was seen so far.",
+        _ => $"The image is {p.Width} x {p.Height} pixels. If the page did not scroll, draw the area over the part that does."
+    };
+
+    /// <summary>Saves and opens a capture that was made from here, as the settings tell.</summary>
+    internal async Task Captured(Picture picture)
+    {
+        string? file = null;
+        if (_model.Config.ShotAfter != ShotAfter.Open)
+        {
+            await Work("Saving", async () => file = await Task.Run(() => ImagePlaces.SaveShot(_model.Config, picture)));
+            if (file != null) _model.Remember(RecentKind.Image, file);
+        }
+        string told = _tell.Text ?? "";
+        // One that could not be saved is opened, so that it is not lost.
+        if (file == null || _model.Config.ShotAfter != ShotAfter.Save) TakeShot(picture, file);
+        if (file != null) Tell($"Saved: {file}");
+        else if (_model.Config.ShotAfter != ShotAfter.Open) Tell(told, true);
+    }
+
+    internal void TakeCapture(Picture picture) => AddTab(ImageDoc.Of(FromScreen(picture)), ImagePlaces.ShotName(), null);
+
+    /// <summary>It can be pasted to another program at once, as after Windows' own tool.</summary>
+    /// <param name="tells">Something that the person should know about it, or nothing.</param>
+    internal async Task TakeAndCopy(Picture picture, string? file, string tells)
+    {
+        TakeShot(picture, file);
+        if (file != null) tells = $"Saved: {file}. {tells}";
+        if (await Put(FromScreen(picture))) Tell($"The capture is copied too, so you can paste it in another program. {tells}".Trim());
+    }
 
     /// <summary>A screenshot of a macro comes to a tab of its own.</summary>
     /// <param name="file">Where the macro has saved it, or null.</param>
@@ -558,7 +659,7 @@ public sealed partial class ImagePart : AppPart
     /// <summary>Nothing is being done that a new tab would disturb.</summary>
     internal bool CanTake => Free && !_view.Busy;
 
-    static unsafe SKBitmap FromScreen(Picture p)
+    internal static unsafe SKBitmap FromScreen(Picture p)
     {
         var b = Pixel.New(p.Width, p.Height);
         for (int y = 0; y < p.Height; y++)
@@ -578,6 +679,16 @@ public sealed partial class ImagePart : AppPart
 
     Task<bool> Save() => _file != null && ImageFiles.CanWrite(_file) ? SaveTo(_file) : SaveAs();
 
+    /// <summary>Saves without asking anything. A new image goes to the usual folder, and one with layers keeps them.</summary>
+    async Task<bool> SaveAlone()
+    {
+        if (Image is not { } d) return false;
+        if (_file != null && ImageFiles.CanWrite(_file)) return await SaveTo(_file, false);
+        string? file = null;
+        await Work("Saving", async () => file = await Task.Run(() => ImagePlaces.Free(ImagePlaces.Folder(_model.Config), Path.GetFileNameWithoutExtension(ImageFiles.CanRead(_title) ? _title : _title + ".png"), d.Layers.Count > 1 ? ImageFiles.Own : ImagePlaces.Ending(_model.Config))));
+        return file != null && await SaveTo(file, false);
+    }
+
     async Task<bool> SaveAs()
     {
         if (await PickPlace(null) is not { } path) return false;
@@ -590,10 +701,14 @@ public sealed partial class ImagePart : AppPart
     async Task<string?> PickPlace(string? ending)
     {
         if (_busy || _inPanel || Image is not { } d || TopLevel.GetTopLevel(this) is not { } top) return null;
-        string first = ending ?? (d.Layers.Count > 1 ? ImageFiles.Own : _file != null && ImageFiles.CanWrite(_file) ? Path.GetExtension(_file).ToLowerInvariant().Replace(".jpeg", ".jpg") : ".png");
-        string folder = Path.GetDirectoryName(_file) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify);
+        string first = ending ?? (d.Layers.Count > 1 ? ImageFiles.Own : _file != null && ImageFiles.CanWrite(_file) ? Path.GetExtension(_file).ToLowerInvariant().Replace(".jpeg", ".jpg") : ImagePlaces.Ending(_model.Config));
+        string folder = Path.GetDirectoryName(_file) ?? ImagePlaces.Folder(_model.Config);
         IStorageFolder? start = null;
-        try { start = await top.StorageProvider.TryGetFolderFromPathAsync(folder); }
+        try
+        {
+            if (_file == null) Directory.CreateDirectory(folder);
+            start = await top.StorageProvider.TryGetFolderFromPathAsync(folder);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { } // The dialog then opens where Windows wants.
         var kinds = ending == null ? ImageFiles.Writes.OrderByDescending(w => w.Ending == first).ToArray() : [.. ImageFiles.Writes.Where(w => w.Ending == ending)];
         var options = new FilePickerSaveOptions
@@ -606,10 +721,11 @@ public sealed partial class ImagePart : AppPart
         return path == null ? null : ImageFiles.CanWrite(path) ? path : path + first;
     }
 
-    public async Task<bool> SaveTo(string file)
+    /// <param name="asks">Otherwise the background of a see-through image is chosen from the image.</param>
+    public async Task<bool> SaveTo(string file, bool asks = true)
     {
         if (Image is not { } d) return false;
-        if (!ImageFiles.CanSeeThrough(file) && !_backChosen)
+        if (asks && !ImageFiles.CanSeeThrough(file) && !_backChosen)
         {
             SKBitmap? open = null;
             await Work("Saving", async () => open = await Task.Run(() => { var b = d.Render(); return BackColor.IsNeeded(b) ? b : null; }));
@@ -622,6 +738,7 @@ public sealed partial class ImagePart : AppPart
             await Task.Run(() => ImageFiles.Save(d, file, back: back));
             (_tab!.SavedDoc, _tab.File, _tab.Title, done) = (d, file, Path.GetFileName(file), true);
             _model.Remember(RecentKind.Image, file);
+            _model.TellSaved(file);
             ShowHead();
             ShowTabs();
             Tell(d.Layers.Count > 1 && !ImageFiles.KeepsLayers(file) ? $"Saved: {file}. The layers are joined in the file. Save as ImageMacro too if you want to change them later." : $"Saved: {file}");
@@ -643,24 +760,35 @@ public sealed partial class ImagePart : AppPart
         return part;
     }
 
-    async Task Put(SKBitmap part)
+    /// <summary>False when it could not be copied. Another program can hold the clipboard.</summary>
+    async Task<bool> Put(SKBitmap part)
     {
-        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return;
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return false;
+        try { await PutImage(board, new(new MemoryStream(ImageFiles.Encode(part, ".png")))); }
+        catch (Exception e)
+        {
+            Log.Write($"ImageMacro could not copy: {e}");
+            Tell($"It could not be copied: {e.Message} Try again.", true);
+            return false;
+        }
         _copied = part;
-        await board.SetBitmapAsync(new Bitmap(new MemoryStream(ImageFiles.Encode(part, ".png"))));
         Tell($"Copied {part.Width} x {part.Height} pixels.");
+        return true;
     }
+
+    /// <summary>Puts an image on the clipboard. Tests change it.</summary>
+    internal Func<IClipboard, Bitmap, Task> PutImage { get; set; } = (board, image) => board.SetBitmapAsync(image);
 
     async Task Copy(bool cut)
     {
         if (Image is not { } d || _busy || _inPanel || _view.Busy) return;
-        if (PartOf(d.Many ? d.RenderChosen() : d.Layer.ToPixels(d.Width, d.Height), d.Selected) is not { } part)
+        if (PartOf(d.Many || d.Layer.Effects.Any ? d.RenderChosen() : d.Layer.ToPixels(d.Width, d.Height), d.Selected) is not { } part)
         {
             Tell(d.Many ? "There is nothing to copy on these layers." : "There is nothing to copy on this layer.", true);
             return;
         }
-        if (cut) Delete();
-        await Put(part);
+        // Nothing is taken away before it is safe on the clipboard.
+        if (await Put(part) && cut && Image == d) Delete();
     }
 
     async Task CopyAll()
@@ -697,15 +825,27 @@ public sealed partial class ImagePart : AppPart
     {
         if (_busy || _inPanel || _view.Busy || TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return;
         SKBitmap? image = null;
-        if (_copied != null && await HasOwn(board)) image = _copied;
-        else if (await board.TryGetBitmapAsync() is { } b)
+        List<string> files = [];
+        try
         {
-            var file = new MemoryStream();
-            b.Save(file);
-            file.Position = 0;
-            image = ImageFiles.Read(file, "What was copied");
+            if (_copied != null && await HasOwn(board)) image = _copied;
+            else if (await board.TryGetBitmapAsync() is { } b)
+            {
+                var file = new MemoryStream();
+                using (b) b.Save(file);
+                file.Position = 0;
+                image = ImageFiles.Read(file, "What was copied");
+            }
+            else files = [.. (await board.TryGetFilesAsync() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().Where(ImageFiles.CanRead)];
         }
-        else if ((await board.TryGetFilesAsync() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().Where(ImageFiles.CanRead).ToList() is { Count: > 0 } files)
+        // Another program can hold the clipboard, or the image can be too big.
+        catch (Exception e)
+        {
+            Log.Write($"ImageMacro could not paste: {e}");
+            Tell($"It could not be pasted: {e.Message}", true);
+            return;
+        }
+        if (files.Count > 0)
         {
             await Add(files, "Paste");
             return;
@@ -801,6 +941,7 @@ public sealed partial class ImagePart : AppPart
     /// <summary>They can be changed in another window and on the home page too.</summary>
     void ShowKeys()
     {
+        ShowAids();
         string now = string.Join("\n", _commands.Select(c => c.Keys(_model.Config)));
         if (now == _keysShown) return;
         _keysShown = now;

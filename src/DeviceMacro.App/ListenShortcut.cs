@@ -42,6 +42,8 @@ public sealed class ListenShortcut : UserControl
 
     public static string PartName(bool voice) => voice ? "VoiceMacro" : "SoundMacro";
     public static List<string> Keys(Config c, bool voice) => voice ? c.VoiceKeys : c.SoundKeys;
+    /// <summary>It listens only while the shortcut is held down. VoiceMacro has the choice.</summary>
+    public static bool Holds(Config c, bool voice) => voice && c.VoiceHold;
     static bool IsOn(Config c, bool voice) => voice ? c.VoiceKey : c.SoundKey;
 
     /// <summary>The shortcut in words, or null when there is none in use.</summary>
@@ -50,7 +52,7 @@ public sealed class ListenShortcut : UserControl
     void Show()
     {
         var keys = Keys(_model.Config, _voice);
-        _on.Content = keys.Count == 0 ? "No shortcut" : $"{MacroText.Keys(keys)} starts and stops";
+        _on.Content = keys.Count == 0 ? "No shortcut" : Holds(_model.Config, _voice) ? $"Listens while {MacroText.Keys(keys)} is held down" : $"{MacroText.Keys(keys)} starts and stops";
         _on.IsEnabled = keys.Count > 0;
         _on.IsChecked = IsOn(_model.Config, _voice);
         _clash.Text = IsOn(_model.Config, _voice) ? Shortcuts.Problem(_model.Config, keys, keys, true) : "";
@@ -92,9 +94,15 @@ public sealed class ShortcutRow : UserControl
     public static void Change(AppModel model, HotKeys.Use use, Control from)
     {
         bool clips = Shortcuts.OfClips.Contains(use);
+        if (Shortcuts.OfScreen.Contains(use))
+        {
+            _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys),
+                $"{Shortcuts.About(use)} Works in every program and game while DeviceMacro is running, also from the tray. The picture opens in ImageMacro and is copied. Windows' own shortcuts, such as Win + Shift + S, can be used too: Windows does not get them then.", "ImageMacro shortcut").Open(from);
+            return;
+        }
         _ = new ShortcutWindow(model, Shortcuts.NameOf(use), () => Shortcuts.Keys(model.Config, use), keys => Shortcuts.Set(model.Config, use, keys), $"{Shortcuts.About(use)} " + (use == HotKeys.Use.StopAll
             ? "The same shortcut is used in every part of the app. The key does not reach other programs."
-            : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : use == HotKeys.Use.StopAll ? "Stop all macros" : null).Open(from);
+            : use is HotKeys.Use.Wheel or HotKeys.Use.AutoClick ? "The key does not reach other programs then." : clips ? ClipSettingsWindow.WhenKeysWork : "Works while a macro is open in the Macro Recorder, also inside another program. The other program does not get the key then."), clips ? "ClipMacro shortcut" : use == HotKeys.Use.StopAll ? "Stop all macros" : use is HotKeys.Use.Wheel or HotKeys.Use.AutoClick ? "Shortcut" : null).Open(from);
     }
 
     /// <summary>The shortcut of Stop all macros, for the settings of each part. It is the same one everywhere.</summary>
@@ -126,6 +134,7 @@ public class ShortcutWindow : Dialog
         SetBody(body);
         // The shortcut that is chosen here must not start anything yet.
         var aside = model.Recorder.StepAside();
+        _picker.HearAll(model, this);
         Closed += (_, _) =>
         {
             _picker.Stop();
@@ -137,11 +146,26 @@ public class ShortcutWindow : Dialog
 }
 
 /// <summary>Asks for the shortcut of VoiceMacro or SoundMacro.</summary>
-public sealed class ListenShortcutWindow(AppModel model, bool voice) : ShortcutWindow(model, $"Start and stop {ListenShortcut.PartName(voice)}", () => ListenShortcut.Keys(model.Config, voice), keys =>
+public sealed class ListenShortcutWindow(AppModel model, bool voice) : ShortcutWindow(model, voice ? "Shortcut of VoiceMacro" : "Start and stop SoundMacro", () => ListenShortcut.Keys(model.Config, voice), keys =>
 {
     var c = model.Config;
     // Someone who chooses a key wants to use it, also when the shortcut had been turned off.
     if (voice) (c.VoiceKeys, c.VoiceKey) = (keys, c.VoiceKey || keys.Count > 0);
     else (c.SoundKeys, c.SoundKey) = (keys, c.SoundKey || keys.Count > 0);
     return "";
-}, "Starts and stops listening, also inside a game. The key does not reach other programs while there is something to listen for.", $"{ListenShortcut.PartName(voice)} shortcut", ShortcutRow.StopAll(model));
+}, $"{(voice ? "Works" : "Starts and stops listening,")} also inside a game. The key does not reach other programs while there is something to listen for.", $"{ListenShortcut.PartName(voice)} shortcut",
+    voice ? Ui.Column(HowItWorks(model), ShortcutRow.StopAll(model)) : ShortcutRow.StopAll(model))
+{
+    static Control HowItWorks(AppModel model)
+    {
+        var how = Ui.Choice<bool>([("Press: one press starts listening, the next one stops", false), ("Hold: listens only while the key is down", true)], model.Config.VoiceHold, hold =>
+        {
+            model.Config.VoiceHold = hold;
+            model.Touch();
+        });
+        Avalonia.Automation.AutomationProperties.SetName(how, "How the shortcut works");
+        var about = Ui.Hint("With Hold the microphone is closed until you press the key. What you said is still recognized after you let go, and its macro plays to the end. The Listen button listens all the time, as before.");
+        about.Width = 530;
+        return Ui.Column(Ui.Field("How the shortcut works", how), about);
+    }
+}

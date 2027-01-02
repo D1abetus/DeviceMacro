@@ -53,6 +53,10 @@ public static class PathPlan
             switch (s.Kind)
             {
                 case StepKind.MouseMove: Go(SpotOf(s), false, off, wander); break;
+                case StepKind.MouseDrag:
+                    Go(SpotOf(s), true, off, wander);
+                    Go(SpotOf(MacroRunner.EndOfDrag(s)), false, 0, wander);
+                    break;
                 case StepKind.Click or StepKind.MouseDown or StepKind.MouseUp:
                     bool click = s.Kind != StepKind.MouseUp;
                     if (s.X != null) Go(SpotOf(s), click, off, wander);
@@ -63,7 +67,7 @@ public static class PathPlan
                 case StepKind.IfPixel when s.MoveThere == true: Go(SpotOf(s), false, 0, wander); break;
                 case StepKind.FindPixel or StepKind.FindImage or StepKind.WaitImage or StepKind.WaitObject or StepKind.FindText or StepKind.ScanCode or StepKind.FindObject or StepKind.IfImage or StepKind.IfText or StepKind.IfCode or StepKind.IfObject when s.MoveThere == true: Jump(null); break;
                 // The person has the mouse meanwhile.
-                case StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects or StepKind.Screenshot when s.Area == SearchArea.Drawn: Jump(null); break;
+                case StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects or StepKind.Screenshot or StepKind.RecordScreen when s.Area == SearchArea.Drawn: Jump(null); break;
                 case StepKind.Ask or StepKind.Choose or StepKind.IfAsk or StepKind.IfVoice: Jump(null); break;
                 case StepKind.Focus: _front = desktop?.WindowArea(s.Target ?? "", s.Title ?? ""); break;
                 case StepKind.Launch or StepKind.Url or StepKind.PlaceWindow or StepKind.ChangeWindow or StepKind.CloseWindow or StepKind.WaitWindow or StepKind.Message or StepKind.PowerShell or StepKind.Office or StepKind.VirtualDesktop or StepKind.Print: _front = null; break;
@@ -74,8 +78,9 @@ public static class PathPlan
         {
             // A macro that runs itself goes the same way again.
             if (!_inside.Add(macro)) return;
-            Through(macro.Steps);
-            foreach (var b in macro.Reached())
+            var played = macro.AsPlayed();
+            Through(played.Steps);
+            foreach (var b in played.Reached())
             {
                 // Nobody knows where the other branches have left the mouse.
                 Jump(null);

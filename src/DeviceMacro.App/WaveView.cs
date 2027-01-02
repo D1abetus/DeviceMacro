@@ -10,14 +10,14 @@ namespace DeviceMacro.App;
 public enum WaveTool { Select, Envelope, Stretch }
 
 /// <summary>The curve of a sound, in a box from its start to its end. Drag to select, turn the wheel to move, and with Ctrl to zoom. With the envelope tool, dragging moves the points of the volume, and with the stretch tool the end of the box.</summary>
-public sealed class WaveView : Control
+public sealed partial class WaveView : Control
 {
     /// <summary>The times on top, the name of the sound in its box, and the room below the box.</summary>
     const double Ruler = 22, Head = 20, Top = Ruler + Head, LabelRow = 24;
     double Below => _labels.Count > 0 ? 5 + LabelRow : 5;
     /// <summary>The part of the view that stays empty on both sides, so that the ends of the box can be seen.</summary>
     const double Side = 0.02;
-    static readonly IBrush Back = new SolidColorBrush(Color.Parse("#111316")), Wave = new SolidColorBrush(Color.Parse("#3CCB7F")), Loud = new SolidColorBrush(Color.Parse("#EF5350")),
+    static readonly IBrush Back = new SolidColorBrush(Color.Parse("#111316")), Wave = new SolidColorBrush(Color.Parse("#3CCB7F")), Tops = new SolidColorBrush(Color.Parse("#23784D")), Heard = new SolidColorBrush(Color.Parse("#D6F8E5")), HeardTops = new SolidColorBrush(Color.Parse("#74C79D")), Loud = new SolidColorBrush(Color.Parse("#EF5350")),
         Box = new SolidColorBrush(Color.Parse("#1B2530")), Strip = new SolidColorBrush(Color.Parse("#2B4A68")),
         Marked = new SolidColorBrush(Color.Parse("#27507A"), 0.75);
     static readonly IPen BoxEdge = new Pen(new SolidColorBrush(Color.Parse("#5B8FC4")), 2), BoxHeld = new Pen(new SolidColorBrush(Color.Parse("#FFB454")), 3);
@@ -47,6 +47,15 @@ public sealed class WaveView : Control
     double? _playing;
     /// <summary>The sample that is heard now.</summary>
     public double? Playing { get => _playing; set { _playing = value; InvalidateVisual(); } }
+
+    int _playedFrom;
+    /// <summary>Where the playing started. From there to the place that is heard now, the curve is lighter.</summary>
+    public int PlayedFrom { get => _playedFrom; set { _playedFrom = value; InvalidateVisual(); } }
+
+    int _room;
+    /// <summary>How long the longest track is. The view goes at least that far, so that all tracks can be seen at the same place.</summary>
+    public int Room { get => _room; set { _room = value; Look(First, Shown); } }
+    int Whole => Math.Max(Length, _room);
 
     double? _drop;
     /// <summary>Where a file that is dragged over the page would go.</summary>
@@ -119,6 +128,9 @@ public sealed class WaveView : Control
 
     string _title = "";
     public string Title { get => _title; set { _title = value; InvalidateVisual(); } }
+    public string CrossTip { get; set; } = "";
+    /// <summary>Only shows a track that is not the chosen one.</summary>
+    public bool Still { get; init; }
     /// <summary>False while something else is being done with the sound.</summary>
     public bool CanChange { get; set; }
 
@@ -187,13 +199,14 @@ public sealed class WaveView : Control
         PointerMoved += (_, e) =>
         {
             var where = e.GetPosition(this);
+            Under(where);
             if (e.Pointer.Captured != this)
             {
                 bool over = OnCross(where);
-                if (over != _overCross)
+                if (!Still && over != _overCross)
                 {
                     _overCross = over;
-                    ToolTip.SetTip(this, over ? "Removes this sound. Changes that are not saved are asked about first." : null);
+                    ToolTip.SetTip(this, over ? CrossTip : null);
                     InvalidateVisual();
                 }
                 if (over) Cursor = _hand;
@@ -220,6 +233,7 @@ public sealed class WaveView : Control
         };
         PointerExited += (_, _) =>
         {
+            Under(null);
             if (!_overCross) return;
             _overCross = false;
             ToolTip.SetTip(this, null);
@@ -286,7 +300,7 @@ public sealed class WaveView : Control
     /// <param name="whole">Shows all of it. Otherwise the view stays where it is, as well as it can.</param>
     public void Show(SoundData? sound, SoundPeaks? peaks, int from, int to, bool whole, SoundPeaks? plain = null, IReadOnlyList<EnvelopePoint>? points = null)
     {
-        bool all = whole || Length == 0 || _tool != WaveTool.Stretch && Shown >= Length;
+        bool all = whole || Length == 0 || _tool != WaveTool.Stretch && Shown >= Whole;
         (_sound, _peaks, _plain, _kept) = (sound, peaks, plain, points ?? []);
         LetGo();
         if (all || _tool == WaveTool.Stretch && First + Shown < Length * 1.1) Look(0, double.MaxValue);
@@ -327,10 +341,10 @@ public sealed class WaveView : Control
     }
 
     double Least => Math.Min(50, Math.Max(1, Length));
-    double Most => Math.Max(1, Length * (_tool == WaveTool.Stretch ? 1.6 : 1 / (1 - 2 * Side)));
+    double Most => Math.Max(1, Whole * (_tool == WaveTool.Stretch ? 1.6 : 1 / (1 - 2 * Side)));
     /// <summary>Between these the view can be moved.</summary>
     public double FirstLeast => -Side * Shown;
-    public double FirstMost => Math.Max(FirstLeast, Length - (1 - Side) * Shown);
+    public double FirstMost => Math.Max(FirstLeast, Whole - (1 - Side) * Shown);
 
     public void Look(double first, double shown)
     {
@@ -388,7 +402,8 @@ public sealed class WaveView : Control
         if (HasSelection && _times == 1) dc.FillRectangle(Marked, new Rect(In(From), Top, In(To) - In(From), height - Top - Below));
         DrawRuler(dc, sound, width, height);
         double lane = Lane, each = Shown / Math.Max(1, width);
-        for (int c = 0; c < sound.Channels.Length; c++)
+        bool spectrum = _spectrum && DrawSpectrum(dc, sound, box);
+        for (int c = 0; c < sound.Channels.Length && !spectrum; c++)
         {
             double middle = Top + lane * (c + 0.5), half = lane / 2 - 4;
             dc.DrawLine(Lines, new(start, middle), new(stop, middle));
@@ -398,22 +413,29 @@ public sealed class WaveView : Control
                 if (next <= 0) continue;
                 int from = (int)Math.Max(0, here), to = (int)next + 1;
                 if (from >= sound.Length) break;
-                var (low, high) = (_envelope ? _plain ?? peaks : peaks).Between(c, from, to);
-                if (_envelope && _points.Count > 0 && SoundEdit.GainAt(_points, First + (x + 0.5) * each) is var gain) (low, high) = (low * gain, high * gain);
+                var (low, high, average) = (_envelope ? _plain ?? peaks : peaks).Look(c, from, to);
+                if (_envelope && _points.Count > 0 && SoundEdit.GainAt(_points, First + (x + 0.5) * each) is var gain) (low, high, average) = (low * gain, high * gain, average * gain);
+                bool heard = Playing is { } playing && here >= PlayedFrom && here < playing;
                 // Drawn over the edge it would run into the other channel.
                 double top = middle - Math.Min(1, high) * half, bottom = middle - Math.Max(-1, low) * half;
-                dc.FillRectangle(_clipping && (high >= Clipped || low <= -Clipped) ? Loud : Wave, new Rect(x, top, 1, Math.Max(1, bottom - top)));
+                dc.FillRectangle(_clipping && (high >= Clipped || low <= -Clipped) ? Loud : heard ? HeardTops : Tops, new Rect(x, top, 1, Math.Max(1, bottom - top)));
+                // The average inside the peaks. Very near there is only one line, and it is as bright as the average.
+                double from2 = Math.Max(top, middle - Math.Min(1, average) * half), to2 = Math.Min(bottom, middle + Math.Min(1, average) * half);
+                dc.FillRectangle(heard ? Heard : Wave, each < 4 ? new Rect(x, top, 1, Math.Max(1, bottom - top)) : new Rect(x, Math.Min(from2, bottom - 1), 1, Math.Max(1, to2 - from2)));
             }
         }
+        // On the colors, the selection would not be seen behind them.
+        if (spectrum && HasSelection && _times == 1) dc.FillRectangle(Seen, new Rect(In(From), Top, In(To) - In(From), height - Top - Below));
         if (_envelope) DrawEnvelope(dc, sound, width);
         DrawBox(dc, sound, box, start, stop, width);
         if (_times == 1) DrawLabels(dc);
         if (_times != 1) return;
         if (HasSelection)
             foreach (int end in new[] { From, To }) dc.DrawLine(Edge, new(In(end), Ruler), new(In(end), height));
-        else dc.DrawLine(CursorLine, new(In(From), Ruler), new(In(From), height));
+        else if (!Still) dc.DrawLine(CursorLine, new(In(From), Ruler), new(In(From), height));
         if (Drop is { } drop) dc.DrawLine(BoxHeld, new(In(drop), Ruler), new(In(drop), height));
         if (Playing is { } now) dc.DrawLine(PlayLine, new(XOf(now), 0), new(XOf(now), height));
+        if (spectrum) DrawFrequencies(dc, sound, width);
     }
 
     static readonly IBrush LabelBack = new SolidColorBrush(Color.Parse("#4A3A66"));
@@ -445,7 +467,7 @@ public sealed class WaveView : Control
             var text = new FormattedText(says, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.White) { MaxTextWidth = room, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
             dc.DrawText(text, new(left, Ruler + (Head - text.Height) / 2));
         }
-        if (_times == 1 && stop - start > 3 * Head)
+        if (_times == 1 && !Still && stop - start > 3 * Head)
         {
             if (_overCross) dc.DrawRectangle(Loud, null, Cross.Deflate(2), 3, 3);
             var (x, y) = (Cross.Center.X, Cross.Center.Y);

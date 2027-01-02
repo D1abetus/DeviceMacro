@@ -44,6 +44,8 @@ public sealed class MxPage : PicturePage
         Show(MxSection.Macro);
     }
 
+    protected override void OpenPicture() => Show(MxSection.Macro);
+
     public void Show(MxSection section)
     {
         Buttons.StopCapture();

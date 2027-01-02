@@ -12,6 +12,7 @@ public sealed record BlockLine(int From, BlockPort Port, int To, bool Back, IRea
 
 /// <summary>
 /// A macro as boxes that are joined with lines. ELSE, END IF and END REPEAT have no box, because the lines tell the same.
+/// The box of a group has the steps inside it after it, as if it was a step of its own, and a closed group is only that box.
 /// Boxes get their places by themselves, one under the other, with the NO side of an IF on the right. Those that the person has moved stay where they are, and the others make room for them.
 /// </summary>
 public sealed class MacroMap
@@ -41,6 +42,12 @@ public sealed class MacroMap
     readonly List<BlockLine> _lines = [];
     readonly List<(int X, int Y)> _moved = [];
 
+    readonly List<(int Start, int End)> _groups = [];
+
+    /// <summary>The groups that have an end, by their first and last step. Those inside a closed one are left out.</summary>
+    public IReadOnlyList<(int Start, int End)> Groups => _groups;
+    /// <summary>The closed group that hides a step, or the step itself.</summary>
+    public int Shown(int step) => _groups.Where(g => g.Start < step && step < g.End && _steps[g.Start].IsFolded).Select(g => (int?)g.Start).FirstOrDefault() ?? step;
     public IReadOnlyCollection<BlockBox> Boxes => _boxes.Values;
     public IReadOnlyList<BlockLine> Lines => _lines;
     public BlockBox? Find(int step) => _boxes.TryGetValue(step, out var b) ? b : null;
@@ -81,6 +88,15 @@ public sealed class MacroMap
         for (int i = from; i < to; i++)
         {
             int end = MacroBlocks.EndOf(_steps, _partners, i);
+            if (_steps[i].Kind == StepKind.EndGroup) continue;
+            if (_steps[i].Kind == StepKind.Group)
+            {
+                if (end >= 0) _groups.Add((i, end));
+                bool closed = end >= 0 && _steps[i].IsFolded;
+                parts.Add(new() { Step = i, End = closed ? end : i });
+                if (closed) i = end;
+                continue;
+            }
             var p = new Part { Step = i, End = end < 0 ? i : end, Loop = end >= 0 && _steps[i].Kind == StepKind.Repeat };
             if (end >= 0)
             {
@@ -215,7 +231,7 @@ public sealed class MacroMap
         if (step == Start) return [BlockPort.Next];
         var s = _steps[step];
         BlockPort[] own = Ends(s) ? [] : s.Kind is StepKind.GoToLabel or StepKind.LeaveRepeat ? [BlockPort.Jump]
-            : MacroBlocks.EndOf(_steps, _partners, step) < 0 ? [BlockPort.Next] : s.Kind == StepKind.Repeat ? [BlockPort.Round, BlockPort.Done] : [BlockPort.Yes, BlockPort.No];
+            : s.Kind == StepKind.Group || MacroBlocks.EndOf(_steps, _partners, step) < 0 ? [BlockPort.Next] : s.Kind == StepKind.Repeat ? [BlockPort.Round, BlockPort.Done] : [BlockPort.Yes, BlockPort.No];
         return CanFail(s) ? [.. own, BlockPort.Fail] : own;
     }
 
@@ -303,6 +319,8 @@ public sealed class MacroMap
     public static List<MacroStep> Insert(IReadOnlyList<MacroStep> steps, int from, BlockPort port, IReadOnlyList<MacroStep> added)
     {
         int at = from + 1;
+        // After a closed group, and not in it where nobody would see them.
+        if (from >= 0 && steps[from] is { Kind: StepKind.Group, IsFolded: true }) at = Math.Max(from, MacroBlocks.EndOf(steps, MacroBlocks.Partners(steps), from)) + 1;
         if (from >= 0 && port is BlockPort.No or BlockPort.Done)
         {
             var partners = MacroBlocks.Partners(steps);
@@ -371,7 +389,7 @@ public sealed class MacroMap
         var taken = _moved.ToList();
         foreach (var s in added)
         {
-            if (s.Kind is StepKind.Else or StepKind.EndIf or StepKind.EndRepeat) continue;
+            if (s.Kind is StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.EndGroup) continue;
             while (taken.Any(m => Math.Abs(m.X - x) < Width + Grid && Math.Abs(m.Y - y) < Height + Grid)) x += Column;
             s.BlockAt = [x, y];
             taken.Add((x, y));

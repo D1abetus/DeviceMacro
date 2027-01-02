@@ -1,14 +1,15 @@
 namespace DeviceMacro.Core;
 
-public enum RecentKind { Macro, Sound, Image }
+public enum RecentKind { Macro, Sound, Image, Video }
 
 /// <summary>Something that the person opened or changed.</summary>
-/// <param name="Id">The id of a macro, or the path of a sound or an image.</param>
+/// <param name="Id">The id of a macro, or the path of a sound, an image or a video project.</param>
 /// <param name="At">In UTC.</param>
 public sealed record RecentItem(RecentKind Kind, string Id, DateTime At);
 
 public sealed partial class Config
 {
+    /// <summary>Of each kind, so that many macros don't push the images out.</summary>
     const int MostRecent = 20;
 
     /// <summary>What was opened or changed last, the newest first. A macro that has been deleted can still be here.</summary>
@@ -27,11 +28,17 @@ public sealed partial class Config
     {
         Forget(kind, id);
         Recent.Insert(0, new(kind, id, now ?? DateTime.UtcNow));
-        if (Recent.Count > MostRecent) Recent.RemoveRange(MostRecent, Recent.Count - MostRecent);
+        Recent = Newest(Recent);
     }
 
     // Windows takes big and small letters in a path as the same.
     public void Forget(RecentKind kind, string id) => Recent.RemoveAll(r => r.Kind == kind && string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    void RepairRecent() => Recent = [.. (Recent ?? []).Where(r => r is { Id.Length: > 0 }).Take(MostRecent)];
+    static List<RecentItem> Newest(IEnumerable<RecentItem> all)
+    {
+        var counts = new Dictionary<RecentKind, int>();
+        return [.. all.Where(r => (counts[r.Kind] = counts.GetValueOrDefault(r.Kind) + 1) <= MostRecent)];
+    }
+
+    void RepairRecent() => Recent = Newest((Recent ?? []).Where(r => r is { Id.Length: > 0 }));
 }

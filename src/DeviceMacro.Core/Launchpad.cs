@@ -28,6 +28,11 @@ public sealed class PadPage
     public string Name { get; set; } = "";
     /// <summary>Looks by place, such as "3,1".</summary>
     public Dictionary<string, PadLook> Pads { get; set; } = [];
+    /// <summary>The pads show bars of the sound that the computer plays, instead of their own lights. They work as before.</summary>
+    public bool Music { get; set; }
+    /// <summary>The colors of the bars at the bottom and at the top.</summary>
+    public string MusicLow { get; set; } = "#22C55E";
+    public string MusicHigh { get; set; } = "#EF4444";
 }
 
 /// <summary>
@@ -211,7 +216,8 @@ public sealed partial class Config
     public string PadPressed { get; set; } = "#FFFFFF";
 
     public LaunchpadSetup LaunchpadSetup(string device = DeviceIds.Launchpad) =>
-        new([.. CurrentOf(device).SettingsOf(device).PadPages.Select(p => new PadPage { Id = p.Id, Name = p.Name, Pads = new(p.Pads) })], SetupFor(device).Buttons, BrightnessOf(device));
+        new([.. CurrentOf(device).SettingsOf(device).PadPages.Select(p => new PadPage { Id = p.Id, Name = p.Name, Music = p.Music, MusicLow = p.MusicLow, MusicHigh = p.MusicHigh,
+            Pads = SameLightsOf(device) is { } same ? p.Pads.ToDictionary(x => x.Key, x => same.Put(x.Value)) : new(p.Pads) })], SetupFor(device).Buttons, BrightnessOf(device));
 }
 
 /// <summary>The file that the Launchpad's pads are exported to: every profile with pads, and the macros they use.</summary>

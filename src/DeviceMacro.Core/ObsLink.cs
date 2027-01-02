@@ -194,6 +194,27 @@ public sealed class ObsLink(ConnectionStore store) : IObsControl, IDisposable
         await Ask("SetSceneItemEnabled", set, stop);
     }
 
+    /// <summary>Whether what the key turns on or off is on now: a sound that is muted, a source that is hidden and a scene that is open count as on.</summary>
+    public Task<bool?> StateOf(DeckWatch w, CancellationToken stop) => Alone<bool?>(async () =>
+    {
+        async Task<bool> Runs(string what) => (bool?)(await Ask($"Get{what}Status", null, stop))["outputActive"] == true;
+        switch (w.Obs)
+        {
+            case ObsAction.Scene: return await SceneNow(stop) == w.Name;
+            case ObsAction.Sound: return (bool?)(await Ask("GetInputMute", new() { ["inputName"] = w.Name }, stop))["inputMuted"];
+            case ObsAction.Source:
+                string scene = w.Scene.Length > 0 ? w.Scene : await SceneNow(stop);
+                int id = (int?)(await Ask("GetSceneItemId", new() { ["sceneName"] = scene, ["sourceName"] = w.Name }, stop))["sceneItemId"] ?? 0;
+                return (bool?)(await Ask("GetSceneItemEnabled", new() { ["sceneName"] = scene, ["sceneItemId"] = id }, stop))["sceneItemEnabled"] == false;
+            case ObsAction.Stream: return await Runs("Stream");
+            case ObsAction.Record: return await Runs("Record");
+            case ObsAction.Pause: return (bool?)(await Ask("GetRecordStatus", null, stop))["outputPaused"];
+            case ObsAction.Replay: return await Runs("ReplayBuffer");
+            case ObsAction.Camera: return await Runs("VirtualCam");
+            default: return null;
+        }
+    }, stop);
+
     // --- names to choose from ----------------------------------------------------------
 
     static List<string> Names(JsonNode? list, string name, Func<JsonNode, bool>? which = null) =>

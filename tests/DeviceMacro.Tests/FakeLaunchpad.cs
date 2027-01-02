@@ -80,6 +80,7 @@ sealed class FakeLaunchpad : ILaunchpadFinder, ILaunchpadLink
 
     static byte Number(int x, int y) => (byte)((9 - y) * 10 + x + 1);
     public (byte R, byte G, byte B) Light(int x, int y) => Lights.GetValueOrDefault(Number(x, y));
+    public void Raw(byte status, byte number, byte value) => Message?.Invoke(status, number, value);
     public void Down(int x, int y) => Message?.Invoke((byte)(y == 0 || x == 8 ? 0xB0 : 0x90), Number(x, y), 100);
     public void Up(int x, int y) => Message?.Invoke((byte)(y == 0 || x == 8 ? 0xB0 : 0x90), Number(x, y), 0);
 }
@@ -90,9 +91,10 @@ sealed class FakeSounds : ISoundPlayer
     /// <summary>Sounds play until they are stopped or this is set to false.</summary>
     public bool Long;
     TaskCompletionSource _over = new();
-    public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null)
+    public Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null, SoundShape? shape = null)
     {
         Output = only;
+        if (shape != null) Log.Enqueue($"{shape}");
         if (pause != null) pause.Changed += () => Log.Enqueue(pause.On ? "paused" : "goes on");
         Log.Enqueue($"{file} {volume}");
         if (!Long) return Task.CompletedTask;

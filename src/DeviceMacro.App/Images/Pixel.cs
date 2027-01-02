@@ -74,6 +74,19 @@ public static unsafe class Pixel
         return to;
     }
 
+    /// <summary>The same for a mask.</summary>
+    public static SKBitmap MaskWithin(SKBitmap old, SKBitmap now, Selection where)
+    {
+        var to = Copy(old);
+        var b = where.Bounds;
+        for (int y = b.Top; y < b.Bottom; y++)
+        {
+            byte* t = Row(to, y), n = Row(now, y), m = Row(where.Mask, y);
+            for (int x = b.Left; x < b.Right; x++) t[x] = (byte)((t[x] * (255 - m[x]) + n[x] * m[x] + 127) / 255);
+        }
+        return to;
+    }
+
     public static SKBitmap Blur(SKBitmap from, float sigma)
     {
         var to = New(from.Width, from.Height);

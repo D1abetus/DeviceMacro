@@ -24,12 +24,17 @@ public partial class UiTests
     [InlineData("scroll", "Mouse wheel")]
     [InlineData("qr", "Find or read barcode / QR code")]
     [InlineData("  excel ", "Excel command")]
+    [InlineData("zip", "Zip or unzip")]
+    [InlineData("password", "Type a hidden text")]
+    [InlineData("webcam", "Take a picture with the camera")]
+    [InlineData("drag", "Drag with the mouse")]
     public void The_search_finds_a_step_first(string text, string first) => Assert.Equal(first, StepSearch.Find(text)[0].Choice.Name);
 
     [AvaloniaFact]
     public void The_search_knows_every_step_of_the_menus_once()
     {
         var all = StepSearch.Find("").Select(f => f.Choice).ToList();
+        Assert.Empty(StepCatalog.Groups.SelectMany(g => g.Choices).Distinct().Except(all).Select(c => c.Name));
         Assert.Equal(StepCatalog.Groups.SelectMany(g => g.Choices).Distinct().Count(), all.Count);
         Assert.Equal(all.Count, all.Distinct().Count());
         Assert.Equal("Screen, Wait", StepSearch.Find("wait for an image")[0].Menus);

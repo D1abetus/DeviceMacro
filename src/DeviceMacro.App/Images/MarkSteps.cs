@@ -46,7 +46,7 @@ public sealed partial record Mark
             case StepShape.Gear: return new(Around(-1.4f, -1.4f, 1.4f, 1.4f), A, r * 1.6f);
             case StepShape.Heart: return new(Around(-1.3f, -1.1f, 1.3f, 1.25f), new(A.X, A.Y - r * 0.12f), r * 1.7f);
         }
-        float wide = Math.Max(WidthOf(Text), FontSize * 0.3f), high = FontSize * 0.73f, gap = FontSize * 0.2f;
+        float wide = Math.Max(WidthOf(0, Text.Length), FontSize * 0.3f), high = FontSize * 0.73f, gap = FontSize * 0.2f;
         SKRect Box(SKPoint middle) => new(middle.X - wide / 2, middle.Y - high / 2, middle.X + wide / 2, middle.Y + high / 2);
         if (Shape == StepShape.Number)
         {
@@ -81,7 +81,7 @@ public sealed partial record Mark
     }
 
     string Sign => Shape == StepShape.Question ? "?" : "!";
-    SKPaint SignPen => new() { Typeface = Strong.Value, TextSize = FontSize * 2.1f, Color = Color, IsAntialias = true };
+    SKPaint SignPen => new() { Typeface = Strong, TextSize = FontSize * 2.1f, Color = Color, IsAntialias = true };
 
     void DrawStep(SKCanvas canvas, SKPaint full)
     {
@@ -137,12 +137,12 @@ public sealed partial record Mark
         }
 
         using var ink = new SKPaint { Color = at.Fits > 0 ? On(Color) : Color, IsAntialias = true };
-        float wide = WidthOf(Text);
+        float wide = WidthOf(0, Text.Length);
         canvas.Save();
         canvas.Translate(at.Number.X, at.Number.Y);
         // A long number still fits in the shape.
         if (at.Fits > 0) canvas.Scale(Math.Min(1, at.Fits / Math.Max(1, wide)));
-        Write(canvas, Text, -wide / 2, 0, ink);
+        Write(canvas, 0, Text.Length, -wide / 2, 0, ink);
         canvas.Restore();
     }
 }

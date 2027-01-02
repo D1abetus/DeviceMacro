@@ -35,6 +35,8 @@ public abstract class DevicePage : Page
     protected void TellSections() => SectionsChanged?.Invoke();
     /// <summary>The color of the device's lights at a moment, which shines behind the page. Null when it has none or they are not known.</summary>
     public virtual Color? LightNow(double seconds) => null;
+    /// <summary>Shows a button and chooses it, such as when the person comes from a macro that it plays.</summary>
+    public virtual void GoTo(string id) { }
 }
 
 /// <summary>The picture of a device and the list of its buttons right under it. The list gets what the picture leaves, and always some.</summary>
@@ -94,10 +96,21 @@ public abstract class PicturePage : DevicePage
         View.Select(id);
     }
 
+    /// <summary>Goes back from other settings of the device to the picture.</summary>
+    protected virtual void OpenPicture() { }
+
+    public override void GoTo(string id)
+    {
+        Buttons.Leave();
+        if (!Picking) OpenPicture();
+        if (LabelOf(id) != null) Reveal(id);
+    }
+
     /// <summary>Call when <see cref="Picking"/> changes.</summary>
     protected void ShowList()
     {
         if (_list != null) _list.IsVisible = Picking;
+        if (Content is Panel { Children: [var page, ..] }) Motion.Slide(page);
     }
 
     /// <summary>Joins the picture and the settings of its buttons, which take the place of everything else while they are open.</summary>
@@ -116,6 +129,9 @@ public abstract class PicturePage : DevicePage
         _list = new(model, Life, Words.Device, Words.Button, LabelOf, Reveal);
         var page = new PicturePanel(rest, _list);
         Content = new Panel { Children = { page, Buttons } };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        View.Light = () => model.Config.LightsInPictures ? LightNow(clock.Elapsed.TotalSeconds) : null;
+        SightTimer.For(View, 100, () => { if (model.Config.LightsInPictures && View.IsEffectivelyVisible && LightNow(0) != LightNow(1.3)) View.InvalidateVisual(); });
         View.SelectionChanged += () => Buttons.Pick(View.Selected);
         Buttons.ButtonChanged += View.Select;
         View.Clicked += (_, at) => Buttons.ShowMenu(View, at);
@@ -173,14 +189,15 @@ public sealed class BatteryView : StackPanel
         Show(level());
     }
 
-    public void Show(BatteryLevel? level)
+    /// <param name="left">How long it lasts, when that is known.</param>
+    public void Show(BatteryLevel? level, string? left = null)
     {
         IsVisible = level != null;
         if (level == null) return;
         _text.Text = $"{level.Percent}%";
         _picture.Level = level;
         _picture.InvalidateVisual();
-        ToolTip.SetTip(this, $"Battery {level.Percent}%{(level.Charging ? ", on the charger" : "")}");
+        ToolTip.SetTip(this, $"Battery {level.Percent}%{(level.Charging ? ", on the charger" : left != null ? $", lasts {left}" : "")}");
     }
 
     sealed class Picture : Control
@@ -259,12 +276,13 @@ public sealed class KeyboardPage : DevicePage
     public override DeviceIcon Icon { get; } = new KeyboardIcon();
     public override IDeviceSession Session => _session;
     public override Control Sections => _sections;
-    public override Color? LightNow(double seconds) => LightGlow.Of(_model.SettingsOf(_session.Device).Lighting, seconds);
+    public override Color? LightNow(double seconds) => LightGlow.Of(_model.Config.LightingNow(_session.Device), seconds);
 
     public KeyboardPage(AppModel model, KeyboardSession session)
     {
         (_model, _session) = (model, session);
-        View.Lighting = () => _model.SettingsOf(session.Device).Lighting;
+        View.Lighting = () => _model.Config.LightingNow(session.Device);
+        (View.Feed, View.Paint, View.LightsToo) = (model.Feed, session.Paint, () => model.Config.LightsInPictures);
         View.Ripples = session.Ripples;
         var life = new ButtonLife(model, session.Device);
         View.Follow(model, life);
@@ -308,6 +326,14 @@ public sealed class KeyboardPage : DevicePage
         Show(KeyboardSection.Macro);
     }
 
+    public override void GoTo(string id)
+    {
+        Buttons.Leave();
+        Show(KeyboardSection.Macro);
+        Buttons.Pick(id);
+        View.Select([id]);
+    }
+
     public void Show(KeyboardSection section)
     {
         Buttons.StopCapture();
@@ -318,6 +344,7 @@ public sealed class KeyboardPage : DevicePage
         if (View.OneKey) Mark(Buttons.Button);
         else View.Select([]);
         View.InvalidateVisual();
+        Motion.Slide(_lightsPlace.IsVisible ? _lightsPlace : View);
     }
 
     void Mark(string id)
@@ -377,7 +404,7 @@ public sealed class MousePage : PicturePage
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; }
     public override Control Sections => _sections;
-    public override Color? LightNow(double seconds) => LightGlow.Of(_model.SettingsOf(_session.Device).Mouse?.Light, seconds);
+    public override Color? LightNow(double seconds) => LightGlow.Of(_model.Config.LightOf(_session.Device, _model.SettingsOf(_session.Device).Mouse?.Light), seconds);
 
     public override string Title => _model.NameOf(_session.Device) ?? _session.Model.Name;
     public override string Support => $"G502 X PLUS and G502 LIGHTSPEED: {DeviceScan.Support(true)}. Other models: {DeviceScan.Support(false)}";
@@ -404,6 +431,8 @@ public sealed class MousePage : PicturePage
         session.ButtonPressed += id => { if (id is not (G502X.Left or "Right")) JumpTo(id); };
         Show(MouseSection.Macro);
     }
+
+    protected override void OpenPicture() => Show(MouseSection.Macro);
 
     public void Show(MouseSection section)
     {

@@ -32,6 +32,14 @@ public static unsafe partial class Windows
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowDisplayAffinity(nint window, uint how);
+    const uint LeaveOut = 0x11;
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowDisplayAffinity(nint window, out uint how);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetMessageExtraInfo();
+    /// <summary>Whether the click that is being handled was made by a macro of this app and not by a person. Only for the UI thread, while it handles the click.</summary>
+    internal static bool IsOwnClick() => OperatingSystem.IsWindows() && GetMessageExtraInfo() == (nint)WindowsInput.Ours;
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(nint window, out uint process);
     [LibraryImport("user32.dll")]
@@ -82,6 +90,8 @@ public static unsafe partial class Windows
             if (!IsWindowVisible(w) || IsIconic(w) || DwmGetWindowAttribute(w, Cloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0) continue;
             GetWindowThreadProcessId(w, out uint id);
             bool ours = id == Environment.ProcessId;
+            // What reads the screen sees through these already.
+            if (ours && GetWindowDisplayAffinity(w, out uint how) && how == LeaveOut) continue;
             if ((GetWindowLong(w, ExtendedStyle) & seeThrough) != 0 || Measure(w)?.Seen.Within(area) is not { IsEmpty: false } seen) continue;
             shown.Add((ours, seen));
         }
@@ -284,6 +294,8 @@ public static unsafe partial class Windows
         }
     }
 
+    internal static long StyleOf(nint w) => GetWindowLong(w, ExtendedStyle);
+
     internal static bool IsOnTop(nint w) => (GetWindowLong(w, ExtendedStyle) & TopMost) != 0;
 
     static bool KeepOnTop(nint w, DeviceMacro.Core.Turn turn)
@@ -363,10 +375,51 @@ public static unsafe partial class Windows
         HideFromScreenReading(window, on);
     }
 
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowsHookExW")]
+    private static partial nint SetWindowsHook(int kind, delegate* unmanaged<int, nint, nint, nint> hook, nint module, uint thread);
+    [LibraryImport("user32.dll")]
+    private static partial nint CallNextHookEx(nint hook, int code, nint window, nint data);
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
+
+    static readonly HashSet<nint> Passive = [];
+    static nint _passiveHook;
+
+    /// <summary>
+    /// The window never gets the keyboard, not even when it is clicked. Its style tells Windows the same, but Avalonia moves the keyboard to a clicked window by itself.
+    /// Only for the UI thread. Say false when the window is closed, because Windows uses the same numbers again.
+    /// </summary>
+    internal static void NeverTakesKeyboard(nint window, bool never)
+    {
+        const int beforeActivating = 5;
+        if (!never) Passive.Remove(window);
+        else if (Passive.Add(window) && _passiveHook == 0) _passiveHook = SetWindowsHook(beforeActivating, &BeforeActivating, 0, GetCurrentThreadId());
+    }
+
+    [UnmanagedCallersOnly]
+    static nint BeforeActivating(int code, nint window, nint data)
+    {
+        const int activate = 5, focus = 9;
+        return code is activate or focus && Passive.Contains(window) ? 1 : CallNextHookEx(0, code, window, data);
+    }
+
     internal static bool HideFromScreenReading(nint window, bool hide)
     {
-        const uint leaveOut = 0x11;
-        return SetWindowDisplayAffinity(window, hide ? leaveOut : 0);
+        return SetWindowDisplayAffinity(window, hide ? LeaveOut : 0);
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindow(nint window);
+
+    public static bool IsOpen(nint window) => OperatingSystem.IsWindows() && IsWindow(window);
+    /// <summary>What shows of a window on the screen. Null when it is minimized, hidden or closed.</summary>
+    public static DeviceMacro.Core.Area? SeenOf(nint window) => OperatingSystem.IsWindows() && IsWindowVisible(window) && !IsIconic(window) ? Measure(window)?.Seen : null;
+    internal static void Show(nint window)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        if (IsIconic(window)) ShowWindow(window, Restore);
+        SetForegroundWindow(window);
     }
 
     public static nint Front() => OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;

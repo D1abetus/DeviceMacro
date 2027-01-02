@@ -18,7 +18,7 @@ public class WindowsInputTests
         if (!OperatingSystem.IsWindows()) return;
         var desk = new WindowsDesktop();
         var all = desk.Screens();
-        string file = new Screenshots(Directory.CreateTempSubdirectory().FullName, PictureFile.Encode).Take(desk, new() { Kind = StepKind.Screenshot, Naming = ShotName.Number });
+        string file = new Screenshots(Directory.CreateTempSubdirectory().FullName, PictureFile.Encode).Take(desk, new() { Kind = StepKind.Screenshot, Naming = ShotName.Number })!;
         using var b = SkiaSharp.SKBitmap.Decode(file);
         Assert.Equal((all.Width, all.Height), (b.Width, b.Height));
     }
@@ -55,6 +55,27 @@ public class WindowsInputTests
 
     /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
     [Fact]
+    public async Task The_shortcut_of_VoiceMacro_tells_when_its_key_comes_up()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var keys = new App.HotKeys();
+        bool pressed = false, released = false;
+        keys.Pressed += use => pressed |= use == App.HotKeys.Use.Voice;
+        keys.Released += use => released |= use == App.HotKeys.Use.Voice;
+        keys.Set(App.HotKeys.Use.Voice, ["ControlLeft", "F9"]);
+        Assert.True(keys.WaitForChanges());
+        var input = new WindowsInput();
+        foreach (string k in new[] { "ControlLeft", "F9" }) input.Key(InputKeys.Find(k)!, true);
+        await Wait.Until(() => pressed, "pressed");
+        input.Key(InputKeys.Find("ControlLeft")!, false);
+        await Task.Delay(200);
+        Assert.False(released);
+        input.Key(InputKeys.Find("F9")!, false);
+        await Wait.Until(() => released, "released");
+    }
+
+    /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
+    [Fact]
     public async Task Shortcuts_of_macros_are_heard_and_can_change_places()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -86,6 +107,45 @@ public class WindowsInputTests
         await Expect("F8", "Voice");
         await Expect("F7", "two");
         Assert.Empty(seen);
+    }
+
+    /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>
+    [Fact]
+    public async Task Shortcuts_that_Windows_has_itself_can_be_taken()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var hooks = new InputHooks();
+        // The first one has the keys, as Windows has those of its own.
+        using var windows = new App.HotKeys();
+        using var keys = new App.HotKeys(hooks);
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        windows.Pressed += _ => seen.Enqueue("Windows");
+        keys.Pressed += use => seen.Enqueue(use.ToString());
+        keys.Taken += use => seen.Enqueue("taken " + use);
+        string[] all = ["MetaLeft", "ShiftLeft", "F8"];
+        windows.Set(App.HotKeys.Use.Voice, all);
+        Assert.True(windows.WaitForChanges());
+        keys.Set(App.HotKeys.Use.ScreenPart, all);
+        Assert.True(keys.WaitForChanges());
+        await Task.Delay(300);
+        var input = new WindowsInput();
+        void Push()
+        {
+            foreach (string k in all) input.Key(InputKeys.Find(k)!, true);
+            foreach (string k in all.Reverse()) input.Key(InputKeys.Find(k)!, false);
+        }
+        Push();
+        await Wait.Until(() => !seen.IsEmpty, "the shortcut");
+        await Task.Delay(300);
+        Assert.Equal(["ScreenPart"], seen);
+        // Let go, it is for the other one again.
+        keys.Set(App.HotKeys.Use.ScreenPart, null);
+        Assert.True(keys.WaitForChanges());
+        await Task.Delay(300);
+        seen.Clear();
+        Push();
+        await Wait.Until(() => !seen.IsEmpty, "the other one");
+        Assert.Equal(["Windows"], seen);
     }
 
     /// <summary>Does nothing off Windows. The GitHub build runs it on Windows.</summary>

@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using DeviceMacro.Core;
@@ -37,7 +36,7 @@ public sealed class DebugWindow : Window
         Title = "DeviceMacro: debug";
         SystemDecorations = SystemDecorations.None;
         (Topmost, ShowActivated, ShowInTaskbar, CanResize, SizeToContent, WindowStartupLocation) = (true, false, false, false, SizeToContent.Height, WindowStartupLocation.Manual);
-        (Width, Background) = (520, Ui.Panel);
+        (Width, Background) = (520 * TextZoom.Chosen, Ui.Panel);
         // After a click on Step the keyboard must still be with the program in front.
         const uint noActivate = 0x08000000, toolWindow = 0x80;
         if (OperatingSystem.IsWindows()) Win32Properties.AddWindowStylesCallback(this, (style, extended) => (style, extended | noActivate | toolWindow));
@@ -54,11 +53,11 @@ public sealed class DebugWindow : Window
             Background = Ui.Well, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8),
             Child = new ScrollViewer { MaxHeight = 260, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = new Panel { Children = { _none, _list } } }
         };
-        Content = new Border
+        Content = new TextZoom(new Border
         {
             BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 12),
             Child = Ui.Column(_title, Ui.Row(_step, _go, _stop), steps, new TextBlock { Text = "Variables", Foreground = Ui.Muted, FontSize = 12 }, values)
-        };
+        }, new(520, 1));
 
         void Later() => Dispatcher.UIThread.Post(Refresh);
         _debug.Changed += Later;

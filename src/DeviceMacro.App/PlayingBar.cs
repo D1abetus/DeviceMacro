@@ -104,7 +104,7 @@ public sealed class PlayingBar : Window
         // A click on Stop must not take the keyboard from a game either.
         const uint noActivate = 0x08000000, toolWindow = 0x80;
         if (OperatingSystem.IsWindows()) Win32Properties.AddWindowStylesCallback(this, (style, extended) => (style, extended | noActivate | toolWindow));
-        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = _list };
+        Content = new TextZoom(new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = _list });
         Opened += (_, _) => { _open = true; Place(); };
         SizeChanged += (_, _) => Place();
         PointerPressed += (_, e) => { _dragged = true; BeginMoveDrag(e); };

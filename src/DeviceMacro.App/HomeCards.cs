@@ -9,34 +9,63 @@ using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
-/// <summary>Columns of the same width, as many as fit.</summary>
+/// <summary>Columns of the same width, as many as fit. A big card takes two of them.</summary>
 sealed class CardGrid(double narrowest) : Panel
 {
-    const double Gap = 12;
+    public const double Gap = 12;
+    static readonly AttachedProperty<bool> BigProperty = AvaloniaProperty.RegisterAttached<CardGrid, Control, bool>("Big");
+    public static void SetBig(Control c, bool big) => c.SetValue(BigProperty, big);
 
     (int Columns, double Width) Fit(double width)
     {
-        if (double.IsInfinity(width)) return (Math.Max(1, Children.Count), narrowest);
+        if (double.IsInfinity(width)) return (Math.Max(1, Children.Sum(c => c.GetValue(BigProperty) ? 2 : 1)), narrowest);
         int n = Math.Max(1, (int)((width + Gap) / (narrowest + Gap)));
         return (n, Math.Max(0, (width - (n - 1) * Gap) / n));
     }
 
+    /// <summary>The cards of each row, with the column where each begins and the columns that it takes.</summary>
+    IEnumerable<List<(Control Card, int At, int Takes)>> Rows(int columns)
+    {
+        var row = new List<(Control, int, int)>();
+        int at = 0;
+        foreach (var c in Children)
+        {
+            int takes = c.GetValue(BigProperty) ? Math.Min(2, columns) : 1;
+            if (at + takes > columns)
+            {
+                yield return row;
+                (row, at) = ([], 0);
+            }
+            row.Add((c, at, takes));
+            at += takes;
+        }
+        if (row.Count > 0) yield return row;
+    }
+
+    static double Across(double w, int takes) => takes * (w + Gap) - Gap;
+
     protected override Size MeasureOverride(Size space)
     {
         var (n, w) = Fit(space.Width);
-        foreach (var c in Children) c.Measure(new(w, double.PositiveInfinity));
-        double height = Children.Chunk(n).Sum(row => row.Max(c => c.DesiredSize.Height) + Gap) - Gap;
-        return new(Math.Min(n, Children.Count) * (w + Gap) - (Children.Count > 0 ? Gap : 0), Math.Max(0, height));
+        double height = 0;
+        int most = 0;
+        foreach (var row in Rows(n))
+        {
+            foreach (var (c, _, takes) in row) c.Measure(new(Across(w, takes), double.PositiveInfinity));
+            height += row.Max(r => r.Card.DesiredSize.Height) + Gap;
+            most = Math.Max(most, row[^1].At + row[^1].Takes);
+        }
+        return most == 0 ? default : new(Across(w, most), height - Gap);
     }
 
     protected override Size ArrangeOverride(Size size)
     {
         var (n, w) = Fit(size.Width);
         double y = 0;
-        foreach (var row in Children.Chunk(n))
+        foreach (var row in Rows(n))
         {
-            double h = row.Max(c => c.DesiredSize.Height);
-            foreach (var (i, c) in row.Index()) c.Arrange(new(i * (w + Gap), y, w, h));
+            double h = row.Max(r => r.Card.DesiredSize.Height);
+            foreach (var (c, at, takes) in row) c.Arrange(new(at * (w + Gap), y, Across(w, takes), h));
             y += h + Gap;
         }
         return size;
@@ -64,6 +93,7 @@ sealed class HomeCard : Button
             Background = Ui.Panel, CornerRadius = new(10), BorderThickness = new(1.5), BorderBrush = Ui.Line,
             Child = new Border { Background = tint, CornerRadius = new(8.5), Padding = padding ?? new(14, 12), Child = content }
         };
+        _face.Transitions = Motion.Edge();
         Content = _face;
         AutomationProperties.SetName(this, name);
         Click += (_, _) => click();
@@ -83,13 +113,23 @@ sealed class DeviceCards : UserControl
     readonly AppModel _model;
     readonly List<DevicePage> _pages;
     readonly Action<DevicePage> _open;
-    readonly CardGrid _cards = new(220);
+    readonly CardSet _cards;
     (DevicePage Page, string Title, SessionStatus Status, BatteryLevel? Battery, string Profile)[]? _shown;
+    string _look = "";
+    public bool Editing { get; set { field = value; Load(); } }
 
     public DeviceCards(AppModel model, IEnumerable<DevicePage> pages, Action<DevicePage> open)
     {
         (_model, _pages, _open) = (model, [.. pages], open);
-        Content = _cards;
+        Content = _cards = new(model, HomeLayout.Devices, 220);
+        _cards.Changed += Load;
+        _cards.Freed += Load;
+        // The tabs in DeviceMacro have the same order.
+        _cards.Moved += (device, before) =>
+        {
+            model.Config.MoveDevice(_pages.Select(p => p.Session.Device), [.. _shown!.Select(s => s.Page.Session.Device)], device, before);
+            model.Touch();
+        };
         foreach (var p in _pages) Follow(p);
         model.Batteries.Changed += Load;
         model.Changed += Load;
@@ -108,20 +148,24 @@ sealed class DeviceCards : UserControl
 
     public void Load()
     {
+        // A battery or a device that changes now would take the card from the mouse.
+        if (_cards.Busy) return;
         (DevicePage, string, SessionStatus, BatteryLevel?, string)[] now =
             [.. _model.Config.InOrder(_pages, p => p.Session.Device).Where(p => p.Status.Present && !p.Session.Off).Select(p => (p, p.Title, p.Status, _model.Batteries.LevelOf(p.Session.Device), _model.ProfileOf(p.Session.Device).Name))];
         // A card that is the same stays, so that a click on it is not lost.
-        if (_shown != null && now.SequenceEqual(_shown)) return;
-        _shown = now;
-        _cards.Children.Clear();
-        foreach (var (page, title, status, battery, profile) in _shown) _cards.Children.Add(Card(page, title, status, battery, profile));
-        if (now.Length == 0) _cards.Children.Add(Ui.Card(Ui.Hint("No device is connected")));
+        string look = _cards.Look(Editing);
+        if (_shown != null && look == _look && now.SequenceEqual(_shown)) return;
+        (_shown, _look) = (now, look);
+        if (now.Length == 0) _cards.Show([("", "No device", Ui.Card(Ui.Hint("No device is connected")))], false);
+        else _cards.Show(now.Select(d => (d.Item1.Session.Device, d.Item2, (Control)Card(d.Item1, d.Item2, d.Item3, d.Item4, d.Item5))), Editing);
     }
 
     HomeCard Card(DevicePage page, string title, SessionStatus status, BatteryLevel? level, string profile)
     {
         var battery = new BatteryView { VerticalAlignment = VerticalAlignment.Top };
-        battery.Show(level);
+        battery.Show(level, _model.Batteries.LeftOf(page.Session.Device));
+        // The buttons for customizing come to its place.
+        if (Editing) battery.IsVisible = false;
         var picture = new Viewbox { Child = new IconCopy(page.Icon), StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, Height = 54 };
         var dot = new Ellipse { Width = 9, Height = 9, Fill = status.Connected ? On : Waiting, VerticalAlignment = VerticalAlignment.Center };
         var name = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -140,64 +184,97 @@ sealed class DeviceCards : UserControl
 /// <summary>A big colored card for each part of the app.</summary>
 sealed class AppCards : UserControl
 {
+    sealed record App(string Name, Func<PartIcon> Icon, string Color, string Does, string? Part = null);
+
+    static readonly App[] All =
+    [
+        new("Macro Recorder", () => new RecorderIcon(), "#F59E42", "Record and build macros"),
+        new("MacroPad", () => new PadIcon(), "#F2C230", "Buttons on your screen", DeviceIds.MacroPad),
+        new("SoundMacro", () => new SoundIcon(), "#8B7CF6", "Sounds start macros", DeviceIds.Sound),
+        new("VoiceMacro", () => new VoiceIcon(), "#EF5350", "Words start macros", DeviceIds.Voice),
+        new("ClipMacro", () => new ClipIcon(), "#3CCB7F", "Record and edit sounds"),
+        new("ImageMacro", () => new ImageIcon(), "#2EC4D6", "Edit images, make QR codes"),
+        new("VideoMacro", () => new VideoIcon(), "#F062A8", "Cut and join videos")
+    ];
+
     readonly AppModel _model;
+    readonly Action<string> _open;
+    readonly CardSet _cards;
     readonly List<(string Part, TextBlock Text)> _profiles = [];
+    string? _look;
+    public bool Editing { get; set { field = value; Load(); } }
+
+    static IEnumerable<App> Here(AppModel model) => All.Where(a => a.Part switch { DeviceIds.Sound => model.Sound != null, DeviceIds.Voice => model.Voice != null, _ => true });
+    /// <summary>The parts of the app that are here, in their usual order.</summary>
+    public static IReadOnlyList<string> Names(AppModel model) => [.. Here(model).Select(a => a.Name)];
 
     public AppCards(AppModel model, Action<string> open)
     {
-        _model = model;
-        var cards = new CardGrid(150);
-        Content = cards;
-        void Add(string name, PartIcon icon, string color, string does, string? part = null)
+        (_model, _open) = (model, open);
+        Content = _cards = new(model, HomeLayout.Apps, 150);
+        _cards.Changed += Load;
+        _cards.Moved += (name, before) =>
         {
-            var c = Color.Parse(color);
-            var tint = new LinearGradientBrush
-            {
-                StartPoint = new(0, 0, RelativeUnit.Relative), EndPoint = new(1, 1, RelativeUnit.Relative),
-                GradientStops = { new(Color.FromArgb(0x70, c.R, c.G, c.B), 0), new(Color.FromArgb(0x14, c.R, c.G, c.B), 1) }
-            };
-            var text = new StackPanel
-            {
-                Spacing = 4,
-                Children =
-                {
-                    new Viewbox { Child = icon, Height = 48, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 6) },
-                    new TextBlock { Text = name, FontSize = 15, FontWeight = FontWeight.SemiBold },
-                    new TextBlock { Text = does, TextWrapping = TextWrapping.Wrap, Opacity = 0.8 }
-                }
-            };
-            if (part != null)
-            {
-                var its = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.8 };
-                _profiles.Add((part, its));
-                text.Children.Add(its);
-            }
-            cards.Children.Add(new HomeCard(text, $"Open {name}", new SolidColorBrush(c), () => open(name), tint));
-        }
-        Add("Macro Recorder", new RecorderIcon(), "#F59E42", "Record and build macros");
-        if (model.Sound != null) Add("SoundMacro", new SoundIcon(), "#8B7CF6", "Sounds start macros", DeviceIds.Sound);
-        if (model.Voice != null) Add("VoiceMacro", new VoiceIcon(), "#EF5350", "Words start macros", DeviceIds.Voice);
-        Add("ClipMacro", new ClipIcon(), "#3CCB7F", "Record and edit sounds");
-        Add("ImageMacro", new ImageIcon(), "#2EC4D6", "Edit images, make QR codes");
+            model.Config.Home.AppOrder = HomeLayout.Moved(Ordered.Select(a => a.Name), name, before);
+            model.SaveSoon();
+            Load();
+        };
         model.Changed += Load;
         Load();
     }
 
+    IEnumerable<App> Ordered => _model.Config.Home.InOrder(_model.Config.Home.AppOrder, Here(_model), a => a.Name);
+
     public void Load()
     {
+        string look = $"{_cards.Look(Editing)} {string.Join('|', _model.Config.Home.AppOrder)}";
+        if (look != _look)
+        {
+            _look = look;
+            _profiles.Clear();
+            _cards.Show(Ordered.Select(a => (a.Name, a.Name, (Control)Card(a))), Editing);
+        }
         foreach (var (part, text) in _profiles) text.Text = $"Profile: {_model.ProfileOf(part).Name}";
+    }
+
+    HomeCard Card(App app)
+    {
+        var c = Color.Parse(app.Color);
+        var tint = new LinearGradientBrush
+        {
+            StartPoint = new(0, 0, RelativeUnit.Relative), EndPoint = new(1, 1, RelativeUnit.Relative),
+            GradientStops = { new(Color.FromArgb(0x70, c.R, c.G, c.B), 0), new(Color.FromArgb(0x14, c.R, c.G, c.B), 1) }
+        };
+        var text = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new Viewbox { Child = app.Icon(), Height = 48, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 6) },
+                new TextBlock { Text = app.Name, FontSize = 15, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = app.Does, TextWrapping = TextWrapping.Wrap, Opacity = 0.8 }
+            }
+        };
+        if (app.Part != null)
+        {
+            var its = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.8 };
+            _profiles.Add((app.Part, its));
+            text.Children.Add(its);
+        }
+        return new HomeCard(text, $"Open {app.Name}", new SolidColorBrush(c), () => _open(app.Name), tint);
     }
 }
 
-/// <summary>The macros, sounds and images that were opened or changed last. A click opens one for editing, and never plays it.</summary>
+/// <summary>The macros, sounds, images and videos that were opened or changed last. A click opens one for editing, and never plays it.</summary>
 sealed class RecentList : UserControl
 {
-    const int Most = 6;
+    const int Usual = 6, More = 12;
+    int Most => _model.Config.Home.Big.Contains(HomeLayout.Recent) ? More : Usual;
     readonly AppModel _model;
     readonly Action<RecentItem> _open;
     readonly CardGrid _list = new(250);
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(30) };
-    (RecentItem Item, string Name, string When)[]? _shown;
+    (RecentItem Item, string Name, string When, DateTime? Edited)[]? _shown;
 
     public RecentList(AppModel model, Action<RecentItem> open)
     {
@@ -219,17 +296,17 @@ sealed class RecentList : UserControl
         };
     }
 
-    void Load()
+    public void Load()
     {
         var now = DateTime.UtcNow;
-        (RecentItem, string, string)[] next = [.. _model.Config.Recent
+        (RecentItem, string, string, DateTime?)[] next = [.. _model.Config.Recent
             .Select(r => (r, Name: r.Kind == RecentKind.Macro ? _model.Config.FindMacro(r.Id)?.Name : FileName(r.Id)))
-            .Where(r => !string.IsNullOrEmpty(r.Name)).Take(Most).Select(r => (r.r, r.Name!, Ago(r.r.At, now)))];
+            .Where(r => !string.IsNullOrEmpty(r.Name)).Take(Most).Select(r => (r.r, r.Name!, Ago(r.r.At, now), r.r.Kind == RecentKind.Macro ? _model.Config.FindMacro(r.r.Id)?.Edited : null))];
         if (_shown != null && next.SequenceEqual(_shown)) return;
         _shown = next;
         _list.Children.Clear();
-        foreach (var (item, name, when) in _shown) _list.Children.Add(Line(item, name, when));
-        if (next.Length == 0) _list.Children.Add(Ui.Card(Ui.Hint("Macros, sounds and images that you open come here.")));
+        foreach (var (item, name, when, _) in _shown) _list.Children.Add(Line(item, name, when));
+        if (next.Length == 0) _list.Children.Add(Ui.Card(Ui.Hint("Macros, sounds, images and videos that you open come here.")));
     }
 
     /// <summary>Also for a path of another computer, which a backup can bring.</summary>
@@ -237,14 +314,14 @@ sealed class RecentList : UserControl
 
     HomeCard Line(RecentItem item, string name, string when)
     {
-        PartIcon icon = item.Kind switch { RecentKind.Macro => new RecorderIcon(), RecentKind.Sound => new ClipIcon(), _ => new ImageIcon() };
+        PartIcon icon = item.Kind switch { RecentKind.Macro => new RecorderIcon(), RecentKind.Sound => new ClipIcon(), RecentKind.Video => new VideoIcon(), _ => new ImageIcon() };
         var text = new StackPanel
         {
             Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
             Children = { new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, new TextBlock { Text = $"{item.Kind} · {when}", Foreground = Ui.Muted, FontSize = 12 } }
         };
         Grid.SetColumn(text, 1);
-        var card = new HomeCard(new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Children = { new Viewbox { Child = icon, Width = 34 }, text } }, $"Edit {name}", Ui.Accent, () => _open(item));
+        var card = new HomeCard(new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Children = { new RecentPicture(item, item.Kind == RecentKind.Macro ? _model.Config.FindMacro(item.Id) : null, icon), text } }, $"Edit {name}", Ui.Accent, () => _open(item), padding: new(10, 8));
         ToolTip.SetTip(card, item.Kind == RecentKind.Macro ? "Opens the macro for editing" : item.Id);
         return card;
     }
@@ -436,7 +513,7 @@ sealed class LiveBackground : Control
 
     void Look()
     {
-        bool on = !_model.Config.PlainHome;
+        bool on = _model.Config is { PlainHome: false, NoMotion: false };
         if (on != IsVisible) IsVisible = on;
         _timer.IsEnabled = on && _window?.IsActive == true;
     }

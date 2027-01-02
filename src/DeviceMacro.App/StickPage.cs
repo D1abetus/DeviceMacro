@@ -82,7 +82,7 @@ public static class StickLook
         var at = new Dictionary<string, (Point At, LabelSide Side, double LineY)>
         {
             ["PadUp"] = (new(500, 150), LabelSide.Left, 80), ["PadLeft"] = (new(462, 188), LabelSide.Left, 150), ["PadRight"] = (new(538, 188), LabelSide.Left, 220), ["PadDown"] = (new(500, 226), LabelSide.Left, 290),
-            ["Clutch"] = (new(620, 188), LabelSide.Right, 100), ["Brake"] = (new(680, 188), LabelSide.Right, 180), ["Throttle"] = (new(740, 188), LabelSide.Right, 260)
+            ["Clutch"] = (new(620, 160), LabelSide.Right, 100), ["Brake"] = (new(680, 188), LabelSide.Right, 180), ["Throttle"] = (new(740, 216), LabelSide.Right, 260)
         };
         var ids = m.Rest.Select(c => c.Id).ToList();
         return new([.. ids.Select(id => Button(m, id))], [.. ids.Select(id => new MouseSpot(id, at[id].At, at[id].Side, at[id].LineY, at[id].Side == LabelSide.Left ? 60 : 900))],

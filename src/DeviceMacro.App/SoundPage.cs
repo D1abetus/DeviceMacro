@@ -12,8 +12,13 @@ public sealed class SoundPage : ListenPage
     readonly SoundListener _listener;
     readonly ContentControl _source = new();
     readonly TextBlock _recordText = Ui.Hint("");
-    readonly Button _record, _add, _play, _rename, _delete;
+    readonly Button _record, _add, _rename, _delete;
     readonly ScoreView _view;
+    /// <summary>The sound whose level is being looked for.</summary>
+    string? _finding;
+    LevelPanel? _levels;
+    /// <summary>The sound that gets the next recording as one more sample. Null makes a new sound.</summary>
+    string? _sampleOf;
     IReadOnlyList<string> _inputs = [], _outputs = [];
 
     const string RecordHint = "Record opens ClipMacro. Record the sound there, cut it to what should be heard and press Done.";
@@ -27,25 +32,26 @@ public sealed class SoundPage : ListenPage
         _listener = model.SoundOf(window);
         _view = new ScoreView(_listener);
         _view.ThresholdPicked += SetThreshold;
-        _record = Ui.Button("Record", () => RecordRequested?.Invoke(), "Opens ClipMacro, where the sound is recorded and edited");
+        _record = Ui.Button("Record", () => Record(null), "Opens ClipMacro, where the sound is recorded and edited");
         _record.Classes.Add("accent");
-        _add = Ui.Button("Add file", () => _ = AddFiles());
-        _play = Ui.Button("Play", () => { if (Chosen is SoundClip c) model.PlayRecording(c); });
+        _add = Ui.Button("Add file", () => _ = AddFiles(null));
         _rename = new Button { Content = "Rename" };
         _rename.Click += (_, _) => { if (Chosen is SoundClip c) Ui.AskName(_rename, c.Name, name => { c.Name = name; model.Touch(); Reload(); }); };
         _delete = new Button { Content = "Delete" };
         _delete.Click += (_, _) => DeleteChosen(_delete, t =>
         {
             Profile.Sound.Clips.Remove((SoundClip)t);
-            model.DropRecordings([((SoundClip)t).File]);
+            model.DropRecordings(((SoundClip)t).Files);
         });
         _recordText.Text = RecordHint;
         AttachedToVisualTree += (_, _) => _ = FindDevices();
         model.SoundsChanged += from => { if (from != this) LoadSource(); };
-        Build("Audio source", _source, "Sounds",
-            Ui.Column(Ui.Wrap(_record, _add, _play, _rename, _delete), _recordText), null, _view);
+        Build(_source, "Sounds", Ui.Column(Ui.Wrap(_record, _add, _rename, _delete), _recordText), _view);
         model.Changed += () => _view.Follow(Chosen as SoundClip, Profile.Sound.Clips);
     }
+
+    private protected override TriggerLook LookOf(Trigger t) => base.LookOf(t) with { Files = ((SoundClip)t).Files, CanPlay = true, PlayTip = "Plays the recording" };
+    protected override void Play(Trigger t) => Model.PlayRecording(((SoundClip)t).File);
 
     // --- the source --------------------------------------------------------------------
 
@@ -59,7 +65,7 @@ public sealed class SoundPage : ListenPage
     protected override void LoadSource()
     {
         var (lines, hint) = AudioSettings.Source(Model, _inputs, _outputs, this, LoadSource, Ui.Button("Refresh", () => _ = FindDevices()), Number);
-        _source.Content = Ui.Column(AudioSettings.Form([.. lines, ("Play sounds on", AudioSettings.Output(Model, _outputs, this), null)]), Ui.Hint(hint));
+        _source.Content = SourceRow(hint, null, [.. lines, ("Play sounds on", AudioSettings.Output(Model, _outputs, this), null)]);
         ShowOffer(Model.Config.Profiles.All(p => p.Sound.Clips.Count == 0), "Do you have sounds in the separate SoundMacro app? Choose its SoundMacro.exe, and they come here with their macros. That app stays as it is.", () => _ = Import());
     }
 
@@ -78,17 +84,109 @@ public sealed class SoundPage : ListenPage
 
     protected override void OnState()
     {
-        if (_play == null) return; // still being built
+        if (_delete == null) return; // still being built
         _record.IsEnabled = Listener.State == ListenState.Off;
-        foreach (var b in new[] { _play, _rename, _delete }) b.IsEnabled = Chosen != null;
+        foreach (var b in new[] { _rename, _delete }) b.IsEnabled = Chosen != null;
     }
 
-    protected override Control MoreTuning(Trigger t)
+    protected override void AddTuning(Trigger t, WrapPanel numbers, StackPanel all)
     {
         var c = (SoundClip)t;
         var length = Seconds(c.MatchSeconds, 0.1m, 3, 0.1m, v => { c.MatchSeconds = v; });
         ToolTip.SetTip(length, "How much of the start of the recording is compared. Shorter reacts sooner, longer mixes sounds up less.");
-        return Ui.Row(Ui.Hint("Match length"), length, Ui.Hint("s"));
+        if (_finding != c.Id) _finding = null;
+        var find = Ui.Button("Find the level", () =>
+        {
+            _finding = c.Id;
+            ShowTuning();
+        }, "You play the sound a few times, and a Threshold Level that separates it from other sounds is suggested");
+        find.IsEnabled = _finding == null;
+        numbers.Children.Add(Ui.Row(Ui.Hint("Match length"), length, Ui.Hint("s")));
+        _levels = null;
+        if (_finding != null) all.Children.Add(FindLevel(c));
+        var samples = Samples(c);
+        samples.Children.Add(find);
+        all.Children.Add(samples);
+    }
+
+    LevelPanel FindLevel(SoundClip c)
+    {
+        LevelPanel panel = null!;
+        _levels = panel = new LevelPanel(Model, _listener, Model.Config.SoundSourceOf(Number), c, Profile.Sound.Clips, SetThreshold, () =>
+        {
+            // Another one may have taken its place.
+            if (_levels != panel) return;
+            _finding = null;
+            ShowTuning();
+        });
+        return panel;
+    }
+
+    /// <summary>The recordings of one sound. Each can be played and taken away, and more can be added.</summary>
+    WrapPanel Samples(SoundClip c)
+    {
+        var row = Ui.Wrap(new TextBlock { Text = "Samples", Foreground = Ui.Muted, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+        foreach (var (i, file) in c.Files.Index())
+        {
+            var play = Small($"▶ {i + 1}", $"Play sample {i + 1}", () => Model.PlayRecording(file));
+            var parts = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Children = { play } };
+            if (c.Files.Count > 1)
+                parts.Children.Add(Small("✕", $"Remove sample {i + 1}", () =>
+                {
+                    if (!c.RemoveFile(file)) return;
+                    Model.DropRecordings([file]);
+                    SamplesChanged();
+                }));
+            row.Children.Add(new Border { Background = Ui.Line, CornerRadius = new(6), Child = parts });
+        }
+        if (c.Files.Count < SoundClip.MostFiles)
+        {
+            var record = Line("Record", () => Record(c.Id));
+            var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Items = { record, Line("Add file", () => _ = AddFiles(c.Id)) } };
+            menu.Opening += (_, _) => record.IsEnabled = Listener.State == ListenState.Off;
+            var more = new Button { Content = "+ Sample", Flyout = menu };
+            ToolTip.SetTip(more, $"Adds another recording of the same sound, such as one from farther away. A sound can have {SoundClip.MostFiles} of them, and the one that matches best counts.");
+            row.Children.Add(more);
+        }
+        return row;
+
+        static Button Small(string text, string name, Action click)
+        {
+            var b = Ui.Button(text, click, name);
+            (b.Background, b.Padding, b.FontSize) = (Brushes.Transparent, new(8, 4), 12);
+            Avalonia.Automation.AutomationProperties.SetName(b, name);
+            return b;
+        }
+
+        static MenuItem Line(string text, Action act)
+        {
+            var line = new MenuItem { Header = text };
+            // After the menu has closed, or its closing would close also what this opens.
+            line.Click += (_, _) => Dispatcher.UIThread.Post(act, DispatcherPriority.Background);
+            return line;
+        }
+    }
+
+    void SamplesChanged()
+    {
+        Model.Touch();
+        ShowTuning();
+    }
+
+    void Record(string? sampleOf)
+    {
+        _sampleOf = sampleOf;
+        RecordRequested?.Invoke();
+    }
+
+    /// <summary>Adds a recording to a sound. False when that sound is gone or full.</summary>
+    bool AddSample(Profile profile, string id, string file)
+    {
+        if (profile.Sound.Clips.Find(c => c.Id == id) is not { Files.Count: < SoundClip.MostFiles } c) return false;
+        c.AddFile(file);
+        if (profile == Profile && Selected != id) Select(id);
+        SamplesChanged();
+        return true;
     }
 
     void AddClip(string file, string name)
@@ -107,11 +205,19 @@ public sealed class SoundPage : ListenPage
     public ClipOrder Order(Action back)
     {
         var profile = Profile;
-        return new("SoundMacro", $"Record the sound that should run a macro, cut it to what should be heard, and press Done. SoundMacro keeps its first {SoundClips.LongestSaved:0} seconds, without the silence around it.",
+        string? sampleOf = _sampleOf;
+        _sampleOf = null;
+        string what = sampleOf != null && profile.Sound.Clips.Find(c => c.Id == sampleOf) is { } of ? $"Record \"{of.Name}\" once more" : "Record the sound that should run a macro";
+        return new("SoundMacro", $"{what}, cut it to what should be heard, and press Done. SoundMacro keeps its first {SoundClips.LongestSaved:0} seconds, without the silence around it.",
             () => Model.Config.SoundSourceOf(Number).ToSource(), async sound =>
             {
                 string file = await Task.Run(() => _listener.Save(SoundFiles.ToOneChannel(sound, SoundFeatures.Rate)));
                 if (!Model.Config.Profiles.Contains(profile)) profile = Profile;
+                if (sampleOf != null && AddSample(profile, sampleOf, file))
+                {
+                    _recordText.Text = "The sample was added. Press its number to check it.";
+                    return;
+                }
                 var clips = profile.Sound.Clips;
                 int n = 1;
                 while (clips.Any(c => c.Name == $"Sound {n}")) n++;
@@ -125,12 +231,21 @@ public sealed class SoundPage : ListenPage
             }, back);
     }
 
-    async Task AddFiles()
+    /// <param name="sampleOf">The sound that gets them as samples. Null makes a new sound of each.</param>
+    async Task AddFiles(string? sampleOf)
     {
+        var profile = Profile;
         foreach (string path in await PickFiles("Choose sounds", true, "*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"))
             try
             {
-                AddClip(await Task.Run(() => _listener.Save(Sounds.Decode(path))), Path.GetFileNameWithoutExtension(path));
+                string file = await Task.Run(() => _listener.Save(Sounds.Decode(path)));
+                if (sampleOf == null) AddClip(file, Path.GetFileNameWithoutExtension(path));
+                else if (!AddSample(profile, sampleOf, file))
+                {
+                    Model.DropRecordings([file]);
+                    Model.Say($"{Path.GetFileName(path)} was not added. A sound can have {SoundClip.MostFiles} samples.");
+                    return;
+                }
             }
             catch (Exception e)
             {
@@ -153,7 +268,6 @@ public sealed class ScoreView : Control
     sealed record Track(float[] Scores, int Lead, float[] Wave, double Closest, string? ClosestName, string? Problem = null);
 
     readonly SoundListener _listener;
-    readonly DispatcherTimer _timer;
     SoundClip? _clip;
     /// <summary>After listening, the last curve stays until another sound is chosen.</summary>
     bool _live;
@@ -168,10 +282,7 @@ public sealed class ScoreView : Control
         ClipToBounds = true;
         MinHeight = 90;
         Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.SizeNorthSouth);
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-        _timer.Tick += (_, _) => { if (IsEffectivelyVisible && listener.State != ListenState.Off) InvalidateVisual(); };
-        AttachedToVisualTree += (_, _) => _timer.Start();
-        DetachedFromVisualTree += (_, _) => _timer.Stop();
+        SightTimer.For(this, 50, () => { if (IsEffectivelyVisible && listener.State != ListenState.Off) InvalidateVisual(); });
         listener.StateChanged += () => Dispatcher.UIThread.Post(() => { _live |= listener.State == ListenState.On; InvalidateVisual(); });
         PointerPressed += (_, e) => { e.Pointer.Capture(this); Drag(e.GetPosition(this)); };
         PointerMoved += (_, e) => { if (e.Pointer.Captured == this) Drag(e.GetPosition(this)); };
@@ -186,15 +297,14 @@ public sealed class ScoreView : Control
     {
         if (clip != _clip && _listener.State == ListenState.Off) _live = false;
         _clip = clip;
-        string key = clip == null ? "" : $"{clip.File} {clip.MatchSeconds} {string.Join(' ', all.Select(c => c.File + c.Name))}";
+        string key = clip == null ? "" : $"{string.Join(' ', clip.Files)} {clip.MatchSeconds} {string.Join(' ', all.Select(c => string.Join(' ', c.Files) + c.Name))}";
         if (key != _key)
         {
             (_key, _track) = (key, null);
             if (clip != null)
             {
-                var (file, seconds) = (clip.File, clip.MatchSeconds);
-                var others = all.Where(c => c != clip).Select(c => (c.File, c.Name)).ToList();
-                Task.Run(() => Work(file, seconds, others, () => _key == key)).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+                var (mine, others) = (clip.Copy(), all.Where(c => c != clip).Select(c => c.Copy()).ToList());
+                Task.Run(() => Work(mine, others, () => _key == key)).ContinueWith(t => Dispatcher.UIThread.Post(() =>
                 {
                     if (_key != key) return;
                     _track = t.Result;
@@ -205,29 +315,40 @@ public sealed class ScoreView : Control
         InvalidateVisual();
     }
 
-    static Track? Work(string file, double seconds, List<(string File, string Name)> others, Func<bool> wanted)
+    static float[] Read(string file) => Wav.Read(Path.Combine(Paths.Recordings, file), SoundFeatures.Rate);
+    static List<SoundTemplate> Templates(SoundClip c) => [.. c.Files.Select(f => SoundTemplate.From(Read(f), c.MatchSeconds))];
+
+    /// <summary>The other sound that is most like this one, and how well it matches. Takes a while.</summary>
+    /// <param name="wanted">False when nobody waits for the answer any more.</param>
+    internal static (string? Name, double Score) Closest(SoundClip clip, IReadOnlyList<SoundClip> others, Func<bool> wanted)
     {
-        static float[] Read(string f) => Wav.Read(Path.Combine(Paths.Recordings, f), SoundFeatures.Rate);
-        try
-        {
-            var x = Read(file);
-            var template = SoundTemplate.From(x, seconds);
-            var (scores, lead) = SoundMatcher.Track(template, x);
-            float loudest = Math.Max(1e-9f, x.Max(Math.Abs));
-            float[] wave = [.. x.Chunk(SoundFeatures.Hop).Select(c => c.Max(Math.Abs) / loudest)];
-            (double Score, string? Name) closest = (0, null);
-            foreach (var o in others)
+        var templates = Templates(clip);
+        (string? Name, double Score) closest = (null, 0);
+        foreach (var o in others)
+            foreach (string file in o.Files)
             {
-                if (!wanted()) return null;
+                if (!wanted()) return closest;
                 try
                 {
-                    double best = SoundMatcher.Track(template, Read(o.File)).Scores.Max();
-                    if (closest.Name == null || best > closest.Score) closest = (best, o.Name);
+                    double best = SoundMatcher.Track(templates, Read(file)).Scores.Max();
+                    if (closest.Name == null || best > closest.Score) closest = (o.Name, best);
                 }
                 // A broken one is told about when listening starts.
                 catch (Exception e) when (e is IOException or InvalidDataException) { }
             }
-            return new(scores, lead, wave, closest.Score, closest.Name);
+        return closest;
+    }
+
+    static Track? Work(SoundClip clip, IReadOnlyList<SoundClip> others, Func<bool> wanted)
+    {
+        try
+        {
+            var x = Read(clip.File);
+            var (scores, lead) = SoundMatcher.Track(Templates(clip), x);
+            float loudest = Math.Max(1e-9f, x.Max(Math.Abs));
+            float[] wave = [.. x.Chunk(SoundFeatures.Hop).Select(c => c.Max(Math.Abs) / loudest)];
+            var closest = Closest(clip, others, wanted);
+            return wanted() ? new(scores, lead, wave, closest.Score, closest.Name) : null;
         }
         catch (Exception e) { return new([], 0, [], 0, null, e.Message); }
     }

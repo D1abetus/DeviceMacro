@@ -300,7 +300,7 @@ public class ImageWishTests
         w.Close();
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(Letters.Plain, false, false)]
     [InlineData(Letters.Underline, true, false)]
     [InlineData(Letters.Strikethrough, false, true)]
@@ -610,7 +610,7 @@ public class ImageWishTests
         Press(main, "Settings");
         void Choose(string tab)
         {
-            var at = main.GetVisualDescendants().OfType<TabItem>().Single(t => t.Header as string == tab);
+            var at = main.GetVisualDescendants().OfType<TabItem>().Last(t => t.Header as string == tab); // the settings have a General of their own
             at.IsSelected = true;
             Jobs();
         }
@@ -1050,7 +1050,7 @@ public class ImageWishTests
         Press(part, "Zoom in");
         Assert.True(Scans());
         Push(w, Key.Delete);
-        Assert.Equal(1, part.Image!.Layers.Count);
+        Assert.Single(part.Image!.Layers);
         Assert.True(Scans());
         Press(part, "Brush");
         Assert.Equal((false, ImageTool.Brush), (Scans(), part.View.Tool));

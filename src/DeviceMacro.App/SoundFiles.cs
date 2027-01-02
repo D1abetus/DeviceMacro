@@ -47,15 +47,35 @@ public static class SoundFiles
         }
     }
 
+    /// <summary>Takes the place of Windows on other systems, where only the tests run.</summary>
+    internal static Func<string, WaveStream?>? OtherReader { get; set; }
+
     static WaveStream Read(string file)
     {
         // The reader for the others is a part of Windows.
-        if (!OperatingSystem.IsWindows()) return new WaveFileReader(file);
+        if (!OperatingSystem.IsWindows()) return OtherReader?.Invoke(file) ?? new WaveFileReader(file);
         try { return Sounds.Read(file); }
         catch (Exception e) when (IsVideo(file) && e is not IOException) { throw new InvalidDataException($"No sound was found in the video, or Windows can't read this kind of video. ({e.Message})", e); }
     }
 
     static ISampleProvider Samples(WaveStream file) => file.ToSampleProvider() is var s && s.WaveFormat.Channels > 2 ? new FrontTwo(s) : s;
+
+    /// <summary>The sound of any file or video as it goes, in two channels at the wanted rate.</summary>
+    internal static (WaveStream File, ISampleProvider Samples) Stream(string file, int rate)
+    {
+        var sound = Read(file);
+        try
+        {
+            var s = Samples(sound);
+            if (s.WaveFormat.Channels == 1) s = new MonoToStereoSampleProvider(s);
+            return (sound, s.WaveFormat.SampleRate == rate ? s : new WdlResamplingSampleProvider(s, rate));
+        }
+        catch
+        {
+            sound.Dispose();
+            throw;
+        }
+    }
 
     public static SoundData Load(string file)
     {
@@ -88,6 +108,24 @@ public static class SoundFiles
     {
         var x = ToRate(sound, rate).Channels;
         return x.Length == 1 ? x[0] : [.. x[0].Zip(x[1], (a, b) => (a + b) / 2)];
+    }
+
+    /// <summary>One channel for the speech model, read piece by piece, so that a long meeting fits in the memory too.</summary>
+    public static float[] ForSpeech(string file)
+    {
+        const int rate = ParakeetEngine.Rate, hours = 6;
+        var (sound, samples) = Stream(file, rate);
+        using (sound)
+        {
+            var x = new List<float>();
+            var part = new float[2 * 4800];
+            for (int n; (n = samples.Read(part)) > 0;)
+            {
+                for (int i = 0; i + 1 < n; i += 2) x.Add((part[i] + part[i + 1]) / 2);
+                if (x.Count > hours * 3600L * rate) throw new InvalidDataException($"It is longer than {hours} hours, which is the most that can be written at once.");
+            }
+            return [.. x];
+        }
     }
 
     /// <summary>Saves in the format of the file's ending. A file that is already there is replaced only when the new one is ready.</summary>

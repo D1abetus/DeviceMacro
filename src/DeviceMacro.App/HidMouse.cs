@@ -171,7 +171,14 @@ public sealed class HidMouseLink(HidStream? brief, HidStream full, bool receiver
     }
 }
 
-public sealed record ConnectedDevice(string Name, string Code, bool Supported, bool Tested = false);
+public sealed record ConnectedDevice(string Name, string Code, bool Supported, bool Tested = false)
+{
+    /// <summary>A keyboard, mouse or game controller, and not for example a screen or an uninterruptible power supply.</summary>
+    public bool Input { get; init; } = true;
+    /// <summary>By which it is known again. All MIDI devices have the same code.</summary>
+    public string Key => Code == "MIDI" ? $"{Code} {Name}" : Code;
+    public bool IsLogitech => Code.StartsWith("046D:");
+}
 
 /// <param name="Here">This is the model that the state of the page is about.</param>
 public sealed record SupportedModel(string Name, string Support, bool Here = true);
@@ -186,7 +193,7 @@ public static class DeviceScan
         || DeckModel.Find(vendor, product) != null
         || vendor == G27.Vendor && product == G27.Full || vendor == SideWinder.Vendor && product == SideWinder.X4
         || Controllers.KindOf(vendor, product) != null || vendor == Controllers.Microsoft && XboxControllers.Contains(product) || LikeXbox.Contains((vendor, product))
-        || Sticks.Find(vendor, product) != null
+        || Sticks.Find(vendor, product) != null || Panels.Find(vendor, product) != null
         || vendor == NovaPro.VendorId && NovaPro.Is(product);
 
     /// <summary>Xbox 360, One, Elite and Series controllers, on the cable, with an adapter and over Bluetooth. Others that work like them are found through Windows, whatever their number is.</summary>
@@ -222,8 +229,15 @@ public static class DeviceScan
             string name = g.Select(d => Read(d.GetProductName)).FirstOrDefault(n => n.Length > 0) ?? "Unnamed device";
             string maker = g.Select(d => Read(d.GetManufacturer)).FirstOrDefault(n => n.Length > 0) ?? "";
             if (maker.Length > 0 && !name.Contains(maker, StringComparison.OrdinalIgnoreCase)) name = $"{maker} {name}";
-            return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID) || g.Any(HidViaFinder.IsKeyboard) || Sticks.Find(g.Key.VendorID, g.Key.ProductID, name) != null, IsTested(g.Key.VendorID, g.Key.ProductID));
+            return new ConnectedDevice(name, $"{g.Key.VendorID:X4}:{g.Key.ProductID:X4}", IsSupported(g.Key.VendorID, g.Key.ProductID) || g.Any(HidViaFinder.IsKeyboard) || Sticks.Find(g.Key.VendorID, g.Key.ProductID, name) != null, IsTested(g.Key.VendorID, g.Key.ProductID)) { Input = g.Any(IsInput) };
         }).OrderByDescending(d => d.Supported).ThenBy(d => d.Name);
+
+    /// <summary>By what the device tells Windows: mouse, joystick, game controller, keyboard or one with many axes.</summary>
+    static bool IsInput(HidDevice d)
+    {
+        try { return d.GetReportDescriptor().DeviceItems.Any(i => i.Usages.GetAllValues().Any(u => u is 0x10002 or 0x10004 or 0x10005 or 0x10006 or 0x10008)); }
+        catch (Exception) { return false; } // as with the names
+    }
 
     static string Read(Func<string> what)
     {

@@ -59,7 +59,8 @@ public static class MacroKeysLook
     {
         int row = i / 3, pair = row / 2 * 3;
         bool left = i % 3 == 0 || i % 3 == 1 && row % 2 == 0;
-        int place = left ? pair + (row % 2 == 0 ? i % 3 : 2) : pair + (row % 2 == 0 ? 0 : i % 3 == 1 ? 1 : 2);
+        // On the first row the one further away comes first, so that its line does not go over the other.
+        int place = left ? pair + (row == 0 ? 1 - i : row % 2 == 0 ? i % 3 : 2) : pair + (row % 2 == 0 ? 0 : i % 3 == 1 ? 1 : 2);
         return 80 + place * 62;
     }
 }
@@ -72,7 +73,7 @@ public sealed class BragiPage : BoxPage
     public override string Title => Model.TitleFor(_session.Device, _session.Model.Name);
     public override IReadOnlyList<SupportedModel> Models => Model.NameOf(_session.Device) is { } name ? [new(name, Support)] : [.. Bragi.Models.Select(m => new SupportedModel(m.Name, Support))];
     public override DeviceIcon Icon { get; } = new KeyboardIcon("#E9C23D");
-    public override Color? LightNow(double seconds) => LightGlow.Of(Model.SettingsOf(Session.Device).Lighting, seconds);
+    public override Color? LightNow(double seconds) => LightGlow.Of(Model.Config.LightingNow(Session.Device), seconds);
 
     public BragiPage(AppModel model, BragiSession session) : base(model, session, "Corsair keyboard", null, b => new(model, session.Device, b, EveryKeyboard), ("Macro keys", MacroKeysLook.Of(session.Model)))
     {

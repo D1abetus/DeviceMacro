@@ -49,6 +49,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
 
         public Part Whole(Macro m)
         {
+            m = m.AsPlayed();
             var before = (_now, _mouse);
             _now = m;
             try
@@ -176,7 +177,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
         Part Step(MacroStep s)
         {
             // Only the variables know how long it takes.
-            if (StepNumbers.Any(s, StepNumbers.Ms, StepNumbers.RandomMinMs, StepNumbers.RandomMs)) return new(0, 0, Open: true);
+            if (s.Kind != StepKind.Record && StepNumbers.Any(s, StepNumbers.Ms, StepNumbers.RandomMinMs, StepNumbers.RandomMs)) return new(0, 0, Open: true);
             int ms = MacroRunner.Clamp(s.Ms);
             switch (s.Kind)
             {
@@ -191,6 +192,12 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                 case StepKind.MouseDown: return ToSpot(s) + Just(ms);
                 case StepKind.MouseUp or StepKind.Scroll: return ToSpot(s);
                 case StepKind.MouseMove: return Way(s);
+                case StepKind.MouseDrag:
+                    var drag = ToSpot(s) + Just(ms + 2 * MacroPlayer.Settle);
+                    if (_mouse != null) _mouse = (s.ToX ?? 0, s.ToY ?? 0, s.InWindow == true);
+                    return drag;
+                case StepKind.Zip or StepKind.Unzip: return new(0, 0, Open: s.Finish == true);
+                case StepKind.DiscordMessage or StepKind.Email or StepKind.CameraPicture or StepKind.MakeCode: return new(0, 0, Open: true);
                 case StepKind.MousePath:
                     var way = MouseTrail.Parse(s.Trail);
                     if (way.Count > 0) _mouse = (way[^1].X, way[^1].Y, false);
@@ -200,7 +207,7 @@ public readonly record struct MacroTime(double Least, double Most, bool Open, bo
                     return s.Finish == false ? new(0, 0, typing, typing) : Just(typing);
                 case StepKind.ScanWifi or StepKind.ScanBluetooth: return new(0, 0, Open: true);
                 case StepKind.WaitSignal or StepKind.ConnectWifi or StepKind.ConnectBluetooth or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.WaitProcess or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.WaitPixel or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects: return new(0, 0, Open: true, MayStop: s.Label != null);
-                case StepKind.Screenshot when s.Area == SearchArea.Drawn: return new(0, 0, Open: true, MayStop: s.Label != null);
+                case StepKind.Screenshot or StepKind.RecordScreen when s.Area == SearchArea.Drawn: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.WaitBranch: return new(0, 0, Open: true, MayStop: s.Label != null);
                 case StepKind.WaitTime or StepKind.Speak: return new(0, 0, Open: true);
                 // Giving up can stop the macro or go to a label.

@@ -30,7 +30,7 @@ public sealed class NagaPage : PicturePage
     public override ActionPanel Buttons { get; }
     public override MouseView View { get; } = new(NagaLook.Look);
     public override Control Sections => _sections;
-    public override Avalonia.Media.Color? LightNow(double seconds) => LightGlow.Of(Profile.NagaLight, seconds);
+    public override Avalonia.Media.Color? LightNow(double seconds) => LightGlow.Of(_model.Config.LightOf(Session.Device, Profile.NagaLight), seconds);
 
     public override string Title => Naga.Name;
     public override DeviceIcon Icon { get; } = new MouseIcon(NagaLook.Look);
@@ -76,6 +76,8 @@ public sealed class NagaPage : PicturePage
         };
     }
 
+    protected override void OpenPicture() => Show(MouseSection.Macro);
+
     public void Show(MouseSection section)
     {
         Buttons.StopCapture();
@@ -120,7 +122,7 @@ public sealed class NagaPage : PicturePage
             if (redraw) Show(MouseSection.Lights);
         }, false);
         all.Children.Add(Ui.Hint("The wheel and the side buttons get the same light. The mouse stores it, so it stays also without DeviceMacro."));
-        return Ui.Card(new ScrollViewer { Content = all });
+        return Ui.Card(new ScrollViewer { Content = new SameLightsPanel(_model, DeviceIds.Naga, all) });
     }
 
     public override void Reload()

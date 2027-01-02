@@ -110,6 +110,11 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     /// <summary>The connected model, or the last one.</summary>
     public DeckModel Model { get; private set; }
     public ILoadMeter? Meter { get; init; }
+    public IDeckFacts? Facts { get; init; }
+    /// <summary>A key that answers Claude Code was pressed.</summary>
+    public event Action<bool>? ClaudeAnswered;
+    /// <summary>The crossed over form of an icon, or null when it has none.</summary>
+    public Func<string, string?> CrossedIcon { get; init; } = _ => null;
     public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
     public string Page { get { lock (_lock) return _page; } }
 
@@ -238,7 +243,10 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             // The white edge shows that it runs, as it does for macros.
             return face with { Active = over ? blink : tally.Since != null, Frame = FrameOf(face) };
         }
-        return face == null ? DeckFace.Empty : face with
+        if (face == null) return DeckFace.Empty;
+        if (face.Text.Contains('{') && Facts != null) face = face with { Text = Facts.Fill(face.Text) };
+        if (face.Watch is { } watch && Facts?.Of(watch) is { } fact) face = Following(face, watch, fact);
+        return face with
         {
             Text = face.Load is { } load ? $"{(Meter?.Value(load) is { } value ? $"{value}{load.Unit()}" : "–")}\n{(face.Text.Length > 0 ? face.Text : load.Name())}"
                 : face.Clock is { } clock ? DeckClock.Text(clock, face.Text, Now().LocalDateTime) : face.Text,
@@ -246,6 +254,23 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             Frame = FrameOf(face)
         };
     }
+
+    DeckFace Following(DeckFace face, DeckWatch watch, DeckFact fact)
+    {
+        bool lit = fact.On == true;
+        switch (watch.Kind)
+        {
+            case DeckWatchKind.Variable: return face with { Text = $"{fact.Text}\n{face.Text}" };
+            // The picture chosen for the key is for when nothing plays.
+            case DeckWatchKind.Song: return fact.Text == null ? face.Text.Length > 0 || face.Image != null || face.Icon != null ? face : face with { Text = "No music" }
+                : face with { Text = fact.Text, Image = fact.Image ?? face.Image, Icon = fact.Image != null ? null : face.Icon, Lit = lit };
+            case DeckWatchKind.Claude: face = face with { Text = fact.Text == null ? face.Text : $"{fact.Text}{(face.Text.Length > 0 ? $"\n{face.Text}" : "")}" }; break;
+        }
+        return !lit ? face : face with { Lit = true, Color = face.OnColor ?? face.Color, Image = face.OnImage ?? (face.OnIcon != null ? null : face.Image), Icon = face.OnIcon ?? (face.Icon is { } icon ? CrossedOver(watch) ? CrossedIcon(icon) ?? icon : icon : null) };
+    }
+
+    /// <summary>Being on means that something does not work, such as the microphone.</summary>
+    static bool CrossedOver(DeckWatch w) => w is { Obs: ObsAction.Sound or ObsAction.Source } or { Discord: DiscordAction.Microphone or DiscordAction.Deafen };
 
     int? FrameOf(DeckFace face) => face.Image == null ? null : _painter.FrameOf(face.Image, Environment.TickCount64);
 
@@ -336,6 +361,7 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 Model = model;
                 ViewChanged?.Invoke();
             }
+            if (model.IsDock) foreach (var m in DeckModel.DockStart()) link.Write(m);
             SetStatus(true, model.Name, true);
             var shown = new Dictionary<string, object>();
             long seen = Environment.TickCount64, pinged = 0;
@@ -353,7 +379,8 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 // Macros of this app report when they end, so this only has to be quick enough for their start.
                 _wake.WaitOne(_moving ? 20 : 50);
             }
-            if (model.HasImages) link.SetFeature(model.Logo());
+            if (model.HasImages) Command(link, model.Logo());
+            if (model.IsDock) link.Write(DeckModel.DockShow());
         }
         finally { link.Report -= Keep; }
     }
@@ -362,8 +389,15 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     {
         long now = Environment.TickCount64;
         if (link.Model.PingMs == 0 || now - pinged < link.Model.PingMs - 100) return;
-        link.SetFeature(DeckModel.Ping());
+        Command(link, link.Model.Ping());
         pinged = now;
+    }
+
+    /// <summary>A Stream Dock takes its commands the same way as its images.</summary>
+    static void Command(IDeckLink link, byte[] message)
+    {
+        if (link.Model.IsDock) link.Write(message);
+        else link.SetFeature(message);
     }
 
     // --- showing -----------------------------------------------------------------------
@@ -385,13 +419,14 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         }
         _moving = false;
         if (dark) brightness = 0;
-        if (New("brightness", brightness)) link.SetFeature(model.Brightness(brightness));
+        if (New("brightness", brightness)) Command(link, model.Brightness(brightness));
         for (int i = 0; i < model.KeyCount; i++)
         {
             var face = dark ? DeckFace.Empty : FaceOf(new(page, $"{i % model.Columns},{i / model.Columns}"));
             _moving |= face.Frame != null;
             if (!New($"key {i}", face)) continue;
             foreach (var message in model.KeyImage(i, Image(face, () => _painter.Key(model, face)))) link.Write(message);
+            if (model.IsDock) link.Write(DeckModel.DockShow());
             Listen(model);
             Ping(link, ref pinged);
             if (_quit || page != Page || dark != _stealth) return; // the next round draws the new page
@@ -425,6 +460,14 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
             if (model.Decode(raw) is not { } r) continue;
             if (r.Keys != null)
                 Follow(_keys, r.Keys, i => i < model.KeyCount ? $"{i % model.Columns},{i / model.Columns}" : $"n{i - model.KeyCount + 1}");
+            if (r.Tapped is { } tapped)
+            {
+                string Name(int i) => $"{i % model.Columns},{i / model.Columns}";
+                var down = new bool[_keys.Length];
+                down[tapped] = true;
+                Follow(_keys, down, Name);
+                Follow(_keys, new bool[_keys.Length], Name);
+            }
             if (r.Dials != null) Follow(_dials, r.Dials, i => $"d{i + 1}");
             if (r.Turns != null)
                 for (int i = 0; i < r.Turns.Length; i++)
@@ -469,6 +512,11 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
                 if (tool.Kind != ActionKind.Counter) Use(tool);
                 continue;
             }
+            if (AnswersClaude(place) is { } allow)
+            {
+                ClaudeAnswered?.Invoke(allow);
+                continue;
+            }
             if (macro == null) continue;
             string slot = MacroPlayer.Slot(Device, place.Id);
             _held[key] = slot;
@@ -479,6 +527,22 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
     DeckTool? ToolAt(DeckPlace p)
     {
         lock (_lock) return _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Faces.GetValueOrDefault(p.Key)?.Tool;
+    }
+
+    /// <summary>Whether the key allows or denies what Claude Code asks, or null for other keys.</summary>
+    bool? AnswersClaude(DeckPlace p)
+    {
+        lock (_lock) return _setup.Pages.FirstOrDefault(x => x.Id == p.Page)?.Faces.GetValueOrDefault(p.Key)?.Watch?.Claude switch { ClaudeKey.Allow => true, ClaudeKey.Deny => false, _ => null };
+    }
+
+    /// <summary>The open page has a key that answers Claude Code, and it can be seen.</summary>
+    public bool ShowsClaude
+    {
+        get
+        {
+            if (_stealth || _off || !Status.Connected) return false;
+            lock (_lock) return _setup.Pages.FirstOrDefault(x => x.Id == _page)?.Faces.Values.Any(f => f.Watch?.Claude is ClaudeKey.Allow or ClaudeKey.Deny) == true;
+        }
     }
 
     (DeckPlace Place, Macro? Macro) Find(string key)
@@ -508,6 +572,11 @@ public sealed class DeckSession : IDeviceSession, IDeckControl, IDisposable
         {
             if (hold) StartToolOver(tool.Id);
             else Use(tool);
+            return;
+        }
+        if (AnswersClaude(place) is { } allow)
+        {
+            ClaudeAnswered?.Invoke(allow);
             return;
         }
         if (macro == null) return;

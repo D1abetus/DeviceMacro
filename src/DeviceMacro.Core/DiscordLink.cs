@@ -273,5 +273,19 @@ public sealed class DiscordLink(ConnectionStore store, HttpClient http, string p
         return true;
     }, stop);
 
+    /// <summary>Whether the microphone is muted, the sound is off or push to talk is on, as Discord has it now.</summary>
+    public Task<bool?> StateOf(DeckWatch w, CancellationToken stop) => Alone<bool?>(async () =>
+    {
+        var now = await Ask(await LogIn(stop), "GET_VOICE_SETTINGS", [], Limit, stop);
+        bool deaf = (bool?)now["deaf"] == true;
+        return w.Discord switch
+        {
+            DiscordAction.Microphone => deaf || (bool?)now["mute"] == true,
+            DiscordAction.Deafen => deaf,
+            DiscordAction.PushToTalk => (string?)now["mode"]?["type"] == "PUSH_TO_TALK",
+            _ => null
+        };
+    }, stop);
+
     public void Dispose() => _wire?.Dispose();
 }

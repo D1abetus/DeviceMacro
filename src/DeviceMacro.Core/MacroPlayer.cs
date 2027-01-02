@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace DeviceMacro.Core;
 
 public interface IInputSender
@@ -15,13 +17,24 @@ public interface IInputSender
     void Focus(string program, string title);
 }
 
+/// <summary>How a sound is played, besides its volume.</summary>
+/// <param name="Loop">It starts again without a pause until it is stopped.</param>
+/// <param name="FadeIn">Milliseconds to come to its volume.</param>
+/// <param name="FadeOut">Milliseconds to go quiet when it is stopped.</param>
+public sealed record SoundShape(bool Loop, int FadeIn = 0, int FadeOut = 0)
+{
+    public const int MostFade = 30_000;
+    public static SoundShape? Of(MacroStep s) => s.Loops == true || s.FadeInMs > 0 || s.FadeOutMs > 0
+        ? new(s.Loops == true, Math.Clamp(s.FadeInMs ?? 0, 0, MostFade), Math.Clamp(s.FadeOutMs ?? 0, 0, MostFade)) : null;
+}
+
 /// <summary>Plays sound files. Each sound plays on while the macro goes to its next step.</summary>
 public interface ISoundPlayer
 {
     /// <summary>The task is ready when the sound has ended or was stopped.</summary>
     /// <param name="pause">While it is on, the sound stands still.</param>
     /// <param name="only">The name of the one output where it is heard, or empty for the one Windows uses. Null is the outputs of the settings.</param>
-    Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null);
+    Task Play(string file, int volume, CancellationToken stop = default, PauseGate? pause = null, string? only = null, SoundShape? shape = null);
     /// <summary>Lets the person at this computer hear a file. Others in a call don't, because the second output stays out of it.</summary>
     Task Preview(string file, string? output = null, CancellationToken stop = default) => Play(file, 100, stop);
     void Stop();
@@ -63,12 +76,17 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         public readonly long Since = Environment.TickCount64;
         public volatile int Round;
         public int Rounds => Options?.Repeat ?? (Mode == RepeatMode.Once ? 1 : 0);
+        /// <summary>The sound recordings that its steps have started.</summary>
+        public readonly ConcurrentQueue<ClipTake> Takes = new();
         public Task Task = Task.CompletedTask;
     }
 
     /// <summary>A sound that a macro started. It plays on after the macro has done its last step.</summary>
-    sealed class Sounding(Run run)
+    sealed class Sounding(Run run, string file, MacroStep? step)
     {
+        public string File => file;
+        public bool Loops => step?.Loops == true;
+        public string? Group => step?.Group is { Length: > 0 } g ? g : null;
         public Run From => run;
         public string Macro => run.Macro;
         public string Name => run.Name;
@@ -93,12 +111,26 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public Action<string, int>? ChangeDpi { get; set; }
     /// <summary>Turns the mouse and keyboard of the connected Steam Controller on or off.</summary>
     public Action<Turn>? SteamMouse { get; set; }
+    /// <summary>Turns on or off that the sticks of the connected game controller move the mouse.</summary>
+    public Action<Turn>? StickMouse { get; set; }
+    /// <summary>Changes the lights of the keyboards that are connected.</summary>
+    public Action<MacroStep>? KeyLights { get; set; }
+    /// <summary>The light shows of the Launchpad by their ids.</summary>
+    public Func<string, PadShow?>? FindShow { get; set; }
+    internal IInputSender Sender => sender;
     public IHeadsetControl? Headset { get; set; }
     public IDeviceControl? Devices { get; set; }
+    /// <summary>Opens the circle of macros at the mouse.</summary>
+    public Action? OpenWheel { get; set; }
+    /// <summary>Opens a <see cref="MacroStep.Secret"/>. Null where nobody can.</summary>
+    public Func<string, string>? Reveal { get; set; }
+    /// <summary>Sends messages to Discord and by e-mail.</summary>
+    public Messages? Messages { get; set; }
     public IObsControl? Obs { get; set; }
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
     public Screenshots? Screenshots { get; set; }
+    public IScreenRecorder? ScreenRecorder { get; set; }
     /// <summary>Hears the answers of the person.</summary>
     public VoiceCommands? Voice { get; set; }
     /// <summary>Hears the sounds that macros wait for.</summary>
@@ -148,12 +180,32 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public event Action? PauseChanged;
     /// <summary>The lock of the computer has paused or stopped the macro with this name.</summary>
     public event Action<string, LockAction>? LockActed;
+    /// <summary>A macro has ended: its id, and about how long its steps would have taken by hand beyond the time that it took. One that is debugged is not told.</summary>
+    public event Action<string, double>? Played;
 
     /// <summary>
     /// Starts a button's macro. On a pad, a second press stops any macro, and a repeating one waits
     /// a moment before it repeats and always finishes its round, so that a tap plays it exactly once.
     /// </summary>
     public void Press(string slot, Macro macro, bool pad = false, PlayOptions? options = null)
+    {
+        if (macro.Ways != null) Ways.Down(slot, macro, pad);
+        else PressOne(slot, macro, pad, options);
+    }
+
+    /// <summary>Between the name of a button and the way it was used.</summary>
+    public const char WayMark = '|';
+    internal WaysOfPress Ways => field ??= new(this);
+    /// <summary>A button that holds the second layer went down, or the last one came up.</summary>
+    public event Action<bool>? LayerChanged { add => Ways.LayerChanged += value; remove => Ways.LayerChanged -= value; }
+    public bool LayerOn => Ways.LayerOn;
+
+    /// <summary>The name of the button itself, whatever way it was used.</summary>
+    public static string PlainSlot(string slot) => slot.IndexOf(WayMark) is > 0 and var cut ? slot[..cut] : slot;
+    /// <summary>Whether this was started by the button, in any of its ways.</summary>
+    static bool Of(string slot, string button) => slot.StartsWith(button) && (slot.Length == button.Length || slot[button.Length] == WayMark);
+
+    internal void PressOne(string slot, Macro macro, bool pad = false, PlayOptions? options = null)
     {
         lock (_lock)
         {
@@ -170,6 +222,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 if (old.Mode == RepeatMode.Toggle || pad) old.Stop.Cancel();
                 return;
             }
+            macro = macro.AsPlayed();
             if (!macro.AllSteps.Any()) return;
             // Holding plays the steps only once, so opening a program is fine there.
             var run = new Run { Spots = Spots(macro, Library), Slot = slot, Steps = macro.Branches == null ? macro.Steps : [.. macro.AllSteps], Macro = macro.Id, Name = macro.Name, Mode = macro.CanRepeat || macro.Repeat == RepeatMode.Hold ? macro.Repeat : RepeatMode.Once, Pad = pad, Options = options, HoldsKeys = macro.HoldsUntilRelease || macro.Repeat == RepeatMode.Hold };
@@ -181,6 +234,25 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     }
 
     public void Release(string slot)
+    {
+        Ways.Up(slot);
+        ReleaseWays(slot);
+    }
+
+    /// <summary>Lets go of everything that the button holds, whatever way it was used.</summary>
+    internal void ReleaseWays(string button)
+    {
+        string[] all;
+        lock (_lock) all = [.. _runs.Keys.Where(s => Of(s, button))];
+        foreach (string slot in all) ReleaseOne(slot);
+    }
+
+    internal void StopWays(string button)
+    {
+        lock (_lock) foreach (var (slot, run) in _runs) if (Of(slot, button)) run.Stop.Cancel();
+    }
+
+    void ReleaseOne(string slot)
     {
         lock (_lock)
             if (_runs.TryGetValue(slot, out var run) && run.Mode is RepeatMode.WhileHeld or RepeatMode.Hold)
@@ -195,7 +267,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     public bool IsRunning(string slot)
     {
-        lock (_lock) return _runs.TryGetValue(slot, out var run) && !run.Task.IsCompleted;
+        lock (_lock) return _runs.Any(r => Of(r.Key, slot) && !r.Value.Task.IsCompleted);
     }
 
     /// <summary>True while what was started under this name runs or a sound of it plays.</summary>
@@ -301,27 +373,72 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     }
 
     /// <summary>For the steps of a macro: plays a sound, which belongs to the macro until it ends.</summary>
-    internal void PlaySound(string slot, string file, int volume)
+    /// <param name="step">How it is played and which others it stops. A sound that loops is stopped when the same button plays it again.</param>
+    internal void PlaySound(string slot, string file, int volume, MacroStep? step = null)
     {
         if (Sounds is not { } sounds) return;
         Sounding sound;
+        List<Sounding> others;
+        bool only;
         lock (_lock)
         {
-            _sounding.Add(sound = new(_runs[slot]));
+            sound = new(_runs[slot], file, step);
+            var again = sound.Loops ? _sounding.Where(s => s.Loops && s.File == file && s.From.Slot == slot && !s.Stop.IsCancellationRequested).ToList() : [];
+            others = again.Count > 0 ? again : sound.Group is { } group ? [.. _sounding.Where(s => string.Equals(s.Group, group, StringComparison.OrdinalIgnoreCase))] : [];
+            only = again.Count > 0;
+            if (!only) _sounding.Add(sound);
         }
+        foreach (var s in others) s.Stop.Cancel();
+        if (only) return;
         void Over()
         {
             lock (_lock) _sounding.Remove(sound);
             SoundEnded?.Invoke();
         }
         Task playing;
-        try { playing = sounds.Play(file, volume, sound.Stop.Token, sound.From.SoundGate); }
+        try { playing = sounds.Play(file, volume, sound.Stop.Token, sound.From.SoundGate, shape: step == null ? null : SoundShape.Of(step)); }
         catch
         {
             Over();
             throw;
         }
         playing.ContinueWith(_ => Over(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    /// <summary>For the steps of a macro: the recording that one of them started.</summary>
+    internal void Recorded(string slot, ClipTake take)
+    {
+        lock (_lock) if (_runs.TryGetValue(slot, out var run)) run.Takes.Enqueue(take);
+    }
+
+    /// <summary>
+    /// The recordings of a macro that has a Stop step for them end with the macro, also when it never came to that step. Without a Stop step they go on,
+    /// because then the macro was made only to start them. One that was given a length goes on for that time.
+    /// </summary>
+    void EndTakes(Run run, Macro macro, bool whole)
+    {
+        if (Clips is not { } clips || run.Takes.IsEmpty) return;
+        var lists = new List<List<MacroStep>>();
+        var seen = new HashSet<Macro> { macro };
+        void Add(Macro m)
+        {
+            foreach (var (_, steps) in m.AsPlayed().Lists)
+            {
+                lists.Add(steps);
+                foreach (var s in steps) if (s.Kind == StepKind.RunMacro && Library.GetValueOrDefault(s.MacroId ?? "") is { } other && seen.Add(other)) Add(other);
+            }
+        }
+        Add(macro);
+        // A macro that either starts or stops, by an IF, has done what it was made for when it ends by itself.
+        bool counts(List<MacroStep> steps, int stop)
+        {
+            if (!whole || run.Round > 1) return true;
+            var starts = steps.Index().Where(s => s.Item is { Kind: StepKind.Record, Turn: Turn.On } && s.Item.Pauses != true).Select(s => s.Index).ToList();
+            return starts.Count == 0 || !starts.All(i => MacroBlocks.EitherOr(steps, i, stop));
+        }
+        var stops = lists.SelectMany(steps => steps.Index().Where(s => s.Item is { Kind: StepKind.Record, Turn: Turn.Off } && counts(steps, s.Index)).Select(s => Variables.Fill(s.Item))).ToList();
+        foreach (var take in run.Takes.Where(t => !t.Timed))
+            if ((stops.Find(s => ClipRecorder.SourceOf(s) == take.Source) ?? stops.Find(s => s.Device == null)) is { } stop) _ = clips.End(take, stop);
     }
 
     /// <summary>What runs now, the oldest first. A macro that several buttons have started is there once for each of them.</summary>
@@ -395,6 +512,7 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
 
     internal void StopAll(Func<string, bool> which)
     {
+        Ways.Forget(which);
         Task[] tasks;
         lock (_lock)
         {
@@ -412,10 +530,11 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
         IInputSender send = path == null ? sender : new PathSender(sender, path, Desktop);
         var down = new HeldInput(send, Gamepad, _stuck, MindsLock(run));
         var stop = run.Stop.Token;
-        var runner = new MacroRunner(this, send, slot, down, options, run.Gate, stop, () => StoppedByLock(run));
+        var common = new MacroRunner.Common();
+        var runner = new MacroRunner(this, send, slot, down, options, run.Gate, stop, () => StoppedByLock(run), common);
         (int X, int Y)? start = null;
         IDisposable? guard = null;
-        bool stopped = false;
+        bool stopped = false, whole = true;
         string? error = null;
         void Begin()
         {
@@ -431,9 +550,9 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
             if (run.HoldsKeys)
             {
                 // Pressed even when the button is already up again, so that a quick tap is never lost.
-                bool quick = m.Branches == null && m.Steps.All(s => s.Kind is not (StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
+                bool quick = m.Branches == null && m.Steps.All(s => s.Kind is not (StepKind.MouseDrag or StepKind.TypeSecret or StepKind.Zip or StepKind.Unzip or StepKind.ReadExcel or StepKind.WriteExcel or StepKind.Brightness or StepKind.DiscordMessage or StepKind.Email or StepKind.MakeCode or StepKind.CameraPicture or StepKind.Wait or StepKind.WaitWindow or StepKind.WaitInput or StepKind.WaitProcess or StepKind.Text or StepKind.MousePath
                     or StepKind.WaitPixel or StepKind.WaitSignal or StepKind.WaitImage or StepKind.WaitObject or StepKind.WaitScreen or StepKind.WaitClipboard or StepKind.WaitFile or StepKind.WaitTime or StepKind.FindPixel or StepKind.FindImage or StepKind.FindText or StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.FindObject or StepKind.ScanObjects or StepKind.IfText or StepKind.IfPing or StepKind.IfDns or StepKind.SaveLoad or StepKind.IfLoad or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfNearBluetooth or StepKind.ConnectWifi or StepKind.ConnectBluetooth or StepKind.Ask or StepKind.IfAsk or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.IfVoice or StepKind.Speak or StepKind.IfCode or StepKind.IfObject or StepKind.Repeat or StepKind.RunMacro or StepKind.Message or StepKind.Print or StepKind.PrintWindow or StepKind.Choose) && s.Area != SearchArea.Drawn && !(s.Ms > 0) && s.Wander == null && s.Finish != true);
-                if (quick && options?.Debug == null) await new MacroRunner(this, send, slot, down, options, new(), CancellationToken.None).PlayOnce(m, keep: true);
+                if (quick && options?.Debug == null) await new MacroRunner(this, send, slot, down, options, new(), CancellationToken.None, common: common).PlayOnce(m, keep: true);
                 else await runner.PlayOnce(m, keep: true);
                 await Task.Delay(Tap, CancellationToken.None);
                 await runner.Rest(Timeout.Infinite, stop);
@@ -455,12 +574,13 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 await runner.Rest(round == 1 && run.Pad && run.Mode == RepeatMode.WhileHeld ? Math.Max(FirstPause, pause) : pause, end.Token);
             }
         }
-        catch (OperationCanceledException) { stopped = true; }
+        catch (OperationCanceledException) { (stopped, whole) = (true, false); }
         catch (MacroRunner.EndException) { }
         catch (Exception e)
         {
             // A macro that can't go on does not go on typing beside its steps either.
             run.Stop.Cancel();
+            whole = false;
             Failed?.Invoke(slot, error = e.Message);
         }
         finally
@@ -471,7 +591,9 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
                 try { sender.MoveMouse(x, y); }
                 catch (Exception e) { if (!run.LockedOut) Failed?.Invoke(slot, e.Message); }
         }
+        EndTakes(run, m, whole);
         options?.Debug?.End(stopped, error);
+        if (options?.Debug == null) Played?.Invoke(m.Id, Math.Max(0, common.ByHand - (Environment.TickCount64 - run.Since)));
         // Only now, so that whoever hears of it finds the macro ended.
         _ = Task.Run(async () =>
         {

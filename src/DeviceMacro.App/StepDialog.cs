@@ -15,7 +15,7 @@ namespace DeviceMacro.App;
 public sealed record MacroBranches(IReadOnlyList<string> Names, string Here, string Free);
 
 /// <summary>The settings window of one step. It works on a copy, which counts only after OK.</summary>
-public sealed class StepDialog : Dialog
+public sealed partial class StepDialog : Dialog
 {
     readonly AppModel _model;
     readonly List<Action> _onCapture = [];
@@ -72,6 +72,8 @@ public sealed class StepDialog : Dialog
     {
         _onCapture.Clear();
         _shortcut = null;
+        // The same text goes to the new settings, and the old ones still hold it.
+        (_result.Parent as Panel)?.Children.Remove(_result);
         var body = Ui.Column(Step.IsCondition ? [TrueOrFalse(Step, Step.Kind switch
         {
             StepKind.IfPing => "IF True plays the steps inside when the server answers, IF False when it does not. Put ELSE between them to have steps for both.",
@@ -131,7 +133,7 @@ public sealed class StepDialog : Dialog
                 .. s.Kind == StepKind.Click ? [Check("Double click, for example to open a program", s.Count == 2, v => s.Count = v == true ? 2 : null)] : Array.Empty<Control>(),
                 Modifiers(s)
             ]),
-            Frame("Place", MoveFirst(s))
+            Frame("Place", MoveFirst(s)), .. ClickPicture(s)
         ],
         StepKind.MouseMove => [Frame("Place", Spot(s)), Frame("Movement", Wander(s))],
         StepKind.MouseDpi => [Ui.Row(Num(s, StepNumbers.Count, s.Count ?? 800, MouseSettings.LeastDpi, MouseSettings.MostDpi, 50, v => s.Count = v), Ui.Hint("DPI")),
@@ -200,7 +202,7 @@ public sealed class StepDialog : Dialog
         ],
         StepKind.Text => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), Ui.Row(new TextBlock { Text = "Speed" }, Num(s, StepNumbers.Ms, s.Ms ?? 0, 0, 5000, 10, v => s.Ms = v), Ui.Hint("ms per letter (0 = fastest)")),
             // Up to version 0.11 there was no choice, and typing was always finished first.
-            Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here.")],
+            Check("Wait until all is typed", s.Finish ?? true, v => s.Finish = v == true), Hint("The text is saved as plain text, so don't put passwords here. Type a hidden text is for them.")],
         StepKind.TypeDate => [DateFormat(s)],
         StepKind.FindPixel => [Frame("Color", ColorChoice(s, false), ColorThreshold(s)), Frame("Where to search", AreaChoice(s, false)),
             Found(s, "pixel"), Limit(s, "If it is not found"), Test("Test", FindNow)],
@@ -238,8 +240,9 @@ public sealed class StepDialog : Dialog
             Hint("Without this, a step that fails stops the macro. This is for the steps after it in the same branch, and for one failure. To catch the next one too, let the macro come to this step again.")],
         StepKind.WriteLog => [Field("Text", Fillable(Lines(s.Text, v => s.Text = v))), Hint("The line gets the time in front. The log is in the settings of the home page, on the Log tab.")],
         StepKind.CreateVariable => [Field("Name of the variable", Box(s.Variable, "Such as count", v => s.Variable = MacroVariables.Clean(v), 220)), Field("Value at the start (optional)", Fillable(Lines(s.Text, v => s.Text = v))),
-            Check("Keep the value if the variable already exists", s.Keep, v => s.Keep = v),
-            Hint("In the texts of other steps, write the name in braces, such as {count}, and the macro puts the value there. All macros share the variables, and the values are gone when DeviceMacro closes.")],
+            Check("Keep the value also after DeviceMacro closes, such as a counter", s.Remember, v => Redraw(() => s.Remember = v)),
+            .. s.Remember == true ? new Control[] { Hint("The value at the start is used only the first time. The kept values are in Settings > Variables.") } : [Check("Keep the value if the variable already exists", s.Keep, v => s.Keep = v)],
+            Hint("In the texts of other steps, write the name in braces, such as {count}, and the macro puts the value there. All macros share the variables.")],
         StepKind.SetVariable => [VariableChoice(s), Field("New value", Pick<bool>([("Text", false), ("What is on the clipboard", true)], s.FromClipboard == true, v => Redraw(() => s.FromClipboard = v ? true : null))),
             .. s.FromClipboard == true ? Array.Empty<Control>() : [Fillable(Lines(s.Text, v => s.Text = v))], CreateVariableToo(s)],
         StepKind.IfVariable =>
@@ -269,6 +272,7 @@ public sealed class StepDialog : Dialog
             Test("Test", () => AskNow("Asking…", async (d, stop) => Now(s) is var now && await d.AskText(now.Text ?? "", now.Arguments ?? "", stop) is { } answer ? $"The answer was \"{answer}\"." : "No answer was given."))
         ],
         StepKind.Choose => ChooseParts(s),
+        StepKind.WheelMenu => [Hint("A circle of eight macros opens at the mouse. A click plays one, and Esc closes it. The macro goes on at once."), Ui.Button("Choose its macros", () => _ = new WheelSettingsWindow(_model).Open(this))],
         StepKind.Notify =>
         [
             Field("Title (optional)", Fillable(Box(s.Title, "", v => s.Title = v))), Field("Text", Fillable(Lines(s.Text, v => s.Text = v))),
@@ -292,6 +296,8 @@ public sealed class StepDialog : Dialog
             Check("Wait until all is said", s.Finish, v => s.Finish = v),
             Test("Test", () => AskNow("Speaking…", async (_, stop) => { await _model.SayText(Now(s), stop); return ""; }))
         ],
+        StepKind.Group => [Field("Name of the group", Box(s.Text, "Such as Log in", v => s.Text = v)), Field("Color", new ColorDots(s.Color ?? FolderLooks.Colors[0].Hex, v => s.Color = v)),
+            Hint("A group only keeps steps together. The arrow on its line closes it, and then all its steps move, are copied and are turned off as one.")],
         StepKind.Comment => [Field("Comment", Lines(s.Text, v => s.Text = v)), Hint("A note for yourself. It does nothing when the macro plays.")],
         StepKind.Power => [.. _inMacro ? Array.Empty<Control>() : [Ui.Choice<PowerAction>([("Lock the computer", PowerAction.Lock), ("Sleep", PowerAction.Sleep), ("Restart", PowerAction.Restart), ("Shut down", PowerAction.ShutDown), ("Log out", PowerAction.LogOut)], s.Power ?? PowerAction.Lock, v => s.Power = v)],
             Hint("Shutting down and restarting begin after 10 seconds, the others at once.")],
@@ -312,11 +318,19 @@ public sealed class StepDialog : Dialog
         StepKind.ScreenKeyboard => [TurnTo(s, ("On", "Off")),
             Hint("This is the On-Screen Keyboard of Windows, the same that Win + Ctrl + O opens and closes."),
             Test("Try it now", () => AskNow("Changing…", async (d, stop) => { await d.ScreenKeyboard(s.Turn ?? Turn.Toggle, stop); return "Done."; }))],
+        StepKind.KeyLight => KeyLight(s),
+        StepKind.PadShow => LightShow(s),
+        StepKind.StickMouse => [TurnTo(s, ("On", "Off")), Hint("One stick of a game controller moves the mouse pointer and the other scrolls. Which one does what, and how fast, is chosen on the page of the controller.")],
         StepKind.Sound => [Field("Sound file", Path(s.Target, v => s.Target = v, "Choose a sound", types: new FilePickerFileType("Sounds") { Patterns = ["*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wma"] })),
-            Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%"))],
+            Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
+            Frame("How it plays", Check("Start over without a pause until it is stopped", s.Loops, v => s.Loops = v), Hint("The same button stops it. So do Stop sounds and Stop macros."),
+                Fade("Come to full volume in", s.FadeInMs, v => s.FadeInMs = v), Fade("Go quiet when it is stopped in", s.FadeOutMs, v => s.FadeOutMs = v)),
+            Frame("Group", Box(s.Group, "No group", v => s.Group = v.Trim().Length > 0 ? v.Trim() : null, 220), Hint("A sound that starts stops the others of the same group, so that only one of them is heard. Write the same name in each of them, such as Music."))],
         StepKind.Record => RecordParts(s),
+        StepKind.RecordScreen => RecordScreenParts(s),
         StepKind.SteamMouse => [TurnTo(s, ("On", "Off")),
             Hint("Without Steam, a Steam Controller moves the pointer, clicks and types. Off stops that while DeviceMacro uses the controller, and its buttons still start macros.")],
+        StepKind.SaveLast => [Hint("Saves what was heard just now as a clip, in the folder of ClipMacro's clips. The last 30 seconds are kept in the memory only while that is turned on in ClipMacro: Settings > Audio.")],
         StepKind.PlayClip => [Ui.Row(new TextBlock { Text = "Volume" }, Num(s, StepNumbers.Volume, s.Volume ?? 100, 0, 100, 5, v => s.Volume = v), Ui.Hint("%")),
             Hint("Plays the newest clip that a button or a macro has recorded and saved.")],
         StepKind.AppVolume => AppVolume(s),
@@ -335,6 +349,7 @@ public sealed class StepDialog : Dialog
             .. _model.PadPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.PadPages.First().Id, v => s.Page = v))],
         StepKind.DeckPage => [Field("Page of the Stream Deck in this profile", Ui.Choice([("Next page", DeckPage.Next), ("Previous page", DeckPage.Previous),
             .. _model.DeckPages.Select(p => (p.Name, (string?)p.Id))], s.Page ??= _model.DeckPages.First().Id, v => s.Page = v))],
+        _ when MoreParts(s) is { } more => more,
         _ => [Ui.Choice(MacroText.MediaActions, s.Media ?? MediaAction.PlayPause, v => s.Media = v)]
     };
 
@@ -480,9 +495,8 @@ public sealed class StepDialog : Dialog
     }
 
     /// <summary>One time, as milliseconds and also as hours, minutes, seconds and the rest.</summary>
-    Control Time(MacroStep s, int now, Action<int> set)
+    Control Time(MacroStep s, int now, Action<int> set, int most = 86_400_000)
     {
-        const int most = 86_400_000;
         bool busy = false;
         NumberBox total = null!;
         var parts = new NumericUpDown[4];
@@ -831,7 +845,7 @@ public sealed class StepDialog : Dialog
 
     Control[] DeviceParts(MacroStep s)
     {
-        var devices = _model.ProfileParts.Where(p => p.Part is not (DeviceIds.Sound or DeviceIds.Voice)).ToList();
+        var devices = _model.ProfileParts.Where(p => p.Part is not (DeviceIds.MacroPad or DeviceIds.Sound or DeviceIds.Voice)).ToList();
         if (s.Part == "" && devices.Count > 0) s.Part = devices[0].Part;
         if (s.Part is { Length: > 0 } own && !devices.Exists(p => p.Part == own)) devices.Add((own, _model.PartName(own)));
         if (devices.Count == 0) return [Hint("No device has been connected yet. Connect one that DeviceMacro supports first.")];
@@ -1528,26 +1542,45 @@ public sealed class StepDialog : Dialog
     Control[] ListLines(MacroStep s)
     {
         // Only one of the two is kept in the step. The other one stays here while the window is open.
+        bool excel = _excelRows ??= MacroVariables.IsExcelRows(s);
+        if (excel && s.Target != null) return
+        [
+            WhereLines(s, 2), Path(s.Target, v => s.Target = v, "Choose an Excel file", types: ExcelFiles), Sheet(s),
+            Check("The first row has titles, and is left out", s.SkipFirst, v => s.SkipFirst = v)
+        ];
         Control source = s.Target == null ? Lines(s.Text, v => s.Text = v)
             : Path(s.Target, v => s.Target = v, "Choose a text file", types: new FilePickerFileType("Text files") { Patterns = ["*.txt", "*.csv"] });
         if (source is TextBox lines) lines.TextWrapping = TextWrapping.NoWrap;
         return
         [
-            Pick<bool>([("Write them here", false), ("From a text file", true)], s.Target != null, v => Redraw(() =>
-            {
-                if (v == (s.Target != null)) return;
-                (_listFile, _listText) = v ? (_listFile, s.Text) : (s.Target, _listText);
-                s.Target = v ? _listFile ?? "" : null;
-                s.Text = v ? null : _listText ?? "";
-            })),
+            WhereLines(s, s.Target == null ? 0 : 1),
             source
         ];
+    }
+
+    /// <summary>The lines come from the rows of an Excel file, also before one is chosen.</summary>
+    bool? _excelRows;
+
+    /// <summary>0 is here, 1 a text file and 2 an Excel file.</summary>
+    Control WhereLines(MacroStep s, int now)
+    {
+        List<(string, int)> places = [("Write them here", 0), ("From a text file", 1)];
+        if (s.Each == true) places.Add(("From an Excel file", 2));
+        return Pick<int>([.. places], now, v => Redraw(() =>
+        {
+            if (v == now) return;
+            if (now == 0) _listText = s.Text;
+            else if (now == 1) _listFile = s.Target;
+            _excelRows = v == 2;
+            (s.Target, s.Text, s.Title, s.SkipFirst) = (v switch { 0 => null, 1 => _listFile ?? "", _ => "" }, v == 0 ? _listText ?? "" : null, null, v == 2 ? true : null);
+        }));
     }
 
     Control[] EachLineParts(MacroStep s) =>
     [
         Frame("Lines", ListLines(s)), VariableChoice(s, "Put the line in"),
         Hint("Everything between REPEAT and END REPEAT is played once for each line, from the first to the last. In the steps inside, write the name of the variable in braces, or choose it with Insert a variable."),
+        .. _excelRows == true ? [Hint($"The cells of the row are in {{{Shown(s)}_A}}, {{{Shown(s)}_B}} and so on, by the letters of their columns, and the number of the row in {{{Shown(s)}_row}}. The variable itself has the whole row, with tabs between the cells. Dates come like 2027-01-31.")] : Array.Empty<Control>(),
         Hint("To go through a list that is in a variable, write only its name in braces here, such as {wifi_networks}."),
         Hint("The file is read when the repeating begins. Empty lines at its end do not count, and without any lines the steps inside are not played.")
     ];
@@ -2097,7 +2130,7 @@ public sealed class StepDialog : Dialog
             // Only drawing takes time. Without a limit a macro would wait for somebody who has left.
             if (drawn) s.TimeoutMs = v == SearchArea.Drawn ? s.TimeoutMs ?? 30_000 : null;
             // The other areas of a screenshot have nothing to give up, and a label left behind would be looked for.
-            if (s.Kind == StepKind.Screenshot && v != SearchArea.Drawn) (s.GoOn, s.Label, s.LateBranch) = (null, null, null);
+            if (s.Kind is StepKind.Screenshot or StepKind.RecordScreen && v != SearchArea.Drawn) (s.GoOn, s.Label, s.LateBranch) = (null, null, null);
         }));
         list.HorizontalAlignment = HorizontalAlignment.Left;
         Avalonia.Automation.AutomationProperties.SetName(list, label);
@@ -2178,6 +2211,22 @@ public sealed class StepDialog : Dialog
         }
         all.Add(row);
         return [.. all];
+    }
+
+    /// <summary>The picture that smart recording took of the button.</summary>
+    Control[] ClickPicture(MacroStep s)
+    {
+        if (s.Image == null || s.Kind == StepKind.MouseUp || Picture.Parse(s.Image) is not { } picture) return [];
+        var gone = Ui.Button("Remove the picture", () => Redraw(() => (s.Image, s.Aim, s.Tolerance, s.TimeoutMs, s.GoOn) = (null, null, null, null, null)), "The click then always goes to its spot");
+        return
+        [
+            Frame("Find the button by its picture",
+                Ui.Row(StepPicture.Shown(ScreenPick.ToBitmap(picture), 200, 100), gone),
+                Hint("The macro looks at the spot first, and then all over the screen."),
+                ColorThreshold(s),
+                Ui.Row(new TextBlock { Text = "Look for it for" }, Ui.Number((s.TimeoutMs ?? 0) / 1000, 1, 3600, 1, v => s.TimeoutMs = v * 1000), Ui.Hint("seconds")),
+                Field("If it is not found", Ui.Choice<bool>([("Click the recorded spot", true), ("Stop the macro", false)], s.GoOn == true, v => s.GoOn = v ? true : null)))
+        ];
     }
 
     Control ImageChoice(MacroStep s)
@@ -2515,6 +2564,9 @@ public sealed class StepDialog : Dialog
         }
     }
 
+    /// <summary>How long a recording is at first when it ends by itself.</summary>
+    const int UsualRecording = 60_000;
+
     Control[] RecordParts(MacroStep s)
     {
         var now = s.Pauses == true ? s.Turn == Turn.On ? Recording.Pause : Recording.StartPause : s.Turn switch { Turn.On => Recording.Start, Turn.Off => Recording.Stop, _ => Recording.StartStop };
@@ -2541,6 +2593,7 @@ public sealed class StepDialog : Dialog
                 (s.Turn, s.Pauses) = (v switch { Recording.Start or Recording.Pause => Turn.On, Recording.Stop => Turn.Off, _ => null }, v is Recording.Pause or Recording.StartPause ? true : null);
                 // The file is there only after the end.
                 if (!s.EndsRecording) s.Variable = null;
+                if (v != Recording.Start) Untimed();
             })))
         ];
         all.AddRange(
@@ -2556,12 +2609,33 @@ public sealed class StepDialog : Dialog
             {
                 Recording.StartStop => "The first time starts the recording, and the next time stops it.",
                 Recording.StartPause => "The first time starts the recording, the next one pauses it, and the one after that goes on with the same recording. A Stop step ends it.",
-                Recording.Start => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs. A Stop step ends it.",
+                Recording.Start when s.RecordsFor => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs, and no Stop step is needed.",
+                Recording.Start => "Starts the recording, or goes on with a paused one. The macro goes on while the recording runs. If the macro has a Stop step, the recording also ends when the macro ends or is stopped. Without one it goes on until you stop it.",
                 Recording.Pause => "Pauses the recording. A Start step goes on with the same recording, and a Stop step ends it.",
                 _ => "Ends the recording, also a paused one."
             }),
             Field(now switch { Recording.Stop => "Stop the recording of", Recording.Pause => "Pause the recording of", _ => "Record from" }, place)
         ]);
+        void Untimed()
+        {
+            s.Ms = null;
+            Plain(s, StepNumbers.Ms);
+        }
+        if (now == Recording.Start)
+        {
+            var timed = Check("Stop by itself after a time", s.RecordsFor, v => Redraw(() =>
+            {
+                if (v == true) s.Ms = UsualRecording;
+                else
+                {
+                    Untimed();
+                    s.After = null;
+                }
+                s.Variable = null;
+            }));
+            all.Add(!s.RecordsFor ? timed : Frame("How long", timed, Time(s, s.Ms ?? UsualRecording, v => s.Ms = Math.Max(1, v), (int)ClipRecorder.Longest.TotalMilliseconds),
+                Hint($"The recording lasts this long{(_inMacro ? ", also when the macro ends or is stopped before that" : "")}. Pauses of the recording do not count. At most one hour. A {(_inMacro ? "Stop step" : "button with Stop recording")} can still end it sooner.")));
+        }
         if (now is not (Recording.Stop or Recording.Pause)) all.Add(Hint($"Many devices can be recorded at the same time, each with a {(_inMacro ? "step" : "button")} of its own."));
         if (s.EndsRecording)
         {
@@ -2582,10 +2656,51 @@ public sealed class StepDialog : Dialog
                 end.AddRange([Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.ClipFolder)),
                     Field("File type", Pick(MacroText.SoundFormats, s.SoundAs ?? SoundFormat.Wav, v => s.SoundAs = v)), Field("Before saving", fixes),
                     Hint("The file is named by the date and time, and a file that is there already is never replaced."),
-                    .. _inMacro ? [Saves(s, "Other steps can use it, such as Copy, move or delete a file.", ("", "the folder and name of the saved recording"))] : Array.Empty<Control>()]);
+                    .. _inMacro && now != Recording.Start ? [Saves(s, "Other steps can use it, such as Copy, move or delete a file.", ("", "the folder and name of the saved recording"))] : Array.Empty<Control>()]);
             all.Add(Frame("When it stops", [.. end]));
         }
         if (now is not (Recording.Stop or Recording.Pause)) all.Add(Hint("Mono or stereo, the quality, the length and sound activation come from the audio settings of ClipMacro."));
+        return [.. all];
+    }
+
+    Control[] RecordScreenParts(MacroStep s)
+    {
+        var now = s.Pauses == true ? s.Turn == Turn.On ? Recording.Pause : Recording.StartPause : s.Turn switch { Turn.On => Recording.Start, Turn.Off => Recording.Stop, _ => Recording.StartStop };
+        List<(string, Recording)> ways = [("Start / Stop", Recording.StartStop), ("Start", Recording.Start), ("Pause", Recording.Pause), ("Start / Pause", Recording.StartPause), ("Stop", Recording.Stop)];
+        List<Control> all = [Field("What to do", Pick<Recording>([.. ways], now, v => Redraw(() =>
+        {
+            (s.Turn, s.Pauses) = (v switch { Recording.Start or Recording.Pause => Turn.On, Recording.Stop => Turn.Off, _ => null }, v is Recording.Pause or Recording.StartPause ? true : null);
+            if (!s.EndsRecording) (s.Shot, s.OpensMinimized, s.Variable) = (null, null, null);
+            if (!Starts(v)) (s.Area, s.Region, s.Count, s.TimeoutMs, s.GoOn, s.Label, s.LateBranch, s.To) = (null, null, null, null, null, null, null, null);
+            else s.Area ??= SearchArea.Screen;
+        }))), Hint(now switch
+        {
+            Recording.StartStop => "The first time starts the recording, and the next time stops it.",
+            Recording.StartPause => "The first time starts the recording, the next one pauses it, and the one after that goes on with the same recording.",
+            Recording.Start => "Starts the recording, or goes on with a paused one. Something else must stop it: a Stop step, a button or the small bar in the corner of the screen.",
+            Recording.Pause => "Pauses the recording. Start goes on with the same recording.",
+            _ => "Ends the recording, also a paused one, and goes on when the video is ready."
+        })];
+        static bool Starts(Recording r) => r is Recording.StartStop or Recording.StartPause or Recording.Start;
+        if (Starts(now))
+        {
+            List<Control> what = [.. AreaChoice(s, false, "Record", true)];
+            int screens = _model.ScreenRecorder?.Eyes.Screens().Count ?? 1;
+            if (s.Area is null or SearchArea.Screen && (screens > 1 || s.Count != null))
+                what.Add(Field("Which screen", Ui.Choice<int?>([("The one with the mouse", null), .. Enumerable.Range(1, Math.Max(screens, s.Count ?? 1)).Select(i => ($"Screen {i} from the left", (int?)i)), ("All screens", 0)], s.Count, v => s.Count = v)));
+            if (s.Area == SearchArea.Window) what.Add(Hint("The recording follows the window when it moves. What is on top of it shows too."));
+            all.Add(Frame("Record", [.. what]));
+            if (s.Area == SearchArea.Drawn) all.Add(Limit(s, "If nothing is drawn", "When you give up or the time runs out", Hint("Then nothing is recorded.")));
+            all.Add(Field("Save in this folder", Path(s.To, v => s.To = v, "Choose a folder", true, watermark: _model.Config.ScreenRecording.Folder ?? Paths.Videos)));
+        }
+        if (s.EndsRecording)
+        {
+            List<Control> end = [Check("Open it in VideoMacro", s.Shot == ShotAfter.SaveAndOpen, v => Redraw(() => (s.Shot, s.OpensMinimized) = (v == true ? ShotAfter.SaveAndOpen : null, null)))];
+            if (s.Shot == ShotAfter.SaveAndOpen) end.Add(Ui.Column(Check("Open as minimized", s.OpensMinimized, v => s.OpensMinimized = v), Hint("The window waits on the taskbar and does not come in front of a game.")));
+            if (_inMacro) end.Add(Saves(s, "Other steps can use it, such as Copy, move or delete a file.", ("", "the folder and name of the saved video")));
+            all.Add(Frame("When it stops", [.. end]));
+        }
+        if (Starts(now)) all.Add(Hint("The sound, the quality and the mouse come from VideoMacro: Add > Record the screen."));
         return [.. all];
     }
 
@@ -2694,6 +2809,85 @@ public sealed class StepDialog : Dialog
         VariableChoice(s, "Save it to the variable"),
         Hint("This is the time zone that is set in Windows. The difference from UTC has summer time in it.")
     ];
+
+    static Control Fade(string text, int? now, Action<int?> set) =>
+        Ui.Row(new TextBlock { Text = text, Width = 230 }, Ui.Number(now ?? 0, 0, SoundShape.MostFade, 250, v => set(v > 0 ? v : null)), Ui.Hint("milliseconds"));
+
+    Control[] KeyLight(MacroStep s)
+    {
+        var what = s.Light ??= LightStep.Color;
+        List<Control> all = [Pick<LightStep>([("Change the color", LightStep.Color), ("Flash the whole keyboard", LightStep.Flash), ("Give the usual lights back", LightStep.Back)], what, v => Redraw(() => s.Light = v))];
+        if (what != LightStep.Flash) all.Add(Frame("Keys", KeysToLight(s)));
+        if (what != LightStep.Back) all.Add(Field("Color", Ui.PickColor(s.Color ??= "#FF0000", v => s.Color = v)));
+        if (what == LightStep.Flash) all.Add(Ui.Row(new TextBlock { Text = "Times" }, Ui.Number(s.Count ?? 3, 1, LightPaint.MostFlashes, 1, v => s.Count = v)));
+        if (what == LightStep.Color)
+        {
+            var back = new CheckBox { Content = "Give the usual lights back after a time", IsChecked = s.Ms > 0 };
+            var time = Time(s, s.Ms is > 0 and var ms ? ms : 1000, v => { if (back.IsChecked == true) s.Ms = v; });
+            back.IsCheckedChanged += (_, _) => s.Ms = back.IsChecked == true ? 1000 : null;
+            all.Add(Unfold(back, time));
+        }
+        all.Add(Hint("Works on the K95 RGB Platinum and the K95 RGB. On other Corsair keyboards all keys have the same color, so only the whole keyboard can change. The macro goes on at once, and the lights that you have chosen stay in the settings."));
+        all.Add(Test("Try it now", () =>
+        {
+            _model.ChangeKeyLights(Now(Step));
+            _result.Text = "Done.";
+        }));
+        return [.. all];
+    }
+
+    /// <summary>The whole keyboard, or keys that are clicked in a picture.</summary>
+    Control KeysToLight(MacroStep s)
+    {
+        bool some = s.Texts is { Count: > 0 };
+        var picture = new KeyboardView { Width = 640, Height = 225, IsVisible = some };
+        picture.SetLayout(_model.Config.IsIso);
+        var light = new Lighting { BaseColor = "#30363D" };
+        picture.Lighting = () =>
+        {
+            light.Keys = picture.Selected.ToDictionary(k => k, _ => s.Light == LightStep.Back ? "#FFFFFF" : s.Color ?? "#FF0000");
+            return light;
+        };
+        if (some) picture.Select(s.Texts!);
+        var count = Hint("");
+        void Show()
+        {
+            count.IsVisible = picture.IsVisible;
+            count.Text = picture.Selected.Count == 0 ? "Click the keys, or drag over them. With Ctrl more are added. With none chosen the whole keyboard changes." : $"{AppModel.Count(picture.Selected.Count, "key")} chosen";
+        }
+        picture.SelectionChanged += () =>
+        {
+            s.Texts = picture.IsVisible && picture.Selected.Count > 0 ? [.. picture.Selected] : null;
+            Show();
+        };
+        Show();
+        return Ui.Column(Pick<bool>([("Whole keyboard", false), ("Chosen keys", true)], some, v =>
+        {
+            picture.IsVisible = v;
+            s.Texts = v && picture.Selected.Count > 0 ? [.. picture.Selected] : null;
+            Show();
+        }), picture, count);
+    }
+
+    Control[] LightShow(MacroStep s)
+    {
+        var shows = _model.Config.PadShows;
+        if (shows.Count == 0) return [Hint("There is no light show yet. Draw one on the Launchpad's page with Light shows, and choose it here.")];
+        if (_model.Config.FindShow(s.Page) == null) s.Page = shows[0].Id;
+        bool stops = s.Turn == Turn.Off, forever = s.Count == 0;
+        List<Control> all = [Field("Light show", Ui.Choice(shows.Select(x => (x.Name, (string?)x.Id)), s.Page, v => s.Page = v)),
+            Pick<Turn?>([("Play, or stop if it plays", null), ("Play", Turn.On), ("Stop", Turn.Off)], s.Turn, v => Redraw(() => s.Turn = v))];
+        if (!stops)
+        {
+            all.Add(Pick<bool>([("So many times", false), ("Until it is stopped", true)], forever, v => Redraw(() => (s.Count, s.Finish) = v ? (0, null) : (1, s.Finish))));
+            if (!forever)
+            {
+                all.Add(Ui.Row(new TextBlock { Text = "Times" }, Ui.Number(s.Count ?? 1, 1, 1000, 1, v => s.Count = v)));
+                if (_inMacro) all.Add(Check("Wait until it is over", s.Finish, v => s.Finish = v));
+            }
+        }
+        return [.. all];
+    }
 
     Control[] PadColor(MacroStep s)
     {

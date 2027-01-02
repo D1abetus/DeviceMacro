@@ -16,7 +16,17 @@ public sealed class ConnectionSettings
     public string? DiscordRefresh { get; set; }
     public DateTime DiscordExpires { get; set; }
 
-    internal ConnectionSettings Copy() => (ConnectionSettings)MemberwiseClone();
+    /// <summary>The channels of Discord that macros can send messages to.</summary>
+    public List<DiscordChannel> Channels { get; set; } = [];
+    public MailAccount Mail { get; set; } = new();
+
+    internal ConnectionSettings Copy()
+    {
+        var c = (ConnectionSettings)MemberwiseClone();
+        c.Channels = [.. Channels.Select(x => new DiscordChannel { Name = x.Name, Address = x.Address })];
+        c.Mail = new() { Address = Mail.Address, Password = Mail.Password, Server = Mail.Server, Port = Mail.Port };
+        return c;
+    }
 }
 
 /// <summary>
@@ -47,6 +57,7 @@ public sealed class ConnectionStore(string file, Func<byte[], byte[]> protect, F
         }
         _now ??= new();
         (_now.ObsPassword, _now.DiscordId, _now.DiscordSecret) = (_now.ObsPassword ?? "", _now.DiscordId ?? "", _now.DiscordSecret ?? "");
+        (_now.Channels, _now.Mail) = (_now.Channels ?? [], _now.Mail ?? new());
         _now.ObsPort = Math.Clamp(_now.ObsPort, 1, 65535);
         return _now;
     }

@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace DeviceMacro.Core;
 
 /// <summary>
-/// The variables of macros: texts that have a name. All macros share them, and they are gone when the app closes.
+/// The variables of macros: texts that have a name. All macros share them, and they are gone when the app closes, unless a step has asked to keep them.
 /// Capitals do not count in the names. In the texts of a step, {name} is the value of a variable.
 /// </summary>
 public sealed partial class MacroVariables
@@ -34,7 +34,43 @@ public sealed partial class MacroVariables
         string clean = Clean(name);
         if (clean.Length == 0) throw new InvalidOperationException("No variable is chosen.");
         if (value.Length > MostLetters) throw new InvalidOperationException($"The text is too long for the variable \"{clean}\".");
-        lock (_lock) _values[clean] = value;
+        bool kept;
+        lock (_lock)
+        {
+            kept = _remembered.Contains(clean) && _values.GetValueOrDefault(clean) != value;
+            _values[clean] = value;
+        }
+        if (kept) RememberedChanged?.Invoke();
+    }
+
+    readonly HashSet<string> _remembered = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>A variable that is kept after the app closes, or the list of them, has changed. Called on any thread.</summary>
+    public event Action? RememberedChanged;
+
+    /// <summary>Keeps a variable also after the app closes, or not any more.</summary>
+    public void Remember(string? name, bool on = true)
+    {
+        string clean = Clean(name);
+        lock (_lock) if (clean.Length == 0 || !(on ? _remembered.Add(clean) : _remembered.Remove(clean))) return;
+        RememberedChanged?.Invoke();
+    }
+
+    /// <summary>The variables that are kept, with their values.</summary>
+    public Dictionary<string, string> Remembered()
+    {
+        lock (_lock) return _remembered.Where(_values.ContainsKey).Order(StringComparer.OrdinalIgnoreCase).ToDictionary(n => n, n => _values[n]);
+    }
+
+    /// <summary>Brings back what <see cref="Remembered"/> gave the last time.</summary>
+    public void Recall(IReadOnlyDictionary<string, string> kept)
+    {
+        lock (_lock)
+            foreach (var (name, value) in kept)
+                if (Clean(name) is { Length: > 0 } clean && value?.Length <= MostLetters)
+                {
+                    _remembered.Add(clean);
+                    _values.TryAdd(clean, value);
+                }
     }
 
     /// <summary>What a key is called, in a variable that gets what was pressed and in one that tells what to press.</summary>
@@ -129,7 +165,15 @@ public sealed partial class MacroVariables
     };
 
     /// <summary>All the variables that come from the name in <see cref="MacroStep.Variable"/>.</summary>
-    public static List<string> Own(MacroStep s) => Clean(s.Variable) is { Length: > 0 } name ? [.. Ends(s.Kind).Select(e => name + e)] : [];
+    public static List<string> Own(MacroStep s) => Clean(s.Variable) is { Length: > 0 } name ? [.. EndsOf(s).Select(e => name + e)] : [];
+
+    /// <summary>The first columns of a row of Excel. The later ones get a variable too, but lists of variables would be too long with them.</summary>
+    static readonly string[] Columns = [.. "ABCDEFGHIJ".Select(c => $"_{c}")];
+
+    /// <summary>The step goes through the rows of an Excel file.</summary>
+    public static bool IsExcelRows(MacroStep s) => s.Each == true && s.Target?.Trim().Trim('"') is { } file && OfficeFiles.IsExcel(file);
+
+    static IReadOnlyList<string> EndsOf(MacroStep s) => IsExcelRows(s) ? ["", "_row", .. Columns] : s is { Kind: StepKind.ReadExcel, Cells: ExcelPart.Row } ? ["", .. Columns] : Ends(s.Kind);
 
     /// <summary>The names of the variables that get the place of what a step finds, or null when it is not saved.</summary>
     public static (string X, string Y)? Spot(MacroStep s) => s.SavesSpot != false && Clean(s.SpotVariable) is { Length: > 0 } name ? ($"{name}_x", $"{name}_y") : null;
@@ -172,11 +216,15 @@ public sealed partial class MacroVariables
         if (s.Kind == StepKind.Ask) s.Variable ??= Free("answer", "");
         if (s.Kind == StepKind.Choose) s.Variable ??= Free(s.Choice switch { ChoiceOf.File => "file", ChoiceOf.Folder => "folder", ChoiceOf.Date => "date", ChoiceOf.Color => "color", ChoiceOf.Duration => "duration", _ => "choice" }, "");
         if (s.Kind == StepKind.ReadZone) s.Variable ??= Free("time_zone", "");
+        if (s.Kind == StepKind.ChangeText) s.Variable ??= Free("new_text", "");
+        if (s.Kind == StepKind.ReadFile) s.Variable ??= Free("file_text", "");
+        if (s.Kind == StepKind.ListFolder) s.Variable ??= Free("files", "");
+        if (s.Kind == StepKind.ReadExcel) s.Variable ??= Free(s.Cells switch { ExcelPart.Row => "row", ExcelPart.LastRow => "last_row", _ => "cell" }, [.. EndsOf(s)]);
         if (place && s.Kind == StepKind.WaitVoice) s.Variable ??= Free("command", "");
         if (s.Kind == StepKind.Dictate) s.Variable ??= Free("dictation", "");
         if (place && s.Kind == StepKind.WaitSound) s.Variable ??= Free("sound", "");
         if (s.Kind == StepKind.SaveLoad) s.Variable ??= Free((s.Load ?? Load.Cpu).Variable(), "");
-        if (s.Each == true) s.Variable ??= Free("line", "");
+        if (s.Each == true) s.Variable ??= Free(IsExcelRows(s) ? "row" : "line", [.. EndsOf(s)]);
         string? told = !place ? null : s.Kind switch
         {
             StepKind.IfBattery or StepKind.IfCharging => "battery",
@@ -186,8 +234,12 @@ public sealed partial class MacroVariables
             StepKind.IfIdle => "idle_seconds",
             StepKind.Screenshot => "screenshot_file",
             StepKind.Record => "recording_file",
+            StepKind.RecordScreen => "video_file",
             StepKind.PowerShell => "command_output",
             StepKind.WaitInput => "pressed",
+            StepKind.SystemVolume => "volume_before",
+            StepKind.MakeCode => "code_file",
+            StepKind.CameraPicture => "photo_file",
             _ => null
         };
         if (told != null) s.Variable ??= Free(told, [.. Ends(s.Kind)]);
@@ -204,8 +256,8 @@ public sealed partial class MacroVariables
         var taken = Of(all).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var s in pasted.Select(p => p.If ?? p))
         {
-            if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone or StepKind.SaveLoad
-                or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.PowerShell or StepKind.WaitInput
+            if ((s.Kind.SavesMore() || s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone or StepKind.SaveLoad
+                or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.RecordScreen or StepKind.PowerShell or StepKind.WaitInput
                 || s.Each == true) && Own(s) is { Count: > 0 } old && old.Any(taken.Contains))
             {
                 string? spot = s.SpotVariable;
@@ -218,7 +270,7 @@ public sealed partial class MacroVariables
             }
             var before = Place(s);
             if (!before.Any(taken.Contains)) continue;
-            string was = s.SpotVariable;
+            string? was = s.SpotVariable;
             s.SpotVariable = null;
             GiveNames(s, all.Concat(pasted), true);
             if (s.SpotVariable == null) s.SpotVariable = was;
@@ -271,13 +323,19 @@ public sealed partial class MacroVariables
 
     static InvalidOperationException NotWritten(string path, Exception e) => new($"{path} can't be written to. If it is open in another program, such as Word or Excel, close it there. ({e.Message})", e);
 
-    static void SaveOffice(string value, string path, bool append)
+    /// <param name="change">Gets what is in the file now, or null when there is no file, and gives what goes there.</param>
+    internal static void ChangeOffice(string path, Func<byte[]?, byte[]> change)
+    {
+        lock (OfficeLock) Change(path, change);
+    }
+
+    static void Change(string path, Func<byte[]?, byte[]> change)
     {
         // Only a whole file takes the place of the old one.
         string half = $"{path}.{Guid.NewGuid():N}.part";
         try
         {
-            File.WriteAllBytes(half, OfficeFiles.With(path, append && File.Exists(path) ? File.ReadAllBytes(path) : null, value));
+            File.WriteAllBytes(half, change(File.Exists(path) ? File.ReadAllBytes(path) : null));
             File.Move(half, path, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw NotWritten(path, e); }
@@ -298,7 +356,7 @@ public sealed partial class MacroVariables
         }
         if (OfficeFiles.IsWord(path) || OfficeFiles.IsExcel(path))
         {
-            lock (OfficeLock) SaveOffice(value, path, append);
+            ChangeOffice(path, old => OfficeFiles.With(path, append ? old : null, value));
             return;
         }
         if (!append)
@@ -331,6 +389,13 @@ public sealed partial class MacroVariables
     {
         if (file is { Length: 0 }) throw new InvalidOperationException("Choose the file of the data list.");
         if (file != null && !File.Exists(file)) throw new InvalidOperationException($"The file {file} was not found.");
+        if (file != null && OfficeFiles.IsExcel(file))
+        {
+            // Every line has as many parts, so that the variable of an empty cell is emptied.
+            var rows = OfficeFiles.Rows(file, s.Title).Skip(s.SkipFirst == true ? 1 : 0).ToList();
+            int wide = rows.Select(r => r.Count).DefaultIfEmpty(0).Max();
+            return [.. rows.Select(r => OfficeFiles.Line(r.Concat(Enumerable.Repeat("", wide - r.Count))))];
+        }
         List<string> lines = file != null ? [.. File.ReadAllLines(file)] : [.. (s.Text ?? "").ReplaceLineEndings("\n").Split('\n')];
         while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1])) lines.RemoveAt(lines.Count - 1);
         return lines;

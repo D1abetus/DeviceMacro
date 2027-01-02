@@ -32,7 +32,9 @@ public sealed class LaunchpadPage : DevicePage
     readonly Grid _pads;
     /// <summary>The settings, which cover the pads while they are open.</summary>
     readonly ContentControl _settings = new() { IsVisible = false };
-    readonly DispatcherTimer _timer;
+    /// <summary>Light shows are drawn in it, and it covers the pads too.</summary>
+    readonly ShowEditor _shows;
+    readonly KeyTools _tools;
 
     // Undoing covers what pads do and look like, and pages. It starts again with each profile.
     readonly List<string> _undo = [];
@@ -52,6 +54,7 @@ public sealed class LaunchpadPage : DevicePage
     /// <summary>The macro section covers the pads.</summary>
     bool IsOpen => Buttons.IsOpen;
     bool SettingsOpen => _settings.IsVisible;
+    bool ShowsOpen => _shows.IsVisible;
 
     PadPlace Pad => new(_session.Page, View.Selected.X, View.Selected.Y);
     Profile Profile => _model.SettingsOf(_session.Device);
@@ -79,9 +82,13 @@ public sealed class LaunchpadPage : DevicePage
         _addPage = Ui.Button("+ Page", AddPage, "Adds a page of pads");
         ToolTip.SetTip(_stealth, "Turns all lights of the Launchpad off. The pads keep working.");
         _stealth.Click += (_, _) => _session.ToggleStealth();
+        _shows = new(model, session, CloseShows) { IsVisible = false };
+        Button lights = null!;
+        lights = Ui.Button("Lights", () => ShowLights(lights), "Brightness, bars of the music, and the same lights on all devices");
+        var shows = Ui.Button("Light shows", OpenShows, "Small films for the pads, drawn image by image and played from a pad or a macro");
         var settings = Ui.Button("Launchpad settings", OpenSettings, "Audio input and outputs, export and import");
         _save = Ui.Button("Save to Launchpad", () => _ = SaveToMemory(), "Saves the keys, shortcuts and MIDI of this page in the Launchpad itself");
-        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, settings, _save);
+        var tools = Ui.Row(_addPage, rename, delete, new Border { Width = 12 }, _stealth, lights, shows, settings, _save);
         tools.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(tools, Dock.Right);
         var top = new DockPanel { Children = { tools, _pages } };
@@ -100,13 +107,18 @@ public sealed class LaunchpadPage : DevicePage
             id => { if (PadPlace.Parse(id) is { } p) View.Select(p.X, p.Y); }, legend: false) { MaxHeight = 210 };
         _ = new HoverCard(model, life, View, id => PadPlace.Parse(id)?.Name ?? id, () => !IsOpen && !Buttons.MenuShows && !_menu!.Shows);
         Grid.SetRow(_list, 1);
-        var side = new Grid { Width = 380, RowDefinitions = new("*,Auto"), RowSpacing = 12, Children = { Ui.Card(new ScrollViewer { Content = _pad }), _list } };
+        _tools = new(Copy, Cut, Paste, Clear, Undo, SelectAll) { Margin = new(0, 0, 0, 12) };
+        DockPanel.SetDock(_tools, Dock.Top);
+        // Room for the scroll bar.
+        _pad.Margin = new(0, 0, 14, 0);
+        var pad = new DockPanel { Children = { _tools, new ScrollViewer { Content = _pad } } };
+        var side = new Grid { Width = 380, RowDefinitions = new("*,Auto"), RowSpacing = 12, Children = { Ui.Card(pad), _list } };
         var body = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 14, Children = { View, side } };
         Grid.SetColumn(side, 1);
         var grid = _pads = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10, Children = { _offer, top, body } };
         Grid.SetRow(top, 1);
         Grid.SetRow(body, 2);
-        Content = new Panel { Children = { grid, Buttons, _settings } };
+        Content = new Panel { Children = { grid, Buttons, _settings, _shows } };
         model.SoundsChanged += from => { if (from != this && SettingsOpen) _ = FindSounds(); };
 
         model.MemoryBusyChanged += () => Dispatcher.UIThread.Post(ShowSave);
@@ -130,7 +142,7 @@ public sealed class LaunchpadPage : DevicePage
         View.SoundsDropped += (at, files, below) => DropSounds(new(_session.Page, at.X, at.Y), files, below);
         Buttons.OpenChanged += () =>
         {
-            (_pads.IsVisible, Buttons.IsVisible) = (!IsOpen, IsOpen);
+            (_pads.IsVisible, Buttons.IsVisible) = (!IsOpen && !ShowsOpen && !SettingsOpen, IsOpen);
             // A pad may have opened another page meanwhile.
             if (!IsOpen) Follow();
             else LeaveMissingPage();
@@ -159,10 +171,8 @@ public sealed class LaunchpadPage : DevicePage
             // Pressing a real pad jumps to it.
             if (IsEffectivelyVisible && !IsOpen && p.Page == _session.Page && View.Group.Count == 1 && TopLevel.GetTopLevel(this) is Window { IsActive: true }) View.Select(p.X, p.Y);
         });
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000 / PadLights.FramesPerSecond) };
-        _timer.Tick += (_, _) => { if (View.IsEffectivelyVisible) View.Update(); };
-        AttachedToVisualTree += (_, _) => { View.Update(); _timer.Start(); };
-        DetachedFromVisualTree += (_, _) => _timer.Stop();
+        AttachedToVisualTree += (_, _) => View.Update();
+        SightTimer.For(this, 1000 / PadLights.FramesPerSecond, () => { if (View.IsEffectivelyVisible) View.Update(); });
         Reload();
     }
 
@@ -299,40 +309,24 @@ public sealed class LaunchpadPage : DevicePage
             b.Click += (_, _) => SetLook(Lit(s.Hex));
             return (Control)b;
         })]);
+        var own = Ui.PickColor(look.Color, v => { if (Chosen.SequenceEqual(pads)) SetLook(Lit(v), typing: true); });
+        ToolTip.SetTip(own, "Any other color");
+        swatches.Children.Add(own);
         // Nothing is shown as chosen while the pads differ.
         var effect = Ui.Choice(MacroText.PadEffects.Select(e => (e.Name, (PadEffect?)e.Value)), looks.All(l => l.Effect == look.Effect) ? look.Effect : null, v => SetLook(l => l with { Effect = v!.Value }));
         effect.PlaceholderText = "Different";
         ToolTip.SetTip(effect, "When you press the pad, Ripple sends a ring of light from it, and the Lines effects send lines of light. With the ones that end in Off, the pad itself stays dark.");
-        var own = Ui.PickColor(look.Color, v => { if (Chosen.SequenceEqual(pads)) SetLook(Lit(v), typing: true); });
-
-        var bright = new Slider { Minimum = Config.LeastPadBrightness, Maximum = 100, Width = 240, Value = _model.Config.BrightnessOf(_session.Device) };
-        var percent = new TextBlock { Text = $"{_model.Config.BrightnessOf(_session.Device)}%", VerticalAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(bright, "How bright the lights of the real Launchpad are, on every pad and page. The picture stays as it is.");
-        bright.ValueChanged += (_, e) =>
-        {
-            _model.Config.SetBrightness(_session.Device, (int)Math.Round(e.NewValue));
-            percent.Text = $"{_model.Config.BrightnessOf(_session.Device)}%";
-            // The slider must stay while it is dragged.
-            _merge = true;
-            _model.Touch();
-            _merge = false;
-        };
 
         Control[] light =
         [
             Ui.Field("Color", swatches),
-            Ui.Row(Ui.Field("Light", effect), Ui.Field("Other color", own)),
-            Ui.Field("Brightness of all lights", Ui.Row(bright, percent))
+            Ui.Field("Light", effect)
         ];
-        var undo = Ui.Button("Undo", Undo, "Ctrl+Z");
-        undo.IsEnabled = _undo.Count > 0;
-        var paste = Ui.Button("Paste", Paste, "Ctrl+V");
-        paste.IsEnabled = _copied.Count > 0;
-        var edit = Ui.Wrap(Ui.Button("Copy", Copy, "Ctrl+C"), Ui.Button("Cut", Cut, "Ctrl+X"), paste, Ui.Button("Clear", Clear, "Delete"), undo, Ui.Button("Select all", SelectAll, "Ctrl+A"));
+        _tools.Show(pads.Any(p => ActionOf(p) != null || Profile.LookOf(p) != null), _copied.Count > 0, _undo.Count > 0);
         if (pads.Count > 1)
         {
             var all = pads.Select(p => MacroText.Describe(_model.Config, _session.Device, p.Id, "Nothing")).Distinct().ToList();
-            _pad.Content = Ui.Column([Ui.Heading($"{pads.Count} pads"), .. light, edit,
+            _pad.Content = Ui.Column([Ui.Heading($"{pads.Count} pads"), .. light,
                 Ui.Field("When pressed", new TextBlock { Text = all.Count == 1 ? all[0] : "Different on each", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
                 Ui.Button("Macro", () => Buttons.OpenMacros([.. pads.Select(p => p.Id)], $"{pads.Count} pads"), "Opens the macro folder, where one macro is chosen or made for all chosen pads"),
                 Ui.Hint("A color or light changes on all chosen pads, and their macros, sounds and labels stay. Macro gives them all the same macro. Copy, Cut and Clear are for all chosen pads, also with the right mouse button, and Undo brings them back. Click one pad to choose only it.")]);
@@ -354,7 +348,6 @@ public sealed class LaunchpadPage : DevicePage
             Ui.Heading(pad.Name),
             Ui.Field("Label", label),
             .. light,
-            edit,
             Ui.Field("When pressed", new TextBlock { Text = MacroText.Describe(_model.Config, _session.Device, pad.Id, "Nothing"), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold }),
             new Border { Background = Ui.Line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = does },
             Ui.Button("Macro", Buttons.OpenMacros, "Opens the macro folder, where a macro is chosen or made for this pad"),
@@ -383,8 +376,8 @@ public sealed class LaunchpadPage : DevicePage
             var pad = new PadPlace(_session.Page, x, y);
             var (_, action, look) = _copied[i];
             // Actions are replaced and never changed, so two pads can hold the same one. A macro deleted meanwhile leaves nothing to do.
-            if (action == null || action.Kind == ActionKind.Macro && _model.Config.FindMacro(action.MacroId) == null) buttons.Remove(pad.Id);
-            else buttons[pad.Id] = action;
+            if (action?.Without(_model.IsGone) is { } real) buttons[pad.Id] = real;
+            else buttons.Remove(pad.Id);
             Profile.SetLook(pad, look);
         }
         _model.Touch();
@@ -440,7 +433,7 @@ public sealed class LaunchpadPage : DevicePage
         Profile.RestorePads(_last);
         // A macro deleted meanwhile can't come back.
         var buttons = Profile.ButtonsOf(DeviceIds.Launchpad);
-        foreach (string id in buttons.Where(b => b.Value.Kind == ActionKind.Macro && _model.Config.FindMacro(b.Value.MacroId) == null).Select(b => b.Key).ToList()) buttons.Remove(id);
+        _model.DropGone(buttons);
         _last = Profile.SavePads();
         _model.Touch();
         Reload();
@@ -502,6 +495,52 @@ public sealed class LaunchpadPage : DevicePage
         Buttons.Reload();
         View.Update();
         if (files.Count > pads.Count) _model.Say($"{files.Count - pads.Count} sounds did not fit, because the pads after this one already do something.");
+    }
+
+    // --- lights ------------------------------------------------------------------------
+
+    void OpenShows()
+    {
+        Buttons.CloseMenu();
+        (_pads.IsVisible, _shows.IsVisible) = (false, true);
+        _shows.Open();
+    }
+
+    void CloseShows()
+    {
+        _shows.Close();
+        (_pads.IsVisible, _shows.IsVisible) = (true, false);
+        Reload();
+    }
+
+    /// <summary>What belongs to the whole Launchpad or page, and not to one pad.</summary>
+    void ShowLights(Button from)
+    {
+        var page = Page;
+        void Change(Action change)
+        {
+            change();
+            _merge = true;
+            _model.Touch();
+            _merge = false;
+            View.Update();
+        }
+        var bright = Ui.Slide(_model.Config.BrightnessOf(_session.Device), Config.LeastPadBrightness, 100, 1, "%", v => Change(() => _model.Config.SetBrightness(_session.Device, v)));
+        ToolTip.SetTip(bright, "How bright the lights of the real Launchpad are, on every pad and page. The picture stays as it is.");
+        var colors = Ui.Row(Ui.Field("Quiet", Ui.PickColor(page.MusicLow, v => Change(() => page.MusicLow = v))), Ui.Field("Loud", Ui.PickColor(page.MusicHigh, v => Change(() => page.MusicHigh = v))));
+        colors.Spacing = 20;
+        colors.IsVisible = page.Music;
+        var music = new CheckBox { Content = $"Bars of the music on the page \"{page.Name}\"", IsChecked = page.Music };
+        ToolTip.SetTip(music, "The pads follow the sound that the computer plays. They still do what they are set to do.");
+        music.IsCheckedChanged += (_, _) =>
+        {
+            Change(() => page.Music = music.IsChecked == true);
+            colors.IsVisible = page.Music;
+        };
+        var own = Ui.Column(music, colors);
+        var fly = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        fly.Content = new Border { Width = 425, Child = Ui.Column(Ui.Field("Brightness of all lights", bright), new SameLightsPanel(_model, _session.Device, own)) };
+        fly.ShowAt(from);
     }
 
     // --- settings ----------------------------------------------------------------------
@@ -599,12 +638,23 @@ public sealed class LaunchpadPage : DevicePage
     public override void OnKey(KeyEventArgs e, bool down)
     {
         Buttons.OnKey(e, down);
-        if (!down || e.Handled || IsOpen || SettingsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
+        if (down && !e.Handled && ShowsOpen) _shows.OnKey(e);
+        if (!down || ShowsOpen || e.Handled || IsOpen || SettingsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox) return;
         if (_menu.For(e) is not { } act) return;
         Buttons.CloseMenu();
         _menu.Close();
         act();
         e.Handled = true;
+    }
+
+    public override void GoTo(string id)
+    {
+        if (PadPlace.Parse(id) is not { } p || !Profile.PadPages.Any(x => x.Id == p.Page)) return;
+        Buttons.Leave();
+        if (ShowsOpen) CloseShows();
+        if (SettingsOpen) CloseSettings();
+        _session.GoToPage(p.Page);
+        View.Select(p.X, p.Y);
     }
 
     public override void StopCapture()

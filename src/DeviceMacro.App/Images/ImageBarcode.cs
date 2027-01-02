@@ -228,11 +228,12 @@ public sealed partial class ImagePart
             AddTab(ImageDoc.Of(b), "Barcode");
             return true;
         }, [.. all]);
-        _copyPanel = () => Try(() =>
+        async Task Copy(SKBitmap code)
         {
-            _ = Put(BarPainter.Draw(Ready(), _barLook, _barWide));
-            _codeKept = _codeNow;
-        });
+            var kept = _codeNow;
+            if (await Put(code)) _codeKept = kept;
+        }
+        _copyPanel = () => Try(() => _ = Copy(BarPainter.Draw(Ready(), _barLook, _barWide)));
         OpenCodes(AskQr, () => Save(".png"));
         _side.Width = 368;
         _cover.Child = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(20), Children = { picture, told } };

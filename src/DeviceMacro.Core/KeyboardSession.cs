@@ -91,11 +91,23 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
     /// <summary>The rings of the ripple effect, which the picture of the keyboard shows too.</summary>
     public Ripples Ripples { get; } = new();
 
+    /// <summary>What macros have changed in the lights.</summary>
+    public LightPaint Paint { get; } = new();
+    /// <summary>What the music effect and the meters show.</summary>
+    public ILightFeed? Feed { get; init; }
+
+    /// <summary>A macro changes the lights.</summary>
+    public void Light(LightStep what, IReadOnlyList<string>? keys, Rgb color, int ms, int times)
+    {
+        Paint.Do(what, keys, color, ms, times);
+        _wake.Set();
+    }
+
     /// <summary>A key went down. It sends out a ring when that effect is on.</summary>
     public void Ripple(string keyId)
     {
         var light = _setup.Lighting;
-        if (light.Effect != LightEffect.Ripple || KeyMap.All.FirstOrDefault(k => k.Id == keyId) is not { } key) return;
+        if (!light.FollowsKeys || KeyMap.All.FirstOrDefault(k => k.Id == keyId) is not { } key) return;
         if (!Rgb.TryParse(light.RippleColor, out var color)) color = new(255, 255, 255);
         Ripples.Add(key.X + key.W / 2, key.Y + key.H / 2, color);
         _wake.Set();
@@ -259,7 +271,7 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
                 first = true;
             }
             var light = _setup.Lighting;
-            LightRenderer.Render(light, _clock.Elapsed.TotalSeconds, leds, Ripples);
+            LightRenderer.Render(light, _clock.Elapsed.TotalSeconds, leds, Ripples, Feed, Paint);
             if (first || !leds.AsSpan().SequenceEqual(last))
             {
                 foreach (var p in _model.Colors(leds))
@@ -270,7 +282,7 @@ public sealed class KeyboardSession : IDeviceSession, IDisposable
                 leds.CopyTo(last, 0);
                 first = false;
             }
-            _wake.WaitOne(LightRenderer.IsMoving(light) || light.Effect == LightEffect.Ripple && Ripples.Any ? _model.Frame : 1000);
+            _wake.WaitOne(LightRenderer.Changes(light, Ripples, Paint) ? _model.Frame : 1000);
         }
 
         if (_lost)

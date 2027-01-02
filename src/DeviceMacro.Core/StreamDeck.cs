@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace DeviceMacro.Core;
 
@@ -10,9 +11,10 @@ public enum DeckTurn { None, Half, Left, Mirrored }
 /// <param name="Dials">Which dials are pressed.</param>
 /// <param name="Turns">How many notches each dial turned, right being positive.</param>
 /// <param name="Touch">Where the touch strip was tapped, in pixels from the left.</param>
+/// <param name="Tapped">A key that only tells that it was pressed, and never when it comes up.</param>
 /// <param name="Long">The finger stayed on the strip.</param>
 /// <param name="Swipe">1 for a swipe to the next page, -1 to the previous one.</param>
-public sealed record DeckReport(bool[]? Keys = null, bool[]? Dials = null, int[]? Turns = null, int? Touch = null, int Swipe = 0, bool Long = false);
+public sealed record DeckReport(bool[]? Keys = null, bool[]? Dials = null, int[]? Turns = null, int? Touch = null, int Swipe = 0, bool Long = false, int? Tapped = null);
 
 /// <summary>
 /// The sizes and messages of each Stream Deck, from https://docs.elgato.com/streamdeck/hid and the python-elgato-streamdeck project. No input or output here.
@@ -22,14 +24,21 @@ public sealed record DeckReport(bool[]? Keys = null, bool[]? Dials = null, int[]
 public sealed record DeckModel(string Name, int[] Products, int Columns, int Rows, DeckModel.Family Kind = DeckModel.Family.Current,
     int KeyWidth = 0, int KeyHeight = 0, DeckTurn Turn = DeckTurn.Half, int Dials = 0, int TouchKeys = 0, int WindowWidth = 0, int WindowHeight = 0, int PingMs = 0)
 {
-    public enum Family { Original, Mini, Current }
+    public enum Family { Original, Mini, Current, Dock }
 
-    public const int Vendor = 0x0FD9, Corsair = 0x1B1C;
+    public const int Vendor = 0x0FD9, Corsair = 0x1B1C, Ajazz = 0x0300, Mirabox = 0x5548;
 
     public static readonly DeckModel Standard = new("Stream Deck", [0x006D, 0x0080, 0x00A5, 0x00B9], 5, 3, KeyWidth: 72, KeyHeight: 72);
     public static readonly DeckModel Xl = new("Stream Deck XL", [0x006C, 0x008F, 0x00BA], 8, 4, KeyWidth: 96, KeyHeight: 96);
     /// <summary>The right end of Corsair's keyboard. The rest of it is an ordinary keyboard. Its messages are from the node-elgato-stream-deck project (MIT).</summary>
     public static readonly DeckModel Galleon = new("Corsair Galleon 100 SD", [0x2B18], 3, 4, KeyWidth: 160, KeyHeight: 160, Turn: DeckTurn.None, Dials: 2, WindowWidth: 720, WindowHeight: 384, PingMs: 500);
+    /// <summary>
+    /// The same device under several names. Its messages are from deck-commander and ajazz-control-center, which agree about them. It has 15 keys and never tells
+    /// when one comes up. The command that changes its own start picture is left out on purpose, because that is written for good.
+    /// </summary>
+    public static readonly DeckModel Dock = new("Ajazz AKP153 / Mirabox HSV293S", [0x1001, 0x1002, 0x1010, 0x1020, MiraboxDock], 5, 3, Family.Dock, 85, 85, DeckTurn.Left, PingMs: 10_000);
+    const int MiraboxDock = 0x6674;
+
     public static readonly DeckModel[] All =
     [
         Standard,
@@ -41,13 +50,14 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
         new("Stream Deck + XL", [0x00C6], 9, 4, KeyWidth: 112, KeyHeight: 112, Turn: DeckTurn.Left, Dials: 6, WindowWidth: 1200, WindowHeight: 100),
         new("Stream Deck Studio", [0x00AA], 16, 2, KeyWidth: 80, KeyHeight: 120, Turn: DeckTurn.None, Dials: 2),
         new("Stream Deck Pedal", [0x0086], 3, 1),
-        Galleon
+        Galleon,
+        Dock
     ];
 
     public static DeckModel? Find(int product) => All.FirstOrDefault(m => m.Products.Contains(product));
-    public static DeckModel? Find(int vendor, int product) => Find(product) is { } m && m.Maker == vendor ? m : null;
+    public static DeckModel? Find(int vendor, int product) => Find(product) is { } m && m.MakerOf(product) == vendor ? m : null;
 
-    public int Maker => this == Galleon ? Corsair : Vendor;
+    int MakerOf(int product) => this == Galleon ? Corsair : this != Dock ? Vendor : product == MiraboxDock ? Mirabox : Ajazz;
     /// <summary>Its big display is above the keys and can't be touched.</summary>
     public bool HasScreen => WindowHeight > KeyHeight && HasStrip;
 
@@ -56,7 +66,8 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
     /// <summary>The touch strip above the dials shows and does something for each dial.</summary>
     public bool HasStrip => Dials > 0 && WindowWidth > 0;
     /// <summary>The first two families take plain bitmaps, the rest JPEG.</summary>
-    public bool IsBitmap => Kind != Family.Current;
+    public bool IsBitmap => Kind is Family.Original or Family.Mini;
+    public bool IsDock => Kind == Family.Dock;
 
     /// <summary>Everything on it that can be set up, by its place on a page.</summary>
     public IEnumerable<string> Places =>
@@ -70,8 +81,17 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
     /// <summary>The first model counts its keys from the right.</summary>
     int Wire(int key) => Kind == Family.Original ? key / Columns * Columns + Columns - 1 - key % Columns : key;
 
+    /// <summary>A Stream Dock counts its keys down each column, from the right, from one.</summary>
+    int DockKey(int key) => (Columns - 1 - key % Columns) * Rows + key / Columns + 1;
+
     public DeckReport? Decode(byte[] r)
     {
+        if (IsDock)
+        {
+            // An answer to a command looks the same, but without a key.
+            if (r.Length < 11 || r[0] != 0 || r[1] != 'A' || r[2] != 'C' || r[3] != 'K') return null;
+            return Enumerable.Range(0, KeyCount).Where(k => DockKey(k) == r[10]).Select(k => new DeckReport(Tapped: k)).FirstOrDefault();
+        }
         if (r.Length < 2 || r[0] != 1) return null;
         bool[] Down(int from, int count) => [.. Enumerable.Range(0, count).Select(i => from + i < r.Length && r[from + i] != 0)];
         if (Kind != Family.Current)
@@ -98,12 +118,20 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
         return start;
     }
 
-    public byte[] Brightness(int percent) => IsBitmap
+    // --- the commands of a Stream Dock: 512 bytes after the number of the report, which is zero ---
+    static byte[] DockCommand(string name, params byte[] values) => Feature(513, [0, .. "CRT"u8, 0, 0, .. System.Text.Encoding.ASCII.GetBytes(name), .. values]);
+    static readonly byte[] DockClear = [0, 0, 0, 0xFF];
+    /// <summary>Makes what was sent visible.</summary>
+    public static byte[] DockShow() => DockCommand("STP");
+    /// <summary>Wakes it up and empties its keys.</summary>
+    public static byte[][] DockStart() => [DockCommand("DIS"), DockCommand("CLE", DockClear), DockShow()];
+
+    public byte[] Brightness(int percent) => IsDock ? DockCommand("LIG", 0, 0, (byte)Math.Clamp(percent, 0, 100)) : IsBitmap
         ? Feature(17, 0x05, 0x55, 0xAA, 0xD1, 0x01, (byte)Math.Clamp(percent, 0, 100))
         : Feature(32, 0x03, 0x08, (byte)Math.Clamp(percent, 0, 100));
 
     /// <summary>Shows Elgato's logo, as before any program used the device.</summary>
-    public byte[] Logo() => IsBitmap ? Feature(17, 0x0B, 0x63) : Feature(32, 0x03, 0x02);
+    public byte[] Logo() => IsDock ? DockCommand("CLE", DockClear) : IsBitmap ? Feature(17, 0x0B, 0x63) : Feature(32, 0x03, 0x02);
 
     /// <summary>The light of a touch key, counted from 0.</summary>
     public byte[] TouchKeyLight(int key, Rgb c) => Feature(32, 0x03, 0x06, (byte)(KeyCount + key), c.R, c.G, c.B);
@@ -111,6 +139,7 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
     /// <summary>The messages that put an image on a key.</summary>
     public IEnumerable<byte[]> KeyImage(int key, byte[] image)
     {
+        if (IsDock) return [DockCommand("BAT", 0, 0, (byte)(image.Length >> 8), (byte)image.Length, (byte)DockKey(key)), .. image.Chunk(512).Select(part => Feature(513, [0, .. part]))];
         int size = Kind == Family.Original ? 8191 : 1024, head = IsBitmap ? 16 : 8;
         // The first model wants exactly two halves.
         int most = Kind == Family.Original ? (image.Length + 1) / 2 : size - head;
@@ -122,7 +151,7 @@ public sealed record DeckModel(string Name, int[] Products, int Columns, int Row
         });
     }
 
-    public static byte[] Ping() => Feature(32, 0x03, 0x27);
+    public byte[] Ping() => IsDock ? DockCommand("CONNECT") : Feature(32, 0x03, 0x27);
 
     /// <summary>The messages that fill the strip above the dials or the small display.</summary>
     public IEnumerable<byte[]> WindowImage(byte[] image) => HasScreen
@@ -186,6 +215,26 @@ public sealed record DeckLook
     public string Color { get; init; } = FirstColor;
     /// <summary>The name of a file in the app's own folder of key images.</summary>
     public string? Image { get; init; }
+    /// <summary>An icon of the library, by its name, and its own color, or null for one that is seen well on the key.</summary>
+    public string? Icon { get; init; }
+    public string? IconColor { get; init; }
+    /// <summary>How much of the key the icon fills, in percent.</summary>
+    public int IconSize { get; init; } = FirstIconSize;
+    public const int FirstIconSize = 60, LeastIconSize = 25, MostIconSize = 100;
+    public DeckStyle Style { get; init; }
+    /// <summary>A key that turns something on or off in OBS or Discord does not change its look by that.</summary>
+    public bool Still { get; init; }
+    /// <summary>The look while that is on or muted. Without an icon, the own one is crossed over if it can be.</summary>
+    public string OnColor { get; init; } = FirstOnColor;
+    public const string FirstOnColor = "#B91C1C";
+    public string? OnIcon { get; init; }
+    public string? OnImage { get; init; }
+
+    internal DeckLook Repaired() => this with
+    {
+        Label = Label ?? "", Color = Rgb.TryParse(Color, out _) ? Color : FirstColor, OnColor = Rgb.TryParse(OnColor, out _) ? OnColor : FirstOnColor,
+        IconColor = Rgb.TryParse(IconColor, out _) ? IconColor : null, IconSize = IconSize == 0 ? FirstIconSize : Math.Clamp(IconSize, LeastIconSize, MostIconSize), Style = Enum.IsDefined(Style) ? Style : DeckStyle.Plain
+    };
 }
 
 /// <summary>One page of the Stream Deck. What the keys do is in the profile's buttons; this holds how they look.</summary>
@@ -198,6 +247,20 @@ public sealed class DeckPage
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public Dictionary<string, DeckLook> Keys { get; set; } = [];
+    /// <summary>The look that keys on this page get at first, chosen with "Style". Null for the color is the usual one.</summary>
+    public DeckStyle Style { get; set; }
+    public string? StyleColor { get; set; }
+
+    /// <summary>How a key looks for which nothing else has been chosen.</summary>
+    [JsonIgnore] public DeckLook FirstLook => new() { Style = Style, Color = StyleColor ?? DeckLook.FirstColor };
+
+    /// <summary>Gives all keys of the page the same style.</summary>
+    /// <param name="color">Null lets each key keep its own.</param>
+    public void UseStyle(DeckStyle style, string? color)
+    {
+        (Style, StyleColor) = (style, color ?? StyleColor);
+        foreach (var (key, look) in Keys.ToList()) Keys[key] = look with { Style = style, Color = color ?? look.Color, IconColor = color == null ? look.IconColor : null };
+    }
 }
 
 /// <summary>Everything that is drawn on a key.</summary>
@@ -209,8 +272,24 @@ public sealed class DeckPage
 /// <param name="Frame">Which image of an animation is shown. Null for a picture that stands still.</param>
 public sealed record DeckFace(string Text, string Color, string? Image = null, bool Active = false, int? Frame = null, ClockStyle? Clock = null, DeckTool? Tool = null, Load? Load = null)
 {
+    public string? Icon { get; init; }
+    public string? IconColor { get; init; }
+    public int IconSize { get; init; } = DeckLook.FirstIconSize;
+    public DeckStyle Style { get; init; }
+    public DeckWatch? Watch { get; init; }
+    /// <summary>The look while what it follows is on.</summary>
+    public string? OnColor { get; init; }
+    public string? OnIcon { get; init; }
+    public string? OnImage { get; init; }
+    /// <summary>What it follows is on now.</summary>
+    public bool Lit { get; init; }
+
+    public static DeckFace Of(DeckLook l) => new(l.Label, l.Color, l.Image) { Icon = l.Icon, IconColor = l.IconColor, IconSize = l.IconSize, Style = l.Style };
+    /// <summary>Lights up with what it follows.</summary>
+    public DeckFace Following(DeckWatch watch, DeckLook? l) => this with { Watch = watch, OnColor = l?.OnColor ?? DeckLook.FirstOnColor, OnIcon = l?.OnIcon, OnImage = l?.OnImage };
+
     /// <summary>The first line is big, because it is what the key is for.</summary>
-    public bool IsBig => Clock != null || Tool != null || Load != null;
+    public bool IsBig => Clock != null || Tool != null || Load != null || Watch is { Kind: DeckWatchKind.Variable } or { Claude: ClaudeKey.FiveHours or ClaudeKey.Week };
 
     public static readonly DeckFace Empty = new("", "#000000");
 }
@@ -245,6 +324,9 @@ public sealed partial class Config
                 if (look.Color.Equals(DeckLook.OldFirstColor, StringComparison.OrdinalIgnoreCase)) page.Keys[key] = look with { Color = DeckLook.FirstColor };
     }
 
+    /// <summary>What a button turns on or off in OBS or Discord, also when that is the only step of its macro.</summary>
+    public DeckWatch? StateOf(ButtonAction a) => a.Kind == ActionKind.Step ? DeckWatch.Of(a.Step) : a.Kind == ActionKind.Macro && FindMacro(a.MacroId) is { Steps: [var only], Branches: null } ? DeckWatch.Of(only) : null;
+
     /// <param name="describe">Says what the button with this id does, for keys without a text of their own.</param>
     public DeckSetup DeckSetup(Func<string, string> describe, string device = DeviceIds.StreamDeck)
     {
@@ -252,11 +334,11 @@ public sealed partial class Config
         var actions = profile.ButtonsOf(DeviceIds.StreamDeck);
         DeckPageSetup Page(DeckPage p)
         {
-            var faces = p.Keys.ToDictionary(k => k.Key, k => new DeckFace(k.Value.Label, k.Value.Color, k.Value.Image));
+            var faces = p.Keys.ToDictionary(k => k.Key, k => DeckFace.Of(k.Value));
             foreach (var (id, a) in actions)
             {
                 if (DeckPlace.Parse(id) is not { } place || place.Page != p.Id || a.Kind == ActionKind.Disabled) continue;
-                var face = faces.GetValueOrDefault(place.Key) ?? new("", DeckLook.FirstColor);
+                var face = faces.GetValueOrDefault(place.Key) ?? DeckFace.Of(p.FirstLook);
                 if (a is { Kind: ActionKind.Page, Page: DeckPage.Indicator })
                 {
                     // The number comes first, because the end of a long text may be cut.
@@ -278,8 +360,26 @@ public sealed partial class Config
                     faces[place.Key] = face with { Tool = tool };
                     continue;
                 }
+                var look = p.Keys.GetValueOrDefault(place.Key);
+                if (a.Kind == ActionKind.Variable)
+                {
+                    string variable = MacroVariables.Clean(a.Variable);
+                    faces[place.Key] = (face.Text.Length > 0 ? face : face with { Text = variable }) with { Watch = new(DeckWatchKind.Variable, variable) };
+                    continue;
+                }
+                if (a.Kind == ActionKind.Song)
+                {
+                    faces[place.Key] = face with { Watch = new(DeckWatchKind.Song) };
+                    continue;
+                }
+                if (a.Kind is ActionKind.ClaudeUse or ActionKind.ClaudeAnswer)
+                {
+                    faces[place.Key] = face.Following(new(DeckWatchKind.Claude, Claude: a.Claude ?? (a.Kind == ActionKind.ClaudeUse ? ClaudeKey.FiveHours : ClaudeKey.Allow)), look) with { OnColor = look?.OnColor is { } on && on != DeckLook.FirstOnColor ? on : a.Claude == ClaudeKey.Deny ? DeckLook.FirstOnColor : a.Kind == ActionKind.ClaudeUse ? "#B45309" : "#15803D" };
+                    continue;
+                }
+                if (look?.Still != true && StateOf(a) is { } state) face = face.Following(state, look);
                 // A picture says enough by itself.
-                faces[place.Key] = face.Text.Length > 0 || face.Image != null ? face : face with { Text = describe(id) };
+                faces[place.Key] = face.Text.Length > 0 || face.Image != null || face.Icon != null ? face : face with { Text = describe(id) };
             }
             return new(p.Id, p.Name, faces);
         }
@@ -312,11 +412,14 @@ public sealed partial class Profile
 
     public DeckLook? DeckLookOf(DeckPlace p) => DeckPages.FirstOrDefault(x => x.Id == p.Page)?.Keys.GetValueOrDefault(p.Key);
 
+    /// <summary>The look of a key, or the one that it has while nothing is chosen for it.</summary>
+    public DeckLook DeckLookNow(DeckPlace p) => DeckLookOf(p) ?? DeckPages.FirstOrDefault(x => x.Id == p.Page)?.FirstLook ?? new();
+
     /// <summary>Null puts the key back to how it was at first.</summary>
     public void SetDeckLook(DeckPlace p, DeckLook? look)
     {
         if (DeckPages.FirstOrDefault(x => x.Id == p.Page) is not { } page) return;
-        if (look == null || look == new DeckLook()) page.Keys.Remove(p.Key);
+        if (look == null || look == page.FirstLook) page.Keys.Remove(p.Key);
         else page.Keys[p.Key] = look;
     }
 
@@ -349,8 +452,10 @@ public sealed partial class Profile
         foreach (var p in DeckPages)
         {
             p.Name ??= "";
+            if (!Enum.IsDefined(p.Style)) p.Style = DeckStyle.Plain;
+            if (!Rgb.TryParse(p.StyleColor, out _)) p.StyleColor = null;
             p.Keys = (p.Keys ?? []).Where(k => k.Value != null && DeckPlace.IsKey(k.Key))
-                .ToDictionary(k => k.Key, k => k.Value with { Label = k.Value.Label ?? "", Color = Rgb.TryParse(k.Value.Color, out _) ? k.Value.Color : DeckLook.FirstColor });
+                .ToDictionary(k => k.Key, k => k.Value.Repaired());
         }
     }
 }

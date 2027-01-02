@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using DeviceMacro.App.Images;
+using DeviceMacro.App.Videos;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -43,7 +44,9 @@ public sealed class MainWindow : Window
     readonly HomePage _home;
     readonly List<Entry> _entries = [];
     readonly Border _main = new(), _edge = new() { Background = Side };
-    readonly Button _shrink;
+    readonly Button _shrink, _find;
+    readonly SearchLayer _search;
+    readonly StartGuide _guide;
     readonly NoticeBar _notice;
     Entry _open;
     Update? _update;
@@ -63,6 +66,7 @@ public sealed class MainWindow : Window
     public ScimitarPage? Scimitar => First<ScimitarPage>();
     public G27Page? Wheel => First<G27Page>();
     public StickPage? Stick => First<StickPage>();
+    public PanelPage? Panel => First<PanelPage>();
     public SideWinderPage? SideWinder => First<SideWinderPage>();
     public BragiPage? Bragi => First<BragiPage>();
     public BlackWidowPage? BlackWidow => First<BlackWidowPage>();
@@ -79,14 +83,18 @@ public sealed class MainWindow : Window
     public VoicePage? Voice { get; }
     public SoundPage? Sound { get; }
     public RecorderPart Recorder { get; }
+    public PadPart MacroPad { get; }
     public ClipPart ClipMacro { get; }
     public ImagePart ImageMacro { get; }
+    public VideoPart VideoMacro { get; }
     Page Shown => (Page?)_open.Part ?? _home;
 
     public MainWindow(AppModel model)
     {
         _model = model;
-        Themes.Use(Themes.Find(model.Config.Theme));
+        Themes.Use(ThemeMaker.Of(model.Config));
+        TextZoom.Use(model.Config.TextSize);
+        Motion.Use(model.Config.NoMotion);
         Title = "DeviceMacro";
         (Width, Height, MinWidth, MinHeight) = (1390, 900, 1090, 640);
         KeyLabels.Layout = model.Config.KeyboardNow;
@@ -95,10 +103,12 @@ public sealed class MainWindow : Window
         Voice = model.Voice != null ? new VoicePage(model) : null;
         Sound = model.Sound != null ? new SoundPage(model) : null;
         Recorder = new RecorderPart(model);
+        MacroPad = new PadPart(model);
         ClipMacro = new ClipPart(model);
         ImageMacro = new ImagePart(model);
+        VideoMacro = new VideoPart(model);
         model.TitleOf = id => _pages.FirstOrDefault(p => p.Session.Device == id)?.Title ?? id;
-        _home = new HomePage(model, [.. _pages]) { ImageMacro = ImageMacro };
+        _home = new HomePage(model, [.. _pages]) { ImageMacro = ImageMacro, VideoMacro = VideoMacro };
         _home.PartChosen += Open;
         _home.DeviceChosen += page =>
         {
@@ -114,7 +124,15 @@ public sealed class MainWindow : Window
             ShowEdge();
         };
         var list = new StackPanel { Spacing = 6, Margin = new Thickness(8, 10) };
-        list.Children.Add(_shrink);
+        _find = new Button
+        {
+            Height = 32, Padding = new Thickness(8, 0), HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 0, 38, 0), Content = Ui.Row(new MacroEditor.Icon(MacroEditor.Glass, Ui.Muted, 18), new TextBlock { Text = "Search", Foreground = Ui.Muted })
+        };
+        AutomationProperties.SetName(_find, "Search everything");
+        ToolTip.SetTip(_find, "Opens a macro, a device, a setting or a part of the app (Ctrl+K)");
+        _find.Click += (_, _) => model.AskSearch();
+        list.Children.Add(new Panel { Children = { _find, _shrink } });
         _open = Add(list, "Home", new AppLogo(36), null);
         Add(list, new DevicesPart(model, _deviceParts, _pages));
         model.DeviceAdded += session =>
@@ -125,6 +143,14 @@ public sealed class MainWindow : Window
             _home.Add(page, last);
         };
         Add(list, Recorder);
+        Add(list, MacroPad);
+        model.Pads.Asked += place =>
+        {
+            Show();
+            PartWindow.BringForward(this);
+            Open("MacroPad");
+            MacroPad.Choose(place);
+        };
         if (Sound != null) Follow(Add(list, new ListenPart(model, Sound)), Sound.Listener);
         if (Voice != null) Follow(Add(list, new ListenPart(model, Voice)), Voice.Listener);
         Add(list, ClipMacro);
@@ -134,12 +160,21 @@ public sealed class MainWindow : Window
         Add(list, ImageMacro);
         ImageMacro.NewWindow += with => NewImageWindow(with);
         ImageMacro.MovedOut += tab => ((ImagePart)NewImageWindow().Part).TakeTab(tab);
+        Add(list, VideoMacro);
+        Follow(VideoMacro);
         if (model.Clips is { } clips)
             clips.Saved += (take, file, why) =>
             {
                 if (take is { By: null, End.After: ClipAfter.Open or ClipAfter.SaveAndOpen }) Dispatcher.UIThread.Post(() => ShowClip(file, why, take.End));
             };
+        if (model.ScreenRecorder is { } films)
+        {
+            var ui = Dispatcher.UIThread;
+            films.Ended += take => ui.Post(() => { if (take.By is VideoPart part && TopLevel.GetTopLevel(part) is Window w) PartWindow.BringForward(w); });
+            films.Saved += take => { if (take.Opens) ui.Post(() => ShowFilm(take)); };
+        }
         model.Screenshots.Open = (picture, file, minimized, tab) => Dispatcher.UIThread.Post(() => ShowShot(picture, file, minimized, tab));
+        model.ScreenAsked += CaptureScreen;
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
 
@@ -147,7 +182,11 @@ public sealed class MainWindow : Window
         var root = new Grid { RowDefinitions = new("Auto,*"), Margin = new Thickness(16, 10, 16, 16), Children = { _notice, _main } };
         Grid.SetRow(_main, 1);
         DockPanel.SetDock(_edge, Dock.Left);
-        Content = new DockPanel { Children = { _edge, root } };
+        (_search, _guide) = (new SearchLayer(Find), new StartGuide(model));
+        _home.GuideAsked += ShowGuide;
+        // ClipMacro needs the most room for its buttons.
+        Content = new TextZoom(new Panel { Children = { new DockPanel { Children = { _edge, root } }, _search, _guide } }, new(1180, MinHeight));
+        TextZoom.Grow(this);
 
         model.Reloaded += Reload;
         model.UpdateFound += update => _update = update;
@@ -157,7 +196,15 @@ public sealed class MainWindow : Window
             foreach (var p in Parts) p.Refresh();
         };
         model.InMainWindow = listener => _open.Part is ListenPart { Page: var page } && page.Listener == listener;
-        PartWindow.Watch(this, () => Shown);
+        PartWindow.Watch(this, () => _search.IsVisible || _guide.IsVisible ? null : Shown);
+        PartWindow.WatchSearch(this, model);
+        model.ButtonAsked += ShowButton;
+        model.SearchAsked += () =>
+        {
+            if (!IsVisible) Show();
+            PartWindow.BringForward(this);
+            if (!_guide.IsVisible) _search.Open();
+        };
         ShowEdge();
         Open(_open);
         Reload();
@@ -182,6 +229,7 @@ public sealed class MainWindow : Window
         PowerplaySession mat => new PowerplayPage(_model, mat),
         G27Session wheel => new G27Page(_model, wheel),
         StickSession stick => new StickPage(_model, stick),
+        PanelSession panel => new PanelPage(_model, panel),
         ControllerSession pad => new ControllerPage(_model, pad),
         LaunchpadSession launchpad => new LaunchpadPage(_model, launchpad),
         DeckSession deck => new StreamDeckPage(_model, deck),
@@ -265,6 +313,7 @@ public sealed class MainWindow : Window
         _shrink.HorizontalAlignment = small ? HorizontalAlignment.Center : HorizontalAlignment.Right;
         ToolTip.SetTip(_shrink, small ? "Show the names" : "Show only the logos");
         AutomationProperties.SetName(_shrink, small ? "Show the names" : "Show only the logos");
+        _find.IsVisible = !small;
         foreach (var e in _entries)
         {
             e.Label.IsVisible = !small;
@@ -284,8 +333,65 @@ public sealed class MainWindow : Window
         _open = entry;
         ShowEdge();
         // Macros are shared, so another part may have changed them.
-        if (_main.Child != Shown) Shown.Refresh();
+        if (_main.Child == Shown) return;
+        Shown.Refresh();
         _main.Child = Shown;
+        Motion.Fade(_main, 0.3f);
+    }
+
+    /// <summary>From a badge of a macro to the button that plays it.</summary>
+    void ShowButton(string device, string button)
+    {
+        if (DeviceIds.KindOf(device) is DeviceIds.Voice or DeviceIds.Sound)
+        {
+            string part = DeviceIds.KindOf(device) == DeviceIds.Voice ? "VoiceMacro" : "SoundMacro";
+            if (_entries.Any(e => e.Name == part)) Open(part);
+            return;
+        }
+        if (_pages.FirstOrDefault(p => p.Session.Device == device) is not { Status.Present: true, Session.Off: false } page)
+        {
+            _model.Say($"{_model.NameOf(device) ?? "This device"} is not connected, so its buttons can't be shown now.");
+            return;
+        }
+        if (_deviceParts[0].Show(page)) Open("DeviceMacro");
+        page.GoTo(button);
+        // Which profile is in use is never changed by only looking.
+        if (_model.ProfileOf(device).ActionOf(device, button) == null)
+            _model.Say($"This button has the macro in {string.Join(", ", _model.Config.Profiles.Where(p => p.ActionOf(device, button) != null).Select(p => $"the profile {p.Name}"))}. {page.Title} now uses {_model.ProfileOf(device).Name}, which can be changed above the picture.");
+    }
+
+    /// <summary>For a person who has just begun, and again from the settings.</summary>
+    public void ShowGuide() => _guide.Open();
+
+    /// <summary>Everything that can be opened with a name: the parts, the devices, the macros, the settings, and a few things to do.</summary>
+    IReadOnlyList<SearchItem> Find(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        void Settings(Action then)
+        {
+            Open("Home");
+            _home.OpenSettings();
+            then();
+        }
+        List<SearchItem> all =
+        [
+            .. _entries.Select(e => new SearchItem(e.Name, "Part of the app", () => Open(e), e.Name switch
+            {
+                "Home" => "start front page", "DeviceMacro" => "devices buttons lights", "Macro Recorder" => "record macros steps edit", "MacroPad" => "floating buttons grid screen overlay", "SoundMacro" => "sounds listen clap", "VoiceMacro" => "speech words listen microphone",
+                "ClipMacro" => "sound editor audio wave mp3 cut", "ImageMacro" => "picture photo editor draw qr", "VideoMacro" => "video movie editor cut", _ => ""
+            })),
+            .. _pages.Where(p => p.Status.Present || p.Session.Off).Select(p => new SearchItem(p.Title, p.Session.Off ? "Device, disabled" : "Device", () =>
+            {
+                if (_deviceParts[0].Show(p)) Open("DeviceMacro");
+            }, "device buttons", 1)),
+            .. _model.Config.Macros.Select(m => new SearchItem(m.Name, "Macro", () => _ = OpenRecent(new(RecentKind.Macro, m.Id, DateTime.UtcNow)), $"macro {_model.Config.Folders.FirstOrDefault(f => f.Id == m.Folder)?.Name}", 1)),
+            new("Settings", "Home page", () => Settings(() => { }), "options preferences", 1),
+            new("Stop all macros", "Do now", _model.StopMacros, "emergency end", 2),
+            new("Check for updates", "Do now", () => { Open("Home"); _ = _model.CheckForUpdate(); }, "new version", 2)
+        ];
+        // The settings are opened first, and then the right place in them.
+        all.AddRange(_home.FindSettings(text).Select(s => s with { Go = () => Settings(s.Go), About = s.About.StartsWith("Settings") ? s.About : $"Settings › {s.About}", Order = s.Order + 1 }));
+        return Search.Find(all, text);
     }
 
     /// <summary>Opens what was open before. Something else that is open stays open, and then this gets a window of its own.</summary>
@@ -327,6 +433,20 @@ public sealed class MainWindow : Window
                 await ClipMacro.OpenTab(item.Id);
             }
         }
+        else if (item.Kind == RecentKind.Video)
+        {
+            if (_videoWindows.FirstOrDefault(w => ((VideoPart)w.Part).HasFile(item.Id)) is { } its)
+            {
+                its.BringForward();
+                ((VideoPart)its.Part).ShowFile(item.Id);
+            }
+            else if (!VideoMacro.Free) await ((VideoPart)NewVideoWindow().Part).OpenProject(item.Id);
+            else
+            {
+                Open("VideoMacro");
+                await VideoMacro.OpenProject(item.Id);
+            }
+        }
         else if (_imageWindows.FirstOrDefault(w => ((ImagePart)w.Part).HasFile(item.Id)) is { } its)
         {
             its.BringForward();
@@ -347,6 +467,7 @@ public sealed class MainWindow : Window
     {
         if (entry.Part == ClipMacro) return NewClipWindow();
         if (entry.Part == ImageMacro) return NewImageWindow();
+        if (entry.Part == VideoMacro) return NewVideoWindow();
         var last = entry.More.LastOrDefault(m => m.Window != null)?.Window ?? (Window)this;
         var extra = entry.More.FirstOrDefault(m => m.Window == null);
         if (extra == null)
@@ -378,6 +499,7 @@ public sealed class MainWindow : Window
     {
         DevicesPart => new DevicesPart(_model, _deviceParts, _pages),
         RecorderPart => new RecorderPart(_model),
+        PadPart => new PadPart(_model),
         ListenPart { Page: VoicePage } => new ListenPart(_model, new VoicePage(_model, number)),
         ListenPart { Page: SoundPage } => new ListenPart(_model, new SoundPage(_model, number)),
         _ => throw new NotSupportedException(entry.Name)
@@ -466,6 +588,71 @@ public sealed class MainWindow : Window
         return w;
     }
 
+    readonly List<PartWindow> _videoWindows = [];
+    internal IReadOnlyList<PartWindow> VideoWindows => _videoWindows;
+
+    void Follow(VideoPart part)
+    {
+        part.NewWindow += () => NewVideoWindow();
+        part.FileAsked += item => _ = OpenRecent(item);
+        part.MovedOut += tab => ((VideoPart)NewVideoWindow().Part).TakeTab(tab);
+        part.PictureAsked += (picture, name) =>
+        {
+            if (!ImageMacro.CanTake) NewImageWindow((ImageDoc.Of(picture), name, null));
+            else
+            {
+                Open("ImageMacro");
+                PartWindow.BringForward(this);
+                ImageMacro.AddTab(ImageDoc.Of(picture), name);
+            }
+        };
+    }
+
+    /// <summary>A recording of the screen comes to the VideoMacro that started it, or to one in a window of its own.</summary>
+    void ShowFilm(ScreenTake take)
+    {
+        var part = take.By as VideoPart;
+        if (part?.Free != true || TopLevel.GetTopLevel(part) == null)
+        {
+            // The main window is left alone, because the macro may be open there.
+            var w = _videoWindows.LastOrDefault(w => ((VideoPart)w.Part).Free) ?? NewVideoWindow(take.Minimized);
+            part = (VideoPart)w.Part;
+            if (!take.Minimized) w.BringForward();
+        }
+        _ = part.OpenRecording(take.File, take.Note);
+    }
+
+    /// <summary>One more VideoMacro, with projects of its own.</summary>
+    public PartWindow NewVideoWindow(bool minimized = false)
+    {
+        var part = new VideoPart(_model);
+        var w = new PartWindow(_model, part, () => _ = UpdateNow()) { Icon = Icon, WindowStartupLocation = WindowStartupLocation.Manual, Position = Below(_videoWindows.LastOrDefault() ?? (Window)this) };
+        if (minimized) (w.ShowActivated, w.WindowState) = (false, WindowState.Minimized);
+        part.NameChanged += name => w.Title = name.Length == 0 ? part.Title : $"{name} - {part.Title}";
+        Follow(part);
+        bool sure = false;
+        w.Closing += (_, e) =>
+        {
+            if (sure || part.AllSaved && !part.Busy || e.CloseReason != WindowCloseReason.WindowClosing) return;
+            e.Cancel = true;
+            // A video that is being made is stopped first with its own button.
+            if (!part.Busy)
+                part.IfAllSaved(() =>
+                {
+                    sure = true;
+                    w.Close();
+                });
+        };
+        w.Closed += (_, _) =>
+        {
+            _videoWindows.Remove(w);
+            part.Leave();
+        };
+        _videoWindows.Add(w);
+        w.Show();
+        return w;
+    }
+
     /// <summary>A screenshot of a macro comes to ImageMacro: a tab in the window that was opened last, or a window of its own.</summary>
     void ShowShot(Picture picture, string? file, bool minimized, bool tab)
     {
@@ -473,6 +660,46 @@ public sealed class MainWindow : Window
         var w = (tab ? _imageWindows.LastOrDefault(w => ((ImagePart)w.Part).CanTake) : null) ?? NewImageWindow(minimized: minimized);
         ((ImagePart)w.Part).TakeShot(picture, file);
         if (!minimized) w.BringForward();
+    }
+
+    bool _captures;
+
+    /// <summary>A shortcut captures the screen while any program is in front. The picture comes to ImageMacro, and it is copied too, so that it can be pasted at once.</summary>
+    async void CaptureScreen(HotKeys.Use use)
+    {
+        if (_captures) return;
+        _captures = true;
+        try
+        {
+            var after = _model.Config.ShotAfter;
+            bool minimized = _model.Config.ShotMinimized;
+            if (await ScreenPick.Anywhere(_model, use, after == ShotAfter.Save || minimized) is not var (picture, tells)) return;
+            string? file = null;
+            if (after != ShotAfter.Open)
+                try { file = await Task.Run(() => ImagePlaces.SaveShot(_model.Config, picture)); }
+                catch (Exception e)
+                {
+                    // It is opened then, so that the picture is not lost.
+                    Log.Write($"The screenshot could not be saved: {e}");
+                    (after, tells) = (ShotAfter.Open, $"It could not be saved: {e.Message} {tells}");
+                }
+            if (file != null) _model.Remember(RecentKind.Image, file);
+            if (after == ShotAfter.Save)
+            {
+                _model.Say($"The screenshot was saved: {file}");
+                if (Clipboard is { } board) await ImageMacro.PutImage(board, new(new MemoryStream(ImageFiles.Encode(ImagePart.FromScreen(picture), ".png"))));
+                return;
+            }
+            var w = _imageWindows.LastOrDefault(w => ((ImagePart)w.Part).CanTake) ?? NewImageWindow(minimized: minimized);
+            if (!minimized) w.BringForward();
+            await ((ImagePart)w.Part).TakeAndCopy(picture, file, tells);
+        }
+        catch (Exception e)
+        {
+            Log.Write($"The screen could not be captured: {e}");
+            _model.Say($"The screen could not be captured: {e.Message}");
+        }
+        finally { _captures = false; }
     }
 
     /// <summary>The recordings that are being opened. One that comes to a tab waits for them, because a window opens only one at a time.</summary>
@@ -514,28 +741,29 @@ public sealed class MainWindow : Window
         });
     }
 
-    /// <summary>Before the program quits: asks about each image and sound that is not saved, in its own window, and then goes on.</summary>
-    public void IfWorkSaved(Action then) => IfWorkSaved(then, [ImageMacro, .. _imageWindows.Select(w => w.Part), ClipMacro, .. _clipWindows.Select(w => w.Part)]);
+    /// <summary>Before the program quits: asks about each image, video and sound that is not saved, in its own window, and then goes on.</summary>
+    public void IfWorkSaved(Action then) => IfWorkSaved(then, [ImageMacro, .. _imageWindows.Select(w => w.Part), VideoMacro, .. _videoWindows.Select(w => w.Part), ClipMacro, .. _clipWindows.Select(w => w.Part)]);
 
     void IfWorkSaved(Action then, List<AppPart> left)
     {
-        if (left.FirstOrDefault(p => p is ImagePart { AllSaved: false } or ClipPart { Saved: false }) is not { } part)
+        if (left.FirstOrDefault(p => p is ImagePart { AllSaved: false } or VideoPart { AllSaved: false } or VideoPart { Busy: true } or ClipPart { Saved: false }) is not { } part)
         {
             then();
             return;
         }
-        if (_imageWindows.Concat(_clipWindows).FirstOrDefault(w => w.Part == part) is { } its) its.BringForward();
+        if (_imageWindows.Concat(_videoWindows).Concat(_clipWindows).FirstOrDefault(w => w.Part == part) is { } its) its.BringForward();
         else
         {
             // It may be only an icon by the clock, or show another part.
             Show();
             PartWindow.BringForward(this);
-            Open(part is ImagePart ? "ImageMacro" : "ClipMacro");
+            Open(part.Title);
         }
         void Next() => IfWorkSaved(then, [.. left.Where(p => p != part)]);
         Dispatcher.UIThread.Post(() =>
         {
             if (part is ImagePart images) images.IfAllSaved(Next);
+            else if (part is VideoPart videos) videos.IfAllSaved(Next);
             else ((ClipPart)part).IfSavedToQuit(Next);
         }, DispatcherPriority.Background);
     }

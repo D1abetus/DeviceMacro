@@ -38,7 +38,8 @@ public abstract class Dialog : Window
         ends.HorizontalAlignment = HorizontalAlignment.Right;
         ends.Margin = new Thickness(0, 18, 0, 0);
         DockPanel.SetDock(ends, Dock.Bottom);
-        Content = new DockPanel { Margin = new Thickness(20), Children = { ends, _body } };
+        Content = new TextZoom(new DockPanel { Margin = new Thickness(20), Children = { ends, _body } });
+        Motion.FadeIn(this);
         AddHandler(KeyDownEvent, (_, e) => OnKey(e, true), RoutingStrategies.Tunnel, true);
         AddHandler(KeyUpEvent, (_, e) => OnKey(e, false), RoutingStrategies.Tunnel, true);
     }
@@ -69,14 +70,28 @@ public sealed class LayoutWindow : Dialog
         var box = Ui.Choice(KeyLabels.Layouts, model.Config.KeyboardNow, model.SetLayout);
         box.Width = 300;
         var hint = Ui.Hint("The keyboard picture and the names of keys in macros follow this. American keyboards have a flat Enter, and the others a tall one.");
-        hint.MaxWidth = 380;
+        (hint.MaxWidth, hint.HorizontalAlignment) = (380, HorizontalAlignment.Left);
         var glow = new CheckBox { Content = "Glow behind the page in the color of the device's lights", IsChecked = !model.Config.PlainDevices };
         glow.IsCheckedChanged += (_, _) =>
         {
             model.Config.PlainDevices = glow.IsChecked != true;
             model.Touch();
         };
-        var body = Ui.Column(ShortcutRow.StopAll(model), glow);
+        CheckBox Check(string text, string tip, bool on, Action<bool> change)
+        {
+            var box = new CheckBox { Content = text, IsChecked = on };
+            ToolTip.SetTip(box, tip);
+            box.IsCheckedChanged += (_, _) =>
+            {
+                change(box.IsChecked == true);
+                model.Touch();
+            };
+            return box;
+        }
+        var body = Ui.Column(ShortcutRow.StopAll(model), glow,
+            Check("Show the lights faintly in the picture also in the Macro section", "The colors of the lights show around the keys and behind the mouse while you choose what the buttons do", model.Config.LightsInPictures, on => model.Config.LightsInPictures = on),
+            Check("Tell at the edge of the screen when the profile or DPI changes", "A small bubble for a moment, while another program is in front. A game that has the whole screen for itself covers it.", !model.Config.NoChangeNotices, on => model.Config.NoChangeNotices = !on),
+            Check("Tell when a new device is plugged in", "Says if DeviceMacro can use it", !model.Config.NoNewDeviceNotices, on => model.Config.NoNewDeviceNotices = !on));
         if (keyboard) body.Children.InsertRange(0, [Ui.Field("Keyboard layout", box), hint]);
         SetBody(body);
     }
@@ -244,7 +259,7 @@ public sealed class RecorderSettingsWindow : Dialog
         var tabs = new TabControl
         {
             Width = 560, Height = 610, Padding = new Thickness(0, 14, 0, 0),
-            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()), Tab("Look", Look()) }
+            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()), Tab("Look", Look()), Tab("Variables", Kept()) }
         };
         tabs.SelectionChanged += (_, _) => { foreach (var p in _pickers) p.Stop(); };
         SetBody(tabs);
@@ -309,6 +324,33 @@ public sealed class RecorderSettingsWindow : Dialog
             Check("Show only the pictures of the step menus", S.SmallMenus, v => S.SmallMenus = v));
     }
 
+    /// <summary>The variables that are kept after the app closes.</summary>
+    Control Kept()
+    {
+        var list = new StackPanel { Spacing = 6 };
+        void Show()
+        {
+            list.Children.Clear();
+            var all = _model.Variables.Remembered();
+            if (all.Count == 0) list.Children.Add(new TextBlock { Text = "No variable is kept yet." });
+            foreach (var (name, value) in all)
+            {
+                var forget = Ui.Button("Forget", () => { _model.Variables.Remember(name, false); Show(); }, "The value is not kept any more after DeviceMacro closes");
+                AutomationProperties.SetName(forget, $"Forget {name}");
+                var box = new TextBox { Text = value, AcceptsReturn = value.Contains('\n'), MaxHeight = 90 };
+                AutomationProperties.SetName(box, name);
+                box.TextChanged += (_, _) => { if (box.Text is { } t && t.Length <= MacroVariables.MostLetters) _model.Variables.Set(name, t); };
+                var row = new Grid { ColumnDefinitions = new("150,*,Auto"), ColumnSpacing = 8 };
+                row.Children.AddRange([new TextBlock { Text = name, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }, box, forget]);
+                Grid.SetColumn(box, 1);
+                Grid.SetColumn(forget, 2);
+                list.Children.Add(row);
+            }
+        }
+        Show();
+        return Ui.Column(list, Ui.Hint("These variables keep their values when DeviceMacro closes. A macro asks for it in the step Create variable. They are saved as plain text on this computer."));
+    }
+
     /// <summary>Blocking is only allowed after the shortcut that stops it has been seen to work.</summary>
     CheckBox Block(string text, bool mouse, bool now, Action<bool> set)
     {
@@ -349,6 +391,14 @@ public sealed class RecorderSettingsWindow : Dialog
         Way("Clicks, with a random way of the mouse between them", MouseRecording.Paths);
         ways.Children.Add(amount);
         amount.IsVisible = S.Mouse == MouseRecording.Paths;
+        var window = Check("Count the spots from the corner of the window in front", S.RecordInWindow, v => S.RecordInWindow = v);
+        ToolTip.SetTip(window, "The macro then works also when the window has been moved. Recorded movements stay where they were on the screen.");
+        var pictures = Check("Smart recording: take a small picture at each click", S.RecordPictures, v => S.RecordPictures = v);
+        var smart = Ui.Hint("The macro then finds the button by its picture also when it has moved. The pictures are saved in the macro on this computer.");
+        smart.Margin = new Thickness(28, 0, 0, 0);
+        var more = Ui.Column(window, pictures, smart);
+        more.Margin = new Thickness(0, 8, 0, 0);
+        ways.Children.Add(more);
         ways.IsEnabled = S.RecordMouse;
         return Ui.Column(
             Check("Record the keyboard", S.RecordKeyboard, v => S.RecordKeyboard = v),

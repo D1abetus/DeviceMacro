@@ -205,7 +205,13 @@ public sealed class Recorder
         }
         var ignored = settings.OwnKeys().Where(k => !InputKeys.IsModifier(k)).ToList();
         _recordingFor = editor;
-        lock (_lock) _recording = new MacroRecorder(settings, ignored);
+        lock (_lock) _recording = new MacroRecorder(settings, ignored, () => _model.Desktop?.FrontWindow(), around =>
+        {
+            if (_model.Desktop is not { } desk || around.Within(desk.Screens()) is not { IsEmpty: false } area) return null;
+            try { return (area, desk.Look(area)); }
+            // Windows lets nobody read the screen now. The click is recorded by its spot alone.
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
+        });
         _watch = _watcher.Watch(settings.RecordKeyboard, settings.RecordMouse, e =>
         {
             if (e.Kind == SeenKind.Button && OnOwnBar(e.X, e.Y)) return false;

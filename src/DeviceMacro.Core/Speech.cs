@@ -15,7 +15,17 @@ public interface ISpeechEngine : IDisposable
     (string Text, double[] Scores) Recognize(float[] audio, IReadOnlyList<string> words, VoiceLanguage language);
     /// <summary>False when the model has no way to spell the word.</summary>
     bool Supports(string word);
+    /// <summary>The words that were said, with the seconds when they were. The audio is 16 kHz. An engine that does not know the times spreads them evenly.</summary>
+    IReadOnlyList<SaidWord> Listen(float[] audio, VoiceLanguage language)
+    {
+        var words = Recognize(audio, [], language).Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        double each = audio.Length / 16000.0 / Math.Max(1, words.Length);
+        return [.. words.Select((w, i) => new SaidWord(w, i * each, (i + 1) * each))];
+    }
 }
+
+/// <param name="From">In seconds from the start of the sound.</param>
+public readonly record struct SaidWord(string Text, double From, double To);
 
 public interface ISpeechLoader
 {
@@ -145,8 +155,6 @@ public sealed class ParakeetEngine : ISpeechEngine
 
     static bool IsLatin(int c) => c is >= 'A' and <= 'z' or >= 0xC0 and <= 0x2AF or >= 0x1E00 and <= 0x1EFF or >= 0x2C60 and <= 0x2C7F
         or >= 0xA722 and <= 0xA7FF or >= 0xFB00 and <= 0xFB06 or >= 0xFF21 and <= 0xFF5A;
-
-    internal IEnumerable<string> ForeignTokens => _tokens.Where((_, i) => _foreign[i]);
 
     // --- text --------------------------------------------------------------------------
 
@@ -291,7 +299,8 @@ public sealed class ParakeetEngine : ISpeechEngine
     }
 
     /// <summary>Writes down what was said, always taking the likeliest next token.</summary>
-    int[] Transcribe(Encoded sound, int[] before)
+    /// <param name="times">Gets the frame of each token.</param>
+    int[] Transcribe(Encoded sound, int[] before, List<int>? times = null)
     {
         List<int> said = [.. before];
         for (int t = 0, stay = 0; t < sound.Count;)
@@ -306,6 +315,7 @@ public sealed class ParakeetEngine : ISpeechEngine
             if (best != Blank)
             {
                 said.Add(best);
+                times?.Add(t);
                 stay++;
             }
             if (best == Blank || stay > 5) step = Math.Max(step, 1);
@@ -399,6 +409,25 @@ public sealed class ParakeetEngine : ISpeechEngine
 
     /// <summary>How far below the free text a word may be, in logarithms, before its score is 0.</summary>
     static double Scale(VoiceLanguage language) => language == VoiceLanguage.Finnish ? 20 : 10;
+
+    public IReadOnlyList<SaidWord> Listen(float[] audio, VoiceLanguage language)
+    {
+        var (prompt, before) = Prompt(language);
+        var sound = EncodeSound([.. prompt, .. audio]).From(prompt.Length / Frame);
+        List<int> times = [];
+        var ids = Transcribe(sound, before, times);
+        List<SaidWord> all = [];
+        foreach (var (i, id) in ids.Index())
+        {
+            // A token that begins a word has this sign in front.
+            string text = _tokens[id];
+            double at = times[i] * (double)Frame / Rate, end = Math.Min(at + 0.24, audio.Length / (double)Rate);
+            if (all.Count == 0 || text.StartsWith('▁')) all.Add(new(text.Replace("▁", ""), at, end));
+            // A full stop can come long after the word itself.
+            else all[^1] = new(all[^1].Text + text, all[^1].From, text.Any(char.IsLetterOrDigit) ? end : all[^1].To);
+        }
+        return [.. all.Where(w => w.Text.Length > 0)];
+    }
 
     public (string Text, double[] Scores) Recognize(float[] audio, IReadOnlyList<string> words, VoiceLanguage language)
     {
@@ -511,9 +540,14 @@ public sealed class SpeechCutter : IDisposable
         _speech.Add(block);
         if (speech > 0.35f) (_voiced, _quiet) = (_voiced + 1, 0);
         else _quiet++;
-        if (_quiet < EndBlocks && _speech.Count < LongestBlocks) return null;
-        var done = _speech;
-        (_speech, _before) = (null, done[^4..]);
+        return _quiet < EndBlocks && _speech.Count < LongestBlocks ? null : End();
+    }
+
+    /// <summary>Ends what is being said without waiting for a silence. Returns it, or null when nobody was speaking.</summary>
+    public float[]? End()
+    {
+        if (_speech is not { } done) return null;
+        (_speech, _before) = (null, done[^Math.Min(4, done.Count)..]);
         return _voiced >= FewestVoiced && done.Max(b => TensorPrimitives.MaxMagnitude(b)) is var loudest && Math.Abs(loudest) > 0.006f ? [.. done.SelectMany(b => b)] : null;
     }
 

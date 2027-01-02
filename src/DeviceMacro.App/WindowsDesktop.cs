@@ -146,6 +146,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         return now;
     }
 
+    public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Picture picture) => WindowsText.Read(picture, CancellationToken.None);
+
     public Task<Area?> DrawArea(int timeout, CancellationToken stop) => ScreenPick.ForMacro(this, timeout, stop);
 
     public IReadOnlyList<ScreenCode> ReadCodes(Area a)
@@ -189,6 +191,18 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     public IReadOnlyList<string> SoundPrograms() => AppSound.Programs();
     public bool ChangeSound(string program, int? volume, Turn turn) => AppSound.Change(program, volume, turn);
+
+    public int? SystemVolume() => WindowsSound.Volume();
+    public void SetSystemVolume(int? volume, Turn turn) => WindowsSound.Change(true, volume, turn);
+    public void SetMicrophone(Turn turn) => WindowsSound.Change(false, null, turn);
+    public void UseSoundDevice(string name, bool playing) => WindowsSound.Use(name, playing);
+    public Task SetBrightness(int percent, CancellationToken stop) => WindowsScreen.SetBrightness(percent, command => PowerShell(command, false, stop), stop);
+    public void TurnScreenOff() => WindowsScreen.TurnOff();
+    public void SetDarkMode(Turn turn) => WindowsScreen.Dark(turn);
+    public void KeepAwake(Turn turn) => WindowsScreen.KeepAwake(turn);
+    public IReadOnlyList<string> Cameras() => WindowsCamera.Names();
+    public Picture TakePhoto(string? camera, CancellationToken stop) => WindowsCamera.Take(camera, stop);
+    public Task ShowPicture(Picture picture, string title, CancellationToken stop) => Dispatcher.UIThread.InvokeAsync(() => PictureWindow.Show(picture, title, stop));
 
     public void Recycle(string path)
     {

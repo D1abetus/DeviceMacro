@@ -93,6 +93,10 @@ public static class G502X
         new("G502 Proteus Spectrum", 0xC332, 0),
         new("G502 Proteus Core", 0xC07D, 0),
         new("G900", 0xC081, 0x4053, Own: OfG900),
+        new("G903", 0xC086, 0x4067, Own: OfG900),
+        new("G903 HERO", 0xC091, 0x4087, Own: OfG900),
+        new("G703", 0xC087, 0x4070, Own: OfSix),
+        new("G703 HERO", 0xC090, 0x4086, Own: OfSix),
         new("G PRO Wireless", 0xC088, 0x4079, Own: OfGPro),
         new("G305", 0, 0x4074, Own: OfSix),
         new("G203", 0xC092, 0, Own: OfSix) { Also = [0xC084, 0xC09D] },
@@ -113,13 +117,13 @@ public static class G502X
     public static G502Model ByName(string name)
     {
         bool Has(string part) => name.Contains(part, StringComparison.OrdinalIgnoreCase);
-        string wanted = Has("G305") || Has("G304") ? "G305" : Has("G203") || Has("G102") || Has("G103") ? "G203" : Has("G403") ? Has("Wireless") ? "G403 Wireless" : "G403" : Has("G402") ? "G402" : Has("G900") ? "G900" : Has("G PRO") ? "G PRO Wireless" : Has("G502 X") ? Has("PLUS") ? "G502 X PLUS" : Has("LIGHTSPEED") ? "G502 X LIGHTSPEED" : "G502 X"
+        string wanted = Has("G305") || Has("G304") ? "G305" : Has("G203") || Has("G102") || Has("G103") ? "G203" : Has("G403") ? Has("Wireless") ? "G403 Wireless" : "G403" : Has("G402") ? "G402" : Has("G900") ? "G900" : Has("G903") ? Has("HERO") ? "G903 HERO" : "G903" : Has("G703") ? Has("HERO") ? "G703 HERO" : "G703" : Has("G PRO") ? "G PRO Wireless" : Has("G502 X") ? Has("PLUS") ? "G502 X PLUS" : Has("LIGHTSPEED") ? "G502 X LIGHTSPEED" : "G502 X"
             : Has("HERO") ? "G502 HERO" : Has("LIGHTSPEED") ? "G502 LIGHTSPEED" : Has("RGB") ? "G502 Proteus Spectrum" : "G502 Proteus Core";
         return Models.First(m => m.Name == wanted);
     }
 
     public static bool IsReceiver(int productId) => productId is 0xC539 or 0xC53A or 0xC53D or 0xC53F or 0xC541 or 0xC545 or 0xC547 or 0xC54D;
-    public static bool IsName(string name) => new[] { "G502", "G900", "G PRO Wireless", "G305", "G304", "G203", "G102", "G103", "G403", "G402" }.Any(n => name.Contains(n, StringComparison.OrdinalIgnoreCase));
+    public static bool IsName(string name) => new[] { "G502", "G900", "G903", "G703", "G PRO Wireless", "G305", "G304", "G203", "G102", "G103", "G403", "G402" }.Any(n => name.Contains(n, StringComparison.OrdinalIgnoreCase));
 
     const int DpiAt = 3, ButtonsAt = 32;
 

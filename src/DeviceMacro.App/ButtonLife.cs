@@ -24,7 +24,10 @@ sealed class SortLook
     public IBrush Tint { get; }
     public IBrush DarkInk { get; }
     public IPen DarkEdge { get; }
+    /// <summary>For a picture that follows the theme.</summary>
+    public IBrush PictureInk { get; }
     public IPen DarkLine { get; }
+    readonly IPen PictureLine;
 
     SortLook(string name, string color, string shape)
     {
@@ -34,6 +37,9 @@ sealed class SortLook
         DarkInk = new SolidColorBrush(Color.FromRgb(Lift(Color.R), Lift(Color.G), Lift(Color.B))).ToImmutable();
         DarkEdge = new Pen(new SolidColorBrush(Color), 2).ToImmutable();
         DarkLine = new Pen(DarkInk, 2.2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round).ToImmutable();
+        string lifted = Color.FromRgb(Lift(Color.R), Lift(Color.G), Lift(Color.B)).ToString(), dark = PictureTone.Legend(Color, true).ToString();
+        PictureInk = Themes.Brush(t => t.Light ? dark : lifted);
+        PictureLine = new Pen(PictureInk, 2.2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
     }
 
     const string Play = "M7.5,5 L18.5,12 L7.5,19 Z";
@@ -53,9 +59,10 @@ sealed class SortLook
     /// <summary>Null when nothing is set, also when the macro has been deleted.</summary>
     public static ButtonSort? SortOf(Config config, ButtonAction? a)
     {
-        static bool Sounds(StepKind k) => k is StepKind.Sound or StepKind.StopSounds or StepKind.PlayClip or StepKind.Record or StepKind.AppVolume or StepKind.Media;
+        static bool Sounds(StepKind k) => k is StepKind.Sound or StepKind.StopSounds or StepKind.PlayClip or StepKind.SaveLast or StepKind.Record or StepKind.AppVolume or StepKind.Media;
         return a?.Kind switch
         {
+            ActionKind.Default when a.Ways is { } ways => ways.Values.Select(w => SortOf(config, w)).FirstOrDefault(s => s != null),
             null or ActionKind.Default => null,
             ActionKind.Disabled => ButtonSort.Disabled,
             ActionKind.Macro => config.FindMacro(a.MacroId) is not { } m ? null : m.AllSteps.Any() && m.AllSteps.All(s => s.Kind == StepKind.Sound) ? ButtonSort.Sound : ButtonSort.Macro,
@@ -67,7 +74,10 @@ sealed class SortLook
     }
 
     /// <summary>The second line about a button, such as "3 steps · 2sec".</summary>
-    public static string Detail(Config config, ButtonAction a) => a.Kind switch
+    public static string Detail(Config config, ButtonAction a) => a.Ways is not { } ways ? DetailOf(config, a)
+        : a.Kind == ActionKind.Default ? "Plain press as usual" : $"{DetailOf(config, a)} · +{ways.Count} {(ways.Count == 1 ? "way" : "ways")}";
+
+    static string DetailOf(Config config, ButtonAction a) => a.Kind switch
     {
         ActionKind.Macro when config.FindMacro(a.MacroId) is { } m => m.AllSteps.Count() is > 0 and var n ? AppModel.Count(n, "step") + ($"{MacroTime.Of(m, id => config.FindMacro(id))}" is not "0ms" and var time ? $" · {time}" : "") : "No steps yet",
         ActionKind.Disabled => "Does nothing",
@@ -78,7 +88,8 @@ sealed class SortLook
         ActionKind.Axis => "Game controller",
         ActionKind.Midi => "MIDI",
         ActionKind.Page => "Page",
-        ActionKind.Step => a.Step?.Kind switch { StepKind.Obs => "OBS", StepKind.Discord => "Discord", StepKind.Record or StepKind.PlayClip => "ClipMacro", StepKind.AppVolume => "Volume", _ => "Action" },
+        ActionKind.Layer => "While held",
+        ActionKind.Step => a.Step?.Kind switch { StepKind.Obs => "OBS", StepKind.Discord => "Discord", StepKind.Record or StepKind.PlayClip or StepKind.SaveLast => "ClipMacro", StepKind.RecordScreen => "VideoMacro", StepKind.AppVolume => "Volume", _ => "Action" },
         _ => "Shown on the key"
     };
 
@@ -89,10 +100,11 @@ sealed class SortLook
     }
 
     /// <summary>Draws the small picture in a square around a point.</summary>
-    public void DrawShape(DrawingContext dc, Point middle, double size)
+    /// <param name="onPicture">On a picture that follows the theme, and not on a dark one.</param>
+    public void DrawShape(DrawingContext dc, Point middle, double size, bool onPicture = false)
     {
         using var _ = dc.PushTransform(Matrix.CreateScale(size / 24, size / 24) * Matrix.CreateTranslation(middle.X - size / 2, middle.Y - size / 2));
-        dc.DrawGeometry(null, DarkLine, Shape);
+        dc.DrawGeometry(null, onPicture ? PictureLine : DarkLine, Shape);
     }
 
     static readonly IBrush Badge = new SolidColorBrush(Color.Parse("#16181B")).ToImmutable();
@@ -146,7 +158,7 @@ public sealed class ButtonLife
     void LookAtMacros()
     {
         string start = MacroPlayer.Slot(Device, "");
-        var now = _model.Running.Where(r => r.Slot.StartsWith(start)).Select(r => r.Slot[start.Length..]).ToHashSet();
+        var now = _model.Running.Where(r => r.Slot.StartsWith(start)).Select(r => MacroPlayer.PlainSlot(r.Slot)[start.Length..]).ToHashSet();
         if (now.SetEquals(_runs)) return;
         _runs = now;
         Changed?.Invoke();
@@ -156,7 +168,7 @@ public sealed class ButtonLife
     /// <summary>Null when nothing is set.</summary>
     public ButtonSort? SortOf(string id) => _sorts.TryGetValue(id, out var sort) ? sort : _sorts[id] = SortLook.SortOf(_model.Config, ActionOf(id));
     public bool Runs(string id) => _runs.Contains(id);
-    public RunningMacro? RunOf(string id) => _model.Running.FirstOrDefault(r => r.Slot == MacroPlayer.Slot(Device, id));
+    public RunningMacro? RunOf(string id) => _model.Running.FirstOrDefault(r => MacroPlayer.PlainSlot(r.Slot) == MacroPlayer.Slot(Device, id));
     internal SortLook? LookOf(string id) => Runs(id) ? SortLook.Playing : SortOf(id) is { } s ? SortLook.Of(s) : null;
 
     /// <summary>From 1, right after the real button was pressed, down to 0.</summary>
@@ -299,6 +311,7 @@ sealed class HoverCard
             if (macro.AllSteps.Count() is > MostSteps and var all) Line($"and {all - MostSteps} more", Ui.Muted);
             else if (!macro.AllSteps.Any()) Line("No steps yet", Ui.Muted);
         }
+        foreach (var (way, does) in a.Kind == ActionKind.Default ? [] : a.Ways ?? []) Line($"{MacroText.Way(way)}: {MacroText.Describe(_model.Config, does, "")}", Ui.Ink);
         Line("Click the button to change it", Ui.Accent);
         var card = new Border { Width = 260, Background = Ui.Panel, BorderBrush = Ui.Edge, BorderThickness = new(1), CornerRadius = new(10), Padding = new(14, 12), Child = rows };
         // The mouse can come here to press Play.
@@ -496,6 +509,9 @@ sealed class LightGlow : Control
     {
         LightEffect.Off => null,
         LightEffect.Wave or LightEffect.Cycle => l.Brightness > 0 ? Turning(seconds, l.Seconds) : null,
+        LightEffect.Fire => Of("#FF5A00", l.Brightness),
+        LightEffect.Rain or LightEffect.Stars => Of(l.SecondColor, l.Brightness),
+        LightEffect.Gradient or LightEffect.Music => Of(l.BaseColor, l.Brightness),
         _ => Of(l.Keys.Count * 2 > KeyMap.ForLayout(true).Count ? l.Keys.Values.GroupBy(k => k).MaxBy(g => g.Count())!.Key : l.BaseColor, l.Brightness)
     };
 

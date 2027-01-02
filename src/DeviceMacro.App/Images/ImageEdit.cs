@@ -23,8 +23,8 @@ public static class ImageEdit
         pixels ??= b => Redraw(b, width, height, m, smooth);
         return new(width, height, [.. doc.Layers.Select(l => l with
         {
-            Pixels = l.Pixels == null ? null : pixels(l.Pixels), Mask = l.Mask == null ? null : pixels(l.Mask), Mark = l.Mark?.Through(m, scale)
-        })], doc.Active);
+            Pixels = l.Pixels == null ? null : pixels(l.Pixels), Mask = l.Mask == null ? null : pixels(l.Mask), Mark = l.Mark?.Through(m, scale), Effects = l.Effects.Scaled(scale)
+        })], doc.Active) { Guides = Guide.Through(doc.Guides, m, width, height) };
     }
 
     public static ImageDoc Crop(ImageDoc doc, SKRectI to)
@@ -93,6 +93,9 @@ public static class ImageEdit
         var m = SKMatrix.CreateTranslation(w / 2f, h / 2f).PreConcat(SKMatrix.CreateRotationDegrees((float)degrees)).PreConcat(SKMatrix.CreateTranslation(-doc.Width / 2f, -doc.Height / 2f));
         return Through(doc, w, h, m, 1, true);
     }
+
+    /// <summary>Turned in the middle of an image that stays as big as it was.</summary>
+    public static ImageDoc Turned(ImageDoc doc, double degrees) => Through(doc, doc.Width, doc.Height, SKMatrix.CreateRotationDegrees((float)degrees, doc.Width / 2f, doc.Height / 2f), 1, true);
 
     /// <summary>Takes away the see-through or one-colored edges around the image.</summary>
     public static ImageDoc Trim(ImageDoc doc)

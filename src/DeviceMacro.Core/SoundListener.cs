@@ -29,7 +29,10 @@ public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string
         }
     }
 
-    static string Files(SoundSetup s) => string.Join('\n', s.Clips.Select(c => $"{c.Trigger.Id} {c.File} {c.MatchSeconds}"));
+    /// <summary>The scores of 10 ms, in the order of the sounds that could be read. Comes from the thread that listens.</summary>
+    public event Action<float[]>? Scored;
+
+    static string Files(SoundSetup s) => string.Join('\n', s.Clips.Select(c => $"{c.Trigger.Id} {string.Join(' ', c.Files)} {c.MatchSeconds}"));
 
     protected override void Listen(CancellationToken stop)
     {
@@ -38,16 +41,23 @@ public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string
             var s = _setup;
             var templates = new List<SoundTemplate>();
             var ids = new List<string>();
+            // Which sound each template is of, because one sound can have many recordings.
+            var owners = new List<int>();
             foreach (var c in s.Clips)
-                try
-                {
-                    templates.Add(SoundTemplate.From(Wav.Read(Path.Combine(folder, c.File), Rate), c.MatchSeconds));
-                    ids.Add(c.Trigger.Id);
-                }
-                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
-                {
-                    Note(NoteKind.Warning, $"{c.Trigger.Name} was skipped. {e.Message}");
-                }
+            {
+                int before = templates.Count;
+                foreach (string file in c.Files)
+                    try
+                    {
+                        templates.Add(SoundTemplate.From(Wav.Read(Path.Combine(folder, file), Rate), c.MatchSeconds));
+                        owners.Add(ids.Count);
+                    }
+                    catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+                    {
+                        Note(NoteKind.Warning, $"{(c.More == null ? c.Trigger.Name : $"One sample of {c.Trigger.Name}")} was skipped. {e.Message}");
+                    }
+                if (templates.Count > before) ids.Add(c.Trigger.Id);
+            }
             if (s.Clips.Count > 0 && templates.Count == 0) throw new InvalidDataException("None of the sounds could be read.");
             lock (_curveLock)
             {
@@ -55,7 +65,7 @@ public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string
                 _hits.Clear();
                 (_ids, _frame) = ([.. ids], 0);
             }
-            var matcher = new SoundMatcher(templates);
+            var matcher = new SoundMatcher(templates, owners);
             var features = new SoundFeatures();
             using var input = audio.Open(s.Source, Rate);
             Show(ListenState.On);
@@ -68,6 +78,7 @@ public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string
             while (true)
             {
                 input.Read(block, stop);
+                Trail.Push(block, Rate);
                 if (_setup is var latest && latest != now)
                 {
                     if (latest.Source != s.Source || Files(latest) != files) break;
@@ -75,7 +86,7 @@ public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string
                 }
                 foreach (var frame in features.Push(block))
                 {
-                    var scores = new float[templates.Count];
+                    var scores = new float[ids.Count];
                     TriggerSetup? Of(int i) => now.Clips.FirstOrDefault(c => c.Trigger.Id == ids[i])?.Trigger;
                     int hit = matcher.Push(frame, i => Of(i) is { Active: true } t ? (t.Threshold, t.Cooldown) : (null, 0), scores);
                     lock (_curveLock)
@@ -86,6 +97,7 @@ public sealed class SoundListener(IAudioFinder audio, MacroPlayer player, string
                         if (hit >= 0) _hits.Enqueue((_frame, ids[hit]));
                         if (_hits.Count > 60) _hits.Dequeue();
                     }
+                    Scored?.Invoke(scores);
                     if (hit < 0 || Of(hit) is not { } heard) continue;
                     var (kind, result) = React(heard, now.Test);
                     Note(kind, $"{heard.Name} ({VoiceListener.Score(scores[hit])}): {result}");

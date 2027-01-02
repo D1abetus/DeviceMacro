@@ -95,7 +95,7 @@ public sealed class LaunchpadImport
             if (p == config.CurrentOf(DeviceIds.Launchpad)) file.Active = file.Profiles.Count;
             var buttons = p.ButtonsOf(DeviceIds.Launchpad);
             file.Profiles.Add(new() { Name = p.Name, Pads = new() { Pages = p.PadPages, Buttons = buttons } });
-            foreach (var a in buttons.Values.Where(a => a.Kind == ActionKind.Macro && a.MacroId != null)) used.Add(a.MacroId!);
+            foreach (var a in buttons.Values.SelectMany(b => b.All).Where(a => a.Kind == ActionKind.Macro && a.MacroId != null)) used.Add(a.MacroId!);
         }
         file.Macros = [.. config.Macros.Where(m => used.Contains(m.Id))];
         return JsonSerializer.Serialize(file, ConfigJson.Default.PadFile);
@@ -111,6 +111,7 @@ public sealed class LaunchpadImport
             m.Repair();
             macros.TryAdd(m.Id, m);
         }
+        _named = macros;
         foreach (var from in (file.Profiles ?? []).Where(p => p?.Pads != null))
         {
             var clean = new Profile { Name = from.Name, PadPages = from.Pads.Pages, Buttons = new() { [DeviceIds.Launchpad] = from.Pads.Buttons } };
@@ -132,6 +133,9 @@ public sealed class LaunchpadImport
         if (_profiles.Count == 0) throw new FormatException("No profiles");
         _open = Math.Clamp(file.Active, 0, _profiles.Count - 1);
     }
+
+    /// <summary>The macros of a file of this app by the ids they have there, for the other ways of pads.</summary>
+    Dictionary<string, Macro> _named = [];
 
     OldProfile ReadProfile(string name, JsonElement pages)
     {
@@ -272,16 +276,20 @@ public sealed class LaunchpadImport
             foreach (var pad in old.Pads)
             {
                 target.SetLook(pad.Place, pad.Look);
-                if (pad.Action != null) buttons[pad.Place.Id] = pad.Action;
-                if (pad.Macro is not { } macro) continue;
-                string content = Content(macro);
-                if (!known.TryGetValue(content, out var id))
+                string Add(Macro macro)
                 {
+                    string content = Content(macro);
+                    if (known.TryGetValue(content, out var id)) return id;
                     known[content] = id = macro.Id = Macro.NewId();
                     macro.Name = config.FreeMacroName(macro.Name);
                     config.Macros.Add(macro);
+                    return id;
                 }
-                buttons[pad.Place.Id] = new() { Kind = ActionKind.Macro, MacroId = id, Repeat = pad.Action?.Repeat, RepeatDelayMs = pad.Action?.RepeatDelayMs };
+                var action = pad.Action;
+                if (pad.Macro is { } main) action = ButtonAction.With(action, null, new() { Kind = ActionKind.Macro, MacroId = Add(main), Repeat = action?.Repeat, RepeatDelayMs = action?.RepeatDelayMs });
+                foreach (var (way, a) in action?.Ways?.ToList() ?? [])
+                    if (a.Kind == ActionKind.Macro) action = ButtonAction.With(action, way, _named.GetValueOrDefault(a.MacroId ?? "")?.Copy() is { } other ? a.Playing(Add(other)) : null);
+                if (action != null) buttons[pad.Place.Id] = action;
             }
         }
         if (open != home) config.UseIn(DeviceIds.Launchpad, open);

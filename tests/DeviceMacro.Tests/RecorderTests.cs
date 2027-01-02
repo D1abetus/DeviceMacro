@@ -487,7 +487,7 @@ public class RecorderTests
         desk.Fill(new(100, 50, 200, 200), new(200, 30, 10));
         desk.Open.Add("");
         string Take(ShotName name, ShotFormat format = ShotFormat.Png, SearchArea area = SearchArea.Screen, string text = "", string to = "", List<int>? region = null) =>
-            Path.GetRelativePath(home, shots.Take(desk, new() { Kind = StepKind.Screenshot, Naming = name, SaveAs = format, Area = area, Text = text, To = to, Region = region }));
+            Path.GetRelativePath(home, shots.Take(desk, new() { Kind = StepKind.Screenshot, Naming = name, SaveAs = format, Area = area, Text = text, To = to, Region = region })!);
 
         // Names. No picture is replaced, also not one of another type.
         Assert.Equal(["1.png", "2.jpg", "3.png"], new[] { Take(ShotName.Number), Take(ShotName.Number, ShotFormat.Jpg), Take(ShotName.Number) });

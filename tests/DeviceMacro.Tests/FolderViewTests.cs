@@ -101,7 +101,7 @@ public class FolderViewTests
             var chest = CardOf(w, "Open chest").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
             Assert.Equal((1, 1), (chest.Count(t => t == "SoundMacro"), chest.Count(t => t == "VoiceMacro")));
             Assert.DoesNotContain(chest, t => t!.Contains("fish"));
-            Assert.Contains(CardOf(w, "Open chest").GetVisualDescendants().OfType<Border>(), b => ToolTip.GetTip(b) is string tip && tip.Contains("\"fish1\"") && tip.Contains("\"fish3\""));
+            Assert.Contains(CardOf(w, "Open chest").GetVisualDescendants().OfType<Control>(), b => ToolTip.GetTip(b) is string tip && tip.Contains("\"fish1\"") && tip.Contains("\"fish3\""));
             UiTests.Press(CardOf(w, "Heal"));
             UiTests.Shot(w, "601-card-chosen");
             Assert.Contains(w.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == "Rename");
@@ -177,6 +177,36 @@ public class FolderViewTests
             Assert.Equal(WindowState.Minimized, w.WindowState);
             model.StopMacros();
             await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return w.WindowState == WindowState.Normal; }, "the window");
+            w.Close();
+        }
+        finally { model.Dispose(); File.Delete(Paths.Config); }
+    }
+
+    [AvaloniaFact]
+    public void Empty_folders_are_behind_one_line_until_it_is_opened()
+    {
+        var (model, w) = Folders(new FakeInput(), new FakeDesktop());
+        try
+        {
+            string one = model.Config.AddFolder("Nothing yet").Id, two = model.Config.AddFolder("Old games").Id;
+            model.Touch();
+            Draw(w);
+            bool Seen(string name) => w.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == name);
+            Assert.True(Seen("Folder Games") && !Seen("Folder Nothing yet") && !Seen("Folder Old games"));
+            UiTests.Shot(w, "640-empty-folders-closed");
+            UiTests.Press(NamedButton(w, "Expand empty folders"));
+            Draw(w);
+            Assert.True(Seen("Folder Nothing yet") && Seen("Folder Old games") && Config.Parse(model.Config.ToJson()).ShowEmptyFolders);
+            UiTests.Shot(w, "641-empty-folders-open");
+            // The open one stays in sight, and one that gets a macro goes among the others.
+            UiTests.Press(NamedButton(w, "Folder Old games"));
+            UiTests.Press(NamedButton(w, "Collapse empty folders"));
+            Draw(w);
+            Assert.True(!Seen("Folder Nothing yet") && Seen("Folder Old games"));
+            model.Config.Macros[0].Folder = one;
+            model.Touch();
+            Draw(w);
+            Assert.True(Seen("Folder Nothing yet"));
             w.Close();
         }
         finally { model.Dispose(); File.Delete(Paths.Config); }

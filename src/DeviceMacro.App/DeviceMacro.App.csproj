@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>DeviceMacro</AssemblyName>
-    <Version>0.49.0</Version>
+    <Version>0.50.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -25,6 +25,7 @@
     <TrimmerRootAssembly Include="Avalonia.Controls.ColorPicker" />
     <AvaloniaResource Include="icon.ico" />
     <EmbeddedResource Include="../../THIRD-PARTY.txt" LogicalName="THIRD-PARTY.txt" />
+    <EmbeddedResource Include="Assets/deck-icons.txt.gz" LogicalName="deck-icons.txt.gz" />
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />

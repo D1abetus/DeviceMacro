@@ -49,6 +49,8 @@ public sealed partial class AppModel
     public G27Session? Wheel => First<G27Session>(DeviceIds.G27);
     /// <summary>The first wheel, shifter or flight stick other than a G27.</summary>
     public StickSession? Stick => First<StickSession>(DeviceIds.Stick);
+    /// <summary>The first keypad, dial, pedal or older gaming keyboard.</summary>
+    public PanelSession? Panel => First<PanelSession>(DeviceIds.Panel);
     /// <summary>The person's own game controller, whose buttons start macros.</summary>
     public ControllerSession? Controller => First<ControllerSession>(DeviceIds.Controller);
     public LaunchpadSession? Launchpad => First<LaunchpadSession>(DeviceIds.Launchpad);
@@ -153,7 +155,7 @@ public sealed partial class AppModel
             case LaunchpadSession pads: pads.SetUp(Config.LaunchpadSetup(id)); break;
             case DeckSession deck: deck.SetUp(DeckSetup(id)); break;
             case HeadsetSession headset: headset.SetUp(ProfileOf(id).Headset); break;
-            case PowerplaySession mat: mat.SetLight(ProfileOf(id).MatLight); break;
+            case PowerplaySession mat: mat.SetLight(Config.MatLightNow); break;
             default: session.SetUp(Config.SetupFor(id)); break;
         }
     }
@@ -182,14 +184,14 @@ public sealed partial class AppModel
         ?? All<LogiKeysSession>().FirstOrDefault(k => k.Status.Connected && k.Model.TypesOwn && DeviceMacro.Core.LogiKeys.KeyOf(key) is { } g && Config.SetupFor(k.Device).Buttons.ContainsKey(g))?.Model.Name;
 
     void MakeDevices(MacroPlayer player, IInputSender input, IInputWatcher? watcher, IKeyboardFinder keyboard, IKeyboardFinder? oldK95, IMouseFinder? logiKeys, IBoxFinder? sideWinder, IMouseFinder? mouse, IRazerFinder? naga, IKeyMouseFinder? keyMouse,
-        IBoxFinder? scimitar, IMouseFinder? mx, IMouseFinder? marathon, INamelessButtons? nameless, IMouseFinder? powerplay, IBoxFinder? wheel, IBoxFinder? stick, IBoxFinder? controller, ILaunchpadFinder? launchpad, IDeckFinder? deck, IHeadsetFinder? headset, IBoxFinder? bragi, IBoxFinder? blackWidow, IBoxFinder? via)
+        IBoxFinder? scimitar, IMouseFinder? mx, IMouseFinder? marathon, INamelessButtons? nameless, IMouseFinder? powerplay, IBoxFinder? wheel, IBoxFinder? stick, IBoxFinder? controller, ILaunchpadFinder? launchpad, IDeckFinder? deck, IHeadsetFinder? headset, IBoxFinder? bragi, IBoxFinder? blackWidow, IBoxFinder? via, IBoxFinder? panel)
     {
         void AddKeyboard(IKeyboardFinder finder, KeyboardModel model)
         {
             var hub = finder.Hub(model.Device);
             AddKind(model.Device, hub, (id, _) =>
             {
-                var k = new KeyboardSession(finder.For(hub, id), player, Config.SetupFor(id), model, id);
+                var k = new KeyboardSession(finder.For(hub, id), player, Config.SetupFor(id), model, id) { Feed = _feed };
                 k.ProfileKeyPressed += () => Post(() => NextProfile(id));
                 k.BrightnessChanged += b => Post(() => { ProfileOf(id).SettingsOf(id).Lighting.Brightness = b; Touch(); Reloaded?.Invoke(); });
                 k.WinLockChanged += on => Post(() => Say(on ? "Windows key is off" : "Windows key is on"));
@@ -228,7 +230,7 @@ public sealed partial class AppModel
         }
         AddBox(DeviceIds.Bragi, bragi, (f, id) =>
         {
-            var s = new BragiSession(f, player, Config.SetupFor(id), id, DeviceMacro.Core.Bragi.ByName(Config.KnownAs(id)?.Model));
+            var s = new BragiSession(f, player, Config.SetupFor(id), id, DeviceMacro.Core.Bragi.ByName(Config.KnownAs(id)?.Model)) { Feed = _feed };
             Warn(s, OtherSoftware.ICueRunning, "iCUE is running and will fight over the keys and lights of the Corsair keyboard. Close it.");
             return s;
         });
@@ -256,6 +258,7 @@ public sealed partial class AppModel
             {
                 var m = new MouseSession(hub.For(id), player, input, Config.SetupFor(id), id, G502X.Models.FirstOrDefault(m => m.Name == known?.Model));
                 m.ProfileButtonPressed += () => Post(() => NextProfile(id));
+                m.SpeedChanged += dpi => TellSpeed(id, dpi);
                 m.Detail += Log.Device;
                 m.StatusChanged += s => Log.Write($"Mouse {id}: {s.Text}");
                 Warn(m, OtherSoftware.GHubRunning, "Logitech G HUB is running and will fight over the mouse buttons. Quit it from the tray.");
@@ -314,7 +317,7 @@ public sealed partial class AppModel
         if (powerplay != null)
             AddKind(DeviceIds.Powerplay, null, (id, _) =>
             {
-                var s = new PowerplaySession(powerplay, ProfileOf(id).MatLight);
+                var s = new PowerplaySession(powerplay, Config.MatLightNow);
                 s.Detail += Log.Device;
                 s.StatusChanged += now => Log.Write($"Powerplay: {now.Text}");
                 // The mouse is there at once instead of at the next look.
@@ -323,6 +326,7 @@ public sealed partial class AppModel
             });
         AddBox(DeviceIds.G27, wheel, (f, id) => new G27Session(f, player, Config.SetupFor(id), Config.WheelFull, id));
         AddBox(DeviceIds.Stick, stick, (f, id) => new StickSession(f, player, Config.SetupFor(id), id));
+        AddBox(DeviceIds.Panel, panel, (f, id) => new PanelSession(f, player, Config.SetupFor(id), id));
         AddBox(DeviceIds.Controller, controller, (f, id) =>
         {
             var s = new ControllerSession(f, player, Config.SetupFor(id), Config.SteamQuiet, Config.SteamInGames, id);
@@ -338,7 +342,7 @@ public sealed partial class AppModel
             var hub = launchpad.Hub(DeviceIds.Launchpad);
             AddKind(DeviceIds.Launchpad, hub, (id, _) =>
             {
-                var s = new LaunchpadSession(launchpad.For(hub, id), player, Config.LaunchpadSetup(id), id);
+                var s = new LaunchpadSession(launchpad.For(hub, id), player, Config.LaunchpadSetup(id), id) { Feed = _feed };
                 s.Detail += Log.Device;
                 s.StatusChanged += now => Log.Write($"Launchpad {id}: {now.Text}");
                 Warn(s, OtherSoftware.LaunchpadMacroRunning, "Launchpad Macro is running too, so pads would do things twice. Quit it from its icon by the clock.", true);
@@ -350,11 +354,13 @@ public sealed partial class AppModel
             var hub = deck.Hub(DeviceIds.StreamDeck);
             AddKind(DeviceIds.StreamDeck, hub, (id, known) =>
             {
-                var s = new DeckSession(deck.For(hub, id), DeckPainter, player, DeckSetup(id), id, DeckModel.All.FirstOrDefault(m => m.Name == known?.Model)) { Meter = _load };
+                var s = new DeckSession(deck.For(hub, id), DeckPainter, player, DeckSetup(id), id, DeckModel.All.FirstOrDefault(m => m.Name == known?.Model)) { Meter = _load, Facts = _facts, CrossedIcon = DeckIcons.Crossed };
+                s.ClaudeAnswered += allow => Claude.Answer(allow);
                 s.Detail += Log.Device;
                 s.Tallied += (tool, tally) => Post(() =>
                 {
                     Config.DeckTallies[tool] = tally;
+                    _feed.UseTimers(Config.DeckTallies.Values);
                     SaveSoon();
                 });
                 s.TimeIsUp += () =>
@@ -387,6 +393,7 @@ public sealed partial class AppModel
         };
         SetPages();
         MacroText.PageName = id => PadPages.FirstOrDefault(p => p.Id == id).Name;
+        MacroText.FindShowName = id => Config.FindShow(id)?.Name;
         MacroText.DeckPageName = id => DeckPages.FirstOrDefault(p => p.Id == id).Name;
     }
 }

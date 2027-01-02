@@ -82,7 +82,8 @@ sealed partial class StepRow : Panel
     /// <param name="arrow">Opens and closes a block, or null.</param>
     /// <param name="more">What is not in the text, in grey after it.</param>
     /// <param name="tools">Makes the buttons of a step that is selected alone.</param>
-    public StepRow(MacroStep step, int number, IReadOnlyList<IBrush> rails, RowLook look, bool narrow, Control? arrow, string more, Func<Control> tools)
+    /// <param name="off">It is not played, so it is pale.</param>
+    public StepRow(MacroStep step, int number, IReadOnlyList<IBrush> rails, RowLook look, bool narrow, Control? arrow, string more, Func<Control> tools, bool off = false)
     {
         _tools = tools;
         var g = StepCatalog.GroupOf(step);
@@ -94,13 +95,22 @@ sealed partial class StepRow : Panel
         var tile = new Border { Width = look.Tile, Height = look.Tile, CornerRadius = new(look.Round - 2), Background = FolderLooks.Tint(g.Color, 0.2), Child = Centered(new Icon(g.Shape, g.Brush, look.Tile * 0.68)) };
         var line = new PartsLine { VerticalAlignment = VerticalAlignment.Center, Margin = new(narrow ? 7 : 10, 0, 0, 0) };
         foreach (var c in Text(step, look)) line.Children.Add(c);
+        if (StepPicture.Of(step) is { } picture) line.Children.Add(new Border { Child = StepPicture.Shown(picture, 90, look.Height - 8), BorderBrush = Ui.Muted, BorderThickness = new(1), Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        if (off) more = more.Length > 0 ? $"off, {more}" : "off";
         if (more.Length > 0) line.Children.Add(new TextBlock { Text = more, Foreground = Ui.Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(14, 0, 0, 0) });
         if (!narrow) _pill = new Border
         {
             CornerRadius = new(10), Padding = new(9, look == RowLook.Small ? 0 : 2), Background = FolderLooks.Tint(g.Color, 0.16),
             Child = new TextBlock { Text = g.Name, FontSize = look == RowLook.Small ? 11 : 12, Foreground = g.Brush }
         };
-        var count = new TextBlock { Text = $"{number}", Foreground = Ui.Muted, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right };
+        var count = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Right };
+        if (step.Breakpoint == true)
+        {
+            var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, Fill = BigButton.Red, VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(dot, "Debug stops here");
+            count.Children.Add(dot);
+        }
+        count.Children.Add(new TextBlock { Text = $"{number}", Foreground = step.Breakpoint == true ? BigButton.Red : Ui.Muted, FontSize = 12 });
         var inside = new Grid { ColumnDefinitions = new(narrow ? "4,24,18,Auto,*,Auto" : "4,30,24,Auto,*,Auto") };
         Control[] cells = [new Border { Background = g.Brush, CornerRadius = new(2), Margin = new(0, 3) }, count, arrow ?? new Panel(), tile, line, _end];
         foreach (var (i, c) in cells.Index())
@@ -115,9 +125,10 @@ sealed partial class StepRow : Panel
             Height = look.Height, Margin = new(depth * indent, look.Gap / 2, 0, look.Gap / 2), CornerRadius = new(look.Round), Background = Ui.Panel, BorderBrush = Ui.Line, BorderThickness = new(1),
             Child = new Panel { Children = { _lit, inside } }
         };
+        if (off) line.Opacity = tile.Opacity = 0.45;
         Background = Brushes.Transparent;
         Children.Add(_card);
-        Avalonia.Automation.AutomationProperties.SetName(this, MacroText.Describe(step));
+        Avalonia.Automation.AutomationProperties.SetName(this, MacroText.Describe(step) + (off ? " (off)" : ""));
     }
 
     static Control Centered(Control c)
@@ -133,6 +144,7 @@ sealed partial class StepRow : Panel
     static IEnumerable<Control> Text(MacroStep step, RowLook look)
     {
         bool block = step.IsCondition || step.Kind is StepKind.Else or StepKind.EndIf or StepKind.Repeat or StepKind.EndRepeat or StepKind.Label;
+        bool group = step.Kind == StepKind.Group;
         TextBlock Plain(string text, bool bold) => new()
         {
             Text = text, FontSize = look.Font, FontWeight = bold ? FontWeight.Bold : FontWeight.Normal, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
@@ -147,7 +159,8 @@ sealed partial class StepRow : Panel
                 yield return new Border
                 {
                     Background = Ui.Line, CornerRadius = new(5), Padding = new(6, look == RowLook.Small ? 0 : 2), Margin = new(gap ? 5 : 0, 0, 0, 0),
-                    Child = Plain(text.ReplaceLineEndings(" "), false)
+                    Child = Ui.ColorOf(text) is { } color ? Ui.Row(new Border { Width = 14, Height = 14, CornerRadius = new(3), Background = color, BorderBrush = Ui.Muted, BorderThickness = new(1), VerticalAlignment = VerticalAlignment.Center }, Plain(text, false))
+                        : Plain(text.ReplaceLineEndings(" "), false)
                 };
                 gap = false;
                 continue;
@@ -156,7 +169,7 @@ sealed partial class StepRow : Panel
             {
                 if (part.Trim().Length > 0)
                 {
-                    var t = Plain(part.Trim(), block && Words().IsMatch(part) && part.Trim() == Words().Match(part).Value);
+                    var t = Plain(part.Trim(), group || block && Words().IsMatch(part) && part.Trim() == Words().Match(part).Value);
                     t.Margin = new(gap || part[0] == ' ' ? 5 : 0, 0, 0, 0);
                     yield return t;
                     gap = part[^1] == ' ';

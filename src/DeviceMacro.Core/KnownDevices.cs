@@ -58,28 +58,43 @@ public sealed partial class Profile
     /// <summary>Gives a new device the buttons and settings that another one has.</summary>
     internal void Share(string from, string to)
     {
-        var c = Copy(Name).SettingsOf(from);
-        string kind = DeviceIds.KindOf(to);
-        var own = new Profile { Name = "" };
-        if (c.Buttons.GetValueOrDefault(kind) is { Count: > 0 } buttons) own.Buttons[kind] = buttons;
+        (Own ??= [])[to] = Only(from);
+    }
+
+    /// <summary>A profile with copies of the buttons and settings of one device and nothing else. They are in the places of the first of its kind.</summary>
+    internal Profile Only(string device)
+    {
+        var only = new Profile { Name = "" };
+        only.Take(DeviceIds.KindOf(device), Copy(Name).SettingsOf(device));
+        return only;
+    }
+
+    /// <summary>Puts the buttons and settings that a device of this kind has in the other profile in the place of those here.</summary>
+    internal void Take(string kind, Profile c)
+    {
+        if (c.Buttons.GetValueOrDefault(kind) is { Count: > 0 } buttons) Buttons[kind] = buttons;
+        else Buttons.Remove(kind);
         switch (kind)
         {
-            case DeviceIds.G502X: own.Mouse = c.Mouse; break;
-            case DeviceIds.MxMaster4: (own.MxDpi, own.MxTuning) = (c.MxDpi, c.MxTuning); break;
-            case DeviceIds.K95 or DeviceIds.OldK95 or DeviceIds.Bragi: own.Lighting = c.Lighting; break;
-            case DeviceIds.G27: (own.WheelTuning, own.PedalPoints) = (c.WheelTuning, c.PedalPoints); break;
-            case DeviceIds.Launchpad: own.PadPages = c.PadPages; break;
+            case DeviceIds.G502X: Mouse = c.Mouse; break;
+            case DeviceIds.MxMaster4: (MxDpi, MxTuning) = (c.MxDpi, c.MxTuning); break;
+            case DeviceIds.K95 or DeviceIds.OldK95 or DeviceIds.Bragi: Lighting = c.Lighting; break;
+            case DeviceIds.G27: (WheelTuning, PedalPoints) = (c.WheelTuning, c.PedalPoints); break;
+            case DeviceIds.Naga: (NagaDpi, NagaLight) = (c.NagaDpi, c.NagaLight); break;
+            case DeviceIds.Powerplay: MatLight = c.MatLight; break;
+            case DeviceIds.Headset: Headset = c.Headset; break;
+            case DeviceIds.Controller: StickMouse = c.StickMouse; break;
+            case DeviceIds.Launchpad: PadPages = c.PadPages; break;
             case DeviceIds.StreamDeck:
-                own.DeckPages = c.DeckPages;
+                DeckPages = c.DeckPages;
                 // Counters and timers of their own, but the same one when many keys share it.
-                foreach (var tool in own.ButtonsOf(kind).Values.Where(a => a.Tool != null).GroupBy(a => a.Tool))
+                foreach (var tool in ButtonsOf(kind).Values.Where(a => a.Tool != null).GroupBy(a => a.Tool))
                 {
                     string id = Macro.NewId();
                     foreach (var a in tool) a.Tool = id;
                 }
                 break;
         }
-        (Own ??= [])[to] = own;
     }
 }
 
@@ -115,8 +130,8 @@ public sealed partial class Config
         if (id != kind && kind is (DeviceIds.Launchpad or DeviceIds.StreamDeck)) made.Brightness = BrightnessOf(kind);
         Devices.Add(made);
         if (id == kind) return made;
-        // A flight stick has no use for the buttons of a wheel, so these copy only from the same model.
-        string? from = kind != DeviceIds.Stick ? kind : kin.FirstOrDefault(d => d.Model == model)?.Id;
+        // A flight stick has no use for the buttons of a wheel, or a pedal for those of a keypad, so these copy only from the same model.
+        string? from = kind is not (DeviceIds.Stick or DeviceIds.Panel) ? kind : kin.FirstOrDefault(d => d.Model == model)?.Id;
         foreach (var p in Profiles)
         {
             if (from != null) p.Share(from, id);

@@ -26,7 +26,7 @@ sealed class StepsPane : Border
     /// <param name="Last">The last step that the line stands for. A closed block goes with its first line, so it is moved, copied and deleted as a whole.</param>
     /// <param name="Folded">Null when there is nothing to open or close.</param>
     /// <param name="Point">Which point of a recorded mouse movement this is, from 1. 0 for a step.</param>
-    sealed record Line(int Number, MacroStep Step, int Depth, int Last, bool? Folded = null, int Point = 0, TrailPoint At = default)
+    sealed record Line(int Number, MacroStep Step, int Depth, int Last, bool? Folded = null, int Point = 0, TrailPoint At = default, bool Off = false)
     {
         /// <summary>The colors of the blocks around it, the outermost first.</summary>
         public IReadOnlyList<IBrush> Rails { get; init; } = [];
@@ -274,7 +274,7 @@ sealed class StepsPane : Border
         };
     }
 
-    static readonly Geometry Up = Geometry.Parse("M4,16 L12,8 L20,16"), Down = Geometry.Parse("M4,8 L12,16 L20,8");
+    internal static readonly Geometry Up = Geometry.Parse("M4,16 L12,8 L20,16"), Down = Geometry.Parse("M4,8 L12,16 L20,8");
 
     /// <summary>The arrow that opens and closes a line. It points up when there is something to close.</summary>
     Control? Arrow(Line l)
@@ -293,8 +293,15 @@ sealed class StepsPane : Border
     }
 
     /// <summary>This is only about how the macro is shown, so there is nothing to undo.</summary>
-    void Fold(MacroStep step, bool folded)
+    public void Fold(MacroStep step, bool folded)
     {
+        if (InBlocks)
+        {
+            step.Folded = folded ? true : null;
+            Show([Steps.IndexOf(step)]);
+            Folded?.Invoke();
+            return;
+        }
         // What was selected inside a block that closes is let go. Otherwise Delete would take the whole block.
         var selected = SelectedRows.Select(i => _lines[i].Step).ToHashSet();
         step.Folded = folded == (step.Kind == StepKind.MousePath) ? null : folded;
@@ -314,7 +321,7 @@ sealed class StepsPane : Border
         if (l.Point > 0) return PointView(l);
         string details = MacroText.Details(l.Step);
         if (l.Last > l.Number) details = $"{(details.Length > 0 ? details + ", " : "")}{l.Last - l.Number} {(l.Last - l.Number == 1 ? "step" : "steps")} hidden";
-        var row = new StepRow(l.Step, l.Number + 1, l.Rails, _look, _many, Arrow(l), details, () => QuickTools(l));
+        var row = new StepRow(l.Step, l.Number + 1, l.Rails, _look, _many, Arrow(l), details, () => QuickTools(l), l.Off);
         return row;
     }
 
@@ -338,7 +345,7 @@ sealed class StepsPane : Border
     }
 
     /// <summary>These do nothing without the steps around them.</summary>
-    static bool CanPlay(MacroStep s) => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.LeaveRepeat or StepKind.Label or StepKind.GoToLabel or StepKind.StopMacro or StepKind.Comment or StepKind.CatchFailure or StepKind.WaitBranch or StepKind.StopBranch);
+    static bool CanPlay(MacroStep s) => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.EndGroup or StepKind.LeaveRepeat or StepKind.Label or StepKind.GoToLabel or StepKind.StopMacro or StepKind.Comment or StepKind.CatchFailure or StepKind.WaitBranch or StepKind.StopBranch);
 
     void ShowRows()
     {
@@ -421,6 +428,7 @@ sealed class StepsPane : Border
         var steps = Steps;
         var (partners, depths) = (MacroBlocks.Partners(steps), MacroBlocks.Depths(steps));
         var lines = new List<Line>();
+        var off = MacroBlocks.Off(steps);
         // The color of the block that is open at each depth.
         var colors = new List<IBrush>();
         for (int i = 0; i < steps.Count; i++)
@@ -431,8 +439,8 @@ sealed class StepsPane : Border
             bool? folded = end > 0 || s.Kind == StepKind.MousePath ? s.IsFolded : null;
             int last = end > 0 && folded == true ? end : i;
             while (colors.Count <= depths[i]) colors.Add(Ui.Muted);
-            lines.Add(new(i, s, depths[i], last, folded) { Rails = colors[..depths[i]] });
-            if (end > 0 || s.IsCondition || s.Kind is StepKind.Repeat or StepKind.Else) colors[depths[i]] = StepCatalog.GroupOf(s).Brush;
+            lines.Add(new(i, s, depths[i], last, folded, Off: off[i]) { Rails = colors[..depths[i]] });
+            if (end > 0 || s.IsCondition || s.Kind is StepKind.Repeat or StepKind.Else or StepKind.Group) colors[depths[i]] = StepCatalog.GroupOf(s).Brush;
             if (s.Kind == StepKind.MousePath && folded == false) lines.AddRange(MouseTrail.Parse(s.Trail).Select((p, n) => new Line(i, s, depths[i], i, null, n + 1, p)));
             i = last;
         }

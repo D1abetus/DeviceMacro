@@ -750,7 +750,7 @@ public partial class UiTests
         menu.ShowAt(w.Keyboard.Buttons);
         Dispatcher.UIThread.RunJobs();
         var group = menu.Items.OfType<MenuItem>().Single(i => HeaderOf(i) == "ClipMacro");
-        Assert.Equal(["Start / stop recording…", "Start / pause recording…", "Start recording…", "Pause recording…", "Stop recording…", "Play the latest clip"], group.Items.OfType<MenuItem>().Select(HeaderOf));
+        Assert.Equal(["Start / stop recording…", "Start / pause recording…", "Start recording…", "Pause recording…", "Stop recording…", "Save the last 30 seconds", "Play the latest clip"], group.Items.OfType<MenuItem>().Select(HeaderOf));
         group.IsSubMenuOpen = true;
         Shot(w, "204-clipmacro-quick-menu");
         menu.Hide();
@@ -767,6 +767,7 @@ public partial class UiTests
 
         OpenPart(w, "Home");
         Click(w, "Settings");
+        w.GetVisualDescendants().OfType<TabItem>().Single(t => t.Header as string == "Audio").IsSelected = true;
         Dispatcher.UIThread.RunJobs();
         var from = w.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record from");
         Assert.Equal(0, from.SelectedIndex);

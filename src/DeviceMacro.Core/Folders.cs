@@ -22,7 +22,7 @@ public sealed partial class Config
 
     string? FolderName(string device) => DeviceIds.KindOf(device) != device ? KnownAs(device)?.Name : device switch
     {
-        DeviceIds.K95 => "Keyboard", DeviceIds.OldK95 => "K95 RGB", DeviceIds.Scimitar => "Scimitar", DeviceIds.G502X => "Mouse", DeviceIds.MxMaster4 => "MX Master", DeviceIds.Marathon => "M705", DeviceIds.Naga => "Naga", DeviceIds.KeyMouse => "Other mice", DeviceIds.G27 => "G27", DeviceIds.Stick => "Wheels and flight sticks", DeviceIds.SideWinder => "SideWinder X4", DeviceIds.Controller => "Game controller", DeviceIds.LogiKeys => "G915", DeviceIds.Bragi => "Corsair keyboard", DeviceIds.BlackWidow => "BlackWidow", DeviceIds.Via => "Keychron", DeviceIds.Launchpad => "Launchpad", DeviceIds.StreamDeck => "Stream Deck", DeviceIds.Voice => "VoiceMacro", DeviceIds.Sound => "SoundMacro", _ => null
+        DeviceIds.K95 => "Keyboard", DeviceIds.OldK95 => "K95 RGB", DeviceIds.Scimitar => "Scimitar", DeviceIds.G502X => "Mouse", DeviceIds.MxMaster4 => "MX Master", DeviceIds.Marathon => "M705", DeviceIds.Naga => "Naga", DeviceIds.KeyMouse => "Other mice", DeviceIds.G27 => "G27", DeviceIds.Stick => "Wheels and flight sticks", DeviceIds.Panel => "Keypads, dials and pedals", DeviceIds.SideWinder => "SideWinder X4", DeviceIds.Controller => "Game controller", DeviceIds.LogiKeys => "G915", DeviceIds.Bragi => "Corsair keyboard", DeviceIds.BlackWidow => "BlackWidow", DeviceIds.Via => "Keychron", DeviceIds.Launchpad => "Launchpad", DeviceIds.StreamDeck => "Stream Deck", DeviceIds.MacroPad => "MacroPad", DeviceIds.Voice => "VoiceMacro", DeviceIds.Sound => "SoundMacro", _ => null
     };
 
     /// <summary>Makes the folder of a device when it is seen for the first time. True when one was made.</summary>
@@ -78,7 +78,7 @@ public sealed partial class Config
         foreach (var m in Macros)
         {
             if (m.Folder != null) continue;
-            string? user = Profiles.SelectMany(p => p.AllButtons).FirstOrDefault(d => FolderName(d.Key) != null && d.Value.Values.Any(a => a.Kind == ActionKind.Macro && a.MacroId == m.Id)).Key;
+            string? user = Profiles.SelectMany(p => p.AllButtons).FirstOrDefault(d => FolderName(d.Key) != null && d.Value.Values.Any(a => a.Uses(m))).Key;
             m.Folder = user == null ? General : FolderFor(user);
         }
     }

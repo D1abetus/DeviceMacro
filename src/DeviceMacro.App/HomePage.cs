@@ -16,13 +16,23 @@ public sealed class HomePage : Page
     readonly DeviceCards _devices;
     readonly AppCards _apps;
     readonly ProfileChooser _profiles;
+    readonly RecentList _recent;
+    readonly HomeSection[] _sections;
+    readonly StackPanel _middle;
+    readonly Border _editBar;
+    const double Side = 270;
+    bool _editing;
     readonly ContentControl _settings = new() { IsVisible = false }, _sounds = new();
-    Images.ImageKeysPanel? _imageKeys;
+    Images.ImageKeysPanel? _imageKeys, _videoKeys;
+    TabControl? _tabs;
     (List<string>? Inputs, List<string>? Outputs) _found;
 
     /// <summary>The one whose shortcuts are in the settings.</summary>
     public Images.ImagePart? ImageMacro { get; init; }
+    public Videos.VideoPart? VideoMacro { get; init; }
 
+    /// <summary>The person wants to see the start guide again.</summary>
+    public event Action? GuideAsked;
     /// <summary>A card was clicked.</summary>
     public event Action<string>? PartChosen;
     public event Action<DevicePage>? DeviceChosen;
@@ -41,7 +51,7 @@ public sealed class HomePage : Page
     /// <summary>Devices come and go, and their status often changes, so an open list of profiles is left alone when nothing here did.</summary>
     void ShowProfiles()
     {
-        string now = string.Join("\n", _model.Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.Sound).Append(DeviceIds.Voice).Select(d => $"{d}: {_model.ProfileOf(d).Name}"));
+        string now = string.Join("\n", _model.Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.MacroPad).Append(DeviceIds.Sound).Append(DeviceIds.Voice).Select(d => $"{d}: {_model.ProfileOf(d).Name}"));
         if (now == _parts) return;
         _parts = now;
         _profiles.Reload();
@@ -67,40 +77,93 @@ public sealed class HomePage : Page
             Children = { new TextBlock { Text = "DeviceMacro", FontSize = 26, FontWeight = FontWeight.SemiBold }, Ui.Hint($"Version {Updater.CurrentVersion}") }
         });
         name.Spacing = 14;
-        var corner = Ui.Row(Ui.Button("What's new", news.Toggle, "What the last updates brought"), check,
+        var corner = Ui.Row(Ui.Button("What's new", news.Toggle, "What the last updates brought"), check, Ui.Button("Customize", () => Customize(!_editing), "Move, hide and resize the cards of this page"),
             Ui.Button("Settings", OpenSettings, "Audio, shortcuts, the connections to OBS and Discord, the game controller, the battery warning, the theme, backups and the log"));
-        _profiles = new ProfileChooser(model, () => null, small: true);
+        _profiles = new ProfileChooser(model, () => null, everywhere: true);
         var top = new StackPanel { Spacing = 12, Margin = new(0, 0, 0, 14), Children = { new EndsPanel { Children = { name, corner, text } }, _profiles } };
 
-        static StackPanel Part(string title, Control body) => new() { Spacing = 10, Children = { Ui.Heading(title), body } };
-        var middle = new ScrollViewer
+        StatisticsCards statistics = new(model);
+        _recent = new RecentList(model, r => RecentChosen?.Invoke(r));
+        _sections =
+        [
+            new(model, HomeLayout.Devices, "Devices", _devices = new DeviceCards(model, pages, p => DeviceChosen?.Invoke(p))), new(model, HomeLayout.Apps, "Apps", _apps = new AppCards(model, n => PartChosen?.Invoke(n))),
+            new(model, HomeLayout.Recent, "Recent", _recent), new(model, HomeLayout.Statistics, "Statistics", statistics, () => statistics.Has)
+        ];
+        statistics.HasChanged += ShowSections;
+        foreach (var s in _sections) s.Changed += ShowSections;
+        var original = new Button { Content = "Restore the original" };
+        original.Click += (_, _) => Ui.Confirm(original, "Bring back the original home page? Your devices go back to the app's own order too, also in DeviceMacro.", "Restore the original", () =>
         {
-            Content = new StackPanel
-            {
-                Spacing = 20, Margin = new(0, 0, 18, 4),
-                Children =
-                {
-                    news, Part("Devices", _devices = new DeviceCards(model, pages, p => DeviceChosen?.Invoke(p))), Part("Apps", _apps = new AppCards(model, n => PartChosen?.Invoke(n))),
-                    Part("Recent", new RecentList(model, r => RecentChosen?.Invoke(r)))
-                }
-            }
-        };
+            model.Config.Home = new();
+            model.Config.DeviceOrder = [];
+            model.Touch();
+            ShowSections();
+        });
+        var hint = Ui.Hint("Drag the cards to where you want them. The small buttons move, hide and resize them.");
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        var done = Ui.Row(original, Ui.Button("Done", () => Customize(false)));
+        DockPanel.SetDock(done, Dock.Right);
+        _editBar = new Border { Background = Ui.Banner, CornerRadius = new(10), Padding = new(16, 10), Child = new DockPanel { Children = { done, hint } }, IsVisible = false };
+        // Empty space at its right for the card of the running macros, which stays in its place, and for the edge of the window.
+        _middle = new StackPanel { Spacing = 20, Margin = new(0, 0, Side + 18 + 16, 20), Children = { news, _editBar } };
+        _middle.Children.AddRange(_sections);
+        // The bar is at the edge of the window, and only seen while the mouse is on the page.
+        var scroll = new ScrollViewer { Content = _middle, Margin = new(0, 0, -16, -16) };
         // Its top is level with the cards of the devices, which are below their heading.
-        var side = new RunningCard(model) { Width = 270, Margin = new(0, 29, 0, 0) };
+        var side = new RunningCard(model) { Width = Side, Margin = new(0, 29, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        var below = new Panel { Background = Brushes.Transparent, Children = { scroll, side } };
+        Avalonia.Controls.Primitives.ScrollBar? bar = null;
+        void ShowBar() => bar?.Opacity = below.IsPointerOver ? 1 : 0;
+        scroll.TemplateApplied += (_, e) =>
+        {
+            bar = e.NameScope.Find<Avalonia.Controls.Primitives.ScrollBar>("PART_VerticalScrollBar");
+            ShowBar();
+        };
+        below.PropertyChanged += (_, e) => { if (e.Property == IsPointerOverProperty) ShowBar(); };
         DockPanel.SetDock(top, Dock.Top);
-        DockPanel.SetDock(side, Dock.Right);
         // The colors go to the edges of the window, past the empty space around every page.
         ClipToBounds = false;
-        _front.Children.AddRange([new LiveBackground(model) { Margin = new(-16, -10, -16, -16) }, new DockPanel { Children = { top, side, middle } }]);
+        _front.Children.AddRange([new LiveBackground(model) { Margin = new(-16, -10, -16, -16) }, new DockPanel { Children = { top, below } }]);
         Content = new Panel { Children = { _front, _settings } };
+        ShowSections();
         model.SoundsChanged += from => { if (from != this) Reload(); };
         foreach (var p in pages) Follow(p);
     }
 
+    internal void Customize(bool on)
+    {
+        _editing = on;
+        _editBar.IsVisible = on;
+        _devices.Editing = _apps.Editing = on;
+        ShowSections();
+    }
+
+    /// <summary>The parts of the page in the person's order.</summary>
+    void ShowSections()
+    {
+        foreach (var s in _sections) s.Load(_editing);
+        _devices.Load();
+        _apps.Load();
+        _recent.Load();
+        var order = _model.Config.Home.SectionsNow.Select(id => _sections.First(s => s.Id == id)).ToList();
+        if (_middle.Children.OfType<HomeSection>().SequenceEqual(order)) return;
+        _middle.Children.RemoveAll(order);
+        _middle.Children.AddRange(order);
+    }
+
     // --- settings ----------------------------------------------------------------------
 
-    void OpenSettings()
+    /// <summary>The settings whose texts have the words.</summary>
+    internal IReadOnlyList<SearchItem> FindSettings(string text)
     {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        if (_settings.Content == null) ShowSettings();
+        return Search.Find(SettingsIndex.Of(_tabs!), text);
+    }
+
+    internal void OpenSettings()
+    {
+        if (_settings.IsVisible) return;
         (_front.IsVisible, _settings.IsVisible) = (false, true);
         ShowSettings();
         _ = FindDevices();
@@ -128,8 +191,9 @@ public sealed class HomePage : Page
         {
             StopCapture();
             (_front.IsVisible, _settings.IsVisible) = (true, false);
-        }), Ui.Heading("Settings"));
-        var tabs = new TabControl { Padding = new Thickness(0, 12, 0, 0), Items = { Tab("Audio", _sounds) } };
+        }), Ui.Heading("Settings"), new SettingSearchBox(FindSettings));
+        back.Spacing = 14;
+        var tabs = _tabs = new TabControl { Padding = new Thickness(0, 12, 0, 0), Items = { Tab("General", new GeneralSettings(_model, () => GuideAsked?.Invoke())), Tab("Audio", _sounds) } };
         // Its pages scroll by themselves, so that the list of them stays in sight.
         tabs.Items.Add(new TabItem { Header = "Shortcuts", FontSize = 18, Content = ShortcutPages() });
         tabs.Items.Add(Tab("Connections", new ConnectionPanel(_model)));
@@ -169,11 +233,20 @@ public sealed class HomePage : Page
         if (ImageMacro is { } images)
         {
             _imageKeys = new Images.ImageKeysPanel(_model, images.Commands);
-            var title = Ui.Column(Ui.Heading("ImageMacro"), Ui.Hint("These work only in ImageMacro."));
+            Long("ImageMacro", _imageKeys, new Images.ScreenKeys(_model));
+        }
+        if (VideoMacro is { } videos)
+        {
+            _videoKeys = new Images.ImageKeysPanel(_model, videos.Commands, "VideoMacro", Videos.VideoPart.Fixed);
+            Long("VideoMacro", _videoKeys);
+        }
+        void Long(string name, Control keys, Control? first = null)
+        {
+            var title = first == null ? Ui.Column(Ui.Heading(name), Ui.Hint($"These work only in {name}.")) : Ui.Column(Ui.Heading(name), first, Ui.Hint($"The rest work only in {name}."));
             title.Margin = new Thickness(0, 0, 0, 10);
             DockPanel.SetDock(title, Dock.Top);
             // Its list is long, so only the list moves and the search stays in sight.
-            pages.Items.Add(Sub("ImageMacro", new DockPanel { Children = { title, _imageKeys } }, false));
+            pages.Items.Add(Sub(name, new DockPanel { Children = { title, keys } }, false));
         }
         return pages;
     }
@@ -243,6 +316,7 @@ public sealed class HomePage : Page
                 Ui.Hint("Puts everything in one file: macros, profiles, buttons, lights, pads, words, sounds, pictures and settings. The sound files that macros play go with it. Lights and settings stored in a device's own memory, the speech model of VoiceMacro, and the connections to OBS and Discord do not."),
                 Ui.Hint("The file also has every text that your macros type, passwords too, as plain text. To give a friend only some macros, use Export in the Macro Recorder."),
                 Ui.Row(save))),
+            new BackupPlanCard(_model),
             Ui.Card(Ui.Column(Ui.Heading("Restore"),
                 Ui.Hint("Replaces everything here with what is in the file, on this or another computer. What you have now is kept in a backup of its own first. DeviceMacro then starts again."),
                 Ui.Hint("Only restore files you trust, because macros can open programs and type."),
@@ -254,7 +328,8 @@ public sealed class HomePage : Page
     internal async Task AskToRestore(string file)
     {
         if (await _model.OpenBackup(file) is not { } backup) return;
-        if (backup.Note.MacrosOnly) _model.Say("This file has only macros. Bring them in with Import in the Macro Recorder.");
+        if (backup.Note.Device != null) _model.Say($"This file has only the buttons and settings of {backup.Note.DeviceName}. Bring it in on the page of that device, from the menu with three dots.");
+        else if (backup.Note.MacrosOnly) _model.Say("This file has only macros. Bring them in with Import in the Macro Recorder.");
         else if (await new RestoreWindow(backup).Open(this)) await _model.Restore(backup);
     }
 
@@ -285,10 +360,21 @@ public sealed class HomePage : Page
         ShowProfiles();
         _devices.Load();
         _apps.Load();
+        ShowSections();
         if (_settings.IsVisible) ShowSettings();
     }
 
     public override void Refresh() => Reload();
-    public override void OnKey(KeyEventArgs e, bool down) => _imageKeys?.OnKey(e, down);
-    public override void StopCapture() => _imageKeys?.StopCapture();
+    public override void OnKey(KeyEventArgs e, bool down)
+    {
+        _imageKeys?.OnKey(e, down);
+        _videoKeys?.OnKey(e, down);
+    }
+
+
+    public override void StopCapture()
+    {
+        _imageKeys?.StopCapture();
+        _videoKeys?.StopCapture();
+    }
 }

@@ -72,6 +72,60 @@ public class StreamDeckTests
         await Wait.Until(() => deck.Features.Count(f => f[0] == 3 && f[1] == 0x27) >= 3, "pings");
     }
 
+    /// <summary>The numbers of the keys of a Stream Dock, from left to right and from the top down.</summary>
+    static readonly byte[] DockKeys = [13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3];
+
+    [Theory, InlineData(0x0300, 0x1001), InlineData(0x0300, 0x1002), InlineData(0x0300, 0x1010), InlineData(0x0300, 0x1020), InlineData(0x5548, 0x6674)]
+    public void A_Stream_Dock_is_known_by_its_numbers(int vendor, int product)
+    {
+        Assert.Same(DeckModel.Dock, DeckModel.Find(vendor, product));
+        Assert.True(DeviceScan.IsSupported(vendor, product));
+        Assert.False(DeviceScan.IsTested(vendor, product));
+        Assert.Null(DeckModel.Find(vendor == 0x0300 ? 0x5548 : 0x0300, product));
+        Assert.Null(DeckModel.Find(0x0FD9, product));
+    }
+
+    [Fact]
+    public async Task Every_key_of_a_Stream_Dock_shows_its_image_and_plays_its_macro()
+    {
+        var c = Config.Fresh();
+        for (int i = 0; i < 15; i++)
+        {
+            string key = $"{i % 5},{i / 5}";
+            c.Macros.Add(new() { Id = key, Name = key, Steps = [new() { Kind = StepKind.Text, Text = key }] });
+            c.Current.ButtonsOf(DeviceIds.StreamDeck)[$"1/{key}"] = new() { Kind = ActionKind.Macro, MacroId = key };
+        }
+        var deck = new FakeDeck(0x1001);
+        var input = new FakeInput();
+        using var player = new MacroPlayer(input);
+        var s = new DeckSession(deck, new DeckPainter(), player, c.DeckSetup(id => id));
+        s.Start();
+        await Wait.Until(() => deck.Images.Count == 15, "images");
+        Assert.Equal("Ajazz AKP153 / Mirabox HSV293S", s.Status.Text);
+        Assert.Equal(["DIS 0 0", "CLE 0 255", "STP 0 0"], deck.Commands.Take(3));
+        Assert.Contains("LIG 70 0", deck.Commands);
+        using (var key = SKBitmap.Decode(deck.Images[13])) Assert.Equal((85, 85), (key.Width, key.Height));
+        // Each picture is on its own key.
+        for (int i = 0; i < 15; i++) Assert.Equal(new DeckPainter().Key(DeckModel.Dock, new($"1/{i % 5},{i / 5}", DeckLook.FirstColor)), deck.Images[DockKeys[i]]);
+        // It never tells that a key came up, so the same key must work twice.
+        for (int i = 0; i < 30; i++)
+        {
+            deck.DockKey(DockKeys[i / 2]);
+            await Wait.Until(() => input.Log.Count == i + 1, $"key {i}");
+            Assert.Equal($"text:{i / 2 % 5},{i / 2 / 5}", input.Log.Last());
+            await Wait.Until(() => !player.IsRunning(MacroPlayer.Slot(s.Device, $"1/{i / 2 % 5},{i / 2 / 5}")), "end");
+        }
+        deck.DockKey(0);
+        deck.DockKey(16);
+        await Wait.Until(() => s.Status.Connected, "still there");
+        s.Dispose();
+        Assert.Equal(30, input.Log.Count);
+        Assert.Equal(["CLE 0 255", "STP 0 0"], deck.Commands.TakeLast(2));
+        // Nothing was written the way of a Stream Deck, and nothing that stays in its memory.
+        Assert.Empty(deck.Features);
+        Assert.DoesNotContain(deck.Commands, x => !x.StartsWith("DIS") && !x.StartsWith("CLE") && !x.StartsWith("STP") && !x.StartsWith("LIG") && !x.StartsWith("CON"));
+    }
+
     [Fact]
     public void Images_are_cut_into_reports()
     {
@@ -627,6 +681,8 @@ public partial class UiTests
             return w.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && ToolTip.GetTip(b) as string == "Stream Deck");
         }
         await Wait.Until(() => model.StreamDeck!.Status.Connected && Tab() != null, "the tab");
+        // The folder is made a moment after the connection, from the deck's own thread.
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Config.Folders.Any(f => f.Id == DeviceIds.StreamDeck); }, "the folder");
         Press(Tab()!);
         var page = w.StreamDeck!;
         Assert.True(page.IsEffectivelyVisible);
@@ -636,6 +692,8 @@ public partial class UiTests
         Avalonia.Point At(string key) => page.View.TranslatePoint(page.View.PointOf(key), w)!.Value;
         void ClickKey(string key)
         {
+            // A choice closes the menu. Choose leaves it open, and it can be over the small keys of the XL.
+            page.Buttons.CloseMenu();
             w.MouseDown(At(key), Avalonia.Input.MouseButton.Left);
             w.MouseUp(At(key), Avalonia.Input.MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
@@ -708,6 +766,7 @@ public partial class UiTests
         }
         ClickKey("1,0");
         Choose(page.Buttons, "Clock, timer and counter", "Clock", "Time and date");
+        page.Buttons.CloseMenu();
         ClickKey("2,0");
         Choose(page.Buttons, "Clock, timer and counter", "Clock", "Time with seconds");
         Assert.Equal("Clock: time with seconds", MacroText.Describe(model.Config, DeviceIds.StreamDeck, "1/2,0", ""));

@@ -173,7 +173,8 @@ public static class SoundEdit
     /// and each frequency is turned down while it is not clearly louder than that.
     /// </summary>
     /// <param name="noise">Where only the noise is heard. Null finds the quietest moments by itself.</param>
-    public static SoundData ReduceNoise(SoundData s, int from, int to, (int From, int To)? noise, NoiseStrength strength)
+    /// <param name="search">Where they are looked for. Null is the part itself.</param>
+    public static SoundData ReduceNoise(SoundData s, int from, int to, (int From, int To)? noise, NoiseStrength strength, (int From, int To)? search = null)
     {
         int size = s.Rate >= 32000 ? 2048 : s.Rate >= 16000 ? 1024 : 512, hop = size / 2, bins = hop + 1;
         // Used before and after the transform, so the halves that overlap add up to exactly one.
@@ -182,7 +183,7 @@ public static class SoundEdit
         return Each(s, x =>
         {
             var fft = new Fft(size);
-            var steady = NoiseOf(x, fft, window, noise ?? (from, to), noise == null);
+            var steady = NoiseOf(x, fft, window, noise ?? search ?? (from, to), noise == null);
             var result = (float[])[.. x];
             if (steady == null) return result;
             // A little is read from around the part, so that its ends are treated like the rest.
@@ -252,12 +253,12 @@ public static class SoundEdit
     }
 }
 
-/// <summary>The lowest and highest sample of each short piece, so that a long sound can be drawn at once.</summary>
+/// <summary>The lowest and highest sample and the average loudness of each short piece, so that a long sound can be drawn at once.</summary>
 public sealed class SoundPeaks
 {
     public const int Piece = 256;
     readonly SoundData _sound;
-    readonly (float Low, float High)[][] _pieces;
+    readonly (float Low, float High, float Power)[][] _pieces;
     public float Loudest { get; }
 
     public SoundPeaks(SoundData sound)
@@ -267,21 +268,29 @@ public sealed class SoundPeaks
         Loudest = _pieces.SelectMany(p => p).Select(p => Math.Max(-p.Low, p.High)).DefaultIfEmpty().Max();
     }
 
-    static (float, float) Look(ReadOnlySpan<float> x)
+    static (float, float, float) Look(ReadOnlySpan<float> x)
     {
-        float low = float.MaxValue, high = float.MinValue;
-        foreach (float v in x) (low, high) = (Math.Min(low, v), Math.Max(high, v));
-        return (low, high);
+        float low = float.MaxValue, high = float.MinValue, power = 0;
+        foreach (float v in x) (low, high, power) = (Math.Min(low, v), Math.Max(high, v), power + v * v);
+        return (low, high, power / Math.Max(1, x.Length));
     }
 
-    public (float Low, float High) Between(int channel, int from, int to)
+    public (float Low, float High) Between(int channel, int from, int to) => Look(channel, from, to) is var (low, high, _) ? (low, high) : default;
+
+    /// <summary>The same with the average loudness, which tells better than the peaks how loud it sounds.</summary>
+    public (float Low, float High, float Average) Look(int channel, int from, int to)
     {
         var x = _sound.Channels[channel];
         from = Math.Clamp(from, 0, x.Length - 1);
         to = Math.Clamp(to, from + 1, x.Length);
-        if (to - from < 2 * Piece) return Look(x.AsSpan(from, to - from));
-        float low = float.MaxValue, high = float.MinValue;
-        foreach (var p in _pieces[channel].AsSpan(from / Piece, (to - 1) / Piece - from / Piece + 1)) (low, high) = (Math.Min(low, p.Low), Math.Max(high, p.High));
-        return (low, high);
+        float low = float.MaxValue, high = float.MinValue, power = 0;
+        if (to - from < 2 * Piece) (low, high, power) = Look(x.AsSpan(from, to - from));
+        else
+        {
+            var pieces = _pieces[channel].AsSpan(from / Piece, (to - 1) / Piece - from / Piece + 1);
+            foreach (var p in pieces) (low, high, power) = (Math.Min(low, p.Low), Math.Max(high, p.High), power + p.Power);
+            power /= pieces.Length;
+        }
+        return (low, high, MathF.Sqrt(power));
     }
 }

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace DeviceMacro.App;
 
@@ -14,7 +15,10 @@ sealed class TabDrag : Panel
     /// <summary>How far the mouse moves before a press is a drag, and how far from the tabs a drop still counts.</summary>
     const double Start = 8, Near = 40;
 
-    readonly WrapPanel _tabs;
+    readonly Panel _tabs;
+    readonly double _gap;
+    /// <summary>Whether the mouse can drag them now.</summary>
+    public bool Able { get; set; } = true;
     readonly Rectangle _line = new() { Width = 3, RadiusX = 1.5, RadiusY = 1.5, Fill = Ui.Accent, IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     Control? _pressed;
     Point _from;
@@ -24,9 +28,18 @@ sealed class TabDrag : Panel
     /// <summary>The tab was dropped right before the second one, or at the end when that is null.</summary>
     public event Action<Control, Control?>? Dropped;
 
-    public TabDrag(WrapPanel tabs)
+    /// <summary>The mouse holds a tab, so they must not be made again now.</summary>
+    public bool Busy => _pressed != null;
+    /// <summary>The mouse let go, and what came of it is done.</summary>
+    public event Action? Ended;
+
+    public TabDrag(WrapPanel tabs) : this(tabs, tabs.ItemSpacing) { }
+
+    /// <param name="tabs">Those of a row have the same top.</param>
+    /// <param name="gap">The space between them.</param>
+    public TabDrag(Panel tabs, double gap)
     {
-        _tabs = tabs;
+        (_tabs, _gap) = (tabs, gap);
         Children.AddRange([tabs, _line]);
         AddHandler(PointerPressedEvent, Pressed, RoutingStrategies.Tunnel, true);
         AddHandler(PointerMovedEvent, Moved, RoutingStrategies.Tunnel, true);
@@ -37,7 +50,7 @@ sealed class TabDrag : Panel
     void Pressed(object? sender, PointerPressedEventArgs e)
     {
         Cancel();
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (!Able || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         _from = e.GetPosition(_tabs);
         _pressed = _tabs.Children.FirstOrDefault(t => t.Bounds.Contains(_from));
     }
@@ -87,6 +100,7 @@ sealed class TabDrag : Panel
             tab.ClearValue(ZIndexProperty);
             tab.ClearValue(TransitionsProperty);
         }
+        if (_pressed != null) Dispatcher.UIThread.Post(() => Ended?.Invoke());
         (_pressed, _dragging, _to, _line.IsVisible) = (null, false, default, false);
     }
 
@@ -99,7 +113,7 @@ sealed class TabDrag : Panel
         var row = _tabs.Children.GroupBy(t => t.Bounds.Y).MinBy(r => Math.Abs(r.First().Bounds.Center.Y - at.Y))!.OrderBy(t => t.Bounds.X).ToList();
         var right = row.FirstOrDefault(t => t.Bounds.Center.X > at.X);
         _to = (true, right ?? Next(row[^1]));
-        double x = right != null ? right.Bounds.X - _tabs.ItemSpacing / 2 : row[^1].Bounds.Right + _tabs.ItemSpacing / 2;
+        double x = right != null ? right.Bounds.X - _gap / 2 : row[^1].Bounds.Right + _gap / 2;
         (_line.Margin, _line.Height, _line.IsVisible) = (new(Math.Max(0, x - _line.Width / 2), row[0].Bounds.Y, 0, 0), row[0].Bounds.Height, true);
     }
 }

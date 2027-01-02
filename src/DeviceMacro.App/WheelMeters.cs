@@ -13,8 +13,8 @@ public sealed class WheelMeters : Control
 {
     const double Middle = 60, Rim = 44, BarTop = 14, BarHeight = 86, BarWidth = 30, Gap = 130, FirstBar = 245, Track = BarWidth + 18, Beside = Track + 14, Whole = 620;
 
-    static readonly IBrush Back = MouseLook.Brush("#0E1012"), Empty = MouseLook.Brush("#1F2227"), Red = MouseLook.Brush("#E5484D"), Green = MouseLook.Brush("#3DD68C"), Blue = MouseLook.Brush("#3D9BE9");
-    static readonly IPen RimPen = new Pen(Red, 7), Spoke = new Pen(MouseLook.Brush("#C9CED4"), 5), Mark = new Pen(MouseLook.Brush("#6B737D"), 1.5, DashStyle.Dash), Edge = MouseLook.Edge;
+    static readonly IBrush Back = MouseLook.Always("#0E1012"), Empty = MouseLook.Always("#1F2227"), Red = MouseLook.Always("#E5484D"), Green = MouseLook.Always("#3DD68C"), Blue = MouseLook.Always("#3D9BE9");
+    static readonly IPen RimPen = new Pen(Red, 7), Spoke = new Pen(MouseLook.Always("#C9CED4"), 5), Mark = new Pen(MouseLook.Always("#6B737D"), 1.5, DashStyle.Dash), Edge = MouseLook.Edge;
     static readonly Typeface Face = new("Inter"), Bold = new("Inter", FontStyle.Normal, FontWeight.SemiBold);
 
     static readonly IPen TrackPen = new Pen(Red, 3), KnobPen = new Pen(Red, 3);

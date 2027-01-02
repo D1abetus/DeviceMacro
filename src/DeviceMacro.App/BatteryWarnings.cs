@@ -19,6 +19,8 @@ public sealed class BatteryWarnings
     readonly BatteryWatch _watch = new();
     readonly List<(string Device, Func<string> Name, Func<BatteryLevel?> Level)> _all = [];
 
+    public BatteryHistory History { get; } = new(Paths.Batteries);
+
     public event Action<LowBattery>? Low;
     /// <summary>The charge of some device may have changed.</summary>
     public event Action? Changed;
@@ -53,12 +55,31 @@ public sealed class BatteryWarnings
         return () => Dispatcher.UIThread.Post(() =>
         {
             Look(device, name, level);
+            Keep(device, level());
             Changed?.Invoke();
         });
     }
 
     /// <summary>The device's charge, or null when it is not known or the device has no battery.</summary>
     public BatteryLevel? LevelOf(string device) => _all.FirstOrDefault(a => a.Device == device).Level?.Invoke();
+
+    void Keep(string device, BatteryLevel? level)
+    {
+        if (level == null) return;
+        try { History.Add(device, level, DateTime.UtcNow); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Battery level not saved: {e.Message}"); }
+    }
+
+    /// <summary>How long the battery lasts, in words, or null while it is not known.</summary>
+    public string? LeftOf(string device) =>
+        LevelOf(device) is { } level && History.Left(device, level, DateTime.UtcNow) is { } left ? About(left) : null;
+
+    internal static string About(TimeSpan t) => t.TotalHours < 1 ? "less than an hour"
+        : t.TotalHours < 36 ? $"about {AppModel.Count((int)Math.Round(t.TotalHours), "hour")}"
+        : t.TotalDays < 60 ? $"about {AppModel.Count((int)Math.Round(t.TotalDays), "day")}" : $"about {AppModel.Count((int)Math.Round(t.TotalDays / 30.4), "month")}";
+
+    /// <summary>Some device that is not being charged is as low as the warning tells.</summary>
+    public bool AnyLow => _all.Any(a => !IsOff(a.Device) && a.Level() is { Charging: false } now && now.Percent <= WarnAt);
 
     /// <summary>The app can ask this device for its charge, if it has a battery.</summary>
     public bool CanTell(string device) => _all.Any(a => a.Device == device);
@@ -159,7 +180,7 @@ public sealed class BatteryWindow : Window
         _model = model;
         var close = Ui.Button("Close", Close);
         (close.HorizontalAlignment, close.Focusable) = (HorizontalAlignment.Right, false);
-        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(16, 14), Child = Ui.Column(_list, close) };
+        Content = new TextZoom(new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(16, 14), Child = Ui.Column(_list, close) });
         _timer.Tick += (_, _) => Close();
         Opened += (_, _) => Place();
         SizeChanged += (_, _) => Place();

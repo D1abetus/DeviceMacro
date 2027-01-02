@@ -184,8 +184,11 @@ public sealed class OldK95Page : BoxPage
 /// <summary>The light settings of a keyboard without colors for single keys.</summary>
 static class LightRow
 {
-    static readonly (string, LightEffect)[] Effects =
-        [("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave), ("Color cycle", LightEffect.Cycle), ("Lights off", LightEffect.Off)];
+    static readonly (string Name, LightEffect Effect)[] Effects =
+    [
+        ("Static", LightEffect.Static), ("Breathing", LightEffect.Breathing), ("Rainbow wave", LightEffect.Wave), ("Color cycle", LightEffect.Cycle), ("Gradient of two colors", LightEffect.Gradient),
+        ("Rain", LightEffect.Rain), ("Stars", LightEffect.Stars), ("Fire", LightEffect.Fire), ("Music", LightEffect.Music), ("Lights off", LightEffect.Off)
+    ];
 
     /// <param name="waves">False when all lights have the same color.</param>
     public static Control Make(AppModel model, string device, bool waves)
@@ -198,13 +201,21 @@ static class LightRow
         }
         var bright = new Slider { Minimum = 0, Maximum = 100, Width = 180, Value = Light().Brightness };
         bright.ValueChanged += (_, _) => Change(() => Light().Brightness = (int)bright.Value);
-        var now = Light().Effect switch { LightEffect.Ripple => LightEffect.Static, LightEffect.Wave when !waves => LightEffect.Cycle, var e => e };
+        var can = Effects.Where(e => waves || e.Effect is LightEffect.Static or LightEffect.Breathing or LightEffect.Cycle or LightEffect.Music or LightEffect.Off).ToList();
+        LightEffect Now() => Light().Effect is var e && can.Any(c => c.Effect == e) ? e : e == LightEffect.Wave ? LightEffect.Cycle : LightEffect.Static;
+        var color = Ui.Field("Color", Ui.PickColor(Light().BaseColor, v => Change(() => Light().BaseColor = v)));
+        var second = Ui.Field("Second color", Ui.PickColor(Light().SecondColor, v => Change(() => Light().SecondColor = v)));
+        void Show()
+        {
+            color.IsVisible = Now() is not (LightEffect.Wave or LightEffect.Cycle or LightEffect.Fire or LightEffect.Off);
+            second.IsVisible = LightsPanel.ColorsOf(Now()) != null;
+        }
         var row = Ui.Row(
-            Ui.Field("Lights", Ui.Choice([.. Effects.Where(e => waves || e.Item2 != LightEffect.Wave)], now, v => Change(() => Light().Effect = v))),
-            Ui.Field("Color", Ui.PickColor(Light().BaseColor, v => Change(() => Light().BaseColor = v))),
+            Ui.Field("Lights", Ui.Choice(can, Now(), v => { Change(() => Light().Effect = v); Show(); })), color, second,
             Ui.Field("Brightness", bright));
         row.Spacing = 20;
-        return row;
+        Show();
+        return new SameLightsPanel(model, device, row);
     }
 }
 

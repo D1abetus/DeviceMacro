@@ -159,10 +159,43 @@ public sealed class ImageIcon : PartIcon
     }
 }
 
+/// <summary>A pink film with a play sign and a cut.</summary>
+public sealed class VideoIcon : PartIcon
+{
+    static readonly IBrush Film = new SolidColorBrush(Color.Parse("#4A1B3A")), Pink = new SolidColorBrush(Color.Parse("#F062A8"));
+    static readonly IPen Frame = Line("#F062A8", 2.6), Sign = new Pen(Ui.Ink, 2, lineJoin: PenLineJoin.Round), Cut = new Pen(Ui.Ink, 2.2, lineCap: PenLineCap.Round);
+    static readonly Geometry Triangle = Geometry.Parse("M14,12.5 L22.5,18 L14,23.5 Z");
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.DrawRectangle(Film, Frame, new Rect(3, 4, 38, 28), 4.5, 4.5);
+        for (int i = 0; i < 6; i++)
+            foreach (double y in new[] { 7.2, 26.4 }) dc.DrawRectangle(Pink, null, new Rect(6.6 + i * 5.6, y, 2.8, 2.4), 0.8, 0.8);
+        dc.DrawGeometry(Ui.Ink, Sign, Triangle);
+        dc.DrawLine(Cut, new(31, 1.5), new(31, 34.5));
+    }
+}
+
+/// <summary>A yellow pad with a key in the color of each part, and a white one that plays.</summary>
+public sealed class PadIcon : PartIcon
+{
+    static readonly IBrush Plate = new SolidColorBrush(Color.Parse("#33290C")), Sign = new SolidColorBrush(Color.Parse("#2A210A"));
+    static readonly IBrush[] Keys = [.. new[] { "#EF5350", "#F59E42", "#3CCB7F", "#3D9BE9", "#FFFFFF", "#8B7CF6" }.Select(c => new SolidColorBrush(Color.Parse(c)))];
+    static readonly IPen Frame = Line("#F2C230", 2.6), Play = Line("#2A210A", 1.6);
+    static readonly Geometry Triangle = Geometry.Parse("M20.1,21.2 L24,23.4 L20.1,25.6 Z");
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.DrawRectangle(Plate, Frame, new Rect(3, 2.5, 38, 31), 5.5, 5.5);
+        for (int i = 0; i < Keys.Length; i++) dc.DrawRectangle(Keys[i], null, new Rect(8 + i % 3 * 10, 7.4 + i / 3 * 11.2, 8, 9.6), 2.2, 2.2);
+        dc.DrawGeometry(Sign, Play, Triangle);
+    }
+}
+
 /// <summary>A plain keyboard: its outline, a few keys and the space bar.</summary>
 public sealed class KeyboardIcon : DeviceIcon
 {
-    static readonly IBrush Shell = new SolidColorBrush(Color.Parse("#2A2E34")), Key = new SolidColorBrush(Color.Parse("#A9B2BD"));
+    static readonly IBrush Shell = PictureTone.Fill("#2A2E34"), Key = Themes.Brush(t => t.Light ? "#7B8591" : "#A9B2BD");
     static readonly IPen Outline = new Pen(Ui.Outline, 2);
 
     readonly IBrush? _macroKeys;

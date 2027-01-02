@@ -19,10 +19,12 @@ public sealed record MouseShape(Geometry Shape, IBrush Fill, IPen? Pen);
 public sealed record MouseLook(IReadOnlyList<DeviceButton> Buttons, IReadOnlyList<MouseSpot> Spots, IReadOnlyList<MouseShape> FromAbove, IReadOnlyList<MouseShape> FromSide,
     IReadOnlyList<(Point From, double Length)> Grooves, Rect IconArea)
 {
-    internal static readonly IBrush Shell = KeyboardView.Shade("#3A4048", "#1D2025"), Cap = KeyboardView.Shade("#4A515B", "#2A2E35"), Dark = Brush("#17191D"), Grip = KeyboardView.Shade("#2A2E35", "#17191D"), Wheel = KeyboardView.Shade("#454C56", "#23272D"), Small = KeyboardView.Shade("#6C7581", "#474E58");
-    internal static readonly IPen Edge = new Pen(Brush("#4B525C"), 1.5), Groove = new Pen(Brush("#121417"), 2);
+    internal static readonly IBrush Shell = PictureTone.Shade("#3A4048", "#1D2025", "#F3F5F7", "#D9DEE4"), Cap = PictureTone.Shade("#4A515B", "#2A2E35", "#FFFFFF", "#E8ECF0"), Dark = PictureTone.Fill("#17191D"), Grip = PictureTone.Shade("#2A2E35", "#17191D", "#D3D9DF", "#BCC4CC"), Wheel = PictureTone.Shade("#454C56", "#23272D", "#C9D0D7", "#A9B2BC"), Small = PictureTone.Shade("#6C7581", "#474E58", "#FFFFFF", "#CBD2DA");
+    internal static readonly IPen Edge = new Pen(PictureTone.Ink("#4B525C"), 1.5), Groove = new Pen(Themes.Brush(t => t.Light ? "#B0B8C1" : "#121417"), 2);
 
-    internal static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color)).ToImmutable();
+    /// <summary>Follows the theme.</summary>
+    internal static IBrush Brush(string color) => PictureTone.Fill(color);
+    internal static IBrush Always(string color) => new SolidColorBrush(Color.Parse(color)).ToImmutable();
     internal static Geometry G(string path) => Geometry.Parse(path);
     internal static Geometry R(double x, double y, double w, double h, double r) => new RectangleGeometry(new Rect(x, y, w, h), r, r);
     internal static Geometry Ellipse(double x, double y, double rx, double ry) => new EllipseGeometry(new Rect(x - rx, y - ry, 2 * rx, 2 * ry));
@@ -45,9 +47,9 @@ public static class G502XLook
     /// <summary>The picture of any gaming mouse this app knows.</summary>
     public static MouseLook Of(G502Model model) => model.Name switch
     {
-        "G900" => SymmetricLook.G900,
+        "G900" or "G903" or "G903 HERO" => SymmetricLook.G900,
         "G PRO Wireless" => SymmetricLook.GPro,
-        "G305" or "G203" or "G403" or "G403 Wireless" or "G402" => PlainLook.Of(model),
+        "G305" or "G203" or "G703" or "G703 HERO" or "G403" or "G403 Wireless" or "G402" => PlainLook.Of(model),
         _ => model.Wheel ? Look : _noWheel ??= Look with { Spots = [.. Spots.Where(s => s.Id is not (G502X.WheelUp or G502X.WheelDown))] }
     };
 
@@ -102,17 +104,25 @@ public static class G502XLook
 }
 
 /// <summary>Draws a mouse from above and from its left side, side by side, with a line to every button.</summary>
-public sealed class MouseView(MouseLook look) : Control, IButtonPicture, ILivePicture
+public sealed class MouseView : Control, IButtonPicture, ILivePicture
 {
+    MouseLook look;
+
+    public MouseView(MouseLook look)
+    {
+        (this.look, Selected, ClipToBounds) = (look, look.Buttons[0].Id, true);
+        PictureTone.Redraw(this);
+    }
+
     const double CanvasWidth = 1140, CanvasHeight = 436, LabelWidth = 180, Radius = 7, BadgeRadius = 11;
 
-    static readonly IBrush Shadow = new SolidColorBrush(Colors.Black, 0.07).ToImmutable(), BadgeBack = MouseLook.Brush("#16181B"), Accent = MouseLook.Brush("#3D9BE9"), Dot = MouseLook.Brush("#E8EBEE");
-    static readonly IPen Line = new Pen(MouseLook.Brush("#6B737D"), 1), ChosenLine = new Pen(Accent, 2);
+    static readonly IBrush Shadow = new SolidColorBrush(Colors.Black, 0.07).ToImmutable(), BadgeBack = Themes.Brush(t => t.Light ? "#FFFFFF" : "#16181B"), Accent = PictureTone.Chosen, Dot = Themes.Brush(t => t.Light ? "#4A515B" : "#E8EBEE");
+    static readonly IPen Line = new Pen(Themes.Brush(t => t.Light ? "#98A1AB" : "#6B737D"), 1), ChosenLine = new Pen(Accent, 2);
     static readonly Typeface Face = new("Inter"), Bold = new("Inter", FontStyle.Normal, FontWeight.SemiBold);
 
     string? _over;
     bool _all;
-    public string Selected { get; private set; } = look.Buttons[0].Id;
+    public string Selected { get; private set; }
     /// <summary>The chosen button, or all of them. The buttons of another picture are left out.</summary>
     public IReadOnlyList<string> Group => [.. look.Spots.Select(s => s.Id).Where(id => _all || id == Selected)];
     public event Action? SelectionChanged;
@@ -159,83 +169,167 @@ public sealed class MouseView(MouseLook look) : Control, IButtonPicture, ILivePi
         InvalidateVisual();
     }
 
-    /// <summary>As big as fits, so that what is under the picture comes right after it.</summary>
-    protected override Size MeasureOverride(Size space) =>
-        double.IsInfinity(space.Width) || double.IsInfinity(space.Height) ? default : new Size(CanvasWidth, CanvasHeight) * Math.Min(space.Width / CanvasWidth, space.Height / CanvasHeight);
+    /// <summary>As big as fits, so that what is under the picture comes right after it. In a high window the mouse grows between its texts.</summary>
+    protected override Size MeasureOverride(Size space)
+    {
+        if (double.IsInfinity(space.Width) || double.IsInfinity(space.Height)) return default;
+        double scale = Math.Min(space.Width / CanvasWidth, space.Height / CanvasHeight);
+        return scale <= 0 ? default : new(CanvasWidth * scale, CanvasHeight * scale * GrowthOf(space.Height / scale));
+    }
 
     double Scale => Math.Min(Bounds.Width / CanvasWidth, Bounds.Height / CanvasHeight);
-    Point Shift => new((Bounds.Width - Scale * CanvasWidth) / 2, (Bounds.Height - Scale * CanvasHeight) / 2);
+    double Growth => Scale > 0 ? GrowthOf(Bounds.Height / Scale) : 1;
+    Point Shift => new((Bounds.Width - Scale * CanvasWidth) / 2, (Bounds.Height - Scale * CanvasHeight * Growth) / 2);
+
+    /// <summary>The view from above or the one from the side, and the room that it has between the texts beside it.</summary>
+    readonly record struct Body(Rect Area, double Left, double Right, double Most)
+    {
+        /// <summary>Makes the body bigger and keeps it inside its room.</summary>
+        public Matrix At(double growth)
+        {
+            double half = Area.Width * growth / 2, middle = growth <= 1 ? Area.Center.X : Math.Clamp(Area.Center.X, Left + half, Right - half);
+            return Matrix.CreateTranslation(-Area.Center.X, 0) * Matrix.CreateScale(growth, growth) * Matrix.CreateTranslation(middle, 0);
+        }
+    }
+
+    const double MostGrowth = 1.45, Narrower = 30, Air = 12;
+    (MouseLook Look, Body Above, Body Side)? _bodies;
+
+    (Body Above, Body Side) Bodies
+    {
+        get
+        {
+            if (_bodies is var (known, above, side) && known == look) return (above, side);
+            static Rect Around(IReadOnlyList<MouseShape> shapes) => shapes.Count == 0 ? default : shapes.Select(s => s.Shape.Bounds).Aggregate((a, b) => a.Union(b));
+            Rect first = Around(look.FromAbove), second = Around(look.FromSide);
+            Body Make(Rect area, double left, double right, bool isSide)
+            {
+                var mine = look.Spots.Where(s => OnSide(s, second) == isSide).ToList();
+                foreach (var s in mine)
+                    if (s.Side == LabelSide.Left) left = Math.Max(left, s.LabelX + LabelWidth - Narrower + Air);
+                    else if (s.Side == LabelSide.Right) right = Math.Min(right, s.LabelX + Narrower - Air);
+                // The body already touches its texts in some pictures, and then it stays as it is.
+                bool fits = area.Left >= left && area.Right <= right && area.Width > 0;
+                return new(area, left, right, fits ? Math.Clamp((right - left) / area.Width, 1, MostGrowth) : 1);
+            }
+            double between = second.Width == 0 ? CanvasWidth - Air : look.Spots.Where(s => OnSide(s, second)).Select(s => s.LabelX).Append(second.Left).Min() - Air;
+            _bodies = (look, above = Make(first, Air, between, false), side = second.Width == 0 ? new(default, 0, 0, MostGrowth) : Make(second, between + Air, CanvasWidth - Air, true));
+            return (above, side);
+        }
+    }
+
+    static bool OnSide(MouseSpot s, Rect side) => side.Width > 0 && side.Inflate(20).Contains(s.At);
+
+    /// <param name="height">How high the picture can be, on the canvas.</param>
+    double GrowthOf(double height)
+    {
+        double most = Math.Min(Bodies.Above.Most, Bodies.Side.Most), growth = Math.Min(height / CanvasHeight, most);
+        return growth < 1.02 ? 1 : growth;
+    }
+
+    /// <summary>A button with its text, in the places where the size of the picture puts them.</summary>
+    readonly record struct Place(Point At, double LineY, double LabelX, double Width);
+
+    Place PlaceOf(MouseSpot s)
+    {
+        double growth = Growth;
+        if (growth <= 1) return new(s.At, s.LineY, s.LabelX, LabelWidth);
+        var body = (OnSide(s, Bodies.Side.Area) ? Bodies.Side : Bodies.Above).At(growth);
+        return s.Side switch
+        {
+            LabelSide.Left => new(s.At * body, s.LineY * growth, s.LabelX, LabelWidth - Narrower),
+            LabelSide.Right => new(s.At * body, s.LineY * growth, s.LabelX + Narrower, LabelWidth - Narrower),
+            _ => new(s.At * body, s.LineY * growth, (new Point(s.LabelX + LabelWidth / 2, 0) * body).X - LabelWidth / 2, LabelWidth)
+        };
+    }
 
     /// <summary>Where a button is in this control.</summary>
-    public Point PointOf(string id) => look.Spots.First(s => s.Id == id).At * Scale + Shift;
+    public Point PointOf(string id) => PlaceOf(look.Spots.First(s => s.Id == id)).At * Scale + Shift;
+
+    /// <summary>The color of the device's lights now, when they show in the picture.</summary>
+    public Func<Color?>? Light { get; set; }
 
     /// <summary>The text of a button, in this control.</summary>
     Rect AreaOf(string id) => LabelArea(look.Spots.First(s => s.Id == id)) is var r ? new(r.TopLeft * Scale + Shift, r.Size * Scale) : default;
 
-    static Rect LabelArea(MouseSpot s) => new(s.LabelX, s.LineY - 24, LabelWidth, 42);
+    Rect LabelArea(MouseSpot s) => PlaceOf(s) is var p ? new(p.LabelX, p.LineY - 24, p.Width, 42) : default;
 
     string? Hit(Point p)
     {
         if (Scale <= 0) return null;
         var at = (p - Shift) / Scale;
-        var near = look.Spots.MinBy(s => Point.Distance(s.At, at))!;
-        return Point.Distance(near.At, at) < 13 ? near.Id : look.Spots.FirstOrDefault(s => LabelArea(s).Contains(at))?.Id;
+        var near = look.Spots.MinBy(s => Point.Distance(PlaceOf(s).At, at))!;
+        return Point.Distance(PlaceOf(near).At, at) < 13 ? near.Id : look.Spots.FirstOrDefault(s => LabelArea(s).Contains(at))?.Id;
     }
 
     public override void Render(DrawingContext dc)
     {
         KeyboardView.DrawBase(dc, new Rect(Bounds.Size));
         using var scaled = dc.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(Shift.X, Shift.Y));
-        // Many faint copies, lower and lower, make a soft shadow.
-        for (int i = 1; i <= 6; i++)
-            using (dc.PushTransform(Matrix.CreateTranslation(0, i * 2)))
-                foreach (var (shape, _, _) in look.FromAbove.Concat(look.FromSide)) dc.DrawGeometry(Shadow, null, shape);
-        look.DrawFromAbove(dc);
-        foreach (var (shape, fill, pen) in look.FromSide) dc.DrawGeometry(fill, pen, shape);
+        var (above, side) = Bodies;
+        DrawBody(above, look.FromAbove, () => look.DrawFromAbove(dc));
+        DrawBody(side, look.FromSide, () => { foreach (var (shape, fill, pen) in look.FromSide) dc.DrawGeometry(fill, pen, shape); });
+        void DrawBody(Body body, IReadOnlyList<MouseShape> shapes, Action draw)
+        {
+            if (shapes.Count == 0) return;
+            using var _ = dc.PushTransform(body.At(Growth));
+            if (Light?.Invoke() is { } light)
+            {
+                var around = body.Area.Inflate(new Thickness(body.Area.Width * 0.3, body.Area.Height * 0.16));
+                Color Part(byte alpha) => Color.FromArgb((byte)(alpha * light.A / 255), light.R, light.G, light.B);
+                dc.DrawEllipse(new RadialGradientBrush { GradientStops = { new(Part(0x70), 0.5), new(Part(0), 1) } }.ToImmutable(), null, around.Center, around.Width / 2, around.Height / 2);
+            }
+            // Many faint copies, lower and lower, make a soft shadow.
+            for (int i = 1; i <= 6; i++)
+                using (dc.PushTransform(Matrix.CreateTranslation(0, i * 2)))
+                    foreach (var (shape, _, _) in shapes) dc.DrawGeometry(Shadow, null, shape);
+            draw();
+        }
         // The chosen button last, so that its line is on top.
         foreach (var s in look.Spots.OrderBy(s => s.Id == Selected)) Draw(dc, s);
     }
 
-    void Draw(DrawingContext dc, MouseSpot s)
+    void Draw(DrawingContext dc, MouseSpot spot)
     {
-        bool chosen = _all || s.Id == Selected;
+        var (s, side, id) = (PlaceOf(spot), spot.Side, spot.Id);
+        bool chosen = _all || id == Selected;
         var pen = chosen ? ChosenLine : Line;
-        double right = s.LabelX + LabelWidth;
-        if (s.Side == LabelSide.Top)
+        double right = s.LabelX + s.Width;
+        if (side == LabelSide.Top)
         {
             dc.DrawLine(pen, new(s.LabelX, s.LineY), new(right, s.LineY));
             dc.DrawLine(pen, new(Math.Clamp(s.At.X, s.LabelX, right), s.LineY), s.At);
         }
         else
         {
-            double inner = s.Side == LabelSide.Left ? right : s.LabelX, outer = s.Side == LabelSide.Left ? s.LabelX : right;
+            double inner = side == LabelSide.Left ? right : s.LabelX, outer = side == LabelSide.Left ? s.LabelX : right;
             dc.DrawLine(pen, new(outer, s.LineY), new(inner, s.LineY));
             dc.DrawLine(pen, new(inner, s.LineY), s.At);
         }
-        var kind = Life?.LookOf(s.Id);
-        if (Life?.Runs(s.Id) == true) SortLook.Glow(dc, new Rect(s.At.X - BadgeRadius, s.At.Y - BadgeRadius, 2 * BadgeRadius, 2 * BadgeRadius), BadgeRadius, ButtonLife.Green, 1);
-        if (kind == null) dc.DrawEllipse(chosen ? Accent : Dot, s.Id == _over ? ChosenLine : null, s.At, Radius, Radius);
+        var kind = Life?.LookOf(id);
+        if (Life?.Runs(id) == true) SortLook.Glow(dc, new Rect(s.At.X - BadgeRadius, s.At.Y - BadgeRadius, 2 * BadgeRadius, 2 * BadgeRadius), BadgeRadius, ButtonLife.Green, 1);
+        if (kind == null) dc.DrawEllipse(chosen ? Accent : Dot, id == _over ? ChosenLine : null, s.At, Radius, Radius);
         else
         {
-            dc.DrawEllipse(BadgeBack, chosen || s.Id == _over ? ChosenLine : kind.DarkEdge, s.At, BadgeRadius, BadgeRadius);
-            kind.DrawShape(dc, s.At, 13);
+            dc.DrawEllipse(BadgeBack, chosen || id == _over ? ChosenLine : kind.DarkEdge, s.At, BadgeRadius, BadgeRadius);
+            kind.DrawShape(dc, s.At, 13, true);
         }
-        if (Life?.Flash(s.Id) is > 0 and var flash)
+        if (Life?.Flash(id) is > 0 and var flash)
         {
             double round = BadgeRadius + (1 - flash) * 16;
             dc.DrawEllipse(new SolidColorBrush(Colors.White, flash * 0.5), new Pen(new SolidColorBrush(Colors.White, flash), 2), s.At, round, round);
         }
 
-        var control = look.Find(s.Id);
+        var control = look.Find(id);
         FormattedText Text(string text, Typeface face, double size, IBrush brush) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush)
         {
-            MaxTextWidth = LabelWidth, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis,
-            TextAlignment = s.Side switch { LabelSide.Left => TextAlignment.Left, LabelSide.Right => TextAlignment.Right, _ => TextAlignment.Center }
+            MaxTextWidth = s.Width, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis,
+            TextAlignment = side switch { LabelSide.Left => TextAlignment.Left, LabelSide.Right => TextAlignment.Right, _ => TextAlignment.Center }
         };
-        string does = Describe?.Invoke(s.Id) ?? control.Default;
-        dc.DrawText(Text(does, Bold, 14, chosen ? Accent : kind?.DarkInk ?? Brushes.White), new(s.LabelX, s.LineY - 21));
+        string does = Describe?.Invoke(id) ?? control.Default;
+        dc.DrawText(Text(does, Bold, 14, chosen ? Accent : kind?.PictureInk ?? PictureTone.White), new(s.LabelX, s.LineY - 21));
         // Only when the name tells something more. The line of a label on top goes down from it, so the name is above.
-        if (does != control.Name) dc.DrawText(Text(control.Name, Face, 11, Ui.DarkMuted), new(s.LabelX, s.LineY + (s.Side == LabelSide.Top ? -35 : 3)));
+        if (does != control.Name) dc.DrawText(Text(control.Name, Face, 11, PictureTone.Ink("#9AA3AD")), new(s.LabelX, s.LineY + (side == LabelSide.Top ? -35 : 3)));
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -254,7 +348,7 @@ public sealed class MouseView(MouseLook look) : Control, IButtonPicture, ILivePi
             return;
         }
         if (id != Selected) return;
-        var s = look.Spots.First(x => x.Id == id);
+        var s = PlaceOf(look.Spots.First(x => x.Id == id));
         Clicked?.Invoke(id, new Point(s.LabelX, s.LineY + 4) * Scale + Shift);
     }
 

@@ -17,13 +17,14 @@ public sealed record StickModel(string Name, bool IsWheel, int Count, IReadOnlyD
 
 /// <summary>
 /// Steering wheels, shifters and flight sticks other than the G27. Nothing is ever sent to them: they are read the way they describe themselves.
-/// The numbers of the Logitech wheels are from SDL and the Linux kernel, and they and the others from https://docs.librecorsa.org/porting/wheel-hardware/.
+/// The numbers of the Logitech wheels are from SDL and the Linux kernel, and they and the others from https://docs.librecorsa.org/porting/wheel-hardware/,
+/// the lists of linux-steering-wheels and SDL, and public lists of USB numbers. Pedals are left out when sources do not agree about them.
 /// None of these has been tried on a real one, so a button always shows its number too.
 /// </summary>
 public static class Sticks
 {
-    public const int Logitech = 0x046D, Thrustmaster = 0x044F, Moza = 0x346E, MostButtons = 128;
-    const uint ButtonPage = 0x0009_0000, Hat = 0x0001_0039, X = 0x0001_0030, Y = 0x0001_0031, Z = 0x0001_0032, Rz = 0x0001_0035, Slider = 0x0001_0036;
+    public const int Logitech = 0x046D, Thrustmaster = 0x044F, Moza = 0x346E, Saitek = 0x06A3, Fanatec = 0x0EB7, MostButtons = 128;
+    const uint ButtonPage = 0x0009_0000, Hat = 0x0001_0039, X = 0x0001_0030, Y = 0x0001_0031, Z = 0x0001_0032, Rx = 0x0001_0033, Ry = 0x0001_0034, Rz = 0x0001_0035, Slider = 0x0001_0036;
 
     internal static readonly IReadOnlyList<BoxControl> Others = [new("PadUp", "D-pad up"), new("PadLeft", "D-pad left"), new("PadRight", "D-pad right"), new("PadDown", "D-pad down"), .. G27.Feet];
 
@@ -38,7 +39,16 @@ public static class Sticks
     };
     static readonly Dictionary<uint, string> LogitechPedals = new() { [Y] = "Clutch", [Z] = "Throttle", [Rz] = "Brake" }, XboxPedals = new() { [Y] = "Throttle", [Z] = "Brake", [Rz] = "Clutch" },
         // Logitech's driver tells the pedals of all its wheels in the same way.
-        DriverPedals = new() { [Y] = "Throttle", [Rz] = "Brake", [Slider] = "Clutch" };
+        DriverPedals = new() { [Y] = "Throttle", [Rz] = "Brake", [Slider] = "Clutch" },
+        ThrustmasterPedals = new() { [Y] = "Brake", [Rz] = "Throttle", [Slider] = "Clutch" }, MozaPedals = new() { [Z] = "Throttle", [Rz] = "Brake", [Slider] = "Clutch" },
+        LatePedals = new() { [Rx] = "Throttle", [Ry] = "Brake", [Rz] = "Clutch" };
+    static readonly Dictionary<int, string> FirstPaddles = new() { [1] = "paddle", [2] = "paddle" }, LatePaddles = new() { [5] = "paddle", [6] = "paddle" },
+        MozaPaddles = new() { [13] = "left paddle", [14] = "right paddle" };
+
+    static StickModel Wheel(string name, int count = 32) => new(name, true, count);
+    static StickModel Stick(string name, int count = 32) => new(name, false, count);
+    static StickModel OfThrustmaster(string name) => new($"Thrustmaster {name}", true, 16, FirstPaddles, ThrustmasterPedals);
+    static StickModel OfMoza(string name) => new($"Moza {name}", true, MostButtons, MozaPaddles, MozaPedals, RestsLow: true);
 
     static readonly StickModel SolR = new("Thrustmaster Sol-R", false, 44);
 
@@ -47,18 +57,48 @@ public static class Sticks
         (Logitech, [0xC24F], new("Logitech G29", true, 25, PlayStationWheel, LogitechPedals, Gears: [.. Enumerable.Range(13, 7)])),
         (Logitech, [0xC266], new("Logitech G923", true, 25, PlayStationWheel, LogitechPedals, Gears: [.. Enumerable.Range(13, 7)])),
         (Logitech, [0xC262], new("Logitech G920", true, 18, XboxWheel, XboxPedals, Gears: [.. Enumerable.Range(12, 7)])),
-        (Thrustmaster, [0xB696], new("Thrustmaster T248", true, 26, T248, new Dictionary<uint, string> { [Y] = "Brake", [Rz] = "Throttle", [Slider] = "Clutch" })),
+        (Thrustmaster, [0xB696], new("Thrustmaster T248", true, 26, T248, ThrustmasterPedals)),
         (Thrustmaster, [0xB697], new("Thrustmaster T98", true, 16)),
         (Thrustmaster, [0xB660], new("Thrustmaster TH8S", true, 10, Numbered(1, [.. SixGears, "7th gear", "reverse"]), Gears: [.. Enumerable.Range(1, 8)])),
         (Thrustmaster, [0xB108], new("Thrustmaster T.Flight Hotas X", false, 12)),
         (Thrustmaster, [0x0422], SolR with { Name = "Thrustmaster Sol-R stick" }),
         (Thrustmaster, [0x042A], SolR with { Name = "Thrustmaster Sol-R left stick" }),
         // The second number is what newer firmware shows.
-        (Moza, [0x0004, 0x0014], new("Moza R5", true, MostButtons, new Dictionary<int, string> { [13] = "left paddle", [14] = "right paddle" }, new Dictionary<uint, string> { [Z] = "Throttle", [Rz] = "Brake", [Slider] = "Clutch" }, RestsLow: true))
+        (Moza, [0x0004, 0x0014], OfMoza("R5")),
+        (Moza, [0x0000, 0x0010], OfMoza("R16 or R21")), (Moza, [0x0002, 0x0012], OfMoza("R9")), (Moza, [0x0005, 0x0015], OfMoza("R3")), (Moza, [0x0006, 0x0016], OfMoza("R12")),
+        (Logitech, [0xC299], new("Logitech G25", true, 19, null, LogitechPedals)),
+        (Logitech, [0xC29A], new("Logitech Driving Force GT", true, 21, null, new Dictionary<uint, string> { [Y] = "Throttle", [Z] = "Brake" })),
+        (Logitech, [0xC298], Wheel("Logitech Driving Force Pro", 14)),
+        (Logitech, [0xC295, 0xCA03], Wheel("Logitech MOMO", 10)),
+        (Logitech, [0xC268, 0xC272, 0xC276], new("Logitech G PRO or RS50", true, 32, LatePaddles, LatePedals, RestsLow: true)),
+        (Logitech, [0xC26D, 0xC26E], Wheel("Logitech G923 (Xbox)", 18) with { Names = XboxWheel, Gears = [.. Enumerable.Range(12, 7)] }),
+        (Logitech, [0xC215], Stick("Logitech Extreme 3D PRO", 12)),
+        (Thrustmaster, [0xB677], OfThrustmaster("T150")), (Thrustmaster, [0xB67F], OfThrustmaster("TMX")), (Thrustmaster, [0xB66D, 0xB66E, 0xB66F], OfThrustmaster("T300RS")),
+        (Thrustmaster, [0xB65E], OfThrustmaster("T500RS")), (Thrustmaster, [0xB669], OfThrustmaster("TX")), (Thrustmaster, [0xB689], OfThrustmaster("TS-PC")), (Thrustmaster, [0xB692], OfThrustmaster("TS-XW")),
+        (Thrustmaster, [0xB65A], Wheel("Thrustmaster F430", 16)),
+        (Thrustmaster, [0xB695], Stick("Thrustmaster TSS handbrake", 16)),
+        (Thrustmaster, [0xB10A], Stick("Thrustmaster T.16000M", 16)), (Thrustmaster, [0xB687], Stick("Thrustmaster TWCS throttle", 14)),
+        (Thrustmaster, [0x0402], Stick("Thrustmaster Warthog stick", 19)), (Thrustmaster, [0x0404], Stick("Thrustmaster Warthog throttle", 32)),
+        (Thrustmaster, [0x0400], Stick("Thrustmaster HOTAS Cougar", 32)), (Thrustmaster, [0xB351, 0xB352], Stick("Thrustmaster F16 MFD", 28)),
+        (Saitek, [0x075C, 0x0255], Stick("Saitek X52", 34)), (Saitek, [0x0762], Stick("Saitek X52 Pro", 39)), (Saitek, [0x053C, 0x2541], Stick("Saitek X45")), (Saitek, [0x803F], Stick("Saitek X36")),
+        (Saitek, [0x0BAC], Stick("Saitek Pro Flight Yoke", 23)), (Saitek, [0x0C2D], Stick("Saitek Pro Flight throttle quadrant", 9)), (Saitek, [0x0464], Stick("Saitek Cyborg Evo", 12)),
+        (0x0738, [0x2221], Stick("Saitek X-56 stick")),
+        (0x231D, [0x0126, 0x0127], Stick("VKB Gunfighter")),
+        (0x3344, [0x4391, 0x8390, 0x0196], Stick("Virpil VPC stick or throttle")),
+        (Fanatec, [0x0020], Wheel("Fanatec CSL DD or GT DD Pro")), (Fanatec, [0x0001], Wheel("Fanatec ClubSport V2")), (Fanatec, [0x0004], Wheel("Fanatec ClubSport V2.5")),
+        (Fanatec, [0x0006, 0x0007], Wheel("Fanatec Podium DD1 or DD2")), (Fanatec, [0x0005, 0x0E03], Wheel("Fanatec CSL Elite")), (Fanatec, [0x0011], Wheel("Fanatec CSR Elite")),
+        (0x0483, [0x0522], Wheel("Simagic Alpha")), (0x3670, [0x0500, 0x0501, 0x0502], Wheel("Simagic Alpha EVO")),
+        (0x16D0, [0x0D5A], Wheel("Simucube 1")), (0x16D0, [0x0D5F, 0x0D60, 0x0D61], Wheel("Simucube 2")),
+        (0x2433, [0xF300, 0xF301, 0xF303, 0xF306], Wheel("Asetek SimSports wheelbase")),
+        (0x3416, [0x0301, 0x0302], Wheel("Cammus C5 or C12")),
+        (0x11FF, [0x3245, 0x1212, 0x1112, 0x1211], Wheel("PXN V10 or V12")), (0x36E6, [0x400F], new("PXN VD6", true, 32, null, MozaPedals, RestsLow: true)),
+        (0x0483, [0xA355], Wheel("VRS DirectForce Pro")), (0x1FC9, [0x804C], Wheel("SimXperience AccuForce")),
+        (0x10F5, [0x7077], new("Turtle Beach VelocityOne Race", true, 32, LatePaddles, LatePedals, RestsLow: true))
     ];
 
+    public static IEnumerable<(int Vendor, int Product)> Products => Known.SelectMany(k => k.Products.Select(p => (k.Vendor, p)));
     public static IEnumerable<StickModel> Models => Known.Select(k => k.Model);
-    public static bool IsMaker(int vendor) => vendor is Logitech or Thrustmaster or Moza;
+    public static bool IsMaker(int vendor) => Known.Any(k => k.Vendor == vendor);
 
     /// <param name="product">What the device calls itself. The parts of the Sol-R series have many numbers, and not all of them are known.</param>
     public static StickModel? Find(int vendor, int product, string? name = null) =>
@@ -81,7 +121,7 @@ public static class Sticks
     internal static bool HasSteering(IEnumerable<BoxValue> report) => report.Any(v => v.Usage == X);
     internal static int CountOf(IEnumerable<BoxValue> report) => (int)report.Where(v => v.Usage is > ButtonPage and <= ButtonPage + MostButtons).Select(v => v.Usage - ButtonPage).DefaultIfEmpty().Max();
     internal static IReadOnlyDictionary<uint, string>? PedalsOf(StickModel model, IReadOnlyList<BoxValue> report) =>
-        model.Name.StartsWith("Logitech") && report.Any(v => v.Usage == Slider) ? DriverPedals : model.Pedals;
+        model is { Pedals: not null, RestsLow: false } && model.Name.StartsWith("Logitech") && report.Any(v => v.Usage == Slider) ? DriverPedals : model.Pedals;
 
     static readonly PedalPoints HalfWay = new();
 

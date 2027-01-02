@@ -30,13 +30,13 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     /// <summary>What can have a profile of its own: the devices that have been here, SoundMacro and VoiceMacro.</summary>
     public IReadOnlyList<(string Part, string Name)> ProfileParts =>
         [.. Devices.Where(d => d.Status.Present || d.Off || Config.FoldersMade.Contains(d.Device) || InRules(d.Device)).Select(d => (d.Device, TitleOf(d.Device))),
-            (DeviceIds.Sound, "SoundMacro"), (DeviceIds.Voice, "VoiceMacro")];
+            (DeviceIds.MacroPad, "MacroPad"), (DeviceIds.Sound, "SoundMacro"), (DeviceIds.Voice, "VoiceMacro")];
 
     /// <summary>The name of one of <see cref="ProfileParts"/>, also when the device is not here now.</summary>
     public string PartName(string part) => ProfileParts.FirstOrDefault(p => p.Part == part).Name ?? Config.KnownAs(part)?.Name ?? TitleOf(part);
 
     /// <summary>The profile of all connected devices, SoundMacro and VoiceMacro, or null while they have different ones.</summary>
-    public Profile? CommonProfile => Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.Sound).Append(DeviceIds.Voice)
+    public Profile? CommonProfile => Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.MacroPad).Append(DeviceIds.Sound).Append(DeviceIds.Voice)
         .Select(ProfileOf).Distinct().ToList() is [var one] ? one : null;
 
     bool InRules(string part) => Config.OtherProgramsParts?.Contains(part) == true || Config.Profiles.Any(p => p.Programs.Any(r => r.Parts?.Contains(part) == true));
@@ -44,18 +44,33 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public BatteryWarnings Batteries { get; }
     public VoiceListener? Voice { get; }
     public SoundListener? Sound { get; }
+    /// <summary>The speech model that VoiceMacro and the captions of VideoMacro share. Null in tests that do not need it.</summary>
+    public ISpeechLoader? Speech { get; }
     /// <summary>What OBS and Discord need for their connections.</summary>
     public ConnectionStore Connections { get; } = Secrets.Store(Paths.Connections);
+    public Messages Messages { get; }
+
+    /// <summary>Sends the message of a step right away.</summary>
+    public async Task TestMessage(MacroStep s, CancellationToken stop)
+    {
+        var file = s.Attach == null ? null : await Task.Run(() => MacroFiles.ToSend(s, Desktop ?? throw new InvalidOperationException("The screen can't be read here."), Screenshots), stop);
+        if (s.Kind == StepKind.Email) await Messages.ByMail(s.Arguments, s.Title ?? "", s.Text ?? "", file, stop);
+        else await Messages.ToDiscord(s.Title, s.Text ?? "", file, stop);
+    }
     public ObsLink Obs { get; }
     public DiscordLink Discord { get; }
     /// <summary>The game controller that macros press.</summary>
     public Gamepad Gamepad { get; }
     /// <summary>Records clips for the "Record sound" step.</summary>
     public ClipRecorder? Clips { get; }
-    readonly HotKeys _keys = new();
+    public Videos.ScreenRecorder? ScreenRecorder { get; }
+    readonly HotKeys _keys;
     readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? WindowsLoad.Shared : null;
     readonly IInputWatcher? _watcher;
     readonly IInputSender _input;
+    /// <summary>The mouse and the keys that this program moves itself.</summary>
+    internal IInputSender Input => _input;
+    internal IInputWatcher? Watcher => _watcher;
     IDisposable? _ripple;
     public IDesktop? Desktop { get; }
     /// <summary>Null where the app cannot open with Windows.</summary>
@@ -93,6 +108,9 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     /// <summary>What was copied in one window of ClipMacro can be pasted in all of them.</summary>
     public SoundData? CopiedSound { get; private set; }
     public event Action? SoundCopied;
+    /// <summary>ClipMacro or ImageMacro saved a file. VideoMacro takes it to the video that it is a part of.</summary>
+    public event Action<string>? FileSaved;
+    public void TellSaved(string file) => FileSaved?.Invoke(file);
     public void CopySound(SoundData sound)
     {
         CopiedSound = sound;
@@ -110,25 +128,31 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
 
     public AppModel(IKeyboardFinder finder, IInputSender input, Updater? updater = null, IMouseFinder? mouse = null,
         ILaunchpadFinder? launchpad = null, ISoundPlayer? sounds = null, IAudioFinder? audio = null, ISpeechLoader? speech = null,
-        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null, IEventSource? events = null)
+        IDesktop? desktop = null, IInputWatcher? watcher = null, IMouseFinder? mx = null, IDeckFinder? deck = null, IHeadsetFinder? headset = null, IMouseFinder? logiKeys = null, IMouseFinder? powerplay = null, IMouseFinder? marathon = null, IBoxFinder? wheel = null, IBoxFinder? sideWinder = null, IKeyboardFinder? oldK95 = null, IBoxFinder? scimitar = null, IVocalSplitter? vocals = null, IRazerFinder? naga = null, IKeyMouseFinder? keyMouse = null, Func<GamepadLook, IGamepadLink>? gamepad = null, IBoxFinder? controller = null, INamelessButtons? nameless = null, IBoxFinder? bragi = null, IBoxFinder? blackWidow = null, IBoxFinder? via = null, IBoxFinder? stick = null, ISpeaker? speaker = null, IEventSource? events = null, IBoxFinder? panel = null, ISongs? songs = null, ClaudeLink? claude = null)
     {
         Vocals = vocals;
         Updater = updater;
         _input = input;
+        _keys = new(watcher);
         bool first = !File.Exists(Paths.Config);
         Config = Config.Load(Paths.Config, out var problem);
         // Nothing is new to someone who has just begun.
-        if (first) Config.NewsSeen = Updater.CurrentVersion.ToString();
+        if (first) (Config.NewsSeen, Config.GuideDone) = (Updater.CurrentVersion.ToString(), false);
         Log.Use(Config.Log);
         Notice = problem;
         _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
         _player.Devices = this;
+        _player.OpenWheel = () => Post(() => OpenWheel());
         (_player.Variables.KeyName, _player.Variables.ReadImage) = (KeyLabels.InMacro, ImageFile.Read);
+        _kept = new(_player.Variables, Paths.Variables, Log.Write);
+        Kept = new(Paths.Folder) { Log = Log.Write, Gone = m => { lock (_stepRecordings) _stepRecordings.UnionWith(new Config { Macros = [m] }.StepRecordings); } };
         // The person asked for these lines, so they come also when the log leaves out what macros do.
         _player.Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}");
         _player.Obs = Obs = new ObsLink(Connections);
-        _player.Discord = Discord = new DiscordLink(Connections, new HttpClient());
+        var web = new HttpClient();
+        _player.Discord = Discord = new DiscordLink(Connections, web);
+        (_player.Messages, _player.Reveal) = (Messages = new(Connections, web), Secrets.Reveal);
         _player.Gamepad = Gamepad = new(gamepad ?? VigemGamepad.Open) { Look = Config.GamepadLook };
         MacroText.MacroName = id => Config.FindMacro(id)?.Name;
         MacroText.ProfileName = id => Config.FindProfile(id)?.Name;
@@ -136,18 +160,39 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         Recorder = new(this, _player, _keys, watcher);
         ClipParts = new(SetHotKeys);
         _keys.Pressed += use => Post(() => OnHotKey(use));
+        _keys.Released += use => Post(() => OnHotKeyUp(use));
         _keys.Taken += use => Post(() => Say($"The shortcut for {ShortcutName(use)} is already used by another program."));
         _keys.MacroPressed += id => Post(() => OnMacroKey(id));
         _keys.MacroTaken += id => Post(() => { if (Config.FindMacro(id) is { HotKey: { } k } m) Say($"The shortcut {MacroText.Keys(k.Keys)} of the macro \"{m.Name}\" is already used by another program."); });
         if (sounds is Sounds real) real.Problem += text => Post(() => Say(text));
         _player.Started += _ => MacrosRunningChanged?.Invoke();
         _player.Ended += _ => MacrosRunningChanged?.Invoke();
+        _player.Played += (macro, saved) => Post(() => CountPlay(macro, saved));
+        _countTimer.Tick += (_, _) =>
+        {
+            _countTimer.Stop();
+            Save();
+        };
         _player.SoundEnded += () => MacrosRunningChanged?.Invoke();
         _player.PauseChanged += () => MacrosRunningChanged?.Invoke();
         _player.LockActed += (name, what) => Post(() => Say($"{(name.Length > 0 ? $"\"{name}\"" : "The macro")} was {(what == LockAction.Pause ? "paused" : "stopped")}, because the computer was locked."));
         _player.Failed += (slot, why) => Post(() => Say($"{SlotName(slot)}: {why}"));
-        MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via);
+        var meter = audio == null ? null : new SoundMeter(audio);
+        if (meter != null) meter.Problem += why => Log.Write($"The sound of the computer can't be followed: {why}");
+        _feed = new(_load, meter);
+        Claude = claude ?? new();
+        _facts = new(_player.Variables, StateOf, songs, Claude.Fact);
+        MakeDevices(_player, input, watcher, finder, oldK95, logiKeys, sideWinder, mouse, naga, keyMouse, scimitar, mx, marathon, nameless, powerplay, wheel, stick, controller, launchpad, deck, headset, bragi, blackWidow, via, panel);
         Batteries = new(this);
+        FollowLive();
+        if (desktop != null)
+        {
+            _player.ScreenRecorder = ScreenRecorder = new(audio, () => Config.ScreenRecording);
+            ScreenRecorder.Started += take => Post(() => Say($"Recording {take.Place.Name}{(take.Note is { } note ? $". {note}" : "")}"));
+            // VideoMacro tells it itself when it asked for the recording.
+            ScreenRecorder.Saved += take => Post(() => { if (take.By == null) Say($"The recording of the screen was saved to {take.File}.{(take.Note is { } note ? $" {note}" : "")}"); });
+            ScreenRecorder.Failed += (_, why) => Post(() => Say($"The recording of the screen failed. {why}"));
+        }
         if (audio != null)
         {
             _player.Clips = Clips = new ClipRecorder(audio, () => _clipSetup);
@@ -155,20 +200,21 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
             Clips.Started += take => Post(() => Say(Clips.Takes.Count is > 1 and var n ? $"Recording {take.Name}, {n} recordings at the same time" : $"Recording {take.Name}"));
             Clips.PauseChanged += take => Post(() => Say(take.Paused ? $"The recording is paused: {take.Name}" : $"The recording goes on: {take.Name}"));
             Clips.Saved += (take, file, why) => Post(() => Say($"{(take.OnlyOpens ? take.End?.Minimized == true ? "The recording waits in a ClipMacro window on the taskbar. It is not saved yet." : "The recording opens in ClipMacro. It is not saved yet." : $"The clip was saved: {file}")}{(why == null ? "" : $" {why}")}"));
+            Clips.LastSaved += file => Post(() => Say($"The last 30 seconds were saved: {file}"));
             Clips.Failed += (_, why) => Post(() => Say($"No clip was saved. {why}"));
-        }
-        if (audio != null)
-        {
             _player.Hearing = Hearing = new(audio, Paths.Recordings);
             _newMonitor = s => new SoundListener(audio, _player, Paths.Recordings, s);
         }
-        _stepRecordings = [.. Config.StepRecordings];
+        lock (_stepRecordings) _stepRecordings.UnionWith(Config.StepRecordings);
+        Kept.Clean(DateTime.UtcNow);
         if (audio != null && speech != null)
         {
             var shared = new SharedSpeech(speech);
+            Speech = shared;
             _player.Voice = Commands = new(audio, shared);
             HeardLately words = new(), clips = new();
             _newVoice = n => new VoiceListener(audio, shared, _player, Config.VoiceSetup(n), words);
+            _newTrial = s => new VoiceListener(audio, shared, _player, s);
             _newSound = n => new SoundListener(audio, _player, Paths.Recordings, Config.SoundSetup(n), clips);
             Voice = VoiceOf(1);
             Sound = SoundOf(1);
@@ -182,7 +228,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _frontTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _frontTimer.Tick += (_, _) => FollowProgram();
         Events = events;
-        if (events != null) _events = new(events);
+        if (events != null) _events = new(events, desktop);
+        SetAbbreviations();
         _eventTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _eventTimer.Tick += (_, _) => _ = LookAtEvents();
     }
@@ -214,7 +261,36 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public SoundListener? MonitorOf(SoundSettings s) => _newMonitor?.Invoke(s.ToTest());
 
     /// <summary>The files of sounds that steps use or have used since the app started. Those that no step needs any more are removed at the end, because Cancel and Undo can still bring a step back.</summary>
-    readonly HashSet<string> _stepRecordings;
+    readonly HashSet<string> _stepRecordings = [];
+    readonly VariableFile _kept;
+    /// <summary>Older versions of macros, and the deleted ones.</summary>
+    public MacroStore Kept { get; }
+
+    /// <summary>Deletes macros so that they can be taken back from the recycle bin.</summary>
+    public void DeleteMacros(IReadOnlyList<Macro> macros)
+    {
+        foreach (var m in macros)
+        {
+            if (m.AllSteps.Any()) Kept.Drop(m, DateTime.UtcNow);
+            Config.DeleteMacro(m);
+        }
+        Touch();
+    }
+
+    /// <summary>Takes a macro back from the recycle bin. Its shortcut comes along if nothing else has the keys now.</summary>
+    public Macro Restore(KeptMacro kept)
+    {
+        var m = kept.Macro.Copy();
+        if (Config.FindMacro(m.Id) != null) m.Id = Macro.NewId();
+        m.Name = Config.FreeMacroName(m.Name);
+        if (Config.Folders.All(f => f.Id != m.Folder)) m.Folder = Config.General;
+        if (m.HotKey is { } k && Shortcuts.Problem(Config, k.Keys, []).Length > 0) m.HotKey = null;
+        Config.Macros.Add(m);
+        Kept.Remove(kept, true);
+        Touch();
+        return m;
+    }
+
     /// <summary>Saves a sound for a step, and returns the name of its file.</summary>
     public string SaveStepSound(float[] recording)
     {
@@ -226,8 +302,27 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     /// <summary>Plays a sound of a step on the output of that step.</summary>
     public void PlayRecording(SoundClip clip, string? output) => _sounds?.Play(Path.Combine(Paths.Recordings, clip.File), 100, only: output);
 
-    void SetClips() => _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
-        { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Boost = Config.ClipBoost, Finish = SoundFiles.Finish };
+    void SetClips()
+    {
+        _clipSetup = new(Config.ClipSource, ClipFolder, Config.ClipMp3 ? SoundFiles.ToMp3 : null, Config.ClipTimed ? Config.ClipSeconds : null)
+            { Channels = Config.ClipStereo ? 2 : 1, Rate = Config.ClipRate, Above = Config.ClipActivated ? Config.ClipLevel : null, Boost = Config.ClipBoost, Finish = SoundFiles.Finish };
+        _lastSetup = _clipSetup with { Source = Config.LastSource };
+        Clips?.Remember(Config.KeepLast ? () => _lastSetup : null);
+    }
+
+    /// <summary>The same for the last 30 seconds.</summary>
+    volatile RecordingSetup _lastSetup = new(new(""), Paths.Clips);
+
+    /// <summary>Saves what was heard just now among the clips, beside the window's thread.</summary>
+    void SaveLast() => _ = Task.Run(() =>
+    {
+        try { Clips?.SaveLast(); }
+        catch (Exception e)
+        {
+            Log.Write($"The last seconds were not saved: {e}");
+            Post(() => Say($"No clip was saved. {e.Message}"));
+        }
+    });
 
     DeckSetup DeckSetup(string device) => Config.DeckSetup(id => MacroText.Describe(Config, device, id, ""), device);
 
@@ -242,7 +337,11 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         else mice.RemoveAll(m => !m.Status.Connected);
         foreach (var m in mice)
             if (m is MouseSession gaming) gaming.ChangeDpi(dpi);
-            else ((MxSession)m).ChangeDpi(dpi);
+            else
+            {
+                ((MxSession)m).ChangeDpi(dpi);
+                TellSpeed(m.Device, dpi);
+            }
     }
 
     /// <summary>A device that is seen for the first time gets a folder for its macros.</summary>
@@ -298,11 +397,34 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     /// </summary>
     void ToggleListening(IReadOnlyList<Listener> listeners)
     {
+        if (listeners.Any(l => !_resting.Contains(l) && l.State != ListenState.Off))
+            foreach (var l in listeners.Where(l => !_resting.Contains(l))) l.Stop();
+        else
+            foreach (var l in ForShortcut(listeners)) l.Start();
+    }
+
+    /// <summary>Those that a shortcut starts.</summary>
+    List<T> ForShortcut<T>(IReadOnlyList<T> listeners) where T : Listener
+    {
         var all = listeners.Where(l => !_resting.Contains(l)).ToList();
-        bool stop = all.Any(l => l.State != ListenState.Off);
-        foreach (var l in all)
-            if (stop) l.Stop();
-            else if (l != listeners[0] || all.Count == 1 || InMainWindow(l)) l.Start();
+        return [.. all.Where(l => l != listeners[0] || all.Count == 1 || InMainWindow(l))];
+    }
+
+    Func<VoiceSetup, VoiceListener>? _newTrial;
+    int _trials;
+    /// <summary>A listener for trying a word before it is saved. Null when sound can't be heard here.</summary>
+    public VoiceListener? VoiceTrial(VoiceSetup setup) => _newTrial?.Invoke(setup);
+
+    /// <summary>While a word is tried, the windows of VoiceMacro run nothing.</summary>
+    public void TryWords(bool on)
+    {
+        _trials += on ? 1 : -1;
+        SetVoices();
+    }
+
+    void SetVoices()
+    {
+        foreach (var (i, v) in _voices.Index()) v.SetUp(Config.VoiceSetup(i + 1) is var s && _trials > 0 ? s with { Test = true } : s);
     }
 
     string ShortcutName(HotKeys.Use use) => use switch
@@ -311,12 +433,26 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _ => $"{Shortcuts.FullName(use)} ({MacroText.Keys(Shortcuts.Keys(Config, use))})"
     };
 
+    /// <summary>A shortcut asks for a capture of the screen.</summary>
+    public event Action<HotKeys.Use>? ScreenAsked;
+
     internal void OnHotKey(HotKeys.Use use)
     {
-        if (use == HotKeys.Use.Voice) ToggleListening(_voices);
+        if (use == HotKeys.Use.Voice && Config.VoiceHold) ForShortcut(_voices).ForEach(v => v.Hold());
+        else if (use == HotKeys.Use.Voice) ToggleListening(_voices);
         else if (use == HotKeys.Use.Sound) ToggleListening(_soundListeners);
+        else if (Shortcuts.OfScreen.Contains(use)) ScreenAsked?.Invoke(use);
+        else if (use == HotKeys.Use.ClipSaveLast) SaveLast();
+        else if (use is HotKeys.Use.Wheel or HotKeys.Use.AutoClick) OnToolKey(use);
         else if (Shortcuts.OfClips.Contains(use)) ClipParts.OnHotKey(use);
         else Recorder.OnHotKey(use);
+    }
+
+    /// <summary>The key of a shortcut came up.</summary>
+    internal void OnHotKeyUp(HotKeys.Use use)
+    {
+        // Also when holding was turned off meanwhile, so that no microphone stays open.
+        if (use == HotKeys.Use.Voice) _voices.ForEach(v => v.Release());
     }
 
     const string ShortcutSlot = "shortcut";
@@ -357,8 +493,10 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         var charges = steps.Select(s => s.If ?? s).Where(s => s is { Kind: StepKind.IfBattery or StepKind.IfCharging, Part: not (DeviceIds.Computer or "") }).Select(s => s.Part).ToHashSet();
         bool Ready() => asked.All(IsConnected) && charges.All(c => BatteriesOf(c).Count > 0) && (!kinds.Contains(StepKind.MouseDpi) || MouseConnected)
             && (!kinds.Contains(StepKind.Headset) || Headset?.Status.Connected == true)
+            && (!kinds.Contains(StepKind.StickMouse) || Devices.Any(d => d is ControllerSession && d.Status.Connected))
+            && (!kinds.Contains(StepKind.KeyLight) || Devices.Any(d => d is KeyboardSession or BragiSession && d.Status.Connected))
             && (!kinds.Contains(StepKind.SteamMouse) || Devices.Any(d => d is ControllerSession && d.Status.Connected))
-            && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth]) || Devices.Any(d => d is LaunchpadSession && d.Status.Connected))
+            && (!kinds.Overlaps([StepKind.PadColor, StepKind.PadPage, StepKind.PadStealth, StepKind.PadShow]) || Devices.Any(d => d is LaunchpadSession && d.Status.Connected))
             && (!kinds.Overlaps([StepKind.DeckPage, StepKind.DeckStealth]) || Devices.Any(d => d is DeckSession && d.Status.Connected));
         for (var since = System.Diagnostics.Stopwatch.StartNew(); !Ready() && since.Elapsed < StartWait;) await Task.Delay(50);
         if (_disposed) return;
@@ -380,7 +518,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     void SetRipple()
     {
         IEnumerable<KeyboardSession> Rippling() => _kinds.First(k => k.Id == DeviceIds.K95).All.OfType<KeyboardSession>().Where(k => k.Status.Connected);
-        bool on = _watcher != null && !_disposed && Rippling().Any(k => ProfileOf(k.Device).SettingsOf(k.Device).Lighting.Effect == LightEffect.Ripple);
+        bool on = _watcher != null && !_disposed && Rippling().Any(k => ProfileOf(k.Device).SettingsOf(k.Device).Lighting.FollowsKeys);
         if (on == (_ripple != null)) return;
         if (!on)
         {
@@ -415,11 +553,25 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.Library = lent;
     }
 
+    /// <summary>The macro of the action has been deleted.</summary>
+    public bool IsGone(ButtonAction a) => a.Kind == ActionKind.Macro && Config.FindMacro(a.MacroId) == null;
+
+    /// <summary>Takes deleted macros off the buttons of one device.</summary>
+    public void DropGone(Dictionary<string, ButtonAction> buttons)
+    {
+        foreach (var (id, a) in buttons.ToList())
+            if (a.Without(IsGone) is { } left) buttons[id] = left;
+            else buttons.Remove(id);
+    }
+
     string SlotName(string slot)
     {
+        slot = MacroPlayer.PlainSlot(slot);
         if (Recorder.IsSlot(slot)) return "Macro stopped";
         var parts = slot.Split(':', 2);
-        if (parts is [ShortcutSlot or StartSlot or EventSlot or MacroPlayer.BesideSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
+        if (parts is [ShortcutSlot or StartSlot or EventSlot or WheelSlot or MacroPlayer.BesideSlot, var id]) return $"The macro \"{Config.FindMacro(id)?.Name}\"";
+        if (parts is [AbbreviationSlot, var typed]) return $"The abbreviation {typed}";
+        if (parts is [ClickSlot, _]) return "Auto clicker";
         return parts.Length == 2 ? ButtonTitle(ProfileOf(parts[0]), parts[0], parts[1]) : slot;
     }
 
@@ -428,15 +580,20 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
 
     string Starter(string slot)
     {
+        slot = MacroPlayer.PlainSlot(slot);
         if (Recorder.IsSlot(slot)) return "Macro recorder";
         if (slot.Split(':', 2) is not [var from, var id]) return slot;
         // The profile may have changed since the start. Words and sounds have ids of their own, so they are found in any of them.
         return from switch
         {
             StartSlot => "Windows start",
+            WheelSlot => "Wheel menu",
+            AbbreviationSlot => "Abbreviation",
+            ClickSlot => "Tools",
             MacroPlayer.BesideSlot => "Another macro",
             EventSlot => _eventTexts.TryGetValue(id, out string? what) ? $"Event {what}" : "Event",
             ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
+            DeviceIds.MacroPad => ButtonTitle(ProfileOf(from), from, id),
             DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
             DeviceIds.Sound => $"SoundMacro Sound {Config.Profiles.SelectMany(p => p.Sound.Clips).FirstOrDefault(c => c.Id == id)?.Name}".TrimEnd(),
             DeviceIds.K95 when !HasKin(from) && !KeyMap.IsKey(id) => $"DeviceMacro K95 {id}",
@@ -464,6 +621,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         DeviceIds.Scimitar => ("Scimitar", MacroText.Lower(DeviceMacro.Core.Scimitar.Controls.First(c => c.Id == button).Name)),
         DeviceIds.G27 => ("G27", MacroText.Lower(G27.Find(button).Name)),
         DeviceIds.Stick => ("Wheel or flight stick", MacroText.Lower(Sticks.NameOf(button))),
+        DeviceIds.Panel => ("Keypad or dial", MacroText.Lower(Panels.NameOf(button))),
         DeviceIds.Controller => ("Game controller", Controllers.Find(button).Name),
         DeviceIds.SideWinder => ("SideWinder X4", MacroText.Lower(DeviceMacro.Core.SideWinder.Find(button).Name)),
         DeviceIds.Marathon => ("M705", MacroText.Lower(DeviceMacro.Core.Marathon.Find(button, DeviceMacro.Core.Marathon.OfOld).Name)),
@@ -478,6 +636,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
             ("Launchpad", $"{(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}"),
         DeviceIds.StreamDeck when DeckPlace.Parse(button) is { } p =>
             ("Stream Deck", $"{(profile.DeckPages.Count > 1 ? $"{profile.DeckPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}"),
+        DeviceIds.MacroPad when DeckPlace.Parse(button) is { } p =>
+            ("MacroPad", profile.FloatingPads.Find(x => x.Id == p.Page) is { } pad ? pad.IsSingle ? pad.Name : $"{pad.Name} {MacroText.Lower(p.Name)}" : MacroText.Lower(p.Name)),
         DeviceIds.Voice => ("", $"the word \"{profile.Voice.Words.FirstOrDefault(w => w.Id == button)?.Text}\""),
         DeviceIds.Sound => ("", $"the sound \"{profile.Sound.Clips.FirstOrDefault(c => c.Id == button)?.Name}\""),
         _ => ("", button)
@@ -515,8 +675,11 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _keys.Set(HotKeys.Use.Sound, !Recorder.Aside && Sound != null && Config.SoundKey && Config.Profiles.Any(p => p.Sound.Clips.Count > 0) ? Config.SoundKeys : null);
         // While a macro is recorded, a shortcut belongs to what is recorded.
         bool clips = !Recorder.Aside && Recorder.State != RecorderState.Recording && ClipParts.Any;
-        foreach (var use in Shortcuts.OfClips) _keys.Set(use, clips ? Shortcuts.Keys(Config, use) : null);
+        foreach (var use in Shortcuts.OfClips) _keys.Set(use, use == HotKeys.Use.ClipSaveLast ? !Recorder.Aside && Recorder.State != RecorderState.Recording && Config.KeepLast ? Config.ClipKeys.SaveLast : null : clips ? Shortcuts.Keys(Config, use) : null);
+        bool screen = !Recorder.Aside && Recorder.State != RecorderState.Recording && Desktop != null;
+        foreach (var use in Shortcuts.OfScreen) _keys.Set(use, screen ? Shortcuts.Keys(Config, use) : null);
         Recorder.SetKeys();
+        SetToolKeys();
     }
 
     /// <summary>Uses the sound devices in the settings.</summary>
@@ -624,14 +787,19 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public void DropRecordings(IEnumerable<string> files)
     {
         var used = Config.Recordings.ToHashSet();
+        files = [.. files.Where(f => f.Length > 0 && !used.Contains(f))];
+        if (!files.Any()) return;
+        // A macro that can still be taken back needs its sounds.
+        used.UnionWith(new Config { Macros = [.. Kept.All()] }.StepRecordings);
         foreach (string f in files.Where(f => f.Length > 0 && !used.Contains(f)))
             try { File.Delete(Path.Combine(Paths.Recordings, f)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Recording not removed: {e.Message}"); }
     }
 
-    public void PlayRecording(SoundClip clip)
+    /// <param name="file">One of the recordings of a sound.</param>
+    public void PlayRecording(string file)
     {
-        try { _sounds?.Play(Path.Combine(Paths.Recordings, clip.File), 100); }
+        try { _sounds?.Play(Path.Combine(Paths.Recordings, file), 100); }
         catch (Exception e) { Say($"The recording can't be played: {e.Message}"); }
     }
 
@@ -708,6 +876,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         try
         {
             var update = await Task.Run(() => Updater.CheckAsync());
+            Config.UpdateChecked = DateTime.UtcNow;
+            SaveSoon();
             ShowUpdate(update == null ? "You have the newest version" : $"Version {update.Version} is available", false);
             if (update != null) UpdateFound?.Invoke(update);
         }
@@ -725,6 +895,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         ShowUpdate($"Downloading version {update.Version}", true);
         try
         {
+            await BackupBeforeUpdate();
             await Task.Run(() => Updater.InstallAsync(update));
             Log.Write($"Version {update.Version} is in place");
             return true;
@@ -755,6 +926,13 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         Notice = text;
         Log.Write(text);
         NoticeChanged?.Invoke(text);
+    }
+
+    /// <summary>Opens a file or a folder with the program that Windows has for it.</summary>
+    public void OpenInWindows(string path)
+    {
+        try { _input.Launch(path, ""); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { Say($"{path} could not be opened: {e.Message}"); }
     }
 
     /// <summary>The settings are in the same folder.</summary>
@@ -789,13 +967,15 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         Config.SettleMacros();
         LendMacros();
         foreach (var d in Devices) SetUp(d);
-        foreach (var (i, v) in _voices.Index()) v.SetUp(Config.VoiceSetup(i + 1));
+        SetVoices();
         foreach (var (i, s) in _soundListeners.Index()) s.SetUp(Config.SoundSetup(i + 1));
+        ShowLive();
         SetClips();
         SetHotKeys();
         SetRipple();
         WatchPrograms();
         WatchEvents();
+        SetAbbreviations();
         Changed?.Invoke();
     }
 
@@ -923,7 +1103,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     public void DeleteProfile(Profile profile)
     {
         if (Config.Profiles.Count < 2) return;
-        var recordings = profile.Sound.Clips.Select(c => c.File).ToList();
+        var recordings = profile.Sound.Clips.SelectMany(c => c.Files).ToList();
         Change(() =>
         {
             Config.Remove(profile);
@@ -950,7 +1130,9 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         _player.StopAll();
         _sounds?.Stop();
         _ = Clips?.Do(Turn.Off);
+        if (ScreenRecorder is { Now: { } film } films) _ = films.End(film);
         foreach (var pads in All<LaunchpadSession>()) pads.ResetLooks();
+        LightsBack();
     });
 
     /// <summary>The copies of what a keyboard's memory had are named by its profiles only, so each keyboard has a folder of its own.</summary>
@@ -1197,23 +1379,31 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         // After a backup was brought in, the steps are those of the backup, which are not read here any more.
         if (Save() && !_replaced) DropRecordings(_stepRecordings);
         _disposed = true;
+        _typing?.Dispose();
+        Clicker?.Close();
         _frontTimer.Stop();
         _eventTimer.Stop();
         _lockTimer.Stop();
+        _countTimer.Stop();
         _taken.Dispose();
         _ripple?.Dispose();
         _keys.Dispose();
         foreach (var v in _voices) v.Dispose();
         foreach (var s in _soundListeners) s.Dispose();
         _player.Dispose();
+        _kept.Dispose();
         Commands?.Dispose();
         Clips?.Dispose();
+        ScreenRecorder?.Dispose();
         Obs.Dispose();
         Discord.Dispose();
         Gamepad.Dispose();
         (_watcher as IDisposable)?.Dispose();
         foreach (var k in _kinds) k.Hub?.Dispose();
         foreach (var d in Devices) d.Dispose();
+        _feed.Dispose();
+        _facts.Dispose();
+        Claude.Dispose();
         (_sounds as IDisposable)?.Dispose();
     }
 }

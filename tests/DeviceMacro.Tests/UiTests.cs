@@ -52,6 +52,8 @@ public partial class UiTests
     internal static void Click(Window w, string text, bool last = false)
     {
         var all = w.GetVisualDescendants().OfType<Button>().Where(x => x.Content as string == text && x.IsEffectivelyVisible).ToList();
+        // Small tools have only a picture, and their name is for screen readers.
+        if (all.Count == 0) all = [.. w.GetVisualDescendants().OfType<Button>().Where(x => x.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(x) == text)];
         Press(last ? all[^1] : all[0]);
     }
 
@@ -740,7 +742,7 @@ public partial class UiTests
     }
 
     [AvaloniaTheory, InlineData("G900 Chaos Spectrum", 0x4053, 11, "90-g900"), InlineData("G Pro Wireless Gaming Mouse", 0x4079, 8, "91-g-pro-wireless"), InlineData("G502 HERO", 0x407F, 11, "92-g502-hero"),
-        InlineData("G305 Lightspeed", 0x4074, 6, "93-g305"), InlineData("Gaming Mouse G402", 0x4079, 8, "94-g402")]
+        InlineData("G305 Lightspeed", 0x4074, 6, "93-g305"), InlineData("G903 LIGHTSPEED", 0x4067, 11, "90-g903"), InlineData("G703 LIGHTSPEED w/ HERO", 0x4086, 6, "93-g703"), InlineData("Gaming Mouse G402", 0x4079, 8, "94-g402")]
     public async Task Other_gaming_mice_show_their_own_picture(string name, int id, int count, string shot)
     {
         File.Delete(Paths.Config);
@@ -1089,7 +1091,7 @@ public partial class UiTests
         Shot(w, "99-scimitar");
         Tab("K95 RGB");
         ClickAll(w, w.OldK95!.View, w.OldK95.Buttons, OldK95.GKeys.Concat(OldK95.MKeys));
-        w.OldK95.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] { Length: 5 }).SelectedIndex = 4;
+        w.OldK95.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] l && l[^1] == "Lights off").SelectedIndex = 9;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(LightEffect.Off, model.Profile.Lighting.Effect);
         Shot(w, "99-k95-rgb");
@@ -1136,7 +1138,7 @@ public partial class UiTests
         File.Delete(Paths.NagaBackup);
     }
 
-    [AvaloniaTheory, InlineData("Naga V2 HyperSpeed", true), InlineData("Basilisk V3 Pro 35K", false), InlineData("Cobra Pro", false), InlineData("Viper V3 HyperSpeed", false), InlineData("Aerox 5 Wireless", false), InlineData("Rival 5", false), InlineData("ROG Spatha X", false)]
+    [AvaloniaTheory, InlineData("Naga V2 HyperSpeed", true), InlineData("Naga X", false), InlineData("Basilisk V3", false), InlineData("Basilisk V3 X HyperSpeed", false), InlineData("Orochi V2", false), InlineData("Viper V3 Pro", false), InlineData("Basilisk V3 Pro 35K", false), InlineData("Cobra Pro", false), InlineData("Viper V3 HyperSpeed", false), InlineData("Aerox 5 Wireless", false), InlineData("Rival 5", false), InlineData("ROG Spatha X", false)]
     public async Task Mice_that_send_keys_have_their_own_picture_and_ask_before_they_store(string name, bool store)
     {
         File.Delete(Paths.Config);
@@ -1368,9 +1370,9 @@ public partial class UiTests
         Shot(w, "22-launchpad-menu");
         // Going on to other pads leaves only the last menu, and a click beside the pads closes it.
         int Menus() => w.GetVisualDescendants().OfType<OverlayPopupHost>().Count();
-        ClickPad(6, 6);
+        ClickPad(1, 5);
         Assert.Equal(1, Menus());
-        ClickPad(1, 7);
+        ClickPad(0, 7);
         Assert.Equal(1, Menus());
         var beside = page.View.TranslatePoint(new Point(3, 3), w)!.Value;
         w.MouseDown(beside, Avalonia.Input.MouseButton.Left);
@@ -1562,13 +1564,21 @@ public partial class UiTests
         // The slider dims every light and stays while it is dragged.
         page.View.Select(6, 6);
         Dispatcher.UIThread.RunJobs();
+        Click(w, "Lights");
+        Dispatcher.UIThread.RunJobs();
         var slider = w.GetVisualDescendants().OfType<Slider>().First(s => s.IsEffectivelyVisible);
+        slider.Focus();
         slider.Value = 50;
         Assert.Same(slider, w.GetVisualDescendants().OfType<Slider>().First(s => s.IsEffectivelyVisible));
         Assert.Equal(50, model.Config.PadBrightness);
         await Wait.Until(() => pad.Light(1, 1) == (0x11 / 2, 0x62 / 2, 0x2F / 2), "dimmed");
         Shot(w, "27-launchpad-brightness");
         slider.Value = 100;
+        // A click beside the pads closes the lights.
+        w.MouseDown(beside, Avalonia.Input.MouseButton.Left);
+        w.MouseUp(beside, Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        page.View.Select(6, 6);
 
         var label = w.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.StartsWith("Text on the pad") == true);
         label.Focus();

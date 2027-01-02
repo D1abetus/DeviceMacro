@@ -19,6 +19,10 @@ public class EventTests
         public IReadOnlySet<string>? Plugged() => Usb;
         public IReadOnlyList<(string Model, string Name)> PluggedNames() => [.. Usb.Select(u => (u, "Memory stick"))];
         public bool? Locked() => IsLocked;
+        public DateTime Clock = new(2027, 1, 4, 7, 59, 0);
+        public DateTime Now() => Clock;
+        public long? Asleep;
+        public long? Slept() => Asleep;
     }
 
     /// <summary>One macro with one event, looked at once a second.</summary>
@@ -29,13 +33,14 @@ public class EventTests
         public readonly HashSet<string> Busy = [];
         public bool Aside;
         public long Now = Environment.TickCount64;
+        public readonly FakeDesktop Desk = new();
         EventWatch? _watch;
         /// <summary>How many times the macro starts in this many looks.</summary>
         public int Looks(int n = 1)
         {
-            _watch ??= new(Source);
+            _watch ??= new(Source, Desk);
             int found = 0;
-            for (; n > 0; n--, Now += 1000) found += _watch.Look([("m", e)], Own, Busy, Aside, Now).Count;
+            for (; n > 0; n--, Now += 1000, Source.Clock = Source.Clock.AddSeconds(1)) found += _watch.Look([("m", e)], Own, Busy, Aside, Now).Count;
             return found;
         }
     }
@@ -211,7 +216,11 @@ public class EventTests
             Dispatcher.UIThread.RunJobs();
             Press(In("Lock"));
             Assert.True(In("OK").IsEnabled);
+            foreach (string more in new[] { "Clock time", "Every … minutes", "Clipboard", "Low battery", "Wi-Fi", "Idle", "Wakes up" }) Press(In(more));
+            d.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => AutomationProperties.GetName(b) == "Sun, event 5").IsChecked = false;
+            Assert.True(In("OK").IsEnabled);
             UiTests.Shot(d, "260-macro-events");
+            for (int i = 0; i < 7; i++) Press(d.GetVisualDescendants().OfType<Button>().Last(b => b.Content as string == "✕"));
             Assert.Null(m.Events);
             Press(In("OK"));
             Assert.Equal(["game.exe", "usb:VID_0781&PID_5581", @"C:\Downloads\list.txt", ""], m.Events!.Select(e => e.Target));
@@ -244,6 +253,87 @@ public class EventTests
             w.Close();
         }
         finally { File.Delete(Paths.Config); }
+    }
+
+    [Fact]
+    public void A_clock_time_starts_it_on_its_days_and_not_afterwards()
+    {
+        var w = new Watching(new() { Kind = MacroEventKind.Clock, Number = 8 * 60, Days = [DayOfWeek.Monday, DayOfWeek.Wednesday] });
+        Assert.Equal(0, w.Looks(59));
+        Assert.Equal(1, w.Looks(120));
+        // Not on Tuesday, and again on Wednesday.
+        w.Source.Clock = new(2027, 1, 5, 7, 59, 58);
+        Assert.Equal(0, w.Looks(10));
+        w.Source.Clock = new(2027, 1, 6, 7, 59, 58);
+        Assert.Equal(1, w.Looks(10));
+        // The clock goes back in the autumn.
+        w.Source.Clock = new(2027, 1, 6, 7, 30, 0);
+        Assert.Equal(0, w.Looks(10));
+        w.Source.Clock = new(2027, 1, 6, 8, 0, 0);
+        Assert.Equal(0, w.Looks(10));
+        // The computer slept over the time.
+        w.Source.Clock = new(2027, 1, 11, 9, 0, 0);
+        w.Now += 5 * 24 * 3_600_000;
+        Assert.Equal(0, w.Looks(10));
+        // The macro plays already.
+        w.Source.Clock = new(2027, 1, 13, 7, 59, 58);
+        w.Busy.Add("m");
+        Assert.Equal(0, w.Looks(10));
+        w.Busy.Clear();
+        Assert.Equal(0, w.Looks(10));
+    }
+
+    [Fact]
+    public void It_starts_again_and_again()
+    {
+        var w = new Watching(new() { Kind = MacroEventKind.Every, Number = 1 });
+        Assert.Equal(0, w.Looks(60));
+        Assert.Equal(1, w.Looks(60));
+        Assert.Equal(3, w.Looks(180));
+        w.Now += 600_000;
+        Assert.Equal(1, w.Looks(2));
+        var weekend = new Watching(new() { Kind = MacroEventKind.Every, Number = 1, Days = [DayOfWeek.Sunday] });
+        Assert.Equal(0, weekend.Looks(200));
+    }
+
+    [Fact]
+    public void Clipboard_battery_network_rest_and_waking_start_it()
+    {
+        Watching On(MacroEventKind kind, int? n = null, string target = "") => new(new() { Kind = kind, Number = n, Target = target });
+        var w = On(MacroEventKind.Clipboard);
+        w.Looks();
+        w.Desk.SetClipboard("a");
+        Assert.Equal((1, 0), (w.Looks(), w.Looks(5)));
+
+        w = On(MacroEventKind.LowBattery, 20);
+        Assert.Equal(0, w.Looks(2)); // no battery
+        w.Desk.Battery = new(50, false);
+        w.Looks();
+        w.Desk.Battery = new(20, false);
+        Assert.Equal(1, w.Looks(5));
+        w.Desk.Battery = new(21, false);
+        w.Looks();
+        w.Desk.Battery = new(20, false);
+        Assert.Equal(0, w.Looks(5));
+        w.Desk.Battery = new(20, true);
+        w.Looks();
+        w.Desk.Battery = new(19, false);
+        Assert.Equal(1, w.Looks(5));
+
+        w = On(MacroEventKind.Idle, 10);
+        w.Looks();
+        w.Desk.Idle = 600_000;
+        Assert.Equal(1, w.Looks(5));
+        w.Desk.Idle = 0;
+        Assert.Equal(0, w.Looks(5));
+
+        w = On(MacroEventKind.WakesUp);
+        w.Source.Asleep = 1000;
+        Assert.Equal(0, w.Looks(3));
+        w.Source.Asleep = 1500;
+        Assert.Equal(0, w.Looks(3));
+        w.Source.Asleep = 3_000_000;
+        Assert.Equal(1, w.Looks(5));
     }
 
     [Fact]
