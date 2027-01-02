@@ -51,6 +51,9 @@ When no image is open, big buttons open, make, paste or capture one, and the ima
 | Many layers | Each layer has a check box. Shift and a click chooses all between two layers, Ctrl and a click one more, and Ctrl+A all of them after a click on the list (Ctrl+Shift+A always). The chosen layers are moved, copied, deleted, hidden and joined together, and their color, thickness and opacity change together. |
 | History | A list of what was done, above the layers, with Undo and Redo below it. A click goes back to how the image was then, or forward again. Drag the gap between the list and the layers to give one of them more room. |
 | Edit > Settings and shortcuts | Changes the shortcut of every tool and menu line, and what happens when an image is pasted or dropped. The shortcuts are on the home page in **Settings > Shortcuts > ImageMacro** too. |
+| View > Rulers, Guides | Rulers at the top and the left edge. Drag a guide from them to the image, move it later with the move tool, and drag it back to take it away. Two guides in the middle come from the menu. |
+| View > Grid | Lines on the image in the size that you choose. They and the guides are not in the ready file. |
+| View > Stick to edges | What you move or make bigger stops at the edges and the middles of the image and the other layers, at guides and at the grid, and a line shows where. Hold Ctrl to go past them. |
 | Select | Everything, nothing, the other parts, or a soft edge for the selection. |
 | Image | Crop, trim, size, room around the image, turning, mirroring and joining all layers. |
 | Adjust | Brightness, contrast, colors, automatic light, black and white, sepia, inverting, sharpening, blurring, pixelating and round corners. |

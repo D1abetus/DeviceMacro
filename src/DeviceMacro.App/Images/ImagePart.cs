@@ -97,7 +97,10 @@ public sealed partial class ImagePart : AppPart
             Sub("Edit", Needs(_menuUndo), Needs(_menuRedo), new Separator(), Needs(Item("Cut", () => _ = Copy(true), "Ctrl+X")), Needs(Item("Copy", CopyNow, "Ctrl+C", "Copies the selected part of the layer, or all of it")), Needs(Item("Copy everything", () => _ = CopyAll(), "Ctrl+Shift+X", "Copies all layers together")), Item("Paste", () => _ = Paste(), "Ctrl+V", "Asks whether the copied image opens in a tab or goes on this image"), Needs(Item("Delete", Delete, "Delete")), new Separator(),
                 Needs(Item("Fill with the color", FillAll, null, "Fills the selection, or the whole layer")), new Separator(), Item("Settings and shortcuts…", Stay(ShowSettings), null, "Choose the keys for everything in ImageMacro, and what happens when you paste")),
             Sub("Select", Needs(Item("All", () => Select(Selection.All, "Select all"), "Ctrl+A")), Needs(Item("All layers", ChooseAllLayers, "Ctrl+Shift+A", "Chooses all layers, so that they are moved together. Ctrl+A does the same after a click on the list of layers.")), Needs(Item("None", () => Select((_, _) => null), "Ctrl+D"), _needSelection), Needs(Item("The other parts", () => Select((w, h) => Selection.Invert(Image!.Selected, w, h), "Select the other parts"), "Ctrl+I", "Selects what is not selected now")), Needs(Item("Soft edge…", AskFeather), _needSelection)),
-            Sub("View", Needs(Item("Zoom in", Stay(() => _view.ZoomTo(_view.Zoomed * 1.25)), "Ctrl+OemPlus"), _needView), Needs(Item("Zoom out", Stay(() => _view.ZoomTo(_view.Zoomed / 1.25)), "Ctrl+OemMinus"), _needView), Needs(Item("Show all", Stay(_view.Fit), "Ctrl+D0"), _needView), Needs(Item("Real size", Stay(() => _view.ZoomTo(1)), "Ctrl+D1"), _needView)),
+            Sub("View", Needs(Item("Zoom in", Stay(() => _view.ZoomTo(_view.Zoomed * 1.25)), "Ctrl+OemPlus"), _needView), Needs(Item("Zoom out", Stay(() => _view.ZoomTo(_view.Zoomed / 1.25)), "Ctrl+OemMinus"), _needView), Needs(Item("Show all", Stay(_view.Fit), "Ctrl+D0"), _needView), Needs(Item("Real size", Stay(() => _view.ZoomTo(1)), "Ctrl+D1"), _needView), new Separator(),
+                Switch("Rulers", c => c.ImageRulers, (c, on) => c.ImageRulers = on, "Ctrl+Alt+R", "At the top and the left edge. Drag a guide from them to the image, and back to take it away."), Switch("Grid", c => c.ImageGrid, (c, on) => c.ImageGrid = on, "Ctrl+Alt+G", "Lines on the image that are not in the ready file"), Needs(Item("Size of the grid…", AskGrid)),
+                Switch("Stick to edges", c => c.ImageSnap, (c, on) => c.ImageSnap = on, "Ctrl+Alt+S", "What you move stops at the edges and the middles of the image and its layers, at guides and at the grid. Ctrl lets it go past them."), new Separator(),
+                Needs(Item("Guides in the middle", () => Do("Add a guide", d => d with { Guides = [.. d.Guides.Union([new(true, d.Width / 2), new(false, d.Height / 2)])] }), null, "One across and one from top to bottom")), Needs(Item("Remove the guides", () => Do("Remove a guide", d => d.Guides.IsEmpty ? d : d with { Guides = [] })))),
             Sub("Image", Needs(Item("Crop to the selection", CropToSelection), _needSelection), Needs(Item("Trim the edges", () => Whole("Trim", ImageEdit.Trim), null, "Takes away the see-through or one-colored edges")), new Separator(),
                 Needs(Item("Change the size…", AskResize, "Ctrl+R")), Needs(Item("Room around the image…", AskCanvas, null, "Makes the canvas bigger or smaller without changing what is on it")), new Separator(),
                 Needs(Item("Turn right", () => Whole("Turn right", d => ImageEdit.Turn(d, true)))), Needs(Item("Turn left", () => Whole("Turn left", d => ImageEdit.Turn(d, false)))), Needs(Item("Turn by an angle…", AskRotate)),
@@ -228,6 +231,29 @@ public sealed partial class ImagePart : AppPart
         var item = Plain(text, act, tip);
         _commands.Add(_keyItems[item] = new(text, keys ?? "", act, () => item.IsEnabled));
         return item;
+    }
+
+    readonly List<Action> _switches = [];
+
+    /// <summary>A line of the menu that turns something on and off in every window.</summary>
+    MenuItem Switch(string text, Func<Config, bool> now, Action<Config, bool> set, string keys, string tip)
+    {
+        var item = Item(text, Stay(() =>
+        {
+            set(_model.Config, !now(_model.Config));
+            _model.Touch();
+            ShowAids();
+        }), keys, tip);
+        item.ToggleType = MenuItemToggleType.CheckBox;
+        _switches.Add(() => item.IsChecked = now(_model.Config));
+        return item;
+    }
+
+    internal void ShowAids()
+    {
+        foreach (var show in _switches) show();
+        var c = _model.Config;
+        (_view.Rulers, _view.Grid, _view.GridSize, _view.Snaps) = (c.ImageRulers, c.ImageGrid, c.ImageGridSize, c.ImageSnap);
     }
 
     MenuItem Plain(string text, Action act, string? tip)
@@ -829,6 +855,7 @@ public sealed partial class ImagePart : AppPart
     /// <summary>They can be changed in another window and on the home page too.</summary>
     void ShowKeys()
     {
+        ShowAids();
         string now = string.Join("\n", _commands.Select(c => c.Keys(_model.Config)));
         if (now == _keysShown) return;
         _keysShown = now;

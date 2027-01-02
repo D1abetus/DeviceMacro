@@ -832,6 +832,21 @@ public sealed partial class ImagePart
         curve.Changed += show;
     }
 
+    void AskGrid()
+    {
+        int size = _model.Config.ImageGridSize;
+        Panel("Size of the grid", "OK", () =>
+        {
+            (_model.Config.ImageGridSize, _model.Config.ImageGrid) = (size, true);
+            _model.Touch();
+            ClosePanel();
+            return true;
+        }, Under("Between the lines", "pixels", size, 2, 500, v => _view.GridSize = size = v), Ui.Hint("The grid helps you to put things in line. It is not in the ready file."));
+        if (!_inPanel) return;
+        // It is seen behind the panel, and the old one comes back with Cancel.
+        (_view.Grid, _closed) = (true, ShowAids);
+    }
+
     void AskFeather()
     {
         int soft = 10;

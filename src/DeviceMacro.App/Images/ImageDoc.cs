@@ -53,6 +53,8 @@ public sealed record ImageDoc(int Width, int Height, ImmutableList<ImageLayer> L
     public const long MostPixels = 100_000_000;
 
     public Selection? Selected { get; init; }
+    /// <summary>The lines that help to put things in place.</summary>
+    public ImmutableArray<Guide> Guides { get; init; } = [];
     public ImageLayer Layer => Layers[Active];
 
     public static ImageDoc Of(SKBitmap pixels, string name = "Background") => new(pixels.Width, pixels.Height, [new() { Name = name, Pixels = pixels }]);
@@ -178,7 +180,7 @@ public sealed record ImageDoc(int Width, int Height, ImmutableList<ImageLayer> L
     /// <summary>The chosen layers alone.</summary>
     public SKBitmap RenderChosen() => (this with { Layers = [.. Chosen.Select(i => Layers[i])], Active = 0, Ticked = [] }).Render();
 
-    public ImageDoc Flatten() => Of(Render()) with { Selected = Selected };
+    public ImageDoc Flatten() => Of(Render()) with { Selected = Selected, Guides = Guides };
 
     public void Draw(SKCanvas canvas)
     {

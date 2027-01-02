@@ -24,7 +24,7 @@ public static class ImageEdit
         return new(width, height, [.. doc.Layers.Select(l => l with
         {
             Pixels = l.Pixels == null ? null : pixels(l.Pixels), Mask = l.Mask == null ? null : pixels(l.Mask), Mark = l.Mark?.Through(m, scale)
-        })], doc.Active);
+        })], doc.Active) { Guides = Guide.Through(doc.Guides, m, width, height) };
     }
 
     public static ImageDoc Crop(ImageDoc doc, SKRectI to)

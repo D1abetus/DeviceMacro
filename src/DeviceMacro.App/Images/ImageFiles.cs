@@ -123,7 +123,7 @@ public static class ImageFiles
                     };
                 layers.Add((JsonNode)o);
             }
-            Add("image.json", System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["version"] = 1, ["width"] = doc.Width, ["height"] = doc.Height, ["active"] = doc.Active, ["layers"] = layers }.ToJsonString()));
+            Add("image.json", System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["version"] = 1, ["width"] = doc.Width, ["height"] = doc.Height, ["active"] = doc.Active, ["guides"] = new JsonArray([.. doc.Guides.Select(g => new JsonObject { ["upright"] = g.Upright, ["at"] = g.At })]), ["layers"] = layers }.ToJsonString()));
         }
         return to.ToArray();
     }
@@ -191,7 +191,7 @@ public static class ImageFiles
                 Mask = zip.GetEntry($"{i}-mask.png") != null ? ToMask(Picture($"{i}-mask.png")) : null
             }).ToImmutableList();
             if (layers.Count == 0) throw new InvalidDataException("no layers");
-            return new(width, height, layers, Math.Clamp((int)o["active"]!, 0, layers.Count - 1));
+            return new(width, height, layers, Math.Clamp((int)o["active"]!, 0, layers.Count - 1)) { Guides = o["guides"] is JsonArray guides ? [.. guides.Select(g => new Guide((bool)g!["upright"]!, (int)g["at"]!))] : [] };
         }
         catch (Exception e) when (e is InvalidDataException or JsonException or NullReferenceException or FormatException or ArgumentException or InvalidCastException)
         {

@@ -128,6 +128,7 @@ public sealed partial class ImagePart
             "New layer" or "Add a layer" => ImageTools.Plus,
             "Copy the layer" or "Copy layers" => ClipTools.Copy,
             "Move the layer" => "M6,16 V4 M3,7 L6,4 L9,7 M14,4 V16 M11,13 L14,16 L17,13",
+            "Add a guide" or "Move a guide" or "Remove a guide" => "M7,2 V18 M2,12 H18",
             "Join layers" => ImageTools.Merge,
             "Join all layers" => ImageTools.MergeAll,
             "Delete" or "Delete the layer" or "Delete layers" => ClipTools.Delete,
