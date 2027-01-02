@@ -178,7 +178,8 @@ sealed unsafe class WindowsVideoReader : IVideoReader
             bool heard = sound != 0;
             Mf.Free(ref sound);
             Info = _turn is 90 or 270 ? new(height, width, fps, Mf.Length(_reader), heard) : new(width, height, fps, Mf.Length(_reader), heard);
-            Choose(VideoIo.Fit(width, height, _most));
+            // Windows turns the picture upright by itself when it is asked for in the upright size.
+            if (Choose(VideoIo.Fit(Info.Width, Info.Height, _most))) _turn = 0;
         }
         catch
         {
@@ -192,7 +193,8 @@ sealed unsafe class WindowsVideoReader : IVideoReader
         }
     }
 
-    void Choose((int Width, int Height)? size)
+    /// <summary>False when Windows gives the picture only as it is in the file.</summary>
+    bool Choose((int Width, int Height)? size)
     {
         nint type = Mf.Type();
         try
@@ -209,12 +211,13 @@ sealed unsafe class WindowsVideoReader : IVideoReader
             if (result < 0 && size != null)
             {
                 Choose(null);
-                return;
+                return false;
             }
             Mf.Check(result);
         }
         finally { Mf.Free(ref type); }
         Look();
+        return size != null;
     }
 
     /// <summary>The size that Windows really gives.</summary>
@@ -308,6 +311,13 @@ sealed unsafe class WindowsVideoReader : IVideoReader
     }
 
     public void Dispose() => Mf.Free(ref _reader);
+
+    internal string Tell()
+    {
+        nint a = Mf.NativeType(_reader, Mf.FirstVideo), b = Mf.CurrentType(_reader, Mf.FirstVideo);
+        string Of(nint t) => $"size {Mf.GetTwo(t, Mf.FrameSize)} turn {Mf.Get(t, Mf.Rotation)} matrix {Mf.Get(t, Mf.Matrix)} primaries {Mf.Get(t, Mf.Primaries)} transfer {Mf.Get(t, Mf.Transfer)} range {Mf.Get(t, Mf.Range)}";
+        return $"native {Of(a)} | now {Of(b)}";
+    }
 }
 
 [SupportedOSPlatform("windows")]

@@ -239,6 +239,31 @@ public class VideoMacroTests
     }
 
     [Fact]
+    public void Diagnose()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+#pragma warning disable CA1416
+        var all = new System.Text.StringBuilder();
+        string folder = Folder();
+        foreach (var (w, h) in new[] { (320, 180), (1280, 720) })
+        {
+            string f = FakeVideo.Make(Path.Combine(folder, $"{h}.mp4"), w, h, [Green], 10, false);
+            using var v = new WindowsVideoReader(f, 4000);
+            SKBitmap? b = null;
+            v.Read(ref b, out _);
+            all.AppendLine($"DIAG {h}: {v.Tell()} got {b!.GetPixel(w / 2, h / 2)}");
+            all.AppendLine($"FILE {h} {Convert.ToBase64String(File.ReadAllBytes(f))} END");
+        }
+        using (var v = new WindowsVideoReader(Path.Combine(AppContext.BaseDirectory, "Assets", "standing.mp4"), 4000))
+        {
+            SKBitmap? b = null;
+            v.Read(ref b, out _);
+            all.AppendLine($"DIAG standing: {v.Tell()} got {b!.Width}x{b.Height} {b.GetPixel(24, 20)} {b.GetPixel(24, 110)}");
+        }
+        Assert.Fail(all.ToString());
+    }
+
+    [Fact]
     public void A_file_that_is_no_video_tells_why()
     {
         if (!FakeVideo.Ready()) return;
