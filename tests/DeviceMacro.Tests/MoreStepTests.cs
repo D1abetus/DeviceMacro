@@ -249,6 +249,42 @@ public class MoreStepTests
         d.Close();
     }
 
+    /// <summary>GitHub's Windows has no camera and perhaps no sound. Then the steps must tell so, and not fail in some other way.</summary>
+    [Fact]
+    public async Task Windows_takes_the_settings_of_the_computer()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var desk = new WindowsDesktop();
+        static T? Or<T>(Func<T> ask)
+        {
+            try { return ask(); }
+            catch (InvalidOperationException e)
+            {
+                Assert.DoesNotContain("0x", e.Message);
+                return default;
+            }
+        }
+        if (Or(desk.SystemVolume) is { } before)
+        {
+            desk.SetSystemVolume(37, Turn.On);
+            Assert.Equal(37, desk.SystemVolume());
+            desk.SetSystemVolume(before, Turn.On);
+        }
+        Or(() => { desk.SetMicrophone(Turn.Toggle); desk.SetMicrophone(Turn.Toggle); return 0; });
+        Assert.Throws<InvalidOperationException>(() => desk.UseSoundDevice("no such device", true));
+        foreach (string name in Sounds.Outputs().Where(n => n.Length > 0).Take(1)) Or(() => { desk.UseSoundDevice(name, true); return 0; });
+        object? Light() => Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
+        desk.SetDarkMode(Turn.On);
+        Assert.Equal(0, Light());
+        desk.SetDarkMode(Turn.Toggle);
+        Assert.Equal(1, Light());
+        foreach (var turn in new[] { Turn.On, Turn.On, Turn.Off, Turn.Off, Turn.Toggle, Turn.Toggle }) desk.KeepAwake(turn);
+        try { await desk.SetBrightness(80, CancellationToken.None); }
+        catch (InvalidOperationException e) { Assert.Contains("No screen lets", e.Message); }
+        var cameras = desk.Cameras();
+        if (cameras.Count == 0) Assert.Contains("no camera", Assert.Throws<InvalidOperationException>(() => desk.TakePhoto(null, CancellationToken.None)).Message);
+    }
+
     sealed class Web(Func<HttpRequestMessage, string, HttpResponseMessage> answer) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken stop) => answer(r, await r.Content!.ReadAsStringAsync(stop));
