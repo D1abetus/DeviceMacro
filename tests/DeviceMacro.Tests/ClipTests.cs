@@ -487,7 +487,7 @@ public partial class UiTests
         var d = new StepDialog(model, Choice("Record sound").Make(), "Record sound", []);
         d.Show();
         void Go(string text) { Click(d, text); Dispatcher.UIThread.RunJobs(); }
-        IEnumerable<CheckBox> Fixes() => d.GetVisualDescendants().OfType<CheckBox>();
+        IEnumerable<CheckBox> Fixes() => d.GetVisualDescendants().OfType<CheckBox>().Where(c => c.Content as string != "Save variable");
         bool Has(string text) => d.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == text);
         ComboBox Device() => d.GetVisualDescendants().OfType<ComboBox>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Record from");
         string[] Ways() => [.. d.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string ?? "").Where(t => t is "Start" or "Pause" or "Stop" || t.StartsWith("Start /"))];

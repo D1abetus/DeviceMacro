@@ -29,8 +29,8 @@ public static class ServerPing
         Last[what] = Environment.TickCount64;
     }
 
-    /// <summary>True when the server answers in time. One ping can get lost on the way, so a second one is sent before giving up.</summary>
-    public static async Task<bool> Answers(string host, int timeout, CancellationToken stop)
+    /// <summary>How many milliseconds the answer took, or null when none came in time. One ping can get lost on the way, so a second one is sent before giving up.</summary>
+    public static async Task<int?> Answers(string host, int timeout, CancellationToken stop)
     {
         await Pace(host, stop);
 
@@ -42,12 +42,12 @@ public static class ServerPing
             for (int i = 0; i < 2; i++)
             {
                 using var ping = new Ping();
-                if ((await ping.SendPingAsync(host, TimeSpan.FromMilliseconds(Math.Max(1, timeout / 2)), cancellationToken: end.Token)).Status == IPStatus.Success) return true;
+                if (await ping.SendPingAsync(host, TimeSpan.FromMilliseconds(Math.Max(1, timeout / 2)), cancellationToken: end.Token) is { Status: IPStatus.Success } answer) return (int)answer.RoundtripTime;
             }
-            return false;
+            return null;
         }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { return false; }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { return null; }
         // No such server, or no network.
-        catch (Exception e) when (e is PingException or SocketException && !stop.IsCancellationRequested) { return false; }
+        catch (Exception e) when (e is PingException or SocketException && !stop.IsCancellationRequested) { return null; }
     }
 }

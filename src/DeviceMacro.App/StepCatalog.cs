@@ -67,6 +67,7 @@ public static class StepCatalog
         if (from.Sure != null) to.Sure = from.Sure;
         if (Finds(from) && Finds(to))
         {
+            to.FoundVariable = from.FoundVariable;
             (to.SpotVariable, to.SavesSpot, to.SavesArea, to.SavedSpot, to.SavedWhich) = (from.SpotVariable, from.SavesSpot, from.SavesArea, from.SavedSpot, from.SavedWhich);
             // Finding a code saves its content another way than an IF.
             if (to.Kind is not (StepKind.ScanCode or StepKind.IfCode)) to.Variable = from.Variable;
@@ -84,7 +85,7 @@ public static class StepCatalog
     static void Same(MacroStep from, MacroStep to) => (to.Target, to.Title) = (from.Target, from.Title);
     static void Words(MacroStep from, MacroStep to) => to.Text = from.Text;
     static void Name(MacroStep from, MacroStep to) => (to.Variable, to.Text) = (from.Variable, from.Text);
-    static void Battery(MacroStep from, MacroStep to) => to.Part = from.Part;
+    static void Battery(MacroStep from, MacroStep to) => (to.Part, to.Variable) = (from.Part, from.Variable);
     static void Speech(MacroStep from, MacroStep to) => (to.Language, to.Device, to.Ms, to.PlainWords) = (from.Language, from.Device, from.Ms, from.PlainWords);
     static void Signal(MacroStep from, MacroStep to)
     {

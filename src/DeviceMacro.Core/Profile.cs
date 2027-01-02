@@ -249,8 +249,10 @@ public sealed class MacroStep
     [JsonIgnore] public string? Starts => Kind == StepKind.Fork ? Branch : (If ?? this).LateBranch;
 
     // Variables, see MacroVariables. Text is the value, the calculation or the lines of a data list.
-    /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, and for an IF with a barcode or QR code, the one that gets its content, or null or empty for none. For a question, the one that gets the answer.</summary>
+    /// <summary>The name of the variable that the step makes, changes or saves. For a DNS check, the one that gets the IP address, and for an IF with a barcode or QR code, the one that gets its content, or null or empty for none. A battery and a window fill many, which are this name with an ending, see <see cref="MacroVariables.Ends"/>. For a question, the one that gets the answer.</summary>
     public string? Variable { get; set; }
+    /// <summary>The name of the variable that gets which of the texts or objects of the step was found, or null for none.</summary>
+    public string? FoundVariable { get; set; }
     /// <summary>Steps that find something on the screen put its place in two variables, which are this name with _x and _y after it. Null does not save the place.</summary>
     public string? SpotVariable { get; set; }
     /// <summary>False does not save X and Y, for a step that saves only the area.</summary>

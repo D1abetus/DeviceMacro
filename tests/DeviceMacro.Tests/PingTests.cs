@@ -49,11 +49,11 @@ public partial class UiTests
     public async Task This_computer_answers_a_ping_and_an_unknown_server_does_not()
     {
         var time = Stopwatch.StartNew();
-        Assert.True(await ServerPing.Answers("127.0.0.1", 4000, default));
-        Assert.True(await ServerPing.Answers("127.0.0.1", 4000, default));
+        Assert.NotNull(await ServerPing.Answers("127.0.0.1", 4000, default));
+        Assert.NotNull(await ServerPing.Answers("127.0.0.1", 4000, default));
         // The second one waited, so that a loop does not flood the server.
         Assert.True(time.ElapsedMilliseconds >= 900);
-        Assert.False(await ServerPing.Answers("no-such-server.invalid", 2000, default));
+        Assert.Null(await ServerPing.Answers("no-such-server.invalid", 2000, default));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ServerPing.Answers("127.0.0.1", 4000, new(true)));
     }
 
@@ -76,7 +76,7 @@ public partial class UiTests
         Dispatcher.UIThread.RunJobs();
         Click(d, "Test");
         Dispatcher.UIThread.RunJobs();
-        Assert.True(Says("The server answers."));
+        Assert.True(Says("The server answers in 23 ms."));
         Shot(d, "200-ping");
         Assert.Equal("IF the server google.com answers", MacroText.Describe(d.Step));
         Click(d, "IF False");

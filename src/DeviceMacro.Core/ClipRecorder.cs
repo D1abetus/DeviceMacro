@@ -66,6 +66,8 @@ public sealed class ClipTake
     internal volatile bool _waiting, _paused, _ending;
     internal readonly CancellationTokenSource Stop = new();
     internal string File { get; init; } = "";
+    /// <summary>Where the recording was saved at its end. Null when nothing was, or it only opens.</summary>
+    internal volatile string? Result;
     internal Task Work = Task.CompletedTask;
 }
 
@@ -109,10 +111,11 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
     /// <summary>Returns when the recording runs, or when its file is ready. Throws when the device can't be used.</summary>
     /// <param name="own">Used instead of the settings, when this starts a recording.</param>
     /// <param name="by">The window that asks. It starts and stops only its own recording.</param>
-    public Task Do(Turn turn, CancellationToken cancel = default, RecordingSetup? own = null, object? by = null) => Do(turn, false, null, null, own, by, cancel);
+    /// <returns>The file of the recording that ended, or null when none did or it is not saved to one.</returns>
+    public Task<string?> Do(Turn turn, CancellationToken cancel = default, RecordingSetup? own = null, object? by = null) => Do(turn, false, null, null, own, by, cancel);
 
     /// <summary>Does a step of a macro. One without a device starts what the settings say, and stops everything.</summary>
-    public Task Do(MacroStep s, CancellationToken cancel = default) => Do(s.Turn ?? Turn.Toggle, s.Pauses == true, s.Device is { } device ? new(device, s.Playing == true) : null,
+    public Task<string?> Do(MacroStep s, CancellationToken cancel = default) => Do(s.Turn ?? Turn.Toggle, s.Pauses == true, s.Device is { } device ? new(device, s.Playing == true) : null,
         s.After switch
         {
             ClipAfter.Open => new(ClipAfter.Open, Fixes: s.Fixes, Minimized: s.OpensMinimized == true, Tab: s.OpenIn == OpenIn.Tab),
@@ -120,15 +123,15 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             _ => null
         }, null, null, cancel);
 
-    async Task Do(Turn turn, bool pauses, AudioSource? source, ClipEnd? end, RecordingSetup? own, object? by, CancellationToken cancel)
+    async Task<string?> Do(Turn turn, bool pauses, AudioSource? source, ClipEnd? end, RecordingSetup? own, object? by, CancellationToken cancel)
     {
-        List<Task> ending = [];
+        List<ClipTake> ending = [];
         void Stop(ClipTake take)
         {
             if (end != null) take.End = end;
             take._ending = true;
             take.Stop.Cancel();
-            ending.Add(take.Work);
+            ending.Add(take);
         }
         await _one.WaitAsync(cancel);
         try
@@ -158,7 +161,8 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
             else await Begin(end);
         }
         finally { _one.Release(); }
-        if (ending.Count > 0) await Task.WhenAll(ending).WaitAsync(cancel);
+        if (ending.Count > 0) await Task.WhenAll(ending.Select(t => t.Work)).WaitAsync(cancel);
+        return ending.LastOrDefault(t => t.Result != null)?.Result;
 
         Task Begin(ClipEnd? itsEnd) => _disposed ? Task.CompletedTask : Task.Run(() =>
         {
@@ -306,6 +310,7 @@ public sealed class ClipRecorder(IAudioFinder audio, Func<RecordingSetup> setup)
         else if (!take.OnlyOpens && how.ToMp3 is { } toMp3)
             try { path = Convert(path, toMp3); }
             catch (Exception e) { why = $"{why} It stayed a WAV file, because the MP3 file could not be made: {e.Message}".Trim(); }
+        if (!take.OnlyOpens) take.Result = path;
         return () => Saved?.Invoke(take, path, why);
     }
 

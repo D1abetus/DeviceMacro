@@ -109,6 +109,12 @@ public partial class UiTests
 
         Assert.Contains("wrong ä here", await Run("throw 'wrong ä here'"));
         Assert.Contains("code 1", await Run("exit 1"));
+        // What the command writes, also when it leaves a program open that holds the output.
+        string? output = null;
+        Assert.Null(await desk.PowerShell("'one ä'; 'two'; Start-Process ping.exe '-n 20 127.0.0.1' -NoNewWindow", false, CancellationToken.None, t => output = t).WaitAsync(TimeSpan.FromSeconds(60)));
+        Assert.StartsWith("one ä\ntwo", output);
+        Assert.Null(await desk.PowerShell("$null", false, CancellationToken.None, t => output = t).WaitAsync(TimeSpan.FromSeconds(60)));
+        Assert.Equal("", output);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Run(" "));
 
         // Stopping ends the command.

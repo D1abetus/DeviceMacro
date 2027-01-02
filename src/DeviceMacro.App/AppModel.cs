@@ -121,7 +121,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
         if (first) Config.NewsSeen = Updater.CurrentVersion.ToString();
         Log.Use(Config.Log);
         Notice = problem;
-        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, Speaker = Speaker = speaker };
+        _player = new MacroPlayer(input) { Sounds = _sounds = sounds, Desktop = Desktop = desktop, Watcher = _watcher = watcher, Locked = events == null ? null : events.Locked, Screenshots = Screenshots, KeyName = KeyLabels.InMacro, Speaker = Speaker = speaker };
         Connections.Problem += text => Post(() => Say(text));
         _player.Devices = this;
         // The person asked for these lines, so they come also when the log leaves out what macros do.

@@ -92,10 +92,22 @@ public sealed partial class MacroVariables
     /// <summary>The names of the variables that a step makes or changes.</summary>
     public static IEnumerable<string> MadeBy(MacroStep s)
     {
-        if (s.Kind is not (StepKind.SaveVariable or StepKind.IfVariable) && Clean(s.Variable) is { Length: > 0 } name) yield return name;
+        if (s.Kind is not (StepKind.SaveVariable or StepKind.IfVariable) && Clean(s.Variable) is { Length: > 0 }) foreach (string own in Own(s)) yield return own;
+        if (Clean(s.FoundVariable) is { Length: > 0 } found) yield return found;
         foreach (string place in Place(s)) yield return place;
         if (s.If != null) foreach (string made in MadeBy(s.If)) yield return made;
     }
+
+    /// <summary>What comes after the name of <see cref="MacroStep.Variable"/> in the variables that a step fills.</summary>
+    public static IReadOnlyList<string> Ends(StepKind kind) => kind switch
+    {
+        StepKind.IfBattery or StepKind.IfCharging => ["_percent", "_charging"],
+        StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow => ["_title", "_left", "_top", "_width", "_height"],
+        _ => [""]
+    };
+
+    /// <summary>All the variables that come from the name in <see cref="MacroStep.Variable"/>.</summary>
+    public static List<string> Own(MacroStep s) => Clean(s.Variable) is { Length: > 0 } name ? [.. Ends(s.Kind).Select(e => name + e)] : [];
 
     /// <summary>The names of the variables that get the place of what a step finds, or null when it is not saved.</summary>
     public static (string X, string Y)? Spot(MacroStep s) => s.SavesSpot != false && Clean(s.SpotVariable) is { Length: > 0 } name ? ($"{name}_x", $"{name}_y") : null;
@@ -143,6 +155,20 @@ public sealed partial class MacroVariables
         if (place && s.Kind == StepKind.WaitSound) s.Variable ??= Free("sound", "");
         if (s.Kind == StepKind.SaveLoad) s.Variable ??= Free((s.Load ?? Load.Cpu).Variable(), "");
         if (s.Each == true) s.Variable ??= Free("line", "");
+        string? told = !place ? null : s.Kind switch
+        {
+            StepKind.IfBattery or StepKind.IfCharging => "battery",
+            StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow => "window",
+            StepKind.IfLoad => (s.Load ?? Load.Cpu).Variable(),
+            StepKind.IfPing => "ping_ms",
+            StepKind.IfIdle => "idle_seconds",
+            StepKind.Screenshot => "screenshot_file",
+            StepKind.Record => "recording_file",
+            StepKind.PowerShell => "command_output",
+            StepKind.WaitInput => "pressed",
+            _ => null
+        };
+        if (told != null) s.Variable ??= Free(told, [.. Ends(s.Kind)]);
     }
 
     /// <summary>
@@ -156,14 +182,17 @@ public sealed partial class MacroVariables
         var taken = Of(all).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var s in pasted.Select(p => p.If ?? p))
         {
-            if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone or StepKind.SaveLoad || s.Each == true) && Clean(s.Variable) is { Length: > 0 } old && taken.Contains(old))
+            if ((s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone or StepKind.SaveLoad
+                or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.PowerShell or StepKind.WaitInput
+                || s.Each == true) && Own(s) is { Count: > 0 } old && old.Any(taken.Contains))
             {
                 string? spot = s.SpotVariable;
                 s.Variable = null;
                 GiveNames(s, all.Concat(pasted), true);
                 // A step that does not save the place does not begin to.
                 s.SpotVariable = spot;
-                foreach (var p in pasted) Follow(p, old, s.Variable!);
+                foreach (var (from, to) in old.Zip(Own(s)))
+                    foreach (var p in pasted) Follow(p, from, to);
             }
             var before = Place(s);
             if (!before.Any(taken.Contains)) continue;

@@ -206,7 +206,10 @@ public static class MacroText
     static string Into(MacroStep s)
     {
         var names = MacroVariables.Place(s);
-        if (s.Kind is StepKind.FindText or StepKind.IfText or StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone && MacroVariables.Clean(s.Variable) is { Length: > 0 } count) names.Add(count);
+        if (MacroVariables.Clean(s.FoundVariable) is { Length: > 0 } found) names.Add(found);
+        if (s.Kind is StepKind.FindText or StepKind.IfText or StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone
+            or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.PowerShell or StepKind.WaitInput)
+            names.AddRange(MacroVariables.Own(s));
         return names.Count > 0 ? $" → {string.Join(", ", names.Select(V))}" : "";
     }
 

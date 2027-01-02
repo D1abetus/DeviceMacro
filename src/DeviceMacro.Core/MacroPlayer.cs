@@ -99,6 +99,8 @@ public sealed class MacroPlayer(IInputSender sender) : IDisposable
     public IDiscordControl? Discord { get; set; }
     public ClipRecorder? Clips { get; set; }
     public Screenshots? Screenshots { get; set; }
+    /// <summary>What a key is called, for a variable that gets what was pressed.</summary>
+    public Func<string, string> KeyName { get; set; } = InputKeys.Label;
     /// <summary>Hears the answers of the person.</summary>
     public VoiceCommands? Voice { get; set; }
     /// <summary>Hears the sounds that macros wait for.</summary>

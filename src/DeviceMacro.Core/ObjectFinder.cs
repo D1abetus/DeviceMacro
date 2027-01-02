@@ -57,9 +57,9 @@ public static class ScreenObjects
         };
     }
 
-    /// <summary>The places of the things that a step looks for. Without names, anything will do.</summary>
-    public static List<Area> Wanted(IEnumerable<ScreenObject> found, MacroStep s) =>
-        [.. SureOf(found, s).Where(o => s.Texts is not { Count: > 0 } names || names.Contains(o.Name, StringComparer.OrdinalIgnoreCase)).Select(o => o.Area)];
+    /// <summary>The things that a step looks for. Without names, anything will do.</summary>
+    public static List<ScreenObject> Wanted(IEnumerable<ScreenObject> found, MacroStep s) =>
+        [.. SureOf(found, s).Where(o => s.Texts is not { Count: > 0 } names || names.Contains(o.Name, StringComparer.OrdinalIgnoreCase))];
 
     public static IEnumerable<ScreenObject> SureOf(IEnumerable<ScreenObject> found, MacroStep s) => found.Where(o => o.Sure * 100 >= (s.Sure ?? UsualSure));
 }

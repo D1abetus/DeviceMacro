@@ -41,7 +41,7 @@ sealed class CompiledMacro : IRunningMacros, IDisposable
         var gamepad = new Gamepad(VigemGamepad.Open) { Look = config.GamepadLook };
         _player = new(input)
         {
-            Sounds = sounds, Desktop = desktop, Watcher = watcher, Locked = locked, Voice = voice, Speaker = speaker, Hearing = hearing, Gamepad = gamepad, Screenshots = new(Paths.Screenshots, PictureFile.Encode),
+            Sounds = sounds, Desktop = desktop, Watcher = watcher, Locked = locked, Voice = voice, Speaker = speaker, Hearing = hearing, Gamepad = gamepad, KeyName = KeyLabels.InMacro, Screenshots = new(Paths.Screenshots, PictureFile.Encode),
             Library = config.Macros.ToDictionary(m => m.Id), Log = text => Log.Write($"Macro: {text.ReplaceLineEndings(" ")}")
         };
         _parts.AddRange([_player, gamepad, _keys, .. new object?[] { sounds, watcher, voice }.OfType<IDisposable>()]);
