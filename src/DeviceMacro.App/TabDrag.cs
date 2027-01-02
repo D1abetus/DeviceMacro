@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace DeviceMacro.App;
 
@@ -26,6 +27,11 @@ sealed class TabDrag : Panel
 
     /// <summary>The tab was dropped right before the second one, or at the end when that is null.</summary>
     public event Action<Control, Control?>? Dropped;
+
+    /// <summary>The mouse holds a tab, so they must not be made again now.</summary>
+    public bool Busy => _pressed != null;
+    /// <summary>The mouse let go, and what came of it is done.</summary>
+    public event Action? Ended;
 
     public TabDrag(WrapPanel tabs) : this(tabs, tabs.ItemSpacing) { }
 
@@ -94,6 +100,7 @@ sealed class TabDrag : Panel
             tab.ClearValue(ZIndexProperty);
             tab.ClearValue(TransitionsProperty);
         }
+        if (_pressed != null) Dispatcher.UIThread.Post(() => Ended?.Invoke());
         (_pressed, _dragging, _to, _line.IsVisible) = (null, false, default, false);
     }
 

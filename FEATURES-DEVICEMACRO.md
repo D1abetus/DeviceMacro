@@ -26,7 +26,7 @@ Other lists: [Macro Recorder](FEATURES-MACRO-RECORDER.md) · [MacroPad](FEATURES
 
 | Place | What it does |
 | --- | --- |
-| Profile | Gives one profile to every device, SoundMacro and VoiceMacro at once. |
+| Profile | Gives one profile to every device, SoundMacro and VoiceMacro at once. **⋯** beside it has New, Copy, Rename, Delete and Automatic, as on every page with a profile. |
 | Devices | A card for each connected device, with its picture, battery and profile. A click opens the device. |
 | Apps | A card for each part of the app. Those of SoundMacro and VoiceMacro show their profile. |
 | Recent | The six macros, sounds, images and videos that you opened or changed last, each with a small picture: the wave of a sound, the image itself, or what kinds of steps a macro has. A click opens one for editing, and does not play it. When something else is open and would be lost or stopped, it opens in a window of its own. |
