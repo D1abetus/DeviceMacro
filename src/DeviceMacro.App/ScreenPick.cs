@@ -55,6 +55,18 @@ static class ScreenPick
         finally { await Task.Run(() => Windows.GiveFront(before), CancellationToken.None); }
     }
 
+    /// <summary>The person drags over a place that scrolls, and it is captured from there to its end.</summary>
+    public static Task<(Picture Picture, Images.ScrollCapture.End Why)?> Scrolling(Control from, AppModel model) => Behind<(Picture, Images.ScrollCapture.End)?>(from, async () =>
+    {
+        if (model.Desktop is not { } desk || TopLevel.GetTopLevel(from) is not { Screens: { } screens }) return null;
+        if (await AreaCover.Drag(screens, desk, "Drag over the part that scrolls. Then leave the mouse alone until the image is ready.\nEsc or moving the mouse stops it and keeps what was captured.") is not { } area) return null;
+        area = area.Within(desk.Screens());
+        if (area.Width < 20 || area.Height < 60) return null;
+        // The dark cover goes away first.
+        await Task.Delay(Settle);
+        return await Task.Run(() => Images.ScrollCapture.Take(desk, model.Input, model.Watcher, area));
+    });
+
     /// <summary>The person drags over an area. Null when they gave up.</summary>
     public static Task<(Area Area, Picture Picture)?> Area(Control from, AppModel model) => Behind<(Area, Picture)?>(from, async () =>
     {
@@ -249,12 +261,14 @@ sealed class AreaCover : Window
         }
     }
 
-    public static async Task<Area?> Drag(Screens screens, IDesktop desk)
+    /// <param name="text">What the person reads on it, or null for the usual.</param>
+    public static async Task<Area?> Drag(Screens screens, IDesktop desk, string? text = null)
     {
         var done = new TaskCompletionSource<Area?>();
         var covers = screens.All.Select(s => new AreaCover(s.Bounds, s.Scaling, desk, a => done.TrySetResult(a))).ToList();
         foreach (var c in covers)
         {
+            if (text != null) c._sheet.Text = text;
             c.Closed += (_, _) => done.TrySetResult(null);
             c.Show();
         }

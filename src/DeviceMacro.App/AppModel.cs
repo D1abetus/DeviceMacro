@@ -56,6 +56,9 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     readonly WindowsLoad? _load = OperatingSystem.IsWindows() ? WindowsLoad.Shared : null;
     readonly IInputWatcher? _watcher;
     readonly IInputSender _input;
+    /// <summary>The mouse and the keys that this program moves itself.</summary>
+    internal IInputSender Input => _input;
+    internal IInputWatcher? Watcher => _watcher;
     IDisposable? _ripple;
     public IDesktop? Desktop { get; }
     /// <summary>Null where the app cannot open with Windows.</summary>

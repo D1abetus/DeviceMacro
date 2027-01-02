@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeviceMacro.App;
 using DeviceMacro.App.Images;
+using DeviceMacro.Core;
 using SkiaSharp;
 using static DeviceMacro.Tests.ImageMacroTests;
 
@@ -144,11 +145,11 @@ public class ImageIdeaTests
         Drag(w, 250, 180, 448, 295);
         Assert.Equal(new SKRectI(150, 120, 450, 300), Red(part));
         part.View.Grid = true;
-        w.MouseDown(Spot(w, 300, 200), MouseButton.Left);
+        w.MouseDown(Spot(w, 300, 200), Avalonia.Input.MouseButton.Left);
         w.MouseMove(Spot(w, 402, 262));
         Jobs();
         UiTests.Shot(w, "aids-1");
-        w.MouseUp(Spot(w, 402, 262), MouseButton.Left);
+        w.MouseUp(Spot(w, 402, 262), Avalonia.Input.MouseButton.Left);
         Jobs();
         // A guide goes away on its ruler, and a file keeps the other one.
         Pull(w, Spot(w, 250, 20), part.View.TranslatePoint(new Point(5, 200), w)!.Value);
@@ -254,11 +255,11 @@ public class ImageIdeaTests
         Jobs();
         part.SetImage(ImageDoc.Empty(800, 600, SKColors.White) with { Selected = Selection.Of(Box(100, 100, 700, 500), 800, 600) }, "White.png");
         Jobs();
-        w.MouseDown(Spot(w, 100, 300), MouseButton.Left);
+        w.MouseDown(Spot(w, 100, 300), Avalonia.Input.MouseButton.Left);
         w.MouseMove(Spot(w, 700, 302), RawInputModifiers.Shift);
         Jobs();
         UiTests.Shot(w, "gradient-1");
-        w.MouseUp(Spot(w, 700, 302), MouseButton.Left, RawInputModifiers.Shift);
+        w.MouseUp(Spot(w, 700, 302), Avalonia.Input.MouseButton.Left, RawInputModifiers.Shift);
         Jobs();
         var b = part.Image!.Layer.Pixels!;
         Assert.Equal(SKColors.White, b.GetPixel(50, 300));
@@ -290,5 +291,101 @@ public class ImageIdeaTests
         var p = new SKPath();
         p.AddRect(new(left, top, right, bottom));
         return p;
+    }
+
+    /// <summary>A page that is higher than the place where it shows, with a bar that stays at the top and another one at the bottom.</summary>
+    sealed class Page : IInputSender
+    {
+        public readonly SKBitmap All = new(new SKImageInfo(500, 2600, SKColorType.Bgra8888, SKAlphaType.Premul));
+        public readonly FakeDesktop Desk = new();
+        public int At, Bars, EachNotch = 53;
+        public Action<int>? Scrolled;
+
+        public Page(bool alike = false)
+        {
+            using var canvas = new SKCanvas(All);
+            canvas.Clear(SKColors.White);
+            for (int i = 0; i * 26 < 2600; i++)
+                new Mark { Kind = MarkKind.Text, Text = alike && i % 8 != 0 ? "The same line again" : $"Line {i} of the page {i * 7919 % 1000}", FontSize = 15, A = new(20 + (alike ? 0 : i % 5 * 9), i * 26), Color = SKColors.Black }.Draw(canvas);
+            Show();
+        }
+
+        public void Show()
+        {
+            using var b = new SKBitmap(new SKImageInfo(400, 300, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using (var canvas = new SKCanvas(b))
+            {
+                canvas.Clear(SKColors.Gray);
+                canvas.ClipRect(new(10, 10, 390, 290));
+                canvas.DrawBitmap(All, 10, 10 - At);
+                if (Bars > 0) canvas.DrawRect(10, 10, 380, Bars, new() { Color = SKColors.Navy });
+                if (Bars > 0) canvas.DrawRect(10, 290 - Bars, 380, Bars, new() { Color = SKColors.Green });
+                // The handle of a scroll bar.
+                canvas.DrawRect(380, 10 + At / 10, 10, 20, new() { Color = SKColors.Black });
+            }
+            b.Bytes.CopyTo(Desk.Screen.Pixels, 0);
+        }
+
+        public void Scroll(int vertical, int horizontal)
+        {
+            At = Math.Clamp(At - vertical / 120 * EachNotch, 0, 2600 - 280 + Bars);
+            Show();
+            Scrolled?.Invoke(At);
+        }
+        public void MoveMouse(int x, int y) => Desk.Mouse = (x, y);
+        public void Key(InputKey key, bool down) { }
+        public void Text(string text) { }
+        public void Mouse(DeviceMacro.Core.MouseButton button, bool down) { }
+        public void Media(MediaAction action) { }
+        public Func<bool> Launch(string target, string arguments, bool admin = false) => () => true;
+        public void Focus(string program, string title) { }
+        public Task<(Picture Picture, ScrollCapture.End Why)> Take(FakeWatcher? keys = null) => ScrollCapture.Take(Desk, this, keys, new(10, 10, 380, 280));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0, false, 53)]
+    [InlineData(0, false, 120)]
+    [InlineData(30, false, 53)]
+    [InlineData(0, true, 78)]
+    public async Task A_page_that_scrolls_becomes_one_long_image(int bars, bool alike, int notch)
+    {
+        (var was, ScrollCapture.Settle) = (ScrollCapture.Settle, TimeSpan.FromMilliseconds(3));
+        try
+        {
+            var page = new Page(alike) { Bars = bars, EachNotch = notch };
+            page.Show();
+            var (p, why) = await page.Take();
+            Assert.Equal((ScrollCapture.End.Bottom, 380, 2600 + bars), (why, p.Width, p.Height));
+            // Every row is from the right place. The scroll bar is at the right edge.
+            for (int y = bars; y < p.Height - bars; y += 7)
+                for (int x = 0; x < 360; x += 3)
+                    if (p[x, y] is var c && page.All.GetPixel(x, y) is var real && (c.R, c.G, c.B) != (real.Red, real.Green, real.Blue)) Assert.Fail($"{x}, {y}: {c} is not {real}");
+            File.WriteAllBytes($"/tmp/shots/long-{bars}-{alike}.png", ImageFiles.Encode(ImageDoc.Of(ImagePart.FromScreen(p)).Render(), ".png"));
+        }
+        finally { ScrollCapture.Settle = was; }
+    }
+
+    [AvaloniaFact]
+    public async Task Capturing_a_page_stops_by_itself_and_when_asked()
+    {
+        (var was, ScrollCapture.Settle) = (ScrollCapture.Settle, TimeSpan.FromMilliseconds(3));
+        try
+        {
+            // The mouse was moved.
+            var page = new Page();
+            page.Scrolled = at => { if (at > 300) page.Desk.Mouse = (300, 20); };
+            var (p, why) = await page.Take();
+            Assert.Equal(ScrollCapture.End.Stopped, why);
+            Assert.InRange(p.Height, 500, 1500);
+            // Another page came in the middle.
+            page = new Page();
+            page.Scrolled = at => { if (at > 300) page.Desk.Fill(new(10, 10, 380, 280), new(200, 10, 10)); };
+            Assert.Equal(ScrollCapture.End.Lost, (await page.Take()).Why);
+            // Nothing scrolls here.
+            page = new Page { EachNotch = 0 };
+            (p, why) = await page.Take();
+            Assert.Equal((ScrollCapture.End.Bottom, 280), (why, p.Height));
+        }
+        finally { ScrollCapture.Settle = was; }
     }
 }

@@ -91,7 +91,7 @@ public sealed partial class ImagePart : AppPart
             Sub("File", Item("New window", Stay(() => NewWindow?.Invoke(null)), "Ctrl+Shift+N"), Item("New…", AskNew, "Ctrl+N", "An empty image in the size that you choose"), Item("Make a QR code or barcode…", AskQr, "Ctrl+Shift+Q", "Makes a QR code for a link, Wi-Fi, a contact and more, or a barcode"), Item("Read a QR code or barcode…", AskScan, "Ctrl+Shift+R", "Reads the codes of the open image, the screen or a file"), Item("Open…", () => _ = PickAndOpen(), "Ctrl+O"), Needs(Item("Close", Close, "Ctrl+W")), new Separator(),
                 Needs(Item("Save", () => _ = Save(), "Ctrl+S", "Saves to the same file. A new image asks for a place.")), Needs(Item("Save as…", () => _ = SaveAs(), "Ctrl+Shift+S", "Saves as PNG, JPG, WebP or BMP, or as an ImageMacro file that keeps the layers")),
                 Needs(Item("Export…", AskExport, "Ctrl+E", "Chooses the size and quality first, and shows how big the file will be")), new Separator(),
-                Item("Capture a part of the screen", () => _ = Capture(false), "Ctrl+Shift+C"), Item("Capture the whole screen", () => _ = Capture(true)), new Separator(),
+                Item("Capture a part of the screen", () => _ = Capture(false), "Ctrl+Shift+C"), Item("Capture the whole screen", () => _ = Capture(true)), Item("Capture while scrolling", () => _ = CaptureLong(), "Ctrl+Alt+C", "Draw the part that scrolls, such as a web page. It is scrolled to the end, and the pictures become one long image."), new Separator(),
                 Needs(_menuDeck), Needs(Item("Make a macro that finds this", MakeMacro, null, "Makes a macro that looks for this image, or the selected part, on the screen and moves the mouse there")), new Separator(),
                 Item("Convert files…", () => _ = AskConvert(), null, "Makes copies of many images in another format or size, without opening them here")),
             Sub("Edit", Needs(_menuUndo), Needs(_menuRedo), new Separator(), Needs(Item("Cut", () => _ = Copy(true), "Ctrl+X")), Needs(Item("Copy", CopyNow, "Ctrl+C", "Copies the selected part of the layer, or all of it")), Needs(Item("Copy everything", () => _ = CopyAll(), "Ctrl+Shift+X", "Copies all layers together")), Item("Paste", () => _ = Paste(), "Ctrl+V", "Asks whether the copied image opens in a tab or goes on this image"), Needs(Item("Delete", Delete, "Delete")), new Separator(),
@@ -577,6 +577,31 @@ public sealed partial class ImagePart : AppPart
         catch (InvalidOperationException e) { Tell(e.Message, true); }
     }
 
+    async Task CaptureLong()
+    {
+        if (_busy || _inPanel) return;
+        if (_model.Desktop is not { } desk)
+        {
+            Tell("The screen can only be captured in Windows.", true);
+            return;
+        }
+        try
+        {
+            if (await ScreenPick.Scrolling(this, _model) is not var (picture, why)) return;
+            TakeCapture(picture);
+            Tell(AfterScroll(picture, why), why == ScrollCapture.End.Lost);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.ExternalException) { Tell(e.Message, true); }
+    }
+
+    internal static string AfterScroll(Picture p, ScrollCapture.End why) => why switch
+    {
+        ScrollCapture.End.Lost => "The page changed too much while it scrolled, so the image ends there. Try a smaller area without videos or other moving things.",
+        ScrollCapture.End.Full => $"The image is {p.Height} pixels high, which is the most that fits. The page goes on after it.",
+        ScrollCapture.End.Stopped => "Stopped. The image has what was seen so far.",
+        _ => $"The image is {p.Width} x {p.Height} pixels. If the page did not scroll, draw the area over the part that does."
+    };
+
     internal void TakeCapture(Picture picture) => AddTab(ImageDoc.Of(FromScreen(picture)), $"Screenshot {DateTime.Now:yyyy-MM-dd HH.mm.ss}", null);
 
     /// <summary>A screenshot of a macro comes to a tab of its own.</summary>
@@ -590,7 +615,7 @@ public sealed partial class ImagePart : AppPart
     /// <summary>Nothing is being done that a new tab would disturb.</summary>
     internal bool CanTake => Free && !_view.Busy;
 
-    static unsafe SKBitmap FromScreen(Picture p)
+    internal static unsafe SKBitmap FromScreen(Picture p)
     {
         var b = Pixel.New(p.Width, p.Height);
         for (int y = 0; y < p.Height; y++)

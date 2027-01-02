@@ -45,6 +45,7 @@ When no image is open, big buttons open, make, paste or capture one, and the ima
 | File > Read a QR code or barcode | Reads the codes in the open image, on the screen or in a file. Choosing any tool closes it, and the code maker too, which first asks about a code that is not saved. |
 | File > Export | Chooses the format, size and quality, and shows how big the file will be. |
 | File > Capture a part of the screen, Capture the whole screen | Takes a screenshot straight into the editor. |
+| File > Capture while scrolling (Ctrl+Alt+C) | Draw the part of a web page or a list that scrolls. It is scrolled to its end, and the pictures are joined into one long image. Leave the mouse alone meanwhile: Esc or moving the mouse stops it and keeps what was captured. |
 | File > To a Stream Deck key | Puts the image, or the selected part, on a key. |
 | File > Make a macro that finds this | Makes a macro that looks for the image, or the selected part, on the screen and moves the mouse there. |
 | File > Convert files | Makes copies of many images in another format or size. |
