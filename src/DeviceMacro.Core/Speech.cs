@@ -509,9 +509,14 @@ public sealed class SpeechCutter : IDisposable
         _speech.Add(block);
         if (speech > 0.35f) (_voiced, _quiet) = (_voiced + 1, 0);
         else _quiet++;
-        if (_quiet < EndBlocks && _speech.Count < LongestBlocks) return null;
-        var done = _speech;
-        (_speech, _before) = (null, done[^4..]);
+        return _quiet < EndBlocks && _speech.Count < LongestBlocks ? null : End();
+    }
+
+    /// <summary>Ends what is being said without waiting for a silence. Returns it, or null when nobody was speaking.</summary>
+    public float[]? End()
+    {
+        if (_speech is not { } done) return null;
+        (_speech, _before) = (null, done[^Math.Min(4, done.Count)..]);
         return _voiced >= FewestVoiced && done.Max(b => TensorPrimitives.MaxMagnitude(b)) is var loudest && Math.Abs(loudest) > 0.006f ? [.. done.SelectMany(b => b)] : null;
     }
 

@@ -20,9 +20,10 @@ public sealed class VoicePage : ListenPage
         _player = new(model);
         var add = new Button { Content = "Add word" };
         add.Classes.Add("accent");
-        add.Click += (_, _) => AddWord(add);
-        _edit = new Button { Content = "Rename" };
-        _edit.Click += (_, _) => { if (Chosen is VoiceWord w) Ui.AskName(_edit, w.Text, text => { if (Fits(text, w)) { w.Text = text; model.Touch(); Reload(); } }); };
+        add.Click += (_, _) => _ = OpenWord(add, null);
+        _edit = new Button { Content = "Edit" };
+        ToolTip.SetTip(_edit, "Change how the word is written, and try how well it is heard");
+        _edit.Click += (_, _) => { if (Chosen is VoiceWord w) _ = OpenWord(_edit, w); };
         _delete = new Button { Content = "Delete" };
         _delete.Click += (_, _) => DeleteChosen(_delete, t => Profile.Voice.Words.Remove((VoiceWord)t));
         AttachedToVisualTree += (_, _) => _ = FindDevices();
@@ -80,21 +81,13 @@ public sealed class VoicePage : ListenPage
 
     protected override void OnSelected() => _edit.IsEnabled = _delete.IsEnabled = Chosen != null;
 
-    bool Fits(string text, VoiceWord? editing)
+    /// <summary>Asks for a new word, or changes one.</summary>
+    async Task OpenWord(Button from, VoiceWord? word)
     {
-        var forms = Words.Spellings(text);
-        var taken = Profile.Voice.Words.Where(w => w != editing).SelectMany(w => Words.Spellings(w.Text)).ToHashSet();
-        string? problem = forms.Count == 0 ? "Write at least one word." : forms.FirstOrDefault(taken.Contains) is { } same ? $"\"{same}\" is already in the list." : null;
-        if (problem != null) Model.Say(problem);
-        return problem == null;
-    }
-
-    void AddWord(Button from) => Ui.AskName(from, "", text =>
-    {
-        if (!Fits(text, null)) return;
-        var w = new VoiceWord { Id = Macro.NewId(), Text = text };
-        Profile.Voice.Words.Add(w);
+        var ask = new WordWindow(Model, Profile.Voice, word, Number);
+        if (!await ask.Open(from)) return;
         Model.Touch();
-        Select(w.Id);
-    });
+        // Nothing to choose when the profile was changed meanwhile.
+        if (Items.Any(t => t.Id == ask.Word.Id)) Select(ask.Word.Id);
+    }
 }

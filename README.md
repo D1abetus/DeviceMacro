@@ -84,10 +84,13 @@ Say a word, and its macro runs.
 
 ![VoiceMacro with words and their macros](docs/images/voicemacro.png)
 
-1. Press **Add word**, write the word and choose what it does. Forms that mean the same go together with a comma, such as `jump, jumping`.
-2. Press **Listen**, or F7 also inside a game.
+1. Press **Add word** and write the word. Forms that mean the same go together with a comma, such as `jump, jumping`.
+2. Press **Test** in the same window and say the word. It shows what was heard, its points, and whether the word would run its macro. **Edit** opens the same window later.
+3. Choose what the word does.
+4. Press **Listen**, or F7 also inside a game.
 
 - The first start downloads the speech model (490 MB, 650 MB on disk) from GitHub. If the separate VoiceMacro app has it already, that one is used.
+- The shortcut can work in two ways, which you choose under **Shortcut**. **Press** starts listening and the next press stops it. **Hold** keeps the microphone open only while the key is down.
 - Words are recognized on your computer and are not sent anywhere. The usage statistics of the speech library are turned off.
 - English and Finnish have been tried most.
 - Each word has a card with its macro and how many times it has been heard. **Play** on the card plays the macro.
@@ -119,7 +122,7 @@ Record a sound, and its macro runs when the sound plays again.
 - The profile's **New**, **Copy**, **Rename**, **Delete** and **Automatic** are in the **⋯** menu beside it.
 - Words and sounds belong to the profile. Their macros are in the same list as those of the devices.
 - One macro runs at a time for the words, and one for the sounds. **Test mode** shows hits without running anything.
-- While a profile has words or sounds, the shortcut F7 or F8 does not reach other programs. Press **Shortcut** on the page to use other keys. To free the key, clear **F7 starts and stops** or **F8 starts and stops** in **Settings > Shortcuts > General** on the home page.
+- While a profile has words or sounds, the shortcut F7 or F8 does not reach other programs. Press **Shortcut** on the page to use other keys. To free the key, clear the box of VoiceMacro or SoundMacro in **Settings > Shortcuts > General** on the home page.
 - Close the separate VoiceMacro and SoundMacro apps, so that macros don't run twice.
 
 ## Good to know
