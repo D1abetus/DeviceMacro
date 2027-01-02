@@ -113,7 +113,7 @@ public sealed partial class MacroVariables
     /// Every macro shares the variables, so the same name would change what another one found.
     /// </summary>
     /// <param name="steps">The steps of all macros.</param>
-    /// <param name="place">The place is wanted in variables. A new step does not save it until the person chooses so.</param>
+    /// <param name="place">Also what the step can do without, such as the place of what it finds. A new step does not save that until the person chooses so.</param>
     public static void GiveNames(MacroStep s, IEnumerable<MacroStep> steps, bool place = false)
     {
         var taken = Of(steps).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -129,18 +129,18 @@ public sealed partial class MacroVariables
             _ => null
         };
         if (spot != null) s.SpotVariable ??= Free(spot, "_x", "_y", "_left", "_top", "_width", "_height");
-        if (s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
-        if (s.Kind is StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal) s.Variable ??= Free("wifi_signal", "");
+        if (place && s.Kind == StepKind.IfDns) s.Variable ??= Free("dns_ip", "");
+        if (s.Kind == StepKind.ReadSignal || place && s.Kind is StepKind.WaitSignal or StepKind.IfSignal) s.Variable ??= Free("wifi_signal", "");
         if (s.Kind == StepKind.ScanWifi) s.Variable ??= Free("wifi_networks", "");
-        if (s.Kind == StepKind.IfNearWifi) s.Variable ??= Free("network_signal", "");
+        if (place && s.Kind == StepKind.IfNearWifi) s.Variable ??= Free("network_signal", "");
         if (s.Kind == StepKind.ScanBluetooth) s.Variable ??= Free("bluetooth_devices", "");
         if (s.Kind == StepKind.IfCode && place) s.Variable ??= Free("code_text", "");
         if (s.Kind == StepKind.Ask) s.Variable ??= Free("answer", "");
         if (s.Kind == StepKind.Choose) s.Variable ??= Free(s.Choice switch { ChoiceOf.File => "file", ChoiceOf.Folder => "folder", ChoiceOf.Date => "date", ChoiceOf.Color => "color", ChoiceOf.Duration => "duration", _ => "choice" }, "");
         if (s.Kind == StepKind.ReadZone) s.Variable ??= Free("time_zone", "");
-        if (s.Kind == StepKind.WaitVoice) s.Variable ??= Free("command", "");
+        if (place && s.Kind == StepKind.WaitVoice) s.Variable ??= Free("command", "");
         if (s.Kind == StepKind.Dictate) s.Variable ??= Free("dictation", "");
-        if (s.Kind == StepKind.WaitSound) s.Variable ??= Free("sound", "");
+        if (place && s.Kind == StepKind.WaitSound) s.Variable ??= Free("sound", "");
         if (s.Kind == StepKind.SaveLoad) s.Variable ??= Free((s.Load ?? Load.Cpu).Variable(), "");
         if (s.Each == true) s.Variable ??= Free("line", "");
     }

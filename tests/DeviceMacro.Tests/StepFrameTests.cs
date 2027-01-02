@@ -28,6 +28,18 @@ public partial class UiTests
     }
 
     [AvaloniaFact]
+    public void Only_steps_that_are_for_it_save_a_variable_before_the_person_chooses_so()
+    {
+        foreach (var c in StepCatalog.Groups.SelectMany(g => g.Choices).SelectMany(c => c.Ways.Count > 0 ? c.Ways.Select(w => w.Choice) : [c]))
+        {
+            var s = c.Make();
+            MacroVariables.GiveNames(s, []);
+            bool forIt = s.Kind is StepKind.ReadSignal or StepKind.ScanWifi or StepKind.ScanBluetooth or StepKind.Ask or StepKind.Choose or StepKind.Dictate or StepKind.ReadZone or StepKind.SaveLoad || s.Each == true;
+            if (!forIt) Assert.True(!MacroVariables.MadeBy(s).Any(), c.Name);
+        }
+    }
+
+    [AvaloniaFact]
     public void Settings_that_are_not_needed_yet_show_when_their_choice_is_on()
     {
         File.Delete(Paths.Config);
