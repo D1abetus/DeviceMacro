@@ -22,11 +22,17 @@ public enum StepKind { KeyDown, KeyUp, KeyPress, Shortcut, Text, Wait, Click, Mo
     ScanWifi, IfNearWifi, ScanBluetooth, IfNearBluetooth,
     Fork, WaitBranch, StopBranch, CatchFailure, StartMacro, StopOtherMacro, WriteLog,
     StickMouse, KeyLight, PadShow,
-    RecordScreen, SaveLast }
+    RecordScreen, SaveLast,
+    Group, EndGroup,
+    WheelMenu,
+    ChangeText, ReadFile, ListFolder, MakeFolder, Zip, Unzip, ReadExcel, WriteExcel, MouseDrag, TypeSecret,
+    SystemVolume, MuteMicrophone, SoundDevice, Brightness, ScreenOff, DarkMode, KeepAwake, DiscordMessage, Email, MakeCode, CameraPicture }
 public static class StepKinds
 {
     /// <summary>The step starts another macro, which must be at hand.</summary>
     public static bool PlaysMacro(this StepKind k) => k is StepKind.RunMacro or StepKind.StartMacro;
+    /// <summary>These steps, all from after version 0.49, can save something to <see cref="MacroStep.Variable"/>.</summary>
+    public static bool SavesMore(this StepKind k) => k is StepKind.ChangeText or StepKind.ReadFile or StepKind.ListFolder or StepKind.ReadExcel or StepKind.SystemVolume or StepKind.MakeCode or StepKind.CameraPicture;
 }
 /// <summary>What the person chooses while a macro plays.</summary>
 public enum ChoiceOf { List, File, Folder, Date, Color, Duration }
@@ -134,6 +140,10 @@ public sealed class MacroStep
     public bool? AnySize { get; set; }
     /// <summary>How much, in percent, an image of another size must look like the wanted one. Null is <see cref="SizeSearch.UsualAlike"/>.</summary>
     public int? Alike { get; set; }
+    /// <summary>For a click with an <see cref="Image"/>: where in the image the click goes, from its left and top. The image is looked for first, and X and Y are where it was when it was recorded.</summary>
+    public List<int>? Aim { get; set; }
+    /// <summary>For a "Create variable" step: the value is kept also after the app closes, and then the value at the start is only for the first time.</summary>
+    public bool? Remember { get; set; }
     /// <summary>How exactly a spoken word must match, 0 to 1. Null is <see cref="VoiceCommands.UsualThreshold"/>.</summary>
     public double? Threshold { get; set; }
     /// <summary>False when a spoken word counts only on its own. Otherwise it can be a part of a longer sentence, as in VoiceMacro.</summary>
@@ -218,8 +228,10 @@ public sealed class MacroStep
     public SoundFormat? SoundAs { get; set; }
     /// <summary>What is cleaned before the recording is saved, or when it opens in ClipMacro.</summary>
     public List<SoundFix>? Fixes { get; set; }
-    /// <summary>The step can stop a recording, so it matters what is done with it.</summary>
-    [JsonIgnore] public bool EndsRecording => Kind is StepKind.Record or StepKind.RecordScreen && Pauses != true && Turn != Core.Turn.On;
+    /// <summary>The step can stop a recording, or its recording ends by itself, so it matters what is done with it.</summary>
+    [JsonIgnore] public bool EndsRecording => Kind is StepKind.Record or StepKind.RecordScreen && Pauses != true && Turn != Core.Turn.On || RecordsFor;
+    /// <summary>The step starts a recording that ends by itself after the time in <see cref="Ms"/>.</summary>
+    [JsonIgnore] public bool RecordsFor => Kind == StepKind.Record && Pauses != true && Turn == Core.Turn.On && (Ms > 0 || StepNumbers.Any(this, StepNumbers.Ms));
 
     // Speech, see Talking. Texts are the words to wait for, and Text is what is said aloud or asked.
     /// <summary>The language that the person speaks. Null is English.</summary>
@@ -318,6 +330,32 @@ public sealed class MacroStep
     /// <summary>What is measured of the computer. Null is the processor. Count is the percent or the degrees that an IF compares it with.</summary>
     public Load? Load { get; set; }
 
+    /// <summary>What is done to a text, see <see cref="TextWork"/>.</summary>
+    public TextChange? Edit { get; set; }
+    public bool? MatchCase { get; set; }
+    /// <summary>What is looked for in a text is a pattern (a regular expression of .NET).</summary>
+    public bool? Pattern { get; set; }
+    /// <summary>Everything that fits is saved, each on a line of its own, instead of only the first.</summary>
+    public bool? AllMatches { get; set; }
+    /// <summary>What is read from or written to an Excel file. Target is the file, Title the sheet, and Arguments the cell or the row.</summary>
+    public ExcelPart? Cells { get; set; }
+    /// <summary>A REPEAT for each row of an Excel file leaves the first one out, because it has titles.</summary>
+    public bool? SkipFirst { get; set; }
+    /// <summary>Where a drag with the mouse ends. X and Y are where it begins, and Ms is how long the way takes.</summary>
+    public int? ToX { get; set; }
+    public int? ToY { get; set; }
+    /// <summary>A text that only the same Windows user on the same computer can open, see <see cref="MacroPlayer.Reveal"/>. Backups and exports leave it out.</summary>
+    public string? Secret { get; set; }
+    /// <summary>What goes along with a message. Null is nothing, and for a file Target is the file.</summary>
+    public Attachment? Attach { get; set; }
+    /// <summary>An e-mail opens in the person's own e-mail program instead of being sent from their account.</summary>
+    public bool? InMailProgram { get; set; }
+
+    /// <summary>The step is not played, and an IF, REPEAT or group not with anything that is inside it. See <see cref="Macro.AsPlayed"/>.</summary>
+    public bool? Off { get; set; }
+    /// <summary>A debugged macro stops before this step also when it is not played one step at a time.</summary>
+    public bool? Breakpoint { get; set; }
+
     /// <summary>In the editor, whether an IF or REPEAT hides its steps, or a recorded movement its points. Null is the usual way, see <see cref="IsFolded"/>. Playing does not look at it.</summary>
     public bool? Folded { get; set; }
     /// <summary>A recorded movement can have thousands of points, so it is closed until the person opens it.</summary>
@@ -344,6 +382,7 @@ public sealed class MacroStep
         s.If = If?.Copy();
         s.Hear = Hear?.Copy();
         if (Frame != null) s.Frame = [.. Frame];
+        if (Aim != null) s.Aim = [.. Aim];
         if (BlockAt != null) s.BlockAt = [.. BlockAt];
         return s;
     }
@@ -398,6 +437,8 @@ public sealed class Macro
     /// <summary>Used by buttons that have no choice of their own.</summary>
     public RepeatMode Repeat { get; set; }
     public int RepeatDelayMs { get; set; } = 50;
+    /// <summary>The step of the first list that the first round begins from, as if the macro had gone to a label there. Only for playing a part of a macro from the editor.</summary>
+    [JsonIgnore] public int StartAt { get; set; }
     /// <summary>Plays the macro from the keyboard. Null until the person gives it one.</summary>
     public MacroHotKey? HotKey { get; set; }
     /// <summary>What starts the macro by itself. Null until the person adds something.</summary>
@@ -450,6 +491,16 @@ public sealed class Macro
 
     /// <summary>The name that steps know the first list by.</summary>
     public const string MainBranch = "Main";
+
+    /// <summary>The macro as it is played: steps that are off are empty lines, so that the others keep their numbers. The same one when nothing is off.</summary>
+    public Macro AsPlayed()
+    {
+        if (!AllSteps.Any(s => s.Off == true)) return this;
+        var m = (Macro)MemberwiseClone();
+        m.Steps = MacroBlocks.Played(Steps);
+        m.Branches = Branches?.Select(b => new MacroBranch { Id = b.Id, Name = b.Name, FromStep = b.FromStep, Steps = MacroBlocks.Played(b.Steps), StartBlockAt = b.StartBlockAt }).ToList();
+        return m;
+    }
 
     /// <summary>The steps of all branches.</summary>
     [JsonIgnore] public IEnumerable<MacroStep> AllSteps => Branches == null ? Steps : Steps.Concat(Branches.SelectMany(b => b.Steps));
@@ -739,6 +790,7 @@ public sealed partial class Config
             if (m.Id.Length == 0) m.Id = Macro.NewId();
         }
         foreach (var p in c.Profiles) p.Repair();
+        c.RepairTools();
         c.BlackenDeckKeys();
         c.RepairShows();
         c.SoundOutput ??= "";
@@ -788,6 +840,7 @@ public sealed partial class Config
 [JsonSerializable(typeof(Config))]
 [JsonSerializable(typeof(Profile))]
 [JsonSerializable(typeof(Macro))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(PadState))]
 [JsonSerializable(typeof(DeckState))]
 [JsonSerializable(typeof(FloatState))]

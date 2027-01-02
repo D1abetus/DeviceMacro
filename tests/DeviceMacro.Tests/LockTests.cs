@@ -195,6 +195,19 @@ public class LockTests
         public bool? Locked() => IsLocked;
     }
 
+    [Theory]
+    [InlineData("KeepPlaying", LockAction.Stop)]
+    [InlineData("Pause", LockAction.Pause)]
+    [InlineData("Stop", LockAction.Stop)]
+    public void Older_settings_get_the_new_default_unless_something_was_chosen(string before, LockAction now)
+    {
+        var c = Config.Parse("{\"Recorder\":{\"OnLock\":\"" + before + "\"}}");
+        Assert.Equal(now, c.Recorder.OnLock);
+        // What is chosen after that stays, also "Keep playing".
+        c.Recorder.OnLock = LockAction.KeepPlaying;
+        Assert.Equal(LockAction.KeepPlaying, Config.Parse(c.ToJson()).Recorder.OnLock);
+    }
+
     [AvaloniaFact]
     public async Task The_choice_is_in_the_settings_and_only_for_Play()
     {
@@ -203,12 +216,12 @@ public class LockTests
         {
             var source = new Events();
             using var model = new AppModel(new FakeKeyboard(), new FakeInput(), desktop: new FakeDesktop(), watcher: new FakeWatcher(), events: source);
-            Assert.Equal(LockAction.KeepPlaying, model.Config.Recorder.OnLock);
+            Assert.Equal(LockAction.Stop, model.Config.Recorder.OnLock);
             var settings = new RecorderSettingsWindow(model);
             settings.Show();
             Dispatcher.UIThread.RunJobs();
             var box = settings.GetVisualDescendants().OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == "When the computer is locked");
-            Assert.Equal(0, box.SelectedIndex);
+            Assert.Equal(2, box.SelectedIndex);
             box.SelectedIndex = 1;
             settings.Close();
             Assert.Equal(LockAction.Pause, Config.Parse(model.Config.ToJson()).Recorder.OnLock);

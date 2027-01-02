@@ -22,16 +22,24 @@ public sealed class MacroEventsWindow : Dialog
     {
         (_model, _macro) = (model, macro);
         _events = [.. macro.Events?.Select(e => e.Copy()) ?? []];
-        var add = Ui.Row(
+        var add = Ui.Wrap(
             Ui.Button("Program", () => Add(MacroEventKind.ProgramOpens), "When a program opens or closes"),
             Ui.Button("Device", () => Add(MacroEventKind.DeviceConnects), "When a device is connected or disconnected"),
             Ui.Button("File or folder", () => Add(MacroEventKind.FileChanges), "When a file or folder changes, appears or is gone"),
-            Ui.Button("Lock", () => Add(MacroEventKind.Unlock), "When the computer is unlocked or locked"));
+            Ui.Button("Lock", () => Add(MacroEventKind.Unlock), "When the computer is unlocked or locked"),
+            Ui.Button("Clock time", () => Add(MacroEventKind.Clock), "At a time of the day, on the days that you choose"),
+            Ui.Button("Every … minutes", () => Add(MacroEventKind.Every), "Again and again, such as every 30 minutes"),
+            Ui.Button("Clipboard", () => Add(MacroEventKind.Clipboard), "When something is copied or cut"),
+            Ui.Button("Low battery", () => Add(MacroEventKind.LowBattery), "When the computer's own battery gets low"),
+            Ui.Button("Wi-Fi", () => Add(MacroEventKind.WifiConnects), "When the computer joins or leaves a Wi-Fi network"),
+            Ui.Button("Idle", () => Add(MacroEventKind.Idle), "When nobody has touched the keyboard or mouse for a while"),
+            Ui.Button("Wakes up", () => Add(MacroEventKind.WakesUp), "When the computer has slept and wakes up"));
+        (add.ItemSpacing, add.LineSpacing) = (8, 8);
         _note.Foreground = Ui.Warning;
         var body = Ui.Column(new ScrollViewer { Content = _rows, MaxHeight = 380 }, _note, Ui.Field("Add an event", add),
-            Ui.Hint("Any of the events plays the macro once. They work while DeviceMacro is running, also from the tray. What is so already when DeviceMacro starts, such as a program that is open, does not play it."),
+            Ui.Hint("Any of the events plays the macro once. They work while DeviceMacro is running, also from the tray. What is so already when DeviceMacro starts, such as a program that is open, does not play it. Neither does a clock time that went by while the computer was off or asleep."),
             Ui.Hint("What happens while the macro plays, and for 2 seconds after it, does not start it again. Be careful with two macros that start each other: they go on until you turn off an event."));
-        (body.Width, body.Spacing) = (820, 14);
+        (body.Width, body.Spacing) = (880, 14);
         SetBody(body);
         Fill();
         _ = FindDevices();
@@ -49,7 +57,7 @@ public sealed class MacroEventsWindow : Dialog
 
     void Add(MacroEventKind kind)
     {
-        _events.Add(new() { Kind = kind });
+        _events.Add(MacroEvent.New(kind));
         Fill();
     }
 
@@ -70,13 +78,19 @@ public sealed class MacroEventsWindow : Dialog
         (string, MacroEventKind)[] kinds = e.IsProgram ? [("Program opens", MacroEventKind.ProgramOpens), ("Program closes", MacroEventKind.ProgramCloses)]
             : e.IsDevice ? [("Device connects", MacroEventKind.DeviceConnects), ("Device disconnects", MacroEventKind.DeviceLeaves)]
             : e.IsFile ? [("File changes", MacroEventKind.FileChanges), ("File appears", MacroEventKind.FileAppears), ("File is gone", MacroEventKind.FileGone)]
-            : [("Computer is unlocked", MacroEventKind.Unlock), ("Computer is locked", MacroEventKind.Lock)];
+            : e.IsWifi ? [("Wi-Fi connects", MacroEventKind.WifiConnects), ("Wi-Fi disconnects", MacroEventKind.WifiLeaves)]
+            : e.Kind switch
+            {
+                MacroEventKind.Clock => [("Clock time", e.Kind)], MacroEventKind.Every => [("Every … minutes", e.Kind)], MacroEventKind.Clipboard => [("Clipboard changes", e.Kind)],
+                MacroEventKind.LowBattery => [("Battery is low", e.Kind)], MacroEventKind.Idle => [("Computer is not used", e.Kind)], MacroEventKind.WakesUp => [("Computer wakes up", e.Kind)],
+                _ => [("Computer is unlocked", MacroEventKind.Unlock), ("Computer is locked", MacroEventKind.Lock)]
+            };
         var kind = Ui.Choice(kinds, e.Kind, k => { e.Kind = k; Check(); });
         kind.HorizontalAlignment = HorizontalAlignment.Stretch;
         AutomationProperties.SetName(kind, $"Event {_events.IndexOf(e) + 1}");
         var remove = Ui.Button("✕", () => { _events.Remove(e); Fill(); }, "Remove from the list");
         var g = new Grid { ColumnDefinitions = new("Auto,210,*,Auto"), ColumnSpacing = 8 };
-        Control[] cells = [on, kind, e.IsProgram ? Program(e) : e.IsDevice ? Device(e) : e.IsFile ? File(e) : new Panel(), remove];
+        Control[] cells = [on, kind, e.IsProgram ? Program(e) : e.IsDevice ? Device(e) : e.IsFile ? File(e) : e.IsWifi ? Wifi(e) : e.IsTimed ? Timed(e) : Amount(e), remove];
         for (int i = 0; i < cells.Length; i++)
         {
             Grid.SetColumn(cells[i], i);
@@ -98,6 +112,56 @@ public sealed class MacroEventsWindow : Dialog
         main.HorizontalAlignment = HorizontalAlignment.Stretch;
         d.Children.Add(main);
         return d;
+    }
+
+    Control Number(MacroEvent e, string name, int least, int most, int step = 1)
+    {
+        var n = Ui.Number(e.Number ?? least, least, most, step, v => { e.Number = v; Check(); });
+        AutomationProperties.SetName(n, name);
+        return n;
+    }
+
+    Control Amount(MacroEvent e) => e.Kind switch
+    {
+        MacroEventKind.LowBattery => Ui.Row(new TextBlock { Text = "at" }, Number(e, "Percent", 1, 99, 5), new TextBlock { Text = "% or less, not charging" }),
+        MacroEventKind.Idle => Ui.Row(new TextBlock { Text = "for" }, Number(e, "Minutes", 1, 1440, 5), new TextBlock { Text = "minutes" }),
+        _ => new Panel()
+    };
+
+    Control Wifi(MacroEvent e)
+    {
+        var name = Ui.Input(e.Target, "Any network, or its name", v => { e.Target = v.Trim(); Check(); });
+        AutomationProperties.SetName(name, "Wi-Fi network");
+        return name;
+    }
+
+    Control Timed(MacroEvent e)
+    {
+        var (all, line) = (Ui.Wrap(), e.Kind == MacroEventKind.Every ? Ui.Row(Number(e, "Minutes", 1, 10_000, 5), new TextBlock { Text = "minutes" }) : Ui.Row(Part("Hour", 60, 23), new TextBlock { Text = ":" }, Part("Minute", 1, 59)));
+        (all.ItemSpacing, all.LineSpacing) = (4, 6);
+        line.Margin = new(0, 0, 8, 0);
+        all.Children.Add(line);
+        foreach (var (name, day) in MacroText.WeekdayNames)
+        {
+            var b = new Avalonia.Controls.Primitives.ToggleButton { Content = name[..2], IsChecked = e.Days?.Contains(day) != false, MinWidth = 0, Padding = new(7, 5) };
+            AutomationProperties.SetName(b, $"{name}, event {_events.IndexOf(e) + 1}");
+            ToolTip.SetTip(b, name);
+            b.IsCheckedChanged += (_, _) =>
+            {
+                var days = MacroText.WeekdayNames.Select(w => w.Value).Where(d => d == day ? b.IsChecked == true : e.Days?.Contains(d) != false).ToList();
+                e.Days = days.Count == 7 ? null : days;
+                Check();
+            };
+            all.Children.Add(b);
+        }
+        return all;
+
+        Control Part(string name, int size, int most)
+        {
+            var n = Ui.Number((e.Number ?? 0) / size % 60, 0, most, 1, v => { e.Number = size == 60 ? v * 60 + (e.Number ?? 0) % 60 : (e.Number ?? 0) / 60 * 60 + v; Check(); });
+            AutomationProperties.SetName(n, name);
+            return n;
+        }
     }
 
     Control Program(MacroEvent e)
@@ -134,7 +198,7 @@ public sealed class MacroEventsWindow : Dialog
     {
         var empty = _events.Find(e => e.IsEmpty);
         OkButton.IsEnabled = empty == null;
-        _note.Text = empty != null ? empty.IsProgram ? "Choose the program, or remove its line." : empty.IsDevice ? "Choose the device, or remove its line." : "Choose the file or folder, or remove its line."
+        _note.Text = empty != null ? empty.IsProgram ? "Choose the program, or remove its line." : empty.IsDevice ? "Choose the device, or remove its line." : empty.IsTimed ? "Choose at least one day, or remove the line." : "Choose the file or folder, or remove its line."
             : _events.Exists(e => e.IsProgram && ProgramRule.NameOf(e.Target).Equals(ProgramsWindow.StoreApps, StringComparison.OrdinalIgnoreCase)) ? "All apps from the Microsoft Store are in this program, so it is not the app itself. Write the name of the app's program, which the Details page of the Task Manager shows."
             : !_macro.AllSteps.Any() && _events.Count > 0 ? "The macro has no steps yet, so there is nothing to play."
             : "";

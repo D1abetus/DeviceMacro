@@ -79,6 +79,10 @@ public static class Backup
     internal static void Write(string file, string settings, bool macrosOnly, string home, Version version, (string Kind, string Name)? device = null)
     {
         var config = Config.Parse(settings);
+        // They could be opened only on this computer, and a backup can go anywhere.
+        var hidden = config.Macros.SelectMany(m => m.AllSteps).Where(s => s.Secret != null).ToList();
+        foreach (var s in hidden) s.Secret = null;
+        if (hidden.Count > 0) settings = config.ToJson();
         var note = new BackupNote { Format = device == null ? Format : DeviceFormat, Version = version.ToString(), Made = DateTime.Now, MacrosOnly = macrosOnly, Device = device?.Kind, DeviceName = device?.Name };
         var files = new List<(string From, string Name)>();
         foreach (var (folder, name) in OwnFiles(config))

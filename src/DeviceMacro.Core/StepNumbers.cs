@@ -8,6 +8,7 @@ public static class StepNumbers
     public const string X = nameof(MacroStep.X), Y = nameof(MacroStep.Y), Ms = nameof(MacroStep.Ms), RandomMinMs = nameof(MacroStep.RandomMinMs), RandomMs = nameof(MacroStep.RandomMs),
         TimeoutMs = nameof(MacroStep.TimeoutMs), Count = nameof(MacroStep.Count), Volume = nameof(MacroStep.Volume), Width = nameof(MacroStep.Width), Height = nameof(MacroStep.Height),
         Least = nameof(MacroStep.Least), Most = nameof(MacroStep.Most),
+        ToX = nameof(MacroStep.ToX), ToY = nameof(MacroStep.ToY),
         Tolerance = nameof(MacroStep.Tolerance), RandomPixels = nameof(MacroStep.RandomPixels), Alike = nameof(MacroStep.Alike), Sure = nameof(MacroStep.Sure);
     /// <summary>Left, top, width and height of the area that is searched.</summary>
     public static readonly string[] Region = ["Left", "Top", "AreaWidth", "AreaHeight"];
@@ -37,12 +38,14 @@ public static class StepNumbers
                 return (int)Math.Clamp(Math.Round(d, MidpointRounding.AwayFromZero), least, most);
             }
             const int far = 100_000, day = 86_400_000;
-            // A hold without a time would last until something lets go.
-            int shortest = s.Kind is StepKind.KeyDown or StepKind.MouseDown or StepKind.GamepadDown or StepKind.GamepadStick ? 1 : 0;
+            // A hold or a recording without a time would last until something ends it.
+            int shortest = s.Kind is StepKind.Record or StepKind.KeyDown or StepKind.MouseDown or StepKind.GamepadDown or StepKind.GamepadStick ? 1 : 0;
             switch (name)
             {
                 case X when s.X != null: s.X = Answer(-far, far); break;
                 case Y when s.Y != null: s.Y = Answer(-far, far); break;
+                case ToX when s.ToX != null: s.ToX = Answer(-far, far); break;
+                case ToY when s.ToY != null: s.ToY = Answer(-far, far); break;
                 case Ms when s.Ms != null: s.Ms = Answer(shortest, day); break;
                 case RandomMinMs when s.RandomMs != null: s.RandomMinMs = Answer(0, day); break;
                 case RandomMs when s.RandomMs != null: s.RandomMs = Answer(0, day); break;

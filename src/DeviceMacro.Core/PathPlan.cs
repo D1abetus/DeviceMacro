@@ -53,6 +53,10 @@ public static class PathPlan
             switch (s.Kind)
             {
                 case StepKind.MouseMove: Go(SpotOf(s), false, off, wander); break;
+                case StepKind.MouseDrag:
+                    Go(SpotOf(s), true, off, wander);
+                    Go(SpotOf(MacroRunner.EndOfDrag(s)), false, 0, wander);
+                    break;
                 case StepKind.Click or StepKind.MouseDown or StepKind.MouseUp:
                     bool click = s.Kind != StepKind.MouseUp;
                     if (s.X != null) Go(SpotOf(s), click, off, wander);
@@ -74,8 +78,9 @@ public static class PathPlan
         {
             // A macro that runs itself goes the same way again.
             if (!_inside.Add(macro)) return;
-            Through(macro.Steps);
-            foreach (var b in macro.Reached())
+            var played = macro.AsPlayed();
+            Through(played.Steps);
+            foreach (var b in played.Reached())
             {
                 // Nobody knows where the other branches have left the mouse.
                 Jump(null);

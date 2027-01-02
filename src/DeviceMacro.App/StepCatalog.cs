@@ -161,12 +161,14 @@ public static class StepCatalog
         Mouse = new("Mouse", "#4CAF6A", "M12,3 a6,6 0 0 1 6,6 v6 a6,6 0 0 1 -12,0 v-6 a6,6 0 0 1 6,-6 Z M12,3 v7 M6,10 h12", Here(
             new("Mouse click", () => new() { Kind = StepKind.Click, Button = MouseButton.Left }),
             new("Move mouse", () => new() { Kind = StepKind.MouseMove, X = 0, Y = 0 }),
+            new("Drag with the mouse", () => new() { Kind = StepKind.MouseDrag, Button = MouseButton.Left, X = 0, Y = 0, ToX = 0, ToY = 0, Ms = 500 }),
             new("Mouse wheel", () => new() { Kind = StepKind.Scroll, Y = 1 }),
             new("Change mouse speed (DPI)", () => new() { Kind = StepKind.MouseDpi, Count = 800 }))),
         Keyboard = new("Keyboard and text", "#3D9BE9", "M3,6 h18 v12 h-18 Z M6.5,10 h1 M10.5,10 h1 M14.5,10 h1 M17,10 h1 M8,14.5 h8", Here(
             new("Press key", () => new() { Kind = StepKind.KeyPress, Key = "KeyA" }),
             new("Press a shortcut", () => new() { Kind = StepKind.Shortcut, Shortcut = [] }),
             new("Type text", () => new() { Kind = StepKind.Text, Text = "", Ms = 0, Finish = true }),
+            new("Type a hidden text", () => new() { Kind = StepKind.TypeSecret, Ms = 0 }),
             new("Type date or time", () => new() { Kind = StepKind.TypeDate, Format = "yyyy-MM-dd HH:mm" })),
             new StepMenu("Clipboard",
                 Join("Set or clear the clipboard", null,
@@ -194,7 +196,9 @@ public static class StepCatalog
                 Way("Tell what is there", new("Object recognition", () => new() { Kind = StepKind.ScanObjects, Area = SearchArea.Drawn, TimeoutMs = 30_000, SaveTo = SaveTo.Clipboard, Tell = true }))),
             WaitScreen,
             new("Take a screenshot", () => new() { Kind = StepKind.Screenshot, Area = SearchArea.Screen, SaveAs = ShotFormat.Png, Naming = ShotName.DateTime, Text = Screenshots.FirstName, To = "" }),
-            new("Record the screen", () => new() { Kind = StepKind.RecordScreen, Turn = Turn.On, Area = SearchArea.Screen }))),
+            new("Record the screen", () => new() { Kind = StepKind.RecordScreen, Turn = Turn.On, Area = SearchArea.Screen }),
+            new("Make a QR code", () => new() { Kind = StepKind.MakeCode, Arguments = "", SaveAs = ShotFormat.Png, Naming = ShotName.DateTime, Text = "QR", To = "" }),
+            new("Take a picture with the camera", () => new() { Kind = StepKind.CameraPicture, SaveAs = ShotFormat.Jpg, Naming = ShotName.DateTime, Text = "Camera", To = "" }))),
         Programs = new("Programs and files", "#5BC0BE", "M3,5 h18 v14 h-18 Z M3,9 h18 M6,7 h.5", Here(
             new StepChoice("Open a file or program", () => new() { Kind = StepKind.Launch, Target = "", Arguments = "" })),
             new StepMenu("Windows",
@@ -210,6 +214,15 @@ public static class StepCatalog
                 WaitWindow, IfWindow),
             new StepMenu("Files",
                 new("Copy, move or delete a file", () => new() { Kind = StepKind.CopyFile, Target = "", To = "", Finish = true }),
+                new("Read a file to a variable", () => new() { Kind = StepKind.ReadFile, Target = "" }),
+                new("List the files of a folder", () => new() { Kind = StepKind.ListFolder, Target = "" }),
+                new("Make a folder", () => new() { Kind = StepKind.MakeFolder, Target = "" }),
+                Join("Zip or unzip", null,
+                    Way("Zip", new("Zip a file or folder", () => new() { Kind = StepKind.Zip, Target = "", To = "", Finish = true })),
+                    Way("Unzip", new("Unzip a file", () => new() { Kind = StepKind.Unzip, Target = "", To = "", Append = true, Finish = true }))),
+                Join("Read or write Excel", (from, to) => (to.Target, to.Title) = (from.Target, from.Title),
+                    Way("Read", new("Read from Excel", () => new() { Kind = StepKind.ReadExcel, Target = "", Cells = ExcelPart.Cell, Arguments = "" })),
+                    Way("Write", new("Write to Excel", () => new() { Kind = StepKind.WriteExcel, Target = "", Cells = ExcelPart.Cell, Arguments = "", Text = "", CreateMissing = true }))),
                 WaitFile, IfFile)),
         Computer = new("Computer", "#94A3F0", "M3,4 h18 v12 h-18 Z M12,16 v4 M8,20 h8", Here(
             Join("Shut down, sleep or lock", null, [.. new[] { Power("Shut down", PowerAction.ShutDown), Power("Restart", PowerAction.Restart), Power("Sleep", PowerAction.Sleep), Power("Lock", PowerAction.Lock), Power("Log out", PowerAction.LogOut) }
@@ -225,6 +238,11 @@ public static class StepCatalog
                 Way("Save to a variable", new("Save CPU, GPU or RAM to a variable", () => new() { Kind = StepKind.SaveLoad, Load = Load.Cpu })),
                 Way("IF", IfLoad)),
             IfBattery, IfIdle),
+            new StepMenu("Display and sleep",
+                new("Screen brightness", () => new() { Kind = StepKind.Brightness, Volume = 50 }),
+                Plain("Turn the screen off", StepKind.ScreenOff),
+                new("Dark mode on or off", () => new() { Kind = StepKind.DarkMode }),
+                new("Keep the computer awake", () => new() { Kind = StepKind.KeepAwake, Turn = Turn.On })),
             new StepMenu("Date and time", IfTime, new("Save the time zone", () => new() { Kind = StepKind.ReadZone, Format = ClockTime.ZoneValues[0].Value }))),
         Web = new("Web and network", "#4FB7E8", "M12,3 a9,9 0 1 0 .01,0 Z M3,12 h18 M12,3 q-7,9 0,18 M12,3 q7,9 0,18", Here(
             new("Open a web address", () => new() { Kind = StepKind.Url, Target = "" }),
@@ -245,6 +263,7 @@ public static class StepCatalog
             Join("Find Bluetooth devices", null,
                 Way("Save a list", new("Scan for Bluetooth devices", () => new() { Kind = StepKind.ScanBluetooth })),
                 Way("IF found", IfNearBluetooth)),
+            new("Send an e-mail", () => new() { Kind = StepKind.Email, Arguments = "", Title = "", Text = "" }),
             new("Wake another computer", () => new() { Kind = StepKind.WakeComputer, Target = "", Title = "" }))),
         Sound = new("Audio", "#8B7CF6", "M4,9.5 h3.5 l5,-4.5 v14 l-5,-4.5 h-3.5 Z M16,9 q2.5,3 0,6 M18.5,6.5 q5,5.5 0,11", Here(
             Join("Play or stop sounds", null,
@@ -256,7 +275,10 @@ public static class StepCatalog
             WaitSound,
             new("Text to speech", () => new() { Kind = StepKind.Speak, Text = "", Finish = true }),
             new("Media and volume keys", () => new() { Kind = StepKind.Media, Media = MediaAction.PlayPause }),
-            new("Change app volume", () => new() { Kind = StepKind.AppVolume, Target = "", Volume = 100 }))),
+            new("Change app volume", () => new() { Kind = StepKind.AppVolume, Target = "", Volume = 100 }),
+            new("Change the computer's volume", () => new() { Kind = StepKind.SystemVolume, Volume = 50 }),
+            new("Mute the computer's microphone", () => new() { Kind = StepKind.MuteMicrophone }),
+            new("Change the sound device", () => new() { Kind = StepKind.SoundDevice, Target = "" }))),
         Input = new("User input and messages", "#F2789F", "M9,4 a3.5,3.5 0 1 0 .01,0 Z M2.5,20 v-1.5 a5,5 0 0 1 5,-5 h3 a5,5 0 0 1 5,5 v1.5 M17,9 q2,2.5 0,5 M19.5,6.5 q4,5 0,10", Here(
             AskUser,
             Join("Speech to text", Speech,
@@ -268,7 +290,8 @@ public static class StepCatalog
             WaitInput, WaitVoice,
             Join("Show a message", Words,
                 Way("Window (the macro waits)", new("Show a message", () => new() { Kind = StepKind.Message, Text = "" })),
-                Way("Windows notification (the macro goes on)", new("Show a Windows notification", () => new() { Kind = StepKind.Notify, Title = "", Text = "" }))))),
+                Way("Windows notification (the macro goes on)", new("Show a Windows notification", () => new() { Kind = StepKind.Notify, Title = "", Text = "" }))),
+            new("Open the wheel menu", () => new() { Kind = StepKind.WheelMenu }))),
         Devices = new("Devices", "#D98CF5", "M2,8 h11 v9 h-11 Z M4.5,11 h.5 M7.5,11 h.5 M10.5,11 h.5 M5,14 h5 M19,7 a3,3 0 0 1 3,3 v4 a3,3 0 0 1 -6,0 v-4 a3,3 0 0 1 3,-3 Z M19,7 v3", Here(
             Join("Device profile", ProfileOf,
                 Way("Is profile active", IfProfile),
@@ -303,6 +326,7 @@ public static class StepCatalog
                     new(null, Obs("Save the replay", ObsAction.SaveReplay), _ => false),
                     new("Virtual camera", Obs("Start or stop the virtual camera", ObsAction.Camera), s => s is { Kind: StepKind.Obs, Obs: ObsAction.Camera }))),
             new StepMenu("Discord",
+                new("Send a message to a Discord channel", () => new() { Kind = StepKind.DiscordMessage, Text = "" }),
                 Discord("Mute or unmute the microphone", DiscordAction.Microphone), Discord("Deafen (stop hearing others)", DiscordAction.Deafen),
                 Discord("Change push to talk / voice activity", DiscordAction.PushToTalk), Discord("Leave the call", DiscordAction.Leave))),
         Wait = new("Wait", "#A9B2BD", "M7,3 h10 M7,21 h10 M8,3 v4 l4,5 l-4,5 v4 M16,3 v4 l-4,5 l4,5 v4", Here(
@@ -316,6 +340,7 @@ public static class StepCatalog
                 Way("Set", new("Set a variable", () => new() { Kind = StepKind.SetVariable, Variable = "", Text = "", CreateMissing = true })),
                 Way("Create", new("Create a variable", () => new() { Kind = StepKind.CreateVariable, Variable = "", Text = "" }))),
             new("Calculate", () => new() { Kind = StepKind.Calculate, Variable = "", Text = "", CreateMissing = true }),
+            new("Change a text", () => new() { Kind = StepKind.ChangeText, Edit = TextChange.Replace, Text = "", Arguments = "", To = "" }),
             new("Next line of a list", () => new() { Kind = StepKind.DataList, Variable = "", Text = "" }),
             new("Save a variable", () => new() { Kind = StepKind.SaveVariable, Variable = "", To = "", Append = true, CreateMissing = true }),
             IfVariable)),
@@ -342,6 +367,7 @@ public static class StepCatalog
             new("Stop another macro", () => new() { Kind = StepKind.StopOtherMacro }),
             Plain("Stop this macro", StepKind.StopMacro),
             new("Write to the log", () => new() { Kind = StepKind.WriteLog, Text = "" }),
+            new("Group of steps", () => new() { Kind = StepKind.Group, Text = "", Color = FolderLooks.Colors[0].Hex }),
             new("Comment", () => new() { Kind = StepKind.Comment, Text = "" })),
             new StepMenu("Branches",
                 new("Start branch", () => new() { Kind = StepKind.Fork, Branch = "" }),
@@ -382,9 +408,19 @@ public static class StepCatalog
     public static IReadOnlyList<StepWay> WaysFor(MacroStep s, bool isNew) =>
         JoinedOf(s) is { } join && join.Ways.Where(w => w.Label != null && (isNew || w.Choice.Make().IsCondition == s.IsCondition)).ToList() is { Count: > 1 } ways ? ways : [];
 
-    public static StepGroup GroupOf(MacroStep s) => s.IsCondition ? If : ByKind.GetValueOrDefault(s.Kind) ?? Flow;
+    static readonly Dictionary<string, StepGroup> OfSteps = [];
+
+    /// <summary>A group of steps has the color that the person gave it.</summary>
+    static StepGroup Colored(string? color)
+    {
+        color = Rgb.TryParse(color, out var c) ? c.ToHex() : FolderLooks.Colors[0].Hex;
+        if (!OfSteps.TryGetValue(color, out var g)) OfSteps[color] = g = new("Group", color, "M3,6.5 q0,-1.5 1.5,-1.5 h4.5 l2,2.5 h8.5 q1.5,0 1.5,1.5 v8.5 q0,1.5 -1.5,1.5 h-15 q-1.5,0 -1.5,-1.5 Z");
+        return g;
+    }
+
+    public static StepGroup GroupOf(MacroStep s) => s.Kind is StepKind.Group or StepKind.EndGroup ? Colored(s.Color) : s.IsCondition ? If : ByKind.GetValueOrDefault(s.Kind) ?? Flow;
 
     /// <summary>False for a step that has nothing to choose.</summary>
-    public static bool HasSettings(MacroStep s) => WaysFor(s, false).Count > 0 || s.Kind is not (StepKind.PasteClipboard or StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.LeaveRepeat or StepKind.StopMacro or StepKind.MousePath)
+    public static bool HasSettings(MacroStep s) => WaysFor(s, false).Count > 0 || s.Kind is not (StepKind.PasteClipboard or StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.EndGroup or StepKind.LeaveRepeat or StepKind.StopMacro or StepKind.MousePath)
         && s is not { Kind: StepKind.Discord, Discord: DiscordAction.Leave };
 }

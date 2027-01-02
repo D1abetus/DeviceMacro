@@ -56,6 +56,9 @@ static class Ui
         return b;
     }
 
+    /// <summary>The color that a text like #FF8800 tells, or null for any other text.</summary>
+    public static IBrush? ColorOf(string text) => text.Length == 7 && text[0] == '#' && Core.Rgb.TryParse(text, out var c) ? new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)) : null;
+
     public static StackPanel Row(params Control[] items) => Stack(Orientation.Horizontal, 8, items);
     public static StackPanel Column(params Control[] items) => Stack(Orientation.Vertical, 10, items);
 

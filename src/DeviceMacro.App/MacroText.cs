@@ -69,6 +69,8 @@ public static class MacroText
 
     public static IReadOnlyList<string> Numbers() => [.. "1234567890".Select(c => $"Digit{c}")];
 
+    static string EventDays(MacroEvent e) => e.Days == null ? "" : $" on {string.Join(", ", WeekdayNames.Where(w => e.Days.Contains(w.Value)).Select(w => w.Name))}";
+
     /// <summary>What starts a macro, such as "chrome opens".</summary>
     public static string Event(MacroEvent e) => e.Kind switch
     {
@@ -80,6 +82,14 @@ public static class MacroText
         MacroEventKind.FileAppears => $"{e.FileName} appears",
         MacroEventKind.FileGone => $"{e.FileName} is gone",
         MacroEventKind.Unlock => "the computer is unlocked",
+        MacroEventKind.Clock => $"it is {e.Number / 60:00}:{e.Number % 60:00}{EventDays(e)}",
+        MacroEventKind.Every => $"{AppModel.Count(e.Number ?? 1, "minute")} passed{EventDays(e)}",
+        MacroEventKind.Clipboard => "the clipboard changes",
+        MacroEventKind.LowBattery => $"the battery is at {e.Number}% or less",
+        MacroEventKind.WifiConnects => $"Wi-Fi {e.Target} connects".Replace("  ", " "),
+        MacroEventKind.WifiLeaves => $"Wi-Fi {e.Target} disconnects".Replace("  ", " "),
+        MacroEventKind.Idle => $"nobody has used the computer for {AppModel.Count(e.Number ?? 1, "minute")}",
+        MacroEventKind.WakesUp => "the computer wakes up",
         _ => "the computer is locked"
     };
 
@@ -211,7 +221,7 @@ public static class MacroText
     {
         var names = MacroVariables.Place(s);
         if (MacroVariables.Clean(s.FoundVariable) is { Length: > 0 } found) names.Add(found);
-        if (s.Kind is StepKind.FindText or StepKind.IfText or StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone
+        if (s.Kind.SavesMore() && s.Kind != StepKind.ChangeText || s.Kind is StepKind.FindText or StepKind.IfText or StepKind.FindObject or StepKind.IfObject or StepKind.WaitObject or StepKind.ReadSignal or StepKind.WaitSignal or StepKind.IfSignal or StepKind.ScanWifi or StepKind.IfNearWifi or StepKind.ScanBluetooth or StepKind.IfDns or StepKind.IfCode or StepKind.Ask or StepKind.Choose or StepKind.WaitVoice or StepKind.Dictate or StepKind.WaitSound or StepKind.ReadZone
             or StepKind.IfBattery or StepKind.IfCharging or StepKind.IfWindow or StepKind.IfWindowActive or StepKind.WaitWindow or StepKind.IfLoad or StepKind.IfPing or StepKind.IfIdle or StepKind.Screenshot or StepKind.Record or StepKind.RecordScreen or StepKind.PowerShell or StepKind.WaitInput)
             names.AddRange(MacroVariables.Own(s));
         return names.Count > 0 ? $" → {string.Join(", ", names.Select(V))}" : "";
@@ -362,10 +372,34 @@ public static class MacroText
         StepKind.DataList => $"Next line of {ListName(s)} to {VariableName(s)}",
         StepKind.Ask => $"Ask {Question(s)}",
         StepKind.Choose => $"Choose {s.Choice switch { ChoiceOf.File => "a file", ChoiceOf.Folder => "a folder", ChoiceOf.Color => "a color", ChoiceOf.Duration => "a duration", ChoiceOf.Date => DateOrTime(s), _ => "from a list" }}: {Question(s)}",
+        StepKind.WheelMenu => "Open the wheel menu",
+        StepKind.ChangeText => $"{ChangeOf(s)} to {VariableName(s)}",
+        StepKind.ReadFile => $"Read the file {FileName(s.Target)}",
+        StepKind.ListFolder => $"List the files of {FileName(s.Target)}{(string.IsNullOrWhiteSpace(s.Arguments) ? "" : $" that are {V(s.Arguments.Trim())}")}",
+        StepKind.MakeFolder => $"Make the folder {FileName(s.Target)}",
+        StepKind.Zip => $"Zip {FileName(s.Target)}{(string.IsNullOrWhiteSpace(s.To) ? "" : $" to {V(s.To)}")}",
+        StepKind.Unzip => $"Unzip {FileName(s.Target)}{(string.IsNullOrWhiteSpace(s.To) ? "" : $" to {V(s.To)}")}",
+        StepKind.ReadExcel => $"Read {CellsOf(s)} of {FileName(s.Target)}",
+        StepKind.WriteExcel => $"Write \"{Short(s.Text)}\" to {CellsOf(s)} of {FileName(s.Target)}",
+        StepKind.MouseDrag => $"Drag with the {Name(s.Button)} mouse button from {Spot(s)} to {V($"{Number(s, StepNumbers.ToX, s.ToX)}, {Number(s, StepNumbers.ToY, s.ToY)}")}",
+        StepKind.TypeSecret => $"Type the hidden text {V(string.IsNullOrWhiteSpace(s.Title) ? "(no name)" : s.Title.Trim())}",
+        StepKind.SystemVolume => s.Volume is { } loud ? $"Set the volume of the computer to {Number(s, StepNumbers.Volume, loud)}%" : s.Turn switch { Turn.On => "Unmute the computer", Turn.Off => "Mute the computer", _ => "Mute or unmute the computer" },
+        StepKind.MuteMicrophone => s.Turn switch { Turn.On => "Unmute the microphone", Turn.Off => "Mute the microphone", _ => "Mute or unmute the microphone" },
+        StepKind.SoundDevice => $"Use the {(s.Playing == false ? "microphone" : "speakers")} {V(string.IsNullOrWhiteSpace(s.Target) ? "(none chosen)" : s.Target.Trim())}",
+        StepKind.Brightness => $"Set the brightness of the screen to {Number(s, StepNumbers.Volume, s.Volume ?? 100)}%",
+        StepKind.ScreenOff => "Turn the screen off",
+        StepKind.DarkMode => s.Turn switch { Turn.On => "Change Windows to dark mode", Turn.Off => "Change Windows to light mode", _ => "Change between dark and light mode" },
+        StepKind.KeepAwake => s.Turn switch { Turn.On => "Keep the computer awake", Turn.Off => "Let the computer sleep again", _ => "Keep the computer awake, or let it sleep again" },
+        StepKind.DiscordMessage => $"Send {(string.IsNullOrWhiteSpace(s.Text) ? "a message" : $"\"{Short(s.Text)}\"")} to the Discord channel {V(string.IsNullOrWhiteSpace(s.Title) ? "(none chosen)" : s.Title)}",
+        StepKind.Email => $"{(s.InMailProgram == true ? "Open" : "Send")} an e-mail to {V(string.IsNullOrWhiteSpace(s.Arguments) ? "(no address)" : s.Arguments.Trim())}",
+        StepKind.MakeCode => $"{(s.Tell == true ? "Show" : "Save")} a QR code of \"{Short(s.Arguments)}\"",
+        StepKind.CameraPicture => $"Take a picture with {(string.IsNullOrWhiteSpace(s.Device) ? "the camera" : V(s.Device.Trim()))}",
         StepKind.Notify => $"Show the notification \"{Short(string.Join(": ", new[] { s.Title, s.Text }.Where(t => !string.IsNullOrWhiteSpace(t))))}\"",
         StepKind.Speak => string.IsNullOrWhiteSpace(s.Text) ? "Say a text (none given)" : $"Say \"{Short(s.Text)}\"",
         StepKind.Message => $"Show the message \"{Short(s.Text)}\"",
         StepKind.Comment => string.IsNullOrWhiteSpace(s.Text) ? "Comment" : Short(s.Text),
+        StepKind.Group => string.IsNullOrWhiteSpace(s.Text) ? "Group" : Short(s.Text.Trim()).Trim(Begin, End),
+        StepKind.EndGroup => string.IsNullOrWhiteSpace(s.Text) ? "End of the group" : $"End of {Short(s.Text.Trim()).Trim(Begin, End)}",
         StepKind.VirtualDesktop => (s.Desktop ?? DesktopAction.Next) switch
         {
             DesktopAction.GoTo => $"Go to virtual desktop {Number(s, StepNumbers.Count, s.Count ?? 1)}",
@@ -574,6 +608,35 @@ public static class MacroText
 
     static string LabelName(MacroStep s) => V(string.IsNullOrWhiteSpace(s.Label) ? "(none chosen)" : $"\"{s.Label.Trim()}\"");
 
+    /// <summary>What can be done to a text: as it is chosen, and as a part of the step's line.</summary>
+    public static readonly (string Choice, TextChange Value)[] TextChanges = [("Replace a part", TextChange.Replace), ("Find a part", TextChange.Find), ("Split into parts", TextChange.Split), ("Take letters by their place", TextChange.Part),
+        ("CAPITAL LETTERS", TextChange.Upper), ("small letters", TextChange.Lower), ("Take extra spaces off both ends", TextChange.Trim), ("Count the letters", TextChange.Length)];
+
+    static string ChangeOf(MacroStep s)
+    {
+        string text = V(string.IsNullOrWhiteSpace(s.Text) ? "(no text)" : Plain(s.Text)), part = V($"\"{Plain(s.Arguments ?? "")}\"");
+        return s.Edit switch
+        {
+            TextChange.Find => $"Find {part} in {text} and save it",
+            TextChange.Split => s.X == null ? $"Split {text} into lines" : $"Take part {Number(s, StepNumbers.X, s.X)} of {text}",
+            TextChange.Part => $"Take letters of {text} from {Number(s, StepNumbers.X, s.X)} on",
+            TextChange.Upper => $"Change {text} to capital letters and save it",
+            TextChange.Lower => $"Change {text} to small letters and save it",
+            TextChange.Trim => $"Take extra spaces off {text} and save it",
+            TextChange.Length => $"Count the letters of {text}",
+            _ => $"Replace {part} with {V($"\"{Plain(s.To ?? "")}\"")} in {text} and save it"
+        };
+        static string Plain(string t) => t.ReplaceLineEndings(" ") is var line && line.Length > 40 ? line[..40] + "…" : line;
+    }
+
+    static string CellsOf(MacroStep s) => s.Cells switch
+    {
+        ExcelPart.Row => $"the row {V(string.IsNullOrWhiteSpace(s.Arguments) ? "(none given)" : s.Arguments.Trim())}",
+        ExcelPart.LastRow => "the number of the last row",
+        ExcelPart.NewRow => "a new row",
+        _ => $"the cell {V(string.IsNullOrWhiteSpace(s.Arguments) ? "(none given)" : s.Arguments.Trim())}"
+    };
+
     /// <summary>Where the lines of a data list are.</summary>
     static string ListName(MacroStep s) => s.Target == null ? "the list" : string.IsNullOrWhiteSpace(s.Target) ? "a file (none chosen)" : FileName(s.Target);
 
@@ -593,6 +656,8 @@ public static class MacroText
         void Add(bool when, string text) { if (when) all.Add(text); }
         Add(s is { Kind: StepKind.Obs, Obs: ObsAction.Source } && !string.IsNullOrWhiteSpace(s.Title), $"in the scene {s.Title}");
         Add(s.InWindow == true, "in the window in front");
+        Add(s.Remember == true, "kept after DeviceMacro closes");
+        Add(s.Image != null && s.Kind is StepKind.Click or StepKind.MouseDown, "finds the button by its picture");
         Add(s.RandomPixels > 0 || StepNumbers.Any(s, StepNumbers.RandomPixels), $"± {Number(s, StepNumbers.RandomPixels, s.RandomPixels)} px");
         bool stays = s.MoveThere != true && s.Kind is StepKind.FindPixel or StepKind.WaitPixel or StepKind.IfPixel or StepKind.FindImage or StepKind.WaitImage or StepKind.IfImage or StepKind.FindText or StepKind.IfText or StepKind.ScanCode or StepKind.IfCode or StepKind.FindObject or StepKind.WaitObject or StepKind.IfObject;
         Add(s.Wander != null && !stays, $"wandering {s.Wander}%");
@@ -625,6 +690,7 @@ public static class MacroText
         {
             Add(s.Device != null, $"{(s.Playing == true ? "computer sound" : "microphone")}: {(s.Device is { Length: > 0 } device ? device : "Windows default")}");
             Add(s is { Turn: Turn.Off, Device: null } or { Turn: Turn.On, Pauses: true, Device: null }, "every recording");
+            if (s.RecordsFor) all.Add($"ends after {Time(s, StepNumbers.Ms, s.Ms)}");
             if (s.EndsRecording && s.After is ClipAfter.Open or ClipAfter.SaveAndOpen) all.Add($"opens ClipMacro{(s.OpenIn == OpenIn.Tab ? " in a tab" : "")}{(s.OpensMinimized == true ? " minimized" : "")}");
             if (s.EndsRecording && s.After is ClipAfter.Save or ClipAfter.SaveAndOpen)
             {
@@ -661,9 +727,17 @@ public static class MacroText
         Add(s is { Kind: StepKind.PowerShell, Finish: true } && HasOtherwise(s), $"{Otherwise(s)} if the command fails");
         Add(s is { Kind: StepKind.CreateVariable, Keep: true }, "keeps the value it has");
         Add(s is { Kind: StepKind.SaveVariable, To: not null } or { Kind: StepKind.ScanCode or StepKind.ReadText or StepKind.ReadCode or StepKind.ScanObjects or StepKind.Dictate, SaveTo: SaveTo.File }, s.Append == true ? "adds to the end" : "replaces what is in the file");
+        Add(s.Attach is Attachment.Screen or Attachment.Window, $"with a picture of the {(s.Attach == Attachment.Screen ? "screen" : "active window")}");
+        Add(s.Attach == Attachment.File, $"with the file {FileName(s.Target)}");
+        Add(s.Kind is StepKind.ReadExcel or StepKind.WriteExcel || MacroVariables.IsExcelRows(s) ? !string.IsNullOrWhiteSpace(s.Title) : false, $"on the sheet {s.Title?.Trim()}");
+        Add(s.SkipFirst == true && MacroVariables.IsExcelRows(s), "without the titles");
+        Add(s.Pattern == true && s.Edit is null or TextChange.Replace or TextChange.Find, "with a pattern");
+        Add(s is { Kind: StepKind.ChangeText, Edit: TextChange.Find, AllMatches: true }, "all of them");
+        Add(s is { Kind: StepKind.ListFolder, AllMatches: true }, "also in the folders inside");
+        Add(s.Kind == StepKind.MouseDrag, $"in {Time(s, StepNumbers.Ms, s.Ms ?? 500)}");
         Add(s.Kind == StepKind.DataList, s.StartOver == true ? "then starts again" : $"then {Otherwise(s)}");
         Add(s is { Kind: StepKind.DataList, Keep: true }, "goes on from the next line when played again");
-        Add(s.Kind != StepKind.AppVolume && s.Volume is { } v && (v != 100 || StepNumbers.Any(s, StepNumbers.Volume)), $"volume {Number(s, StepNumbers.Volume, s.Volume)}%");
+        Add(s.Kind is not (StepKind.AppVolume or StepKind.SystemVolume or StepKind.Brightness) && s.Volume is { } v && (v != 100 || StepNumbers.Any(s, StepNumbers.Volume)), $"volume {Number(s, StepNumbers.Volume, s.Volume)}%");
         Add(s.Kind is StepKind.Print or StepKind.PrintWindow, $"on {Word(s, StepWords.Printer, s.Printer ?? "the default printer")}");
         Add(s.Kind == StepKind.Wallpaper, WallpaperFits.First(f => f.Value == (s.Fit ?? WallpaperFit.Fill)).Name.ToLowerInvariant());
         Add(s.Kind == StepKind.Wallpaper && s.Count != null, $"screen {Number(s, StepNumbers.Count, s.Count)}");

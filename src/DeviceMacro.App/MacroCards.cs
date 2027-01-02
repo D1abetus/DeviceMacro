@@ -234,7 +234,7 @@ sealed class MacroCard : Button
 
     /// <summary>The kinds of steps, in the order that the macro uses them.</summary>
     internal static List<IGrouping<StepGroup, MacroStep>> StepGroups(Macro m) =>
-        [.. m.AllSteps.Where(s => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat)).GroupBy(StepCatalog.GroupOf)];
+        [.. m.AllSteps.Where(s => s.Kind is not (StepKind.Else or StepKind.EndIf or StepKind.EndRepeat or StepKind.Group or StepKind.EndGroup)).GroupBy(StepCatalog.GroupOf)];
 
     /// <summary>A picture for each of them.</summary>
     static StackPanel Icons(Macro m)

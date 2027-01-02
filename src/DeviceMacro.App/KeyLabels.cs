@@ -49,6 +49,10 @@ public static class KeyLabels
     public static string InMacro(string? id) =>
         InputKeys.Find(id) is { Label.Length: 1 } k ? Printed(k.Id) ?? k.Label : InputKeys.Label(id);
 
+    /// <summary>What a key writes on this keyboard, or null when only Windows knows it. Of the digits and signs only what comes without Shift is known.</summary>
+    public static string? Written(string id, bool shift) => id == "Space" ? " " : id.StartsWith("NumPad") || InMacro(id) is not { Length: 1 } label ? null
+        : char.IsLetter(label[0]) ? shift ? label.ToUpperInvariant() : label.ToLowerInvariant() : shift ? null : label;
+
     static string? Printed(string id)
     {
         // Danish and Norwegian keyboards differ a little from the table, and Windows knows how.

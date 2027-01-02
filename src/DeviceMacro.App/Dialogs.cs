@@ -259,7 +259,7 @@ public sealed class RecorderSettingsWindow : Dialog
         var tabs = new TabControl
         {
             Width = 560, Height = 610, Padding = new Thickness(0, 14, 0, 0),
-            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()), Tab("Look", Look()) }
+            Items = { Tab("Playback", Playback()), Tab("Record", Recording()), Tab("Shortcuts", ShortcutPickers()), Tab("Look", Look()), Tab("Variables", Kept()) }
         };
         tabs.SelectionChanged += (_, _) => { foreach (var p in _pickers) p.Stop(); };
         SetBody(tabs);
@@ -324,6 +324,33 @@ public sealed class RecorderSettingsWindow : Dialog
             Check("Show only the pictures of the step menus", S.SmallMenus, v => S.SmallMenus = v));
     }
 
+    /// <summary>The variables that are kept after the app closes.</summary>
+    Control Kept()
+    {
+        var list = new StackPanel { Spacing = 6 };
+        void Show()
+        {
+            list.Children.Clear();
+            var all = _model.Variables.Remembered();
+            if (all.Count == 0) list.Children.Add(new TextBlock { Text = "No variable is kept yet." });
+            foreach (var (name, value) in all)
+            {
+                var forget = Ui.Button("Forget", () => { _model.Variables.Remember(name, false); Show(); }, "The value is not kept any more after DeviceMacro closes");
+                AutomationProperties.SetName(forget, $"Forget {name}");
+                var box = new TextBox { Text = value, AcceptsReturn = value.Contains('\n'), MaxHeight = 90 };
+                AutomationProperties.SetName(box, name);
+                box.TextChanged += (_, _) => { if (box.Text is { } t && t.Length <= MacroVariables.MostLetters) _model.Variables.Set(name, t); };
+                var row = new Grid { ColumnDefinitions = new("150,*,Auto"), ColumnSpacing = 8 };
+                row.Children.AddRange([new TextBlock { Text = name, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }, box, forget]);
+                Grid.SetColumn(box, 1);
+                Grid.SetColumn(forget, 2);
+                list.Children.Add(row);
+            }
+        }
+        Show();
+        return Ui.Column(list, Ui.Hint("These variables keep their values when DeviceMacro closes. A macro asks for it in the step Create variable. They are saved as plain text on this computer."));
+    }
+
     /// <summary>Blocking is only allowed after the shortcut that stops it has been seen to work.</summary>
     CheckBox Block(string text, bool mouse, bool now, Action<bool> set)
     {
@@ -364,6 +391,14 @@ public sealed class RecorderSettingsWindow : Dialog
         Way("Clicks, with a random way of the mouse between them", MouseRecording.Paths);
         ways.Children.Add(amount);
         amount.IsVisible = S.Mouse == MouseRecording.Paths;
+        var window = Check("Count the spots from the corner of the window in front", S.RecordInWindow, v => S.RecordInWindow = v);
+        ToolTip.SetTip(window, "The macro then works also when the window has been moved. Recorded movements stay where they were on the screen.");
+        var pictures = Check("Smart recording: take a small picture at each click", S.RecordPictures, v => S.RecordPictures = v);
+        var smart = Ui.Hint("The macro then finds the button by its picture also when it has moved. The pictures are saved in the macro on this computer.");
+        smart.Margin = new Thickness(28, 0, 0, 0);
+        var more = Ui.Column(window, pictures, smart);
+        more.Margin = new Thickness(0, 8, 0, 0);
+        ways.Children.Add(more);
         ways.IsEnabled = S.RecordMouse;
         return Ui.Column(
             Check("Record the keyboard", S.RecordKeyboard, v => S.RecordKeyboard = v),

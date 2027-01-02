@@ -48,6 +48,8 @@ public static class Paths
     public static readonly string NagaBackup = Path.Combine(MouseBackups, "naga-epic-chroma.txt");
     /// <summary>What the keys of keyboards with VIA were before DeviceMacro changed them.</summary>
     public static readonly string ViaBackups = Path.Combine(KeyboardBackups, "via");
+    /// <summary>The variables that a macro asked to keep.</summary>
+    public static readonly string Variables = Path.Combine(Folder, "variables.json");
     /// <summary>Where the separate Launchpad Macro app keeps its pads. Only read, never changed.</summary>
     public static readonly string OldLaunchpad = Environment.GetEnvironmentVariable("LAUNCHPADMACRO_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LaunchpadMacro");
@@ -96,6 +98,14 @@ public static class Secrets
     public static byte[] Protect(byte[] data) => OperatingSystem.IsWindows() ? ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser) : data;
     public static byte[] Unprotect(byte[] data) => OperatingSystem.IsWindows() ? ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser) : data;
     public static ConnectionStore Store(string file) => new(file, Protect, Unprotect);
+
+    /// <summary>A text as the settings keep it, for <see cref="MacroStep.Secret"/>.</summary>
+    public static string Hide(string text) => Convert.ToBase64String(Protect(System.Text.Encoding.UTF8.GetBytes(text)));
+    public static string Reveal(string hidden)
+    {
+        try { return System.Text.Encoding.UTF8.GetString(Unprotect(Convert.FromBase64String(hidden))); }
+        catch (Exception e) when (e is FormatException or CryptographicException) { throw new InvalidOperationException("The hidden text was written on another computer or by another Windows user. Write it again in the step.", e); }
+    }
 }
 
 public static class Log

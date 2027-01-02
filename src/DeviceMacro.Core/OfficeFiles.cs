@@ -7,7 +7,7 @@ using System.Xml.Linq;
 namespace DeviceMacro.Core;
 
 /// <summary>Writes text to Word and Excel files without Word or Excel. Both are packages of XML files. What else is in a file that is added to stays as it was.</summary>
-public static class OfficeFiles
+public static partial class OfficeFiles
 {
     const string Rels = "http://schemas.openxmlformats.org/package/2006/relationships", Types = "http://schemas.openxmlformats.org/package/2006/content-types",
         Office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", Word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main", Sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";

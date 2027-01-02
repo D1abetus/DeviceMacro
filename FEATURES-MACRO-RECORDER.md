@@ -8,7 +8,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [MacroPad](FEATURES-MACRO
 
 **On this page**
 
-- **Using it:** [The recorder](#the-recorder) · [Record and play](#record-and-play) · [Folders and macros](#folders-and-macros) · [Editing steps](#editing-steps) · [Block mode](#block-mode) · [Branches](#branches) · [Debug](#debug) · [Settings](#settings) · [Starting a macro by itself](#starting-a-macro-by-itself) · [A macro as a program](#a-macro-as-a-program)
+- **Using it:** [The recorder](#the-recorder) · [Record and play](#record-and-play) · [Folders and macros](#folders-and-macros) · [Editing steps](#editing-steps) · [Block mode](#block-mode) · [Branches](#branches) · [Debug](#debug) · [Settings](#settings) · [Starting a macro by itself](#starting-a-macro-by-itself) · [Auto clicker, abbreviations and the wheel menu](#auto-clicker-abbreviations-and-the-wheel-menu) · [A macro as a program](#a-macro-as-a-program)
 - **Steps:** [Mouse](#mouse) · [Keyboard and text](#keyboard-and-text) · [Wait](#wait) · [Screen](#screen) · [Programs and files](#programs-and-files) · [Computer](#computer) · [Web and network](#web-and-network) · [Audio](#audio) · [User input and messages](#user-input-and-messages) · [Devices](#devices) · [Apps](#apps) · [Variables](#variables) · [IF and ELSE](#if-and-else) · [Repeat](#repeat) · [Macro](#macro)
 
 ## The recorder
@@ -28,15 +28,19 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [MacroPad](FEATURES-MACRO
 | Folders | Keep the macros in order, each with its own color and icon. Macros are shown as cards or rows, and can be searched, starred, dragged and sorted. |
 | Right-click menu | Renames, duplicates, deletes, moves or exports a macro, or makes a program of it. |
 | Shortcut | Gives the macro keys that play it in any program. |
-| Events | Starts the macro by itself when a program opens or closes, a device is connected or disconnected, a file changes, appears or is gone, or the computer is unlocked or locked. |
+| Events | Starts the macro by itself when a program opens or closes, a device is connected or disconnected, a file changes, appears or is gone, at a clock time, or when something else happens in the computer. |
 | Block mode | Shows the steps as boxes that are joined with lines, instead of a list. |
 | Edit buttons | Copy, paste, cut, delete, edit, undo, redo and select all for the steps. |
+| Right-click menu of the steps | Plays from a step or only the selected ones, turns steps off, makes a group of them, and more. See [Editing steps](#editing-steps). |
+| Check | Tells before playing what is missing in the macro or may not be meant, such as an image that is not chosen or a REPEAT that never ends. Click a line to see the step. |
 | Search (Ctrl+F) | Finds a step from all the menus by its name or another word for it, and adds it to the macro. |
 | Run time | Tells how long one round of the macro takes. |
 | Settings > Playback | Repeats, speed, blocking the keyboard and mouse, pausing when you move the mouse, pausing or stopping when the computer is locked, keeping the window in sight and the Mouse Path Overlay. |
 | Mouse Path Overlay | Draws the mouse movements of the macro on the screen. |
 | Bar at the top of the screen | Shows which macro is running and which round is going on. Pauses and stops the macro or the recording. |
 | Export and Import | Save macros to a file and bring them in again, for example to share them. See [Backup](FEATURES-DEVICEMACRO.md#backup). |
+| Examples | Ready macros to begin from, such as an autoclick or reading text from the screen. |
+| Tools | Has the [auto clicker, the text abbreviations and the wheel menu](#auto-clicker-abbreviations-and-the-wheel-menu). |
 | [Compile macro to exe](#a-macro-as-a-program) | Makes a program that plays the macro, also on a computer without DeviceMacro. |
 
 ## How the recorder works
@@ -45,6 +49,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [MacroPad](FEATURES-MACRO
 
 - Open a macro and press **Record** or F9. The window steps aside, and everything you do is recorded until you press F9 again.
 - **Play** or F10 plays the macro, and **Stop** or F10 stops it. While the macro or a sound that it started plays, Play is **Pause**, and then **Resume**. Each button shows its shortcut.
+- **Settings > Record** has two more ways to record clicks. **Count the spots from the corner of the window in front** makes the macro work also when the window has been moved. **Smart recording** takes a small picture at each click, and the macro then finds the button by its picture also when it has moved. Both are off until you turn them on.
+- **Tidy up** makes a recording shorter: keys become texts, long pauses get shorter and useless movements go away. You see how many steps are left before you accept it.
 - **Pause** makes the macro stand still, also in the middle of a wait. Its sounds are quiet, the keys it holds are up, and nothing is blocked. A step that has begun to open or run something finishes it first. When you pause a recording, what you do is left out until you resume.
 - The buttons and shortcuts are for what was started in the Macro Recorder. The same macro goes on when a device's button, its own shortcut, SoundMacro or VoiceMacro has started it. **Stop all macros** stops everything.
 - After a click on Play the window stays in sight, and the keys go to the program behind it. A macro that uses the mouse or looks at the screen needs the window out of the way, unless you turn on [Keep the window in sight while playing](#playback-settings).
@@ -65,6 +71,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [MacroPad](FEATURES-MACRO
 
 - Every macro is in a folder: **General**, one for each device, one for words, one for sounds, or your own. A macro made from a device's button goes to that device's folder.
 - **The folders are on the left** with the number of their macros, and **All macros** is above them. The **⋯** button of the open folder, or a right-click, renames it, deletes it or changes its **color and icon**.
+- **Empty folders** are behind a line of their own, which is closed until you click it. It opens also when you drag a macro over it.
 - **A macro is a card** with its name, a picture for each kind of step, its number of steps, how long it takes and when it was last edited. Badges tell what starts it: a shortcut, an event, a device's button, VoiceMacro, SoundMacro, or the start of Windows. Keep the mouse over a badge to see which words or sounds. Press it to change the shortcut or event, or to go straight to the button that plays the macro.
 - The two small buttons at the top right change between **cards and rows**.
 - **Play** on a card plays the macro without opening it, in the same way as in the editor. The card of a running macro glows, whatever started it, and its Play is Stop.
@@ -74,6 +81,8 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [MacroPad](FEATURES-MACRO
 - One click on a macro shows its buttons at the bottom: Edit, Rename, Shortcut, Events, Duplicate, Move to, Export and Delete. A double click opens it.
 - **Right-click a macro** for a menu with the same choices, and with Add to favourites, Select all and [Compile macro to exe](#a-macro-as-a-program). On a checked macro the menu is for all the checked ones.
 - A duplicate has no events and no shortcut, because one shortcut can play only one macro.
+- **Examples**, beside **Create**, has ready macros. Each tells what it does and what to change in it, and it becomes a macro of your own in the open folder.
+- **Recycle bin** shows when there are deleted macros. They can be taken back for 30 days. Buttons that used a macro do not get it back by themselves.
 
 ### Editing steps
 
@@ -87,7 +96,16 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [MacroPad](FEATURES-MACRO
   | Enter | Edit. With many steps selected, it gives all their waits the same time. |
   | Ctrl+Z, Ctrl+Y | Undo, redo |
   | Ctrl+A | Select all |
+  | Ctrl+D | Turn the steps off or on |
+  | Ctrl+G | Make a group |
+  | Ctrl+B | Stop here in Debug |
+  | Ctrl+H | Find and replace |
 
+- **Turn off** leaves a step in the macro but it is not played. An IF, a REPEAT or a group is turned off with all that is inside it.
+- **A group** puts steps together under a name and a color of your own, and it closes to one line. It changes nothing in how the macro plays.
+- **Play from here** and **Play the selected steps**, in the right-click menu, play only a part of the macro.
+- **Find and replace** changes the same text, key, image or color in every step at once, and tells first how many steps have it.
+- **Older versions** has how the macro was before you changed it, the 10 latest. Undo takes back also going to an older version. They are kept only on this computer, and not in backups.
 - **The settings of a step** are in frames by subject, such as **Where to search**, **When the image is found** and **If it is not found**. Some settings show only when the choice that they belong to is on. Without a **Time limit** the step waits as long as it takes. On a low screen the settings are scrolled, and **Test**, **OK** and **Cancel** stay in sight.
 - **The arrow after the line number** closes an IF or REPEAT to one line and opens it again. A closed block is selected, moved, copied and deleted as a whole. On **Move the mouse as recorded** the arrow shows every movement of the recording, with its spot on the screen and its time.
 
@@ -147,6 +165,7 @@ A branch is a second list of steps that plays at the same time as the first one.
 **Debug** plays the macro one step at a time, once. A window shows the step that was done, the one that comes next, and the values of all variables. Those that the last step changed are orange.
 
 - **Step** or F11 does the next step, **Resume** plays on without stopping until you press **Pause**, and **Stop** ends it. The next step is also marked in the list.
+- **Stop here in Debug** puts a mark on a step. **Resume** then plays up to that step and waits there.
 - A macro that another one runs is gone through step by step too.
 - If the macro can't go on, the window tells which step failed and why. The last values stay until you close it.
 - Between the steps, the keys that the macro holds are up and its sounds play on. The keyboard and mouse are never blocked in Debug.
@@ -165,13 +184,13 @@ These are for **Play** in the Macro Recorder. How a device's button plays the ma
 | Repeats and speed | How many times and how fast the macro plays. |
 | Blocking the keyboard and mouse | Keeps your own keys and clicks out while the macro plays. First a window warns about it, lets you change the shortcut that stops the macro, and asks you to test it. |
 | Pausing when you move the mouse | Pauses the macro when you take the mouse. |
-| When the computer is locked (Win + L) | The macro keeps playing, is paused or is stopped, with its sounds. |
+| When the computer is locked (Win + L) | The macro is stopped, paused or keeps playing, with its sounds. At first it is stopped. |
 | Keep the window in sight while playing | The window stays also when the macro uses the mouse or looks at the screen. Off until you turn it on. |
 | Mouse Path Overlay | Draws the macro's mouse movements on the screen. Off until you turn it on. |
 
 **When the computer is locked**
 
-- At first the macro keeps playing, but Windows takes no clicks or keys while it is locked, so a macro that uses them ends with an error.
+- If you choose **Keep playing**: Windows takes no clicks or keys while it is locked, so a macro that uses them ends with an error.
 - A paused macro waits after unlocking until you press **Resume**, and then goes on from where it was.
 - Macros that a device, a shortcut or an event has started are not changed by this.
 
@@ -214,11 +233,26 @@ These are for **Play** in the Macro Recorder. How a device's button plays the ma
 | Device connects or disconnects | The devices of DeviceMacro, and every other device in a USB port, such as a memory stick. For USB devices the model counts, so another one of the same model does the same. A wireless device that goes to sleep may count as disconnected. The first 15 seconds after the computer wakes up are left out. |
 | File changes, appears or is gone | A folder can be chosen too, and it changes when something right in it does. A file that has never been there appears and does not change, and it appears when no program writes to it any more. |
 | Computer is unlocked or locked | Signing in after a restart is not unlocking. For that, see **Settings > Windows** on the home page. |
+| Clock time | At a time of the day, on every day or on the weekdays that you choose. A time that went by while the computer was off or asleep is not made up for. |
+| Every few minutes | Again and again with the time that you choose between, also only on some weekdays. |
+| Clipboard changes | When something is copied. |
+| Battery is low | A device of DeviceMacro or the computer itself goes down to the charge that you choose. |
+| Wi-Fi connects or disconnects | Any network, or the one that you choose. |
+| Nobody uses the computer | The keyboard and mouse have not been used for as many minutes as you choose. |
+| Computer wakes up | After sleep. |
 
 - Events work while DeviceMacro is running, also from the tray, and are noticed in a second or two.
 - What was so already when DeviceMacro started does not play anything. Nothing starts while a macro is recorded.
 - What happens while the macro plays, and for 2 seconds after it, does not start it again. Two macros can still start each other over and over: turn off an event of one of them.
 - Macros that you import come with their events turned off.
+
+### Auto clicker, abbreviations and the wheel menu
+
+**Tools**, above the macros, has three things that work without making a macro.
+
+- **Auto clicker** clicks again and again: which button, how often, how many times, and where the mouse is or at one spot. Its shortcut starts and stops it while the window is open.
+- **Text abbreviations** turn a few letters, such as `;address`, into a longer text, or play a macro. They are off until you turn them on, because DeviceMacro then sees the keys that you press in every program. Nothing that you type is saved or sent.
+- **The wheel menu** is a circle of eight macros at the mouse. Hold its shortcut, point at a macro and let go. A button of a device opens it with the step **Open the wheel menu**.
 
 ## Steps of macros
 
@@ -236,6 +270,7 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 | --- | --- |
 | Mouse click | Clicks, double-clicks, presses down, releases or holds a mouse button. It can move the mouse to a spot first. |
 | Move mouse | Moves the mouse to a spot, counted from the corner of the screen or of the active window. The spot and the way there can be random. |
+| Drag with the mouse | Presses a button at one spot and lets go at another, such as to move a file or to draw a box. The way takes as long as you choose. |
 | Mouse wheel | Turns the wheel up, down, left or right. |
 | Change mouse speed (DPI) | Changes the speed of a supported mouse. |
 
@@ -246,6 +281,7 @@ An **IF** step plays the steps between it and END IF only when something is so. 
 | Press key | Presses, holds or releases a key, also together with Ctrl, Shift, Alt or Win. |
 | Press a shortcut | Presses many keys together. |
 | Type text | Types a text at the speed that you choose. It is saved as plain text, so do not put passwords there. |
+| Type a hidden text | Types a text, such as a password, that is kept encrypted for your Windows user. It never shows in the macro, the log or a variable, and it is left out of backups, exported macros and compiled programs. |
 | Type date or time | Types the date or time of that moment in the format that you choose. |
 | Clipboard > Set or clear the clipboard | **Set text** puts a text on the clipboard. **Clear** empties it. |
 | Clipboard > Paste from the clipboard | Pastes what is on the clipboard. |
@@ -295,6 +331,8 @@ All but **Wait for a time** can have a time limit, and you choose what happens w
 | Wait for a change on the screen | Waits until something changes in an area of the screen, in the active window or on the whole screen. [Wait](#wait) tells more. |
 | Take a screenshot | Saves a picture of the screen, a window or an area. |
 | Record the screen | Starts, pauses or stops a video of a screen, the active window or an area. It is saved, and can open in VideoMacro. More in [Recording the screen](FEATURES-VIDEOMACRO.md#recording-the-screen). |
+| Make a QR code | Makes a QR code of a web address or a text, and saves it as a picture or shows it on the screen. |
+| Take a picture with the camera | Takes a picture with the webcam and saves it. |
 
 #### What these steps share
 
@@ -376,8 +414,19 @@ Good to know:
 | Windows > Wait for a window or program | Waits until a window appears or is gone, or until a program is running or has closed. |
 | Windows > IF window or program is open | **Window** plays the steps inside if a window is open, or if it is the one in front. **Program** plays them when a program is running, also in the background without a window. |
 | Files > Copy, move or delete a file | Copies or moves a file to a folder, or puts it in the Recycle Bin. A file with the same name in the folder is replaced. |
+| Files > Read a file to a variable | Puts what a text file or an Excel file has in a variable. |
+| Files > List the files of a folder | Puts the names of the files in a variable, one on each line, for **REPEAT for each line**. You can take only some of them, such as `*.png`. |
+| Files > Make a folder | Makes a folder, and the ones above it if they are missing. |
+| Files > Zip or unzip | Packs a file or folder to a zip file, or takes the files out of one. |
+| Files > Read or write Excel | **Read** takes a cell, a whole row or the number of the last row from an Excel file. **Write** writes to a cell, a row or a new row at the end. |
 | Files > Wait for a file or folder | Waits until a file or folder changes, exists or is gone. [Wait](#wait) tells more. |
 | Files > IF file or folder exists | Plays the steps inside if a file or folder exists. |
+
+#### Read or write Excel
+
+- Excel does not have to be installed. For writing, the file must not be open in it. Colors, other cells and formulas stay, and Excel works the formulas out again when it opens the file.
+- The cells of a row that is read are in `{row_A}`, `{row_B}` and so on. Dates come like `2027-01-31`.
+- **REPEAT for each line** can go through the rows of an Excel file in the same way.
 
 #### Change a window
 
@@ -399,6 +448,10 @@ Good to know:
 | CPU, GPU and RAM | **Save to a variable** saves how busy the processor, the graphics card or the memory is, or the temperature of the graphics card. **IF** plays the steps inside when that is above or below a number that you choose. |
 | IF battery | **Battery level** plays the steps inside when the battery of a device or of the computer is below or above a charge that you choose. **Battery is charging** plays them when it is on the charger. |
 | IF computer is idle | Plays them when the keyboard and mouse have not been used for a time. |
+| Display and sleep > Screen brightness | Sets the brightness of the screens that take orders from the computer. |
+| Display and sleep > Turn the screen off | Until the mouse or keyboard is used. |
+| Display and sleep > Dark mode on or off | Changes Windows and its programs between dark and light. |
+| Display and sleep > Keep the computer awake | The computer and the screen do not go to sleep, until the step lets them again or DeviceMacro closes. |
 | Date and time > IF time or day | Plays them when the clock is between two times, on the days that you choose. |
 | Date and time > Save the time zone | Saves the time zone of the computer, or its difference from UTC, to a variable. |
 
@@ -474,6 +527,7 @@ The IF steps work in **REPEAT IF** and **REPEAT UNTIL** too. Put a **Wait** insi
 | Find Wi-Fi networks | **Save a list** saves the networks near the computer to a variable. **IF found** tests whether the network that you choose, or any saved one, is near. |
 | Find Bluetooth devices | **Save a list** saves the devices near the computer to a variable. **IF found** tests whether the device that you choose, or any paired one, is near. |
 | Wake another computer | Wakes a computer of your network with Wake-on-LAN. |
+| Send an e-mail | Sends an e-mail, also with a picture of the screen or a file. |
 
 #### IF network or server works
 
@@ -518,17 +572,27 @@ Connecting to Wi-Fi or a Bluetooth device is tried again until the time limit, 3
 - Both computers must be in the same network, and the other one best with a cable. Wake-on-LAN must be on in its BIOS and in the settings of its network card in Windows.
 - The message goes only to your own network and nobody answers it. To wait until the computer is on, use **REPEAT UNTIL** with **Ping server**.
 
+#### Send an e-mail
+
+- **By itself, from my account** sends it through the server of your own e-mail service. Gmail, iCloud and Yahoo need an app password, which you make in the security settings of your account.
+- **I press Send in my e-mail program** opens a ready message in the program that Windows uses for e-mail. Outlook.com and Hotmail work only this way, and it has no attachments.
+- The password is kept encrypted for your Windows user, and it does not go to backups or exported macros.
+- The connection to the server is always encrypted, and nothing goes anywhere else.
+
 ### Audio
 
 | Step | What it does |
 | --- | --- |
 | Play or stop sounds | **Play a sound file** plays it at the volume that you choose. It can start over until it is stopped, come and go slowly, and stop the other sounds of its group. **Play the latest clip** plays the newest clip that ClipMacro recorded. **Stop sounds** stops the sounds that macros play. |
-| Record sound | Starts, pauses or stops recording a device. The recording can be opened in ClipMacro, or cleaned and saved to a folder. More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
+| Record sound | Starts, pauses or stops recording a device. The recording can be opened in ClipMacro, or cleaned and saved to a folder. If the macro has a **Stop** step for it, the recording also ends when the macro ends or is stopped before that step. Without one it goes on until you stop it. **Stop by itself after a time** in the **Start** step needs no **Stop** step: the recording lasts that time, at most an hour, also when the macro ends before it. More in [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
 | Save the last 30 seconds | Saves what was heard just now as a clip. It has to be turned on first, see [The last 30 seconds](FEATURES-CLIPMACRO.md#the-last-30-seconds). |
 | Wait for sound | Waits until one of the sounds on your list is heard, such as the sound of a game or a program. |
 | Text to speech | Reads a text aloud with the voice and on the sound device that you choose. |
 | Media and volume keys | Play or pause, next track, previous track, stop, mute, volume up or volume down. |
 | Change app volume | Sets or mutes the volume of one app only. See [Buttons](FEATURES-DEVICEMACRO.md#buttons). |
+| Change the computer's volume | Sets or mutes the volume of the whole computer. |
+| Mute the computer's microphone | Mutes the microphone that Windows uses, or turns it on again, in every program. |
+| Change the sound device | Changes the speakers, headphones or microphone that Windows uses. Microsoft gives no official way for programs to do this, so an update of Windows could end it. |
 
 #### Wait for sound
 
@@ -555,6 +619,7 @@ Connecting to Wi-Fi or a Bluetooth device is tried again until the time limit, 3
 | Wait for a key or mouse button | Waits until you press any key or mouse button, or the one that you choose. |
 | Wait for a voice command | Waits until you say one of the words on your list. |
 | Show a message | **Window** shows a text in a window, and the macro goes on when you close it. **Windows notification** shows a notification of Windows, and the macro goes on at once. |
+| Open the wheel menu | Opens the circle of macros at the mouse. |
 
 All but the message can have a time limit. When it runs out, the macro stops, goes on or goes to a label, as you choose.
 
@@ -667,6 +732,7 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 | OBS > Mute or unmute a sound | Mutes a sound source of OBS, or lets it be heard. |
 | OBS > Show or hide a source | Shows or hides a source. |
 | OBS > Stream, record or replay | Starts or stops the stream, the recording, the replay buffer or the virtual camera. A recording can also be paused, and what the replay buffer has can be saved. |
+| Discord > Send a message to a Discord channel | Writes to a channel, also with a picture of the screen or a file. |
 | Discord > Mute or unmute the microphone | Mutes your microphone, or turns it on. |
 | Discord > Deafen (stop hearing others) | Stops you from hearing the others, or lets you hear them again. |
 | Discord > Change push to talk / voice activity | Changes between push to talk and voice activity. |
@@ -675,6 +741,7 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 - **Office:** search or scroll the list, choose a command, and it goes to the macro. The program comes to the front first, and the macro stops there if it is not open. Without **Bring to the front first** the keys go to the window that is in front.
 - The keys are those of the English Office. If yours uses others, change them in the same window.
 - **OBS and Discord** are connected once. See [OBS and Discord](FEATURES-DEVICEMACRO.md#obs-and-discord).
+- **Send a message to a Discord channel** needs only the webhook address of the channel, from its settings in **Integrations > Webhooks**. The address is kept encrypted for your Windows user, and it does not go to backups or exported macros.
 
 ### Variables
 
@@ -682,13 +749,14 @@ Pressing a button and moving a stick need a driver. See [Game controllers](FEATU
 | --- | --- |
 | Create or set a variable | **Set** gives a variable a new text, or what is on the clipboard. **Create** makes one, a place with a name for a text or a number. |
 | Calculate | Puts the answer of a calculation in it. |
+| Change a text | Replaces, finds, splits or takes a part of a text, changes it to capital or small letters, takes off extra spaces or counts the letters. Finding and replacing can use a pattern (regex). |
 | Next line of a list | Gives it the next line of a list or a text file every time. |
 | Save a variable | Writes its value to a file or the clipboard. The file can be a text, Word (`.docx`) or Excel (`.xlsx`) file. |
 | IF variable | Plays the steps inside if a variable is what you choose, compared with a text or a number. |
 
 #### Using variables
 
-- A variable keeps a text or a number under a name while macros play. All macros share the variables, and the values are gone when DeviceMacro closes.
+- A variable keeps a text or a number under a name while macros play. All macros share the variables, and the values are gone when DeviceMacro closes. To keep a value, tick it in **Create variable**. **Settings > Variables** shows the kept ones. They are saved as plain text on this computer, and not in backups.
 - In the texts, names, paths and web addresses of other steps, write the name in braces, such as `{count}`, or press **Insert a variable**. A name that is not a variable stays as it is.
 - PowerShell commands are left alone, so that a text from outside never runs as a command.
 - **Calculate** takes calculations such as `{count} + 1`.
@@ -772,6 +840,7 @@ Tick **Save variable** in a step to save what it finds. It is off in new steps.
 | Stop this macro | Ends the macro with all its branches. |
 | Write to the log | Writes a line of your own in the log of DeviceMacro. |
 | Comment | A note for yourself. It does nothing. |
+| Group of steps | Puts steps together under a name and a color. |
 | Branches > Start branch | Starts a branch, whose steps play at the same time as the steps after this one. |
 | Branches > Wait for a branch to end | Goes on when the branch has ended. |
 | Branches > Stop a branch | Ends this branch or another one, and the others go on. |
@@ -788,7 +857,7 @@ Right-click a macro in the Macro Recorder and choose **Compile macro to exe**. I
 - It plays the way **Play** does with the **Playback** settings at that moment: repeats, speed, blocking the keyboard and mouse, and so on. The shortcut of Play / Stop, normally F10, stops it, and so does **Stop** on the bar that comes up after 3 seconds. The shortcuts of Pause and Stop work too, if you have set them. If it can't go on, it tells why.
 - The macros that it runs, the sounds that it plays and those that it waits for come along. Other files and programs that its steps use must be on the computer. Sounds play on the output that Windows uses, unless a **Text to speech** or **Ask Yes or No by voice** step has its own.
 - The keys go to the window in front, which is usually the folder where you opened the file. Begin the macro with **Change a window > Activate or close** or **Open a file or program** if it types something.
-- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the mouse mode of the Steam Controller, the lights of the keyboard, sticks as a mouse, device profiles and checking a device, OBS, Discord, and recording sound, saving the last 30 seconds or playing the latest clip. DeviceMacro tells which ones they are.
+- Steps that need a device or a connection of DeviceMacro can't be in it: mouse DPI, Launchpad, Stream Deck, headset, the mouse mode of the Steam Controller, the lights of the keyboard, sticks as a mouse, device profiles and checking a device, OBS, Discord, recording sound, saving the last 30 seconds or playing the latest clip, a hidden text, an e-mail from your own account, and the wheel menu. DeviceMacro tells which ones they are.
 - Steps that wait for your voice download the speech model (490 MB) on a computer that does not have it. A voice, microphone or sound device that you chose must be on that computer too.
 - The file is about 32 MB, because all of DeviceMacro is in it. It does not follow later changes of the macro: compile it again.
 - It is not signed, so Windows may warn on another computer: choose **More info**, then **Run anyway**. Some antivirus programs may stop it.

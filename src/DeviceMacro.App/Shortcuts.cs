@@ -26,7 +26,7 @@ public static class Shortcuts
     public static readonly string[] Snipping = ["MetaLeft", "ShiftLeft", "KeyS"];
 
     /// <summary>The name with the part that it belongs to, because both parts have the same names.</summary>
-    public static string FullName(HotKeys.Use use) => use == HotKeys.Use.StopAll || OfScreen.Contains(use) ? NameOf(use) : $"{NameOf(use)} in {(OfClips.Contains(use) ? "ClipMacro" : "the Macro Recorder")}";
+    public static string FullName(HotKeys.Use use) => use is HotKeys.Use.StopAll or HotKeys.Use.Wheel or HotKeys.Use.AutoClick || OfScreen.Contains(use) ? NameOf(use) : $"{NameOf(use)} in {(OfClips.Contains(use) ? "ClipMacro" : "the Macro Recorder")}";
 
     public static string NameOf(HotKeys.Use use) => use switch
     {
@@ -34,7 +34,7 @@ public static class Shortcuts
         HotKeys.Use.ClipRecord => "Record", HotKeys.Use.ClipPlay => "Play", HotKeys.Use.ClipStop => "Stop", HotKeys.Use.ClipPause => "Pause",
         HotKeys.Use.ScreenPart => "Capture a part of the screen", HotKeys.Use.ScreenAll => "Capture the whole screen", HotKeys.Use.ScreenScroll => "Capture while scrolling", HotKeys.Use.ClipSaveLast => "Save the last 30 seconds",
         HotKeys.Use.RecordPause => "Record / Pause", HotKeys.Use.Record => "Record / Stop", HotKeys.Use.PlayPause => "Play / Pause", HotKeys.Use.Play => "Play / Stop",
-        HotKeys.Use.OnlyRecord => "Record", HotKeys.Use.OnlyPlay => "Play", HotKeys.Use.OnlyStop => "Stop", HotKeys.Use.OnlyPause => "Pause", HotKeys.Use.Step => "Debug: next step", _ => "Stop all macros"
+        HotKeys.Use.OnlyRecord => "Record", HotKeys.Use.OnlyPlay => "Play", HotKeys.Use.OnlyStop => "Stop", HotKeys.Use.OnlyPause => "Pause", HotKeys.Use.Step => "Debug: next step", HotKeys.Use.Wheel => "Wheel menu", HotKeys.Use.AutoClick => "Auto clicker", _ => "Stop all macros"
     };
 
     public static string About(HotKeys.Use use) => use switch
@@ -60,6 +60,8 @@ public static class Shortcuts
         HotKeys.Use.OnlyStop => "Stops the recording, or the macro that was started in the Macro Recorder.",
         HotKeys.Use.OnlyPause => "Pauses the recording, or the macro that was started in the Macro Recorder. Again, and it goes on.",
         HotKeys.Use.Step => "Does the next step of a macro that is being debugged. Other programs have these keys at all other times.",
+        HotKeys.Use.Wheel => "Opens the wheel menu at the mouse. Works always.",
+        HotKeys.Use.AutoClick => "Starts and stops the automatic clicks while the window Auto clicker is open.",
         _ => "Stops every macro, also those that a device, SoundMacro or VoiceMacro started. Works always."
     };
 
@@ -69,6 +71,7 @@ public static class Shortcuts
         var clips = c.ClipKeys;
         return use switch
         {
+            HotKeys.Use.Wheel => c.WheelKeys, HotKeys.Use.AutoClick => c.AutoClick.Keys,
             HotKeys.Use.ClipRecordPause => clips.RecordPause, HotKeys.Use.ClipRecordStop => clips.RecordStop, HotKeys.Use.ClipPlayPause => clips.PlayPause, HotKeys.Use.ClipPlayStop => clips.PlayStop,
             HotKeys.Use.ClipRecord => clips.Record, HotKeys.Use.ClipPlay => clips.Play, HotKeys.Use.ClipStop => clips.Stop, HotKeys.Use.ClipPause => clips.Pause,
             HotKeys.Use.ScreenPart => c.ScreenPartKeys, HotKeys.Use.ScreenAll => c.ScreenAllKeys, HotKeys.Use.ScreenScroll => c.ScreenScrollKeys, HotKeys.Use.ClipSaveLast => clips.SaveLast,
@@ -85,6 +88,8 @@ public static class Shortcuts
         var stop = s.BlockStopKeys();
         switch (use)
         {
+            case HotKeys.Use.Wheel: c.WheelKeys = keys; break;
+            case HotKeys.Use.AutoClick: c.AutoClick.Keys = keys; break;
             case HotKeys.Use.ClipRecordPause: clips.RecordPause = keys; break;
             case HotKeys.Use.ClipRecordStop: clips.RecordStop = keys; break;
             case HotKeys.Use.ClipPlayPause: clips.PlayPause = keys; break;
@@ -130,6 +135,7 @@ public static class Shortcuts
 
     /// <summary>What uses the same shortcut already.</summary>
     /// <param name="mine">The keys that the same action has now, which are not a clash.</param>
+    /// <remarks>The auto clicker is not here, because its shortcut is free when its window is closed, and when the window opens it finds another one.</remarks>
     /// <param name="inUse">Leaves out those of VoiceMacro and SoundMacro that are turned off.</param>
     public static List<Place> Clashes(Config c, IReadOnlyList<string> keys, IReadOnlyList<string> mine, bool inUse = false)
     {
@@ -137,7 +143,7 @@ public static class Shortcuts
         var all = new List<Place>();
         if (!inUse || c.VoiceKey) all.Add(new("VoiceMacro", c.VoiceKeys, k => c.VoiceKeys = k));
         if (!inUse || c.SoundKey) all.Add(new("SoundMacro", c.SoundKeys, k => c.SoundKeys = k));
-        all.AddRange(OfRecorder.Concat(OfClips).Concat(OfScreen).Append(HotKeys.Use.StopAll).Select(u => new Place(FullName(u), Keys(c, u), k => Set(c, u, k))));
+        all.AddRange(OfRecorder.Concat(OfClips).Concat(OfScreen).Concat([HotKeys.Use.StopAll, HotKeys.Use.Wheel]).Select(u => new Place(FullName(u), Keys(c, u), k => Set(c, u, k))));
         all.AddRange(c.Macros.Where(m => m.HotKey != null).Select(m => new Place($"the macro \"{m.Name}\"", m.HotKey!.Keys, k =>
         {
             if (k.Count == 0) m.HotKey = null;
