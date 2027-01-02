@@ -463,4 +463,97 @@ public class ImageIdeaTests
         w.ImageWindows[0].Close();
         w.Close();
     }
+
+    static ScreenWord[] Line(string text, int y, int letter = 10)
+    {
+        int x = 20;
+        return [.. text.Split(' ').Select(w =>
+        {
+            var at = new Area(x, y, w.Length * letter, 20);
+            x += (w.Length + 1) * letter;
+            return new ScreenWord(w, at);
+        })];
+    }
+
+    [Theory]
+    [InlineData("Write to matti.m@example.com today", "E-mail address", "matti.m@example.com")]
+    [InlineData("Call 040 123 4567 or", "Phone number", "040 123 4567")]
+    [InlineData("Tel. +358 40 123 4567", "Phone number", "+358 40 123 4567")]
+    [InlineData("Card 4111 1111 1111 1111", "Card number", "4111 1111 1111 1111")]
+    [InlineData("IBAN FI21 1234 5600 0007 85", "Bank account", "FI21 1234 5600 0007 85")]
+    [InlineData("Code 131052-308T here", "Personal identity code", "131052-308T")]
+    [InlineData("Server 192.168.1.20", "IP address", "192.168.1.20")]
+    [InlineData("Password: kissa123 and", "Password", "kissa123")]
+    [InlineData("Made 02.01.2027 at 12:30:45", null, null)]
+    [InlineData("Version 0.49.0 costs 1 234 567,00", null, null)]
+    [InlineData("Order 4111 1111 1111 1112", null, null)]
+    public void Private_things_are_found(string text, string? kind, string? what)
+    {
+        var found = PrivateText.Find([Line(text, 10)], []);
+        if (kind == null) Assert.Empty(found);
+        else
+        {
+            var f = Assert.Single(found);
+            Assert.Equal((kind, what!), (f.Kind, f.Text));
+            Assert.Equal(new Area(20 + text.IndexOf(what!) * 10, 10, what!.Length * 10, 20), f.Area);
+        }
+    }
+
+    [Fact]
+    public void A_long_picture_is_read_in_parts()
+    {
+        var tops = new List<int>();
+        var picture = new Picture(100, 5000, new byte[100 * 5000 * 4]);
+        var lines = PrivateText.ReadInParts(picture, p => { tops.Add(p.Height); return [Line("a@b.fi", p.Height - 100)]; });
+        Assert.Equal([2400, 2400, 600], tops);
+        Assert.Equal([2300, 4500, 4900], lines.Select(l => l[0].Area.Y));
+        // The parts go over each other, and what is in both is there once.
+        Assert.Single(PrivateText.Find([Line("a@b.fi", 10), Line("a@b.fi", 11)], []));
+    }
+
+    [AvaloniaFact]
+    public async Task Private_things_are_hidden_for_good_on_every_layer()
+    {
+        File.Delete(Paths.Config);
+        var desk = new FakeDesktop();
+        string[] texts = ["Meeting with Matti", "matti.m@example.com", "040 123 4567"];
+        for (int i = 0; i < 3; i++) desk.Lines.Add(Line(texts[i], 40 + i * 60, 12));
+        using var model = new AppModel(new FakeKeyboard(), new FakeInput(), deck: new FakeDeck(), desktop: desk);
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        var page = Pixel.New(500, 300);
+        using (var canvas = new SKCanvas(page))
+        {
+            canvas.Clear(SKColors.White);
+            foreach (var word in desk.Lines.SelectMany(l => l))
+                canvas.DrawRect(SKRect.Create(word.Area.X, word.Area.Y, word.Area.Width, word.Area.Height), new SKPaint { Color = SKColors.Blue });
+            foreach (var word in desk.Lines.SelectMany(l => l))
+                canvas.DrawText(word.Text, word.Area.X + 2, word.Area.Y + 17, new SKPaint { Color = SKColors.White, TextSize = 17, IsAntialias = true });
+        }
+        var under = Pixel.Copy(page);
+        UiTests.OpenPart(w, "ImageMacro");
+        var part = w.ImageMacro;
+        part.SetImage(ImageDoc.Of(page).Add(new() { Name = "Hidden copy", Pixels = under, Visible = false }), "Page.png");
+        Jobs();
+        Menu(part, "Find private information…");
+        await Until(() => w.GetVisualDescendants().OfType<CheckBox>().Any(c => AutomationProperties.GetName(c)?.StartsWith("Phone number") == true), "the finds");
+        One<TextBox>(w, "Your own words to hide").Text = "Matti";
+        Jobs();
+        UiTests.Shot(w, "private-1");
+        // The name is in the address too, and that one is left as it is.
+        One<CheckBox>(w, "Phone number 040 123 4567").IsChecked = false;
+        Jobs();
+        Press(w, "Hide");
+        await Until(() => part.Image!.Layers.Count == 3, "the boxes");
+        var (mail, phone, name, other) = (new SKPointI(60, 102), new SKPointI(30, 162), new SKPointI(190, 42), new SKPointI(40, 42));
+        using var done = part.Image!.Render();
+        Assert.Equal([SKColors.Black, SKColors.Blue, SKColors.Black, SKColors.Blue], new[] { mail, phone, name, other }.Select(p => done.GetPixel(p.X, p.Y)));
+        // Nothing is left under the boxes.
+        Assert.All(part.Image.Layers.Take(2), l => Assert.Equal(0, l.Pixels!.GetPixel(mail.X, mail.Y).Alpha));
+        UiTests.Shot(w, "private-2");
+        var squares = ImagePart.Cover(ImageDoc.Of(page), [new(0, 90, 300, 130)], CoverWith.Squares);
+        Assert.Single(squares.Layers);
+        Assert.NotEqual(SKColors.Blue, squares.Layer.Pixels!.GetPixel(25, 101));
+        w.Close();
+    }
 }
