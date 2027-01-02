@@ -76,7 +76,7 @@ public static class VideoPaint
 
     static void One(SKCanvas canvas, SKSizeI size, VideoDoc d, Placed p, long time, VideoFrames frames)
     {
-        var c = p.Clip;
+        var c = p.Clip.At(p.Start, time);
         double seen = Seen(c, p.Start, time) * Math.Clamp(c.Opacity, 0, 100) / 100;
         if (seen <= 0) return;
         byte alpha = (byte)Math.Round(255 * seen);
@@ -91,6 +91,7 @@ public static class VideoPaint
         }
         else if (frames.Of(c, c.InFile(p.Start, time)) is { } b)
         {
+            if (c.Key.Length > 0) b = frames.Without(c, b);
             using var pixels = b.PeekPixels();
             // Without copying, because the picture changes only after this has been drawn.
             using var image = SKImage.FromPixels(pixels);
@@ -107,8 +108,9 @@ public static class VideoPaint
     /// <summary>From the middle of the picture to its place in the video.</summary>
     public static SKMatrix Place(TimeClip c, SKSizeI size)
     {
-        // Letters are not made bigger with the size of the picture, because they have a size of their own.
-        float scale = c.Kind == ClipKind.Text ? 1 : (float)c.Size;
+        // Letters have a size of their own too.
+        // The size is for when they move.
+        float scale = (float)c.Size;
         return SKMatrix.CreateTranslation((float)(c.X * size.Width), (float)(c.Y * size.Height))
             .PreConcat(SKMatrix.CreateRotationDegrees((float)c.Turn)).PreConcat(SKMatrix.CreateScale(c.MirrorX ? -scale : scale, c.MirrorY ? -scale : scale));
     }

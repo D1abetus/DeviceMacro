@@ -71,6 +71,10 @@ public sealed class VideoShapeWindow : Dialog
 /// <summary>How the finished video is made.</summary>
 public sealed class VideoExportWindow : Dialog
 {
+    /// <summary>The ready choices for where the video goes.</summary>
+    enum Goes { Own, YouTube, TikTok, Discord }
+    static Goes _goes;
+    static int _most = 20;
     static int _height;
     static VideoQuality _quality = VideoQuality.Good;
     static bool _hardware;
@@ -84,15 +88,35 @@ public sealed class VideoExportWindow : Dialog
         var sizes = new[] { 2160, 1440, 1080, 720, 480 }.Append(own).Distinct().OrderDescending().ToList();
         Choice = new(sizes.Contains(_height) ? _height : own, d.Fps, _quality, _hardware);
         var about = Ui.Hint("");
+        // The parts of the choice that the person makes for all of them.
+        ExportChoice From(ExportChoice how) => how with { Hardware = Choice.Hardware, From = Choice.From, To = Choice.To };
+        var mine = Choice;
         void Show()
         {
-            var size = VideoExport.SizeOf(d, Choice);
+            bool fits = true;
+            Choice = From(_goes switch
+            {
+                Goes.YouTube => new(own, d.Fps, VideoQuality.Best),
+                Goes.TikTok => new(Math.Min(own, 1080), Math.Min(d.Fps, 60), VideoQuality.Best) { Upright = d.Width >= d.Height },
+                Goes.Discord => new(own, d.Fps, VideoQuality.Good) { Most = _most * 1_000_000L },
+                _ => mine
+            });
+            if (_goes == Goes.Discord)
+            {
+                var fit = VideoExport.Fit(d, Choice);
+                (fits, Choice) = (fit != null, fit ?? Choice);
+            }
+            OkButton.IsEnabled = fits;
+            var shape = Choice.Upright ? VideoExport.Upright(d) : d;
+            var size = VideoExport.SizeOf(shape, Choice);
             long length = (Choice.To > 0 ? Choice.To : d.Length) - Choice.From;
-            about.Text = $"{size.Width} x {size.Height}, {TimelineView.TimeText(length)}, about {VideoPart.Size(VideoExport.Bytes(d, Choice))}" + (Choice.Height > own ? ". The project is smaller than this, so the picture does not get sharper." : "");
+            about.Text = !fits ? $"{TimelineView.TimeText(length)} is too long for a file of {_most} MB. Make the video shorter, or allow a bigger file."
+                : $"{size.Width} x {size.Height}, {Choice.Fps} frames per second, {TimelineView.TimeText(length)}, {(Choice.Most > 0 ? "at most" : "about")} {VideoPart.Size(Choice.Most > 0 ? Math.Min(Choice.Most, VideoExport.Bytes(shape, Choice)) : VideoExport.Bytes(shape, Choice))}" + (Choice.Height > own ? ". The project is smaller than this, so the picture does not get sharper." : "");
+            about.Foreground = fits ? Ui.Muted : Ui.Warning;
         }
-        void Set(ExportChoice how)
+        void Set(Func<ExportChoice, ExportChoice> change)
         {
-            Choice = how;
+            (mine, Choice) = (change(mine), change(Choice));
             Show();
         }
         ComboBox Named(ComboBox box, string name)
@@ -101,23 +125,54 @@ public sealed class VideoExportWindow : Dialog
             AutomationProperties.SetName(box, name);
             return box;
         }
-        var height = Named(Ui.Choice(sizes.Select(h => ($"{(h == 2160 ? "4K, 2160p" : $"{h}p")}{(h == own ? " (as the project)" : "")}", h)), Choice.Height, v => Set(Choice with { Height = _height = v })), "Size");
-        var fps = Named(Ui.Choice(VideoPart.Rates.Append(d.Fps).Distinct().Order().Select(r => ($"{r}{(r == d.Fps ? " (as the project)" : "")}", r)), d.Fps, v => Set(Choice with { Fps = v })), "Frames per second");
-        var quality = Named(Ui.Choice([("Small file", VideoQuality.Small), ("Good, for most uses", VideoQuality.Good), ("Best, a large file", VideoQuality.Best)], _quality, v => Set(Choice with { Quality = _quality = v })), "Quality");
-        var body = Ui.Column(Ui.Field("Size", height), Ui.Field("Quality", quality), Ui.Field("Frames per second", fps));
+        var height = Named(Ui.Choice(sizes.Select(h => ($"{(h == 2160 ? "4K, 2160p" : $"{h}p")}{(h == own ? " (as the project)" : "")}", h)), Choice.Height, v => Set(c => c with { Height = _height = v })), "Size");
+        var fps = Named(Ui.Choice(VideoPart.Rates.Append(d.Fps).Distinct().Order().Select(r => ($"{r}{(r == d.Fps ? " (as the project)" : "")}", r)), d.Fps, v => Set(c => c with { Fps = v })), "Frames per second");
+        var quality = Named(Ui.Choice([("Small file", VideoQuality.Small), ("Good, for most uses", VideoQuality.Good), ("Best, a large file", VideoQuality.Best)], _quality, v => Set(c => c with { Quality = _quality = v })), "Quality");
+        var own_ = Ui.Column(Ui.Field("Size", height), Ui.Field("Quality", quality), Ui.Field("Frames per second", fps));
+        var megabytes = new NumericUpDown { Value = _most, Minimum = 1, Maximum = 4000, Increment = 5, FormatString = "0", Width = 130 };
+        AutomationProperties.SetName(megabytes, "Megabytes");
+        megabytes.ValueChanged += (_, e) =>
+        {
+            _most = (int)(e.NewValue ?? 20);
+            Show();
+        };
+        var limit = Ui.Column(Ui.Field("The file is at most", Ui.Row(megabytes, Ui.Hint("MB"))), Wide(Ui.Hint("Discord takes 20 MB without Nitro and 50 MB with Nitro Basic (January 2027). The size of the picture is chosen so that it still looks good.")));
+        var tip = Wide(Ui.Hint(""));
+        TextBlock Wide(TextBlock t)
+        {
+            t.Width = 330;
+            return t;
+        }
+        var ready = new WrapPanel { Width = 340, ItemSpacing = 8, LineSpacing = 8 };
+        void Mark()
+        {
+            (own_.IsVisible, limit.IsVisible, tip.IsVisible) = (_goes == Goes.Own, _goes == Goes.Discord, _goes is Goes.YouTube or Goes.TikTok);
+            tip.Text = _goes == Goes.YouTube ? "In the size of the project and with a high quality, because YouTube packs every video again." : d.Width >= d.Height ? "An upright picture for a phone. This project is not upright, so the sides are cut away. Change the shape of the project to choose yourself what shows." : "An upright picture for a phone, also for Shorts and Reels.";
+            foreach (var (i, b) in ready.Children.OfType<Button>().Index())
+                if (i == (int)_goes) b.Background = Ui.Chosen;
+                else b.ClearValue(BackgroundProperty);
+            Show();
+        }
+        foreach (var (name, goes) in new[] { ("My own choices", Goes.Own), ("YouTube", Goes.YouTube), ("TikTok", Goes.TikTok), ("Discord", Goes.Discord) })
+            ready.Children.Add(Ui.Button(name, () =>
+            {
+                _goes = goes;
+                Mark();
+            }));
+        var body = Ui.Column(ready, own_, tip, limit);
         if (part is var (from, to))
         {
             var only = new CheckBox { Content = "Only the part with the chosen pieces" };
-            only.IsCheckedChanged += (_, _) => Set(only.IsChecked == true ? Choice with { From = from, To = to } : Choice with { From = 0, To = 0 });
+            only.IsCheckedChanged += (_, _) => Set(only.IsChecked == true ? c => c with { From = from, To = to } : c => c with { From = 0, To = 0 });
             body.Children.Add(only);
         }
         var card = new CheckBox { Content = "Use the graphics card", IsChecked = _hardware };
         ToolTip.SetTip(card, "Often faster, but not every graphics card can do it. If it fails, the processor makes the video.");
-        card.IsCheckedChanged += (_, _) => Set(Choice with { Hardware = _hardware = card.IsChecked == true });
+        card.IsCheckedChanged += (_, _) => Set(c => c with { Hardware = _hardware = card.IsChecked == true });
         about.Width = 330;
         body.Children.AddRange([card, about, Ui.Hint("An MP4 video (H.264) without a watermark.")]);
         SetBody(body);
-        Show();
+        Mark();
     }
 }
 

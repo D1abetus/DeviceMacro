@@ -28,7 +28,11 @@ public interface IVideoWriter : IDisposable
 }
 
 /// <param name="Hardware">The graphics card packs the video.</param>
-public sealed record VideoFormat(int Width, int Height, int Fps, int BitRate, bool HasSound, bool Hardware = false);
+public sealed record VideoFormat(int Width, int Height, int Fps, int BitRate, bool HasSound, bool Hardware = false)
+{
+    /// <summary>Bits in a second. Windows takes 96000, 128000, 160000 and 192000.</summary>
+    public int SoundBitRate { get; init; } = 192_000;
+}
 
 /// <summary>Opens and makes videos with the parts of Windows. Nothing is downloaded and nothing is sent anywhere.</summary>
 public static class VideoIo

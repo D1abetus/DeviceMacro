@@ -102,6 +102,24 @@ public sealed class VideoFrames(int most) : IDisposable
         }
     }
 
+    readonly Dictionary<string, ColorKey> _keys = [];
+
+    /// <summary>The picture without the color that the piece leaves out.</summary>
+    public SKBitmap Without(TimeClip c, SKBitmap b)
+    {
+        ColorKey key;
+        lock (_lock)
+        {
+            if (_closed) return b;
+            if (_keys.Count > 12) { foreach (var old in _keys.Values) old.Dispose(); _keys.Clear(); }
+            key = _keys.TryGetValue(c.Id, out var has) ? has : _keys[c.Id] = new();
+        }
+        return key.Of(b, c, c.Kind == ClipKind.Image);
+    }
+
+    /// <summary>A picture that has no file, for the samples of the looks.</summary>
+    internal void Give(string name, SKBitmap b) { lock (_lock) _images[name] = b; }
+
     SKBitmap Image(string file)
     {
         lock (_lock) if (_images.TryGetValue(file, out var has)) return has;
@@ -171,7 +189,8 @@ public sealed class VideoFrames(int most) : IDisposable
         List<IDisposable> all;
         lock (_lock)
         {
-            all = [.. _feeds.Values, .. _images.Values];
+            all = [.. _feeds.Values, .. _images.Values, .. _keys.Values];
+            _keys.Clear();
             _feeds.Clear();
             _images.Clear();
             _bad.Clear();

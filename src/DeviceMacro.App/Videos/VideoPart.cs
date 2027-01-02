@@ -179,12 +179,13 @@ public sealed partial class VideoPart : AppPart
         _line.Opened += id => EditText(id);
         _line.MenuAsked += id => OpenMenu(id);
         _line.JoinAsked += AskPassage;
-        _view.Here = () => Doc is not { } d ? [] : [.. d.Places().Where(p => p.Has(Here)).Select(p => p.Clip), .. d.Layers.Where(c => c.Start <= Here && Here < c.End).OrderBy(c => c.Row)];
+        _view.Here = () => Doc is not { } d ? [] : [.. d.Places().Where(p => p.Has(Here)).Select(p => p.Clip.At(p.Start, Here)), .. d.Layers.Where(c => c.Start <= Here && Here < c.End).OrderBy(c => c.Row).Select(c => c.At(c.Start, Here))];
         _view.Picked += id => _line.Choose(id == null ? [] : [id]);
         _view.Opened += EditText;
         _view.Changed += (clip, what, done) =>
         {
-            if (Doc is not { } d) return;
+            if (Doc is not { } d || d.PlaceOf(clip.Id) is not { } was) return;
+            clip = was.Clip.Put(was.Start, Here, clip);
             if (done) Push(d.With(clip), what);
             else Preview(d.With(clip), Here);
         };
@@ -278,6 +279,8 @@ public sealed partial class VideoPart : AppPart
 
     void ShowTime()
     {
+        // The settings of a moving picture are those of its start or its end, whichever is nearer to the line.
+        if (_atEnd is { } end && !IsPlaying && ChosenOne is { } moving && end != AtEnd(moving)) Dispatcher.UIThread.Post(ShowSide);
         int fps = Doc?.Fps ?? 30;
         _time.Text = $"{TimelineView.TimeText(_line.Time, fps)} / {TimelineView.TimeText(Doc?.Length ?? 0, fps)}";
         _about.Text = Doc is { } d ? $"{d.Width} x {d.Height}  ·  {d.Fps} frames per second  ·  {(_tab!.Saved ? "saved" : "not saved")}" : "";
@@ -327,7 +330,7 @@ public sealed partial class VideoPart : AppPart
     {
         if (Doc is not { } d) return;
         bool seen = ChosenOne is { HasPicture: true } c && d.PlaceOf(c.Id) is { } p && p.Has(Here);
-        _view.Show(d, seen && !IsPlaying ? ChosenOne : null);
+        _view.Show(d, seen && !IsPlaying ? ChosenOne!.At(d.PlaceOf(ChosenOne!.Id)!.Value.Start, Here) : null);
     }
 
     void Preview(VideoDoc d, long time)
@@ -622,7 +625,7 @@ public sealed partial class VideoPart : AppPart
             Tell("Move the line to a video of the main row first.", true);
             return;
         }
-        var still = c with { Id = TimeClip.NewId(), Still = true, From = c.InFile(p.Start, Here), Speed = 1, Length = 2 * VideoDoc.Second, FadeIn = 0, FadeOut = 0, Passage = Passage.None };
+        var still = c.At(p.Start, Here) with { Id = TimeClip.NewId(), Still = true, From = c.InFile(p.Start, Here), Speed = 1, Length = 2 * VideoDoc.Second, FadeIn = 0, FadeOut = 0, Passage = Passage.None };
         Do("Freeze the picture", x => x.Freeze(_line.Time, still), [still.Id]);
     }
 

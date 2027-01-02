@@ -21,14 +21,14 @@ public class VideoMacroTests
 {
     const long S = VideoDoc.Second;
     static readonly SKColor Red = new(220, 40, 40), Green = new(40, 200, 60), Blue = new(40, 60, 220);
-    static string Folder() => Directory.CreateTempSubdirectory("videomacro").FullName;
+    internal static string Folder() => Directory.CreateTempSubdirectory("videomacro").FullName;
 
     static TimeClip Clip(string id, double seconds, ClipKind kind = ClipKind.Video, double from = 0, double start = 0) =>
         new() { Id = id, Name = id, Kind = kind, FileLength = 60 * S, From = (long)(from * S), Length = (long)(seconds * S), Start = (long)(start * S), HasSound = true, FileWidth = 160, FileHeight = 90 };
     static VideoDoc Three() => new() { Main = [Clip("a", 4), Clip("b", 6, from: 10), Clip("c", 5)], Width = 160, Height = 90 };
     static string Order(VideoDoc d) => string.Join(" ", d.Places().Select(p => $"{p.Clip.Name}{p.Start / (double)S:0.##}-{p.End / (double)S:0.##}"));
 
-    static void Near(SKColor wanted, SKColor got, string what = "", int off = 26) => Assert.True(Math.Abs(wanted.Red - got.Red) <= off && Math.Abs(wanted.Green - got.Green) <= off && Math.Abs(wanted.Blue - got.Blue) <= off, $"{what}: {got} and not {wanted}");
+    internal static void Near(SKColor wanted, SKColor got, string what = "", int off = 26) => Assert.True(Math.Abs(wanted.Red - got.Red) <= off && Math.Abs(wanted.Green - got.Green) <= off && Math.Abs(wanted.Blue - got.Blue) <= off, $"{what}: {got} and not {wanted}");
 
     [Fact]
     public void Pieces_are_split_trimmed_and_moved()
@@ -114,7 +114,7 @@ public class VideoMacroTests
         Assert.Empty(odd.Sounds);
     }
 
-    static SKColor[] Draw(VideoDoc d, double seconds, params (double X, double Y)[] at)
+    internal static SKColor[] Draw(VideoDoc d, double seconds, params (double X, double Y)[] at)
     {
         using var frames = new VideoFrames(640);
         using var b = new SKBitmap(new SKImageInfo(320, 180, SKColorType.Bgra8888, SKAlphaType.Opaque));
@@ -402,8 +402,7 @@ public class VideoMacroTests
         // The sign between two opens the choices.
         r = line.RectOf(part.Doc.Main[1].Id)!.Value;
         Pull(w, On(line, w, r.Left, r.Center.Y), On(line, w, r.Left, r.Center.Y));
-        var how = Called<ComboBox>(Root(w), "Transition");
-        how.SelectedIndex = 1;
+        Press(Root(w), "Fade to the next");
         Dispatcher.UIThread.RunJobs();
         Assert.Equal((Passage.Fade, S / 2), (part.Doc.Main[1].Passage, part.Doc.Main[1].PassageLength));
         Shot(w, "302-video-between");

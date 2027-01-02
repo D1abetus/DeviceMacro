@@ -54,6 +54,18 @@ public sealed record TimeClip
     public double CutRight { get; set; }
     public double CutBottom { get; set; }
     public int Opacity { get; set; } = 100;
+    /// <summary>Where the picture is at the end of the piece. It moves there from its own place. Null stays still.</summary>
+    public Pose? To { get; set; }
+    /// <summary>The part of the whole movement that this piece has, when the piece has been cut in two.</summary>
+    public double PathFrom { get; set; }
+    public double PathTo { get; set; } = 1;
+    /// <summary>The movement goes at the same speed all the time. Otherwise it starts and ends gently.</summary>
+    public bool Even { get; set; }
+    /// <summary>What is of this color does not show, such as a green background. Empty is none.</summary>
+    public string Key { get; set; } = "";
+    /// <summary>How far from the color still goes away, and how soft the edge is, 0 to 100.</summary>
+    public int KeyRange { get; set; } = 40;
+    public int KeySoft { get; set; } = 20;
 
     /// <summary>-100 to 100, and 0 is as it was.</summary>
     public int Light { get; set; }
@@ -82,6 +94,8 @@ public sealed record TimeClip
     public string Edge { get; set; } = "";
     public string Box { get; set; } = "";
     public bool Shadow { get; set; }
+    /// <summary>One of the captions, which are made and changed together.</summary>
+    public bool Caption { get; set; }
 
     /// <summary>How long it takes on the timeline.</summary>
     [JsonIgnore] public long Duration => Speed == 1 ? Length : (long)Math.Round(Length / Speed);
@@ -95,6 +109,9 @@ public sealed record TimeClip
 
     public static string NewId() => Guid.NewGuid().ToString("N")[..12];
 }
+
+/// <summary>The place, size and angle of a picture.</summary>
+public sealed record Pose(double X, double Y, double Size, double Turn);
 
 /// <summary>A piece with its place on the timeline.</summary>
 public readonly record struct Placed(TimeClip Clip, long Start, long End, long Passage)
@@ -217,7 +234,8 @@ public static class VideoProjects
     {
         static ImmutableList<TimeClip> Good(ImmutableList<TimeClip>? clips, Func<ClipKind, bool> may) => [.. (clips ?? []).Where(c => c != null && may(c.Kind) && c.Length > 0).Select(c => c with
         {
-            Id = string.IsNullOrEmpty(c.Id) ? TimeClip.NewId() : c.Id, File = c.File ?? "", Name = c.Name ?? "", Text = c.Text ?? "", Font = c.Font ?? "", Color = c.Color ?? "#FFFFFF", Edge = c.Edge ?? "", Box = c.Box ?? "",
+            Id = string.IsNullOrEmpty(c.Id) ? TimeClip.NewId() : c.Id, File = c.File ?? "", Name = c.Name ?? "", Text = c.Text ?? "", Font = c.Font ?? "", Color = c.Color ?? "#FFFFFF", Edge = c.Edge ?? "", Box = c.Box ?? "", Key = c.Key ?? "", KeyRange = Math.Clamp(c.KeyRange, 0, 100), KeySoft = Math.Clamp(c.KeySoft, 0, 100),
+            To = c.To is { } to && double.IsFinite(to.X + to.Y + to.Size + to.Turn) ? to with { Size = Math.Clamp(to.Size, VideoEdit.Smallest, VideoEdit.Biggest) } : null, PathFrom = double.IsFinite(c.PathFrom) ? Math.Clamp(c.PathFrom, 0, 1) : 0, PathTo = double.IsFinite(c.PathTo) ? Math.Clamp(c.PathTo, 0, 1) : 1,
             Speed = double.IsFinite(c.Speed) ? Math.Clamp(c.Speed, VideoEdit.Slowest, VideoEdit.Fastest) : 1, From = Math.Max(0, c.From), Start = Math.Max(0, c.Start), Row = Math.Clamp(c.Row, 0, VideoDoc.MostRows - 1),
             Size = double.IsFinite(c.Size) ? Math.Clamp(c.Size, VideoEdit.Smallest, VideoEdit.Biggest) : 1, Volume = Math.Clamp(c.Volume, 0, VideoEdit.Loudest), FontSize = Math.Clamp(c.FontSize, 8, 600)
         })];
