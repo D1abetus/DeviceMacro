@@ -73,6 +73,7 @@ Click a button or key on the picture of a device, and a menu opens next to it. T
 | Speech to text | Press the button and speak: what you say is typed where the cursor is, in English or Finnish. It ends when you have been silent for 2 seconds or press the button again. Speech is recognized on your computer, and the first use downloads the speech model (490 MB). |
 | OBS, Discord | Controls OBS or Discord. See [OBS and Discord](#obs-and-discord). |
 | ClipMacro | Starts and stops recording a sound clip, or plays the latest one. See [Recording clips](FEATURES-CLIPMACRO.md#recording-clips). |
+| VideoMacro | Starts, pauses and stops a recording of the screen. See [Recording the screen](FEATURES-VIDEOMACRO.md#recording-the-screen). |
 | Pages | Launchpad and Stream Deck: opens another page of buttons. The Stream Deck can also show the number of the page. |
 | Stealth on or off | Launchpad and Stream Deck: turns the lights and displays off while the buttons keep working. |
 | Clock, timer and counter | Stream Deck: shows a clock, a stopwatch, a timer or a counter on the key. |

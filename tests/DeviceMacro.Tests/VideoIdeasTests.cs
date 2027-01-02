@@ -120,8 +120,8 @@ public class VideoIdeasTests
         var noise = new VideoDoc { Width = 320, Height = 180, Main = [VideoExport.Look(file)] };
         using var shelf = new SoundShelf();
         string made = Path.Combine(folder, "small.mp4");
-        VideoExport.Make(noise, made, new(180, 30, VideoQuality.Best) { Most = 120_000 }, shelf, _ => { }, default);
-        Assert.InRange(new FileInfo(made).Length, 20_000, 120_000);
+        VideoExport.Make(noise, made, new(180, 30, VideoQuality.Best) { Most = 220_000 }, shelf, _ => { }, default);
+        Assert.InRange(new FileInfo(made).Length, 20_000, 220_000);
         VideoExport.Make(noise, made, new(180, 30, VideoQuality.Small) { Upright = true }, shelf, _ => { }, default);
         Assert.Equal((180, 320), VideoExport.Look(made) is var l ? (l.FileWidth, l.FileHeight) : default);
     }

@@ -37,7 +37,7 @@ public sealed partial class VideoPart : AppPart
     readonly List<(Control What, Func<bool> On)> _needs = [];
     /// <summary>Kept, because other threads must not ask for it after the app has ended.</summary>
     readonly Dispatcher _ui = Dispatcher.UIThread;
-    bool _busy, _keepSide;
+    bool _busy, _keepSide, _ended;
     CancellationTokenSource? _job;
     static List<TimeClip> _copied = [];
 
@@ -305,7 +305,7 @@ public sealed partial class VideoPart : AppPart
     {
         if (_player != null) return _player;
         _player = new(_shelf, () => MakeSpeaker != null ? MakeSpeaker() : OperatingSystem.IsWindows() ? new WindowsVideoSpeaker(_model.Config.ClipOutput ?? _model.Config.SoundOutput) : null);
-        _player.Shown += (b, t) => _ui.Post(() => _view.Show(b));
+        _player.Shown += (b, t) => _ui.Post(() => { if (!_ended) _view.Show(b); });
         _player.Ended += why => _ui.Post(() =>
         {
             Stop();
@@ -797,6 +797,9 @@ public sealed partial class VideoPart : AppPart
         _clock.Stop();
         _keep.Stop();
         foreach (var t in _tabs) VideoRescue.Drop(t);
+        // Its pictures go with the player, also those that are still on their way.
+        _ended = true;
+        _view.Show(null);
         _player?.Dispose();
         _shelf.Dispose();
         _thumbs.Dispose();
