@@ -144,11 +144,11 @@ public class PanelTests
         w.Show();
         model.Start();
         UiTests.OpenPart(w, "DeviceMacro");
-        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Panel?.Status.Connected == true && w.Panel?.IsAttachedToVisualTree() == true; }, "device");
-        Dispatcher.UIThread.RunJobs();
+        var parts = PanelLook.Of(m);
+        // The page hears of the model a moment after the status tells that it is connected.
+        await Wait.Until(() => { Dispatcher.UIThread.RunJobs(); return model.Panel?.Status.Connected == true && w.Panel?.IsAttachedToVisualTree() == true && w.Panel.View.Look == parts[0].Look; }, "device");
         var page = w.Panel!;
         var seen = new List<string>();
-        var parts = PanelLook.Of(m);
         for (int i = 0; i < parts.Length; i++)
         {
             if (parts.Length > 1) page.Show(i);
