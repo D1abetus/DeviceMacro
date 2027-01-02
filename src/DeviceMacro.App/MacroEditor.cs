@@ -299,7 +299,7 @@ public sealed partial class MacroEditor : UserControl
         return new() { BorderBrush = Ui.Line, BorderThickness = new(1), CornerRadius = new(9), Padding = new(3), Background = Ui.Well, Child = row, HorizontalAlignment = HorizontalAlignment.Left };
     }
 
-    static readonly Geometry Glass = Geometry.Parse("M17,10.5 A6.5,6.5 0 1 1 4,10.5 A6.5,6.5 0 1 1 17,10.5 Z M15.3,15.3 L21,21"),
+    internal static readonly Geometry Glass = Geometry.Parse("M17,10.5 A6.5,6.5 0 1 1 4,10.5 A6.5,6.5 0 1 1 17,10.5 Z M15.3,15.3 L21,21"),
         Bug = Geometry.Parse("M7,12 A5,5 0 0 1 17,12 L17,15.5 A5,5 0 0 1 7,15.5 Z M7.3,10.5 L16.7,10.5 M12,10.5 L12,20.5 M9,7.5 A3,3 0 0 1 15,7.5 M9.8,4.8 L8,2.5 M14.2,4.8 L16,2.5 M7,11 L3.5,8.5 M17,11 L20.5,8.5 M7,14 L2.8,14 M17,14 L21.2,14 M7.6,17.5 L4,20.5 M16.4,17.5 L20,20.5"),
         Forked = Geometry.Parse("M6,2.5 v5 M6,7.5 v14 M3,18.5 l3,3 l3,-3 M6,7.5 h9 q3,0 3,3 v11 M15,18.5 l3,3 l3,-3"),
         Rows = Geometry.Parse("M8,6 H21 M8,12 H21 M8,18 H21 M3.5,6 h.5 M3.5,12 h.5 M3.5,18 h.5"), Pencil = Geometry.Parse("M3,21 L4.5,15.5 L16,4 A2,2 0 0 1 19,4 L20,5 A2,2 0 0 1 20,8 L8.5,19.5 Z M14,6 L18,10"),
@@ -1492,7 +1492,7 @@ sealed class RecorderBar : Window
         Refresh();
         recorder.StateChanged += Refresh;
         var count = Ui.Hint("");
-        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = Ui.Row(dot, title, count, hold, end) };
+        Content = new TextZoom(new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(14, 8), Child = Ui.Row(dot, title, count, hold, end) });
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => count.Text = $"{recorder.Recorded} steps";
         // Written here and read by the hook's thread, as one reference.

@@ -1,6 +1,5 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
@@ -41,7 +40,15 @@ sealed class LogPanel : ContentControl
             size,
             Ui.Row(Ui.Button("Open the log folder", model.OpenLogFolder, Paths.Folder)),
             Ui.Hint("The newest lines are at the end of log.txt, and older ones are in log.txt.old. Your settings are in the same folder, so don't remove the other files.")));
-        (card.Width, card.HorizontalAlignment, card.VerticalAlignment) = (760, HorizontalAlignment.Left, VerticalAlignment.Top);
-        Content = card;
+        Button make = null!;
+        make = Ui.Button("Make a fault report", async () =>
+        {
+            make.IsEnabled = false;
+            try { _ = new ReportWindow(model, await model.FaultReport()).Open(this); }
+            finally { make.IsEnabled = true; }
+        });
+        var report = Ui.Card(Ui.Column(Ui.Heading("Fault report"),
+            Ui.Hint("Collects the newest lines of the log, your devices, and the versions of DeviceMacro and Windows in one text file, for asking help. You see all of it before it is saved, and nothing is sent anywhere."), Ui.Row(make)));
+        Content = SettingCards.Of(card, report);
     }
 }

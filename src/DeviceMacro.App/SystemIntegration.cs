@@ -73,7 +73,7 @@ public static class Paths
     public static readonly string Recordings = Path.Combine(Folder, Core.Backup.Recordings);
     /// <summary>The pictures on the keys of the Stream Deck.</summary>
     public static readonly string DeckImages = Path.Combine(Folder, Core.Backup.Images);
-    /// <summary>Copies of the settings from before a backup was restored.</summary>
+    /// <summary>Copies of the settings from before a backup was restored, and the automatic backups when no other folder is chosen.</summary>
     public static readonly string Backups = Path.Combine(Folder, "backups");
     /// <summary>Where recorded clips go when no other folder is chosen. They are the person's own files, so not among the settings.</summary>
     public static readonly string Clips = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
@@ -160,6 +160,19 @@ public static class Log
     public static long Size()
     {
         lock (Gate) return new[] { File, File + ".old" }.Select(f => new FileInfo(f)).Sum(f => f.Exists ? f.Length : 0);
+    }
+
+    /// <summary>The newest lines, the oldest of them first.</summary>
+    public static IReadOnlyList<string> Tail(int most)
+    {
+        lock (Gate)
+        {
+            var lines = new List<string>();
+            foreach (string f in new[] { File + ".old", File })
+                try { if (System.IO.File.Exists(f)) lines.AddRange(System.IO.File.ReadAllLines(f)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { lines.Add($"{Path.GetFileName(f)} could not be read: {e.Message}"); }
+            return lines.Count <= most ? lines : lines[^most..];
+        }
     }
 
     public static void Write(string line)
