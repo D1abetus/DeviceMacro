@@ -16,7 +16,7 @@ public sealed class ControllerPage : BoxPage
     static readonly (string, MouseLook)[] Common = [("Controller", ControllerLook.Look), ("Back and pads", ControllerLook.Back)], Old = [("Controller", ControllerLook.Steam2015)];
     const string Names = "Press a button on the controller to find it here. ";
 
-    public ControllerPage(AppModel model, ControllerSession session) : base(model, session, "Game controller", Common)
+    public ControllerPage(AppModel model, ControllerSession session) : base(model, session, "Game controller", ("Sticks as a mouse", new StickPanel(model, session.Device)), null, Common)
     {
         var quiet = new CheckBox { Content = "Stop the Steam Controller from working as a mouse and keyboard while DeviceMacro uses it", IsChecked = model.Config.SteamQuiet };
         quiet.IsCheckedChanged += (_, _) =>

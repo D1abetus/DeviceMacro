@@ -52,6 +52,8 @@ public partial class UiTests
     internal static void Click(Window w, string text, bool last = false)
     {
         var all = w.GetVisualDescendants().OfType<Button>().Where(x => x.Content as string == text && x.IsEffectivelyVisible).ToList();
+        // Small tools have only a picture, and their name is for screen readers.
+        if (all.Count == 0) all = [.. w.GetVisualDescendants().OfType<Button>().Where(x => x.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(x) == text)];
         Press(last ? all[^1] : all[0]);
     }
 
@@ -1562,13 +1564,21 @@ public partial class UiTests
         // The slider dims every light and stays while it is dragged.
         page.View.Select(6, 6);
         Dispatcher.UIThread.RunJobs();
+        Click(w, "Lights");
+        Dispatcher.UIThread.RunJobs();
         var slider = w.GetVisualDescendants().OfType<Slider>().First(s => s.IsEffectivelyVisible);
+        slider.Focus();
         slider.Value = 50;
         Assert.Same(slider, w.GetVisualDescendants().OfType<Slider>().First(s => s.IsEffectivelyVisible));
         Assert.Equal(50, model.Config.PadBrightness);
         await Wait.Until(() => pad.Light(1, 1) == (0x11 / 2, 0x62 / 2, 0x2F / 2), "dimmed");
         Shot(w, "27-launchpad-brightness");
         slider.Value = 100;
+        // A click beside the pads closes the lights.
+        w.MouseDown(beside, Avalonia.Input.MouseButton.Left);
+        w.MouseUp(beside, Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        page.View.Select(6, 6);
 
         var label = w.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.StartsWith("Text on the pad") == true);
         label.Focus();

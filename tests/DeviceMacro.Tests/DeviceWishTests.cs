@@ -63,6 +63,77 @@ public class DeviceWishTests
     static bool Sees(Window w, string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text) == true);
 
     [AvaloniaFact]
+    public async Task Sticks_of_a_controller_are_set_to_move_the_mouse()
+    {
+        var (model, w) = await Window(() => new(new FakeKeyboard(), new FakeInput(), controller: new FakeController(ControllerKind.Xbox)), "Game controller");
+        try
+        {
+            Click(w, "Sticks as a mouse");
+            Box(w, "Move the mouse with the sticks").IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Choose(w, "The left stick", "The right stick");
+            Shot(w, "wish-sticks");
+            Assert.Equal(new StickMouse { On = true, RightMoves = true }, model.Profile.StickMouse);
+        }
+        finally { End(model, w); }
+    }
+
+    [AvaloniaFact]
+    public async Task Light_shows_are_drawn_on_the_Launchpads_page_and_music_lights_its_pads()
+    {
+        var (model, w) = await Window(() => new(new FakeKeyboard(), new FakeInput(), launchpad: new FakeLaunchpad()), "Launchpad", set: c => c.Profiles[0].SetLook(new("1", 2, 3), new PadLook { Color = "#EF4444", Effect = PadEffect.Steady }));
+        try
+        {
+            var page = w.Launchpad!;
+            await Wait.Until(() => model.Launchpad!.Status.Connected, "Launchpad");
+            Shot(w, "wish-pads");
+            Click(w, "Light shows");
+            Click(w, "+ New");
+            var editor = w.GetVisualDescendants().OfType<ShowEditor>().Single();
+            Dispatcher.UIThread.RunJobs();
+            Point At(int x, int y) => editor.View.TranslatePoint(editor.View.PointOf(x, y), w)!.Value;
+            void Line((int X, int Y) from, (int X, int Y) to, Avalonia.Input.MouseButton b = Avalonia.Input.MouseButton.Left)
+            {
+                w.MouseDown(At(from.X, from.Y), b);
+                w.MouseMove(At(to.X, to.Y));
+                w.MouseUp(At(to.X, to.Y), b);
+                Dispatcher.UIThread.RunJobs();
+            }
+            var show = Assert.Single(model.Config.PadShows);
+            Line((1, 2), (5, 2));
+            Assert.Equal(["1,2", "2,2", "3,2", "4,2", "5,2"], show.Frames[0].Keys.Order());
+            Line((5, 2), (4, 2), Avalonia.Input.MouseButton.Right);
+            Assert.Equal(3, show.Frames[0].Count);
+            Click(w, "+ Image");
+            Press(w.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "↓" && b.IsEffectivelyVisible));
+            Assert.Equal(["1,3", "2,3", "3,3"], show.Frames[1].Keys.Order());
+            Assert.Equal(["1,2", "2,2", "3,2"], show.Frames[0].Keys.Order());
+            for (int i = 0; i < 4; i++)
+            {
+                Click(w, "+ Image");
+                Press(w.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "↓" && b.IsEffectivelyVisible));
+            }
+            Assert.Equal(6, show.Frames.Count);
+            Shot(w, "wish-show");
+            editor.OnKey(new KeyEventArgs { Key = Key.Z, KeyModifiers = KeyModifiers.Control });
+            Assert.Equal(show.Frames[4].Keys, show.Frames[5].Keys);
+            Click(w, "Play");
+            Assert.True(model.Launchpad!.ShowRuns(show.Id));
+            Click(w, "Stop");
+            Assert.False(model.Launchpad!.ShowRuns(show.Id));
+            Click(w, "← Back");
+            Assert.True(page.View.IsEffectivelyVisible);
+
+            Click(w, "Lights");
+            Box(w, "Bars of the music on the page \"Main\"").IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Shot(w, "wish-pads-lights");
+            Assert.True(model.Profile.PadPages[0].Music);
+        }
+        finally { End(model, w); }
+    }
+
+    [AvaloniaFact]
     public async Task Lights_have_new_effects_meters_and_one_color_for_all()
     {
         var (model, w) = await Window(() => new(new FakeKeyboard(), new FakeInput(), mouse: new FakeMouse()), "K95 RGB Platinum");

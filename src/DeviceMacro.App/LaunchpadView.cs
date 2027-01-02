@@ -51,6 +51,9 @@ public sealed class LaunchpadView : Control, ILivePicture
     public (int X, int Y) Selected { get; private set; } = (0, 1);
     /// <summary>All chosen pads. The selected one is always among them.</summary>
     public IReadOnlyList<(int X, int Y)> Group => _group.Count > 1 ? [.. PadPlace.All.Where(_group.Contains)] : [Selected];
+    /// <summary>When set, pads are drawn on instead of chosen. Gets each pad that the mouse goes over while pressed, and whether the line begins there. The right button erases.</summary>
+    public Action<int, int, bool>? Painted { get; set; }
+    (int X, int Y)? _painting;
     public event Action? SelectionChanged;
     /// <summary>A pad was clicked, also when it was chosen already. Carries the point below it.</summary>
     public event Action<Point>? Clicked;
@@ -156,7 +159,7 @@ public sealed class LaunchpadView : Control, ILivePicture
     public override void Render(DrawingContext dc)
     {
         KeyboardView.DrawDarkBase(dc, new Rect(Bounds.Size));
-        var chosen = (_boxTo is { } to ? Boxed(to) : Group).ToHashSet();
+        var chosen = Painted != null ? [] : (_boxTo is { } to ? Boxed(to) : Group).ToHashSet();
         foreach (var (x, y) in PadPlace.All)
         {
             var face = _shown.GetValueOrDefault((x, y));
@@ -194,6 +197,16 @@ public sealed class LaunchpadView : Control, ILivePicture
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         var buttons = e.GetCurrentPoint(this).Properties;
+        if (Painted != null)
+        {
+            if (Hit(_from = e.GetPosition(this)) is { } start && (buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed))
+            {
+                Erasing = buttons.IsRightButtonPressed;
+                _painting = start;
+                Painted(start.X, start.Y, true);
+            }
+            return;
+        }
         // A pad outside the chosen ones is chosen first, and among them all of them stay.
         if (buttons.IsRightButtonPressed && !buttons.IsLeftButtonPressed && Hit(e.GetPosition(this)) is { } asked && !Group.Contains(asked)) Select(asked.X, asked.Y);
         if (!buttons.IsLeftButtonPressed) return;
@@ -209,6 +222,23 @@ public sealed class LaunchpadView : Control, ILivePicture
     {
         var at = e.GetPosition(this);
         var over = Hit(at);
+        if (Painted != null)
+        {
+            if (_painting != null)
+            {
+                // A quick mouse jumps over pads.
+                double way = Point.Distance(_from, at);
+                for (double d = 0; d <= way; d += Math.Max(2, Cell / 4))
+                    if (Hit(_from + (at - _from) * (way == 0 ? 0 : d / way)) is { } on && on != _painting)
+                    {
+                        _painting = on;
+                        Painted(on.X, on.Y, false);
+                    }
+                _from = at;
+            }
+            Cursor = over == null ? Cursor.Default : _hand;
+            return;
+        }
         Hover(_pressed == null && !_mayBox ? over : null);
         if (_mayBox)
         {
@@ -224,8 +254,16 @@ public sealed class LaunchpadView : Control, ILivePicture
         if (_dragging) InvalidateVisual();
     }
 
+    /// <summary>The line that is drawn now is drawn with the right button.</summary>
+    public bool Erasing { get; private set; }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (Painted != null)
+        {
+            _painting = null;
+            return;
+        }
         if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Right)
         {
             if (_pressed == null && !_mayBox && Hit(e.GetPosition(this)) is { } on && Group.Contains(on)) MenuAsked?.Invoke(e.GetPosition(this));
@@ -263,6 +301,7 @@ public sealed class LaunchpadView : Control, ILivePicture
 
     void Forget()
     {
+        _painting = null;
         (_pressed, _dragging, _mayBox, _adding, _boxTo) = (null, false, false, false, null);
         InvalidateVisual();
     }
