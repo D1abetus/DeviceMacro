@@ -762,6 +762,7 @@ public sealed partial class Config
         c.Recorder.Repair();
         c.ClipKeys ??= new();
         c.ClipKeys.Repair();
+        (c.ScreenPartKeys, c.ScreenAllKeys, c.ScreenScrollKeys) = (c.ScreenPartKeys ?? [], c.ScreenAllKeys ?? [], c.ScreenScrollKeys ?? []);
         c.ImageKeys = (c.ImageKeys ?? []).Where(k => k.Value != null).ToDictionary();
         c.VideoKeys = (c.VideoKeys ?? []).Where(k => k.Value != null).ToDictionary();
         c.ImageSizes = (c.ImageSizes ?? []).Where(s => s != null).Distinct().ToList();

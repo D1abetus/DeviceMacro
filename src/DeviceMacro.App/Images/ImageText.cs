@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 
@@ -14,7 +15,7 @@ public sealed partial class ImagePart
     /// <summary>Holds the field that takes the keys. It is over the image.</summary>
     readonly Canvas _writes = new() { ClipToBounds = true };
     /// <summary>Only its cursor and the chosen part show. The letters under it are those of the image, so they look as they will.</summary>
-    TextBox? _box;
+    WriteBox? _box;
     Mark? _written;
     bool _writesNew;
 
@@ -24,25 +25,24 @@ public sealed partial class ImagePart
         FinishText();
         if (Image == null) return;
         var clear = Brushes.Transparent;
-        var box = _box = new TextBox
+        var box = _box = new WriteBox
         {
-            Text = mark.Text, AcceptsReturn = true, Padding = default, BorderThickness = default, MinWidth = 0, MinHeight = 0, Background = clear, Foreground = clear, SelectionForegroundBrush = clear,
+            Text = mark.Text, AcceptsReturn = true, MinWidth = 0, MinHeight = 0, Foreground = clear, SelectionForegroundBrush = clear,
+            // The chosen letters stay so while a color is picked for them.
+            ClearSelectionOnLostFocus = false, IsInactiveSelectionHighlightEnabled = true,
             SelectionBrush = new SolidColorBrush(Color.Parse("#703D9BE9")), RenderTransformOrigin = RelativePoint.TopLeft
         };
-        foreach (string key in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlForeground", "TextControlForegroundPointerOver", "TextControlForegroundFocused", "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused" })
-            box.Resources[key] = clear;
-        box.Resources["TextControlBorderThemeThicknessFocused"] = box.Resources["TextControlBorderThemeThickness"] = new Thickness(0);
         // Each letter is as wide as in the image only without these.
         box.SetValue(Avalonia.Controls.Documents.TextElement.FontFeaturesProperty, [FontFeature.Parse("-kern"), FontFeature.Parse("-liga"), FontFeature.Parse("-clig"), FontFeature.Parse("-calt")]);
         AutomationProperties.SetName(box, "Text");
-        box.TextChanged += (_, _) => { if (box == _box && _written is { } m && m.Text != (box.Text ?? "")) SetWriting(m with { Text = box.Text ?? "" }); };
+        box.TextChanged += (_, _) => { if (box == _box && _written is { } m && m.Text != (box.Text ?? "")) SetWriting(m.WithText(box.Text ?? "")); };
         box.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers == KeyModifiers.Control && LetterKeys.TryGetValue(e.Key, out var look))
             {
                 e.Handled = true;
                 // The same as a press of its button, which shows the state too.
-                if (_written is { } m) ChangeLetters(m.Letters ^ look);
+                if (_written != null) ChangeLetters(LookNow.Letters ^ look);
                 return;
             }
             if (e.Key != Key.Escape && !(e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Control)) return;
@@ -50,6 +50,12 @@ public sealed partial class ImagePart
             FinishText();
             _view.Focus();
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        box.Chose = () =>
+        {
+            // The row above tells the look of what is chosen.
+            if (box != _box || LookNow == _shownLook) return;
+            ShowOptions();
+        };
         box.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             // The color, the size and the font above the image are for this text too.
@@ -72,10 +78,59 @@ public sealed partial class ImagePart
     /// <summary>For the text that is being written, and for the next ones.</summary>
     void ChangeLetters(Letters look)
     {
-        _view.Settings.Letters = look;
-        if (_written is { } m) SetWriting(m with { Letters = look });
+        SetLetters(look);
         ShowOptions();
     }
+
+    void SetLetters(Letters look)
+    {
+        if (_written is not { } m) _view.Settings.Letters = look;
+        else if (Part is var (start, length))
+        {
+            var changed = LookNow.Letters ^ look;
+            SetWriting(m.WithPart(start, length, l => l & ~changed | look & changed, c => c));
+        }
+        else
+        {
+            _view.Settings.Letters = look;
+            SetWriting(m.WithLetters(look));
+        }
+        _shownLook = LookNow;
+    }
+
+    /// <summary>For the letters that are chosen in the text that is being written, or for all of it.</summary>
+    void SetColor(Mark m, SKColor color)
+    {
+        if (Part is var (start, length)) SetWriting(m.WithPart(start, length, l => l, _ => color));
+        else
+        {
+            _view.Settings.Color = color;
+            SetWriting(m.WithColor(color));
+        }
+        _shownLook = LookNow;
+    }
+
+    /// <summary>The letters that are chosen, when they are only a part of the text.</summary>
+    (int Start, int Length)? Part
+    {
+        get
+        {
+            if (_box is not { } box || _written is not { Kind: not MarkKind.Step } m) return null;
+            int a = Math.Clamp(Math.Min(box.SelectionStart, box.SelectionEnd), 0, m.Text.Length), b = Math.Clamp(Math.Max(box.SelectionStart, box.SelectionEnd), 0, m.Text.Length);
+            return b > a && b - a < m.Text.Length ? (a, b - a) : null;
+        }
+    }
+
+    (Letters Letters, SKColor Color) LookNow
+    {
+        get
+        {
+            if (_written is not { } m) return default;
+            var look = Part is var (start, _) ? m.LookAt(start) : (m.Letters, null);
+            return (look.Letters, look.Color ?? (Part != null && m.Kind == MarkKind.Bubble ? Mark.On(m.Color) : m.Color));
+        }
+    }
+    (Letters, SKColor) _shownLook;
 
     /// <summary>The text was written, moved or changed in another way.</summary>
     void SetWriting(Mark mark)
@@ -96,6 +151,7 @@ public sealed partial class ImagePart
         box.FontStyle = m.Letters.HasFlag(Letters.Italic) ? FontStyle.Italic : FontStyle.Normal;
         box.FontSize = Math.Max(1, m.FontSize * zoom);
         box.LineHeight = box.FontSize * Mark.LinePart;
+        box.Look = m;
         box.TextWrapping = m.Wide > 0 && m.Kind == MarkKind.Text ? TextWrapping.Wrap : TextWrapping.NoWrap;
         // Some more room, or the field would move its text sideways for the cursor at the end.
         box.Width = m.TextRoom.Width * zoom + (m.Wide > 0 ? 1 : box.FontSize + 4);
@@ -115,7 +171,7 @@ public sealed partial class ImagePart
         if (_written is not { } m || _box is not { } box) return;
         (_written, _box, _view.Writing) = (null, null, null);
         _writes.Children.Remove(box);
-        m = m with { Text = m.Text.TrimEnd() };
+        m = m.WithText(m.Text.TrimEnd());
         if (Image is { } d)
         {
             if (_writesNew && m.Text.Length > 0) Push(ImageView.With(d, m), m.Name);

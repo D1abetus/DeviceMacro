@@ -19,13 +19,20 @@ public static class Shortcuts
     public static readonly HotKeys.Use[] OfClips =
         [HotKeys.Use.ClipRecordPause, HotKeys.Use.ClipRecordStop, HotKeys.Use.ClipPlayPause, HotKeys.Use.ClipPlayStop, HotKeys.Use.ClipRecord, HotKeys.Use.ClipPlay, HotKeys.Use.ClipStop, HotKeys.Use.ClipPause];
 
+    /// <summary>Those that capture the screen to ImageMacro.</summary>
+    public static readonly HotKeys.Use[] OfScreen = [HotKeys.Use.ScreenPart, HotKeys.Use.ScreenAll, HotKeys.Use.ScreenScroll];
+
+    /// <summary>What Windows' own Snipping Tool has.</summary>
+    public static readonly string[] Snipping = ["MetaLeft", "ShiftLeft", "KeyS"];
+
     /// <summary>The name with the part that it belongs to, because both parts have the same names.</summary>
-    public static string FullName(HotKeys.Use use) => use == HotKeys.Use.StopAll ? NameOf(use) : $"{NameOf(use)} in {(OfClips.Contains(use) ? "ClipMacro" : "the Macro Recorder")}";
+    public static string FullName(HotKeys.Use use) => use == HotKeys.Use.StopAll || OfScreen.Contains(use) ? NameOf(use) : $"{NameOf(use)} in {(OfClips.Contains(use) ? "ClipMacro" : "the Macro Recorder")}";
 
     public static string NameOf(HotKeys.Use use) => use switch
     {
         HotKeys.Use.ClipRecordPause => "Record / Pause", HotKeys.Use.ClipRecordStop => "Record / Stop", HotKeys.Use.ClipPlayPause => "Play / Pause", HotKeys.Use.ClipPlayStop => "Play / Stop",
         HotKeys.Use.ClipRecord => "Record", HotKeys.Use.ClipPlay => "Play", HotKeys.Use.ClipStop => "Stop", HotKeys.Use.ClipPause => "Pause",
+        HotKeys.Use.ScreenPart => "Capture a part of the screen", HotKeys.Use.ScreenAll => "Capture the whole screen", HotKeys.Use.ScreenScroll => "Capture while scrolling",
         HotKeys.Use.RecordPause => "Record / Pause", HotKeys.Use.Record => "Record / Stop", HotKeys.Use.PlayPause => "Play / Pause", HotKeys.Use.Play => "Play / Stop",
         HotKeys.Use.OnlyRecord => "Record", HotKeys.Use.OnlyPlay => "Play", HotKeys.Use.OnlyStop => "Stop", HotKeys.Use.OnlyPause => "Pause", HotKeys.Use.Step => "Debug: next step", _ => "Stop all macros"
     };
@@ -40,6 +47,9 @@ public static class Shortcuts
         HotKeys.Use.ClipPlay => "Only plays the clip, or goes on with a paused one.",
         HotKeys.Use.ClipStop => "Stops the recording or the clip.",
         HotKeys.Use.ClipPause => "Pauses the recording or the clip. Again, and it goes on.",
+        HotKeys.Use.ScreenPart => "Draw the part of the screen to capture.",
+        HotKeys.Use.ScreenAll => "Takes a picture of all screens.",
+        HotKeys.Use.ScreenScroll => "Draw the part that scrolls, and it is scrolled to its end.",
         HotKeys.Use.RecordPause => "Starts a recording, pauses it, and goes on with the same recording.",
         HotKeys.Use.Record => "Starts a recording and stops it.",
         HotKeys.Use.PlayPause => "Plays the macro, pauses it, and goes on from where it was.",
@@ -60,6 +70,7 @@ public static class Shortcuts
         {
             HotKeys.Use.ClipRecordPause => clips.RecordPause, HotKeys.Use.ClipRecordStop => clips.RecordStop, HotKeys.Use.ClipPlayPause => clips.PlayPause, HotKeys.Use.ClipPlayStop => clips.PlayStop,
             HotKeys.Use.ClipRecord => clips.Record, HotKeys.Use.ClipPlay => clips.Play, HotKeys.Use.ClipStop => clips.Stop, HotKeys.Use.ClipPause => clips.Pause,
+            HotKeys.Use.ScreenPart => c.ScreenPartKeys, HotKeys.Use.ScreenAll => c.ScreenAllKeys, HotKeys.Use.ScreenScroll => c.ScreenScrollKeys,
             HotKeys.Use.RecordPause => s.RecordPauseKeys, HotKeys.Use.Record => s.RecordKeys, HotKeys.Use.PlayPause => s.PlayPauseKeys, HotKeys.Use.Play => s.PlayKeys,
             HotKeys.Use.OnlyRecord => s.OnlyRecordKeys, HotKeys.Use.OnlyPlay => s.OnlyPlayKeys, HotKeys.Use.OnlyStop => s.OnlyStopKeys, HotKeys.Use.OnlyPause => s.OnlyPauseKeys, HotKeys.Use.Step => s.StepKeys, _ => s.StopAllKeys
         };
@@ -81,6 +92,9 @@ public static class Shortcuts
             case HotKeys.Use.ClipPlay: clips.Play = keys; break;
             case HotKeys.Use.ClipStop: clips.Stop = keys; break;
             case HotKeys.Use.ClipPause: clips.Pause = keys; break;
+            case HotKeys.Use.ScreenPart: c.ScreenPartKeys = keys; break;
+            case HotKeys.Use.ScreenAll: c.ScreenAllKeys = keys; break;
+            case HotKeys.Use.ScreenScroll: c.ScreenScrollKeys = keys; break;
             case HotKeys.Use.RecordPause: s.RecordPauseKeys = keys; break;
             case HotKeys.Use.Record: s.RecordKeys = keys; break;
             case HotKeys.Use.PlayPause: s.PlayPauseKeys = keys; break;
@@ -121,7 +135,7 @@ public static class Shortcuts
         var all = new List<Place>();
         if (!inUse || c.VoiceKey) all.Add(new("VoiceMacro", c.VoiceKeys, k => c.VoiceKeys = k));
         if (!inUse || c.SoundKey) all.Add(new("SoundMacro", c.SoundKeys, k => c.SoundKeys = k));
-        all.AddRange(OfRecorder.Concat(OfClips).Append(HotKeys.Use.StopAll).Select(u => new Place(FullName(u), Keys(c, u), k => Set(c, u, k))));
+        all.AddRange(OfRecorder.Concat(OfClips).Concat(OfScreen).Append(HotKeys.Use.StopAll).Select(u => new Place(FullName(u), Keys(c, u), k => Set(c, u, k))));
         all.AddRange(c.Macros.Where(m => m.HotKey != null).Select(m => new Place($"the macro \"{m.Name}\"", m.HotKey!.Keys, k =>
         {
             if (k.Count == 0) m.HotKey = null;
@@ -135,7 +149,9 @@ public static class Shortcuts
         Shape(keys) is { Length: > 0 } wrong ? wrong : Clashes(c, keys, mine, inUse) is [var other, ..] ? $"This shortcut is already used for: {other.Name}." : "";
 
     /// <summary>What is wrong with the keys themselves, or nothing.</summary>
-    public static string Shape(IReadOnlyList<string> keys) => keys.Count > 0 && HotKeys.Parse(keys) == null ? "A shortcut needs one key, and Ctrl, Shift, Alt or Win can be with it." : "";
+    public static string Shape(IReadOnlyList<string> keys) => keys.Count > 0 && HotKeys.Parse(keys) == null ? "A shortcut needs one key, and Ctrl, Shift, Alt or Win can be with it."
+        // No program can have these.
+        : HotKeys.Parse(keys) is (8, 0x4C) ? "Win + L always locks the computer, so it can't be used here." : HotKeys.Parse(keys) is (3, 0x2E) ? "Ctrl + Alt + Delete belongs to Windows, so it can't be used here." : "";
 
     /// <summary>
     /// When the keys are used for something else, tells where and asks what to do. The answer makes room for them when it is run, and null means that they are not taken after all.

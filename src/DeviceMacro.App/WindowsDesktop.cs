@@ -146,6 +146,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         return now;
     }
 
+    public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Picture picture) => WindowsText.Read(picture, CancellationToken.None);
+
     public Task<Area?> DrawArea(int timeout, CancellationToken stop) => ScreenPick.ForMacro(this, timeout, stop);
 
     public IReadOnlyList<ScreenCode> ReadCodes(Area a)

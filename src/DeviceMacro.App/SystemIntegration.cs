@@ -84,6 +84,9 @@ public static class Paths
     /// <summary>The same for the screenshots of macros.</summary>
     public static readonly string Screenshots = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify), "DeviceMacro screenshots");
+    /// <summary>Where ImageMacro saves. It is the folder of Windows' own screenshots.</summary>
+    public static readonly string Images = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
+        ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify), "Screenshots");
     public static readonly string LogFile = Path.Combine(Folder, "log.txt");
 }
 

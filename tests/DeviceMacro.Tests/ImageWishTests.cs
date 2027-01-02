@@ -300,7 +300,7 @@ public class ImageWishTests
         w.Close();
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(Letters.Plain, false, false)]
     [InlineData(Letters.Underline, true, false)]
     [InlineData(Letters.Strikethrough, false, true)]

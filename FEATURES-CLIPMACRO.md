@@ -79,6 +79,7 @@ Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [Macro Recorder](FEATURES
 
 ## Files, tabs and windows
 
+- **An empty tab** has big buttons for recording, opening and pasting, and the sounds that you had open before.
 - **File > Open** (Ctrl+O) opens WAV, MP3, FLAC, OGG, M4A, AAC and WMA files, and takes the sound out of videos: MP4, M4V, MOV, MKV, WEBM, AVI and WMV. Windows reads them, so a rare kind of video may not open. The video is not changed.
 - **Drag a file** here from a folder. When a sound is open already, the file is added to it at the place where you drop it, and what comes after moves later. Several files go one after another. Files dropped on the tabs open in tabs of their own.
 - **Tabs** show the sounds that are open, each with a small picture and its name, and a star when it has changes that are not saved.

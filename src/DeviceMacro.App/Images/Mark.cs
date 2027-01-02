@@ -123,7 +123,7 @@ public sealed partial record Mark
     }
 
     /// <summary>Where the first line of the text begins.</summary>
-    public SKPoint TextAt => Kind switch { MarkKind.Bubble => new(A.X + FontSize * 0.5f, A.Y + FontSize * 0.5f), MarkKind.Step => Placed().Number is var n ? new(n.X - WidthOf(Text) / 2, n.Y - LineHeight / 2) : A, _ => A };
+    public SKPoint TextAt => Kind switch { MarkKind.Bubble => new(A.X + FontSize * 0.5f, A.Y + FontSize * 0.5f), MarkKind.Step => Placed().Number is var n ? new(n.X - WidthOf(0, Text.Length) / 2, n.Y - LineHeight / 2) : A, _ => A };
     /// <summary>How much room the text takes.</summary>
     public SKSize TextRoom => TextSize();
 
@@ -140,28 +140,27 @@ public sealed partial record Mark
         return r.Contains(p);
     }
 
-    static readonly Lazy<SKTypeface> Regular = new(() => Own("Inter-Regular")), Strong = new(() => Own("Inter-Bold"));
+    static SKTypeface? _regular, _strong;
+    /// <summary>Another font is used when it can't be read, and it is tried again the next time.</summary>
+    static SKTypeface Regular => (_regular ??= Own("Inter-Regular")) ?? SKTypeface.Default;
+    static SKTypeface Strong => (_strong ??= Own("Inter-Bold")) ?? SKTypeface.Default;
 
-    static SKTypeface Own(string name)
+    static SKTypeface? Own(string name)
     {
         try
         {
             using var s = AssetLoader.Open(new Uri($"avares://Avalonia.Fonts.Inter/Assets/{name}.ttf"));
-            return SKTypeface.FromStream(s) ?? SKTypeface.Default;
+            return SKTypeface.FromStream(s);
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException) { return SKTypeface.Default; }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { return null; }
     }
 
     /// <summary>The font of the app.</summary>
-    public static SKTypeface UsualFace => Regular.Value;
-
-    bool Is(Letters look) => Letters.HasFlag(look);
-
-    SKTypeface Face => FaceOf(Font, Is(Letters.Bold), Is(Letters.Italic));
+    public static SKTypeface UsualFace => Regular;
 
     /// <param name="font">Empty is the font of the app.</param>
-    internal static SKTypeface FaceOf(string font, bool bold, bool italic) => font.Length == 0 ? (bold ? Strong : Regular).Value
-        : SKTypeface.FromFamilyName(font, (bold, italic) switch { (true, true) => SKFontStyle.BoldItalic, (true, false) => SKFontStyle.Bold, (false, true) => SKFontStyle.Italic, _ => SKFontStyle.Normal }) ?? Regular.Value;
+    internal static SKTypeface FaceOf(string font, bool bold, bool italic) => font.Length == 0 ? (bold ? Strong : Regular)
+        : SKTypeface.FromFamilyName(font, (bold, italic) switch { (true, true) => SKFontStyle.BoldItalic, (true, false) => SKFontStyle.Bold, (false, true) => SKFontStyle.Italic, _ => SKFontStyle.Normal }) ?? Regular;
 
     /// <summary>Pieces that one font can write. Letters that the chosen font does not have come from another one on the computer.</summary>
     internal static List<(string Text, SKTypeface Face)> Pieces(string line, SKTypeface face)
@@ -178,31 +177,52 @@ public sealed partial record Mark
         return all;
     }
 
-    string[] TextLines => Text.ReplaceLineEndings("\n").Split('\n') is var all && Wide > 0 && Kind == MarkKind.Text ? [.. all.SelectMany(Fitted)] : all;
+    /// <summary>Where each line of the text is in it.</summary>
+    List<(int Start, int Length)> TextLines
+    {
+        get
+        {
+            var all = new List<(int Start, int Length)>();
+            int from = 0;
+            foreach (System.Text.RegularExpressions.Match end in LineEnd().Matches(Text))
+            {
+                all.Add((from, end.Index - from));
+                from = end.Index + end.Length;
+            }
+            all.Add((from, Text.Length - from));
+            return Wide > 0 && Kind == MarkKind.Text ? [.. all.SelectMany(l => Fitted(l.Start, l.Length))] : all;
+        }
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\r\n|[\n\r\f\u0085\u2028\u2029]")]
+    private static partial System.Text.RegularExpressions.Regex LineEnd();
+
+    /// <summary>How long a part of the text is without the spaces at its end.</summary>
+    int Trimmed(int start, int length) => Text.AsSpan(start, length).TrimEnd().Length;
 
     /// <summary>Breaks a line between words, and inside a word that is too long by itself.</summary>
-    IEnumerable<string> Fitted(string line)
+    IEnumerable<(int Start, int Length)> Fitted(int start, int length)
     {
-        string now = "";
-        foreach (string word in System.Text.RegularExpressions.Regex.Matches(line, @"\S*\s*").Select(m => m.Value).Where(v => v.Length > 0))
+        int now = 0;
+        foreach (int word in System.Text.RegularExpressions.Regex.Matches(Text.Substring(start, length), @"\S*\s*").Select(m => m.Length).Where(l => l > 0))
         {
-            if (now.Length > 0 && WidthOf((now + word).TrimEnd()) > Wide)
+            if (now > 0 && WidthOf(start, Trimmed(start, now + word)) > Wide)
             {
-                yield return now;
-                now = "";
+                yield return (start, now);
+                (start, now) = (start + now, 0);
             }
             now += word;
-            while (now.TrimEnd().Length > 1 && WidthOf(now.TrimEnd()) > Wide)
+            while (Trimmed(start, now) > 1 && WidthOf(start, Trimmed(start, now)) > Wide)
             {
                 int fits = 1;
-                while (fits < now.Length && WidthOf(now[..(fits + 1)]) <= Wide) fits++;
-                if (char.IsHighSurrogate(now[fits - 1])) fits = fits > 1 ? fits - 1 : 2;
-                if (fits >= now.Length) break;
-                yield return now[..fits];
-                now = now[fits..];
+                while (fits < now && WidthOf(start, fits + 1) <= Wide) fits++;
+                if (char.IsHighSurrogate(Text[start + fits - 1])) fits = fits > 1 ? fits - 1 : 2;
+                if (fits >= now) break;
+                yield return (start, fits);
+                (start, now) = (start + fits, now - fits);
             }
         }
-        yield return now;
+        yield return (start, now);
     }
 
     public const float LinePart = 1.25f;
@@ -210,35 +230,48 @@ public sealed partial record Mark
 
     SKSize TextSize()
     {
+        var lines = TextLines;
         float wide = 0;
-        foreach (string line in TextLines) wide = Math.Max(wide, WidthOf(line));
-        return new(Kind == MarkKind.Text && Wide > 0 ? Wide : wide, TextLines.Length * LineHeight);
+        foreach (var (start, length) in lines) wide = Math.Max(wide, WidthOf(start, length));
+        return new(Kind == MarkKind.Text && Wide > 0 ? Wide : wide, lines.Count * LineHeight);
     }
 
-    float WidthOf(string line)
+    static SKTypeface FaceOf(string font, Letters look) => FaceOf(font, look.HasFlag(Letters.Bold), look.HasFlag(Letters.Italic));
+
+    float WidthOf(int start, int length)
     {
         float all = 0;
-        foreach (var (text, face) in Pieces(line, Face))
-        {
-            using var pen = new SKPaint { Typeface = face, TextSize = FontSize };
-            all += pen.MeasureText(text);
-        }
+        foreach (var run in Runs(start, length))
+            foreach (var (text, face) in Pieces(run.Text, FaceOf(Font, run.Letters)))
+            {
+                using var pen = new SKPaint { Typeface = face, TextSize = FontSize };
+                all += pen.MeasureText(text);
+            }
         return all;
     }
 
-    void Write(SKCanvas canvas, string line, float x, float middle, SKPaint paint)
+    void Write(SKCanvas canvas, int start, int length, float x, float middle, SKPaint usual)
     {
-        float foot = middle + FontSize * 0.36f, thick = FontSize * (Is(Letters.Bold) ? 0.09f : 0.06f), wide = WidthOf(line.TrimEnd());
-        if (wide > 0 && Is(Letters.Underline)) canvas.DrawRect(x, foot + FontSize * 0.1f, wide, thick, paint);
-        // Through the middle of the small letters.
-        if (wide > 0 && Is(Letters.Strikethrough)) canvas.DrawRect(x, foot - FontSize * 0.27f - thick / 2, wide, thick, paint);
-        foreach (var (text, face) in Pieces(line, Face))
+        float foot = middle + FontSize * 0.36f;
+        int last = start + Trimmed(start, length), at = start;
+        foreach (var run in Runs(start, length))
         {
-            // A font with no leaning letters of its own is leaned here.
-            using var font = new SKFont(face, FontSize) { Edging = SKFontEdging.Antialias, Subpixel = true, SkewX = Is(Letters.Italic) && !face.IsItalic ? -0.21f : 0 };
-            canvas.DrawText(text, x, foot, font, paint);
-            using var pen = new SKPaint { Typeface = face, TextSize = FontSize };
-            x += pen.MeasureText(text);
+            bool Is(Letters look) => run.Letters.HasFlag(look);
+            using var paint = usual.Clone();
+            if (run.Color is { } c) paint.Color = c;
+            float thick = FontSize * (Is(Letters.Bold) ? 0.09f : 0.06f), wide = WidthOf(at, Math.Clamp(last - at, 0, run.Text.Length));
+            if (wide > 0 && Is(Letters.Underline)) canvas.DrawRect(x, foot + FontSize * 0.1f, wide, thick, paint);
+            // Through the middle of the small letters.
+            if (wide > 0 && Is(Letters.Strikethrough)) canvas.DrawRect(x, foot - FontSize * 0.27f - thick / 2, wide, thick, paint);
+            foreach (var (text, face) in Pieces(run.Text, FaceOf(Font, run.Letters)))
+            {
+                // A font with no leaning letters of its own is leaned here.
+                using var font = new SKFont(face, FontSize) { Edging = SKFontEdging.Antialias, Subpixel = true, SkewX = Is(Letters.Italic) && !face.IsItalic ? -0.21f : 0 };
+                canvas.DrawText(text, x, foot, font, paint);
+                using var pen = new SKPaint { Typeface = face, TextSize = FontSize };
+                x += pen.MeasureText(text);
+            }
+            at += run.Text.Length;
         }
     }
 
@@ -263,7 +296,7 @@ public sealed partial record Mark
             case MarkKind.Text:
                 canvas.Save();
                 canvas.RotateDegrees(Angle, A.X, A.Y);
-                foreach (var (i, text) in TextLines.Index()) Write(canvas, text, A.X, A.Y + (i + 0.5f) * LineHeight, full);
+                foreach (var (i, text) in TextLines.Index()) Write(canvas, text.Start, text.Length, A.X, A.Y + (i + 0.5f) * LineHeight, full);
                 canvas.Restore();
                 break;
             case MarkKind.Step:
@@ -310,6 +343,6 @@ public sealed partial record Mark
         }
         else canvas.DrawPath(body, full);
         using var on = new SKPaint { Color = On(Color), IsAntialias = true };
-        foreach (var (i, text) in TextLines.Index()) Write(canvas, text, box.Left + FontSize * 0.5f, box.Top + FontSize * 0.5f + (i + 0.5f) * LineHeight, on);
+        foreach (var (i, text) in TextLines.Index()) Write(canvas, text.Start, text.Length, box.Left + FontSize * 0.5f, box.Top + FontSize * 0.5f + (i + 0.5f) * LineHeight, on);
     }
 }

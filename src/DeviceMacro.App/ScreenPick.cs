@@ -55,6 +55,52 @@ static class ScreenPick
         finally { await Task.Run(() => Windows.GiveFront(before), CancellationToken.None); }
     }
 
+    const string ScrollText = "Drag over the part that scrolls. Then leave the mouse alone until the image is ready.\nEsc or moving the mouse stops it and keeps what was captured.";
+
+    /// <summary>For a shortcut that was pressed in any program. Nothing is moved out of the way: what is on the screen is what the person wants.</summary>
+    /// <param name="stays">The program in front stays there also after a capture.</param>
+    /// <returns>The picture, and what the person should know about it. Null when they gave up.</returns>
+    public static async Task<(Picture Picture, string Tells)?> Anywhere(AppModel model, HotKeys.Use use, bool stays)
+    {
+        if (model.Desktop is not { } desk) return null;
+        var all = desk.Screens();
+        // As it was when the shortcut was pressed. An open menu closes when the cover comes.
+        var picture = await Task.Run(() => desk.Look(all));
+        if (use == HotKeys.Use.ScreenAll) return (picture, "");
+        bool scrolls = use == HotKeys.Use.ScreenScroll;
+        nint before = Windows.Front();
+        if (await AreaCover.Draw(desk, 0, CancellationToken.None, scrolls ? ScrollText : "Drag over the area. Esc cancels.") is { } drawn && drawn.Within(all) is { IsEmpty: false } area)
+        {
+            (Picture, string)? taken = null;
+            if (!scrolls) taken = (picture.Cut(area with { X = area.X - all.X, Y = area.Y - all.Y }), "");
+            else if (area.Width >= 20 && area.Height >= 60 && await Scroll(model, desk, area) is var (p, why)) taken = (p, Images.ImagePart.AfterScroll(p, why));
+            if (taken != null && !stays) return taken;
+            await Task.Run(() => Windows.GiveFront(before));
+            return taken;
+        }
+        await Task.Run(() => Windows.GiveFront(before));
+        return null;
+    }
+
+    static async Task<(Picture Picture, Images.ScrollCapture.End Why)> Scroll(AppModel model, IDesktop desk, Area area)
+    {
+        // With Shift the wheel goes sideways, and with Ctrl it zooms.
+        for (int i = 0; i < 300 && HotKeys.ModifiersDown(); i++) await Task.Delay(10);
+        return await Task.Run(() => Images.ScrollCapture.Take(desk, model.Input, model.Watcher, area));
+    }
+
+    /// <summary>The person drags over a place that scrolls, and it is captured from there to its end.</summary>
+    public static Task<(Picture Picture, Images.ScrollCapture.End Why)?> Scrolling(Control from, AppModel model) => Behind<(Picture, Images.ScrollCapture.End)?>(from, async () =>
+    {
+        if (model.Desktop is not { } desk || TopLevel.GetTopLevel(from) is not { Screens: { } screens }) return null;
+        if (await AreaCover.Drag(screens, desk, ScrollText) is not { } area) return null;
+        area = area.Within(desk.Screens());
+        if (area.Width < 20 || area.Height < 60) return null;
+        // The dark cover goes away first.
+        await Task.Delay(Settle);
+        return await Scroll(model, desk, area);
+    });
+
     /// <summary>The person drags over an area. Null when they gave up.</summary>
     public static Task<(Area Area, Picture Picture)?> Area(Control from, AppModel model) => Behind<(Area, Picture)?>(from, async () =>
     {
@@ -198,7 +244,8 @@ sealed class AreaCover : Window
 
     /// <summary>For a macro: the person draws an area. Null when they gave up or did not begin in time. What was begun in time can be finished.</summary>
     /// <param name="timeout">In milliseconds. 0 is without a limit.</param>
-    public static async Task<Area?> Draw(IDesktop desk, int timeout, CancellationToken stop)
+    /// <param name="tells">What the person reads on it, or null for the text about a macro.</param>
+    public static async Task<Area?> Draw(IDesktop desk, int timeout, CancellationToken stop, string? tells = null)
     {
         await One.WaitAsync(stop);
         List<AreaCover> covers = [];
@@ -216,7 +263,7 @@ sealed class AreaCover : Window
             {
                 long left = timeout - (Environment.TickCount64 - start);
                 if (timeout > 0 && left <= 0 && !covers.Any(c => c._dragging)) done.TrySetResult(null);
-                string text = "Drag over the area for the macro. Esc or a right click gives up." + (timeout > 0 && left > 0 ? $"\nTime left: {MacroText.Time((int)((left + 999) / 1000 * 1000))}" : "");
+                string text = (tells ?? "Drag over the area for the macro. Esc or a right click gives up.") + (timeout > 0 && left > 0 ? $"\nTime left: {MacroText.Time((int)((left + 999) / 1000 * 1000))}" : "");
                 foreach (var c in covers.Where(c => c._sheet.Text != text))
                 {
                     c._sheet.Text = text;
@@ -249,12 +296,14 @@ sealed class AreaCover : Window
         }
     }
 
-    public static async Task<Area?> Drag(Screens screens, IDesktop desk)
+    /// <param name="text">What the person reads on it, or null for the usual.</param>
+    public static async Task<Area?> Drag(Screens screens, IDesktop desk, string? text = null)
     {
         var done = new TaskCompletionSource<Area?>();
         var covers = screens.All.Select(s => new AreaCover(s.Bounds, s.Scaling, desk, a => done.TrySetResult(a))).ToList();
         foreach (var c in covers)
         {
+            if (text != null) c._sheet.Text = text;
             c.Closed += (_, _) => done.TrySetResult(null);
             c.Show();
         }

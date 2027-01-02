@@ -39,6 +39,7 @@ public sealed class MacroShortcutWindow : Dialog
         Check();
         // The shortcut that is chosen here must not start anything yet.
         var aside = model.Recorder.StepAside();
+        _picker.HearAll(model, this);
         Closed += (_, _) =>
         {
             _picker.Stop();

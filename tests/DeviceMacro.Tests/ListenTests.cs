@@ -504,7 +504,7 @@ public partial class UiTests
             Shot(w, "39-shortcuts-" + page.Replace(" ", "").ToLowerInvariant());
             return w.GetVisualDescendants().OfType<ShortcutRow>().Count();
         }
-        Assert.Equal((1, 8, 0, 0, 9), (Rows("General"), Rows("ClipMacro"), Rows("ImageMacro"), Rows("VideoMacro"), Rows("Macro Recorder")));
+        Assert.Equal((1, 8, 3, 0, 9), (Rows("General"), Rows("ClipMacro"), Rows("ImageMacro"), Rows("VideoMacro"), Rows("Macro Recorder")));
         Assert.False(Clash("VoiceMacro"));
         model.Config.Recorder.BlockKeyboard = true;
         Press(w.GetVisualDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Change the shortcut: Play / Stop"));

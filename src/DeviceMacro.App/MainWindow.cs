@@ -174,6 +174,7 @@ public sealed class MainWindow : Window
             films.Saved += take => { if (take.Opens) ui.Post(() => ShowFilm(take)); };
         }
         model.Screenshots.Open = (picture, file, minimized, tab) => Dispatcher.UIThread.Post(() => ShowShot(picture, file, minimized, tab));
+        model.ScreenAsked += CaptureScreen;
         if (Sound != null) RecordFor(Sound, () => Open("SoundMacro"));
         _edge.Child = new ScrollViewer { Content = list };
 
@@ -659,6 +660,46 @@ public sealed class MainWindow : Window
         var w = (tab ? _imageWindows.LastOrDefault(w => ((ImagePart)w.Part).CanTake) : null) ?? NewImageWindow(minimized: minimized);
         ((ImagePart)w.Part).TakeShot(picture, file);
         if (!minimized) w.BringForward();
+    }
+
+    bool _captures;
+
+    /// <summary>A shortcut captures the screen while any program is in front. The picture comes to ImageMacro, and it is copied too, so that it can be pasted at once.</summary>
+    async void CaptureScreen(HotKeys.Use use)
+    {
+        if (_captures) return;
+        _captures = true;
+        try
+        {
+            var after = _model.Config.ShotAfter;
+            bool minimized = _model.Config.ShotMinimized;
+            if (await ScreenPick.Anywhere(_model, use, after == ShotAfter.Save || minimized) is not var (picture, tells)) return;
+            string? file = null;
+            if (after != ShotAfter.Open)
+                try { file = await Task.Run(() => ImagePlaces.SaveShot(_model.Config, picture)); }
+                catch (Exception e)
+                {
+                    // It is opened then, so that the picture is not lost.
+                    Log.Write($"The screenshot could not be saved: {e}");
+                    (after, tells) = (ShotAfter.Open, $"It could not be saved: {e.Message} {tells}");
+                }
+            if (file != null) _model.Remember(RecentKind.Image, file);
+            if (after == ShotAfter.Save)
+            {
+                _model.Say($"The screenshot was saved: {file}");
+                if (Clipboard is { } board) await ImageMacro.PutImage(board, new(new MemoryStream(ImageFiles.Encode(ImagePart.FromScreen(picture), ".png"))));
+                return;
+            }
+            var w = _imageWindows.LastOrDefault(w => ((ImagePart)w.Part).CanTake) ?? NewImageWindow(minimized: minimized);
+            if (!minimized) w.BringForward();
+            await ((ImagePart)w.Part).TakeAndCopy(picture, file, tells);
+        }
+        catch (Exception e)
+        {
+            Log.Write($"The screen could not be captured: {e}");
+            _model.Say($"The screen could not be captured: {e.Message}");
+        }
+        finally { _captures = false; }
     }
 
     /// <summary>The recordings that are being opened. One that comes to a tab waits for them, because a window opens only one at a time.</summary>

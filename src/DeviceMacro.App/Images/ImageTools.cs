@@ -37,7 +37,8 @@ static class ImageTools
         new(ImageTool.Highlight, "Highlighter", "M3,18 H17 M6,13 L13,3 L17,6 L10,15.5 H6.5 Z", "Drag over a text to mark it.", Key.Q),
         new(ImageTool.Hide, "Blur and pixelate", "M2,2 H18 V18 H2 Z M2,7.3 H18 M2,12.6 H18 M7.3,2 V18 M12.6,2 V18", "Draw over names, faces and other private things to hide them, or use it on the whole layer. It goes into the image for good.", Key.P),
         new(ImageTool.Clone, "Clone stamp", "M8,11 C8,8 6,7 6,5 A4,4 0 0 1 14,5 C14,7 12,8 12,11 M4,11 H16 L17,15 H3 Z M3,18 H17", "Copies one place over another. Hold Ctrl and click where to copy from, and then paint.", Key.S),
-        new(ImageTool.Heal, "Repair brush", "M5,11 L11,5 A3.5,3.5 0 0 1 16,10 L10,16 A3.5,3.5 0 0 1 4,11.5 M8,8 L13,13 M10,8.5 L10.1,8.6 M11.5,10 L11.6,10.1 M8.5,10 L8.6,10.1 M10,11.5 L10.1,11.6", "Paint over a spot, a scratch or a small thing, and it is replaced with what is around it.", Key.J)
+        new(ImageTool.Heal, "Repair brush", "M5,11 L11,5 A3.5,3.5 0 0 1 16,10 L10,16 A3.5,3.5 0 0 1 4,11.5 M8,8 L13,13 M10,8.5 L10.1,8.6 M11.5,10 L11.6,10.1 M8.5,10 L8.6,10.1 M10,11.5 L10.1,11.6", "Paint over a spot, a scratch or a small thing, and it is replaced with what is around it.", Key.J),
+        new(ImageTool.Gradient, "Gradient", "M2,4 H18 V16 H2 Z M6,4 V16 M9,4 V16 M11.5,4 V16 M13.5,4 V16 M15,4 V16 M16.3,4 V16", "Drag from where the first color is to where the second one is. It fills the selection, or the whole layer. Shift keeps it straight.", Key.F)
     ];
 
     public static About Of(ImageTool tool) => All.First(a => a.Tool == tool);

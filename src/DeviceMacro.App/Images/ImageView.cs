@@ -10,7 +10,7 @@ using SkiaSharp;
 
 namespace DeviceMacro.App.Images;
 
-public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Figure, Step, Bubble, Highlight, Hide, Clone, Heal }
+public enum ImageTool { Move, Pan, SelectBox, SelectEllipse, Lasso, Wand, MoveSelection, Crop, Picker, Brush, Eraser, Fill, Text, Arrow, Line, Rectangle, Ellipse, Figure, Step, Bubble, Highlight, Hide, Clone, Heal, Gradient }
 
 /// <summary>How the size of a selection is decided while it is drawn.</summary>
 public enum SelectSize { Any, Fixed, Ratio }
@@ -49,13 +49,19 @@ public sealed class ImageSettings
     public Figure Figure { get; set; } = Figure.Triangle;
     public int Quarters { get; set; }
     public bool Filled { get; set; }
+    /// <summary>Where a gradient ends.</summary>
+    public SKColor SecondColor { get; set; } = new(0x3D, 0x9B, 0xE9);
+    /// <summary>The gradient ends in nothing instead of the second color.</summary>
+    public bool Fades { get; set; }
+    /// <summary>The gradient goes around its beginning instead of along a line.</summary>
+    public bool Round { get; set; }
     public int Strength { get; set; } = 12;
     /// <summary>Width divided by height for cropping. 0 is free.</summary>
     public double Ratio { get; set; }
 }
 
 /// <summary>Shows the image, and has the tools that are used on it with the mouse.</summary>
-public sealed class ImageView : Control
+public sealed partial class ImageView : Control
 {
     static readonly IBrush Dark = new SolidColorBrush(Color.Parse("#111316")), Shade = new SolidColorBrush(Color.Parse("#99000000"));
     /// <summary>Around the image, for the squares that change the size of the canvas.</summary>
@@ -178,7 +184,8 @@ public sealed class ImageView : Control
         surface.Canvas.Flush();
     }
 
-    SKColor ColorAt(int x, int y)
+    /// <summary>The color that shows at a pixel of the image now.</summary>
+    internal SKColor ColorAt(int x, int y)
     {
         using var f = _frame!.Lock();
         using var b = new SKBitmap();
@@ -189,7 +196,7 @@ public sealed class ImageView : Control
     public void Fit()
     {
         if (_doc is not { } d || Bounds.Width < 1) return;
-        _zoom = Math.Clamp(Math.Min(Math.Min((Bounds.Width - Room) / d.Width, (Bounds.Height - Room) / d.Height), 1), Least, Most);
+        _zoom = Math.Clamp(Math.Min(Math.Min((Bounds.Width - Inset - Room) / d.Width, (Bounds.Height - Inset - Room) / d.Height), 1), Least, Most);
         Middle();
         _fit = true;
     }
@@ -219,7 +226,7 @@ public sealed class ImageView : Control
     void Middle()
     {
         _free = false;
-        if (_doc is { } d) _at = new((Bounds.Width - d.Width * _zoom) / 2, (Bounds.Height - d.Height * _zoom) / 2);
+        if (_doc is { } d) _at = new((Bounds.Width + Inset - d.Width * _zoom) / 2, (Bounds.Height + Inset - d.Height * _zoom) / 2);
         Keep();
     }
 
@@ -227,7 +234,8 @@ public sealed class ImageView : Control
     void Keep()
     {
         if (_doc is not { } d) return;
-        double Side(double at, double size, double room) => _free ? Math.Clamp(at, Math.Min(0, 40 - size), Math.Max(0, room - 40)) : size <= room ? (room - size) / 2 : Math.Clamp(at, room * 0.5 - size, room * 0.5);
+        double Side(double at, double size, double room) => Inset + Within(at - Inset, size, room - Inset);
+        double Within(double at, double size, double room) => _free ? Math.Clamp(at, Math.Min(0, 40 - size), Math.Max(0, room - 40)) : size <= room ? (room - size) / 2 : Math.Clamp(at, room * 0.5 - size, room * 0.5);
         _at = new(Side(_at.X, d.Width * _zoom, Bounds.Width), Side(_at.Y, d.Height * _zoom, Bounds.Height));
         RenderOptions.SetBitmapInterpolationMode(this, _zoom >= 2 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality);
         InvalidateVisual();
@@ -273,8 +281,13 @@ public sealed class ImageView : Control
         dc.FillRectangle(Checks.Value, all);
         dc.DrawImage(_frame, new Rect(0, 0, d.Width, d.Height), all);
         foreach (var f in Frames) dc.DrawRectangle(null, Found, ToView(f).Inflate(4), 3, 3);
-        if (Locked || _doc == null) return;
+        if (Locked || _doc == null)
+        {
+            DrawRulers(dc);
+            return;
+        }
 
+        Aids(dc, _doc, all);
         if ((_tool == ImageTool.MoveSelection ? _pending ?? _doc : _doc).Selected is { } s && !(_moving is { Selection: true } || _groupMoves is { } g && g.Now.Any(m => m.Pixels?.Selection == true))) Ants(dc, s);
         if (_path is { Count: > 1 }) Dashed(dc, Line(_path.Select(ToView), false));
         if (_box is { Width: > 0, Height: > 0 } box && _tool is ImageTool.SelectBox or ImageTool.Hide) Dashed(dc, new RectangleGeometry(Sharp(ToView(_box!.Value))));
@@ -319,12 +332,20 @@ public sealed class ImageView : Control
                 dc.DrawEllipse(null, BlackLine, m, radius + 1, radius + 1);
             }
         }
+        if (_tool == ImageTool.Gradient && _down is { } begins && _pending != null)
+        {
+            Point a = ToView(begins), b = ToView(_last);
+            dc.DrawLine(new Pen(Brushes.Black, 3), a, b);
+            dc.DrawLine(WhiteLine, a, b);
+            foreach (var p in new[] { a, b }) dc.DrawEllipse(Brushes.White, Accent, p, 5.5, 5.5);
+        }
         if (_tool == ImageTool.Clone && CloneFrom() is { } from)
         {
             var p = ToView(from);
             dc.DrawLine(Accent, new(p.X - 8, p.Y), new(p.X + 8, p.Y));
             dc.DrawLine(Accent, new(p.X, p.Y - 8), new(p.X, p.Y + 8));
         }
+        DrawRulers(dc);
     }
 
     static readonly IPen WhiteLine = new Pen(Brushes.White, 1), BlackLine = new Pen(Brushes.Black, 1), Found = new Pen(new SolidColorBrush(Color.Parse("#3CCB7F")), 3);
@@ -768,10 +789,18 @@ public sealed class ImageView : Control
     }
 
     (int X, int Y)? _over;
+    /// <summary>Whether the guide under the mouse is an upright one.</summary>
+    bool? _overGuide;
 
     /// <summary>The mouse shows what the square under it does.</summary>
     void Hover(Point p)
     {
+        var guide = Locked || _panning || _spaceDown || _down != null ? _overGuide : GuideAt(p) is { } g ? g.Upright : null;
+        if (guide != _overGuide)
+        {
+            _overGuide = guide;
+            SetCursor();
+        }
         (int X, int Y)? now = Locked || _panning || _spaceDown || _down != null ? _over : HandleAt(p)?.Side ?? (MovesText(p) ? (0, 0) : null);
         if (now == _over) return;
         _over = now;
@@ -792,7 +821,8 @@ public sealed class ImageView : Control
 
     void SetCursor()
     {
-        if (_over is { } side && !_spaceDown)
+        if (_overGuide is { } upright && !_spaceDown) Cursor = new Cursor(upright ? StandardCursorType.SizeWestEast : StandardCursorType.SizeNorthSouth);
+        else if (_over is { } side && !_spaceDown)
             Cursor = new Cursor(side == Turns ? StandardCursorType.Hand : side == (0, 0) ? StandardCursorType.SizeAll : side.X == 0 ? StandardCursorType.SizeNorthSouth : side.Y == 0 ? StandardCursorType.SizeWestEast : side.X == side.Y ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner);
         else SetToolCursor();
     }
@@ -812,6 +842,9 @@ public sealed class ImageView : Control
         // What was dragged and not let go is where it was. After an edit it has other pixels than the image here, and stays.
         if (_moving is { } f && f.Result == _doc?.Layer.Pixels && _down != null) f.To = _start;
         _groupMoves = null;
+        _guide = null;
+        _stuck.Clear();
+        _targets.Clear();
         (_canvas, _shaped, _wandFrom, _wrote, _hidden) = (null, null, null, null, null);
         (_down, _box, _path, _old, _pending, _stroke, _work, _moving, _panning) = (null, null, null, null, null, null, null, null, false);
         if (CropBox != null)
@@ -861,6 +894,12 @@ public sealed class ImageView : Control
         }
         if (!how.IsLeftButtonPressed || Locked) return;
         e.Handled = true;
+        if (GuideAt(_mouse.Value) is { } guide)
+        {
+            (_guide, _down) = (guide, ToImage(_mouse.Value));
+            return;
+        }
+        if (OnRuler(_mouse.Value)) return;
         try { Begin(d, ToImage(_mouse.Value), e.KeyModifiers, e.ClickCount); }
         catch (InvalidOperationException x)
         {
@@ -991,6 +1030,7 @@ public sealed class ImageView : Control
                 (_down, _last, _box) = (p, p, Sized(p));
                 break;
             default:
+                if (_tool is not (ImageTool.Wand or ImageTool.Bubble)) p = Stuck(d, p, [], keys, true);
                 (_down, _last) = (p, p);
                 break;
         }
@@ -1026,6 +1066,12 @@ public sealed class ImageView : Control
         var from = _down!.Value;
         bool shift = keys.HasFlag(KeyModifiers.Shift);
         _last = p;
+        _stuck.Clear();
+        if (_guide != null)
+        {
+            DragGuide(d, p, Snaps && !keys.HasFlag(KeyModifiers.Control));
+            return;
+        }
         if (_stroke != null)
         {
             StrokeTo(p);
@@ -1039,17 +1085,19 @@ public sealed class ImageView : Control
         float dx = p.X - from.X, dy = p.Y - from.Y;
         if (_wrote is { } text)
         {
-            WritingChanged?.Invoke(_side == Turns ? text.TurnedTo(p, shift) : _side == (0, 0) ? text.Moved(dx, dy) : text.Stretched(_side, p));
+            if (_side == (0, 0)) (dx, dy) = Stuck(d, text.Bounds, dx, dy, d.Layer.Mark != null ? [d.Active] : [], keys);
+            WritingChanged?.Invoke(_side == Turns ? text.TurnedTo(p, shift) : _side == (0, 0) ? text.Moved(dx, dy) : text.Stretched(_side, text.Angle == 0 ? Stuck(d, p, [d.Active], keys, false, _side.X != 0, _side is (0, _)) : p));
             return;
         }
         switch (_tool)
         {
             case ImageTool.Move when _groupMoves is { } group:
+                (dx, dy) = Stuck(d, group.From.Select(m => m.Box).Aggregate(SKRect.Union), MathF.Round(dx), MathF.Round(dy), d.Chosen, keys);
                 _groupMoves = (group.From, [.. group.From.Select(m => m.Moved(MathF.Round(dx), MathF.Round(dy)))]);
                 Pending(Made(d, _groupMoves.Value.Now));
                 break;
             case ImageTool.Move when _old is { Kind: MarkKind.Text } words && _side != (0, 0):
-                Pending(d.With(d.Layer with { Mark = _side == Turns ? words.TurnedTo(p, shift) : words.Stretched(_side, p) }));
+                Pending(d.With(d.Layer with { Mark = _side == Turns ? words.TurnedTo(p, shift) : words.Stretched(_side, words.Angle == 0 ? Stuck(d, p, [d.Active], keys, false, _side.X != 0, _side is (0, _)) : p) }));
                 break;
             case ImageTool.Wand when _wandFrom is { } away && _wand is { } wand:
                 wand = wand with { At = new(Math.Clamp(p.X + away.X, 0, d.Width - 1), Math.Clamp(p.Y + away.Y, 0, d.Height - 1)) };
@@ -1059,31 +1107,48 @@ public sealed class ImageView : Control
                 _pending = d with { Selected = wand.Now };
                 break;
             case ImageTool.MoveSelection:
+                if (_side == (0, 0)) (dx, dy) = Stuck(d, _start, MathF.Round(dx), MathF.Round(dy), [], keys);
                 Reshape(d, Dragged(_start, _side, MathF.Round(dx), MathF.Round(dy), !shift));
                 // It keeps its old shape in sight when all of it is over the edge.
                 _pending = d with { Selected = _shaped!.Value.Now };
                 break;
             case ImageTool.Move when _old is { } mark:
+                if (_side == (0, 0)) (dx, dy) = Stuck(d, mark.Bounds, dx, dy, [d.Active], keys);
+                else if (!shift)
+                {
+                    var end = _side.X < 0 ? mark.A : mark.B;
+                    var to = Stuck(d, new SKPoint(end.X + dx, end.Y + dy), [d.Active], keys);
+                    (dx, dy) = (to.X - end.X, to.Y - end.Y);
+                }
                 mark = _side switch { (-1, _) => mark with { A = Straight(mark.B, new(mark.A.X + dx, mark.A.Y + dy), mark.Kind, shift) }, (1, _) => mark with { B = Straight(mark.A, new(mark.B.X + dx, mark.B.Y + dy), mark.Kind, shift) }, _ => mark.Moved(dx, dy) };
                 Pending(d.With(d.Layer with { Mark = mark.Looking(_old.B.X < _old.A.X) }));
                 break;
             case ImageTool.Move when _moving is { } f:
                 // Whole pixels, or moving would make the image softer.
-                f.To = Dragged(_start, _side, MathF.Round(p.X - from.X), MathF.Round(p.Y - from.Y), shift);
+                (dx, dy) = (MathF.Round(dx), MathF.Round(dy));
+                if (_side == (0, 0)) (dx, dy) = Stuck(d, _start, dx, dy, [d.Active], keys);
+                f.To = _side == (0, 0) ? Dragged(_start, _side, MathF.Round(dx), MathF.Round(dy), shift) : StuckSides(d, _start, _side, dx, dy, shift, keys);
                 Pending(Made(d, f));
                 break;
             case ImageTool.Lasso:
                 if (SKPoint.Distance(_path![^1], p) * _zoom >= 2) _path.Add(p);
                 break;
             case ImageTool.SelectBox or ImageTool.SelectEllipse or ImageTool.Hide:
+                p = Stuck(d, p, [], keys, true);
                 _box = _tool == ImageTool.Hide ? Box(from, p, 0) : Settings.Size == SelectSize.Fixed ? Sized(p)
                     : Box(from, p, Settings.Size == SelectSize.Ratio ? (double)Settings.FixedRatio.Width / Settings.FixedRatio.Height : 0);
                 break;
             case ImageTool.Crop:
+                p = Stuck(d, p, [], keys, true);
                 _box = SKRect.Intersect(Box(from, p, Settings.Ratio), new(0, 0, d.Width, d.Height));
                 CropChanged?.Invoke();
                 break;
+            case ImageTool.Gradient:
+                _last = shift ? Straight(from, p, MarkKind.Line, true) : Stuck(d, p, [], keys, true);
+                if (from != _last) Pending(Graded(d, from, _last));
+                break;
             case ImageTool.Arrow or ImageTool.Line or ImageTool.Rectangle or ImageTool.Ellipse or ImageTool.Figure or ImageTool.Highlight or ImageTool.Bubble:
+                if (!shift && _tool != ImageTool.Bubble) p = Stuck(d, p, [], keys, true);
                 Pending(With(d, NewMark(KindOf(_tool), from, Straight(from, p, KindOf(_tool), shift)).Looking(false)));
                 break;
         }
@@ -1151,6 +1216,11 @@ public sealed class ImageView : Control
 
     void End(ImageDoc d, SKPoint from)
     {
+        if (_guide != null)
+        {
+            EndGuide(d);
+            return;
+        }
         float far = SKPoint.Distance(from, _last) * (float)_zoom;
         if (_stroke != null)
         {
@@ -1213,7 +1283,8 @@ public sealed class ImageView : Control
                 break;
             default:
                 if (_pending == null || far < 3) break;
-                if (_tool == ImageTool.Bubble) TextAsked?.Invoke(NewMark(MarkKind.Bubble, from, _last) is var m ? m with { A = _last, B = from } : m, true);
+                if (_tool == ImageTool.Gradient) Edited?.Invoke(_pending, _pending.Layer.Mask != d.Layer.Mask ? "Change the mask" : "Gradient");
+                else if (_tool == ImageTool.Bubble) TextAsked?.Invoke(NewMark(MarkKind.Bubble, from, _last) is var m ? m with { A = _last, B = from } : m, true);
                 else Edited?.Invoke(_pending, _pending.Layer.Name);
                 break;
         }
@@ -1250,6 +1321,28 @@ public sealed class ImageView : Control
     {
         if (!d.Layer.Visible) throw new InvalidOperationException("The layer is hidden. Show it first with the eye in the list of layers.");
         return d.Layer.Pixels != null ? d : d.Add(new() { Name = "Paint", Pixels = Pixel.New(d.Width, d.Height) });
+    }
+
+    /// <summary>A gradient over the layer, or over the selected part of it. On a mask the layer shows where it begins and is hidden where it ends.</summary>
+    ImageDoc Graded(ImageDoc d, SKPoint from, SKPoint to)
+    {
+        var s = Settings;
+        bool mask = OnMask && d.Layer.Mask != null;
+        d = mask ? d : Paintable(d);
+        if (mask && !d.Layer.Visible) throw new InvalidOperationException("The layer is hidden. Show it first with the eye in the list of layers.");
+        // The same color without opacity, or the middle would be gray.
+        SKColor[] colors = mask ? [SKColors.White, SKColors.Transparent] : [s.Color, s.Fades ? s.Color.WithAlpha(0) : s.SecondColor];
+        var old = mask ? d.Layer.Mask! : d.Layer.Pixels!;
+        var now = mask ? Pixel.NewMask(d.Width, d.Height) : Pixel.Copy(old);
+        using (var canvas = new SKCanvas(now))
+        using (var shader = s.Round ? SKShader.CreateRadialGradient(from, Math.Max(1, SKPoint.Distance(from, to)), colors, null, SKShaderTileMode.Clamp) : SKShader.CreateLinearGradient(from, to, colors, null, SKShaderTileMode.Clamp))
+        using (var paint = new SKPaint { Shader = shader, IsDither = true, Color = SKColors.White.WithAlpha((byte)(mask ? 255 : s.Opacity * 255 / 100)) })
+        {
+            if (d.Selected is { } only) canvas.ClipRect(only.Bounds);
+            canvas.DrawPaint(paint);
+        }
+        if (mask) return d.With(d.Layer with { Mask = d.Selected is { } part ? Pixel.MaskWithin(old, now, part) : now });
+        return d.With(d.Layer with { Pixels = Pixel.Within(old, now, d.Selected) });
     }
 
     /// <summary>The pixels as they are when they are hidden.</summary>
@@ -1340,7 +1433,12 @@ public sealed class ImageView : Control
             }
         }
         _work.NotifyPixelsChanged();
-        Paint(d, area);
+        if (d.Layer.Effects.Any)
+        {
+            LayerEffects.Forget(_work);
+            Paint(d);
+        }
+        else Paint(d, area);
     }
 
     void EndStroke(ImageDoc d)

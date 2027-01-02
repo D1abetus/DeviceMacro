@@ -20,6 +20,8 @@ public interface IDesktop
     Picture LookWithoutOurs(Area area);
     /// <summary>Reads the text in an area of the screen, line by line. The windows of this app are left out, because they tell what the macro looks for.</summary>
     IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default);
+    /// <summary>Reads the text in any picture. The places are counted from its corner.</summary>
+    IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Picture picture) => throw new InvalidOperationException("Text can only be read in Windows.");
     /// <summary>Lets the person draw an area on the screen, and returns when the screen looks as it did before. Null when they gave up or did not begin in this many milliseconds. 0 is without a limit.</summary>
     Task<Area?> DrawArea(int timeout, CancellationToken stop);
     /// <summary>The barcodes and QR codes in an area of the screen. The windows of this app are left out.</summary>

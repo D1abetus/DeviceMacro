@@ -23,8 +23,8 @@ public static class ImageEdit
         pixels ??= b => Redraw(b, width, height, m, smooth);
         return new(width, height, [.. doc.Layers.Select(l => l with
         {
-            Pixels = l.Pixels == null ? null : pixels(l.Pixels), Mask = l.Mask == null ? null : pixels(l.Mask), Mark = l.Mark?.Through(m, scale)
-        })], doc.Active);
+            Pixels = l.Pixels == null ? null : pixels(l.Pixels), Mask = l.Mask == null ? null : pixels(l.Mask), Mark = l.Mark?.Through(m, scale), Effects = l.Effects.Scaled(scale)
+        })], doc.Active) { Guides = Guide.Through(doc.Guides, m, width, height) };
     }
 
     public static ImageDoc Crop(ImageDoc doc, SKRectI to)

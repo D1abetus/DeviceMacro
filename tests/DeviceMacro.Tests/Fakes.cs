@@ -116,6 +116,7 @@ sealed class FakeDesktop : IDesktop
     }
     public readonly List<ScreenWord[]> Lines = [];
     public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Area area, CancellationToken stop = default) => [.. Lines.Select(l => l.Where(w => w.Area.Within(area) == w.Area).ToArray())];
+    public IReadOnlyList<IReadOnlyList<ScreenWord>> ReadText(Picture picture) => Lines;
     /// <summary>How the person draws an area.</summary>
     public Func<int, CancellationToken, Task<Area?>> Draws = (_, _) => Task.FromResult<Area?>(null);
     public Task<Area?> DrawArea(int timeout, CancellationToken stop) => Draws(timeout, stop);

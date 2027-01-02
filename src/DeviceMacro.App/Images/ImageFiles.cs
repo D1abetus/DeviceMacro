@@ -118,11 +118,20 @@ public static class ImageFiles
                     o["mark"] = new JsonObject
                     {
                         ["kind"] = m.Kind.ToString(), ["x1"] = m.A.X, ["y1"] = m.A.Y, ["x2"] = m.B.X, ["y2"] = m.B.Y, ["color"] = m.Color.ToString(), ["size"] = m.Size, ["filled"] = m.Filled,
-                        ["text"] = m.Text, ["fontSize"] = m.FontSize, ["font"] = m.Font, ["bold"] = m.Letters.HasFlag(Letters.Bold), ["italic"] = m.Letters.HasFlag(Letters.Italic), ["underline"] = m.Letters.HasFlag(Letters.Underline), ["strikethrough"] = m.Letters.HasFlag(Letters.Strikethrough), ["angle"] = m.Angle, ["wide"] = m.Wide, ["shape"] = m.Shape.ToString(), ["figure"] = m.Figure.ToString(), ["quarters"] = m.Quarters, ["mirrored"] = m.Mirrored
+                        ["text"] = m.Text, ["fontSize"] = m.FontSize, ["font"] = m.Font, ["bold"] = m.Letters.HasFlag(Letters.Bold), ["italic"] = m.Letters.HasFlag(Letters.Italic), ["underline"] = m.Letters.HasFlag(Letters.Underline), ["strikethrough"] = m.Letters.HasFlag(Letters.Strikethrough), ["angle"] = m.Angle, ["wide"] = m.Wide, ["shape"] = m.Shape.ToString(), ["figure"] = m.Figure.ToString(), ["quarters"] = m.Quarters, ["mirrored"] = m.Mirrored,
+                        ["parts"] = new JsonArray([.. m.Parts.All.Select(p => new JsonObject { ["start"] = p.Start, ["length"] = p.Length, ["letters"] = (int)p.Letters, ["color"] = p.Color?.ToString() })])
                     };
+                if (l.Effects.Any)
+                {
+                    var e = new JsonObject();
+                    if (l.Effects.Shadow is { } s) e["shadow"] = new JsonObject { ["color"] = s.Color.ToString(), ["x"] = s.X, ["y"] = s.Y, ["blur"] = s.Blur, ["strength"] = s.Strength };
+                    if (l.Effects.Glow is { } g) e["glow"] = new JsonObject { ["color"] = g.Color.ToString(), ["size"] = g.Size, ["strength"] = g.Strength };
+                    if (l.Effects.Border is { } b) e["border"] = new JsonObject { ["color"] = b.Color.ToString(), ["width"] = b.Width };
+                    o["effects"] = e;
+                }
                 layers.Add((JsonNode)o);
             }
-            Add("image.json", System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["version"] = 1, ["width"] = doc.Width, ["height"] = doc.Height, ["active"] = doc.Active, ["layers"] = layers }.ToJsonString()));
+            Add("image.json", System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["version"] = 1, ["width"] = doc.Width, ["height"] = doc.Height, ["active"] = doc.Active, ["guides"] = new JsonArray([.. doc.Guides.Select(g => new JsonObject { ["upright"] = g.Upright, ["at"] = g.At })]), ["layers"] = layers }.ToJsonString()));
         }
         return to.ToArray();
     }
@@ -149,6 +158,17 @@ public static class ImageFiles
         }
         return mask;
     }
+
+    static LayerEffects EffectsOf(JsonNode? o)
+    {
+        if (o == null) return LayerEffects.None;
+        SKColor Color(JsonNode of) => SKColor.Parse((string)of["color"]!);
+        int Of(JsonNode of, string name, int least, int most) => Math.Clamp((int)of[name]!, least, most);
+        return new(o["shadow"] is { } s ? new(Color(s), Of(s, "x", -500, 500), Of(s, "y", -500, 500), Of(s, "blur", 0, 500), Of(s, "strength", 0, 100)) : null,
+            o["glow"] is { } g ? new(Color(g), Of(g, "size", 1, 500), Of(g, "strength", 0, 100)) : null, o["border"] is { } b ? new(Color(b), Of(b, "width", 1, 500)) : null);
+    }
+
+    const Letters AllLetters = Letters.Bold | Letters.Italic | Letters.Underline | Letters.Strikethrough;
 
     static ImageDoc ReadOwn(string file)
     {
@@ -181,13 +201,15 @@ public static class ImageFiles
                     // Files from before 0.48.0 have only the first one.
                     Letters = ((bool)m["bold"]! ? Letters.Bold : 0) | ((bool?)m["italic"] == true ? Letters.Italic : 0) | ((bool?)m["underline"] == true ? Letters.Underline : 0) | ((bool?)m["strikethrough"] == true ? Letters.Strikethrough : 0),
                     Angle = (float?)m["angle"] ?? 0, Wide = (float?)m["wide"] ?? 0, Shape = m["shape"] is { } shape ? Enum.Parse<StepShape>((string)shape!) : StepShape.Circle,
-                    Figure = m["figure"] is { } figure ? Enum.Parse<Figure>((string)figure!) : Figure.Square, Quarters = (((int?)m["quarters"] ?? 0) % 4 + 4) % 4, Mirrored = (bool?)m["mirrored"] == true
+                    Figure = m["figure"] is { } figure ? Enum.Parse<Figure>((string)figure!) : Figure.Square, Quarters = (((int?)m["quarters"] ?? 0) % 4 + 4) % 4, Mirrored = (bool?)m["mirrored"] == true,
+                    Parts = m["parts"] is JsonArray { Count: > 0 } parts ? new([.. parts.Select(p => new TextPart((int)p!["start"]!, (int)p["length"]!, (Letters)(int)p["letters"]! & AllLetters, p["color"] is { } color ? SKColor.Parse((string)color!) : null))]) : TextParts.None
                 },
+                Effects = EffectsOf(l["effects"]),
                 Pixels = l["mark"] == null ? Picture($"{i}.png") : null,
                 Mask = zip.GetEntry($"{i}-mask.png") != null ? ToMask(Picture($"{i}-mask.png")) : null
             }).ToImmutableList();
             if (layers.Count == 0) throw new InvalidDataException("no layers");
-            return new(width, height, layers, Math.Clamp((int)o["active"]!, 0, layers.Count - 1));
+            return new(width, height, layers, Math.Clamp((int)o["active"]!, 0, layers.Count - 1)) { Guides = o["guides"] is JsonArray guides ? [.. guides.Select(g => new Guide((bool)g!["upright"]!, (int)g["at"]!))] : [] };
         }
         catch (Exception e) when (e is InvalidDataException or JsonException or NullReferenceException or FormatException or ArgumentException or InvalidCastException)
         {
