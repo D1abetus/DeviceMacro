@@ -38,6 +38,7 @@ public static class Backup
     static IEnumerable<(string Folder, string Name)> OwnFiles(Config c) =>
         c.Recordings.Select(f => (Recordings, f))
             .Concat(c.Profiles.SelectMany(p => p.WithOwn).SelectMany(p => p.DeckPages).SelectMany(p => p.Keys.Values).Where(k => k.Image != null).Select(k => (Images, k.Image!)))
+            .Concat(c.Profiles.SelectMany(p => p.FloatingPads).SelectMany(p => p.Keys.Values).Where(k => k.Image != null).Select(k => (Images, k.Image!)))
             .Where(f => IsPlain(f.Item2)).Distinct();
 
     /// <summary>Only a plain file name, because a backup can come from anywhere and must not reach other folders.</summary>

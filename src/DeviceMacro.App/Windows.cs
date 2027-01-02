@@ -32,6 +32,14 @@ public static unsafe partial class Windows
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowDisplayAffinity(nint window, uint how);
+    const uint LeaveOut = 0x11;
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowDisplayAffinity(nint window, out uint how);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetMessageExtraInfo();
+    /// <summary>Whether the click that is being handled was made by a macro of this app and not by a person. Only for the UI thread, while it handles the click.</summary>
+    internal static bool IsOwnClick() => OperatingSystem.IsWindows() && GetMessageExtraInfo() == (nint)WindowsInput.Ours;
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(nint window, out uint process);
     [LibraryImport("user32.dll")]
@@ -82,6 +90,8 @@ public static unsafe partial class Windows
             if (!IsWindowVisible(w) || IsIconic(w) || DwmGetWindowAttribute(w, Cloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0) continue;
             GetWindowThreadProcessId(w, out uint id);
             bool ours = id == Environment.ProcessId;
+            // What reads the screen sees through these already.
+            if (ours && GetWindowDisplayAffinity(w, out uint how) && how == LeaveOut) continue;
             if ((GetWindowLong(w, ExtendedStyle) & seeThrough) != 0 || Measure(w)?.Seen.Within(area) is not { IsEmpty: false } seen) continue;
             shown.Add((ours, seen));
         }
@@ -365,8 +375,7 @@ public static unsafe partial class Windows
 
     internal static bool HideFromScreenReading(nint window, bool hide)
     {
-        const uint leaveOut = 0x11;
-        return SetWindowDisplayAffinity(window, hide ? leaveOut : 0);
+        return SetWindowDisplayAffinity(window, hide ? LeaveOut : 0);
     }
 
     public static nint Front() => OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;

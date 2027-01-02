@@ -81,6 +81,7 @@ public sealed class MainWindow : Window
     public VoicePage? Voice { get; }
     public SoundPage? Sound { get; }
     public RecorderPart Recorder { get; }
+    public PadPart MacroPad { get; }
     public ClipPart ClipMacro { get; }
     public ImagePart ImageMacro { get; }
     public VideoPart VideoMacro { get; }
@@ -98,6 +99,7 @@ public sealed class MainWindow : Window
         Voice = model.Voice != null ? new VoicePage(model) : null;
         Sound = model.Sound != null ? new SoundPage(model) : null;
         Recorder = new RecorderPart(model);
+        MacroPad = new PadPart(model);
         ClipMacro = new ClipPart(model);
         ImageMacro = new ImagePart(model);
         VideoMacro = new VideoPart(model);
@@ -129,6 +131,14 @@ public sealed class MainWindow : Window
             _home.Add(page, last);
         };
         Add(list, Recorder);
+        Add(list, MacroPad);
+        model.Pads.Asked += place =>
+        {
+            Show();
+            PartWindow.BringForward(this);
+            Open("MacroPad");
+            MacroPad.Choose(place);
+        };
         if (Sound != null) Follow(Add(list, new ListenPart(model, Sound)), Sound.Listener);
         if (Voice != null) Follow(Add(list, new ListenPart(model, Voice)), Voice.Listener);
         Add(list, ClipMacro);
@@ -400,6 +410,7 @@ public sealed class MainWindow : Window
     {
         DevicesPart => new DevicesPart(_model, _deviceParts, _pages),
         RecorderPart => new RecorderPart(_model),
+        PadPart => new PadPart(_model),
         ListenPart { Page: VoicePage } => new ListenPart(_model, new VoicePage(_model, number)),
         ListenPart { Page: SoundPage } => new ListenPart(_model, new SoundPage(_model, number)),
         _ => throw new NotSupportedException(entry.Name)

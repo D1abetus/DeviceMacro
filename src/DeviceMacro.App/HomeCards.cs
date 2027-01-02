@@ -175,6 +175,7 @@ sealed class AppCards : UserControl
             cards.Children.Add(new HomeCard(text, $"Open {name}", new SolidColorBrush(c), () => open(name), tint));
         }
         Add("Macro Recorder", new RecorderIcon(), "#F59E42", "Record and build macros");
+        Add("MacroPad", new PadIcon(), "#F2C230", "Buttons on your screen", DeviceIds.MacroPad);
         if (model.Sound != null) Add("SoundMacro", new SoundIcon(), "#8B7CF6", "Sounds start macros", DeviceIds.Sound);
         if (model.Voice != null) Add("VoiceMacro", new VoiceIcon(), "#EF5350", "Words start macros", DeviceIds.Voice);
         Add("ClipMacro", new ClipIcon(), "#3CCB7F", "Record and edit sounds");

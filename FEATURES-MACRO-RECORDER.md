@@ -2,7 +2,7 @@
 
 Every function and every step of the **Macro Recorder** in [DeviceMacro](README.md), and what each does.
 
-Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [ImageMacro](FEATURES-IMAGEMACRO.md) · [VideoMacro](FEATURES-VIDEOMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
+Other lists: [DeviceMacro](FEATURES-DEVICEMACRO.md) · [MacroPad](FEATURES-MACROPAD.md) · [ClipMacro](FEATURES-CLIPMACRO.md) · [ImageMacro](FEATURES-IMAGEMACRO.md) · [VideoMacro](FEATURES-VIDEOMACRO.md) · [SoundMacro](README.md#soundmacro) · [VoiceMacro](README.md#voicemacro) · [Supported devices](SUPPORTED-DEVICES.md)
 
 ![A macro with two branches side by side](docs/images/macro-recorder.png)
 

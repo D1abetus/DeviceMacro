@@ -207,6 +207,7 @@ public sealed class App : Application
                 try
                 {
                     await MousePathOverlay.Check();
+                    await PadWindow.Check();
                     check.Shutdown();
                 }
                 catch (Exception e)
@@ -227,6 +228,7 @@ public sealed class App : Application
             _window = new MainWindow(_model);
             BatteryWindow.Watch(_model);
             PlayingBar.Watch(_model);
+            _model.Pads.Watch();
             MousePathOverlay.Watch(_model);
             _window.Closing += (_, e) =>
             {

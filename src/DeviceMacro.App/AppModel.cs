@@ -30,13 +30,13 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
     /// <summary>What can have a profile of its own: the devices that have been here, SoundMacro and VoiceMacro.</summary>
     public IReadOnlyList<(string Part, string Name)> ProfileParts =>
         [.. Devices.Where(d => d.Status.Present || d.Off || Config.FoldersMade.Contains(d.Device) || InRules(d.Device)).Select(d => (d.Device, TitleOf(d.Device))),
-            (DeviceIds.Sound, "SoundMacro"), (DeviceIds.Voice, "VoiceMacro")];
+            (DeviceIds.MacroPad, "MacroPad"), (DeviceIds.Sound, "SoundMacro"), (DeviceIds.Voice, "VoiceMacro")];
 
     /// <summary>The name of one of <see cref="ProfileParts"/>, also when the device is not here now.</summary>
     public string PartName(string part) => ProfileParts.FirstOrDefault(p => p.Part == part).Name ?? Config.KnownAs(part)?.Name ?? TitleOf(part);
 
     /// <summary>The profile of all connected devices, SoundMacro and VoiceMacro, or null while they have different ones.</summary>
-    public Profile? CommonProfile => Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.Sound).Append(DeviceIds.Voice)
+    public Profile? CommonProfile => Devices.Where(d => d.Status.Present).Select(d => d.Device).Append(DeviceIds.MacroPad).Append(DeviceIds.Sound).Append(DeviceIds.Voice)
         .Select(ProfileOf).Distinct().ToList() is [var one] ? one : null;
 
     bool InRules(string part) => Config.OtherProgramsParts?.Contains(part) == true || Config.Profiles.Any(p => p.Programs.Any(r => r.Parts?.Contains(part) == true));
@@ -434,6 +434,7 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
             MacroPlayer.BesideSlot => "Another macro",
             EventSlot => _eventTexts.TryGetValue(id, out string? what) ? $"Event {what}" : "Event",
             ShortcutSlot => Config.FindMacro(id)?.HotKey is { } hot ? $"Shortcut {MacroText.Keys(hot.Keys)}" : "Shortcut",
+            DeviceIds.MacroPad => ButtonTitle(ProfileOf(from), from, id),
             DeviceIds.Voice => $"VoiceMacro Word {Config.Profiles.SelectMany(p => p.Voice.Words).FirstOrDefault(w => w.Id == id)?.Text}".TrimEnd(),
             DeviceIds.Sound => $"SoundMacro Sound {Config.Profiles.SelectMany(p => p.Sound.Clips).FirstOrDefault(c => c.Id == id)?.Name}".TrimEnd(),
             DeviceIds.K95 when !HasKin(from) && !KeyMap.IsKey(id) => $"DeviceMacro K95 {id}",
@@ -476,6 +477,8 @@ public sealed partial class AppModel : IRunningMacros, IDeviceControl, IDisposab
             ("Launchpad", $"{(profile.PadPages.Count > 1 ? $"{profile.PadPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}"),
         DeviceIds.StreamDeck when DeckPlace.Parse(button) is { } p =>
             ("Stream Deck", $"{(profile.DeckPages.Count > 1 ? $"{profile.DeckPages.FirstOrDefault(x => x.Id == p.Page)?.Name} " : "")}{p.Name}"),
+        DeviceIds.MacroPad when DeckPlace.Parse(button) is { } p =>
+            ("MacroPad", profile.FloatingPads.Find(x => x.Id == p.Page) is { } pad ? pad.IsSingle ? pad.Name : $"{pad.Name} {MacroText.Lower(p.Name)}" : MacroText.Lower(p.Name)),
         DeviceIds.Voice => ("", $"the word \"{profile.Voice.Words.FirstOrDefault(w => w.Id == button)?.Text}\""),
         DeviceIds.Sound => ("", $"the sound \"{profile.Sound.Clips.FirstOrDefault(c => c.Id == button)?.Name}\""),
         _ => ("", button)

@@ -53,6 +53,8 @@ public sealed class DeckView : Control, ILivePicture
     string? _hovered;
     public Func<string, DeckFace> FaceOf { get; set; } = _ => DeckFace.Empty;
     public Func<string, Rgb> LightOf { get; set; } = _ => Rgb.Black;
+    /// <summary>How solid the place is drawn, from 0 to 1.</summary>
+    public Func<string, double> SolidOf { get; set; } = _ => 1;
     /// <summary>Whether something is chosen for the place.</summary>
     public Func<string, bool> IsUsed { get; set; } = _ => false;
     public string Selected { get; private set; } = "0,0";
@@ -254,6 +256,7 @@ public sealed class DeckView : Control, ILivePicture
             if (CanShow(key) && face != DeckFace.Empty)
             {
                 var (w, h) = key[0] == 't' ? (2 * Model.WindowWidth / Model.Dials, 2 * Model.WindowHeight) : (2 * Model.KeyWidth, 2 * Model.KeyHeight);
+                using (dc.PushOpacity(SolidOf(key)))
                 using (dc.PushClip(new RoundedRect(area, round))) dc.DrawImage(ImageOf(face, w, h), area);
             }
             else if (key[0] == 'd') Dial(dc, key, area);

@@ -25,6 +25,7 @@
 | --- | --- |
 | **[DeviceMacro](FEATURES-DEVICEMACRO.md)** | Sets what the buttons of your devices do, with lights, speeds, and profiles that change by the program in front. Controls OBS and Discord too. |
 | **[Macro Recorder](FEATURES-MACRO-RECORDER.md)** | Records and plays macros, or builds them step by step: from keys and clicks to finding images and texts on the screen. |
+| **[MacroPad](FEATURES-MACROPAD.md)** | Puts buttons of your own on the screen, one by one or as a grid, on top of other windows. |
 | **[SoundMacro](#soundmacro)** | Runs a macro when it hears a sound that you have recorded. |
 | **[VoiceMacro](#voicemacro)** | Runs a macro when you say a word. |
 | **[ClipMacro](FEATURES-CLIPMACRO.md)** | Records, edits and converts sound clips. |

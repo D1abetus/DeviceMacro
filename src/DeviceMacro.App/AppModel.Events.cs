@@ -21,7 +21,7 @@ public sealed partial class AppModel
     void WatchEvents() => _eventTimer.IsEnabled = _events != null && !_disposed && Config.Macros.Any(m => m.Events?.Any(e => e.On) == true);
 
     /// <summary>The devices of this app that have been here, for choosing one.</summary>
-    public IEnumerable<(string Device, string Name)> KnownDevices => ProfileParts.Where(p => p.Part is not (DeviceIds.Sound or DeviceIds.Voice));
+    public IEnumerable<(string Device, string Name)> KnownDevices => ProfileParts.Where(p => p.Part is not (DeviceIds.MacroPad or DeviceIds.Sound or DeviceIds.Voice));
 
     /// <summary>Starts the macros whose event has happened since the last look.</summary>
     internal async Task LookAtEvents(long? now = null)

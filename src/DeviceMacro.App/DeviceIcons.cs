@@ -176,6 +176,26 @@ public sealed class VideoIcon : PartIcon
     }
 }
 
+/// <summary>A yellow pad of keys. One of them has been lifted out of it and plays a macro by itself.</summary>
+public sealed class PadIcon : PartIcon
+{
+    static readonly IBrush Plate = new SolidColorBrush(Color.Parse("#4D3E12")), Yellow = new SolidColorBrush(Color.Parse("#F2C230")), Faint = new SolidColorBrush(Color.Parse("#F2C230"), 0.45);
+    static readonly IPen Frame = Line("#F2C230", 2.6), Apart = new Pen(Ui.Panel, 5.5, lineJoin: PenLineJoin.Round), Edge = new Pen(Ui.Ink, 1.8), Play = Line("#2A210A", 1.6);
+    static readonly IBrush Sign = new SolidColorBrush(Color.Parse("#2A210A"));
+    static readonly Geometry Triangle = Geometry.Parse("M30.6,20.8 L36.6,24.5 L30.6,28.2 Z");
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.DrawRectangle(Plate, Frame, new Rect(3, 3, 30, 27), 5, 5);
+        for (int i = 0; i < 5; i++) dc.DrawRectangle(i % 2 == 0 ? Yellow : Faint, null, new Rect(7.6 + i % 3 * 7.6, 7.6 + i / 3 * 9.6, 5.8, 7.4), 1.6, 1.6);
+        // The edge in the color of the card keeps the lifted key apart from the pad.
+        var key = new Rect(24, 16, 18, 17);
+        dc.DrawRectangle(null, Apart, key, 4.5, 4.5);
+        dc.DrawRectangle(Yellow, Edge, key, 4.5, 4.5);
+        dc.DrawGeometry(Sign, Play, Triangle);
+    }
+}
+
 /// <summary>A plain keyboard: its outline, a few keys and the space bar.</summary>
 public sealed class KeyboardIcon : DeviceIcon
 {

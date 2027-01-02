@@ -833,7 +833,7 @@ public sealed class StepDialog : Dialog
 
     Control[] DeviceParts(MacroStep s)
     {
-        var devices = _model.ProfileParts.Where(p => p.Part is not (DeviceIds.Sound or DeviceIds.Voice)).ToList();
+        var devices = _model.ProfileParts.Where(p => p.Part is not (DeviceIds.MacroPad or DeviceIds.Sound or DeviceIds.Voice)).ToList();
         if (s.Part == "" && devices.Count > 0) s.Part = devices[0].Part;
         if (s.Part is { Length: > 0 } own && !devices.Exists(p => p.Part == own)) devices.Add((own, _model.PartName(own)));
         if (devices.Count == 0) return [Hint("No device has been connected yet. Connect one that DeviceMacro supports first.")];
