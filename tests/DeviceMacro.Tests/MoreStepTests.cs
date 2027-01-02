@@ -215,7 +215,7 @@ public class MoreStepTests
         await Wait.Until(() => player.Running.Count == 0, "the end of the macro");
         await Task.Delay(50);
         Assert.Single(clips.Takes);
-        await Wait.Until(() => saved != null, "the end by itself");
+        await Wait.Until(() => saved != null, "the end by itself", 60); // Windows sleeps at least 15 ms at a time.
         Assert.Equal((ready, null), (Path.GetDirectoryName(saved), why));
         Assert.Equal(20, SoundFiles.Load(saved!).Seconds, 0.05);
         // A Stop step that is played ends it sooner.
