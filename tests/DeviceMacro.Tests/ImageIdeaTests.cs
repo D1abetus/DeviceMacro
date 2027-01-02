@@ -556,4 +556,99 @@ public class ImageIdeaTests
         Assert.NotEqual(SKColors.Blue, squares.Layer.Pixels!.GetPixel(25, 101));
         w.Close();
     }
+
+    static SKBitmap Plain(int w, int h, SKColor c, Action<SKCanvas>? draw = null)
+    {
+        var b = Pixel.New(w, h);
+        using var canvas = new SKCanvas(b);
+        canvas.Clear(c);
+        draw?.Invoke(canvas);
+        return b;
+    }
+    static void Near(SKColor a, SKColor b, int off = 14) => Assert.True(Math.Abs(a.Red - b.Red) <= off && Math.Abs(a.Green - b.Green) <= off && Math.Abs(a.Blue - b.Blue) <= off && Math.Abs(a.Alpha - b.Alpha) <= off, $"{a} {b}");
+
+    [Fact]
+    public void A_gif_keeps_its_images_colors_and_times()
+    {
+        // Few colors stay exact, and an image that is the same as the one before only makes it longer.
+        var red = Plain(60, 40, SKColors.Red);
+        var dot = Plain(60, 40, SKColors.Red, c => c.DrawRect(10, 10, 5, 5, new SKPaint { Color = SKColors.Yellow }));
+        var back = GifMaker.Read(GifWriter.Write([new(red, 100), new(red, 50), new(dot, 200), new(red, 70)]));
+        Assert.Equal([150, 200, 70], back.Select(f => f.Ms));
+        Assert.Equal([SKColors.Red, SKColors.Yellow, SKColors.Red], back.Select(f => f.Picture.GetPixel(12, 12)));
+        Assert.All(back, f => Assert.Equal(SKColors.Red, f.Picture.GetPixel(50, 30)));
+        // With holes, what was there before does not stay.
+        var left = Plain(60, 40, SKColors.Transparent, c => c.DrawRect(0, 0, 20, 40, new SKPaint { Color = SKColors.Blue }));
+        var right = Plain(60, 40, SKColors.Transparent, c => c.DrawRect(40, 0, 20, 40, new SKPaint { Color = SKColors.Blue }));
+        back = GifMaker.Read(GifWriter.Write([new(left, 100), new(right, 100)]));
+        Assert.Equal([(255, 0), (0, 255)], back.Select(f => ((int)f.Picture.GetPixel(5, 5).Alpha, (int)f.Picture.GetPixel(50, 5).Alpha)));
+    }
+
+    [AvaloniaFact]
+    public void A_gif_of_many_colors_looks_the_same()
+    {
+        // Noise fills the packing's table many times over, which a plain image would not do.
+        var noise = Scene(300, 200);
+        var random = new Random(5);
+        for (int y = 0; y < 100; y++) for (int x = 0; x < 300; x++) noise.SetPixel(x, y, new((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256)));
+        byte[] file = GifWriter.Write([new(noise, 100), new(Scene(300, 200), 100)]);
+        if (Environment.GetEnvironmentVariable("SHOTS") is { } shots) File.WriteAllBytes(Path.Combine(shots, "noise.gif"), file);
+        var back = GifMaker.Read(file);
+        Assert.Equal(2, back.Count);
+        foreach (var (frame, was) in new[] { (back[0].Picture, noise), (back[1].Picture, Scene(300, 200)) })
+        {
+            long off = 0;
+            for (int y = 0; y < 200; y++) for (int x = 0; x < 300; x++) { var (a, b) = (frame.GetPixel(x, y), was.GetPixel(x, y)); off += Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue); }
+            Assert.True(off / 180000.0 < 14, $"{off / 180000.0}");
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_gif_of_images_goes_to_a_key_and_of_a_video_to_Discord()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        string[] files = [.. new[] { SKColors.Red, SKColors.Lime }.Select((c, i) =>
+        {
+            string file = Path.Combine(folder, $"{i}.png");
+            File.WriteAllBytes(file, ImageFiles.Encode(Plain(400, 200, c), ".png"));
+            return file;
+        })];
+        var w = new GifWindow(BoxOn(), true);
+        w.Show();
+        w.Use(new() { Files = files });
+        await Until(() => w.Made != null, "the gif");
+        Assert.Equal((2, 1000, 144, 144), (w.Made!.Frames.Count, w.Made.Ms, w.Made.Frames[0].Picture.Width, w.Made.Frames[0].Picture.Height));
+        // The square is full, and the order can be changed.
+        Assert.Equal(SKColors.Red, w.Made.Frames[0].Picture.GetPixel(70, 2));
+        Press(w, "Later");
+        await Until(() => w.Made?.Frames[0].Picture.GetPixel(70, 70) == SKColors.Lime, "the other order");
+        string key = Path.Combine(folder, "key.gif");
+        File.WriteAllBytes(key, w.Made!.File);
+        Assert.True(DeckAnimation.CanPlay(key));
+        // A GIF that moves can be made again in another size with its own times.
+        w.Use(new() { Files = [key], For = GifFor.Own, Side = 50 });
+        await Until(() => w.Made != null, "the gif of a gif");
+        Assert.Equal((2, 1000, 50), (w.Made!.Frames.Count, w.Made.Ms, w.Made.Frames[0].Picture.Width));
+        // The layers, with the lowest behind the others.
+        Press(w, "Layers of the open image");
+        await Until(() => w.Made?.Frames.Count == 2, "the layers");
+        w.Use(w.Plan with { Behind = true });
+        await Until(() => w.Made?.Frames.Count == 1, "one on the other");
+
+        if (FakeVideo.Ready())
+        {
+            string video = FakeVideo.Make(Path.Combine(folder, "a.mp4"), 640, 360, [SKColors.DarkBlue, SKColors.DarkGreen], draw: (c, at) => c.DrawCircle(80 + (float)at * 240, 180, 60, new SKPaint { Color = SKColors.Orange, IsAntialias = true }));
+            await w.UseVideo(video);
+            w.Use(w.Plan with { For = GifFor.Discord, From = 0.5, Length = 1 });
+            await Until(() => w.Made?.Frames.Count > 5, "the gif of a video");
+            var made = w.Made!;
+            Assert.Equal((480, 270, 1000), (made.Frames[0].Picture.Width, made.Frames[0].Picture.Height, made.Ms));
+            Near(SKColors.DarkBlue, made.Frames[0].Picture.GetPixel(400, 20));
+            Near(SKColors.DarkGreen, made.Frames[^1].Picture.GetPixel(400, 20));
+            Near(SKColors.Orange, made.Frames[0].Picture.GetPixel(150, 135));
+            UiTests.Shot(w, "gif-1");
+        }
+        w.Close();
+        Directory.Delete(folder, true);
+    }
 }

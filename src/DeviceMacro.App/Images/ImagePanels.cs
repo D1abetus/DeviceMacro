@@ -1327,8 +1327,22 @@ public sealed partial class ImagePart
 
     void AskDeck()
     {
+        if (Chosen() is { } image) AskDeck(image.Width == image.Height, (deck, place) => ToDeck(deck, place, image));
+    }
+
+    async void AskGif()
+    {
+        if (_busy || _inPanel || _view.Busy) return;
+        FinishText();
+        var w = new GifWindow(Image, _model.Devices.OfType<DeckSession>().Any());
+        await w.Open(this);
+        if (w is { ToDeck: true, Made: { } made }) AskDeck(made.Frames[0].Picture is var p && p.Width == p.Height, (deck, place) => ToDeck(deck, place, made.File, ".gif"));
+    }
+
+    void AskDeck(bool square, Action<DeckSession, DeckPlace> put)
+    {
         var decks = _model.Devices.OfType<DeckSession>().ToList();
-        if (decks.Count == 0 || Chosen() is not { } image) return;
+        if (decks.Count == 0) return;
         var deck = decks.FirstOrDefault(x => x.Status.Present) ?? decks[0];
         string page = deck.Page;
         var keys = new ContentControl();
@@ -1349,7 +1363,7 @@ public sealed partial class ImagePart
                     b.Click += (_, _) =>
                     {
                         ClosePanel();
-                        ToDeck(deck, place, image);
+                        put(deck, place);
                     };
                     grid.Children.Add(b);
                 }
@@ -1360,15 +1374,17 @@ public sealed partial class ImagePart
             keys.Content = Ui.Column([.. all]);
         }
         Show();
-        Panel("To a Stream Deck key", "Close", () => true, Ui.Hint(image.Width == image.Height ? "Click the key." : "Click the key. Keys are square, so a square image fills them best."), keys);
+        Panel("To a Stream Deck key", "Close", () => true, Ui.Hint(square ? "Click the key." : "Click the key. Keys are square, so a square image fills them best."), keys);
     }
 
-    public void ToDeck(DeckSession deck, DeckPlace place, SKBitmap image)
+    public void ToDeck(DeckSession deck, DeckPlace place, SKBitmap image) => ToDeck(deck, place, ImageFiles.Encode(image, ".png"), ".png");
+
+    void ToDeck(DeckSession deck, DeckPlace place, byte[] image, string ending)
     {
-        string file = Path.Combine(Path.GetTempPath(), $"ImageMacro-{Guid.NewGuid():N}.png");
+        string file = Path.Combine(Path.GetTempPath(), $"ImageMacro-{Guid.NewGuid():N}{ending}");
         try
         {
-            File.WriteAllBytes(file, ImageFiles.Encode(image, ".png"));
+            File.WriteAllBytes(file, image);
             if (DeckPainter.Keep(file) is not { } name) return;
             var profile = _model.ProfileOf(deck.Device);
             profile.SetDeckLook(place, (profile.DeckLookOf(place) ?? new DeckLook()) with { Image = name });
