@@ -170,7 +170,14 @@ public partial class UiTests
         var w = new MainWindow(model) { Width = width, Height = height };
         w.Show();
         model.Start();
-        await Wait.Until(() => { Jobs(w); return model.Session.Status.Connected && model.Mouse!.Status.Connected && model.Launchpad!.Status.Connected; }, "connect");
+        // The cards of all of them, with the battery: one that comes later makes the cards again in the middle of a test.
+        await Wait.Until(() =>
+        {
+            Jobs(w);
+            return new[] { "K95", "G502", "Launchpad", "Arctis" }.All(d => HomeNames(w, "Open ").Any(n => n.Contains(d)))
+                && model.Batteries.LevelOf(model.Headset!.Device) != null;
+        }, "connect");
+        Jobs(w);
         return w;
     }
 
@@ -212,6 +219,8 @@ public partial class UiTests
         Press(ByName(w, "Move Recent up"));
         Press(ByName(w, "Hide Devices"));
         Jobs(w);
+        // The mouse finds only what has been drawn.
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         // The order of the devices is the one of the tabs.
         var mouse = CardOf(w, "Open G502 X PLUS").TranslatePoint(new(30, 60), w)!.Value;
         var far = CardOf(w, before[0]).TranslatePoint(new(8, 60), w)!.Value;
