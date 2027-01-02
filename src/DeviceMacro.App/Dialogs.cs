@@ -38,7 +38,8 @@ public abstract class Dialog : Window
         ends.HorizontalAlignment = HorizontalAlignment.Right;
         ends.Margin = new Thickness(0, 18, 0, 0);
         DockPanel.SetDock(ends, Dock.Bottom);
-        Content = new DockPanel { Margin = new Thickness(20), Children = { ends, _body } };
+        Content = new TextZoom(new DockPanel { Margin = new Thickness(20), Children = { ends, _body } });
+        Motion.FadeIn(this);
         AddHandler(KeyDownEvent, (_, e) => OnKey(e, true), RoutingStrategies.Tunnel, true);
         AddHandler(KeyUpEvent, (_, e) => OnKey(e, false), RoutingStrategies.Tunnel, true);
     }

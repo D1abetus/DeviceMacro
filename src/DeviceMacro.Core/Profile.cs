@@ -721,6 +721,7 @@ public sealed partial class Config
         c.RepairFolders();
         c.RepairRecent();
         c.RepairTallies();
+        c.RepairHome();
         c.Active = Math.Clamp(c.Active, 0, c.Profiles.Count - 1);
         c.RepairActive();
         return c;
@@ -739,5 +740,6 @@ public sealed partial class Config
 [JsonSerializable(typeof(DeckState))]
 [JsonSerializable(typeof(PadFile))]
 [JsonSerializable(typeof(BackupNote))]
+[JsonSerializable(typeof(OwnTheme))]
 [JsonSerializable(typeof(ConnectionSettings))]
 internal partial class ConfigJson : JsonSerializerContext;

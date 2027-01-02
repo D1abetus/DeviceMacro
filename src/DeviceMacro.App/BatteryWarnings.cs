@@ -159,7 +159,7 @@ public sealed class BatteryWindow : Window
         _model = model;
         var close = Ui.Button("Close", Close);
         (close.HorizontalAlignment, close.Focusable) = (HorizontalAlignment.Right, false);
-        Content = new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(16, 14), Child = Ui.Column(_list, close) };
+        Content = new TextZoom(new Border { BorderBrush = Ui.Muted, BorderThickness = new Thickness(1), Padding = new Thickness(16, 14), Child = Ui.Column(_list, close) });
         _timer.Tick += (_, _) => Close();
         Opened += (_, _) => Place();
         SizeChanged += (_, _) => Place();

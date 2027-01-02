@@ -3,8 +3,11 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+using DeviceMacro.Core;
 
 namespace DeviceMacro.App;
 
@@ -106,37 +109,176 @@ public static class Themes
     }
 }
 
-/// <summary>The themes on the home page's settings. A click takes one into use at once.</summary>
+/// <summary>How the app looks: the themes, those of the person's own, the size of texts and what moves. A click on a theme takes it into use at once.</summary>
 sealed class ThemeSettings : ContentControl
 {
+    static readonly FilePickerFileType Kind = new("DeviceMacro theme") { Patterns = ["*.devicemacro-theme"] };
+    readonly AppModel _model;
+    readonly WrapPanel _list = new() { ItemSpacing = 12, LineSpacing = 12 };
+    readonly ContentControl _own = new();
+    readonly DispatcherTimer _later = new() { Interval = TimeSpan.FromMilliseconds(150) };
+
     public ThemeSettings(AppModel model)
     {
-        var list = new WrapPanel { ItemSpacing = 12, LineSpacing = 12 };
-        foreach (var t in Themes.All)
+        _model = model;
+        _later.Tick += (_, _) =>
         {
-            var choice = new RadioButton { Content = t.Name, GroupName = "Theme", IsChecked = t == Themes.Now, Margin = new Thickness(2, 0, 0, 0) };
+            _later.Stop();
+            Use(model.Config.Theme);
+            Load();
+        };
+        var open = Ui.Button("Open a theme file", () => _ = OpenFile(), "Brings a theme that somebody has saved to a file");
+        var card = Ui.Card(Ui.Column(Ui.Heading("Theme"), Ui.Hint("Changes the colors of every window at once. The pictures of your devices and sounds stay dark."), _list,
+            Ui.Row(Ui.Button("Make your own", New, "Choose the main color and the background, and the app works out the rest"), open), _own));
+        var c = model.Config;
+        var size = SettingCards.Choice("Text size", new[] { 90, 100, 110, 120, 130, 140, 150 }.Append(c.TextSize).Distinct().Order().Select(p => ($"{p} %", p)), c.TextSize, p =>
+        {
+            c.TextSize = p;
+            TextZoom.Use(p);
+            if (TopLevel.GetTopLevel(this) is Window w) TextZoom.Grow(w);
+            model.SaveSoon();
+        });
+        var texts = Ui.Card(Ui.Column(Ui.Heading("Text size"), Ui.Field("In the whole app", size), Ui.Hint("Everything around the texts grows with them. A window that is too small for the size gets the biggest one that fits, so make the window bigger if nothing changes.")));
+        var moving = SettingCards.Check("Moving colors behind the home page", !c.PlainHome, on =>
+        {
+            c.PlainHome = !on;
+            model.Touch();
+        });
+        var fades = SettingCards.Check("Short fades when menus, windows and cards open", !c.NoMotion, on =>
+        {
+            c.NoMotion = !on;
+            Motion.Use(c.NoMotion);
+            moving.IsEnabled = on;
+            model.Touch();
+        });
+        moving.IsEnabled = !c.NoMotion;
+        var motion = Ui.Card(Ui.Column(Ui.Heading("Movement"), fades, moving,
+            Ui.Hint("Without the fades nothing moves by itself. They are off also when Windows is set to show no animation effects. The colors of the home page rest while another program or window is in use.")));
+        Load();
+        Content = SettingCards.Of(card, texts, motion);
+    }
+
+    void Load()
+    {
+        var c = _model.Config;
+        _list.Children.Clear();
+        foreach (var t in Themes.All.Append(FollowWindows.Now()).Concat(c.OwnThemes.Select(ThemeMaker.Of)))
+        {
+            var choice = new RadioButton { Content = t.Name, MaxWidth = 164, GroupName = "Theme", IsChecked = t.Id == Themes.Now.Id, Margin = new Thickness(2, 0, 0, 0) };
             choice.IsCheckedChanged += (_, _) =>
             {
-                if (choice.IsChecked != true || t == Themes.Now) return;
-                Themes.Use(t);
-                model.Config.Theme = t.Id;
-                model.Touch();
+                if (choice.IsChecked != true || t.Id == Themes.Now.Id) return;
+                c.Theme = t.Id;
+                Use(t.Id);
+                _model.Touch();
+                ShowOwn();
             };
             AutomationProperties.SetName(choice, t.Name);
+            if (t.Id == Config.WindowsTheme) ToolTip.SetTip(choice, "Dark or light as Windows is now, with the accent color of Windows");
             var picture = Picture(t);
             // The picture is a bigger place to click.
             picture.PointerPressed += (_, _) => choice.IsChecked = true;
-            list.Children.Add(new StackPanel { Spacing = 6, Children = { picture, choice } });
+            _list.Children.Add(new StackPanel { Spacing = 6, Children = { picture, choice } });
         }
-        var card = Ui.Card(Ui.Column(Ui.Heading("Theme"), Ui.Hint("Changes the colors of every window at once. The pictures of your devices and sounds stay dark."), list));
-        var moving = new CheckBox { Content = "Moving colors behind the home page", IsChecked = !model.Config.PlainHome };
-        moving.IsCheckedChanged += (_, _) =>
+        if (_own.Content == null) ShowOwn();
+    }
+
+    void Use(string? id)
+    {
+        _model.Config.Theme = id;
+        Themes.Use(ThemeMaker.Of(_model.Config));
+    }
+
+    void Add(OwnTheme t)
+    {
+        _model.Config.OwnThemes.Add(t);
+        Use(t.Id);
+        _model.Touch();
+        _own.Content = null;
+        Load();
+    }
+
+    void New()
+    {
+        int n = 1;
+        string name;
+        do name = n++ == 1 ? "My theme" : $"My theme {n - 1}"; while (_model.Config.OwnThemes.Any(t => t.Name == name));
+        Add(new() { Id = OwnTheme.NewId(), Name = name, Accent = Themes.Now.Accent, Back = Themes.Now.Back });
+    }
+
+    /// <summary>The choices of the person's own theme, when one is in use.</summary>
+    void ShowOwn()
+    {
+        if (_model.Config.OwnThemes.FirstOrDefault(t => t.Id == _model.Config.Theme) is not { } own)
         {
-            model.Config.PlainHome = moving.IsChecked != true;
-            model.Touch();
+            _own.Content = null;
+            return;
+        }
+        // Dragging in the colors changes them many times in a second.
+        void Later()
+        {
+            _model.SaveSoon();
+            _later.Stop();
+            _later.Start();
+        }
+        var name = new TextBox { Text = own.Name, Width = 200, MaxLength = 40 };
+        AutomationProperties.SetName(name, "Name of the theme");
+        name.TextChanged += (_, _) =>
+        {
+            if (name.Text == own.Name || string.IsNullOrWhiteSpace(name.Text)) return;
+            own.Name = name.Text.Trim();
+            Later();
         };
-        var home = Ui.Card(Ui.Column(Ui.Heading("Home page"), moving, Ui.Hint("The colors of the theme move slowly. They rest while another program or window is in use.")));
-        Content = new StackPanel { Spacing = 14, Width = 760, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Children = { card, home } };
+        ColorPicker Pick(string what, string now, Action<string> set)
+        {
+            var pick = Ui.PickColor(now, hex => { set(hex); Later(); });
+            AutomationProperties.SetName(pick, what);
+            return pick;
+        }
+        var delete = new Button { Content = "Delete" };
+        delete.Click += (_, _) => Ui.Confirm(delete, $"Delete the theme \"{own.Name}\"?", "Delete", () =>
+        {
+            _later.Stop();
+            _model.Config.OwnThemes.Remove(own);
+            Use(null);
+            _model.Touch();
+            _own.Content = null;
+            Load();
+        });
+        var fields = Ui.Row(Ui.Field("Name", name), Ui.Field("Main color", Pick("Main color", own.Accent, h => own.Accent = h)), Ui.Field("Background", Pick("Background", own.Back, h => own.Back = h)));
+        fields.Spacing = 16;
+        _own.Content = Ui.Frame("Your own theme", Ui.Panel, fields, Ui.Row(Ui.Button("Save to a file", () => _ = SaveFile(own), "For a friend, or for another computer"), delete),
+            Ui.Hint("The other colors are worked out from these two, so that all texts can be read. A background of middle brightness is therefore made a little darker or lighter."));
+    }
+
+    async Task SaveFile(OwnTheme own)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        string name = string.Concat(own.Name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '-' : ch));
+        var file = await top.StorageProvider.SaveFilePickerAsync(new() { Title = "Save the theme", SuggestedFileName = name, DefaultExtension = "devicemacro-theme", FileTypeChoices = [Kind] });
+        if (file?.TryGetLocalPath() is not { } path) return;
+        try
+        {
+            await File.WriteAllTextAsync(path, own.ToFile());
+            _model.Say($"The theme was saved to {path}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _model.Say($"The theme could not be saved: {e.Message}"); }
+    }
+
+    async Task OpenFile()
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        if (await top.StorageProvider.OpenFilePickerAsync(new() { Title = "Open a theme", FileTypeFilter = [Kind] }) is [var f, ..] && f.TryGetLocalPath() is { } path) await Open(path);
+    }
+
+    internal async Task Open(string path)
+    {
+        try
+        {
+            if (new FileInfo(path).Length > 100_000) throw new InvalidDataException("This file is not a theme of DeviceMacro.");
+            Add(OwnTheme.FromFile(await File.ReadAllTextAsync(path)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { _model.Say($"The theme could not be opened: {e.Message}"); }
     }
 
     /// <summary>The main window in small, in the colors of the theme.</summary>
