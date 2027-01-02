@@ -44,7 +44,7 @@ public sealed class SpotPicker : UserControl
             return b;
         }
 
-        var pad = new Grid { ColumnDefinitions = new("Auto,Auto,Auto"), RowDefinitions = new("Auto,Auto,Auto"), ColumnSpacing = 4, RowSpacing = 4 };
+        var pad = new Grid { ColumnDefinitions = new("Auto,Auto,Auto"), RowDefinitions = new("Auto,Auto,Auto,Auto"), ColumnSpacing = 4, RowSpacing = 4 };
         for (int i = 0; i < Order.Length; i++)
         {
             string name = MacroText.Spots.First(s => s.Value == Order[i]).Name;
@@ -59,10 +59,16 @@ public sealed class SpotPicker : UserControl
             (b[Grid.RowProperty], b[Grid.ColumnProperty]) = (i / 3, i % 3);
             pad.Children.Add(b);
         }
+        if (mouse)
+        {
+            // Below the arrows and as wide as they are, so that it does not look like the name of one.
+            var random = Add(null, "Random spot", "Mouse: Random spot");
+            (random.HorizontalAlignment, random.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
+            (random[Grid.RowProperty], random[Grid.ColumnSpanProperty]) = (3, 3);
+            pad.Children.Add(random);
+        }
         chosen.VerticalAlignment = VerticalAlignment.Center;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { pad, chosen } };
-        // Below the picture, so that it does not look like the name of an arrow.
-        Content = mouse ? Ui.Column(row, Add(null, "Random spot", "Mouse: Random spot")) : row;
+        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { pad, chosen } };
         Show();
     }
 }

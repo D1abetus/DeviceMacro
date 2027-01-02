@@ -318,6 +318,8 @@ public class ObjectTests
             Assert.Equal(what != "pixel", Spot("Random spot") != null);
             if (what != "pixel")
             {
+                // As wide as the three arrows above it.
+                Assert.Equal(Spot("The top right corner")!.Bounds.Right - Spot("The top left corner")!.Bounds.Left, Spot("Random spot")!.Bounds.Width);
                 Press("Random spot");
                 Assert.Equal((true, null), (d.Step.AnySpot, d.Step.MouseSpot));
                 Press("The bottom right corner");
