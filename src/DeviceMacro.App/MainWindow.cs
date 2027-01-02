@@ -494,6 +494,7 @@ public sealed class MainWindow : Window
     void Follow(VideoPart part)
     {
         part.NewWindow += () => NewVideoWindow();
+        part.FileAsked += item => _ = OpenRecent(item);
         part.MovedOut += tab => ((VideoPart)NewVideoWindow().Part).TakeTab(tab);
         part.PictureAsked += (picture, name) =>
         {

@@ -125,4 +125,194 @@ public class VideoIdeasTests
         VideoExport.Make(noise, made, new(180, 30, VideoQuality.Small) { Upright = true }, shelf, _ => { }, default);
         Assert.Equal((180, 320), VideoExport.Look(made) is var l ? (l.FileWidth, l.FileHeight) : default);
     }
+
+    static List<SaidWord> Say(string text, double each = 0.4, double from = 0) => [.. text.Split(' ').Select((w, i) => new SaidWord(w, from + i * each, from + i * each + 0.3))];
+
+    [Fact]
+    public void Words_become_captions()
+    {
+        var all = Captions.Lines([.. Say("Hei kaikki. Tänään menemme järvelle, koska siellä on lämmintä ja vesi on juuri nyt sopivaa uimiseen."), .. Say("Loppu.", from: 20)], 30);
+        Assert.All(all, l => Assert.True(l.Text.Split('\n') is { Length: <= 2 } rows && rows.All(r => r.Length <= 30), l.Text));
+        Assert.Equal("Loppu.", all[^1].Text);
+        Assert.Equal(20, all[^1].From);
+        Assert.True(all[^1].To - all[^1].From > 0.89);
+        foreach (var (a, b) in all.Zip(all.Skip(1))) Assert.True(a.To <= b.From && a.To > a.From);
+        Assert.Equal("Hei kaikki. Tänään menemme järvelle, koska siellä on lämmintä ja vesi on juuri nyt sopivaa uimiseen. Loppu.", string.Join(" ", all.Select(l => l.Text.Replace('\n', ' '))));
+        // A word that is longer than a row does not stop it.
+        Assert.Single(Captions.Lines(Say("Lentokonesuihkuturbiinimoottoriapumekaanikkoaliupseerioppilas"), 20));
+
+        var d = new VideoDoc { Main = [new() { Kind = ClipKind.Color, Length = 30 * S }], Layers = [new() { Id = "logo", Kind = ClipKind.Color, Length = 30 * S }] };
+        var look = Captions.Plain(d);
+        var made = Captions.Add(d, all, look, 0, 30 * S);
+        Assert.Equal(all.Count, Captions.Of(made).Count());
+        Assert.All(Captions.Of(made), c => Assert.Equal(1, c.Row));
+        // Made again, they take the place of the old ones.
+        Assert.Equal(all.Count, Captions.Of(Captions.Add(made, all, look, 0, 30 * S)).Count());
+        string srt = Captions.ToSrt(made);
+        Assert.StartsWith("1\r\n00:00:00,000 --> ", srt);
+        Assert.Contains("00:00:20,000 --> 00:00:2", srt);
+    }
+
+    static (AppModel, MainWindow, VideoPart) OpenVideos(ISpeechLoader? speech = null)
+    {
+        File.Delete(Paths.Config);
+        var model = new AppModel(new FakeKeyboard(), new FakeInput(), audio: new FakeAudio(), speech: speech);
+        var w = new MainWindow(model) { Width = 1390, Height = 900 };
+        w.Show();
+        model.Start();
+        OpenPart(w, "VideoMacro");
+        w.VideoMacro.MakeSpeaker = () => null;
+        return (model, w, w.VideoMacro);
+    }
+
+    [AvaloniaFact]
+    public async Task Speech_becomes_captions_that_can_be_corrected()
+    {
+        string folder = Folder(), file = Path.Combine(folder, "Speech.wav");
+        float[] silence = new float[32000];
+        SoundFiles.Save(new([[.. silence, .. FakeSpeech.Speech(), .. silence, .. FakeSpeech.Speech()]], 16000), file);
+        var speech = new FakeSpeech { Says = "Hei maailma tänään" };
+        var (model, w, part) = OpenVideos(speech);
+        using var _ = model;
+        await part.Add([file]);
+        part.AskWith = d => { d.Show(); Dispatcher.UIThread.RunJobs(); Shot(d, "310-video-captions"); d.Close(); return Task.FromResult(true); };
+        Choose(part, "Captions from speech…");
+        await Until(() => !part.Busy && part.Doc!.Layers.Count > 0, "the captions");
+        var all = Captions.Of(part.Doc!).ToList();
+        Assert.Equal(2, all.Count);
+        Assert.All(all, c => Assert.Equal("Hei maailma tänään", c.Text.Replace('\n', ' ')));
+        Assert.InRange(all[0].Start / (double)S, 2, 3);
+        Assert.Equal(1, speech.Disposed);
+
+        part.AskWith = d =>
+        {
+            var list = (CaptionListWindow)d;
+            (list.Rows[0].Text, list.Rows[1].Gone) = ("Hei kaikki!", true);
+            d.Show();
+            Dispatcher.UIThread.RunJobs();
+            Shot(d, "311-video-caption-list");
+            d.Close();
+            return Task.FromResult(true);
+        };
+        Choose(part, "All captions…");
+        Assert.Equal(["Hei kaikki!"], Captions.Of(part.Doc!).Select(c => c.Text));
+
+        string srt = Path.Combine(folder, "a.srt");
+        part.AskPlace = o => Task.FromResult<string?>(srt);
+        Choose(part, "Save the captions…");
+        await Until(() => File.Exists(srt) && !part.Busy, "the file");
+        Assert.Contains("Hei kaikki!", File.ReadAllText(srt));
+    }
+
+    [AvaloniaFact]
+    public async Task A_sound_and_an_image_are_edited_in_the_other_parts()
+    {
+        if (!FakeVideo.Ready()) return;
+        string folder = Folder(), video = Path.Combine(folder, "Film.mp4"), picture = Path.Combine(folder, "Logo.png");
+        await Task.Run(() => FakeVideo.Make(video, 320, 180, [Red, Blue, Red]));
+        File.WriteAllBytes(picture, DeviceMacro.App.Images.ImageFiles.Encode(Scene(300, 200), ".png"));
+        var (model, w, part) = OpenVideos();
+        using var _ = model;
+        await part.Add([video, picture]);
+        await part.SaveTo(Path.Combine(folder, "My.videomacro"));
+        string clip = part.Doc!.Main[0].Id, image = part.Doc.Main[1].Id;
+        part.Line.Choose(clip);
+        Choose(part, "Edit the sound in ClipMacro");
+        string copy = Path.Combine(folder, "My files", "Film edited.wav");
+        await Until(() => w.ClipMacro.OpenFile == copy && w.ClipMacro.Free, "the sound in ClipMacro");
+        Assert.Equal(3, w.ClipMacro.Sound!.Length / (double)w.ClipMacro.Sound.Rate, 0.1);
+        // Nothing has changed in the video before the save.
+        Assert.False(part.Doc.Main[0].Muted);
+        model.TellSaved(copy);
+        await Until(() => part.Doc.Sounds.Count == 1, "the sound in the video");
+        Assert.True(part.Doc.Main[0].Muted);
+        Assert.Equal((copy, 0, part.Doc.Main[0].Duration), (part.Doc.Sounds[0].File, part.Doc.Sounds[0].Start, part.Doc.Sounds[0].Duration));
+        // Saved again, it is not there twice.
+        SoundFiles.Save(new([new float[96000]], 48000), copy);
+        model.TellSaved(copy);
+        await Until(() => part.Doc.Sounds[0].Duration == 2 * S, "the shorter sound");
+        Assert.Single(part.Doc.Sounds);
+
+        OpenPart(w, "VideoMacro");
+        part.Line.Choose(image);
+        Choose(part, "Edit the image in ImageMacro");
+        string png = Path.Combine(folder, "My files", "Logo edited.png");
+        await Until(() => w.ImageMacro.HasFile(png), "the image in ImageMacro");
+        await w.ImageMacro.SaveTo(png);
+        await Until(() => part.Doc.Find(image)!.File == png, "the image in the video");
+        Assert.True(File.Exists(picture));
+    }
+
+    [AvaloniaFact]
+    public async Task Movement_and_the_background_are_set_beside_the_picture()
+    {
+        string folder = Folder(), picture = Path.Combine(folder, "Green.png");
+        using (var b = new SKBitmap(640, 360))
+        {
+            using var c = new SKCanvas(b);
+            c.Clear(new(30, 190, 60));
+            using var fill = new SKPaint { Color = new(230, 190, 160), IsAntialias = true };
+            c.DrawCircle(320, 150, 70, fill);
+            fill.Color = Blue;
+            c.DrawRoundRect(220, 220, 200, 200, 50, 50, fill);
+            using var to = File.Create(picture);
+            b.Encode(to, SKEncodedImageFormat.Png, 100);
+        }
+        string back = Path.Combine(folder, "Back.png");
+        File.WriteAllBytes(back, DeviceMacro.App.Images.ImageFiles.Encode(Scene(640, 360), ".png"));
+        var (model, w, part) = OpenVideos();
+        using var _ = model;
+        await part.Add([back]);
+        await part.Add([picture], (0, false, 0));
+        string id = part.Doc!.Layers[0].Id;
+        part.Line.Choose(id);
+        Dispatcher.UIThread.RunJobs();
+        Press(w, "Green background");
+        w.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content as string == "Take a color away").IsChecked = true;
+        await Until(() => !part.Busy && part.Doc.Find(id)!.Key.Length > 0, "the color");
+        Near(new(30, 190, 60), SKColor.Parse(part.Doc.Find(id)!.Key), "the background", 6);
+
+        Press(w, "Zoom in");
+        Assert.Equal(1.25, part.Doc.Find(id)!.To!.Size);
+        Press(w, "End");
+        Assert.True(part.Time > 4 * S);
+        // What the mouse does here is for the end.
+        var place = part.View.Place;
+        Pull(w, part.View.TranslatePoint(place.Center, w)!.Value, part.View.TranslatePoint(new(place.X + place.Width * 0.7, place.Center.Y), w)!.Value);
+        var now = part.Doc.Find(id)!;
+        Assert.Equal(0.5, now.X);
+        Assert.InRange(now.To!.X, 0.67, 0.73);
+        await Task.Delay(500);
+        Dispatcher.UIThread.RunJobs();
+        Shot(w, "312-video-movement");
+        Press(w, "No movement");
+        Assert.Null(part.Doc.Find(id)!.To);
+
+        // The samples move only under the mouse.
+        part.Line.Choose(part.Doc.Main[0].Id);
+        Press(w, "Text");
+        await Until(() => w.GetVisualDescendants().OfType<VideoSample>().Any(), "the samples");
+        var sample = w.GetVisualDescendants().OfType<VideoSample>().First(s => s.IsEffectivelyVisible);
+        Assert.False(sample.Moves);
+        w.MouseMove(sample.TranslatePoint(new(20, 20), w)!.Value);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(sample.Moves);
+        Shot(w, "313-video-samples");
+        w.MouseMove(new(5, 5));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(sample.Moves);
+
+        foreach (var (shot, name) in new[] { ("314-video-export-discord", "Discord"), ("315-video-export-tiktok", "TikTok") })
+        {
+            var ask = new VideoExportWindow(part.Doc, null);
+            ask.Show();
+            Press(ask, name);
+            Dispatcher.UIThread.RunJobs();
+            Shot(ask, shot);
+            Assert.Equal(name == "Discord" ? 20_000_000 : 0, ask.Choice.Most);
+            Assert.Equal(name == "TikTok", ask.Choice.Upright);
+            Press(ask, "My own choices");
+            ask.Close();
+        }
+    }
 }

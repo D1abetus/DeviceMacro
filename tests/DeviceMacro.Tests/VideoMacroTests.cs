@@ -279,8 +279,8 @@ public class VideoMacroTests
         return (model, w, w.VideoMacro);
     }
 
-    static IEnumerable<MenuItem> Lines(ItemsControl of) => of.Items.OfType<MenuItem>().SelectMany(i => Lines(i).Prepend(i));
-    static void Choose(VideoPart part, string name)
+    internal static IEnumerable<MenuItem> Lines(ItemsControl of) => of.Items.OfType<MenuItem>().SelectMany(i => Lines(i).Prepend(i));
+    internal static void Choose(VideoPart part, string name)
     {
         var item = Lines(part.GetVisualDescendants().OfType<Menu>().First()).First(i => i.Header as string == name);
         Assert.True(item.IsEnabled, name);

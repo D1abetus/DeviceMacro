@@ -17,7 +17,7 @@ public sealed partial class VideoPart
     static readonly (string, Passage)[] Passages = [("A plain cut", Passage.None), ("Fade to the next", Passage.Fade), ("Through black", Passage.Black), ("Through white", Passage.White), ("Slide", Passage.Slide), ("Wipe", Passage.Wipe), ("Zoom", Passage.Zoom)];
     static readonly (string, ColorLook)[] Looks = [("As it was", ColorLook.None), ("Vivid", ColorLook.Vivid), ("Warm", ColorLook.Warm), ("Cool", ColorLook.Cool), ("Faded", ColorLook.Faded), ("Black and white", ColorLook.BlackWhite), ("Sepia", ColorLook.Sepia)];
     static Lazy<(string, string)[]> Fonts { get; } = new(() => [("Inter", ""), .. SKFontManager.Default.FontFamilies.Where(f => f.Length > 0 && f != "Inter" && f[0] != '@').Distinct().Order(StringComparer.CurrentCultureIgnoreCase).Select(f => (f, f))]);
-    static readonly (string Name, Func<TimeClip, TimeClip> Make)[] TextLooks =
+    internal static readonly (string Name, Func<TimeClip, TimeClip> Make)[] TextLooks =
     [
         ("Plain", c => c with { Color = "#FFFFFF", Edge = "", Box = "", Shadow = true }),
         ("Edge", c => c with { Color = "#FFFFFF", Edge = "#000000", Box = "", Shadow = false }),
@@ -237,6 +237,11 @@ public sealed partial class VideoPart
         (_textBox.AcceptsReturn, _textBox.MinHeight, _textBox.MaxHeight, _textBox.TextWrapping) = (true, 62, 160, TextWrapping.Wrap);
         AutomationProperties.SetName(_textBox, "Text");
         body.Children.Insert(0, _textBox);
+        if (c.Caption) body.Children.Insert(1, Ui.Wrap(Ui.Button("All captions…", () => _ = ShowCaptions(), "Shows them under each other, for correcting them"), Ui.Button("Same look for all captions", () =>
+        {
+            if (Doc?.Find(c.Id) is not { } now) return;
+            Do("The same look for all captions", d => d with { Layers = [.. d.Layers.Select(x => x.Caption ? now with { Id = x.Id, Name = x.Name, Text = x.Text, Start = x.Start, Length = x.Length, Row = x.Row } : x)] });
+        }, "The font, size, colors and place of this one")));
         return body;
     }
 
@@ -439,7 +444,7 @@ public sealed partial class VideoPart
     {
         if (_tab == null || _busy) return;
         var menu = new MenuFlyout { Placement = PlacementMode.Pointer };
-        foreach (string name in id == null ? ["Paste", "Files…", "Text", "Color", "", "Select all"] : new[] { "Split", "Cut away the beginning", "Cut away the end", "", "Cut", "Copy", "Paste", "Duplicate", "Delete", "", "Mute or unmute", "Take the sound to its own row", "Move to a layer", "Move to the main row", "Find the file…" })
+        foreach (string name in id == null ? ["Paste", "Files…", "Text", "Color", "", "Select all"] : new[] { "Split", "Cut away the beginning", "Cut away the end", "", "Cut", "Copy", "Paste", "Duplicate", "Delete", "", "Mute or unmute", "Take the sound to its own row", "Edit the sound in ClipMacro", "Edit the image in ImageMacro", "Move to a layer", "Move to the main row", "Find the file…" })
         {
             if (name.Length == 0)
             {
@@ -449,7 +454,8 @@ public sealed partial class VideoPart
             var c = _commands.First(c => c.Name == name);
             var line = new MenuItem { Header = name, IsEnabled = c.On(), InputGesture = ImageKeys.Gesture(c.Keys(_model.Config)) };
             line.Click += (_, _) => Dispatcher.UIThread.Post(c.Act, DispatcherPriority.Background);
-            menu.Items.Add(line);
+            // The one for the other kind of piece would only be in the way.
+            if (c.On() || !name.StartsWith("Edit the ")) menu.Items.Add(line);
         }
         menu.ShowAt(_line, true);
     }
@@ -503,24 +509,10 @@ public sealed partial class VideoPart
             return false;
         }
         bool done = false;
-        await Work("Making the video", async () =>
+        await WithBar("Making the video", "Starting", async (progress, stop) =>
         {
-            var bar = new ProgressBar { Width = 360, Maximum = 1, Height = 8 };
-            AutomationProperties.SetName(bar, "Progress");
-            var left = Ui.Hint("Starting");
-            using var job = _job = new CancellationTokenSource();
-            _cover.Child = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { Ui.Heading("Making the video"), bar, left, Ui.Button("Cancel", job.Cancel) } };
-            _cover.IsVisible = true;
-            try
-            {
-                await Task.Run(() => VideoExport.Make(d, file, how, _shelf, p => Dispatcher.UIThread.Post(() =>
-                {
-                    bar.Value = p.Part;
-                    left.Text = $"{Math.Floor(p.Part * 100)} %" + (p.Left is { } t ? $", about {Long(t)} left" : "");
-                }), job.Token));
-                done = true;
-            }
-            finally { (_job, _cover.IsVisible, _cover.Child) = (null, false, null); }
+            await Task.Run(() => VideoExport.Make(d, file, how, _shelf, p => progress(p.Part, $"{Math.Floor(p.Part * 100)} %" + (p.Left is { } t ? $", about {Long(t)} left" : "")), stop));
+            done = true;
             long size = new FileInfo(file).Length;
             Tell($"The video is ready: {file} ({Size(size)})");
         });

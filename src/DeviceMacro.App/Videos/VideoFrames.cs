@@ -183,6 +183,24 @@ public sealed class VideoFrames(int most) : IDisposable
     /// <summary>Files are tried again, such as after one has been found.</summary>
     public void TryAgain() { lock (_lock) _bad.Clear(); }
 
+    /// <summary>The file has changed. An old image may be on its way to the screen, so it is left for the garbage collector.</summary>
+    public void Forget(string file)
+    {
+        List<VideoFeed> old = [];
+        lock (_lock)
+        {
+            _images.Remove(file);
+            _bad.Remove(file);
+            foreach (var k in _feeds.Keys.Where(k => k.File == file).ToList())
+            {
+                old.Add(_feeds[k]);
+                _feeds.Remove(k);
+            }
+            _keys.Clear();
+        }
+        foreach (var f in old) f.Dispose();
+    }
+
     /// <summary>Lets go of every file.</summary>
     public void Clear()
     {

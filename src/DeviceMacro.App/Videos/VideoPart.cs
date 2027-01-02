@@ -83,15 +83,15 @@ public sealed partial class VideoPart : AppPart
         {
             Sub("File", Item("New window", () => NewWindow?.Invoke(), "Ctrl+Shift+N"), Item("New…", AskNew, "Ctrl+N", "An empty project in the shape that you choose"), Item("Open…", () => _ = PickAndOpen(), "Ctrl+O", "Opens a VideoMacro project, or makes a new one of videos"), Needs(Item("Close", Close, "Ctrl+W"), () => _tab != null), new Separator(),
                 Needs(Item("Save", () => _ = Save(), "Ctrl+S", "Saves the project, so that you can go on with it later. The finished video is made with Export video."), Ready), Needs(Item("Save as…", () => _ = SaveAs(), "Ctrl+Shift+S"), Ready), new Separator(),
-                Needs(Item("Export video…", () => _ = AskExport(), "Ctrl+E", "Makes the finished MP4 video"), Some), Needs(Item("Export only the sound…", () => _ = ExportSound(), null, "Saves the sound of the whole project as MP3 or another sound file"), Some), Needs(Item("Save this picture…", () => _ = SavePicture(), "Ctrl+Shift+E", "Saves what shows at the line as an image"), Some)),
+                Needs(Item("Export video…", () => _ = AskExport(), "Ctrl+E", "Makes the finished MP4 video"), Some), Needs(Item("Export only the sound…", () => _ = ExportSound(), null, "Saves the sound of the whole project as MP3 or another sound file"), Some), Needs(Item("Save the captions…", () => _ = SaveCaptions(), null, "As an SRT file, such as for YouTube"), () => Ready() && Captions.Of(Doc!).Any()), Needs(Item("Save this picture…", () => _ = SavePicture(), "Ctrl+Shift+E", "Saves what shows at the line as an image"), Some)),
             Sub("Edit", Needs(_menuUndo, () => Ready() && _tab!.Undoes != null), Needs(_menuRedo, () => Ready() && _tab!.Redoes != null), new Separator(), Needs(Item("Cut", () => Copy(true), "Ctrl+X"), Any), Needs(Item("Copy", () => Copy(false), "Ctrl+C"), Any), Item("Paste", () => _ = Paste(), "Ctrl+V", "Puts the copied pieces, or copied files, at the line"), Needs(Item("Duplicate", Duplicate, "Ctrl+D", "Makes another one after it"), Any), Needs(Item("Delete", Delete, "Delete", "Takes the chosen pieces away. The main row closes the gap."), Any), new Separator(),
-                Needs(Item("Select all", () => _line.Choose(Doc!.All.Select(c => c.Id)), "Ctrl+A"), Some), new Separator(), Item("Settings and shortcuts…", ShowSettings, null, "Choose the keys for everything in VideoMacro")),
-            Sub("Add", Item("Files…", () => _ = PickFiles(), "Ctrl+I", "Videos, images and sounds from this computer"), Item("Text", AddText, "T", "Writes on the video"), Item("Color", AddColor, null, "A piece of one color, such as behind a title")),
+                Needs(Item("Select all", () => _line.Choose(Doc!.All.Select(c => c.Id)), "Ctrl+A"), Some), Needs(Item("All captions…", () => _ = ShowCaptions(), null, "Correct the texts under each other"), () => Ready() && Captions.Of(Doc!).Any()), new Separator(), Item("Settings and shortcuts…", ShowSettings, null, "Choose the keys for everything in VideoMacro")),
+            Sub("Add", Item("Files…", () => _ = PickFiles(), "Ctrl+I", "Videos, images and sounds from this computer"), Item("Text", AddText, "T", "Writes on the video"), Item("Color", AddColor, null, "A piece of one color, such as behind a title"), new Separator(), Needs(Item("Captions from speech…", () => _ = AskCaptions(), null, "Writes what is said in the video at the right moments"), Some)),
             Sub("Piece", Needs(Item("Split", SplitHere, "S", "Cuts the piece in two at the line"), Some), Needs(Item("Split everything", SplitAll, "Shift+S", "Cuts also the layers and the sounds at the line"), Some), Needs(Item("Cut away the beginning", () => TrimHere(true), "Q", "From the start of the piece to the line"), Some), Needs(Item("Cut away the end", () => TrimHere(false), "W", "From the line to the end of the piece"), Some), new Separator(),
                 Needs(Item("Mute or unmute", MuteChosen, "M"), () => Any() && Picked.Any(c => c.Kind == ClipKind.Sound || c.HasSound)), Needs(Item("Move to a layer", () => Do("Move to a layer", d => d.ToLayer(ChosenOne!.Id)), null, "Puts it on top of the main row, for a picture in the picture"), () => One(c => Doc!.InMain(c.Id))), Needs(Item("Move to the main row", () => Do("Move to the main row", d => d.ToMain(ChosenOne!.Id)), null, "Puts it between the others"), () => One(c => c.Kind is not (ClipKind.Text or ClipKind.Sound) && !Doc!.InMain(c.Id))), new Separator(),
                 Needs(Item("Find the file…", () => _ = FindFile(), null, "When the file has been moved or another one should be there"), () => One(c => c.File.Length > 0))),
             Sub("View", Item("Play or pause", PlayOrStop, ""), new Separator(), Item("Zoom in", () => _line.Zoom(0.7), "Ctrl+OemPlus"), Item("Zoom out", () => _line.Zoom(1 / 0.7), "Ctrl+OemMinus"), Item("Show all", _line.ShowAll, "Ctrl+D0")),
-            Sub("Advanced", Needs(Item("Freeze the picture", FreezeHere, null, "The picture at the line stays still for 2 seconds"), Some), Needs(Item("Take the sound to its own row", () => Do("Take the sound", d => d.TakeSound(ChosenOne!.Id)), null, "Then it can be cut and moved apart from the picture"), () => One(c => c is { Kind: ClipKind.Video, HasSound: true, Muted: false, Still: false })), Needs(Item("Open this picture in ImageMacro", () => _ = PictureToImages(), null, "Takes what shows at the line"), Some))
+            Sub("Advanced", Needs(Item("Freeze the picture", FreezeHere, null, "The picture at the line stays still for 2 seconds"), Some), Needs(Item("Take the sound to its own row", () => Do("Take the sound", d => d.TakeSound(ChosenOne!.Id)), null, "Then it can be cut and moved apart from the picture"), () => One(c => c is { Kind: ClipKind.Video, HasSound: true, Muted: false, Still: false })), Needs(Item("Edit the sound in ClipMacro", () => _ = EditSound(), null, "Opens the sound of the chosen piece. Saving it in ClipMacro brings it back to the video."), () => One(c => c.Kind == ClipKind.Sound || c is { Kind: ClipKind.Video, HasSound: true, Muted: false, Still: false })), Needs(Item("Edit the image in ImageMacro", () => _ = EditImage(), null, "Opens the chosen image. Saving it in ImageMacro brings it back to the video."), () => One(c => c.Kind == ClipKind.Image)), Needs(Item("Open this picture in ImageMacro", () => _ = PictureToImages(), null, "Takes what shows at the line"), Some))
         }) _menu.Items.Add(menu);
         _menu.Closed += (_, _) => _view.Focus();
 
@@ -214,6 +214,7 @@ public sealed partial class VideoPart : AppPart
         });
         AttachedToVisualTree += (_, _) => { model.Changed += ShowKeys; ShowKeys(); ShowLeft(); };
         DetachedFromVisualTree += (_, _) => { model.Changed -= ShowKeys; Stop(); };
+        model.FileSaved += OnSaved;
         ShowKeys();
         ShowAll();
     }
@@ -790,6 +791,7 @@ public sealed partial class VideoPart : AppPart
     public void Leave()
     {
         _job?.Cancel();
+        _model.FileSaved -= OnSaved;
         _clock.Stop();
         _keep.Stop();
         foreach (var t in _tabs) VideoRescue.Drop(t);

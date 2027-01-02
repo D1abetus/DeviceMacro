@@ -45,6 +45,11 @@ public sealed class SharedSpeech(ISpeechLoader loader) : ISpeechLoader
             lock (engine) return engine.Recognize(audio, words, language);
         }
 
+        public IReadOnlyList<SaidWord> Listen(float[] audio, VoiceLanguage language)
+        {
+            lock (engine) return engine.Listen(audio, language);
+        }
+
         public bool Supports(string word)
         {
             lock (engine) return engine.Supports(word);

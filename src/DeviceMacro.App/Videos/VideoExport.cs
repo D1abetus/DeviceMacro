@@ -190,6 +190,19 @@ public static class VideoExport
         SoundFiles.Save(new([l, r], VideoIo.SoundRate), file);
     }
 
+    /// <summary>The sound of one piece as it is in its file, without the volume, the fades and the speed of the video.</summary>
+    public static void TakeSound(TimeClip c, string file, SoundShelf shelf)
+    {
+        var plain = new TimeClip { Kind = ClipKind.Sound, File = c.File, FileLength = c.FileLength, From = c.From, Length = c.Length, HasSound = true };
+        if (!File.Exists(c.File)) throw new InvalidOperationException($"{c.Name} was not found.");
+        try { MakeSound(new() { Sounds = [plain] }, file, shelf, default); }
+        catch
+        {
+            File.Delete(file);
+            throw;
+        }
+    }
+
     /// <summary>One moment as an image, in the size of the project.</summary>
     public static SKBitmap Picture(VideoDoc d, long time)
     {

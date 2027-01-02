@@ -121,7 +121,7 @@ public sealed class VideoExportWindow : Dialog
         }
         ComboBox Named(ComboBox box, string name)
         {
-            box.Width = 330;
+            box.Width = 410;
             AutomationProperties.SetName(box, name);
             return box;
         }
@@ -140,10 +140,10 @@ public sealed class VideoExportWindow : Dialog
         var tip = Wide(Ui.Hint(""));
         TextBlock Wide(TextBlock t)
         {
-            t.Width = 330;
+            t.Width = 410;
             return t;
         }
-        var ready = new WrapPanel { Width = 340, ItemSpacing = 8, LineSpacing = 8 };
+        var ready = new WrapPanel { Width = 420, ItemSpacing = 8, LineSpacing = 8 };
         void Mark()
         {
             (own_.IsVisible, limit.IsVisible, tip.IsVisible) = (_goes == Goes.Own, _goes == Goes.Discord, _goes is Goes.YouTube or Goes.TikTok);
@@ -169,7 +169,7 @@ public sealed class VideoExportWindow : Dialog
         var card = new CheckBox { Content = "Use the graphics card", IsChecked = _hardware };
         ToolTip.SetTip(card, "Often faster, but not every graphics card can do it. If it fails, the processor makes the video.");
         card.IsCheckedChanged += (_, _) => Set(c => c with { Hardware = _hardware = card.IsChecked == true });
-        about.Width = 330;
+        about.Width = 410;
         body.Children.AddRange([card, about, Ui.Hint("An MP4 video (H.264) without a watermark.")]);
         SetBody(body);
         Mark();

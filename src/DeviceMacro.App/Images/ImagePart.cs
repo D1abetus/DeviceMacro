@@ -620,6 +620,7 @@ public sealed partial class ImagePart : AppPart
             await Task.Run(() => ImageFiles.Save(d, file, back: back));
             (_tab!.SavedDoc, _tab.File, _tab.Title, done) = (d, file, Path.GetFileName(file), true);
             _model.Remember(RecentKind.Image, file);
+            _model.TellSaved(file);
             ShowHead();
             ShowTabs();
             Tell(d.Layers.Count > 1 && !ImageFiles.KeepsLayers(file) ? $"Saved: {file}. The layers are joined in the file. Save as ImageMacro too if you want to change them later." : $"Saved: {file}");

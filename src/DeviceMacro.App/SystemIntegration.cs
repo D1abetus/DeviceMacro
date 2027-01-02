@@ -76,6 +76,9 @@ public static class Paths
     /// <summary>Where recorded clips go when no other folder is chosen. They are the person's own files, so not among the settings.</summary>
     public static readonly string Clips = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.MyMusic, Environment.SpecialFolderOption.DoNotVerify), "DeviceMacro clips");
+    /// <summary>Recordings of the screen, and the copies of sounds and images that are edited for a video.</summary>
+    public static readonly string Videos = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
+        ?? Environment.GetFolderPath(Environment.SpecialFolder.MyVideos, Environment.SpecialFolderOption.DoNotVerify), "DeviceMacro videos");
     /// <summary>The same for the screenshots of macros.</summary>
     public static readonly string Screenshots = Path.Combine(Environment.GetEnvironmentVariable("DEVICEMACRO_HOME")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify), "DeviceMacro screenshots");
